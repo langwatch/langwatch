@@ -112,7 +112,7 @@ export function ownCredentialProviderRow({
     organizationId: virtualKey.organizationId,
     name: keys.kind,
     provider: keys.provider,
-    routingHandle: null,
+    routingHandle: keys.kind,
     enabled: true,
     customKeys: { ...keys.customKeys },
     extraHeaders: null,

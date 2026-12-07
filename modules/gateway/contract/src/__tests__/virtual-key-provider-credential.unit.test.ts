@@ -27,8 +27,8 @@ describe("providerCredentialKeysFromInput", () => {
       customKeys: { GEMINI_API_KEY: "g" },
     });
     expect(map({ kind: "openrouter", api_key: "r" })).toMatchObject({
-      provider: "openrouter",
-      customKeys: { OPENROUTER_API_KEY: "r" },
+      provider: "custom",
+      customKeys: { CUSTOM_BASE_URL: "https://openrouter.ai/api/v1", CUSTOM_API_KEY: "r" },
     });
     expect(
       map({

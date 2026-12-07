@@ -178,7 +178,15 @@ The credential is write-only. LangWatch encrypts it at rest with the deployment'
 
 `PATCH /api/gateway/v1/virtual-keys/:id` with a new `provider_credential` replaces it in place: the key keeps its id, secret, budget and spend. `"provider_credential": null` clears it, and the key goes back to the providers of its scopes. Leaving the field out of a patch keeps it.
 
-Requests through the key work as for any key: the gateway translates between API shapes, so Claude Code on `/v1/messages` works with any kind, budgets refuse with `402 budget_exceeded`, and spend and traces land in the key's trace project.
+Requests through the key work as for any key: the gateway translates between API shapes, budgets refuse with `402 budget_exceeded`, and spend and traces land in the key's trace project. Name a model with the kind as its prefix to send it to the key's own credential, for example `openrouter/anthropic/claude-haiku-4.5` or `anthropic/claude-sonnet-4-5`. Claude Code then runs on any kind through `/v1/messages`:
+
+```bash
+ANTHROPIC_BASE_URL=https://gateway.langwatch.ai \
+ANTHROPIC_API_KEY=vk-lw-... \
+ANTHROPIC_MODEL=openrouter/anthropic/claude-haiku-4.5 \
+ANTHROPIC_SMALL_FAST_MODEL=openrouter/anthropic/claude-haiku-4.5 \
+claude -p "hello"
+```
 
 ## Manage keys over REST
 

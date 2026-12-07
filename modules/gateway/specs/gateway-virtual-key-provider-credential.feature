@@ -21,6 +21,13 @@ Feature: A virtual key carries its own provider credential
     And the project's provider is not in it
 
   @integration
+  Scenario: A key's own credential is addressed by its kind
+    Given a virtual key with its own OpenRouter credential
+    When the gateway asks for the key's configuration
+    Then its one provider is an OpenAI-compatible endpoint on OpenRouter
+    And it carries the handle "openrouter", so a model named "openrouter/<model>" reaches it
+
+  @integration
   Scenario: Another key in the same project never reaches a key's own credential
     Given a virtual key with its own Anthropic credential in a project with its own provider
     And a second virtual key in the same project without one

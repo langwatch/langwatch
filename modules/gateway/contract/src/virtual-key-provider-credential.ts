@@ -22,12 +22,15 @@ export type VirtualKeyProviderCredentialKind = z.infer<
   typeof virtualKeyProviderCredentialKindSchema
 >;
 
+/** OpenRouter speaks the OpenAI API, so its kind dispatches as an OpenAI-compatible endpoint. */
+export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+
 /** The model provider type each kind dispatches as, in the gateway's own provider names. */
 export const PROVIDER_TYPE_BY_CREDENTIAL_KIND: Record<VirtualKeyProviderCredentialKind, string> = {
   anthropic: "anthropic",
   openai: "openai",
   gemini: "gemini",
-  openrouter: "openrouter",
+  openrouter: "custom",
   "azure-openai": "azure",
   bedrock: "bedrock",
   "anthropic-compatible": "anthropic",
@@ -161,7 +164,11 @@ export function providerCredentialKeysFromInput(
     case "gemini":
       return { ...base, baseUrl: null, customKeys: { GEMINI_API_KEY: input.api_key } };
     case "openrouter":
-      return { ...base, baseUrl: null, customKeys: { OPENROUTER_API_KEY: input.api_key } };
+      return {
+        ...base,
+        baseUrl: null,
+        customKeys: { CUSTOM_BASE_URL: OPENROUTER_BASE_URL, CUSTOM_API_KEY: input.api_key },
+      };
     case "azure-openai":
       return {
         ...base,

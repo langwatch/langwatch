@@ -347,12 +347,28 @@ describe("a virtual key's own provider credential", () => {
       expect(bundle.providers[0]).toMatchObject({
         id: `vkcred_${id}`,
         type: "anthropic",
+        handle: "anthropic",
         credentials: { api_key: CUSTOMER_SECRET },
         models: ["claude-sonnet-4-5"],
       });
       expect(bundle.models_allowed).toEqual(["claude-sonnet-4-5"]);
       expect(JSON.stringify(bundle)).not.toContain(projectProvider.id);
       expect(JSON.stringify(bundle)).not.toContain(PROJECT_SECRET);
+    });
+
+    /** @scenario A key's own credential is addressed by its kind */
+    it("ships an OpenRouter credential as an OpenAI-compatible endpoint addressed by its kind", async () => {
+      const { call, bundleOf } = await mounted();
+      const { id } = await createKeyWithCredential(call, {
+        provider_credential: { kind: "openrouter", api_key: CUSTOMER_SECRET },
+      });
+
+      const bundle = await bundleOf(id);
+
+      expect(bundle.providers).toHaveLength(1);
+      expect(bundle.providers[0]).toMatchObject({ type: "custom", handle: "openrouter" });
+      expect(JSON.stringify(bundle.providers[0])).toContain("https://openrouter.ai/api/v1");
+      expect(JSON.stringify(bundle.providers[0])).toContain(CUSTOMER_SECRET);
     });
   });
 
