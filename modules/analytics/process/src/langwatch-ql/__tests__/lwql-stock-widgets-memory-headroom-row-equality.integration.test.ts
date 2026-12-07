@@ -100,9 +100,8 @@ const retry = ({
 ];
 
 /**
- * The seeded week: search loops in 6 traces, chat retries in 4, lookup in 3, fetch loops in 2,
- * write and browse repeat in 1, so rank 3 holds no tie. Two calls, three calls of two inputs and a
- * failed last call repeat nothing; app7's search loop starts before midnight and ends after it.
+ * The seeded week: search repeats in 6 traces, chat 5, lookup 3, fetch 2, write and browse 1: no
+ * tie at rank 3. app7's search loop spans midnight; app8 retries and loops chat, counted once.
  */
 const TRACES: TraceSeed[] = [
   {
@@ -178,6 +177,18 @@ const TRACES: TraceSeed[] = [
     origin: "application",
     day: 5.5,
     calls: loop({ name: "browse", input: "p", costs: [0.5, 0.5, null] }),
+  },
+  {
+    trace: "app8",
+    origin: "application",
+    day: 2.75,
+    calls: [
+      { name: "chat", type: "llm", failed: true, cost: 0.25, parent: "p1" },
+      { name: "chat", type: "llm", cost: 0.5, parent: "p1" },
+      { name: "chat", type: "llm", failed: true, cost: 0.25, parent: "p2" },
+      { name: "chat", type: "llm", cost: 0.5, parent: "p2" },
+      ...loop({ name: "chat", input: "c", costs: [0.125, 0.125, 0.125] }),
+    ],
   },
   {
     trace: "langy1",
@@ -361,15 +372,20 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
   let harness: LangWatchQLClickHouseHarness;
   let client: ClickHouseClient;
 
-  /** The query's rows in a stable order, or its error, so one failure does not hide the rest. */
+  /**
+   * The query's rows, or its error, so one failure does not hide the rest. Steps keep the query's
+   * order, which the ranking defines; daily's rows are sorted, as its order is not defined.
+   */
   async function run({
     sql,
     list,
     week,
+    ordered,
   }: {
     sql: string;
     list: readonly string[];
     week: Record<string, unknown>;
+    ordered: boolean;
   }): Promise<{ rows?: string; error?: string }> {
     try {
       const result = await client.query({
@@ -378,7 +394,7 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
         format: "JSONEachRow",
       });
       const rows = (await result.json<Record<string, unknown>>()).map((row) => JSON.stringify(row));
-      return { rows: JSON.stringify(rows.toSorted()) };
+      return { rows: JSON.stringify(ordered ? rows : rows.toSorted()) };
     } catch (error) {
       return { error: error instanceof Error ? error.message.slice(0, 600) : String(error) };
     }
@@ -391,20 +407,23 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
     return sql.replace(MAIN_ORDER, TIE_BROKEN_ORDER);
   }
 
+  /** The gathered form of `label`, steps with its rank-3 tie broken so the order is comparable. */
+  const mainOf = (label: Label) =>
+    label === STEPS ? mainTieBroken() : sqlOf({ label, form: "main" });
+
   /** Each label's rows in both forms, compared; returns the catalogue's, parsed. */
   async function expectMainRows({
     list,
     week,
-    main = (label: Label) => sqlOf({ label, form: "main" }),
   }: {
     list: readonly string[];
     week: Record<string, unknown>;
-    main?: (label: Label) => string;
   }): Promise<Map<string, Record<string, unknown>[]>> {
     const rows = new Map<string, Record<string, unknown>[]>();
     for (const label of LABELS) {
-      const now = await run({ sql: sqlOf({ label, form: "catalogue" }), list, week });
-      const before = await run({ sql: main(label), list, week });
+      const ordered = label === STEPS;
+      const now = await run({ sql: sqlOf({ label, form: "catalogue" }), list, week, ordered });
+      const before = await run({ sql: mainOf(label), list, week, ordered });
       expect(now.error, `${label} now`).toBeUndefined();
       expect(before.error, `${label} before`).toBeUndefined();
       expect(now.rows, `${label} under ${list.join()}`).toBe(before.rows);
@@ -460,7 +479,7 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
     "returns the gathered form's daily and steps rows for the seeded week under $list",
     async ({ list }) => {
       const rows = await expectMainRows({ list, week: SEEDED_WEEK });
-      // Application's top three are 6, 4 and 3 traces; Langy's only three steps repeat once each.
+      // Application's top three are 6, 5 and 3 traces; Langy's only three steps repeat once each.
       // Tenant B's intruder loops in 8 traces would rank first if either form let them in.
       const steps = stepNames(rows.get(STEPS));
       expect(steps).toEqual(["chat", "lookup", "search"]);
@@ -472,9 +491,7 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
   it.each(LISTS)(
     "returns the gathered form's rows, a tie at rank 3 broken by name, under $list",
     async ({ list }) => {
-      const main = (label: Label) =>
-        label === STEPS ? mainTieBroken() : sqlOf({ label, form: "main" });
-      const rows = await expectMainRows({ list, week: TIE_WEEK, main });
+      const rows = await expectMainRows({ list, week: TIE_WEEK });
       const steps = stepNames(rows.get(STEPS));
       expect(steps).toEqual(list.includes("application") ? ["alpha", "beta", "delta"] : []);
     },

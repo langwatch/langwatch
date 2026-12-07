@@ -36,7 +36,11 @@ let meter: { value: Meter; generation: number } | undefined;
 const moduleScopeObservations: (() => void)[] = [];
 const installedCallbacks: (() => void)[] = [];
 let activated = false;
-/** Each counter's `zeroSeries` writer, run at every activation; kept until a test resets. */
+/**
+ * Each counter's `zeroSeries` writer, run at every activation; kept until a test resets.
+ * Unlike gauge callbacks they survive `deactivateMetrics`: the next activation replays them,
+ * and a rebuilt app in one process only repeats a harmless zero write.
+ */
 const zeroSeriesWriters: (() => void)[] = [];
 let lagSampler: ReturnType<typeof setInterval> | undefined;
 

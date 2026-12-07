@@ -152,6 +152,8 @@ describe("given a month of loops and retries, 30% of the traces from another sou
         for (const { exceptionCode, refusal } of gathered) {
           expect(GATHERED_ENDINGS, context).toContainEqual({ exceptionCode, refusal });
         }
+        // The gathered form always hits the cap, so this asserts the catalogue form's median is
+        // at most HEADROOM x the cap.
         const cap = LOOPS_MEMORY_CAP_BYTES;
         expect(cappedMedian({ runs: catalogue, cap }), context).toBeLessThanOrEqual(
           HEADROOM * cappedMedian({ runs: gathered, cap }),

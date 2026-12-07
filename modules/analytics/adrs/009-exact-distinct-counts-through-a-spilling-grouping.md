@@ -8,7 +8,7 @@
 
 tasks#1187: on two production projects, `up-loops/steps` peaked at about 925 MB and another stock query
 at about 912 MB, against the 1 GB `maxMemoryUsageBytes` of the LangWatchQL profile. ADR-004 decision 8
-shaped `up-loops` to run its heavy parts one after another: `gatheredRows` gathers the candidate loop
+shaped `up-loops` to run its heavy parts one after another: `unfoldedRows` gathers the candidate loop
 calls, then gathers each of loops and retries whole before the union. `daily` then counted traces with
 `uniqExactIf(TraceId, …)` and `steps` with `uniqExact(TraceId)`. This is the gathered form.
 
@@ -29,7 +29,10 @@ not apply.
 
 1. **An exact distinct count is a grouping by the counted key, then a count.** The inner query groups
    by the key (hashed with `sipHash128`) and the outer counts its rows. Each key is its own group, so the
-   inner `GROUP BY` spills at the profile's threshold like any other, and the count stays exact.
+   inner `GROUP BY` can spill at the profile's threshold like any other, and the count stays exact. That
+   is reasoned, not measured here: no run below reaches the threshold (about 140k groups for `daily`,
+   420k for `steps`, a few MB, against a scaled threshold near 256 MB). The measured saving comes from
+   removing the two outer gathers in `up-loops`.
 2. **`up-loops` streams loops and retries into the union** (`breaks-queries.ts`, `REPEATS`); the two
    outer gathers are gone.
    - `daily` groups by bucket, looped and `sipHash128(TraceId)`, summing cost and unpriced spans, then
@@ -54,10 +57,11 @@ table).
 
 | `up-loops/daily` and `steps`       | Peak                                     |
 | ---------------------------------- | ---------------------------------------- |
-| the gathered form (before ADR-009) | 498-512 MiB, stopped at the cap in 10/10 |
-| this form                          | 311-320 MiB, every run answered          |
+| the gathered form (before ADR-009) | 498.4-503 MiB, stopped at the cap in 6/6 |
+| this form                          | 314.3-322.8 MiB, every run answered      |
 
-The new form's median is about 0.62 of the gathered form's, a run stopped at the memory limit
+The gathered form was run 3 times per query and stopped at the memory limit every time; this form
+was run 10 times and answered every time. The median ratio is 0.63, a run stopped at the memory limit
 counted at the cap. Each part run alone under the same cap, 3 runs each:
 
 | Part                                       | Peak        |
@@ -69,8 +73,8 @@ counted at the cap. Each part run alone under the same cap, 3 runs each:
 | retries                                    | 265 MiB     |
 | loops and retries, unioned                 | 316-324 MiB |
 
-The read's cost is per-thread buffering, the same for both forms, so the gathers are what separate
-them. `lwql-stock-widgets-memory-headroom-row-equality.integration.test.ts` proves both forms return the
+The read's cost is per-thread buffering, the same for both forms, so the gathers, not any spilling,
+are what separate them. `lwql-stock-widgets-memory-headroom-row-equality.integration.test.ts` proves both forms return the
 same rows, against the gathered form's SQL frozen in `stock-widget-queries.memory-headroom-baseline.json`.
 
 ## Consequences
@@ -78,7 +82,8 @@ same rows, against the gathered form's SQL frozen in `stock-widget-queries.memor
 - One more subquery level for each count, within the validator's `maxSubqueryDepth` of 8
   (`rules/langwatch-ql-policy.rules.ts`), which `stock-widget-validation.unit.test.ts` applies to
   every stock query.
-- A grouping that spills trades memory for disk and time; the 60 s cap still bounds it.
+- A grouping that spills (not reached in the runs above) trades memory for disk and time; the 60 s cap
+  still bounds it.
 - The production numbers (before and after, on the reference projects) are tasks#1187's evidence, not
   this ADR's; if `LOOP_CALLS` still dominates there, decision 3 is revisited.
 - The memory alert reads `lwql_queries_total{outcome="query_memory_exceeded"}`. The app writes each

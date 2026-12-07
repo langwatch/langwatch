@@ -147,7 +147,8 @@ A run over the profile's memory cap fails with code 241, counted as
   a warning with no pending period. It will be a Grafana-managed rule; see
   "Not done yet". Each process writes every caller's `query_memory_exceeded`
   series at 0 when its query telemetry starts, so the first hit shows as an
-  increase.
+  increase. A first hit landing before the first scrape shows no `increase()`,
+  because the scraper never saw the 0.
 - **The daily count.** Failed widget runs over 24 hours by `templateId` and
   `widgetId`, from the "LangWatchQL failed" lines (logger
   `langwatch:analytics:lwql`, `caller="dashboard_widget"`, `outcome` not
