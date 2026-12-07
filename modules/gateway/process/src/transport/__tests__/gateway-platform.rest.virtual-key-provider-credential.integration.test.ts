@@ -150,4 +150,46 @@ describe("a virtual key's own provider credential", () => {
       expect(JSON.stringify(afterClear)).not.toContain(CUSTOMER_SECRET);
     });
   });
+
+  describe("when a key with its own credential is revoked", () => {
+    /** @scenario Revoking a key deletes its credential */
+    it("answers it revoked without a credential and stores the secret nowhere", async () => {
+      const { call, store } = await mounted();
+      const { id } = await createKeyWithCredential(call);
+
+      const revoked = await call("POST", `/virtual-keys/${id}/revoke`);
+
+      expect(revoked.status).toBe(200);
+      expect(revoked.body.virtual_key).toMatchObject({
+        status: "revoked",
+        provider_credential: null,
+      });
+      expect(store.providerCredentials.has(id)).toBe(false);
+    });
+
+    /** @scenario Revoking again deletes a credential an earlier revoke left behind */
+    it("deletes a left credential on a second revoke and keeps the first revocation time", async () => {
+      const { call, store, repositories } = await mounted();
+      const { id } = await createKeyWithCredential(call);
+      const key = { id, organizationId: "org_1" };
+      const held = store.providerCredentials.get(id);
+      const summary = store.virtualKeys.get(id)?.providerCredential ?? null;
+      await call("POST", `/virtual-keys/${id}/revoke`);
+      const first = await repositories.virtualKeys.findById(key);
+      if (!held || !first) throw new Error("the key was not stored");
+      store.providerCredentials.set(id, held);
+      store.virtualKeys.set(id, {
+        ...first,
+        providerCredential: summary,
+        hasProviderCredential: true,
+      });
+
+      const again = await call("POST", `/virtual-keys/${id}/revoke`);
+      const after = await repositories.virtualKeys.findById(key);
+
+      expect(again.body.virtual_key?.provider_credential).toBeNull();
+      expect(store.providerCredentials.has(id)).toBe(false);
+      expect(after?.revokedAt?.toString()).toBe(first.revokedAt?.toString());
+    });
+  });
 });

@@ -181,6 +181,58 @@ describe.skipIf(!databaseUrl)("a virtual key's own provider credential in Postgr
     expect(isNull).toBe(true);
     expect(openedAfterClear).toBeNull();
   });
+
+  /** @scenario Revoking a key deletes its credential */
+  /** @scenario Revoking again deletes a credential an earlier revoke left behind */
+  it("empties the column on revoke, and clears a left one without touching the revocation", async () => {
+    const key = { id: `vk-vkcred-revoke-${ns}`, organizationId: ORG };
+    const credential = {
+      kind: "anthropic" as const,
+      provider: "anthropic",
+      baseUrl: null,
+      models: null,
+      customKeys: { ANTHROPIC_API_KEY: SECRET },
+    };
+    await repository().create({
+      ...key,
+      name: "revoked agent",
+      hashedSecret: `hash-${key.id}`,
+      displayPrefix: "vk-lw-revoke",
+      config: {},
+      createdById: USER_ID,
+      scopes: [{ scopeType: "ORGANIZATION", scopeId: ORG }],
+      providerCredential: credential,
+    });
+    const columnIsNull = async () => {
+      const rows = await prisma.$queryRaw<{ isNull: boolean }[]>`
+        SELECT "providerCredential" IS NULL AS "isNull" FROM "VirtualKey" WHERE id = ${key.id}`;
+      return rows[0]?.isNull;
+    };
+
+    const revoked = await repository().revoke({ ...key, revokedById: USER_ID });
+    const emptyAfterRevoke = await columnIsNull();
+    await repository().update({
+      ...key,
+      name: "revoked agent",
+      description: null,
+      config: {},
+      traceProjectId: revoked.traceProjectId ?? "",
+      routingMode: "NONE",
+      providerCredential: credential,
+    });
+    const emptyWhileLeft = await columnIsNull();
+    const cleared = await repository().clearProviderCredential(key);
+
+    expect(revoked).toMatchObject({ status: "REVOKED", hasProviderCredential: false });
+    expect(emptyAfterRevoke).toBe(true);
+    expect(emptyWhileLeft).toBe(false);
+    expect(cleared).toMatchObject({ status: "REVOKED", hasProviderCredential: false });
+    expect(cleared.revokedAt?.toString()).toBe(revoked.revokedAt?.toString());
+    expect(await columnIsNull()).toBe(true);
+    await prisma.virtualKeyScope.deleteMany({ where: { virtualKeyId: key.id } });
+    await prisma.virtualKey.deleteMany({ where: { id: key.id } });
+  });
+
   it("refuses to write a credential when no cipher is wired, and stores no key", async () => {
     const unsealedKeyId = `vk-vkcred-nocipher-${ns}`;
 
