@@ -93,4 +93,24 @@ describe("providerCredentialKeysFromInput", () => {
       }),
     ).toBe(false);
   });
+
+  /** @scenario A credential endpoint never carries a user name or password */
+  it("refuses an endpoint URL that carries a user name or password", () => {
+    for (const base_url of [
+      "https://alice:hunter2@llm.acme.example/v1",
+      "https://alice@llm.acme.example/v1",
+    ]) {
+      expect(
+        virtualKeyProviderCredentialInputSchema.validate({ kind: "openai-compatible", base_url }),
+      ).toBe(false);
+    }
+    expect(
+      virtualKeyProviderCredentialInputSchema.validate({
+        kind: "azure-openai",
+        api_key: "z",
+        endpoint: "https://alice:hunter2@acme.openai.azure.com",
+        api_version: "2025-01-01",
+      }),
+    ).toBe(false);
+  });
 });

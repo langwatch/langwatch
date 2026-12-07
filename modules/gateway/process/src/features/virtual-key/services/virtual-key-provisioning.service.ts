@@ -146,6 +146,7 @@ export class VirtualKeyProvisioningService {
     );
     VirtualKeyValidationService.assertProvidersAllowedShape(input.config?.providersAllowed);
     VirtualKeyValidationService.assertExpiryInFuture({ expiresAt: input.expiresAt });
+    await this.validation.assertProviderCredentialDestinations(input.providerCredential);
 
     const traceProjectId = await this.validation.resolveStoredTraceDestination({
       organizationId: input.organizationId,
@@ -326,6 +327,7 @@ export class VirtualKeyProvisioningService {
         : existing.routingMode;
     VirtualKeyValidationService.assertProvidersAllowedShape(input.config?.providersAllowed);
     VirtualKeyValidationService.assertExpiryInFuture({ expiresAt: input.expiresAt });
+    await this.validation.assertProviderCredentialDestinations(input.providerCredential);
 
     return {
       before: VirtualKeyValidationService.serialiseForAudit(existing),

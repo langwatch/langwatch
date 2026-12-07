@@ -17,7 +17,10 @@ import {
   providerExclusionWire,
   type ProviderExclusionWire,
 } from "../rules/gateway-config-wire.rules.ts";
-import { OWN_CREDENTIAL_PROVIDER_ID_PREFIX } from "../rules/virtual-key-provider-credential.rules.ts";
+import {
+  OWN_CREDENTIAL_PROVIDER_ID_PREFIX,
+  ownsProviderCredential,
+} from "../rules/virtual-key-provider-credential.rules.ts";
 import {
   CONNECT_LANGWATCH_PROVIDER_ID,
   CONNECT_LANGWATCH_PROVIDER_TYPE,
@@ -80,7 +83,7 @@ export class GatewayDispatchChainService {
    * eligible set, allowlist filter, exclusions and upstream slot, for staff reads (ADR-202).
    */
   async dispatchChain(vk: VirtualKeyWithScopes): Promise<GatewayKeyDispatchChain> {
-    if (vk.providerCredential) return ownCredentialChain(vk, vk.providerCredential);
+    if (ownsProviderCredential(vk)) return ownCredentialChain(vk, vk.providerCredential ?? null);
     const eligibleProviders = await this.scopeResolution.eligibleModelProvidersForVk(vk);
     const config = parseVirtualKeyConfig(vk.config);
     const { providers, exclusions } = await this.dispatchAndExclusions(
@@ -120,7 +123,7 @@ export class GatewayDispatchChainService {
 /** A key with its own credential dispatches to that one slot and reaches nothing else. */
 function ownCredentialChain(
   vk: VirtualKeyWithScopes,
-  credential: VirtualKeyProviderCredentialSummary,
+  credential: VirtualKeyProviderCredentialSummary | null,
 ): GatewayKeyDispatchChain {
   return {
     virtualKeyId: vk.id,
@@ -131,12 +134,15 @@ function ownCredentialChain(
     routingPolicyId: vk.routingPolicyId,
     routingPolicyName: vk.routingPolicy?.name ?? null,
     providersAllowed: null,
-    chain: [
-      {
-        modelProviderId: `${OWN_CREDENTIAL_PROVIDER_ID_PREFIX}${vk.id}`,
-        provider: PROVIDER_TYPE_BY_CREDENTIAL_KIND[credential.kind],
-      },
-    ],
+    // A stored value that does not read ships no slot, so the chain is empty too.
+    chain: credential
+      ? [
+          {
+            modelProviderId: `${OWN_CREDENTIAL_PROVIDER_ID_PREFIX}${vk.id}`,
+            provider: PROVIDER_TYPE_BY_CREDENTIAL_KIND[credential.kind],
+          },
+        ]
+      : [],
     routingExcluded: [],
     accessExcluded: [],
   };

@@ -249,6 +249,7 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       providerCredential: input.providerCredential
         ? this.#storeCredential(input.id, input.providerCredential)
         : null,
+      hasProviderCredential: Boolean(input.providerCredential),
       scopes: input.scopes.map(({ scopeType, scopeId }) => ({ scopeType, scopeId })),
       principalUser: null,
       routingPolicy: null,
@@ -287,7 +288,10 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       routingMode: input.routingMode,
       ...(input.providerCredential === undefined
         ? {}
-        : { providerCredential: this.#writeCredential(input.id, input.providerCredential) }),
+        : {
+            providerCredential: this.#writeCredential(input.id, input.providerCredential),
+            hasProviderCredential: input.providerCredential !== null,
+          }),
       revision: key.revision + 1n,
     }));
   }
@@ -319,7 +323,7 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     return {
       kind: keys.kind,
       baseUrl: keys.baseUrl,
-      models: keys.models,
+      models: keys.models ? [...keys.models] : null,
       updatedAt: nowInstant().toString(),
     };
   }
@@ -491,6 +495,9 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     return {
       ...key,
       scopes: key.scopes.map((scope) => ({ ...scope })),
+      ...(key.providerCredential
+        ? { providerCredential: structuredClone(key.providerCredential) }
+        : {}),
       principalUser: user ? { id: user.id, name: user.name, email: user.email } : null,
       routingPolicy: policy
         ? {

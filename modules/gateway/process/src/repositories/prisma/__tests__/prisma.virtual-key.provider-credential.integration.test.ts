@@ -94,4 +94,88 @@ describe.skipIf(!databaseUrl)("a virtual key's own provider credential in Postgr
     expect(opened?.customKeys).toEqual({ ANTHROPIC_API_KEY: SECRET });
     expect(fromOtherOrganization).toBeNull();
   });
+
+  /** @scenario A credential that will not open dispatches to nothing */
+  it("opens nothing when the seal will not decrypt or no cipher is wired", async () => {
+    const refusingCipher = {
+      encrypt: cipher.encrypt,
+      decrypt: () => {
+        throw new Error("rotated without _PREVIOUS");
+      },
+    };
+
+    const withWrongCipher = await PrismaGatewayVirtualKeyRepository.create(
+      prisma,
+      refusingCipher,
+    ).findProviderCredentialKeys({ id: KEY_ID, organizationId: ORG });
+    const withoutCipher = await PrismaGatewayVirtualKeyRepository.create(
+      prisma,
+    ).findProviderCredentialKeys({ id: KEY_ID, organizationId: ORG });
+
+    expect(withWrongCipher).toBeNull();
+    expect(withoutCipher).toBeNull();
+  });
+
+  /** @scenario Replacing or clearing the stored credential rewrites the sealed column */
+  it("re-seals on replace and empties the column on clear", async () => {
+    const replacedSecret = `sk-ant-replaced-${ns}`;
+    const existing = await repository().findById({ id: KEY_ID, organizationId: ORG });
+    const update = (
+      providerCredential: Parameters<
+        ReturnType<typeof repository>["update"]
+      >[0]["providerCredential"],
+    ) =>
+      repository().update({
+        id: KEY_ID,
+        organizationId: ORG,
+        name: "customer agent",
+        description: null,
+        config: {},
+        traceProjectId: existing?.traceProjectId ?? "",
+        routingMode: "NONE",
+        providerCredential,
+      });
+
+    const replaced = await update({
+      kind: "openai-compatible",
+      provider: "custom",
+      baseUrl: "https://llm.acme.example/v1",
+      models: null,
+      customKeys: {
+        CUSTOM_BASE_URL: "https://llm.acme.example/v1",
+        CUSTOM_API_KEY: replacedSecret,
+      },
+    });
+    const storedAfterReplace = await prisma.virtualKey.findUnique({
+      where: { id: KEY_ID },
+      select: { providerCredential: true },
+    });
+    const openedAfterReplace = await repository().findProviderCredentialKeys({
+      id: KEY_ID,
+      organizationId: ORG,
+    });
+    const cleared = await update(null);
+    const nullRows = await prisma.$queryRaw<{ isNull: boolean }[]>`
+      SELECT "providerCredential" IS NULL AS "isNull" FROM "VirtualKey" WHERE id = ${KEY_ID}`;
+    const isNull = nullRows[0]?.isNull;
+    const openedAfterClear = await repository().findProviderCredentialKeys({
+      id: KEY_ID,
+      organizationId: ORG,
+    });
+
+    expect(replaced.providerCredential).toMatchObject({
+      kind: "openai-compatible",
+      baseUrl: "https://llm.acme.example/v1",
+    });
+    expect(JSON.stringify(storedAfterReplace)).not.toContain(replacedSecret);
+    expect(JSON.stringify(storedAfterReplace)).not.toContain(SECRET);
+    expect(openedAfterReplace?.customKeys).toEqual({
+      CUSTOM_BASE_URL: "https://llm.acme.example/v1",
+      CUSTOM_API_KEY: replacedSecret,
+    });
+    expect(cleared.providerCredential).toBeNull();
+    expect(cleared.hasProviderCredential).toBe(false);
+    expect(isNull).toBe(true);
+    expect(openedAfterClear).toBeNull();
+  });
 });

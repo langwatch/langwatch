@@ -880,6 +880,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     ...(options.governanceSignals ? { governanceSignals: options.governanceSignals } : {}),
     standing: peers.authz,
     apiKeys: peers.apiKeys,
+    destinationPolicy: options.destinationPolicy,
   });
   const { budgetSpend, principalSpend, openAdmissions } = repositories;
   const spendLedger = repositories.spendEvents;
@@ -2896,6 +2897,21 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   // ── The virtual-key write pre-flights ────────────────────────────────────
 
   /**
+   * A key's own credential decides where its traffic goes, as a model provider row does, so
+   * writing one needs provider manage at every scope the key lives in.
+   */
+  private async assertCanManageProviderCredential(input: {
+    actor: GatewayActor;
+    scopes: readonly GatewayVirtualKeyScope[];
+  }): Promise<void> {
+    await this.#dependencies.assertCanOperateOnAnyScope({
+      actor: input.actor,
+      scopes: input.scopes,
+      permission: "gatewayProviders:manage",
+    });
+  }
+
+  /**
    * Requires manage on every requested scope (anchored to this org) and manage on the
    * destination project too — NOT mere tenancy, since the destination also routes budget debits
    * and tenancy alone would let a team manager point a key at a sibling team's budget.
@@ -2960,9 +2976,14 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     traceProjectId: string | null | undefined;
     guardrailAttachments: readonly GuardrailAttachment[] | undefined;
     callerProjectId?: string | undefined;
+    /** The key carries its own provider credential, which needs provider manage. */
+    setsProviderCredential?: boolean | undefined;
   }): Promise<void> {
     const { actor, organizationId, scopes, traceProjectId, guardrailAttachments } = input;
     refuseImpersonatedMint({ impersonatorId: input.impersonatorId });
+    if (input.setsProviderCredential) {
+      await this.assertCanManageProviderCredential({ actor, scopes });
+    }
     if (input.callerProjectId === undefined) {
       await this.authorizeVirtualKeyScopeSelection({
         actor,
@@ -3001,6 +3022,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     scopes?: readonly GatewayVirtualKeyScope[] | undefined;
     traceProjectId?: string | null | undefined;
     guardrailAttachments?: readonly GuardrailAttachment[] | undefined;
+    /** The update sets, replaces or clears the key's own provider credential. */
+    setsProviderCredential?: boolean | undefined;
   }): Promise<VirtualKeyWithScopes> {
     const { actor, organizationId, id, scopes, guardrailAttachments } = input;
     const existing = await this.#dependencies.getExistingVirtualKey({ organizationId, id });
@@ -3009,6 +3032,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       scopes: existing.scopes,
       permission: "virtualKeys:update",
     });
+    if (input.setsProviderCredential) {
+      await this.assertCanManageProviderCredential({
+        actor,
+        scopes: [...existing.scopes, ...(scopes ?? [])],
+      });
+    }
 
     if (scopes) {
       await this.#dependencies.assertCanManageAllScopes({ actor, scopes });

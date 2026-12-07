@@ -30,6 +30,7 @@ import { keysetAfter } from "../../rules/gateway-wire-pagination.rules.ts";
 import {
   type ProviderCredentialCipher,
   toProviderCredentialSummary,
+  hasStoredProviderCredential,
   sealProviderCredential,
   decodeProviderCredential,
 } from "../../rules/virtual-key-provider-credential.rules.ts";
@@ -756,7 +757,10 @@ type StoredKeyMoments = {
 
 /** A stored row's moments and credential summary: the sealed credential never leaves here. */
 type MappedKey<Row> = Omit<Row, keyof StoredKeyMoments | "providerCredential"> &
-  KeyMoments & { providerCredential: VirtualKeyProviderCredentialSummary | null };
+  KeyMoments & {
+    providerCredential: VirtualKeyProviderCredentialSummary | null;
+    hasProviderCredential: boolean;
+  };
 
 /** A read that hands back one key, or none, mapped onto instants. */
 async function toVirtualKeyRecordFrom<Row extends StoredKeyMoments>(
@@ -787,6 +791,7 @@ function toVirtualKeyRecord<Row extends StoredKeyMoments>(row: Row): MappedKey<R
   return {
     ...(rest as Omit<Row, keyof StoredKeyMoments | "providerCredential">),
     providerCredential: toProviderCredentialSummary(providerCredential),
+    hasProviderCredential: hasStoredProviderCredential(providerCredential),
     disabledAt: row.disabledAt ? fromDate(row.disabledAt) : null,
     expiresAt: row.expiresAt ? fromDate(row.expiresAt) : null,
     previousSecretValidUntil: row.previousSecretValidUntil

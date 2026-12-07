@@ -37,6 +37,7 @@ import {
   routingModeToWire,
   type GatewayConfigPayload,
 } from "../rules/gateway-config-wire.rules.ts";
+import { ownsProviderCredential } from "../rules/virtual-key-provider-credential.rules.ts";
 import type { GatewayA2aTargetService } from "./gateway-a2a-target.service.ts";
 import { GatewayConnectUpstreamService } from "./gateway-connect-upstream.service.ts";
 import { GatewayDispatchChainService } from "./gateway-dispatch-chain.service.ts";
@@ -241,7 +242,7 @@ export class GatewayConfigMaterialiserService {
     const budgets = await this.applicableBudgets(vk, traceProject);
     const spendByBudgetId = await this.loadCurrentSpend(vk, budgets);
     const config = parseVirtualKeyConfig(vk.config);
-    const routing = vk.providerCredential
+    const routing = ownsProviderCredential(vk)
       ? await this.ownCredentialRouting.route(vk)
       : await this.scopeRouting(vk, config.providersAllowed);
     const { slots, exclusions } = routing;

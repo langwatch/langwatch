@@ -62,3 +62,47 @@ Feature: A virtual key carries its own provider credential
     Then the stored row holds no secret in clear
     And every read of the key shows only the credential's kind, base URL and models
     And only the bundle read opens the secret
+
+  @integration
+  Scenario: Replacing or clearing the stored credential rewrites the sealed column
+    Given a virtual key stored in Postgres with its own credential
+    When the credential is replaced
+    Then the sealed value opens to the new secret only
+    When the credential is cleared
+    Then the column is empty and nothing opens
+
+  @integration
+  Scenario: Writing a key's own credential needs provider manage
+    Given an API key that may create and update virtual keys but not manage model providers
+    When it creates a key with its own credential, or sets one on an existing key
+    Then it is refused with 403 and the stored credential is unchanged
+    And it can still rename the key
+
+  @integration
+  Scenario: A credential endpoint the outbound address policy refuses is refused on write
+    Given a credential whose base URL is a cloud metadata address
+    When a key is created with it
+    Then it is refused with 400 naming the field, and no key is created
+
+  @unit
+  Scenario: A credential endpoint never carries a user name or password
+    Given a credential whose base URL holds a user name and password
+    Then the input is refused, so no read can show them
+
+  @integration
+  Scenario: A credential that will not open dispatches to nothing
+    Given a virtual key whose stored credential will not open or does not read
+    When the gateway asks for the key's configuration
+    Then it has no provider at all, and none of the project's
+
+  @integration
+  Scenario: The staff dispatch chain shows only the key's own credential
+    Given a virtual key with its own OpenRouter credential
+    When staff read its dispatch chain
+    Then the chain is the key's own credential as an OpenAI-compatible provider, and nothing else
+
+  @unit
+  Scenario: The model list offers an OpenRouter model under the credential's kind
+    Given a key whose one credential is OpenRouter, allowing a model whose id has a slash
+    When the gateway lists the key's models
+    Then it lists the model as "openrouter/<model>", the name dispatch serves

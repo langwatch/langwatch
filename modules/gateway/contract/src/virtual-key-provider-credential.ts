@@ -1,3 +1,4 @@
+import { HandledError } from "@langwatch/handled-error";
 import type { Named } from "@langwatch/module";
 /**
  * A virtual key's own provider credential: write-only on every surface. The secret fields map
@@ -42,7 +43,20 @@ const endpointUrl = z
   .string()
   .trim()
   .url()
-  .refine((value) => /^https?:\/\//i.test(value), { message: "must be an http(s) URL" });
+  .refine((value) => /^https?:\/\//i.test(value), { message: "must be an http(s) URL" })
+  .refine((value) => !hasUserInfo(value), {
+    message: "must not carry a user name or password; send the secret in api_key",
+  });
+
+/** A URL's user name or password would be read back in clear, so an endpoint carries neither. */
+function hasUserInfo(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.username !== "" || url.password !== "";
+  } catch {
+    return false;
+  }
+}
 const modelsField = z
   .array(z.string().trim().min(1).max(256))
   .min(1)
@@ -228,4 +242,38 @@ export function toProviderCredentialDto(
     models: summary.models,
     updated_at: summary.updatedAt,
   };
+}
+
+/** The endpoint URLs a credential dials, by the wire field each came from. */
+export function providerCredentialEndpoints(
+  input: VirtualKeyProviderCredentialInput,
+): { field: string; url: string }[] {
+  switch (input.kind) {
+    case "azure-openai":
+      return [
+        { field: "endpoint", url: input.endpoint },
+        ...(input.api_gateway_base_url
+          ? [{ field: "api_gateway_base_url", url: input.api_gateway_base_url }]
+          : []),
+      ];
+    case "anthropic-compatible":
+    case "openai-compatible":
+      return [{ field: "base_url", url: input.base_url }];
+    default:
+      return [];
+  }
+}
+
+/** Refused at write: the gateway's outbound address policy would never dial this endpoint. */
+export class VirtualKeyProviderCredentialDestinationRefusedError extends HandledError {
+  declare readonly code: "virtual_key_provider_credential_destination_refused";
+
+  constructor({ field }: { field: string }) {
+    super(
+      "virtual_key_provider_credential_destination_refused",
+      `The provider credential's ${field} is not allowed by this instance's outbound address policy`,
+      { httpStatus: 400, fault: "customer", meta: { field } },
+    );
+    this.name = "VirtualKeyProviderCredentialDestinationRefusedError";
+  }
 }

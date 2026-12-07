@@ -64,6 +64,14 @@ export function hasStoredProviderCredential(raw: unknown): boolean {
   return raw !== null && raw !== undefined;
 }
 
+/** Whether a key routes on its own credential: any stored value counts, readable or not. */
+export function ownsProviderCredential(vk: {
+  providerCredential?: VirtualKeyProviderCredentialSummary | null;
+  hasProviderCredential?: boolean;
+}): boolean {
+  return vk.hasProviderCredential === true || Boolean(vk.providerCredential);
+}
+
 /**
  * Opens the stored credential for the gateway bundle. Null when there is none or the seal will
  * not open; the caller then dispatches to nothing rather than to anyone else's providers.

@@ -388,6 +388,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       traceProjectId: input.trace_project_id,
       guardrailAttachments: input.config?.guardrailAttachments,
       callerProjectId: projectId ?? undefined,
+      setsProviderCredential: input.provider_credential !== undefined,
     });
     const minted = await app.createVirtualKey({
       organizationId,
@@ -492,6 +493,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       scopes,
       traceProjectId: input.trace_project_id,
       guardrailAttachments: input.config?.guardrailAttachments,
+      setsProviderCredential: input.provider_credential !== undefined,
     });
     const updated = await app.updateVirtualKey({
       id: input.id,

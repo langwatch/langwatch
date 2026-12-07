@@ -229,6 +229,8 @@ export type GatewayVirtualKeyRecord = {
   routingMode: VirtualKeyRoutingMode;
   /** The key's own provider credential, summary only; absent on a record built before it. */
   providerCredential?: VirtualKeyProviderCredentialSummary | null;
+  /** True when the column holds any value, readable or not: such a key never falls back. */
+  hasProviderCredential?: boolean;
   scopes: GatewayVirtualKeyScope[];
   principalUser: { id: string; name: string | null; email: string | null } | null;
   routingPolicy: {
