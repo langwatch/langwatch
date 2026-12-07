@@ -32,6 +32,19 @@ Feature: Evaluation execution - Backend
     Then the workflow contains a signature node from the prompt config
     And the node has inputs mapped from the dataset entry
 
+  @unit
+  Scenario: Experiment workflows preserve the output schema of a saved prompt
+    Given a saved prompt with an array of objects and a plain text output
+    When I build the experiment workflow
+    Then the signature node keeps the full array schema and the plain text output
+
+  @unit
+  Scenario: Experiment workflows preserve the output schema of an edited prompt
+    Given a saved prompt with a plain text output
+    And a draft that defines an array of objects alongside a plain text output
+    When I build the experiment workflow from the draft
+    Then the signature node keeps the draft's full array schema and the plain text output
+
   @unimplemented
   Scenario: Build workflow resolves target input mappings
     Given a prompt target with inputs ["question", "context"]
