@@ -12,8 +12,9 @@ Feature: Custom session attributes on coding agent cost
   out, when it is read, which declaration each row falls under and exposes its
   set as the Attributes map, so a row written before its turn's declaration
   still gets the set, and a dashboard widget can group cost by it. A prompt
-  hook's declaration starts at its turn's prompt when it arrives within 30
-  seconds of it; a later one starts at its own time.
+  hook's declaration starts at its turn's prompt when it was made within 30
+  seconds of it, by the clock of the machine running the session; a later one
+  starts at its own time.
 
   Background:
     Given a coding agent session reporting telemetry to LangWatch
@@ -25,6 +26,20 @@ Feature: Custom session attributes on coding agent cost
     Then it becomes a prompt_attributes_declared row carrying that set
     And a session context record with no attributes becomes no row
 
+  @unit
+  Scenario: The server drops what the CLI would refuse
+    Given a declaration from an older CLI or a direct OTLP sender
+    And it holds a token-shaped value, a reserved namespace and a key with no namespace
+    When the declaration is contributed
+    Then its row keeps only the safe keys
+
+  @integration
+  Scenario: A session's event list leaves declaration rows out unless asked for
+    Given a session with a model call and a declaration row
+    When its events are listed with no kinds
+    Then only the model call is listed
+    And asking for the declaration kind lists the declaration
+
   @integration
   Scenario: A turn's first rows carry the set its prompt hook declared
     Given the prompt hook declares a set a moment after the prompt was submitted
@@ -32,6 +47,20 @@ Feature: Custom session attributes on coding agent cost
     When coding_session_events is read
     Then both rows carry the set the hook declared for their turn
     And a declaration never reaches back to a prompt an earlier declaration already followed
+
+  @integration
+  Scenario: A prompt hook's late declaration starts when it was made
+    Given the prompt hook declares a set more than 30 seconds after its prompt
+    When coding_session_events is read
+    Then the prompt and the calls before the declaration keep the set before it
+    And the calls after the declaration carry the new set
+
+  @integration
+  Scenario: A set declared outside the prompt hook starts when it was declared
+    Given langwatch ingest attributes declares a set just after a prompt
+    When coding_session_events is read
+    Then that prompt keeps the set before it
+    And the calls after the declaration carry the new set
 
   @integration
   Scenario: A row no declaration governs keeps the set stored on it

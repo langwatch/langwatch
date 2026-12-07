@@ -647,6 +647,24 @@ describe("CodingAgentSessionEventsMapProjection attribute declarations", () => {
     expect(row?.attributes).toEqual({ "kanban.conversation": "swift-otter" });
   });
 
+  /** @scenario The server drops what the CLI would refuse */
+  it("drops token-shaped values, reserved namespaces and keys with no namespace", () => {
+    const row = makeProjection().mapCodingAgentSessionLogFactsContributed(
+      declaration(
+        JSON.stringify({
+          "laze.channel": "deploys",
+          "laze.token": "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
+          "laze.key": "sk-" + "ant-api03-Xy9Zw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg",
+          "gen_ai.system": "anthropic",
+          conversation: "no-namespace",
+        }),
+        true,
+      ),
+    );
+
+    expect(row?.attributes).toEqual({ "laze.channel": "deploys" });
+  });
+
   it("keeps any other declaration, an empty one included, as its own kind", () => {
     const row = makeProjection().mapCodingAgentSessionLogFactsContributed(declaration("{}"));
 

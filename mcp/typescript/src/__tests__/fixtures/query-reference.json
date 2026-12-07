@@ -3285,7 +3285,7 @@
             {
               "name": "EventKind",
               "type": "LowCardinality(String)",
-              "description": "What kind of event this row is.",
+              "description": "What kind of event this row is. attributes_declared and prompt_attributes_declared rows are attribute declarations, not activity: filter on EventKind when counting events.",
               "unit": null,
               "gates": [],
               "available": true

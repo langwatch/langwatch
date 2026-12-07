@@ -24,6 +24,8 @@ const viewProvisioning = LangWatchQLViewProvisioningService.create();
 const SESSION_ID = "session-og";
 /** A session whose rows were stamped when written and that has no declaration rows. */
 const STAMPED_SESSION_ID = "session-stamped";
+/** A session whose declarations must not reach back to their prompt. */
+const LATE_SESSION_ID = "session-late";
 const NOW = Date.now();
 
 const at = (time: number) => new Date(time).toISOString().slice(0, 23).replace("T", " ");
@@ -69,6 +71,21 @@ const DECLARATIONS: { record: string; at: number; attributes: Record<string, str
   { record: "declare-b", at: T0 + 60_800, attributes: DEPLOYS },
   { record: "declare-c", at: T0 + 120_800, attributes: {} },
   { record: "declare-d", at: T0 + 125_800, attributes: { "laze.channel": "late" } },
+];
+
+/**
+ * Declarations that do not reach back: a prompt hook's set made more than 30 s after its prompt,
+ * and a set declared outside the prompt hook just after a prompt.
+ */
+const LATE_ROWS: [string, number, string, Record<string, string>][] = [
+  ["declare-before", T0 - 10_000, "attributes_declared", { "laze.channel": "before" }],
+  ["prompt-e", T0, "user_prompt", {}],
+  ["call-e1", T0 + 300, "model_call", {}],
+  ["declare-e", T0 + 40_000, "prompt_attributes_declared", { "laze.channel": "late" }],
+  ["call-e2", T0 + 41_000, "model_call", {}],
+  ["prompt-f", T0 + 60_000, "user_prompt", {}],
+  ["declare-f", T0 + 60_500, "attributes_declared", { "laze.channel": "handover" }],
+  ["call-f1", T0 + 61_000, "model_call", {}],
 ];
 
 describe("given one session that talks in a Kanban conversation and a Laze channel", () => {
@@ -125,6 +142,9 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
         attributes: OTTER,
         sessionId: STAMPED_SESSION_ID,
       }),
+      ...LATE_ROWS.map(([record, atMs, kind, attributes]) =>
+        row(a, record, atMs, kind, { attributes, sessionId: LATE_SESSION_ID }),
+      ),
     ]);
 
     await mapPostgresIntoClickHouse({ harness, postgres });
@@ -176,6 +196,33 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
     );
 
     expect(rows).toEqual([{ Attributes: OTTER }]);
+  });
+
+  const lateSessionRows = () =>
+    selectRows<{ RecordId: string; Attributes: Record<string, string> }>(
+      tenantA,
+      `SELECT trimRight(RecordId, '0') AS RecordId, Attributes FROM ${database}.coding_session_events ` +
+        `WHERE SessionId = '${LATE_SESSION_ID}' AND EventKind IN ('user_prompt', 'model_call') ` +
+        `ORDER BY TimeUnixMs`,
+    );
+
+  /** @scenario A prompt hook's late declaration starts when it was made */
+  it("leaves a prompt more than 30 seconds before the declaration with the set before it", async () => {
+    const a = harness.tenantA.tenantId;
+    expect((await lateSessionRows()).slice(0, 3)).toEqual([
+      { RecordId: `${a}-prompt-e`, Attributes: { "laze.channel": "before" } },
+      { RecordId: `${a}-call-e1`, Attributes: { "laze.channel": "before" } },
+      { RecordId: `${a}-call-e2`, Attributes: { "laze.channel": "late" } },
+    ]);
+  });
+
+  /** @scenario A set declared outside the prompt hook starts when it was declared */
+  it("starts a set declared outside the prompt hook at its own time", async () => {
+    const a = harness.tenantA.tenantId;
+    expect((await lateSessionRows()).slice(3)).toEqual([
+      { RecordId: `${a}-prompt-f`, Attributes: { "laze.channel": "late" } },
+      { RecordId: `${a}-call-f1`, Attributes: { "laze.channel": "handover" } },
+    ]);
   });
 
   /** @scenario "A dashboard groups a session's cost by an attribute" */

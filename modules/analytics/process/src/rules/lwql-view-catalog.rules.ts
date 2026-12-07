@@ -2511,36 +2511,29 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
 };
 
 /**
- * Attribute declarations with the time each takes effect, worked out when read. A prompt hook's
- * set starts at the session's newest prompt in the 30 seconds before it, never one an earlier
- * declaration already followed. Spec: specs/coding-agent/session-attributes.feature
+ * Per session, when each declared set takes effect (`TimeUnixMs`) and the sets (`Attributes`).
+ * One aggregation and a plain join, so a session filter reaches it. A prompt hook's set starts
+ * at the newest prompt within 30 s, if no earlier declaration followed it.
  */
 function attributeDeclarationsSql(table: string): string {
-  return `SELECT TenantId, SessionId, Attributes, DeclaredAt AS TimeUnixMs,
-  if(EventKind = 'prompt_attributes_declared'
-       AND PromptAt >= DeclaredAt - toIntervalSecond(30)
-       AND PromptAt > PreviousAt,
-     PromptAt, DeclaredAt) AS EffectiveAt
+  return `SELECT TenantId, SessionId,
+  arrayMap(
+    (declared, i) -> if(
+      declared.2
+        AND arrayLast(prompt -> prompt <= declared.1, Prompts) >= declared.1 - toIntervalSecond(30)
+        AND arrayLast(prompt -> prompt <= declared.1, Prompts) > if(i = 1, toDateTime64(0, 3), Declarations[i - 1].1),
+      arrayLast(prompt -> prompt <= declared.1, Prompts),
+      declared.1),
+    Declarations, arrayEnumerate(Declarations)) AS TimeUnixMs,
+  arrayMap(declared -> declared.3, Declarations) AS Attributes
 FROM (
-  SELECT d.TenantId AS TenantId, d.SessionId AS SessionId, d.EventKind AS EventKind,
-    d.Attributes AS Attributes, d.TimeUnixMs AS DeclaredAt, d.PreviousAt AS PreviousAt,
-    p.TimeUnixMs AS PromptAt
-  FROM (
-    SELECT TenantId, SessionId, EventKind, Attributes, TimeUnixMs,
-      lagInFrame(TimeUnixMs, 1, toDateTime64(0, 3)) OVER (
-        PARTITION BY TenantId, SessionId ORDER BY TimeUnixMs
-        ROWS BETWEEN 1 PRECEDING AND CURRENT ROW
-      ) AS PreviousAt
-    FROM (
-      SELECT DISTINCT TenantId, SessionId, EventKind, Attributes, TimeUnixMs
-      FROM ${table}
-      WHERE EventKind IN ('attributes_declared', 'prompt_attributes_declared')
-    )
-  ) AS d
-  ASOF LEFT JOIN (
-    SELECT TenantId, SessionId, TimeUnixMs FROM ${table} WHERE EventKind = 'user_prompt'
-  ) AS p
-  ON p.TenantId = d.TenantId AND p.SessionId = d.SessionId AND d.TimeUnixMs >= p.TimeUnixMs
+  SELECT TenantId, SessionId,
+    arraySort(groupArrayIf(TimeUnixMs, EventKind = 'user_prompt')) AS Prompts,
+    arraySort(declared -> declared.1, groupArrayIf(
+      (TimeUnixMs, EventKind = 'prompt_attributes_declared', Attributes), EventKind != 'user_prompt')) AS Declarations
+  FROM ${table}
+  WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')
+  GROUP BY TenantId, SessionId
 )`;
 }
 
@@ -2565,13 +2558,12 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
   join: {
     table: "coding_agent_session_events",
     alias: "declared",
-    kind: "ASOF LEFT",
+    kind: "LEFT",
     select: attributeDeclarationsSql,
     on:
       `declared.\`TenantId\` = ${LWQL_SOURCE_ALIAS}.\`TenantId\` AND ` +
-      `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\` AND ` +
-      `${LWQL_SOURCE_ALIAS}.\`TimeUnixMs\` >= declared.\`EffectiveAt\``,
-    onSourceColumns: { primary: ["TenantId", "SessionId", "TimeUnixMs"] },
+      `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\``,
+    onSourceColumns: { primary: ["TenantId", "SessionId"] },
     sourceColumns: ["TenantId", "SessionId", "EventKind", "Attributes", "TimeUnixMs"],
   },
   columns: [
@@ -2603,7 +2595,8 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
     {
       name: "EventKind",
       type: "LowCardinality(String)",
-      description: "What kind of event this row is.",
+      description:
+        "What kind of event this row is. attributes_declared and prompt_attributes_declared rows are attribute declarations, not activity: filter on EventKind when counting events.",
       sourceColumns: ["EventKind"],
     },
     {
@@ -2920,16 +2913,18 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
       type: "Map(String, String)",
       description:
         "Custom attributes of the turn the event belongs to, as a tool declared them for the session (for example Attributes['kanban.conversation'] or Attributes['laze.channel']). Keys are <namespace>.<name>; empty when nothing was declared. Declarations are rows of their own, EventKind attributes_declared or prompt_attributes_declared.",
-      sourceColumns: ["Attributes"],
+      sourceColumns: ["Attributes", "TimeUnixMs"],
       joinedSourceColumns: ["Attributes", "TimeUnixMs"],
-      // A row no declaration governs keeps the set stored on it, so rows stamped
-      // when they were written still read back with their set.
-      expression: (source, joined) =>
-        plainStringMapSql(
+      // The newest declaration that took effect at or before the row; a row no
+      // declaration governs keeps the set stored on it (rows stamped when written).
+      expression: (source, joined) => {
+        const governing = `arrayLastIndex(at -> at <= ${source("TimeUnixMs")}, ${joined!("TimeUnixMs")})`;
+        return plainStringMapSql(
           contentFilteredMapSql(
-            `if(${joined!("TimeUnixMs")} = toDateTime64(0, 3), ${source("Attributes")}, ${joined!("Attributes")})`,
+            `if(${governing} = 0, ${source("Attributes")}, arrayElement(${joined!("Attributes")}, ${governing}))`,
           ),
-        ),
+        );
+      },
     },
   ],
 };

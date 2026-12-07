@@ -31833,7 +31833,7 @@ There are two ways to declare them, both with the Claude Code plugin and the `la
 
 The hook runs a moment after the prompt was submitted, so a provider's set starts at that prompt. LangWatch keeps each declaration as an event of its own and works out which set each event carries when you query, so the prompt's own event and the turn's first model calls carry the set even when they reach LangWatch before the declaration does.
 
-The declaration must reach LangWatch within 30 seconds of its prompt, and that prompt must come after the previous declaration. Otherwise it starts at its own arrival, and the turn's earlier events keep the set before it.
+The declaration must be made within 30 seconds of its prompt, by the clock of the machine running the session, and that prompt must come after the previous declaration. Otherwise it starts at the moment it was made, and the turn's earlier events keep the set before it. When it reaches LangWatch does not matter.
 
 Each declaration replaces the set before it. Keys are `<namespace>.<name>` in lowercase, up to 64 characters and 16 keys, and cannot use the `langwatch`, `session`, `vcs`, `gen_ai`, `user`, `claude_code`, `codex`, `otel`, `service`, `telemetry`, `event` or `prompt` namespaces. Values are strings of up to 200 characters. Values that look like keys or tokens are dropped.
 

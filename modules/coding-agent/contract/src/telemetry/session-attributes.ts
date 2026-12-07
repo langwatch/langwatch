@@ -56,6 +56,11 @@ export type SessionAttributes = Record<string, string>;
  */
 export const ATTRIBUTES_DECLARED_EVENT_KIND = "attributes_declared";
 export const PROMPT_ATTRIBUTES_DECLARED_EVENT_KIND = "prompt_attributes_declared";
+/** Both declaration kinds. The session-events read leaves them out unless asked for by kind. */
+export const ATTRIBUTE_DECLARATION_EVENT_KINDS: readonly string[] = [
+  ATTRIBUTES_DECLARED_EVENT_KIND,
+  PROMPT_ATTRIBUTES_DECLARED_EVENT_KIND,
+];
 
 function looksLikeSecret(value: string): boolean {
   if (SECRET_PATTERNS.some((pattern) => pattern.test(value))) return true;
