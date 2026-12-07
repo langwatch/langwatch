@@ -1084,6 +1084,7 @@ export const APP_ERROR_CODES = [
   "validation_error",
   "virtual_key_expiry_in_past",
   "virtual_key_not_found",
+  "virtual_key_provider_credential_destination_refused",
   "voice_agents_disabled",
   "voice_call_record_not_ready",
   "voice_conversation_mismatch",

@@ -163,7 +163,8 @@ func TestControlPlaneMaterialiserEmitsTheBudgetContract(t *testing.T) {
 
 	for _, needle := range []string{
 		`principal_id`,
-		`providers_allowed: config.providersAllowed`,
+		`providers_allowed: routing.providersAllowed`,
+		`this.scopeRouting(vk, config.providersAllowed)`,
 		`routing_mode: routingModeToWire(vk.routingMode)`,
 	} {
 		if !strings.Contains(src, needle) {

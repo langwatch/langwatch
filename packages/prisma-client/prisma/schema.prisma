@@ -5965,6 +5965,11 @@ model VirtualKey {
   lineageUserId   String?
   lineageApiKeyId String?
 
+  // The key's own provider credential, or null. The secret fields rest sealed
+  // with the deployment's credentials cipher in `sealedKeys`; kind, base URL and
+  // models sit beside them in clear for reads. A key with one routes only to it.
+  providerCredential Json?
+
   @@unique([hashedSecret])
   @@unique([organizationId, externalId])
   @@index([organizationId])
