@@ -15,6 +15,7 @@ import {
   defaultVirtualKeyConfig,
   identityPatchData,
   parseVirtualKeyConfig,
+  providerCredentialKeysFromInput,
   virtualKeyConfigSchema,
   translateExternalIdConflict,
   VirtualKeyRevokedError,
@@ -225,6 +226,9 @@ export class VirtualKeyProvisioningService {
         routingPolicyId: input.routingPolicyId ?? null,
         routingMode,
         purpose: input.purpose,
+        providerCredential: input.providerCredential
+          ? providerCredentialKeysFromInput(input.providerCredential)
+          : null,
       },
       tx,
     );
@@ -364,6 +368,13 @@ export class VirtualKeyProvisioningService {
         ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
         traceProjectId: plan.traceProjectId,
         routingMode: plan.routingMode,
+        ...(input.providerCredential === undefined
+          ? {}
+          : {
+              providerCredential: input.providerCredential
+                ? providerCredentialKeysFromInput(input.providerCredential)
+                : null,
+            }),
       },
       tx,
     );

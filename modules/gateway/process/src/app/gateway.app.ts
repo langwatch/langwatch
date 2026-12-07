@@ -1339,6 +1339,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       },
     };
     const config = GatewayConfigMaterialiserService.create({
+      ownCredentials: repositories.virtualKeys,
       scopeResolution: controlPlane.internalScopeResolution,
       projects: setup.dependencies.projects,
       chRepo: controlPlane.budgetSpend ?? null,

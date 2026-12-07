@@ -94,6 +94,10 @@ import type {
 } from "./gateway.rows.ts";
 import type { VirtualKeyConfig } from "./virtual-key-config.ts";
 import type {
+  GatewayVirtualKeyProviderCredentialDto,
+  VirtualKeyProviderCredentialInput,
+} from "./virtual-key-provider-credential.ts";
+import type {
   VirtualKeyApiApplicableBudgetsInput,
   VirtualKeyBudgetInput,
 } from "./virtual-key.schemas.ts";
@@ -122,6 +126,7 @@ export type GatewayVirtualKeySnakeDto = {
   routing_policy_id: string | null;
   routing_mode: "none" | "fallback_all" | "policy";
   config: unknown;
+  provider_credential: GatewayVirtualKeyProviderCredentialDto | null;
   revision: string;
   created_at: string;
   updated_at: string;
@@ -164,6 +169,8 @@ export type GatewayVirtualKeyCreateCommand = Readonly<{
   config?: Partial<VirtualKeyConfig>;
   externalId?: string | null;
   metadata?: Record<string, string>;
+  /** The key's own provider credential: it then routes only to it. */
+  providerCredential?: VirtualKeyProviderCredentialInput;
   actorUserId: string;
   /** Anything other than USER marks the key product-managed. */
   purpose?: "USER" | "LANGY" | "CONNECT";
@@ -189,6 +196,8 @@ export type GatewayVirtualKeyUpdateCommand = Readonly<{
   config?: Partial<VirtualKeyConfig>;
   externalId?: string | null;
   metadata?: Record<string, string>;
+  /** Undefined leaves it alone; a value replaces it in place; null clears it. */
+  providerCredential?: VirtualKeyProviderCredentialInput | null;
 }>;
 
 /** One key addressed by id inside its organization, by the person asking. */

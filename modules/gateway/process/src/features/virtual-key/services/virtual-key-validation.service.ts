@@ -8,6 +8,7 @@ import {
   type GatewayCredentialRequester,
   type ScopeInput,
   type VirtualKeyBudgetInput,
+  type VirtualKeyProviderCredentialInput,
   type VirtualKeyWithScopes,
   serializeRowForAudit,
   type GatewayAuditJson,
@@ -88,6 +89,8 @@ export type CreateVirtualKeyInput = {
   purpose?: "USER" | "LANGY" | "CONNECT";
   /** The API key and person the create came in as, where its lineage starts (ADR-210). */
   requestedBy?: GatewayCredentialRequester;
+  /** The key's own provider credential: it then routes only to it. */
+  providerCredential?: VirtualKeyProviderCredentialInput;
 };
 
 export type UpdateVirtualKeyInput = {
@@ -120,6 +123,8 @@ export type UpdateVirtualKeyInput = {
    * it; null archives it.
    */
   budget?: VirtualKeyBudgetInput | null;
+  /** Undefined leaves the key's own credential alone, a value replaces it, null clears it. */
+  providerCredential?: VirtualKeyProviderCredentialInput | null;
 };
 
 export type RotateVirtualKeyInput = {

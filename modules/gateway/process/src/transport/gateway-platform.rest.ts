@@ -403,6 +403,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       config: input.config,
       externalId: input.external_id,
       metadata: input.metadata,
+      providerCredential: input.provider_credential,
       actorUserId,
       revealOnce: input.reveal_once === true,
       requestedBy,
@@ -507,6 +508,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       config: input.config,
       externalId: input.external_id,
       metadata: input.metadata,
+      providerCredential: input.provider_credential,
     });
     return { virtual_key: await app.toVirtualKeySnakeDto(updated) };
   })

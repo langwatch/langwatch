@@ -6984,7 +6984,8 @@ Body (only `name` is required):
   "routing_policy_id": null,
   "expires_at": "2026-09-01T00:00:00.000Z",
   "budget": { "limit_usd": "25", "window": "month", "on_breach": "block" },
-  "config": { "providersAllowed": ["mp_openai..."] }
+  "config": { "providersAllowed": ["mp_openai..."] },
+  "provider_credential": { "kind": "anthropic", "api_key": "sk-ant-...", "models": ["claude-sonnet-4-5"] }
 }
 ```
 
@@ -6999,6 +7000,7 @@ Body (only `name` is required):
 - `trace_project_archived` says the project the key traces into has been deleted. The key goes on sending its traces there, so the data stays whole and reappears if the project is restored, and traffic is never refused for it. Point the key somewhere else if that is not what you want.
 - `budget` creates a budget atomically with the key and manages exactly that row on later updates: the key can never exist without the cap you asked for. Windows: `day`, `week`, `month`.
 - `routing_mode` is one of `none` (default: no silent failover), `fallback_all`, or `policy` (requires `routing_policy_id`).
+- `provider_credential` gives the key its own provider credential. The key then routes only to it, and no other key reaches it. It is write-only: reads answer `{ "kind", "base_url", "models", "updated_at" }` and never the secret. Kinds and fields: [Bring your own provider key](/ai-gateway/virtual-keys#bring-your-own-provider-key).
 - `expires_at` is when the key stops serving. Omit it and the key never expires. A date already in the past is refused with `virtual_key_expiry_in_past`. After the date, requests are refused with `virtual_key_expired` while `status` stays `active`, so read `expires_at` rather than the status to tell an expired key apart.
 
 Response `201`:
@@ -7047,10 +7049,13 @@ Body (all fields optional):
   "expires_at": "2026-10-01T00:00:00.000Z", // or null so it never expires
   "budget": { "limit_usd": "50", "window": "month" },
   "config": {/* partial, merges with existing */},
+  "provider_credential": { "kind": "openai", "api_key": "sk-..." }, // or null to clear it
 }
 ```
 
 `scopes` replaces the whole visibility set and requires `virtualKeys:manage` at every NEW scope. It does not move where the key's traces and spend land. `trace_project_id` does: omitting it leaves the destination alone, a value moves it, and explicit `null` re-resolves it under the create-time rules rather than clearing it.
+
+`provider_credential` follows the same three-way rule: omitted keeps it, a value replaces it in place on the same key, budget and spend, and `null` clears it.
 
 `budget: null` archives the key's own cap and retains its spend history; omitting `budget` leaves it alone. `expires_at` follows the same three-way rule: omitted leaves the date alone, `null` clears it, and a date moves it. An expired key accepts this patch like any other, which is how it goes back into service without a new secret.
 
@@ -16301,6 +16306,55 @@ langwatch vk revoke <vk_id>
 With a `langwatch login` key, `vk list`, `vk get` and `vk spend` answer for every virtual key the login can see, across projects. Add `--project <id|slug>` to narrow them to one project. A key created with no `--scope` lands in your personal project.
 
 `vk create` also takes `--scope org:<id>`, `--scope team:<id>`, `--trace-project <id>`, `--routing-policy <id>`, `--routing-mode none|fallback_all|policy`, `--principal-user <user_id>`, `--providers-allowed <ids>` and `--reveal-once`, which keeps the secret out of the output and returns a `reveal_id` the app reads exactly once, within 24 hours. `vk update <id>` changes the name, description, scopes, trace project, routing and budget, with `--clear-description`, `--clear-trace-project`, `--clear-routing-policy` and `--clear-budget` to unset them, and `--config-json <json>` or `--config-file <path>` to set the key's configuration.
+
+## Bring your own provider key
+
+A virtual key can carry its own provider credential. Use it when one key should spend on a provider account that is not configured on its project, for example a customer's own Anthropic account behind a shared agent. The key then reaches that credential only, and no other virtual key can reach it.
+
+Set it with `provider_credential` on create or on update over REST:
+
+```bash
+curl -sS https://app.langwatch.ai/api/gateway/v1/virtual-keys \
+  -H "X-Auth-Token: $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "acme-coding-agent",
+    "budget": { "limit_usd": "20", "window": "month", "on_breach": "block" },
+    "provider_credential": {
+      "kind": "anthropic",
+      "api_key": "sk-ant-...",
+      "models": ["claude-sonnet-4-5"]
+    }
+  }'
+```
+
+| `kind`                 | Fields                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| `anthropic`            | `api_key`                                                                                    |
+| `openai`               | `api_key`                                                                                    |
+| `gemini`               | `api_key`                                                                                    |
+| `openrouter`           | `api_key`                                                                                    |
+| `azure-openai`         | `api_key`, `endpoint`, `api_version`, optional `api_gateway_base_url`                         |
+| `bedrock`              | `region`, `access_key_id`, `secret_access_key`, optional `session_token`                      |
+| `anthropic-compatible` | `base_url`, optional `api_key`                                                               |
+| `openai-compatible`    | `base_url`, optional `api_key`                                                               |
+
+Every kind also takes an optional `models` list, the models the key may call. A `modelsAllowed` in the key's `config` takes precedence over it. A `base_url` must be `http` or `https` and goes through the same outbound address policy as a custom provider endpoint, so the hosted gateway refuses private and internal addresses.
+
+The credential is write-only. LangWatch encrypts it at rest with the deployment's `CREDENTIALS_SECRET`, and no read, CLI output, audit entry or idempotent replay carries it back. Reads show only what is set:
+
+```json
+"provider_credential": {
+  "kind": "anthropic",
+  "base_url": null,
+  "models": ["claude-sonnet-4-5"],
+  "updated_at": "2026-12-07T10:00:00.000Z"
+}
+```
+
+`PATCH /api/gateway/v1/virtual-keys/:id` with a new `provider_credential` replaces it in place: the key keeps its id, secret, budget and spend. `"provider_credential": null` clears it, and the key goes back to the providers of its scopes. Leaving the field out of a patch keeps it.
+
+Requests through the key work as for any key: the gateway translates between API shapes, so Claude Code on `/v1/messages` works with any kind, budgets refuse with `402 budget_exceeded`, and spend and traces land in the key's trace project.
 
 ## Manage keys over REST
 

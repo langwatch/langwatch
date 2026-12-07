@@ -23,6 +23,7 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import type { GatewayBudgetSpendRepository } from "../repositories/gateway-budget-spend.repository.ts";
+import type { GatewayVirtualKeyRepository } from "../repositories/gateway-virtual-key.repository.ts";
 import { keyScopesReachProject } from "../rules/gateway-a2a-target.rules.ts";
 import {
   type GatewayConfigAssembly,
@@ -36,7 +37,9 @@ import {
   resolvePolicySideOfBundle,
   routingModeToWire,
   type GatewayConfigPayload,
+  type ProviderSlot,
 } from "../rules/gateway-config-wire.rules.ts";
+import { ownCredentialProviderRow } from "../rules/virtual-key-provider-credential.rules.ts";
 import type { GatewayA2aTargetService } from "./gateway-a2a-target.service.ts";
 import { GatewayConnectUpstreamService } from "./gateway-connect-upstream.service.ts";
 import { GatewayDispatchChainService } from "./gateway-dispatch-chain.service.ts";
@@ -59,6 +62,9 @@ export type GatewayCustomKeys = Pick<
   "getGatewayCustomKeys" | "getGatewayKeysEpoch"
 >;
 
+/** A key's own provider credential, opened for its bundle only. */
+export type GatewayOwnCredentials = Pick<GatewayVirtualKeyRepository, "findProviderCredentialKeys">;
+
 const NO_KEYS: GatewayModelProviderCredentials = { readCustomKeys: () => ({}) };
 const PLAIN_KEYS: GatewayModelProviderCredentials = {
   readCustomKeys: (stored) => (isKeyBag(stored) ? stored : {}),
@@ -80,6 +86,7 @@ export class GatewayConfigMaterialiserService {
   private readonly traceExportKeys: GatewayTraceExportKeyService | undefined;
   private readonly a2aTargets: GatewayA2aTargetService | undefined;
   private readonly dispatch: GatewayDispatchChainService;
+  private readonly ownCredentials: GatewayOwnCredentials | undefined;
 
   private constructor(
     /** Which providers a key reaches, and in which dispatch order. */
@@ -94,6 +101,7 @@ export class GatewayConfigMaterialiserService {
       connectUpstream,
       traceExportKeys,
       a2aTargets,
+      ownCredentials,
     }: {
       scopeResolution: GatewayScopeResolutionService;
       projects: ProjectApi;
@@ -105,6 +113,7 @@ export class GatewayConfigMaterialiserService {
       connectUpstream: GatewayConnectUpstreamService | undefined;
       traceExportKeys: GatewayTraceExportKeyService | undefined;
       a2aTargets: GatewayA2aTargetService | undefined;
+      ownCredentials: GatewayOwnCredentials | undefined;
     },
   ) {
     this.scopeResolution = scopeResolution;
@@ -117,6 +126,7 @@ export class GatewayConfigMaterialiserService {
     this.connectUpstream = connectUpstream;
     this.traceExportKeys = traceExportKeys;
     this.a2aTargets = a2aTargets;
+    this.ownCredentials = ownCredentials;
     this.dispatch = GatewayDispatchChainService.create({ scopeResolution, connectUpstream });
   }
 
@@ -135,6 +145,8 @@ export class GatewayConfigMaterialiserService {
     traceExportKeys?: GatewayTraceExportKeyService | undefined;
     /** Absent only in tests: the bundle then carries no A2A targets. */
     a2aTargets?: GatewayA2aTargetService | undefined;
+    /** Absent only in tests: a key with its own credential then dispatches to nothing. */
+    ownCredentials?: GatewayOwnCredentials | undefined;
   }): GatewayConfigMaterialiserService {
     return new GatewayConfigMaterialiserService({
       scopeResolution: input.scopeResolution,
@@ -147,6 +159,7 @@ export class GatewayConfigMaterialiserService {
       connectUpstream: input.connectUpstream,
       traceExportKeys: input.traceExportKeys,
       a2aTargets: input.a2aTargets,
+      ownCredentials: input.ownCredentials,
     });
   }
 
@@ -223,18 +236,15 @@ export class GatewayConfigMaterialiserService {
   }
 
   async materialise(vk: VirtualKeyWithScopes): Promise<GatewayConfigPayload> {
-    const eligibleProviders = await this.scopeResolution.eligibleModelProvidersForVk(vk);
     const traceProject = await this.traceProjectOf(vk);
     const budgets = await this.applicableBudgets(vk, traceProject);
     const spendByBudgetId = await this.loadCurrentSpend(vk, budgets);
     const config = parseVirtualKeyConfig(vk.config);
-    const { providers, exclusions } = await this.dispatch.dispatchAndExclusions(
-      vk,
-      eligibleProviders,
-      config.providersAllowed,
-    );
+    const routing = vk.providerCredential
+      ? await this.ownCredentialRouting(vk)
+      : await this.scopeRouting(vk, config.providersAllowed);
+    const { slots, exclusions } = routing;
     const policySides = resolvePolicySideOfBundle(vk, config, this.assembly);
-    const slots = await this.providerSlots({ organizationId: vk.organizationId, providers });
     const { bundle, otlpToken, a2aTargets } = await this.persistedSlices(vk, traceProject, config);
 
     return {
@@ -269,8 +279,8 @@ export class GatewayConfigMaterialiserService {
         max_attempts: vk.routingMode === "NONE" ? 1 : config.fallback.maxAttempts,
       },
       model_aliases: policySides.modelAliases,
-      models_allowed: config.modelsAllowed,
-      providers_allowed: config.providersAllowed,
+      models_allowed: config.modelsAllowed ?? routing.modelsAllowed,
+      providers_allowed: routing.providersAllowed,
       routing_mode: routingModeToWire(vk.routingMode),
       ...exclusions,
       cache: { mode: config.cache.mode, ttl_s: config.cache.ttlS },
@@ -289,6 +299,50 @@ export class GatewayConfigMaterialiserService {
       vk_tags: config.metadata?.tags ?? [],
       expires_at: toExpiresAtWire(vk.expiresAt),
     };
+  }
+
+  /** Routing over the key's scope graph: the providers it reaches, then the hosted upstream. */
+  private async scopeRouting(vk: VirtualKeyWithScopes, providersAllowed: string[] | null) {
+    const eligibleProviders = await this.scopeResolution.eligibleModelProvidersForVk(vk);
+    const { providers, exclusions } = await this.dispatch.dispatchAndExclusions(
+      vk,
+      eligibleProviders,
+      providersAllowed,
+    );
+    const slots = await this.providerSlots({ organizationId: vk.organizationId, providers });
+    return { slots, exclusions, providersAllowed, modelsAllowed: null };
+  }
+
+  /**
+   * Routing for a key that carries its own credential: that one slot and nothing else, never a
+   * scope provider or the hosted upstream. A seal that will not open dispatches to nothing.
+   */
+  private async ownCredentialRouting(vk: VirtualKeyWithScopes) {
+    const keys =
+      (await this.ownCredentials?.findProviderCredentialKeys({
+        id: vk.id,
+        organizationId: vk.organizationId,
+      })) ?? null;
+    const exclusions = {
+      routing_excluded_providers: [],
+      access_excluded_providers: [],
+      routing_policy_name: vk.routingPolicy?.name ?? null,
+    };
+    if (!keys) {
+      logger.warn(
+        { virtualKeyId: vk.id },
+        "a virtual key's own provider credential would not open; its bundle dispatches to nothing",
+      );
+      return { slots: [], exclusions, providersAllowed: null, modelsAllowed: null };
+    }
+    const slot = buildProviderSlot({
+      mp: ownCredentialProviderRow({ virtualKey: vk, keys }),
+      index: 0,
+      credentialReader: PLAIN_KEYS,
+      assembly: this.assembly,
+    });
+    const slots: ProviderSlot[] = [keys.models ? { ...slot, models: keys.models } : slot];
+    return { slots, exclusions, providersAllowed: null, modelsAllowed: keys.models };
   }
 
   /** The slices other Gateway services own: cache rules, guardrails, export token, A2A targets. */

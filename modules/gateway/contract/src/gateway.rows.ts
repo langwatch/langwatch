@@ -11,6 +11,7 @@ import type {
   GatewayBudgetWindow,
 } from "./features/budget/gateway.budget.ts";
 import type { SpendUsage } from "./features/spend/gateway-spend.schemas.ts";
+import type { VirtualKeyProviderCredentialSummary } from "./virtual-key-provider-credential.ts";
 
 /** A Json column's value, mirroring the generated client's own shape. */
 export type GatewayJsonObject = { [Key in string]?: GatewayJsonValue };
@@ -226,6 +227,8 @@ export type GatewayVirtualKeyRecord = {
   lastUsedAt: Instant | null;
   routingPolicyId: string | null;
   routingMode: VirtualKeyRoutingMode;
+  /** The key's own provider credential, summary only; absent on a record built before it. */
+  providerCredential?: VirtualKeyProviderCredentialSummary | null;
   scopes: GatewayVirtualKeyScope[];
   principalUser: { id: string; name: string | null; email: string | null } | null;
   routingPolicy: {
