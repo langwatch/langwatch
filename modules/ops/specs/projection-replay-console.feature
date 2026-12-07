@@ -83,7 +83,7 @@ Feature: Projection replay from the operator console
   Scenario: A replay rebuilds a Redis-cached fold through its durable store
     Given a fold whose store is a Redis cache in front of its durable store
     When a replay rebuilds it
-    Then the rebuilt state is written to the durable store first, then cached in place of the old entry
+    Then the rebuilt state is written to the durable store, not the cache
 
   @unit @replay
   Scenario: A map projection's owner names the table a replay optimizes
