@@ -4,9 +4,10 @@ Feature: A platform call's provider usage reaches the spend ledger even when the
   usage to the gateway spend ledger (ADR-193). The provider has already answered
   and billed the call, so the call never fails on a ledger error. A write that
   fails is handed to the worker, which retries it until it lands or ends dead in
-  the outbox where an operator sees it; it is never logged and dropped. The
-  request id names the feature and the provider's response id, so a retry is one
-  ledger row.
+  the outbox where an operator sees it. Only when the hand-off fails too, or does
+  not answer within 5 seconds, is the usage logged with every figure instead, a
+  line an operator may need to act on. The request id names the feature and the
+  provider's response id, so a retry is one ledger row.
 
   @unit
   Scenario: A platform call's ledger write that fails once is retried and recorded exactly once
@@ -42,5 +43,5 @@ Feature: A platform call's provider usage reaches the spend ledger even when the
   Scenario: Platform call usage the hand-off cannot take either is logged with every figure
     Given a ledger write that fails and a hand-off that fails too or does not answer within 5 seconds
     When the provider answers
-    Then the call's answer reaches the caller unchanged, without waiting on the hand-off
+    Then the call's answer reaches the caller unchanged, after waiting on the hand-off at most 5 seconds
     And the usage is logged as not written to the ledger, with every figure it carried
