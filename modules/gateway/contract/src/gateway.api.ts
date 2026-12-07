@@ -969,6 +969,8 @@ export interface GatewayApi extends GatewayInternalProtocol {
     traceProjectId?: string | null;
     guardrailAttachments?: unknown;
     callerProjectId?: string;
+    /** The key carries its own provider credential, which needs provider manage. */
+    setsProviderCredential?: boolean;
   }): Promise<void>;
   /**
    * The update pre-flight: standing on the key, plus manage on any new scope.
@@ -982,6 +984,8 @@ export interface GatewayApi extends GatewayInternalProtocol {
     scopes?: readonly GatewayVirtualKeyScope[];
     traceProjectId?: string | null;
     guardrailAttachments?: unknown;
+    /** The update sets, replaces or clears the key's own provider credential. */
+    setsProviderCredential?: boolean;
   }): Promise<GatewayVirtualKeyRecord>;
   /** One permission on one of the key's existing scopes, over the same read. */
   authorizeVirtualKeyOperation(input: {

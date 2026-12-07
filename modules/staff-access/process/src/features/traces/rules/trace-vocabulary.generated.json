@@ -1479,6 +1479,7 @@
     "VirtualKeyCryptoError",
     "VirtualKeyExpiryInPastError",
     "VirtualKeyNotFoundError",
+    "VirtualKeyProviderCredentialDestinationRefusedError",
     "VirtualKeyProvidersAllowedEmptyError",
     "VirtualKeyProvidersNotInScopeError",
     "VirtualKeyRevokedError",

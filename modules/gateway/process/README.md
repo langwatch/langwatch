@@ -574,7 +574,7 @@ authorizeVirtualKeyScopeSelection(input: { actor: GatewayCaller; organizationId:
 The whole create pre-flight, including the guardrail references. A project credential names its project: a key for exactly that project needs create, not manage.
 
 ```typescript
-authorizeVirtualKeyCreate(input: { actor: GatewayCaller; /** A session's impersonator: no key is minted while one acts as a member. */ impersonatorId?: string | undefined; organizationId: string; scopes: readonly GatewayVirtualKeyScope[]; traceProjectId?: string | null; guardrailAttachments?: unknown; callerProjectId?: string; }): Promise<void>;
+authorizeVirtualKeyCreate(input: { actor: GatewayCaller; /** A session's impersonator: no key is minted while one acts as a member. */ impersonatorId?: string | undefined; organizationId: string; scopes: readonly GatewayVirtualKeyScope[]; traceProjectId?: string | null; guardrailAttachments?: unknown; callerProjectId?: string; /** The key carries its own provider credential, which needs provider manage. */ setsProviderCredential?: boolean; }): Promise<void>;
 ```
 
 #### `authorizeVirtualKeyUpdate`
@@ -582,7 +582,7 @@ authorizeVirtualKeyCreate(input: { actor: GatewayCaller; /** A session's imperso
 The update pre-flight: standing on the key, plus manage on any new scope. Answers the stored key it judged, so a caller that needs it does not read the row a second time.
 
 ```typescript
-authorizeVirtualKeyUpdate(input: { actor: GatewayCaller; organizationId: string; id: string; scopes?: readonly GatewayVirtualKeyScope[]; traceProjectId?: string | null; guardrailAttachments?: unknown; }): Promise<GatewayVirtualKeyRecord>;
+authorizeVirtualKeyUpdate(input: { actor: GatewayCaller; organizationId: string; id: string; scopes?: readonly GatewayVirtualKeyScope[]; traceProjectId?: string | null; guardrailAttachments?: unknown; /** The update sets, replaces or clears the key's own provider credential. */ setsProviderCredential?: boolean; }): Promise<GatewayVirtualKeyRecord>;
 ```
 
 #### `authorizeVirtualKeyOperation`
