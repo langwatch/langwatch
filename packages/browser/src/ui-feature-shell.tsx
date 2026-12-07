@@ -27,9 +27,10 @@ import {
 } from "@langwatch/browser-host/query-persistence";
 import { startUiQuerySync } from "@langwatch/browser-host/query-sync";
 import { SessionVersionWatch, sessionVersionFetch } from "@langwatch/browser-host/session-version";
-import { BrowserUiStorage, setUiStorage } from "@langwatch/browser-host/storage";
+import { BrowserUiStorage, readerUiStorage, setUiStorage } from "@langwatch/browser-host/storage";
 import { setUiFeedbackHost } from "@langwatch/browser-host/toaster";
 import { UiScopeHostProvider } from "@langwatch/browser-host/use-organization-team-project";
+import { setDrawerWidthStorage } from "@langwatch/design-system/drawer";
 import {
   focusManager,
   QueryClientContext,
@@ -387,6 +388,7 @@ export function createUiFeatureShell({
     // published to them here rather than read through the context.
     setUiFeedbackHost(resolved.feedback);
     setUiStorage(SHELL_UI_STORAGE);
+    setDrawerWidthStorage(readerUiStorage);
 
     // The one scope host every feature's shared hook reads, on every route; a
     // session with nothing resolved publishes none and the hook reads unresolved.

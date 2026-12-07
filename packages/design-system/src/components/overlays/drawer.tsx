@@ -10,5 +10,6 @@ export {
   setDrawerEndInset,
   useDrawerEndInset,
 } from "../../overlays/drawer-inset.ts";
+export { type DrawerWidthStorage, setDrawerWidthStorage } from "../../overlays/drawer-width.ts";
 export { useOverlayPortalTarget } from "../../overlays/portal-target.ts";
 export { DrawerGlassProvider } from "../../overlays/use-drawer-chrome.ts";

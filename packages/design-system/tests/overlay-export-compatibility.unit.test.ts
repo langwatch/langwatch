@@ -24,6 +24,7 @@ describe("overlay public exports", () => {
         "DrawerRoot",
         "RawDrawer",
         "setDrawerEndInset",
+        "setDrawerWidthStorage",
         "useDrawerEndInset",
         "useOverlayPortalTarget",
         "useReserveDrawerFocus",

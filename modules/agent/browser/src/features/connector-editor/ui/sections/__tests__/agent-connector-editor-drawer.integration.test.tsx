@@ -1,11 +1,14 @@
 /**
  * @vitest-environment jsdom
  * @see modules/agent/specs/scenario-connector-agent.feature
+ * @see modules/agent/specs/agent-editor-width.feature
  */
 
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+
+import { AGENT_EDITOR_WIDTH_KEY } from "../../../../../model/get-agent-editor-drawer.ts";
 
 vi.mock(
   "../../../../../behavior/agent-api.ts",
@@ -42,6 +45,9 @@ const { renderConnectorDrawer, resetConnectorState } =
   await import("./connector-editor.test-helpers.tsx");
 const { CALL_STARTER, SETUP_STARTER, TEARDOWN_STARTER } =
   await import("../../../model/connector-starters.ts");
+// After the reset, so a second drawer shares the connector drawer's remembered widths.
+const { Drawer } = await import("@langwatch/design-system/drawer");
+const { renderWithDesignSystem } = await import("@langwatch/design-system/testing");
 
 const CALL_CODE =
   'class Code:\n    def __call__(self, input: dict):\n        return {"reply": "hi"}\n';
@@ -412,6 +418,32 @@ describe("AgentConnectorEditorDrawer", () => {
 
       expect(screen.getByText("Name is required")).toBeInTheDocument();
       expect(createMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the reader widens the editor from its left edge", () => {
+    /** @scenario "An agent editor drawer can be resized and remembers the shared width" */
+    it("widens, and another agent editor drawer opens at that width", async () => {
+      renderConnectorDrawer();
+      const edge = await screen.findByRole("separator", { name: "Resize drawer" });
+      const wider = Number(edge.getAttribute("aria-valuenow")) + 16;
+
+      fireEvent.keyDown(edge, { key: "ArrowLeft" });
+
+      expect(edge).toHaveAttribute("aria-valuenow", String(wider));
+      cleanup();
+      renderWithDesignSystem(
+        <Drawer
+          title="Edit Code Agent"
+          onClose={() => undefined}
+          resizable
+          widthKey={AGENT_EDITOR_WIDTH_KEY}
+        />,
+      );
+      expect(screen.getByRole("separator", { name: "Resize drawer" })).toHaveAttribute(
+        "aria-valuenow",
+        String(wider),
+      );
     });
   });
 });
