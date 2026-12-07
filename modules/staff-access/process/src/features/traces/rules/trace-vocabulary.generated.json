@@ -2732,6 +2732,7 @@
     "virtual_key_expired",
     "virtual_key_expiry_in_past",
     "virtual_key_not_found",
+    "virtual_key_provider_credential_destination_refused",
     "virtual_key_revoked",
     "voice_agents_disabled",
     "voice_broker_unavailable",
