@@ -147,6 +147,31 @@ describe("registering through auth's door", () => {
     });
   });
 
+  describe("when the screening refuses the address", () => {
+    /** @scenario "The email door writes no account for a refused sign-up and answers that sign-ups are closed" */
+    it("refuses with the closed code after the link was opened, writing and linking no account", async () => {
+      const { users, organizations, service } = doors();
+      organizations.screenSignUp.mockResolvedValueOnce({
+        outcome: "screened",
+        screening: {
+          screeningId: "screening-1",
+          door: "email",
+          decision: "refuse",
+          decidedBy: "model",
+          signalIds: [],
+          underReview: false,
+          allowed: false,
+        },
+      });
+
+      await expect(service.register(signUp({ email: "xkqzvbtw@gmail.com" }))).rejects.toMatchObject(
+        { code: "auth_sign_up_closed" },
+      );
+      expect(users.registerCredentialAccount).not.toHaveBeenCalled();
+      expect(organizations.linkSignUpScreening).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when the browser is on a web address the installation is not set up for", () => {
     /** @scenario "A sign-up on a web address the installation is not set up for writes no account" */
     it("refuses with the invalid origin code before the proof is spent or the account written", async () => {

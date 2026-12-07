@@ -144,6 +144,44 @@ describe("user.create.before", () => {
     });
   });
 
+  describe("when the screening refuses the address", () => {
+    const refusing = (screenSignUp: ReturnType<typeof screeningPolicy>["screenSignUp"]) =>
+      screenSignUp.mockResolvedValueOnce({
+        outcome: "screened",
+        screening: {
+          screeningId: "screening_1",
+          door: "social",
+          decision: "refuse",
+          decidedBy: "model",
+          signalIds: [],
+          underReview: false,
+          allowed: false,
+        },
+      });
+
+    /** @scenario "Google, GitHub and SSO sign-ups the screening refuses create no account" */
+    it("refuses with the closed code the sign-in error page renders", async () => {
+      const { create, screenSignUp } = userCreateBefore({ verdict: ADMITTED });
+      refusing(screenSignUp);
+
+      await expect(create("xkqzvbtw@gmail.com")).rejects.toMatchObject({
+        body: { code: "auth_sign_up_closed", message: "auth_sign_up_closed" },
+      });
+    });
+
+    /** @scenario "A sign-up an organization's own connection vouches for is let in, not refused" */
+    it("lets an address its organization's own connection governs in", async () => {
+      const { create, screenSignUp, findGoverningConnections } = userCreateBefore({
+        verdict: ADMITTED,
+        governingConnections: [{ connectionId: "ssoc_acme", methodId: "ssoc_acme" }],
+      });
+      refusing(screenSignUp);
+
+      await expect(create("kim@acme.example")).resolves.toBeUndefined();
+      expect(findGoverningConnections).toHaveBeenCalledWith({ email: "kim@acme.example" });
+    });
+  });
+
   describe("when the account being created is deactivated", () => {
     it("blocks it before the policy is asked", async () => {
       const { create, checkSignUp } = userCreateBefore({ verdict: ADMITTED });

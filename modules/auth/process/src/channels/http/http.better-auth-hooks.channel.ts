@@ -123,12 +123,33 @@ export function createBeforeUserCreateHook({
       return false;
     }
     await refuseRestrictedSignUp({ email: user.email, policy, findGoverningConnections });
-    // Watch mode only: the screening records its verdict and refuses nobody (ADR-223).
-    request.noteScreening(await policy.screenSignUp(socialScreeningOf({ user, request })));
+    const screening = await policy.screenSignUp(socialScreeningOf({ user, request }));
+    request.noteScreening(screening);
+    await refuseClosedSignUp({ email: user.email, screening, findGoverningConnections });
     // Org auto-assignment happens in the after-create hook so that we have a
     // real user id to link with.
     return undefined;
   };
+}
+
+/**
+ * In enforce, the screening's refusal (ADR-223 decision 4); an organization's own connection
+ * vouches past it as past the policy, and the account it lets in waits on review.
+ */
+async function refuseClosedSignUp({
+  email,
+  screening,
+  findGoverningConnections,
+}: {
+  email: string;
+  screening: SignUpScreeningResult;
+  findGoverningConnections: FindGoverningConnections;
+}): Promise<void> {
+  if (screening.outcome !== "screened" || screening.screening.allowed) return;
+  if ((await findGoverningConnections({ email })).length > 0) return;
+  logger.warn("Refused sign-up: the sign-up screening refused it");
+  const { code } = signUpRefusalFor({ reason: "closed" });
+  throw APIError.from("FORBIDDEN", { code, message: code });
 }
 
 /** The one-account-per-inbox refusal, which no organization's connection vouches past. */

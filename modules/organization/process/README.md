@@ -2810,7 +2810,7 @@ interface Output {
 
 ### `signUpScreening`
 
-Contract `../contract/src/sign-up-screening.ts:209`, router `src/transport/sign-up-screening.trpc.ts:14`.
+Contract `../contract/src/sign-up-screening.ts:229`, router `src/transport/sign-up-screening.trpc.ts:14`.
 
 | Procedure                 | Kind     | Gate                             | Input                           | Output |
 | ------------------------- | -------- | -------------------------------- | ------------------------------- | ------ |
@@ -2819,11 +2819,11 @@ Contract `../contract/src/sign-up-screening.ts:209`, router `src/transport/sign-
 
 ```typescript
 // signUpScreening.reviews
-// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:199
+// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:219
 interface Input {
   userIds: string[];
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:212
+// Output: inline, ../contract/src/sign-up-screening.ts:232
 type Output = {
   userId: string;
   screeningId: string;
@@ -2833,11 +2833,11 @@ type Output = {
 }[];
 
 // signUpScreening.accept
-// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:206
+// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:226
 interface Input {
   userId: string;
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:215
+// Output: inline, ../contract/src/sign-up-screening.ts:235
 interface Output {
   accepted: number;
 }
@@ -3032,19 +3032,19 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 ### Pipeline `signup_screening` (aggregate `signup_screening`)
 
-Declared at `src/eventing/sign-up-screening.pipeline.ts:98`. Events: `signUpScreenedEventSchema`, `signUpScreeningAcceptedEventSchema`, `signUpScreeningSwitchedOffEventSchema`.
+Declared at `src/eventing/sign-up-screening.pipeline.ts:99`. Events: `signUpScreenedEventSchema`, `signUpScreeningAcceptedEventSchema`, `signUpScreeningSwitchedOffEventSchema`, `signUpScreeningRefusedEventSchema`.
 
 | Kind            | Name                               | Handles                                                                                         | Declared at                                      |
 | --------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| command         | `recordSignUpScreened`             | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:107` |
-| command         | `acceptSignUpScreening`            | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:108` |
-| command         | `recordSignUpScreeningSwitchedOff` | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:109` |
-| process manager | `signUpRefusalDigest`              | every 15 min (`SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS = 15 * 60 * 1000`); intents `digest` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:128` |
-| process manager | `signUpAttemptSweep`               | every 1 d (`SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:138` |
-| subscriber      | `signUpScreenedCard`               | `lw.organization.sign_up_screened` from [organization](../README.md)                            | `src/eventing/sign-up-screening.pipeline.ts:111` |
-| subscriber      | `signUpScreenedTrace`              | `lw.organization.sign_up_screened` from [organization](../README.md)                            | `src/eventing/sign-up-screening.pipeline.ts:121` |
-| peer subscriber | `signUpAttemptsUserErased`         | `lw.user.erased` from [user](../../user/README.md)                                              | `src/eventing/sign-up-screening.pipeline.ts:150` |
-| peer subscriber | `signUpReviewUserDeactivated`      | `lw.user.deactivated` from [user](../../user/README.md)                                         | `src/eventing/sign-up-screening.pipeline.ts:156` |
+| command         | `recordSignUpScreened`             | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:109` |
+| command         | `acceptSignUpScreening`            | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:110` |
+| command         | `recordSignUpScreeningSwitchedOff` | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:111` |
+| process manager | `signUpRefusalDigest`              | every 15 min (`SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS = 15 * 60 * 1000`); intents `digest` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:130` |
+| process manager | `signUpAttemptSweep`               | every 1 d (`SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:140` |
+| subscriber      | `signUpScreenedCard`               | `lw.organization.sign_up_screened` from [organization](../README.md)                            | `src/eventing/sign-up-screening.pipeline.ts:113` |
+| subscriber      | `signUpScreenedTrace`              | `lw.organization.sign_up_screened` from [organization](../README.md)                            | `src/eventing/sign-up-screening.pipeline.ts:123` |
+| peer subscriber | `signUpAttemptsUserErased`         | `lw.user.erased` from [user](../../user/README.md)                                              | `src/eventing/sign-up-screening.pipeline.ts:152` |
+| peer subscriber | `signUpReviewUserDeactivated`      | `lw.user.deactivated` from [user](../../user/README.md)                                         | `src/eventing/sign-up-screening.pipeline.ts:158` |
 
 ## Configuration
 

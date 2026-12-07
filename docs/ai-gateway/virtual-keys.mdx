@@ -131,6 +131,67 @@ With a `langwatch login` key, `vk list`, `vk get` and `vk spend` answer for ever
 
 `vk create` also takes `--scope org:<id>`, `--scope team:<id>`, `--trace-project <id>`, `--routing-policy <id>`, `--routing-mode none|fallback_all|policy`, `--principal-user <user_id>`, `--providers-allowed <ids>` and `--reveal-once`, which keeps the secret out of the output and returns a `reveal_id` the app reads exactly once, within 24 hours. `vk update <id>` changes the name, description, scopes, trace project, routing and budget, with `--clear-description`, `--clear-trace-project`, `--clear-routing-policy` and `--clear-budget` to unset them, and `--config-json <json>` or `--config-file <path>` to set the key's configuration.
 
+## Bring your own provider key
+
+A virtual key can carry its own provider credential. Use it when one key should spend on a provider account that is not configured on its project, for example a customer's own Anthropic account behind a shared agent. The key then reaches that credential only, and no other virtual key can reach it.
+
+Set it with `provider_credential` on create or on update over REST. Writing it needs the `gatewayProviders:manage` permission at every scope of the key, the same as adding a model provider. A project API key creates the key in its own project; an API key that reaches several projects sends `X-Project-Id` or `scopes`:
+
+```bash
+curl -sS https://app.langwatch.ai/api/gateway/v1/virtual-keys \
+  -H "X-Auth-Token: $LANGWATCH_API_KEY" \
+  -H "X-Project-Id: $LANGWATCH_PROJECT_ID" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "acme-coding-agent",
+    "budget": { "limit_usd": "20", "window": "month", "on_breach": "block" },
+    "provider_credential": {
+      "kind": "anthropic",
+      "api_key": "sk-ant-...",
+      "models": ["claude-sonnet-4-5"]
+    }
+  }'
+```
+
+| `kind`                 | Fields                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| `anthropic`            | `api_key`                                                                                    |
+| `openai`               | `api_key`                                                                                    |
+| `gemini`               | `api_key`                                                                                    |
+| `openrouter`           | `api_key`                                                                                    |
+| `azure-openai`         | `api_key`, `endpoint`, `api_version`, optional `api_gateway_base_url`                         |
+| `bedrock`              | `region`, `access_key_id`, `secret_access_key`, optional `session_token`                      |
+| `anthropic-compatible` | `base_url`, optional `api_key`                                                               |
+| `openai-compatible`    | `base_url`, optional `api_key`                                                               |
+
+Every kind also takes an optional `models` list, the models the key may call. A `modelsAllowed` in the key's `config` takes precedence over it. A `base_url` or `endpoint` must be `http` or `https`, carries no user name or password, and is checked on write against the same outbound address policy as a custom provider endpoint: the hosted gateway refuses private and internal addresses with `400 virtual_key_provider_credential_destination_refused`.
+
+The credential is write-only. LangWatch encrypts it at rest with the deployment's `CREDENTIALS_SECRET`, and no read, CLI output, audit entry or idempotent replay carries it back. Reads show only what is set:
+
+```json
+{
+  "provider_credential": {
+    "kind": "anthropic",
+    "base_url": null,
+    "models": ["claude-sonnet-4-5"],
+    "updated_at": "2026-12-07T10:00:00.000Z"
+  }
+}
+```
+
+`PATCH /api/gateway/v1/virtual-keys/:id` with a new `provider_credential` replaces it in place: the key keeps its id, secret, budget and spend. `"provider_credential": null` clears it, and the key goes back to the providers of its scopes. Leaving the field out of a patch keeps it.
+
+Requests through the key work as for any key: the gateway translates between API shapes, budgets refuse with `402 budget_exceeded`, and spend and traces land in the key's trace project. Name a model with the kind as its prefix to send it to the key's own credential. With the key created above, Claude Code runs through `/v1/messages`:
+
+```bash
+ANTHROPIC_BASE_URL=https://gateway.langwatch.ai \
+ANTHROPIC_API_KEY=vk-lw-... \
+ANTHROPIC_MODEL=anthropic/claude-sonnet-4-5 \
+claude -p "hello"
+```
+
+A key with an `openrouter` credential names models the OpenRouter way after the prefix, for example `openrouter/anthropic/claude-haiku-4.5`, and `GET /v1/models` lists them under that name.
+
 ## Manage keys over REST
 
 The management API lives under `/api/gateway/v1` and takes a LangWatch API key in the `X-Auth-Token` header.

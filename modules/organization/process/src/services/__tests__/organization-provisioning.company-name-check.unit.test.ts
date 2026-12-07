@@ -93,6 +93,7 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
           logger: createTestLogger().logger,
         }),
         companySeries: { windowHours: 48 },
+        mode: "watch",
       }),
       reviews: SignUpReviewService.create({ attempts, holds: reviews, now: nowInstant }),
       traces: SignUpScreeningTraceService.create({

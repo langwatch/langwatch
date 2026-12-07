@@ -1611,6 +1611,12 @@ from .get_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key import (
 from .get_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_metadata import (
     GetApiGatewayV1VirtualKeysByIdResponse200VirtualKeyMetadata,
 )
+from .get_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_provider_credential_type_0 import (
+    GetApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0,
+)
+from .get_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_provider_credential_type_0_kind import (
+    GetApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0Kind,
+)
 from .get_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_purpose import (
     GetApiGatewayV1VirtualKeysByIdResponse200VirtualKeyPurpose,
 )
@@ -1690,6 +1696,12 @@ from .get_api_gateway_v1_virtual_keys_response_200 import GetApiGatewayV1Virtual
 from .get_api_gateway_v1_virtual_keys_response_200_data_item import GetApiGatewayV1VirtualKeysResponse200DataItem
 from .get_api_gateway_v1_virtual_keys_response_200_data_item_metadata import (
     GetApiGatewayV1VirtualKeysResponse200DataItemMetadata,
+)
+from .get_api_gateway_v1_virtual_keys_response_200_data_item_provider_credential_type_0 import (
+    GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0,
+)
+from .get_api_gateway_v1_virtual_keys_response_200_data_item_provider_credential_type_0_kind import (
+    GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0Kind,
 )
 from .get_api_gateway_v1_virtual_keys_response_200_data_item_purpose import (
     GetApiGatewayV1VirtualKeysResponse200DataItemPurpose,
@@ -4927,6 +4939,30 @@ from .patch_api_gateway_v1_virtual_keys_by_id_body_config_trace_content import (
     PatchApiGatewayV1VirtualKeysByIdBodyConfigTraceContent,
 )
 from .patch_api_gateway_v1_virtual_keys_by_id_body_metadata import PatchApiGatewayV1VirtualKeysByIdBodyMetadata
+from .patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_0 import (
+    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type0,
+)
+from .patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_1 import (
+    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type1,
+)
+from .patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_2 import (
+    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type2,
+)
+from .patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_3 import (
+    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type3,
+)
+from .patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_4 import (
+    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type4,
+)
+from .patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_5 import (
+    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type5,
+)
+from .patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_6 import (
+    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type6,
+)
+from .patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_7 import (
+    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type7,
+)
 from .patch_api_gateway_v1_virtual_keys_by_id_body_routing_mode import PatchApiGatewayV1VirtualKeysByIdBodyRoutingMode
 from .patch_api_gateway_v1_virtual_keys_by_id_body_scopes_item import PatchApiGatewayV1VirtualKeysByIdBodyScopesItem
 from .patch_api_gateway_v1_virtual_keys_by_id_body_scopes_item_scope_type import (
@@ -4938,6 +4974,12 @@ from .patch_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key import (
 )
 from .patch_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_metadata import (
     PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyMetadata,
+)
+from .patch_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_provider_credential_type_0 import (
+    PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0,
+)
+from .patch_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_provider_credential_type_0_kind import (
+    PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0Kind,
 )
 from .patch_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_purpose import (
     PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyPurpose,
@@ -7199,6 +7241,30 @@ from .post_api_gateway_v1_virtual_keys_body_config_trace_content import (
     PostApiGatewayV1VirtualKeysBodyConfigTraceContent,
 )
 from .post_api_gateway_v1_virtual_keys_body_metadata import PostApiGatewayV1VirtualKeysBodyMetadata
+from .post_api_gateway_v1_virtual_keys_body_provider_credential_type_0 import (
+    PostApiGatewayV1VirtualKeysBodyProviderCredentialType0,
+)
+from .post_api_gateway_v1_virtual_keys_body_provider_credential_type_1 import (
+    PostApiGatewayV1VirtualKeysBodyProviderCredentialType1,
+)
+from .post_api_gateway_v1_virtual_keys_body_provider_credential_type_2 import (
+    PostApiGatewayV1VirtualKeysBodyProviderCredentialType2,
+)
+from .post_api_gateway_v1_virtual_keys_body_provider_credential_type_3 import (
+    PostApiGatewayV1VirtualKeysBodyProviderCredentialType3,
+)
+from .post_api_gateway_v1_virtual_keys_body_provider_credential_type_4 import (
+    PostApiGatewayV1VirtualKeysBodyProviderCredentialType4,
+)
+from .post_api_gateway_v1_virtual_keys_body_provider_credential_type_5 import (
+    PostApiGatewayV1VirtualKeysBodyProviderCredentialType5,
+)
+from .post_api_gateway_v1_virtual_keys_body_provider_credential_type_6 import (
+    PostApiGatewayV1VirtualKeysBodyProviderCredentialType6,
+)
+from .post_api_gateway_v1_virtual_keys_body_provider_credential_type_7 import (
+    PostApiGatewayV1VirtualKeysBodyProviderCredentialType7,
+)
 from .post_api_gateway_v1_virtual_keys_body_routing_mode import PostApiGatewayV1VirtualKeysBodyRoutingMode
 from .post_api_gateway_v1_virtual_keys_body_scopes_item import PostApiGatewayV1VirtualKeysBodyScopesItem
 from .post_api_gateway_v1_virtual_keys_body_scopes_item_scope_type import (
@@ -7213,6 +7279,12 @@ from .post_api_gateway_v1_virtual_keys_by_id_disable_response_200_virtual_key im
 )
 from .post_api_gateway_v1_virtual_keys_by_id_disable_response_200_virtual_key_metadata import (
     PostApiGatewayV1VirtualKeysByIdDisableResponse200VirtualKeyMetadata,
+)
+from .post_api_gateway_v1_virtual_keys_by_id_disable_response_200_virtual_key_provider_credential_type_0 import (
+    PostApiGatewayV1VirtualKeysByIdDisableResponse200VirtualKeyProviderCredentialType0,
+)
+from .post_api_gateway_v1_virtual_keys_by_id_disable_response_200_virtual_key_provider_credential_type_0_kind import (
+    PostApiGatewayV1VirtualKeysByIdDisableResponse200VirtualKeyProviderCredentialType0Kind,
 )
 from .post_api_gateway_v1_virtual_keys_by_id_disable_response_200_virtual_key_purpose import (
     PostApiGatewayV1VirtualKeysByIdDisableResponse200VirtualKeyPurpose,
@@ -7284,6 +7356,12 @@ from .post_api_gateway_v1_virtual_keys_by_id_enable_response_200_virtual_key imp
 from .post_api_gateway_v1_virtual_keys_by_id_enable_response_200_virtual_key_metadata import (
     PostApiGatewayV1VirtualKeysByIdEnableResponse200VirtualKeyMetadata,
 )
+from .post_api_gateway_v1_virtual_keys_by_id_enable_response_200_virtual_key_provider_credential_type_0 import (
+    PostApiGatewayV1VirtualKeysByIdEnableResponse200VirtualKeyProviderCredentialType0,
+)
+from .post_api_gateway_v1_virtual_keys_by_id_enable_response_200_virtual_key_provider_credential_type_0_kind import (
+    PostApiGatewayV1VirtualKeysByIdEnableResponse200VirtualKeyProviderCredentialType0Kind,
+)
 from .post_api_gateway_v1_virtual_keys_by_id_enable_response_200_virtual_key_purpose import (
     PostApiGatewayV1VirtualKeysByIdEnableResponse200VirtualKeyPurpose,
 )
@@ -7345,6 +7423,12 @@ from .post_api_gateway_v1_virtual_keys_by_id_revoke_response_200_virtual_key imp
 )
 from .post_api_gateway_v1_virtual_keys_by_id_revoke_response_200_virtual_key_metadata import (
     PostApiGatewayV1VirtualKeysByIdRevokeResponse200VirtualKeyMetadata,
+)
+from .post_api_gateway_v1_virtual_keys_by_id_revoke_response_200_virtual_key_provider_credential_type_0 import (
+    PostApiGatewayV1VirtualKeysByIdRevokeResponse200VirtualKeyProviderCredentialType0,
+)
+from .post_api_gateway_v1_virtual_keys_by_id_revoke_response_200_virtual_key_provider_credential_type_0_kind import (
+    PostApiGatewayV1VirtualKeysByIdRevokeResponse200VirtualKeyProviderCredentialType0Kind,
 )
 from .post_api_gateway_v1_virtual_keys_by_id_revoke_response_200_virtual_key_purpose import (
     PostApiGatewayV1VirtualKeysByIdRevokeResponse200VirtualKeyPurpose,
@@ -7408,6 +7492,12 @@ from .post_api_gateway_v1_virtual_keys_by_id_rotate_response_200_virtual_key imp
 from .post_api_gateway_v1_virtual_keys_by_id_rotate_response_200_virtual_key_metadata import (
     PostApiGatewayV1VirtualKeysByIdRotateResponse200VirtualKeyMetadata,
 )
+from .post_api_gateway_v1_virtual_keys_by_id_rotate_response_200_virtual_key_provider_credential_type_0 import (
+    PostApiGatewayV1VirtualKeysByIdRotateResponse200VirtualKeyProviderCredentialType0,
+)
+from .post_api_gateway_v1_virtual_keys_by_id_rotate_response_200_virtual_key_provider_credential_type_0_kind import (
+    PostApiGatewayV1VirtualKeysByIdRotateResponse200VirtualKeyProviderCredentialType0Kind,
+)
 from .post_api_gateway_v1_virtual_keys_by_id_rotate_response_200_virtual_key_purpose import (
     PostApiGatewayV1VirtualKeysByIdRotateResponse200VirtualKeyPurpose,
 )
@@ -7467,6 +7557,12 @@ from .post_api_gateway_v1_virtual_keys_response_201 import PostApiGatewayV1Virtu
 from .post_api_gateway_v1_virtual_keys_response_201_virtual_key import PostApiGatewayV1VirtualKeysResponse201VirtualKey
 from .post_api_gateway_v1_virtual_keys_response_201_virtual_key_metadata import (
     PostApiGatewayV1VirtualKeysResponse201VirtualKeyMetadata,
+)
+from .post_api_gateway_v1_virtual_keys_response_201_virtual_key_provider_credential_type_0 import (
+    PostApiGatewayV1VirtualKeysResponse201VirtualKeyProviderCredentialType0,
+)
+from .post_api_gateway_v1_virtual_keys_response_201_virtual_key_provider_credential_type_0_kind import (
+    PostApiGatewayV1VirtualKeysResponse201VirtualKeyProviderCredentialType0Kind,
 )
 from .post_api_gateway_v1_virtual_keys_response_201_virtual_key_purpose import (
     PostApiGatewayV1VirtualKeysResponse201VirtualKeyPurpose,
@@ -11536,6 +11632,9 @@ from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_susp
 from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_1 import (
     SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1,
 )
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_2 import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType2,
+)
 from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_counts import (
     SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionCounts,
 )
@@ -12742,6 +12841,8 @@ __all__ = (
     "GetApiGatewayV1VirtualKeysByIdResponse200",
     "GetApiGatewayV1VirtualKeysByIdResponse200VirtualKey",
     "GetApiGatewayV1VirtualKeysByIdResponse200VirtualKeyMetadata",
+    "GetApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0",
+    "GetApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0Kind",
     "GetApiGatewayV1VirtualKeysByIdResponse200VirtualKeyPurpose",
     "GetApiGatewayV1VirtualKeysByIdResponse200VirtualKeyRoutingMode",
     "GetApiGatewayV1VirtualKeysByIdResponse200VirtualKeyScopesItem",
@@ -12784,6 +12885,8 @@ __all__ = (
     "GetApiGatewayV1VirtualKeysResponse200",
     "GetApiGatewayV1VirtualKeysResponse200DataItem",
     "GetApiGatewayV1VirtualKeysResponse200DataItemMetadata",
+    "GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0",
+    "GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0Kind",
     "GetApiGatewayV1VirtualKeysResponse200DataItemPurpose",
     "GetApiGatewayV1VirtualKeysResponse200DataItemRoutingMode",
     "GetApiGatewayV1VirtualKeysResponse200DataItemScopesItem",
@@ -14466,12 +14569,22 @@ __all__ = (
     "PatchApiGatewayV1VirtualKeysByIdBodyConfigRealtime",
     "PatchApiGatewayV1VirtualKeysByIdBodyConfigTraceContent",
     "PatchApiGatewayV1VirtualKeysByIdBodyMetadata",
+    "PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type0",
+    "PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type1",
+    "PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type2",
+    "PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type3",
+    "PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type4",
+    "PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type5",
+    "PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type6",
+    "PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type7",
     "PatchApiGatewayV1VirtualKeysByIdBodyRoutingMode",
     "PatchApiGatewayV1VirtualKeysByIdBodyScopesItem",
     "PatchApiGatewayV1VirtualKeysByIdBodyScopesItemScopeType",
     "PatchApiGatewayV1VirtualKeysByIdResponse200",
     "PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKey",
     "PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyMetadata",
+    "PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0",
+    "PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0Kind",
     "PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyPurpose",
     "PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyRoutingMode",
     "PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyScopesItem",
@@ -15514,6 +15627,14 @@ __all__ = (
     "PostApiGatewayV1VirtualKeysBodyConfigRealtime",
     "PostApiGatewayV1VirtualKeysBodyConfigTraceContent",
     "PostApiGatewayV1VirtualKeysBodyMetadata",
+    "PostApiGatewayV1VirtualKeysBodyProviderCredentialType0",
+    "PostApiGatewayV1VirtualKeysBodyProviderCredentialType1",
+    "PostApiGatewayV1VirtualKeysBodyProviderCredentialType2",
+    "PostApiGatewayV1VirtualKeysBodyProviderCredentialType3",
+    "PostApiGatewayV1VirtualKeysBodyProviderCredentialType4",
+    "PostApiGatewayV1VirtualKeysBodyProviderCredentialType5",
+    "PostApiGatewayV1VirtualKeysBodyProviderCredentialType6",
+    "PostApiGatewayV1VirtualKeysBodyProviderCredentialType7",
     "PostApiGatewayV1VirtualKeysBodyRoutingMode",
     "PostApiGatewayV1VirtualKeysBodyScopesItem",
     "PostApiGatewayV1VirtualKeysBodyScopesItemScopeType",
@@ -15521,6 +15642,8 @@ __all__ = (
     "PostApiGatewayV1VirtualKeysByIdDisableResponse200",
     "PostApiGatewayV1VirtualKeysByIdDisableResponse200VirtualKey",
     "PostApiGatewayV1VirtualKeysByIdDisableResponse200VirtualKeyMetadata",
+    "PostApiGatewayV1VirtualKeysByIdDisableResponse200VirtualKeyProviderCredentialType0",
+    "PostApiGatewayV1VirtualKeysByIdDisableResponse200VirtualKeyProviderCredentialType0Kind",
     "PostApiGatewayV1VirtualKeysByIdDisableResponse200VirtualKeyPurpose",
     "PostApiGatewayV1VirtualKeysByIdDisableResponse200VirtualKeyRoutingMode",
     "PostApiGatewayV1VirtualKeysByIdDisableResponse200VirtualKeyScopesItem",
@@ -15545,6 +15668,8 @@ __all__ = (
     "PostApiGatewayV1VirtualKeysByIdEnableResponse200",
     "PostApiGatewayV1VirtualKeysByIdEnableResponse200VirtualKey",
     "PostApiGatewayV1VirtualKeysByIdEnableResponse200VirtualKeyMetadata",
+    "PostApiGatewayV1VirtualKeysByIdEnableResponse200VirtualKeyProviderCredentialType0",
+    "PostApiGatewayV1VirtualKeysByIdEnableResponse200VirtualKeyProviderCredentialType0Kind",
     "PostApiGatewayV1VirtualKeysByIdEnableResponse200VirtualKeyPurpose",
     "PostApiGatewayV1VirtualKeysByIdEnableResponse200VirtualKeyRoutingMode",
     "PostApiGatewayV1VirtualKeysByIdEnableResponse200VirtualKeyScopesItem",
@@ -15569,6 +15694,8 @@ __all__ = (
     "PostApiGatewayV1VirtualKeysByIdRevokeResponse200",
     "PostApiGatewayV1VirtualKeysByIdRevokeResponse200VirtualKey",
     "PostApiGatewayV1VirtualKeysByIdRevokeResponse200VirtualKeyMetadata",
+    "PostApiGatewayV1VirtualKeysByIdRevokeResponse200VirtualKeyProviderCredentialType0",
+    "PostApiGatewayV1VirtualKeysByIdRevokeResponse200VirtualKeyProviderCredentialType0Kind",
     "PostApiGatewayV1VirtualKeysByIdRevokeResponse200VirtualKeyPurpose",
     "PostApiGatewayV1VirtualKeysByIdRevokeResponse200VirtualKeyRoutingMode",
     "PostApiGatewayV1VirtualKeysByIdRevokeResponse200VirtualKeyScopesItem",
@@ -15593,6 +15720,8 @@ __all__ = (
     "PostApiGatewayV1VirtualKeysByIdRotateResponse200",
     "PostApiGatewayV1VirtualKeysByIdRotateResponse200VirtualKey",
     "PostApiGatewayV1VirtualKeysByIdRotateResponse200VirtualKeyMetadata",
+    "PostApiGatewayV1VirtualKeysByIdRotateResponse200VirtualKeyProviderCredentialType0",
+    "PostApiGatewayV1VirtualKeysByIdRotateResponse200VirtualKeyProviderCredentialType0Kind",
     "PostApiGatewayV1VirtualKeysByIdRotateResponse200VirtualKeyPurpose",
     "PostApiGatewayV1VirtualKeysByIdRotateResponse200VirtualKeyRoutingMode",
     "PostApiGatewayV1VirtualKeysByIdRotateResponse200VirtualKeyScopesItem",
@@ -15617,6 +15746,8 @@ __all__ = (
     "PostApiGatewayV1VirtualKeysResponse201",
     "PostApiGatewayV1VirtualKeysResponse201VirtualKey",
     "PostApiGatewayV1VirtualKeysResponse201VirtualKeyMetadata",
+    "PostApiGatewayV1VirtualKeysResponse201VirtualKeyProviderCredentialType0",
+    "PostApiGatewayV1VirtualKeysResponse201VirtualKeyProviderCredentialType0Kind",
     "PostApiGatewayV1VirtualKeysResponse201VirtualKeyPurpose",
     "PostApiGatewayV1VirtualKeysResponse201VirtualKeyRoutingMode",
     "PostApiGatewayV1VirtualKeysResponse201VirtualKeyScopesItem",
@@ -17697,6 +17828,7 @@ __all__ = (
     "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension",
     "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType0",
     "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType2",
     "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionCounts",
     "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionFailedStepsItem",
     "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItem",

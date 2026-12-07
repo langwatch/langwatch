@@ -6,7 +6,7 @@
 import { defineTrpcContract, type Named } from "@langwatch/module";
 import { z } from "zod";
 
-/** `SIGN_UP_SCREENING`: `watch` records each verdict and refuses nobody. */
+/** `SIGN_UP_SCREENING`: `watch` records each verdict and refuses nobody; `enforce` refuses. */
 export const signUpScreeningModeSchema = z.enum(["off", "watch", "enforce"]);
 export type SignUpScreeningMode = z.infer<typeof signUpScreeningModeSchema>;
 
@@ -82,7 +82,7 @@ export type SignUpScreeningRequest = Readonly<{
   providerFacts?: SignUpProviderFacts;
 }>;
 
-/** One screening's verdict; `allowed` is true in watch mode whatever the decision. */
+/** One screening's verdict; `allowed` is false only for a refusal in enforce (ADR-223 4). */
 export type SignUpScreening = Readonly<{
   screeningId: string;
   door: SignUpDoor;
@@ -169,6 +169,26 @@ export const signUpScreeningSwitchedOffEventDataSchema: SignUpScreeningSwitchedO
 export type SignUpScreeningSwitchedOffEventData = z.infer<
   typeof signUpScreeningSwitchedOffEventDataSchema
 >;
+
+/**
+ * In enforce, the screening refused a company its founder created or renamed: the account is
+ * switched off through ADR-209's suspension (ADR-223). Ids only (§9).
+ */
+export const SIGN_UP_SCREENING_REFUSED_EVENT_TYPE =
+  "lw.organization.sign_up_screening_refused" as const;
+const signUpScreeningRefusedEventDataSchemaDefinition = z
+  .object({
+    screeningId: z.string().min(1),
+    userId: z.string().min(1),
+    occurredAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export interface SignUpScreeningRefusedEventDataSchema extends Named<
+  typeof signUpScreeningRefusedEventDataSchemaDefinition
+> {}
+export const signUpScreeningRefusedEventDataSchema: SignUpScreeningRefusedEventDataSchema =
+  signUpScreeningRefusedEventDataSchemaDefinition;
+export type SignUpScreeningRefusedEventData = z.infer<typeof signUpScreeningRefusedEventDataSchema>;
 
 /** The most accounts one read of review states names: an Ops users page. */
 export const SIGN_UP_REVIEWS_PER_READ = 100;

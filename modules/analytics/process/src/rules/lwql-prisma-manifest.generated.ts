@@ -2272,6 +2272,7 @@ export interface LwqlPrismaRows {
     readonly licenseId: "String?";
     readonly lineageUserId: "String?";
     readonly lineageApiKeyId: "String?";
+    readonly providerCredential: "Json?";
   };
   readonly VirtualKeyScope: {
     readonly id: "String";

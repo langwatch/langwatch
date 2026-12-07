@@ -59811,6 +59811,61 @@
                             ]
                           },
                           "config": {},
+                          "provider_credential": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "anthropic",
+                                      "openai",
+                                      "gemini",
+                                      "openrouter",
+                                      "azure-openai",
+                                      "bedrock",
+                                      "anthropic-compatible",
+                                      "openai-compatible"
+                                    ]
+                                  },
+                                  "base_url": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "models": {
+                                    "anyOf": [
+                                      {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "updated_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "base_url",
+                                  "models",
+                                  "updated_at"
+                                ],
+                                "additionalProperties": false,
+                                "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "revision": {
                             "type": "string"
                           },
@@ -59879,6 +59934,7 @@
                           "routing_policy_id",
                           "routing_mode",
                           "config",
+                          "provider_credential",
                           "revision",
                           "created_at",
                           "updated_at",
@@ -60398,6 +60454,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -60466,6 +60577,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -61256,6 +61368,291 @@
                   "purpose": {
                     "type": "string",
                     "const": "user"
+                  },
+                  "provider_credential": {
+                    "description": "The key's own provider credential. The key then routes only to it, never to the project, team or organization providers. Write-only: reads show its kind, base URL and models.",
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "anthropic"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "api_key"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "openai"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "api_key"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "gemini"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "api_key"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "openrouter"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "api_key"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "azure-openai"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "endpoint": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "api_version": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "api_gateway_base_url": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "api_key",
+                          "endpoint",
+                          "api_version"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "bedrock"
+                          },
+                          "region": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "access_key_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "secret_access_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "session_token": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "region",
+                          "access_key_id",
+                          "secret_access_key"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "anthropic-compatible"
+                          },
+                          "base_url": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "base_url"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "openai-compatible"
+                          },
+                          "base_url": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "base_url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -61385,6 +61782,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -61453,6 +61905,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -61944,6 +62397,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -62012,6 +62520,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -62675,6 +63184,298 @@
                       "type": "string",
                       "maxLength": 500
                     }
+                  },
+                  "provider_credential": {
+                    "description": "Omit to keep the key's own provider credential; send one to replace it in place (same key, budget and spend); send null to clear it.",
+                    "anyOf": [
+                      {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "anthropic"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "api_key"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "openai"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "api_key"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "gemini"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "api_key"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "openrouter"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "api_key"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "azure-openai"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "endpoint": {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              "api_version": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "api_gateway_base_url": {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "api_key",
+                              "endpoint",
+                              "api_version"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "bedrock"
+                              },
+                              "region": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "access_key_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "secret_access_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "session_token": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "region",
+                              "access_key_id",
+                              "secret_access_key"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "anthropic-compatible"
+                              },
+                              "base_url": {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "base_url"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "openai-compatible"
+                              },
+                              "base_url": {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "base_url"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 }
               }
@@ -63256,6 +64057,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -63324,6 +64180,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -63833,6 +64690,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -63901,6 +64813,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -64411,6 +65324,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -64479,6 +65447,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -64973,6 +65942,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -65041,6 +66065,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -133741,6 +134766,24 @@
                                             "required": [
                                               "kind",
                                               "operatorUserId"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "screening"
+                                              },
+                                              "screeningId": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "screeningId"
                                             ],
                                             "additionalProperties": false
                                           },

@@ -4758,6 +4758,42 @@ func (e GetApiGatewayV1SpendSummaries500JSONResponseBodyFault) Valid() bool {
 	}
 }
 
+// Defines values for GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind.
+const (
+	GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindAnthropic           GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind = "anthropic"
+	GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindAnthropicCompatible GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind = "anthropic-compatible"
+	GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindAzureOpenai         GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind = "azure-openai"
+	GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindBedrock             GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind = "bedrock"
+	GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindGemini              GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind = "gemini"
+	GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindOpenai              GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind = "openai"
+	GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindOpenaiCompatible    GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind = "openai-compatible"
+	GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindOpenrouter          GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind = "openrouter"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind enum.
+func (e GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind) Valid() bool {
+	switch e {
+	case GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindAnthropic:
+		return true
+	case GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindAnthropicCompatible:
+		return true
+	case GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindAzureOpenai:
+		return true
+	case GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindBedrock:
+		return true
+	case GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindGemini:
+		return true
+	case GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindOpenai:
+		return true
+	case GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindOpenaiCompatible:
+		return true
+	case GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKindOpenrouter:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiGatewayV1VirtualKeys200JSONResponseBodyDataPurpose.
 const (
 	GetApiGatewayV1VirtualKeys200JSONResponseBodyDataPurposeLangy GetApiGatewayV1VirtualKeys200JSONResponseBodyDataPurpose = "langy"
@@ -5034,6 +5070,126 @@ func (e PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContent) Valid() bool {
 	}
 }
 
+// Defines values for PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0Kind.
+const (
+	PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0KindAnthropic PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0Kind = "anthropic"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0Kind enum.
+func (e PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0Kind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0KindAnthropic:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1Kind.
+const (
+	PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1KindOpenai PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1Kind = "openai"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1Kind enum.
+func (e PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1Kind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1KindOpenai:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2Kind.
+const (
+	PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2KindGemini PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2Kind = "gemini"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2Kind enum.
+func (e PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2Kind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2KindGemini:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3Kind.
+const (
+	PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3KindOpenrouter PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3Kind = "openrouter"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3Kind enum.
+func (e PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3Kind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3KindOpenrouter:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4Kind.
+const (
+	PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4KindAzureOpenai PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4Kind = "azure-openai"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4Kind enum.
+func (e PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4Kind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4KindAzureOpenai:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5Kind.
+const (
+	PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5KindBedrock PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5Kind = "bedrock"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5Kind enum.
+func (e PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5Kind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5KindBedrock:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6Kind.
+const (
+	PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6KindAnthropicCompatible PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6Kind = "anthropic-compatible"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6Kind enum.
+func (e PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6Kind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6KindAnthropicCompatible:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7Kind.
+const (
+	PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7KindOpenaiCompatible PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7Kind = "openai-compatible"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7Kind enum.
+func (e PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7Kind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7KindOpenaiCompatible:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiGatewayV1VirtualKeysJSONBodyPurpose.
 const (
 	PostApiGatewayV1VirtualKeysJSONBodyPurposeUser PostApiGatewayV1VirtualKeysJSONBodyPurpose = "user"
@@ -5085,6 +5241,42 @@ func (e PostApiGatewayV1VirtualKeysJSONBodyScopesScopeType) Valid() bool {
 	case PostApiGatewayV1VirtualKeysJSONBodyScopesScopeTypeProject:
 		return true
 	case PostApiGatewayV1VirtualKeysJSONBodyScopesScopeTypeTeam:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind.
+const (
+	PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic           PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic"
+	PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic-compatible"
+	PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai         PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind = "azure-openai"
+	PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindBedrock             PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind = "bedrock"
+	PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindGemini              PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind = "gemini"
+	PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindOpenai              PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind = "openai"
+	PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible    PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind = "openai-compatible"
+	PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter          PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind = "openrouter"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind enum.
+func (e PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic:
+		return true
+	case PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible:
+		return true
+	case PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai:
+		return true
+	case PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindBedrock:
+		return true
+	case PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindGemini:
+		return true
+	case PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindOpenai:
+		return true
+	case PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible:
+		return true
+	case PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter:
 		return true
 	default:
 		return false
@@ -5286,6 +5478,42 @@ func (e PostApiGatewayV1VirtualKeys500JSONResponseBodyFault) Valid() bool {
 	case PostApiGatewayV1VirtualKeys500JSONResponseBodyFaultPresumedPlatform:
 		return true
 	case PostApiGatewayV1VirtualKeys500JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind.
+const (
+	GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic           GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic"
+	GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic-compatible"
+	GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai         GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "azure-openai"
+	GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindBedrock             GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "bedrock"
+	GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindGemini              GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "gemini"
+	GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindOpenai              GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "openai"
+	GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible    GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "openai-compatible"
+	GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter          GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "openrouter"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind enum.
+func (e GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind) Valid() bool {
+	switch e {
+	case GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic:
+		return true
+	case GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible:
+		return true
+	case GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai:
+		return true
+	case GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindBedrock:
+		return true
+	case GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindGemini:
+		return true
+	case GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindOpenai:
+		return true
+	case GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible:
+		return true
+	case GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter:
 		return true
 	default:
 		return false
@@ -5568,6 +5796,126 @@ func (e PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContent) Valid() bool
 	}
 }
 
+// Defines values for PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00Kind.
+const (
+	PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00KindAnthropic PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00Kind = "anthropic"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00Kind enum.
+func (e PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00Kind) Valid() bool {
+	switch e {
+	case PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00KindAnthropic:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01Kind.
+const (
+	PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01KindOpenai PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01Kind = "openai"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01Kind enum.
+func (e PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01Kind) Valid() bool {
+	switch e {
+	case PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01KindOpenai:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02Kind.
+const (
+	PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02KindGemini PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02Kind = "gemini"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02Kind enum.
+func (e PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02Kind) Valid() bool {
+	switch e {
+	case PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02KindGemini:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03Kind.
+const (
+	PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03KindOpenrouter PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03Kind = "openrouter"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03Kind enum.
+func (e PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03Kind) Valid() bool {
+	switch e {
+	case PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03KindOpenrouter:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04Kind.
+const (
+	PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04KindAzureOpenai PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04Kind = "azure-openai"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04Kind enum.
+func (e PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04Kind) Valid() bool {
+	switch e {
+	case PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04KindAzureOpenai:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05Kind.
+const (
+	PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05KindBedrock PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05Kind = "bedrock"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05Kind enum.
+func (e PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05Kind) Valid() bool {
+	switch e {
+	case PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05KindBedrock:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06Kind.
+const (
+	PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06KindAnthropicCompatible PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06Kind = "anthropic-compatible"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06Kind enum.
+func (e PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06Kind) Valid() bool {
+	switch e {
+	case PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06KindAnthropicCompatible:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07Kind.
+const (
+	PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07KindOpenaiCompatible PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07Kind = "openai-compatible"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07Kind enum.
+func (e PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07Kind) Valid() bool {
+	switch e {
+	case PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07KindOpenaiCompatible:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PatchApiGatewayV1VirtualKeysByIdJSONBodyRoutingMode.
 const (
 	PatchApiGatewayV1VirtualKeysByIdJSONBodyRoutingModeFallbackAll PatchApiGatewayV1VirtualKeysByIdJSONBodyRoutingMode = "fallback_all"
@@ -5604,6 +5952,42 @@ func (e PatchApiGatewayV1VirtualKeysByIdJSONBodyScopesScopeType) Valid() bool {
 	case PatchApiGatewayV1VirtualKeysByIdJSONBodyScopesScopeTypeProject:
 		return true
 	case PatchApiGatewayV1VirtualKeysByIdJSONBodyScopesScopeTypeTeam:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind.
+const (
+	PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic           PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic"
+	PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic-compatible"
+	PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai         PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "azure-openai"
+	PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindBedrock             PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "bedrock"
+	PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindGemini              PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "gemini"
+	PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindOpenai              PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "openai"
+	PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible    PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "openai-compatible"
+	PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter          PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind = "openrouter"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind enum.
+func (e PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind) Valid() bool {
+	switch e {
+	case PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic:
+		return true
+	case PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible:
+		return true
+	case PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai:
+		return true
+	case PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindBedrock:
+		return true
+	case PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindGemini:
+		return true
+	case PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindOpenai:
+		return true
+	case PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible:
+		return true
+	case PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter:
 		return true
 	default:
 		return false
@@ -5787,6 +6171,42 @@ func (e PatchApiGatewayV1VirtualKeysById500JSONResponseBodyFault) Valid() bool {
 	}
 }
 
+// Defines values for PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind.
+const (
+	PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic           PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic"
+	PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic-compatible"
+	PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai         PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind = "azure-openai"
+	PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindBedrock             PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind = "bedrock"
+	PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindGemini              PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind = "gemini"
+	PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindOpenai              PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind = "openai"
+	PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible    PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind = "openai-compatible"
+	PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter          PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind = "openrouter"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind enum.
+func (e PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindBedrock:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindGemini:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindOpenai:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyPurpose.
 const (
 	PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyPurposeLangy PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyPurpose = "langy"
@@ -5958,6 +6378,42 @@ func (e PostApiGatewayV1VirtualKeysByIdDisable500JSONResponseBodyFault) Valid() 
 	case PostApiGatewayV1VirtualKeysByIdDisable500JSONResponseBodyFaultPresumedPlatform:
 		return true
 	case PostApiGatewayV1VirtualKeysByIdDisable500JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind.
+const (
+	PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic           PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic"
+	PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic-compatible"
+	PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai         PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind = "azure-openai"
+	PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindBedrock             PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind = "bedrock"
+	PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindGemini              PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind = "gemini"
+	PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindOpenai              PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind = "openai"
+	PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible    PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind = "openai-compatible"
+	PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter          PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind = "openrouter"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind enum.
+func (e PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindBedrock:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindGemini:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindOpenai:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter:
 		return true
 	default:
 		return false
@@ -6141,6 +6597,42 @@ func (e PostApiGatewayV1VirtualKeysByIdEnable500JSONResponseBodyFault) Valid() b
 	}
 }
 
+// Defines values for PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind.
+const (
+	PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic           PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic"
+	PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic-compatible"
+	PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai         PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind = "azure-openai"
+	PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindBedrock             PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind = "bedrock"
+	PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindGemini              PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind = "gemini"
+	PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindOpenai              PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind = "openai"
+	PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible    PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind = "openai-compatible"
+	PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter          PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind = "openrouter"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind enum.
+func (e PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindBedrock:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindGemini:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindOpenai:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyPurpose.
 const (
 	PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyPurposeLangy PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyPurpose = "langy"
@@ -6312,6 +6804,42 @@ func (e PostApiGatewayV1VirtualKeysByIdRevoke500JSONResponseBodyFault) Valid() b
 	case PostApiGatewayV1VirtualKeysByIdRevoke500JSONResponseBodyFaultPresumedPlatform:
 		return true
 	case PostApiGatewayV1VirtualKeysByIdRevoke500JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind.
+const (
+	PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic           PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic"
+	PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind = "anthropic-compatible"
+	PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai         PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind = "azure-openai"
+	PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindBedrock             PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind = "bedrock"
+	PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindGemini              PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind = "gemini"
+	PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindOpenai              PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind = "openai"
+	PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible    PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind = "openai-compatible"
+	PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter          PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind = "openrouter"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind enum.
+func (e PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropic:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindAnthropicCompatible:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindAzureOpenai:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindBedrock:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindGemini:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindOpenai:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindOpenaiCompatible:
+		return true
+	case PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKindOpenrouter:
 		return true
 	default:
 		return false
@@ -37580,13 +38108,28 @@ func (e SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionAct
 
 // Defines values for SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind.
 const (
-	SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1KindAgent SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind = "agent"
+	Screening SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind = "screening"
 )
 
 // Valid indicates whether the value is a known member of the SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind enum.
 func (e SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind) Valid() bool {
 	switch e {
-	case SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1KindAgent:
+	case Screening:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2Kind.
+const (
+	SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2KindAgent SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2Kind = "agent"
+)
+
+// Valid indicates whether the value is a known member of the SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2Kind enum.
+func (e SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2Kind) Valid() bool {
+	switch e {
+	case SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2KindAgent:
 		return true
 	default:
 		return false
@@ -47638,6 +48181,9 @@ type GetApiGatewayV1VirtualKeys200JSONResponseBody_Data_ExpiresAt struct {
 	union json.RawMessage
 }
 
+// GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind defines parameters for GetApiGatewayV1VirtualKeys.
+type GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind string
+
 // GetApiGatewayV1VirtualKeys200JSONResponseBodyDataPurpose defines parameters for GetApiGatewayV1VirtualKeys.
 type GetApiGatewayV1VirtualKeys200JSONResponseBodyDataPurpose string
 
@@ -47698,17 +48244,20 @@ type PostApiGatewayV1VirtualKeysJSONBody struct {
 		} `json:"realtime,omitempty"`
 		TraceContent *PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContent `json:"traceContent,omitempty"`
 	} `json:"config,omitempty"`
-	Description     *string                                         `json:"description,omitempty"`
-	ExpiresAt       *time.Time                                      `json:"expires_at,omitempty"`
-	ExternalId      *string                                         `json:"external_id,omitempty"`
-	Metadata        *map[string]string                              `json:"metadata,omitempty"`
-	Name            string                                          `json:"name"`
-	PrincipalUserId *string                                         `json:"principal_user_id,omitempty"`
-	Purpose         *PostApiGatewayV1VirtualKeysJSONBodyPurpose     `json:"purpose,omitempty"`
-	RevealOnce      *bool                                           `json:"reveal_once,omitempty"`
-	RoutingMode     *PostApiGatewayV1VirtualKeysJSONBodyRoutingMode `json:"routing_mode,omitempty"`
-	RoutingPolicyId *string                                         `json:"routing_policy_id,omitempty"`
-	Scopes          *[]struct {
+	Description     *string            `json:"description,omitempty"`
+	ExpiresAt       *time.Time         `json:"expires_at,omitempty"`
+	ExternalId      *string            `json:"external_id,omitempty"`
+	Metadata        *map[string]string `json:"metadata,omitempty"`
+	Name            string             `json:"name"`
+	PrincipalUserId *string            `json:"principal_user_id,omitempty"`
+
+	// ProviderCredential The key's own provider credential. The key then routes only to it, never to the project, team or organization providers. Write-only: reads show its kind, base URL and models.
+	ProviderCredential *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential `json:"provider_credential,omitempty"`
+	Purpose            *PostApiGatewayV1VirtualKeysJSONBodyPurpose             `json:"purpose,omitempty"`
+	RevealOnce         *bool                                                   `json:"reveal_once,omitempty"`
+	RoutingMode        *PostApiGatewayV1VirtualKeysJSONBodyRoutingMode         `json:"routing_mode,omitempty"`
+	RoutingPolicyId    *string                                                 `json:"routing_policy_id,omitempty"`
+	Scopes             *[]struct {
 		ScopeId   string                                             `json:"scope_id"`
 		ScopeType PostApiGatewayV1VirtualKeysJSONBodyScopesScopeType `json:"scope_type"`
 	} `json:"scopes,omitempty"`
@@ -47779,6 +48328,115 @@ type PostApiGatewayV1VirtualKeysJSONBody_Config_Realtime_MaxOpenSessions struct 
 // PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContent defines parameters for PostApiGatewayV1VirtualKeys.
 type PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContent string
 
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0 defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0 struct {
+	ApiKey string                                                     `json:"api_key"`
+	Kind   PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0Kind defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0Kind string
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1 defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1 struct {
+	ApiKey string                                                     `json:"api_key"`
+	Kind   PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1Kind defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1Kind string
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2 defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2 struct {
+	ApiKey string                                                     `json:"api_key"`
+	Kind   PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2Kind defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2Kind string
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3 defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3 struct {
+	ApiKey string                                                     `json:"api_key"`
+	Kind   PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3Kind defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3Kind string
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4 defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4 struct {
+	ApiGatewayBaseUrl *string                                                    `json:"api_gateway_base_url,omitempty"`
+	ApiKey            string                                                     `json:"api_key"`
+	ApiVersion        string                                                     `json:"api_version"`
+	Endpoint          string                                                     `json:"endpoint"`
+	Kind              PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4Kind defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4Kind string
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5 defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5 struct {
+	AccessKeyId string                                                     `json:"access_key_id"`
+	Kind        PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models          *[]string `json:"models,omitempty"`
+	Region          string    `json:"region"`
+	SecretAccessKey string    `json:"secret_access_key"`
+	SessionToken    *string   `json:"session_token,omitempty"`
+}
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5Kind defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5Kind string
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6 defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6 struct {
+	ApiKey  *string                                                    `json:"api_key,omitempty"`
+	BaseUrl string                                                     `json:"base_url"`
+	Kind    PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6Kind defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6Kind string
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7 defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7 struct {
+	ApiKey  *string                                                    `json:"api_key,omitempty"`
+	BaseUrl string                                                     `json:"base_url"`
+	Kind    PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7Kind defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7Kind string
+
+// PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential struct {
+	union json.RawMessage
+}
+
 // PostApiGatewayV1VirtualKeysJSONBodyPurpose defines parameters for PostApiGatewayV1VirtualKeys.
 type PostApiGatewayV1VirtualKeysJSONBodyPurpose string
 
@@ -47795,6 +48453,9 @@ type PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyExpiresAt0 = time.T
 type PostApiGatewayV1VirtualKeys201JSONResponseBody_VirtualKey_ExpiresAt struct {
 	union json.RawMessage
 }
+
+// PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind string
 
 // PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyPurpose defines parameters for PostApiGatewayV1VirtualKeys.
 type PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyPurpose string
@@ -47830,6 +48491,9 @@ type GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyExpiresAt0 = tim
 type GetApiGatewayV1VirtualKeysById200JSONResponseBody_VirtualKey_ExpiresAt struct {
 	union json.RawMessage
 }
+
+// GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind defines parameters for GetApiGatewayV1VirtualKeysById.
+type GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind string
 
 // GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyPurpose defines parameters for GetApiGatewayV1VirtualKeysById.
 type GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyPurpose string
@@ -47891,14 +48555,17 @@ type PatchApiGatewayV1VirtualKeysByIdJSONBody struct {
 		} `json:"realtime,omitempty"`
 		TraceContent *PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContent `json:"traceContent,omitempty"`
 	} `json:"config,omitempty"`
-	Description     *string                                              `json:"description,omitempty"`
-	ExpiresAt       interface{}                                          `json:"expires_at,omitempty"`
-	ExternalId      *string                                              `json:"external_id,omitempty"`
-	Metadata        *map[string]string                                   `json:"metadata,omitempty"`
-	Name            *string                                              `json:"name,omitempty"`
-	RoutingMode     *PatchApiGatewayV1VirtualKeysByIdJSONBodyRoutingMode `json:"routing_mode,omitempty"`
-	RoutingPolicyId *string                                              `json:"routing_policy_id,omitempty"`
-	Scopes          *[]struct {
+	Description *string            `json:"description,omitempty"`
+	ExpiresAt   interface{}        `json:"expires_at,omitempty"`
+	ExternalId  *string            `json:"external_id,omitempty"`
+	Metadata    *map[string]string `json:"metadata,omitempty"`
+	Name        *string            `json:"name,omitempty"`
+
+	// ProviderCredential Omit to keep the key's own provider credential; send one to replace it in place (same key, budget and spend); send null to clear it.
+	ProviderCredential *PatchApiGatewayV1VirtualKeysByIdJSONBody_ProviderCredential `json:"provider_credential,omitempty"`
+	RoutingMode        *PatchApiGatewayV1VirtualKeysByIdJSONBodyRoutingMode         `json:"routing_mode,omitempty"`
+	RoutingPolicyId    *string                                                      `json:"routing_policy_id,omitempty"`
+	Scopes             *[]struct {
 		ScopeId   string                                                  `json:"scope_id"`
 		ScopeType PatchApiGatewayV1VirtualKeysByIdJSONBodyScopesScopeType `json:"scope_type"`
 	} `json:"scopes,omitempty"`
@@ -47963,6 +48630,120 @@ type PatchApiGatewayV1VirtualKeysByIdJSONBody_Config_Realtime_MaxOpenSessions st
 // PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContent defines parameters for PatchApiGatewayV1VirtualKeysById.
 type PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContent string
 
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 struct {
+	union json.RawMessage
+}
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00 defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00 struct {
+	ApiKey string                                                           `json:"api_key"`
+	Kind   PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00Kind defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00Kind string
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01 defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01 struct {
+	ApiKey string                                                           `json:"api_key"`
+	Kind   PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01Kind defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01Kind string
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02 defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02 struct {
+	ApiKey string                                                           `json:"api_key"`
+	Kind   PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02Kind defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02Kind string
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03 defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03 struct {
+	ApiKey string                                                           `json:"api_key"`
+	Kind   PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03Kind defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03Kind string
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04 defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04 struct {
+	ApiGatewayBaseUrl *string                                                          `json:"api_gateway_base_url,omitempty"`
+	ApiKey            string                                                           `json:"api_key"`
+	ApiVersion        string                                                           `json:"api_version"`
+	Endpoint          string                                                           `json:"endpoint"`
+	Kind              PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04Kind defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04Kind string
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05 defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05 struct {
+	AccessKeyId string                                                           `json:"access_key_id"`
+	Kind        PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models          *[]string `json:"models,omitempty"`
+	Region          string    `json:"region"`
+	SecretAccessKey string    `json:"secret_access_key"`
+	SessionToken    *string   `json:"session_token,omitempty"`
+}
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05Kind defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05Kind string
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06 defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06 struct {
+	ApiKey  *string                                                          `json:"api_key,omitempty"`
+	BaseUrl string                                                           `json:"base_url"`
+	Kind    PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06Kind defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06Kind string
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07 defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07 struct {
+	ApiKey  *string                                                          `json:"api_key,omitempty"`
+	BaseUrl string                                                           `json:"base_url"`
+	Kind    PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07Kind `json:"kind"`
+
+	// Models Models this credential serves. They become the key's allowed models when its config names none.
+	Models *[]string `json:"models,omitempty"`
+}
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07Kind defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07Kind string
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBody_ProviderCredential defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBody_ProviderCredential struct {
+	union json.RawMessage
+}
+
 // PatchApiGatewayV1VirtualKeysByIdJSONBodyRoutingMode defines parameters for PatchApiGatewayV1VirtualKeysById.
 type PatchApiGatewayV1VirtualKeysByIdJSONBodyRoutingMode string
 
@@ -47976,6 +48757,9 @@ type PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyExpiresAt0 = t
 type PatchApiGatewayV1VirtualKeysById200JSONResponseBody_VirtualKey_ExpiresAt struct {
 	union json.RawMessage
 }
+
+// PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind string
 
 // PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyPurpose defines parameters for PatchApiGatewayV1VirtualKeysById.
 type PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyPurpose string
@@ -48014,6 +48798,9 @@ type PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBody_VirtualKey_Expire
 	union json.RawMessage
 }
 
+// PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind defines parameters for PostApiGatewayV1VirtualKeysByIdDisable.
+type PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind string
+
 // PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyPurpose defines parameters for PostApiGatewayV1VirtualKeysByIdDisable.
 type PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyPurpose string
 
@@ -48046,6 +48833,9 @@ type PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBody_VirtualKey_Expires
 	union json.RawMessage
 }
 
+// PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind defines parameters for PostApiGatewayV1VirtualKeysByIdEnable.
+type PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind string
+
 // PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyPurpose defines parameters for PostApiGatewayV1VirtualKeysByIdEnable.
 type PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyPurpose string
 
@@ -48077,6 +48867,9 @@ type PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyExpiresAt
 type PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBody_VirtualKey_ExpiresAt struct {
 	union json.RawMessage
 }
+
+// PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind defines parameters for PostApiGatewayV1VirtualKeysByIdRevoke.
+type PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind string
 
 // PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyPurpose defines parameters for PostApiGatewayV1VirtualKeysByIdRevoke.
 type PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyPurpose string
@@ -48115,6 +48908,9 @@ type PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyExpiresAt
 type PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBody_VirtualKey_ExpiresAt struct {
 	union json.RawMessage
 }
+
+// PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind defines parameters for PostApiGatewayV1VirtualKeysByIdRotate.
+type PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind string
 
 // PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyPurpose defines parameters for PostApiGatewayV1VirtualKeysByIdRotate.
 type PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyPurpose string
@@ -63102,15 +63898,24 @@ type SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor0
 
 // SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1 defines parameters for SuspendStaffAccessAccount.
 type SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1 struct {
-	Kind           SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind `json:"kind"`
+	Kind        SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind `json:"kind"`
+	ScreeningId string                                                                          `json:"screeningId"`
+}
+
+// SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind defines parameters for SuspendStaffAccessAccount.
+type SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind string
+
+// SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2 defines parameters for SuspendStaffAccessAccount.
+type SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2 struct {
+	Kind           SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2Kind `json:"kind"`
 	OperatorUserId string                                                                          `json:"operatorUserId"`
 	RequestId      string                                                                          `json:"requestId"`
 	RequesterId    string                                                                          `json:"requesterId"`
 	RequesterName  string                                                                          `json:"requesterName"`
 }
 
-// SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind defines parameters for SuspendStaffAccessAccount.
-type SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1Kind string
+// SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2Kind defines parameters for SuspendStaffAccessAccount.
+type SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2Kind string
 
 // SuspendStaffAccessAccount200JSONResponseBody_Outcomes_0_Result_Suspension_Actor defines parameters for SuspendStaffAccessAccount.
 type SuspendStaffAccessAccount200JSONResponseBody_Outcomes_0_Result_Suspension_Actor struct {
@@ -90618,6 +91423,224 @@ func (t *PostApiGatewayV1VirtualKeysJSONBody_Config_Realtime_MaxOpenSessions) Un
 	return err
 }
 
+// AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential0 returns the union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as a PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0
+func (t PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential0() (PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0, error) {
+	var body PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential0 overwrites any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential0(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential0 performs a merge with any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential, using the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential0(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential1 returns the union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as a PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1
+func (t PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential1() (PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1, error) {
+	var body PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential1 overwrites any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential1(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential1 performs a merge with any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential, using the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential1(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential2 returns the union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as a PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2
+func (t PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential2() (PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2, error) {
+	var body PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential2 overwrites any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential2(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential2 performs a merge with any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential, using the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential2(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential3 returns the union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as a PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3
+func (t PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential3() (PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3, error) {
+	var body PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential3 overwrites any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential3(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential3 performs a merge with any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential, using the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential3(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential3) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential4 returns the union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as a PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4
+func (t PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential4() (PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4, error) {
+	var body PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential4 overwrites any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential4(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential4 performs a merge with any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential, using the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential4(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential4) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential5 returns the union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as a PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5
+func (t PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential5() (PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5, error) {
+	var body PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential5 overwrites any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential5(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential5 performs a merge with any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential, using the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential5(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential5) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential6 returns the union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as a PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6
+func (t PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential6() (PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6, error) {
+	var body PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential6 overwrites any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential6(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential6 performs a merge with any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential, using the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential6(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential6) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential7 returns the union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as a PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7
+func (t PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) AsPostApiGatewayV1VirtualKeysJSONBodyProviderCredential7() (PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7, error) {
+	var body PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential7 overwrites any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential as the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) FromPostApiGatewayV1VirtualKeysJSONBodyProviderCredential7(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential7 performs a merge with any union data inside the PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential, using the provided PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) MergePostApiGatewayV1VirtualKeysJSONBodyProviderCredential7(v PostApiGatewayV1VirtualKeysJSONBodyProviderCredential7) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiGatewayV1VirtualKeysJSONBody_ProviderCredential) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyExpiresAt0 returns the union data inside the PostApiGatewayV1VirtualKeys201JSONResponseBody_VirtualKey_ExpiresAt as a PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyExpiresAt0
 func (t PostApiGatewayV1VirtualKeys201JSONResponseBody_VirtualKey_ExpiresAt) AsPostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyExpiresAt0() (PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyExpiresAt0, error) {
 	var body PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyExpiresAt0
@@ -90892,6 +91915,260 @@ func (t PatchApiGatewayV1VirtualKeysByIdJSONBody_Config_Realtime_MaxOpenSessions
 }
 
 func (t *PatchApiGatewayV1VirtualKeysByIdJSONBody_Config_Realtime_MaxOpenSessions) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00 returns the union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as a PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00
+func (t PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00() (PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00, error) {
+	var body PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00 overwrites any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00 performs a merge with any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0, using the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01 returns the union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as a PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01
+func (t PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01() (PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01, error) {
+	var body PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01 overwrites any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01 performs a merge with any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0, using the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02 returns the union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as a PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02
+func (t PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02() (PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02, error) {
+	var body PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02 overwrites any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02 performs a merge with any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0, using the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential02) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03 returns the union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as a PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03
+func (t PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03() (PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03, error) {
+	var body PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03 overwrites any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03 performs a merge with any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0, using the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential03) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04 returns the union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as a PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04
+func (t PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04() (PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04, error) {
+	var body PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04 overwrites any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04 performs a merge with any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0, using the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential04) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05 returns the union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as a PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05
+func (t PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05() (PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05, error) {
+	var body PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05 overwrites any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05 performs a merge with any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0, using the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential05) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06 returns the union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as a PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06
+func (t PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06() (PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06, error) {
+	var body PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06 overwrites any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06 performs a merge with any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0, using the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential06) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07 returns the union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as a PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07
+func (t PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07() (PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07, error) {
+	var body PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07 overwrites any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 as the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07 performs a merge with any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0, using the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential07) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 returns the union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBody_ProviderCredential as a PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0
+func (t PatchApiGatewayV1VirtualKeysByIdJSONBody_ProviderCredential) AsPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0() (PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0, error) {
+	var body PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 overwrites any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBody_ProviderCredential as the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBody_ProviderCredential) FromPatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0 performs a merge with any union data inside the PatchApiGatewayV1VirtualKeysByIdJSONBody_ProviderCredential, using the provided PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBody_ProviderCredential) MergePatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0(v PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PatchApiGatewayV1VirtualKeysByIdJSONBody_ProviderCredential) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PatchApiGatewayV1VirtualKeysByIdJSONBody_ProviderCredential) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -130756,6 +132033,32 @@ func (t *SuspendStaffAccessAccount200JSONResponseBody_Outcomes_0_Result_Suspensi
 
 // MergeSuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1 performs a merge with any union data inside the SuspendStaffAccessAccount200JSONResponseBody_Outcomes_0_Result_Suspension_Actor, using the provided SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1
 func (t *SuspendStaffAccessAccount200JSONResponseBody_Outcomes_0_Result_Suspension_Actor) MergeSuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1(v SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2 returns the union data inside the SuspendStaffAccessAccount200JSONResponseBody_Outcomes_0_Result_Suspension_Actor as a SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2
+func (t SuspendStaffAccessAccount200JSONResponseBody_Outcomes_0_Result_Suspension_Actor) AsSuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2() (SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2, error) {
+	var body SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2 overwrites any union data inside the SuspendStaffAccessAccount200JSONResponseBody_Outcomes_0_Result_Suspension_Actor as the provided SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2
+func (t *SuspendStaffAccessAccount200JSONResponseBody_Outcomes_0_Result_Suspension_Actor) FromSuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2(v SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2 performs a merge with any union data inside the SuspendStaffAccessAccount200JSONResponseBody_Outcomes_0_Result_Suspension_Actor, using the provided SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2
+func (t *SuspendStaffAccessAccount200JSONResponseBody_Outcomes_0_Result_Suspension_Actor) MergeSuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2(v SuspendStaffAccessAccount200JSONResponseBodyOutcomes0ResultSuspensionActor2) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -181077,11 +182380,19 @@ type GetApiGatewayV1VirtualKeysResponse struct {
 			Name            string                                                        `json:"name"`
 			OrganizationId  string                                                        `json:"organization_id"`
 			PrincipalUserId *string                                                       `json:"principal_user_id"`
-			Purpose         GetApiGatewayV1VirtualKeys200JSONResponseBodyDataPurpose      `json:"purpose"`
-			Revision        string                                                        `json:"revision"`
-			RevokedAt       *time.Time                                                    `json:"revoked_at"`
-			RoutingMode     GetApiGatewayV1VirtualKeys200JSONResponseBodyDataRoutingMode  `json:"routing_mode"`
-			RoutingPolicyId *string                                                       `json:"routing_policy_id"`
+
+			// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+			ProviderCredential *struct {
+				BaseUrl   *string                                                                 `json:"base_url"`
+				Kind      GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind `json:"kind"`
+				Models    *[]string                                                               `json:"models"`
+				UpdatedAt string                                                                  `json:"updated_at"`
+			} `json:"provider_credential"`
+			Purpose         GetApiGatewayV1VirtualKeys200JSONResponseBodyDataPurpose     `json:"purpose"`
+			Revision        string                                                       `json:"revision"`
+			RevokedAt       *time.Time                                                   `json:"revoked_at"`
+			RoutingMode     GetApiGatewayV1VirtualKeys200JSONResponseBodyDataRoutingMode `json:"routing_mode"`
+			RoutingPolicyId *string                                                      `json:"routing_policy_id"`
 			Scopes          []struct {
 				ScopeId   string                                                           `json:"scope_id"`
 				ScopeType GetApiGatewayV1VirtualKeys200JSONResponseBodyDataScopesScopeType `json:"scope_type"`
@@ -181228,11 +182539,19 @@ type PostApiGatewayV1VirtualKeysResponse struct {
 			Name            string                                                               `json:"name"`
 			OrganizationId  string                                                               `json:"organization_id"`
 			PrincipalUserId *string                                                              `json:"principal_user_id"`
-			Purpose         PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-			Revision        string                                                               `json:"revision"`
-			RevokedAt       *time.Time                                                           `json:"revoked_at"`
-			RoutingMode     PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-			RoutingPolicyId *string                                                              `json:"routing_policy_id"`
+
+			// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+			ProviderCredential *struct {
+				BaseUrl   *string                                                                        `json:"base_url"`
+				Kind      PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+				Models    *[]string                                                                      `json:"models"`
+				UpdatedAt string                                                                         `json:"updated_at"`
+			} `json:"provider_credential"`
+			Purpose         PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+			Revision        string                                                              `json:"revision"`
+			RevokedAt       *time.Time                                                          `json:"revoked_at"`
+			RoutingMode     PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+			RoutingPolicyId *string                                                             `json:"routing_policy_id"`
 			Scopes          []struct {
 				ScopeId   string                                                                  `json:"scope_id"`
 				ScopeType PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -181387,11 +182706,19 @@ type GetApiGatewayV1VirtualKeysByIdResponse struct {
 			Name            string                                                                  `json:"name"`
 			OrganizationId  string                                                                  `json:"organization_id"`
 			PrincipalUserId *string                                                                 `json:"principal_user_id"`
-			Purpose         GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-			Revision        string                                                                  `json:"revision"`
-			RevokedAt       *time.Time                                                              `json:"revoked_at"`
-			RoutingMode     GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-			RoutingPolicyId *string                                                                 `json:"routing_policy_id"`
+
+			// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+			ProviderCredential *struct {
+				BaseUrl   *string                                                                           `json:"base_url"`
+				Kind      GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+				Models    *[]string                                                                         `json:"models"`
+				UpdatedAt string                                                                            `json:"updated_at"`
+			} `json:"provider_credential"`
+			Purpose         GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+			Revision        string                                                                 `json:"revision"`
+			RevokedAt       *time.Time                                                             `json:"revoked_at"`
+			RoutingMode     GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+			RoutingPolicyId *string                                                                `json:"routing_policy_id"`
 			Scopes          []struct {
 				ScopeId   string                                                                     `json:"scope_id"`
 				ScopeType GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -181527,11 +182854,19 @@ type PatchApiGatewayV1VirtualKeysByIdResponse struct {
 			Name            string                                                                    `json:"name"`
 			OrganizationId  string                                                                    `json:"organization_id"`
 			PrincipalUserId *string                                                                   `json:"principal_user_id"`
-			Purpose         PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-			Revision        string                                                                    `json:"revision"`
-			RevokedAt       *time.Time                                                                `json:"revoked_at"`
-			RoutingMode     PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-			RoutingPolicyId *string                                                                   `json:"routing_policy_id"`
+
+			// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+			ProviderCredential *struct {
+				BaseUrl   *string                                                                             `json:"base_url"`
+				Kind      PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+				Models    *[]string                                                                           `json:"models"`
+				UpdatedAt string                                                                              `json:"updated_at"`
+			} `json:"provider_credential"`
+			Purpose         PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+			Revision        string                                                                   `json:"revision"`
+			RevokedAt       *time.Time                                                               `json:"revoked_at"`
+			RoutingMode     PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+			RoutingPolicyId *string                                                                  `json:"routing_policy_id"`
 			Scopes          []struct {
 				ScopeId   string                                                                       `json:"scope_id"`
 				ScopeType PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -181667,11 +183002,19 @@ type PostApiGatewayV1VirtualKeysByIdDisableResponse struct {
 			Name            string                                                                          `json:"name"`
 			OrganizationId  string                                                                          `json:"organization_id"`
 			PrincipalUserId *string                                                                         `json:"principal_user_id"`
-			Purpose         PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-			Revision        string                                                                          `json:"revision"`
-			RevokedAt       *time.Time                                                                      `json:"revoked_at"`
-			RoutingMode     PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-			RoutingPolicyId *string                                                                         `json:"routing_policy_id"`
+
+			// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+			ProviderCredential *struct {
+				BaseUrl   *string                                                                                   `json:"base_url"`
+				Kind      PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+				Models    *[]string                                                                                 `json:"models"`
+				UpdatedAt string                                                                                    `json:"updated_at"`
+			} `json:"provider_credential"`
+			Purpose         PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+			Revision        string                                                                         `json:"revision"`
+			RevokedAt       *time.Time                                                                     `json:"revoked_at"`
+			RoutingMode     PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+			RoutingPolicyId *string                                                                        `json:"routing_policy_id"`
 			Scopes          []struct {
 				ScopeId   string                                                                             `json:"scope_id"`
 				ScopeType PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -181807,11 +183150,19 @@ type PostApiGatewayV1VirtualKeysByIdEnableResponse struct {
 			Name            string                                                                         `json:"name"`
 			OrganizationId  string                                                                         `json:"organization_id"`
 			PrincipalUserId *string                                                                        `json:"principal_user_id"`
-			Purpose         PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-			Revision        string                                                                         `json:"revision"`
-			RevokedAt       *time.Time                                                                     `json:"revoked_at"`
-			RoutingMode     PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-			RoutingPolicyId *string                                                                        `json:"routing_policy_id"`
+
+			// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+			ProviderCredential *struct {
+				BaseUrl   *string                                                                                  `json:"base_url"`
+				Kind      PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+				Models    *[]string                                                                                `json:"models"`
+				UpdatedAt string                                                                                   `json:"updated_at"`
+			} `json:"provider_credential"`
+			Purpose         PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+			Revision        string                                                                        `json:"revision"`
+			RevokedAt       *time.Time                                                                    `json:"revoked_at"`
+			RoutingMode     PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+			RoutingPolicyId *string                                                                       `json:"routing_policy_id"`
 			Scopes          []struct {
 				ScopeId   string                                                                            `json:"scope_id"`
 				ScopeType PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -181947,11 +183298,19 @@ type PostApiGatewayV1VirtualKeysByIdRevokeResponse struct {
 			Name            string                                                                         `json:"name"`
 			OrganizationId  string                                                                         `json:"organization_id"`
 			PrincipalUserId *string                                                                        `json:"principal_user_id"`
-			Purpose         PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-			Revision        string                                                                         `json:"revision"`
-			RevokedAt       *time.Time                                                                     `json:"revoked_at"`
-			RoutingMode     PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-			RoutingPolicyId *string                                                                        `json:"routing_policy_id"`
+
+			// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+			ProviderCredential *struct {
+				BaseUrl   *string                                                                                  `json:"base_url"`
+				Kind      PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+				Models    *[]string                                                                                `json:"models"`
+				UpdatedAt string                                                                                   `json:"updated_at"`
+			} `json:"provider_credential"`
+			Purpose         PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+			Revision        string                                                                        `json:"revision"`
+			RevokedAt       *time.Time                                                                    `json:"revoked_at"`
+			RoutingMode     PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+			RoutingPolicyId *string                                                                       `json:"routing_policy_id"`
 			Scopes          []struct {
 				ScopeId   string                                                                            `json:"scope_id"`
 				ScopeType PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -182088,11 +183447,19 @@ type PostApiGatewayV1VirtualKeysByIdRotateResponse struct {
 			Name            string                                                                         `json:"name"`
 			OrganizationId  string                                                                         `json:"organization_id"`
 			PrincipalUserId *string                                                                        `json:"principal_user_id"`
-			Purpose         PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-			Revision        string                                                                         `json:"revision"`
-			RevokedAt       *time.Time                                                                     `json:"revoked_at"`
-			RoutingMode     PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-			RoutingPolicyId *string                                                                        `json:"routing_policy_id"`
+
+			// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+			ProviderCredential *struct {
+				BaseUrl   *string                                                                                  `json:"base_url"`
+				Kind      PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+				Models    *[]string                                                                                `json:"models"`
+				UpdatedAt string                                                                                   `json:"updated_at"`
+			} `json:"provider_credential"`
+			Purpose         PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+			Revision        string                                                                        `json:"revision"`
+			RevokedAt       *time.Time                                                                    `json:"revoked_at"`
+			RoutingMode     PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+			RoutingPolicyId *string                                                                       `json:"routing_policy_id"`
 			Scopes          []struct {
 				ScopeId   string                                                                            `json:"scope_id"`
 				ScopeType PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -219208,11 +220575,19 @@ func ParseGetApiGatewayV1VirtualKeysResponse(rsp *http.Response) (*GetApiGateway
 				Name            string                                                        `json:"name"`
 				OrganizationId  string                                                        `json:"organization_id"`
 				PrincipalUserId *string                                                       `json:"principal_user_id"`
-				Purpose         GetApiGatewayV1VirtualKeys200JSONResponseBodyDataPurpose      `json:"purpose"`
-				Revision        string                                                        `json:"revision"`
-				RevokedAt       *time.Time                                                    `json:"revoked_at"`
-				RoutingMode     GetApiGatewayV1VirtualKeys200JSONResponseBodyDataRoutingMode  `json:"routing_mode"`
-				RoutingPolicyId *string                                                       `json:"routing_policy_id"`
+
+				// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+				ProviderCredential *struct {
+					BaseUrl   *string                                                                 `json:"base_url"`
+					Kind      GetApiGatewayV1VirtualKeys200JSONResponseBodyDataProviderCredentialKind `json:"kind"`
+					Models    *[]string                                                               `json:"models"`
+					UpdatedAt string                                                                  `json:"updated_at"`
+				} `json:"provider_credential"`
+				Purpose         GetApiGatewayV1VirtualKeys200JSONResponseBodyDataPurpose     `json:"purpose"`
+				Revision        string                                                       `json:"revision"`
+				RevokedAt       *time.Time                                                   `json:"revoked_at"`
+				RoutingMode     GetApiGatewayV1VirtualKeys200JSONResponseBodyDataRoutingMode `json:"routing_mode"`
+				RoutingPolicyId *string                                                      `json:"routing_policy_id"`
 				Scopes          []struct {
 					ScopeId   string                                                           `json:"scope_id"`
 					ScopeType GetApiGatewayV1VirtualKeys200JSONResponseBodyDataScopesScopeType `json:"scope_type"`
@@ -219379,11 +220754,19 @@ func ParsePostApiGatewayV1VirtualKeysResponse(rsp *http.Response) (*PostApiGatew
 				Name            string                                                               `json:"name"`
 				OrganizationId  string                                                               `json:"organization_id"`
 				PrincipalUserId *string                                                              `json:"principal_user_id"`
-				Purpose         PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-				Revision        string                                                               `json:"revision"`
-				RevokedAt       *time.Time                                                           `json:"revoked_at"`
-				RoutingMode     PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-				RoutingPolicyId *string                                                              `json:"routing_policy_id"`
+
+				// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+				ProviderCredential *struct {
+					BaseUrl   *string                                                                        `json:"base_url"`
+					Kind      PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+					Models    *[]string                                                                      `json:"models"`
+					UpdatedAt string                                                                         `json:"updated_at"`
+				} `json:"provider_credential"`
+				Purpose         PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+				Revision        string                                                              `json:"revision"`
+				RevokedAt       *time.Time                                                          `json:"revoked_at"`
+				RoutingMode     PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+				RoutingPolicyId *string                                                             `json:"routing_policy_id"`
 				Scopes          []struct {
 					ScopeId   string                                                                  `json:"scope_id"`
 					ScopeType PostApiGatewayV1VirtualKeys201JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -219564,11 +220947,19 @@ func ParseGetApiGatewayV1VirtualKeysByIdResponse(rsp *http.Response) (*GetApiGat
 				Name            string                                                                  `json:"name"`
 				OrganizationId  string                                                                  `json:"organization_id"`
 				PrincipalUserId *string                                                                 `json:"principal_user_id"`
-				Purpose         GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-				Revision        string                                                                  `json:"revision"`
-				RevokedAt       *time.Time                                                              `json:"revoked_at"`
-				RoutingMode     GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-				RoutingPolicyId *string                                                                 `json:"routing_policy_id"`
+
+				// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+				ProviderCredential *struct {
+					BaseUrl   *string                                                                           `json:"base_url"`
+					Kind      GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+					Models    *[]string                                                                         `json:"models"`
+					UpdatedAt string                                                                            `json:"updated_at"`
+				} `json:"provider_credential"`
+				Purpose         GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+				Revision        string                                                                 `json:"revision"`
+				RevokedAt       *time.Time                                                             `json:"revoked_at"`
+				RoutingMode     GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+				RoutingPolicyId *string                                                                `json:"routing_policy_id"`
 				Scopes          []struct {
 					ScopeId   string                                                                     `json:"scope_id"`
 					ScopeType GetApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -219724,11 +221115,19 @@ func ParsePatchApiGatewayV1VirtualKeysByIdResponse(rsp *http.Response) (*PatchAp
 				Name            string                                                                    `json:"name"`
 				OrganizationId  string                                                                    `json:"organization_id"`
 				PrincipalUserId *string                                                                   `json:"principal_user_id"`
-				Purpose         PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-				Revision        string                                                                    `json:"revision"`
-				RevokedAt       *time.Time                                                                `json:"revoked_at"`
-				RoutingMode     PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-				RoutingPolicyId *string                                                                   `json:"routing_policy_id"`
+
+				// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+				ProviderCredential *struct {
+					BaseUrl   *string                                                                             `json:"base_url"`
+					Kind      PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+					Models    *[]string                                                                           `json:"models"`
+					UpdatedAt string                                                                              `json:"updated_at"`
+				} `json:"provider_credential"`
+				Purpose         PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+				Revision        string                                                                   `json:"revision"`
+				RevokedAt       *time.Time                                                               `json:"revoked_at"`
+				RoutingMode     PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+				RoutingPolicyId *string                                                                  `json:"routing_policy_id"`
 				Scopes          []struct {
 					ScopeId   string                                                                       `json:"scope_id"`
 					ScopeType PatchApiGatewayV1VirtualKeysById200JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -219884,11 +221283,19 @@ func ParsePostApiGatewayV1VirtualKeysByIdDisableResponse(rsp *http.Response) (*P
 				Name            string                                                                          `json:"name"`
 				OrganizationId  string                                                                          `json:"organization_id"`
 				PrincipalUserId *string                                                                         `json:"principal_user_id"`
-				Purpose         PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-				Revision        string                                                                          `json:"revision"`
-				RevokedAt       *time.Time                                                                      `json:"revoked_at"`
-				RoutingMode     PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-				RoutingPolicyId *string                                                                         `json:"routing_policy_id"`
+
+				// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+				ProviderCredential *struct {
+					BaseUrl   *string                                                                                   `json:"base_url"`
+					Kind      PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+					Models    *[]string                                                                                 `json:"models"`
+					UpdatedAt string                                                                                    `json:"updated_at"`
+				} `json:"provider_credential"`
+				Purpose         PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+				Revision        string                                                                         `json:"revision"`
+				RevokedAt       *time.Time                                                                     `json:"revoked_at"`
+				RoutingMode     PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+				RoutingPolicyId *string                                                                        `json:"routing_policy_id"`
 				Scopes          []struct {
 					ScopeId   string                                                                             `json:"scope_id"`
 					ScopeType PostApiGatewayV1VirtualKeysByIdDisable200JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -220044,11 +221451,19 @@ func ParsePostApiGatewayV1VirtualKeysByIdEnableResponse(rsp *http.Response) (*Po
 				Name            string                                                                         `json:"name"`
 				OrganizationId  string                                                                         `json:"organization_id"`
 				PrincipalUserId *string                                                                        `json:"principal_user_id"`
-				Purpose         PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-				Revision        string                                                                         `json:"revision"`
-				RevokedAt       *time.Time                                                                     `json:"revoked_at"`
-				RoutingMode     PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-				RoutingPolicyId *string                                                                        `json:"routing_policy_id"`
+
+				// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+				ProviderCredential *struct {
+					BaseUrl   *string                                                                                  `json:"base_url"`
+					Kind      PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+					Models    *[]string                                                                                `json:"models"`
+					UpdatedAt string                                                                                   `json:"updated_at"`
+				} `json:"provider_credential"`
+				Purpose         PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+				Revision        string                                                                        `json:"revision"`
+				RevokedAt       *time.Time                                                                    `json:"revoked_at"`
+				RoutingMode     PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+				RoutingPolicyId *string                                                                       `json:"routing_policy_id"`
 				Scopes          []struct {
 					ScopeId   string                                                                            `json:"scope_id"`
 					ScopeType PostApiGatewayV1VirtualKeysByIdEnable200JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -220204,11 +221619,19 @@ func ParsePostApiGatewayV1VirtualKeysByIdRevokeResponse(rsp *http.Response) (*Po
 				Name            string                                                                         `json:"name"`
 				OrganizationId  string                                                                         `json:"organization_id"`
 				PrincipalUserId *string                                                                        `json:"principal_user_id"`
-				Purpose         PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-				Revision        string                                                                         `json:"revision"`
-				RevokedAt       *time.Time                                                                     `json:"revoked_at"`
-				RoutingMode     PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-				RoutingPolicyId *string                                                                        `json:"routing_policy_id"`
+
+				// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+				ProviderCredential *struct {
+					BaseUrl   *string                                                                                  `json:"base_url"`
+					Kind      PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+					Models    *[]string                                                                                `json:"models"`
+					UpdatedAt string                                                                                   `json:"updated_at"`
+				} `json:"provider_credential"`
+				Purpose         PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+				Revision        string                                                                        `json:"revision"`
+				RevokedAt       *time.Time                                                                    `json:"revoked_at"`
+				RoutingMode     PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+				RoutingPolicyId *string                                                                       `json:"routing_policy_id"`
 				Scopes          []struct {
 					ScopeId   string                                                                            `json:"scope_id"`
 					ScopeType PostApiGatewayV1VirtualKeysByIdRevoke200JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
@@ -220365,11 +221788,19 @@ func ParsePostApiGatewayV1VirtualKeysByIdRotateResponse(rsp *http.Response) (*Po
 				Name            string                                                                         `json:"name"`
 				OrganizationId  string                                                                         `json:"organization_id"`
 				PrincipalUserId *string                                                                        `json:"principal_user_id"`
-				Purpose         PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyPurpose      `json:"purpose"`
-				Revision        string                                                                         `json:"revision"`
-				RevokedAt       *time.Time                                                                     `json:"revoked_at"`
-				RoutingMode     PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyRoutingMode  `json:"routing_mode"`
-				RoutingPolicyId *string                                                                        `json:"routing_policy_id"`
+
+				// ProviderCredential The key's own provider credential, when it has one. The secret is write-only and never returned.
+				ProviderCredential *struct {
+					BaseUrl   *string                                                                                  `json:"base_url"`
+					Kind      PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyProviderCredentialKind `json:"kind"`
+					Models    *[]string                                                                                `json:"models"`
+					UpdatedAt string                                                                                   `json:"updated_at"`
+				} `json:"provider_credential"`
+				Purpose         PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyPurpose     `json:"purpose"`
+				Revision        string                                                                        `json:"revision"`
+				RevokedAt       *time.Time                                                                    `json:"revoked_at"`
+				RoutingMode     PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyRoutingMode `json:"routing_mode"`
+				RoutingPolicyId *string                                                                       `json:"routing_policy_id"`
 				Scopes          []struct {
 					ScopeId   string                                                                            `json:"scope_id"`
 					ScopeType PostApiGatewayV1VirtualKeysByIdRotate200JSONResponseBodyVirtualKeyScopesScopeType `json:"scope_type"`
