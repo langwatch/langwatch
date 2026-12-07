@@ -80,6 +80,8 @@ async function mountedCreate({ stashed }: { stashed: StashRevealInput[] }) {
       }),
       apiKeys: createApiFixture({}),
       licensing: createApiFixture({}),
+      instantEvalJudge: createApiFixture({}),
+      dataPrivacy: createApiFixture({}),
     },
     repositories,
     config: {

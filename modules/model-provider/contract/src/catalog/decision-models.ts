@@ -108,6 +108,10 @@ const EVALS_PREVIEW = {
   label: "LangWatch Evals (preview)",
   description: "Optimized for evals",
 } as const;
+const JUDGE_PREVIEW = {
+  label: "LangWatch Judge (preview)",
+  description: "Optimized for scenario judge",
+} as const;
 
 /** One of LangWatch's own decision models, named for what it is optimized for. */
 export type LangWatchDecisionPreview = Readonly<{
@@ -130,12 +134,100 @@ export const LANGWATCH_DECISION_PREVIEWS: readonly LangWatchDecisionPreview[] = 
   { id: LANGWATCH_EVALS_MODEL_ID, ...EVALS_PREVIEW, fills: [], isJudgeRouter: true },
   {
     id: LANGWATCH_JUDGE_MODEL_ID,
-    label: "LangWatch Judge (preview)",
-    description: "Optimized for scenario judge",
+    ...JUDGE_PREVIEW,
     // The Judge pickers list it from this, where the judge preview flag is on.
     fills: ["JUDGE"],
   },
 ];
+
+/** LangWatch's own PII model, sold per character on the gateway (ADR-201 prices it). */
+export const LANGWATCH_PII_MODEL_ID = "langwatch/pii-redaction-1";
+
+/** A listed price: per 1M tokens, or per 1M characters for the PII model. */
+export type LangWatchHostedListedPrice =
+  | Readonly<{
+      unit: "tokens";
+      inputUsdPer1M: number;
+      outputUsdPer1M: number;
+      /** An average of the per-call charge, which is what a call is billed. */
+      isAverage: boolean;
+      /** The judge route pricing version an average was taken from. */
+      routePricingVersion?: string;
+    }>
+  | Readonly<{ unit: "characters"; usdPer1M: number }>;
+
+/** One of the four models LangWatch hosts, as the model list, the docs and the pickers read it. */
+export type LangWatchHostedModel = Readonly<{
+  id: string;
+  label: string;
+  description: string;
+  aliases: readonly string[];
+  job: "instant" | "evals" | "judge" | "pii";
+  /** Reachable by a public gateway call. */
+  offeredOnGateway: boolean;
+  listedPrice: LangWatchHostedListedPrice;
+}>;
+
+/**
+ * The judge route pricing the Evals and Judge averages were taken from. The live route pricing
+ * is deployment config (INSTANT_EVAL_JUDGE_PRICING); re-take the averages when its version moves.
+ */
+export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2026-12-02";
+
+/** Evals and Judge: averages of the per-call charge (cost x 1.3, ADR-190), not a rate. */
+const JUDGE_AVERAGE_PRICE = {
+  unit: "tokens",
+  inputUsdPer1M: 0.13,
+  outputUsdPer1M: 0.65,
+  isAverage: true,
+  routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+} as const;
+
+/**
+ * The four LangWatch models, in catalogue order, with their reviewed listed prices. Instant and
+ * PII equal the charge; tests in instant-eval-judge and data-privacy pin them to it.
+ */
+export const LANGWATCH_HOSTED_MODELS: readonly LangWatchHostedModel[] = [
+  {
+    id: LANGWATCH_DECISION_MODEL_ID,
+    ...INSTANT_PREVIEW,
+    aliases: [LANGWATCH_WRITTEN_MODEL_ID],
+    job: "instant",
+    offeredOnGateway: true,
+    listedPrice: { unit: "tokens", inputUsdPer1M: 0.055, outputUsdPer1M: 0, isAverage: false },
+  },
+  {
+    id: LANGWATCH_EVALS_MODEL_ID,
+    ...EVALS_PREVIEW,
+    aliases: [],
+    job: "evals",
+    offeredOnGateway: true,
+    listedPrice: JUDGE_AVERAGE_PRICE,
+  },
+  {
+    id: LANGWATCH_JUDGE_MODEL_ID,
+    ...JUDGE_PREVIEW,
+    aliases: [],
+    job: "judge",
+    // Not until a public call can reach the scenario judge.
+    offeredOnGateway: false,
+    listedPrice: JUDGE_AVERAGE_PRICE,
+  },
+  {
+    id: LANGWATCH_PII_MODEL_ID,
+    label: "PII Redaction 1",
+    description: "Finds and masks personal data",
+    aliases: [],
+    job: "pii",
+    offeredOnGateway: true,
+    listedPrice: { unit: "characters", usdPer1M: 0.5 },
+  },
+];
+
+/** The hosted model an id or one of its aliases names. */
+export function findLangWatchHostedModel(id: string): LangWatchHostedModel | undefined {
+  return LANGWATCH_HOSTED_MODELS.find((model) => model.id === id || model.aliases.includes(id));
+}
 
 /** The one feature the `INSTANT_EVALS` role carries. */
 export const INSTANT_EVAL_DECISION_FEATURE_KEY = "instant_eval.judge";

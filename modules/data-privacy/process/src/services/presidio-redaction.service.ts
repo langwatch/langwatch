@@ -152,6 +152,34 @@ export class PresidioRedactionService {
     });
   }
 
+  /** One whole text's raw answer in one call; a model refusal throws LangevalsPiiDetectionError. */
+  async answer(input: {
+    text: string;
+    piiRedactionLevel: PIIRedactionLevel;
+    entities?: readonly string[] | undefined;
+    projectId: string;
+  }): Promise<{ findings: unknown; anonymized: unknown }> {
+    this.deps.metrics.analysisCalled(this.deps.method);
+    const startedAt = performance.now();
+    const outcome = await this.#detect({ ...input, texts: [input.text] });
+    this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
+    if (outcome.kind === "not_configured") {
+      throw new LangevalsPiiDetectionError("the model is not configured");
+    }
+    const result = outcome.results[0];
+    if (!result) throw new LangevalsPiiDetectionError("the model returned no result");
+    this.deps.metrics.analysisFinished(result.status, this.deps.method);
+    if (result.status === "error") throw new LangevalsPiiDetectionError(result.details);
+    const response =
+      result.status === "processed" && typeof result.raw_response === "object"
+        ? (result.raw_response ?? {})
+        : {};
+    return {
+      findings: "results" in response ? response.results : undefined,
+      anonymized: "anonymized" in response ? response.anonymized : null,
+    };
+  }
+
   async #detect(input: {
     texts: readonly string[];
     piiRedactionLevel: PIIRedactionLevel;
