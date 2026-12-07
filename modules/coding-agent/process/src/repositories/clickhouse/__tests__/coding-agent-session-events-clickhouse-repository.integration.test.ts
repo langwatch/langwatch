@@ -553,4 +553,37 @@ describe.skipIf(clickHouseUrl === null)("CodingAgentSessionEventsClickHouseRepos
       ]);
     });
   });
+
+  describe("given a session with a declaration row among its events", () => {
+    const declaringSession = `${tag}-declaring`;
+
+    /** @scenario A session's event list leaves declaration rows out unless asked for */
+    it("lists the declaration only when its kind is asked for", async () => {
+      await repository.ensure([
+        eventRecord({ sessionId: declaringSession, recordId: "4".repeat(64) }),
+        eventRecord({
+          sessionId: declaringSession,
+          recordId: "3".repeat(64),
+          eventKind: "prompt_attributes_declared",
+          costUsd: 0,
+          attributes: { "kanban.conversation": "swift-otter" },
+        }),
+      ]);
+
+      const all = await repository.listBySessionId({
+        tenantId,
+        sessionId: declaringSession,
+        limit: 10,
+      });
+      const declarations = await repository.listBySessionId({
+        tenantId,
+        sessionId: declaringSession,
+        kinds: ["prompt_attributes_declared"],
+        limit: 10,
+      });
+
+      expect(all.events.map((event) => event.eventKind)).toEqual(["model_call"]);
+      expect(declarations.events.map((event) => event.recordId)).toEqual(["3".repeat(64)]);
+    });
+  });
 });

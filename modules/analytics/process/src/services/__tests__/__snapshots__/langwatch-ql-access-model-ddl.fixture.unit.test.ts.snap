@@ -578,6 +578,7 @@ exports[`the definition-driven access DDL > given fixed names, password hash and
   SELECT ON langwatch.webhook_endpoint_deliveries_pg,
   SELECT ON langwatch.workflow_versions_pg,
   SELECT ON langwatch.workflows_pg,
+  SELECT(\`TenantId\`, \`SessionId\`, \`EventKind\`, \`Attributes\`, \`TimeUnixMs\`) ON langwatch.coding_agent_session_events,
   SELECT(\`TenantId\`, \`CorrelationTraceId\`, \`EventName\`, \`ProviderSessionId\`, \`AttributesJson\`, \`TimeUnixMs\`) ON langwatch.log_records,
   SELECT(\`TenantId\`, \`TraceId\`, \`State\`, \`UpdatedAt\`) ON langwatch.trace_removals,
   SELECT ON langwatch.trace_metrics__floor,
