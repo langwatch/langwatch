@@ -159,7 +159,8 @@ describe("given long spans of 10,000 to 1,000,000 characters and a stream of sho
 
         expect(onPresidio).toBeGreaterThan(0);
         expect(process.fallbacks).toHaveLength(onPresidio);
-        expect(new Set(process.fallbacks)).toEqual(new Set(["timeout"]));
+        expect(process.fallbacks).toContain("timeout");
+        expect(["timeout", "throttled"]).toEqual(expect.arrayContaining(process.fallbacks));
       },
       SIMULATED_HOUR_TIMEOUT_MS,
     );

@@ -77,8 +77,9 @@ organization.
 
 - **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`) and tried
   once more, then the batch goes to Presidio, where each request gets its own 60 s. So a batch of
-  8,000 characters or less can wait up to 160 s before it reaches Google DLP, and 2 minutes more when
-  the model is full (below); a longer one that splits has its own deadline (below).
+  8,000 characters or less that is not throttled reaches Google DLP after 160 s at most. When the
+  model is full (below), up to 2 minutes of waits are added, plus the time of each refused call,
+  which the 2 minutes do not count. A longer one that splits has its own deadline (below).
   The abort cancels the invoke request; the function itself may run on until its own timeout.
 - **Usage log.** Each batch routed to the model leaves one `PII redaction model call` log line
   with `organizationId`, `projectId`, `texts`, `characters`, `findings`, `outcome` (`ok`, or the

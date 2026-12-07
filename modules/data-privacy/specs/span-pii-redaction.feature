@@ -510,6 +510,7 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: Long and short batches that need more calls than the model runs at once
     Given processes that clear long spans and short batches over one model
     And together they ask for more calls than its concurrency, so it throttles the rest
+    And the model has room for each short batch before its two minutes of waits are used up
     When they run until every batch is cleared
     Then the model answers every short batch and none goes to Presidio
     And each short batch is priced once
@@ -519,6 +520,7 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: A burst of long spans beside short batches is answered by a full model
     Given processes that clear long spans and short batches over one model
     And a burst of long spans asks for more calls than its concurrency, so it throttles the rest
+    And the model has room for each short batch before its two minutes of waits are used up
     When the model could clear them all within 15 minutes
     Then the model answers every long span and every short batch, and none goes to Presidio
     And each one is priced once
@@ -763,7 +765,7 @@ Feature: Redacting personal data out of a span at ingestion
     Given a model that throttles every split call
     When the 15 minutes of a split batch pass
     Then Presidio answers the whole batch and nothing is priced
-    And its usage line records the outcome throttled, also when the split breaker holds the throttled piece
+    And its usage line records the outcome throttled, also when the split breaker holds the throttled piece or it queues for a slot
 
   @unit
   Scenario: A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked
@@ -861,6 +863,7 @@ Feature: Redacting personal data out of a span at ingestion
     Given the same model
     When long spans arrive for an hour at 5,000 characters a second on one process
     Then the spans it cannot clear within their 15 minutes go to Presidio as timeout, each counted
+    And as throttled instead where a piece was throttled and not sent again yet
 
   @unit
   Scenario: A spared text in a split span keeps its names and places but still masks an IBAN they overlap

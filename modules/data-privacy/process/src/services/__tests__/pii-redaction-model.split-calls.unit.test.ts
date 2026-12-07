@@ -249,6 +249,24 @@ describe("given a split span whose piece a full model throttles", () => {
       expect(process.splitModel.calls).toHaveLength(PLANNED);
       expect(process.fallbacks).toEqual(["throttled"]);
     });
+
+    /** @scenario "A long batch still throttled at its 15 minutes goes to Presidio as throttled" */
+    it("falls back as throttled while the piece queues for a slot after its wait", async () => {
+      const slots = new ConcurrencyLimiter({ maxConcurrent: 1, maxQueued: 100 });
+      const process = setup({ slots, turns: ["throttle"] });
+      process.presidio.answerWith(presidioAnswer(1));
+
+      const clearing = process.clear([TEXT]);
+      await flush();
+      void slots.run({ task: () => new Promise<void>(() => void 0) });
+      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS - 1);
+      expect(slots.stats()).toEqual({ inFlight: 1, queued: 1 });
+      expect(process.splitModel.calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await clearing;
+
+      expect(process.fallbacks).toEqual(["throttled"]);
+    });
   });
 });
 

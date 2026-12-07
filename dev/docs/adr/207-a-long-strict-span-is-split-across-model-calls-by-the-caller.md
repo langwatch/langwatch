@@ -222,7 +222,8 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     by one). The usage line's `durationMs` includes the waits; spend uses the answered call's
     own. Each Presidio request has its own 60 s. A batch of 400,000 characters or less is one
     request, so a single-call batch reaches Google DLP after 160 s at most, plus the 2 minutes it
-    may wait when throttled. A longer one is read in requests one after another (four or five for
+    may wait when throttled and the time of each refused call, which those 2 minutes do not count.
+    A longer one is read in requests one after another (four or five for
     1,000,000 characters) and leaves for DLP at the first that fails, so a split span reaches it
     after 20 minutes at most, and after 16 when Presidio is down.
 

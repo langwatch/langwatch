@@ -73,9 +73,6 @@ type CallOutcome =
   | FailedCall
   | UnsentCall;
 
-/** What keeps a piece waiting between its sends: a full model, or only the open breaker. */
-type PieceWait = "throttled" | "breaker_open";
-
 /** One text's or span's calls, as its workers share them. */
 type SplitRun = {
   readonly input: SplitCallsInput;
@@ -89,8 +86,10 @@ type SplitRun = {
   ended: boolean;
   dispatched: boolean;
   retried: boolean;
-  /** How many pieces wait now, by what keeps them. */
-  readonly waiting: Record<PieceWait, number>;
+  /** Pieces whose last call was throttled and that were not sent again yet. */
+  readonly throttled: Set<SplitCall>;
+  /** Workers the open breaker holds back now. */
+  heldByBreaker: number;
   /** Aborts at the deadline: calls in flight stop, and their failure blames nothing. */
   readonly deadline: AbortSignal;
   /** Aborts once the run ended, so its waits stop; a call in flight is left to finish. */
@@ -179,7 +178,8 @@ export class PiiRedactionSplitCallsService {
         ended: false,
         dispatched: false,
         retried: false,
-        waiting: { throttled: 0, breaker_open: 0 },
+        throttled: new Set(),
+        heldByBreaker: 0,
         deadline,
         over,
         end: (outcome) => {
@@ -221,6 +221,7 @@ export class PiiRedactionSplitCallsService {
         return endIfAnswered(run);
       }
       if (outcome.kind === "failed") failures.push(outcome);
+      if (outcome.kind === "failed" && outcome.reason === "throttled") run.throttled.add(splitCall);
       await this.#waitOrEnd({ run, outcome, failures });
     }
   }
@@ -240,20 +241,20 @@ export class PiiRedactionSplitCallsService {
     failures: readonly FailedCall[];
   }): Promise<void> {
     const { triesPerPiece, throttleWaits, waitsForBreaker } = run.rules;
-    const isThrottled = failures.at(-1)?.reason === "throttled";
     if (outcome.kind === "failed") {
       const throttles = failures.filter(({ reason }) => reason === "throttled").length;
-      if (throttleWaits && isThrottled) {
-        const wait = throttleWait({ run, waits: throttleWaits, throttles });
-        return waitingFor({ run, reason: "throttled", wait });
+      if (throttleWaits && outcome.reason === "throttled") {
+        return throttleWait({ run, waits: throttleWaits, throttles });
       }
       const tries = throttleWaits ? failures.length - throttles : failures.length;
       if (tries >= triesPerPiece) run.end(failedRun({ run, failures }));
       return;
     }
     if (outcome.kind === "refused" && waitsForBreaker) {
-      const wait = this.breakers.waitToAsk({ kind: "split", signal: run.over.signal });
-      return waitingFor({ run, reason: isThrottled ? "throttled" : "breaker_open", wait });
+      run.heldByBreaker++;
+      await this.breakers.waitToAsk({ kind: "split", signal: run.over.signal });
+      run.heldByBreaker--;
+      return;
     }
     const stopped = outcome.kind === "full" ? "busy" : "breaker_open";
     run.end(failedRun({ run, failures, stopped }));
@@ -318,6 +319,7 @@ export class PiiRedactionSplitCallsService {
     const admission = this.breakers.admit("split");
     if (admission === "refused") return { kind: "refused" };
     run.dispatched = true;
+    run.throttled.delete(splitCall);
     if (isRetry) {
       run.retried = true;
       this.metrics.modelPressure("retry");
@@ -378,31 +380,17 @@ function failedRun({
 
 /**
  * What held a run back as its deadline passed: a full model, the breaker, the slots, or its own
- * calls. A piece the breaker holds after a throttle is still held by the full model.
+ * calls. A throttled piece is held by the full model until it is sent again, whether it waits,
+ * queues for a slot or meets the open breaker.
  */
 function outcomeAtDeadline(run: SplitRun): SplitOutcome {
   return { kind: "failed", reason: reasonAtDeadline(run), retried: run.retried, atDeadline: true };
 }
 
-function reasonAtDeadline({ waiting, dispatched }: SplitRun): SplitFailureReason {
-  if (waiting.throttled > 0) return "throttled";
-  if (waiting.breaker_open > 0) return "breaker_open";
+function reasonAtDeadline({ throttled, heldByBreaker, dispatched }: SplitRun): SplitFailureReason {
+  if (throttled.size > 0) return "throttled";
+  if (heldByBreaker > 0) return "breaker_open";
   return dispatched ? "timeout" : "busy";
-}
-
-/** Counts a piece as waiting for `reason` until `wait` is over. */
-async function waitingFor({
-  run,
-  reason,
-  wait,
-}: {
-  run: SplitRun;
-  reason: PieceWait;
-  wait: Promise<void>;
-}): Promise<void> {
-  run.waiting[reason]++;
-  await wait;
-  run.waiting[reason]--;
 }
 
 /** The wait before a throttled piece is sent again: doubling, jittered, over when the run is. */
