@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0](https://github.com/langwatch/langwatch/compare/agent-plugin@v1.2.1...agent-plugin@v1.3.0) (2026-12-07)
+
+
+### Features
+
+* **coding-agent:** custom attributes per session turn ([#10363](https://github.com/langwatch/langwatch/issues/10363)) ([4c365ba](https://github.com/langwatch/langwatch/commit/4c365bad0f9e68779836f1a9aa390721db37f2b4))
+* **evaluation:** run the PII evaluator and guardrail on the LangWatch PII model (re-land [#10239](https://github.com/langwatch/langwatch/issues/10239)) ([#10326](https://github.com/langwatch/langwatch/issues/10326)) ([d3a8b71](https://github.com/langwatch/langwatch/commit/d3a8b71a8480e48e0f98b6f8251a00252744c324))
+
 ## [1.2.1](https://github.com/langwatch/langwatch/compare/agent-plugin@v1.2.0...agent-plugin@v1.2.1) (2026-12-06)
 
 

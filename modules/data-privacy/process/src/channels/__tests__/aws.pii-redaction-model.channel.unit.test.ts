@@ -2,6 +2,7 @@ import type { InvokeCommand } from "@aws-sdk/client-lambda";
 import { LangevalsPiiDetectionError } from "@langwatch/evaluation-contract";
 import { describe, expect, it } from "vitest";
 
+import { errorDetailOf, failureOutcomeOf } from "../../rules/pii-redaction-model.rules.ts";
 import { AwsPiiRedactionModelChannel } from "../aws.pii-redaction-model.channel.ts";
 
 const ARN =
@@ -95,32 +96,82 @@ describe("AwsPiiRedactionModelChannel", () => {
   describe("when the answer is not a framed 2xx with one result per text", () => {
     /** @scenario "The model's Lambda answer is read through the Web Adapter prelude" */
     it.each([
-      ["no prelude delimiter", { Payload: Buffer.from(ANSWER, "utf-8") }],
-      ["a non-2xx status", { Payload: framed({ status: 503, body: '{"detail":"busy"}' }) }],
+      ["no prelude delimiter", { Payload: Buffer.from(ANSWER, "utf-8") }, "malformed"],
+      ["a 5xx status", { Payload: framed({ status: 503, body: '{"detail":"busy"}' }) }, "http_5xx"],
+      [
+        "a 4xx status",
+        { Payload: framed({ status: 413, body: '{"detail":"too large"}' }) },
+        "http_4xx",
+      ],
       [
         "a prelude cut before its delimiter",
         { Payload: Buffer.from('{"statusCode":200', "utf-8") },
+        "malformed",
       ],
-      ["a body cut short", { Payload: framed({ status: 200, body: ANSWER.slice(0, 30) }) }],
+      [
+        "a body cut short",
+        { Payload: framed({ status: 200, body: ANSWER.slice(0, 30) }) },
+        "malformed",
+      ],
       [
         "one result for two texts",
         { Payload: framed({ status: 200, body: '[{"status":"skipped"}]' }) },
+        "malformed",
       ],
-      ["an empty payload", {}],
+      ["an empty payload", {}, "malformed"],
       [
         "a function error",
         { FunctionError: "Unhandled", Payload: framed({ status: 200, body: ANSWER }) },
+        "function_error",
       ],
-    ])("refuses %s", async (_case, answer) => {
+    ])("refuses %s, naming the refusal as %s", async (_case, answer, detail) => {
       const { channel } = channelAnswering(answer);
 
-      await expect(channel.detect(batch())).rejects.toBeInstanceOf(LangevalsPiiDetectionError);
+      const refusal: unknown = await channel.detect(batch()).catch((error: unknown) => error);
+
+      expect(refusal).toBeInstanceOf(LangevalsPiiDetectionError);
+      expect(errorDetailOf(refusal)).toBe(detail);
     });
 
-    it("passes on an invoke the SDK refused", async () => {
-      const { channel } = channelAnswering(new Error("AccessDeniedException"));
+    it("passes on an invoke the service refused, named by the status it answered", async () => {
+      const denied = Object.assign(new Error("not authorized"), {
+        name: "AccessDeniedException",
+        $metadata: { httpStatusCode: 403 },
+      });
+      const broken = Object.assign(new Error("internal"), {
+        name: "ServiceException",
+        $metadata: { httpStatusCode: 500 },
+      });
 
-      await expect(channel.detect(batch())).rejects.toThrow("AccessDeniedException");
+      const refusals = await Promise.all(
+        [denied, broken].map((error) =>
+          channelAnswering(error)
+            .channel.detect(batch())
+            .catch((refusal: unknown) => refusal),
+        ),
+      );
+
+      expect(refusals[0]).toMatchObject({ name: "AccessDeniedException" });
+      expect(refusals.map((refusal) => errorDetailOf(refusal))).toEqual(["http_4xx", "http_5xx"]);
+    });
+
+    it("names an invoke that never reached the service a network failure", async () => {
+      const reset = Object.assign(new Error("socket hang up"), { name: "ECONNRESET" });
+      const { channel } = channelAnswering(reset);
+
+      const refusal: unknown = await channel.detect(batch()).catch((error: unknown) => error);
+
+      expect(errorDetailOf(refusal)).toBe("network");
+    });
+
+    it("keeps a throttle's class name, so it still reads as throttled", async () => {
+      const throttled = new Error("Rate exceeded");
+      throttled.name = "TooManyRequestsException";
+      const { channel } = channelAnswering(throttled);
+
+      const refusal: unknown = await channel.detect(batch()).catch((error: unknown) => error);
+
+      expect(failureOutcomeOf(refusal)).toBe("throttled");
     });
   });
 });

@@ -104,34 +104,58 @@ Feature: Redacting personal data out of a span at ingestion
     Then the native floor does not run
     And the analysis-service path runs
 
+  # Trace processing never refuses a span for its size: the first 1,000,000
+  # characters of a span, log record or metric point go to the Strict pass, and
+  # whatever is past that is replaced by the truncation marker, never stored raw.
   @unit
-  Scenario: A span past the batch ceiling is recorded as partly scanned
-    Given a span with more text than one analysis batch may carry
+  Scenario: A span past 1,000,000 characters keeps its first 1,000,000 redacted and the rest truncated
+    Given a strict span whose string values hold more than 1,000,000 characters in all
     When a process redacts it
-    Then the oversized value is left out of the batch
-    And the span records whether some or none of it was scanned
+    Then the first 1,000,000 characters are sent for analysis and stored redacted
+    And the value that crosses the limit is stored as its redacted head followed by the truncation marker
+    And every value after it is stored as the truncation marker alone
+    And no character past the limit is stored as it was
 
-  # The batch ceiling is cumulative over every value in one span, and what caps
-  # it is latency: one analysis request must answer before the gateway gives up.
-  # A process that injected no usable number falls back to the same default the
-  # service holds, so the wiring and the fallback cannot drift apart.
   @unit
-  Scenario: A span at the budget is analysed and one character more is not
-    Given a process that injected no usable per-span analysis budget
-    When it redacts a span whose text exactly fills the default budget
-    Then the span is analysed
-    And a span one character larger has that value left out of the batch
+  Scenario: A process that injected no usable limit uses 1,000,000 characters
+    Given a process that injected no usable per-span limit
+    When it redacts a span whose text exactly fills 1,000,000 characters
+    Then the span is analysed whole
+    And a span one character larger is stored with the truncation marker in place of its last character
 
-  # Fitting the per-span batch is not the same as fitting one analysis pass: a
-  # pass reads a bounded prefix of a single text and puts the remainder back
-  # untouched. Saying nothing would store that unread tail as if it were clean,
-  # so a value longer than one pass marks the span even though it was sent.
   @unit
-  Scenario: A value longer than one analysis pass leaves the span partly scanned
-    Given a span carrying one value longer than a single analysis pass may read
+  Scenario: The span budget never splits a surrogate pair
+    Given a value whose 1,000,000th character is the first half of a surrogate pair
+    When a process redacts the span
+    Then the pair stays out of what is sent, and is replaced by the truncation marker
+    And every value after it is stored as the truncation marker alone, even one of a single character
+
+  @unit
+  Scenario: Log records and metric points are truncated the same way
+    Given a strict log record or metric point whose values hold more than 1,000,000 characters
     When a process redacts it
-    Then the value is analysed and written back
-    And the span records that only part of it was scanned
+    Then the first 1,000,000 characters are redacted and the rest is replaced by the truncation marker
+
+  @unit
+  Scenario: A large batch reaches Presidio in requests of bounded size
+    Given a strict batch the PII model did not clear, holding more than 400,000 characters
+    When Presidio analyses it
+    Then no request with several texts carries more than 400,000 characters
+    And every text gets its own result, in order
+
+  # One pass reads 250,000 characters.
+  @unit
+  Scenario: A value longer than one analysis pass is scanned in several
+    Given a span carrying one value longer than a single analysis pass reads
+    When a process redacts it
+    Then every part of the value is analysed and written back in order
+
+  @unit
+  Scenario: A pass ends at the best separator before its limit
+    Given a text whose 250,000th character falls inside an email address or a name
+    And a quote, a comma or the end of a sentence comes before it
+    When the text is cut into passes
+    Then the cut falls before the address or the name
 
   @unit
   Scenario: A batch answered with the wrong number of results is refused
@@ -201,7 +225,7 @@ Feature: Redacting personal data out of a span at ingestion
     Given a process that composed the analysis transport from its configuration
     When it sends a batch
     Then the analysis service is asked to detect the level's entity list for the batch
-    And text past the scan ceiling is left unscanned and put back afterwards
+    And every text is sent whole, with none of it left unscanned
     And the analyzer's angle-bracket markers are normalized to the platform's brackets
 
   @unit
@@ -274,7 +298,10 @@ Feature: Redacting personal data out of a span at ingestion
     And the model answers it when the resolved policy is essential, which the STRICT request raises to strict
     And Presidio answers it when the resolved policy is custom, even with every analysis-service entity selected
     And Presidio answers it when the project's policy could not be loaded
-    And in both of those cases the model is not called and the flag is not read
+    And in both of those cases the model is not called
+    And for a custom policy the flag is not read and nothing is counted
+    And a policy that could not be loaded is counted with the reason level_unresolved, only when the project has the model flag on
+    And that count never delays the batch, never logs and never takes the once-a-minute usage line
 
   @unit
   Scenario: An organization not allowlisted keeps the Presidio path
@@ -392,13 +419,44 @@ Feature: Redacting personal data out of a span at ingestion
     When the model has not answered after 50 seconds
     Then the model invoke is aborted, not just left running in the background
     And the batch is sent to Presidio, which gets its own full 60 second timeout
-    And a batch that neither answers reaches Google DLP after 110 seconds at most
+    And with its one retry, a batch of 8,000 characters or less that neither answers reaches Google DLP after 160 seconds at most
+
+  @unit
+  Scenario: Each Presidio request of a batch gets its own 60 seconds
+    Given a batch whose text Presidio reads in two requests, one after another
+    When each request takes 40 seconds
+    Then Presidio answers the whole batch
+    And a request that has not answered 60 seconds after it started is stopped, no other is sent, and the batch goes on to the Google DLP fallback
+
+  @unit
+  Scenario: A model call that fails is tried once more before the batch goes to Presidio
+    Given an organization allowlisted for the PII redaction model
+    When the one call of a batch of 8,000 characters or less times out, is throttled or is refused
+    Then the model is tried once more with a fresh 50 second budget
+    And a batch the retry answers is priced once and its usage line records retried
+    And the retry is the breaker's probe when the failure opened it, so its answer closes the breaker again
+    And when the retry fails too, the batch is counted and logged by the first failure's reason
+    And its usage line records the retry's own reason as retryOutcome
+
+  @unit
+  Scenario: Calls that fail together while the breaker is open are not retried
+    Given many single calls of short batches in flight in this process
+    When they all time out or are throttled
+    Then only the call whose failure opened the breaker is tried once more, as its probe
+    And every other call goes to Presidio with its own failure's reason, without a retry
+
+  @unit
+  Scenario: A batch that is too long, unplaceable or met by an open breaker is not retried
+    Given an organization allowlisted for the PII redaction model
+    When a batch goes to Presidio as too_long or unplaceable, or a short one as breaker_open
+    Then the model is not tried again for it
+    And the try after a two minute cool-down is not retried either
 
   @unit
   Scenario: A model that times out is skipped for two minutes
     Given an organization allowlisted for the PII redaction model
-    When a model call in this process times out or is throttled
-    Then for the next two minutes every routed batch goes straight to Presidio without calling the model
+    When a model call in this process times out or is throttled, and so does its retry
+    Then for the next two minutes every routed batch of 8,000 characters or less goes straight to Presidio without calling the model
     And each such batch logs its usage line and is counted with the reason breaker_open
     And after two minutes one batch tries the model while the others still go to Presidio
     And when that try answers, every batch goes to the model again
@@ -435,7 +493,7 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: With splitting on, a long batch is split across model calls and masked where the model found it
     Given an organization allowlisted for the PII redaction model, with splitting on
-    When a strict batch holds between 8,001 and 32,000 characters in all its texts
+    When a strict batch holds more than 8,000 characters in all its texts
     Then every split call to the model carries at most 4,000 characters
     And a text over 4,000 characters is cut at whitespace into pieces, each repeating at least the last 200 characters of the one before it
     And a piece that would be under 2,000 characters is cut inside a word instead, the overlap covering that cut
@@ -445,10 +503,10 @@ Feature: Redacting personal data out of a span at ingestion
     And Presidio is not called
 
   @unit
-  Scenario: The 8,000 and 32,000 character limits route a batch to one call, split calls or Presidio
+  Scenario: With splitting on, only the 8,000 character limit routes a batch, to one call or to split calls
     Given an organization allowlisted for the PII redaction model, with splitting on
-    When a strict batch holds 8,000, 8,001, 32,000 or 32,001 characters, counted after Essential masking as today
-    Then 8,000 goes to the model in one call, 8,001 and 32,000 are split, and 32,001 goes to Presidio
+    When a strict batch holds 8,000, 8,001, 32,001 or 1,000,000 characters, counted after Essential masking as today
+    Then 8,000 goes to the model in one call and every longer one is split
 
   @unit
   Scenario: A whole text in a split call keeps the model's own masked text
@@ -463,12 +521,79 @@ Feature: Redacting personal data out of a span at ingestion
     Then the masked text equals the text with each planted value replaced by its marker, and every other character unchanged
     And a name found short in one piece and whole in the next is masked over the widest range, labelled by the higher-scoring finding
 
+  # ADR-207 decision 7: the model masks a found name everywhere in a text it reads whole; the
+  # caller does the same across the pieces of a text it cut.
+
   @unit
-  Scenario: A batch over 32,000 characters skips the model even with splitting on
+  Scenario: A name found in one piece is masked in every other piece of its text
+    Given a split batch whose text names "Ana Silva" in its first piece
+    And a bare "Ana" far behind it that the model does not report, right after an escaped line break
+    When the batch is cleared
+    Then both are masked as persons
+    And "Banana" and "ana" in that text, and "Ana" in another text of the batch, stay as they were
+
+  @unit
+  Scenario: The name rule across pieces answers as the model's own name rule does
+    Given the cases the model's own tests hold its name rule to
+    Then a cased name is matched by whole word and an uncased one by its characters
+    And a name written as "Last, First" is one name, unless another finding is on its other half
+    And stop words, lower case words, words under three letters and words with digits are never searched
+    And hyphens, apostrophes and characters outside the basic plane are read as the model reads them
+
+  @unit
+  Scenario: Escaped line breaks are read as the model reads them when names are searched
+    Given a cut piece of escaped JSON, where a name follows "\n", "\t", "\r" or their longer forms
+    Then the escape is read as the character it stands for, at the same offsets
+
+  @unit
+  Scenario: A name split from its other half by a cut is masked whole
+    Given a text with "Moreau, Lucie" where the piece that found "Lucie" starts after "Moreau"
+    Then "Moreau, Lucie" is masked as one person
+    And it is not where another finding is on "Moreau"
+
+  @unit
+  Scenario: A word beside a name is spread only while the model may have found it as a name
+    Given the model joined a name with the capitalised word across its comma, as in "Great, Ana"
+    When the word also stands unmasked in the same piece
+    Then the word is not masked in the rest of the text and the name is
+    But with nothing to tell which of the two was found, both are masked
+
+  @unit
+  Scenario: A cut inside a name without letter case does not spread part of it
+    Given a text without spaces cut inside a Chinese name
+    When one piece finds the part before the cut and the next finds the whole name
+    Then the whole name is masked everywhere and the part alone is not
+
+  @unit
+  Scenario: A cut inside a word of a name does not spread part of the word
+    Given a text without spaces cut inside "Maria", where one piece finds "Mar" and the next "Maria"
+    Then "Maria" is masked everywhere and a bare "Mar" is not
+    But a "Mar" the first piece also found elsewhere is a name of its own and is masked everywhere
+
+  @unit
+  Scenario: A name on another finding's characters is labelled as one unsplit call labels it
+    Given a name of one piece that stands inside another finding of a later piece
+    Then the two are masked once over the widest range
+    And the higher score names it, and on equal scores the one that starts and then ends first
+
+  @unit
+  Scenario: A name added across pieces counts in the usage line, and a spared text counts none
+    Given a split batch whose text names a person in one piece and stands bare in another
+    Then the usage line counts every masked range, the added one included
+    And a text spared from name and place findings has no name added, masked or counted
+
+  @unit
+  Scenario: No length sends a batch to Presidio where splitting is on
     Given an organization allowlisted for the PII redaction model, with splitting on
-    When a strict batch holds more than 32,000 characters in all its texts
-    Then Presidio answers it and no model is called
-    And its usage line records the outcome too_long
+    When a strict batch holds the 1,000,000 characters a record may send at most
+    Then every character of it reaches the model and every planted value is masked
+    And Presidio is not called
+
+  @unit
+  Scenario: A long batch of only whitespace is cleared without a call
+    Given a split batch whose one text is 9,000 spaces
+    Then it is cleared as it was, with no call, no Presidio and no spend
+    And the same batch sent again in another span is not priced either
 
   @regression
   Scenario: A piece the model could reshape sends the whole span to Presidio
@@ -496,12 +621,19 @@ Feature: Redacting personal data out of a span at ingestion
     And after ten minutes, or once 256 newer texts are held, it is sent again too
     And a text under 2,000 characters is never held
 
+  @unit
+  Scenario: A process holds at most 8,000,000 characters of masked text
+    Given a process holds the model's clearing of long texts
+    When another clearing takes the masked texts it holds over 8,000,000 characters
+    Then the oldest are dropped until the rest fit, and are sent to the model again
+
   @regression
   Scenario: The whole span passes the size limits before held texts are left out
     Given a process holds the model's clearing of some of a span's texts
-    When the whole span is over 8,000 characters with splitting off, or over 32,000 with it on
+    When the whole span is over 8,000 characters with splitting off
     Then the span goes to Presidio and is priced for nobody, as it would with nothing held
     And a span whose every text is held is priced on all its characters with no model call
+    And so is a span whose only text not held is whitespace
 
   @regression
   Scenario: A text cut only because its span was long is not reused where it would go whole
@@ -523,46 +655,101 @@ Feature: Redacting personal data out of a span at ingestion
     And a piece with an emoji before a name still places the name's mask on the name
 
   @unit
-  Scenario: One failed split call sends the whole span to Presidio and nothing is stored unmasked
-    Given a split batch with two calls in flight
-    When one call fails, times out or is throttled while the other is still running
-    Then Presidio's answer for the whole batch is returned without waiting for the other call
-    And no answer of the other call is used
+  Scenario: A failed piece is tried again on its own and the answered pieces are kept
+    Given a split batch
+    When one piece's call times out, is throttled or is refused, up to twice
+    Then only that piece is sent again, a throttled one after a short wait, and no answered piece is sent twice
+    And the batch is answered by the model and priced once
+    And its usage line records retried, and each retry is counted
+
+  @unit
+  Scenario: A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked
+    Given a split batch with other calls in flight
+    When one piece fails its third try
+    Then Presidio's answer for the whole batch is returned without waiting for the other calls
+    And no answer of the other calls is used
+    And its usage line records the piece's first failure as the outcome and its last as retryOutcome
     And a call the model refuses (not configured, a result missing or failed) counts as failed
 
   @unit
-  Scenario: With no free split slot, a long batch goes to Presidio at once as busy
+  Scenario: A long batch waits for a split slot and reaches the model
     Given a process whose split slots are all taken by other spans
-    When a split batch arrives
-    Then Presidio answers it without waiting for a slot
+    When a split batch arrives and a slot is freed ten minutes later
+    Then the batch takes that slot and the model answers it
+    And its usage line records the outcome ok and the wait is counted once
+
+  @unit
+  Scenario: A long batch that gets no split slot within 15 minutes goes to Presidio as busy
+    Given a process whose split slots are all taken by other spans
+    When a split batch arrives and no slot is freed within 15 minutes
+    Then Presidio answers it and the model is sent nothing
     And its usage line records the outcome busy
+    And it no longer waits for a slot
 
   @unit
-  Scenario: A split span runs up to six calls at once and its later pieces on the slots it holds
-    Given a split batch of five pieces and two free split slots
-    Then at most two of its calls are in flight at once and all five pieces are sent
-    And with one free slot its pieces are sent one after another
-    And a batch whose pieces cannot fit the 50 second budget goes to Presidio before any call
+  Scenario: A split span runs up to eight calls at once and waits for a slot again after each one
+    Given a process with eight split slots
+    Then a span has at most eight calls in flight or waiting, however many pieces it has
+    And with two slots at most two of its calls are in flight at once and every piece is sent once
 
   @unit
-  Scenario: A split span gets 50 seconds for all its calls, then goes to Presidio
-    Given a split batch whose calls do not all answer within 50 seconds of the first one starting
-    When the 50 seconds pass
-    Then Presidio answers the whole batch
+  Scenario: Split spans share the slots in turn, so a long one does not hold a short one back
+    Given a split batch of 1,000,000 characters is running on every split slot
+    When a split batch of 9,000 characters arrives
+    Then its calls go out as soon as the calls running and waiting before it are answered
+    And it is answered long before the first batch is
+
+  @unit
+  Scenario: A split span gets 15 minutes for its waits and calls, then goes to Presidio
+    Given a split batch whose calls do not all answer within 15 minutes of its arrival
+    When the 15 minutes pass
+    Then its calls still in flight are aborted and Presidio answers the whole batch
     And its usage line records the outcome timeout
 
   @unit
   Scenario: A split call's timeout or throttle never stops short batches reaching the model
-    Given a split call that timed out or was throttled
+    Given split calls that timed out or were throttled often enough to open the split breaker
     When a batch of 8,000 characters or less arrives next
     Then the model is called for it
-    And the next split batch goes to Presidio as breaker_open until two minutes have passed, then tries split calls again
+
+  @unit
+  Scenario: The split breaker opens after eight failed calls in a row, not after one slow call
+    Given split calls that time out or are throttled
+    When seven fail in a row and the eighth is answered
+    Then the split breaker stays closed and the count starts again
+    And eight failures in a row open it for two minutes
+    And a call already in flight when it opened does not make the two minutes longer
+
+  @unit
+  Scenario: A long batch that meets an open split breaker waits for the next probe
+    Given the split breaker is open
+    When a split batch arrives
+    Then it sends nothing and holds no slot until the two minutes have passed
+    And then one of its calls goes out as the probe, and once it is answered the others follow at once
+    And the model answers the batch, so Presidio is not called
+    And a batch still waiting for the breaker at its 15 minutes goes to Presidio as breaker_open
 
   @unit
   Scenario: An aborted split call holds its slot until the model's own deadline has passed
-    Given a split call aborted at its time cap
-    Then the split slots count that call as in flight until 60 seconds after it started
+    Given a split call aborted at its 50 second time cap
+    Then its piece is sent again without waiting for that slot
+    And the split slots count that call as in flight until 60 seconds after it started
     And free it at 60 seconds
+
+  # Simulated: the real services under a fake clock over a fake model, not the real Lambda.
+
+  @unit
+  Scenario: Long spans of mixed sizes arriving together are all answered by the model
+    Given a model that takes 2.5 ms a character, throttles 2% of its calls and never answers 0.5%
+    When long spans of 10,000 to 1,000,000 characters arrive together on one process, beside a stream of short batches
+    Then the model answers every one within its 15 minutes and Presidio answers none
+    And spans arriving for an hour at 2,700 characters a second are all answered by the model
+
+  @unit
+  Scenario: A process given more long text than it can clear sends the rest to Presidio at the deadline
+    Given the same model
+    When long spans arrive for an hour at 5,000 characters a second on one process
+    Then the spans it cannot clear within their 15 minutes go to Presidio as timeout, each counted
 
   @unit
   Scenario: A spared text in a split span keeps its names and places but still masks an IBAN they overlap
@@ -582,7 +769,7 @@ Feature: Redacting personal data out of a span at ingestion
     And a strict batch of 8,001 characters arrives
     Then Presidio answers it as today, with the outcome too_long
     When the flag cannot be read
-    Then Presidio answers it as too_long, with one warning, and nothing is priced
+    Then Presidio answers it as routing_error, with one warning, and nothing is priced
     When the model is reached as a Lambda function and the flag is on
     Then the batch is split
 
@@ -611,5 +798,16 @@ Feature: Redacting personal data out of a span at ingestion
     And the outcome is ok, or the fallback reason such as timeout or error
     And the line holds no text, no finding value and no error message
     And each fallback is counted by reason, as is a routing that cannot be decided
+    And a routing that cannot be decided is tallied for its organization when the organization was read
     And a model call is counted, timed and its outcome recorded under its own labels, never Presidio's
     And an organization not allowlisted leaves no line
+
+  @unit
+  Scenario: A fallback says which refusal it was and how large its batch was
+    Given an organization allowlisted for the PII redaction model
+    When a routed batch falls back to Presidio
+    Then the fallback counter labels it with one of four batch sizes: up to 8,000 characters, to 32,000, to 110,000, or more
+    And an error is labelled function_error, http_4xx, http_5xx, result_error, malformed, network or other, on the counter and its usage line
+    And a 200 answer that is not JSON is malformed, over HTTP and from the Lambda alike
+    And an unplaceable split span is labelled pre_json, pre_space, schema, offsets, rebuild or no_masked, on the counter and its usage line
+    And the label never holds an error message or a text

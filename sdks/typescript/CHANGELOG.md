@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.0.0...typescript-sdk@v3.1.0) (2026-12-07)
+
+
+### Features
+
+* **evaluation:** run every PII check on the LangWatch PII model ([#10400](https://github.com/langwatch/langwatch/issues/10400)) ([3115d69](https://github.com/langwatch/langwatch/commit/3115d69c8f5d46b6aeb45e83af5b8447ba785564))
+
 ## [3.0.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v2.6.0...typescript-sdk@v3.0.0) (2026-12-07)
 
 

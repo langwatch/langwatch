@@ -1,5 +1,25 @@
 # Changelog
 
+## [3.4.0](https://github.com/langwatch/langwatch/compare/mcp-server@v3.3.0...mcp-server@v3.4.0) (2026-12-07)
+
+
+### Features
+
+* **coding-agent:** custom attributes per session turn ([#10363](https://github.com/langwatch/langwatch/issues/10363)) ([4c365ba](https://github.com/langwatch/langwatch/commit/4c365bad0f9e68779836f1a9aa390721db37f2b4))
+* **evaluation:** run the PII evaluator and guardrail on the LangWatch PII model (re-land [#10239](https://github.com/langwatch/langwatch/issues/10239)) ([#10326](https://github.com/langwatch/langwatch/issues/10326)) ([d3a8b71](https://github.com/langwatch/langwatch/commit/d3a8b71a8480e48e0f98b6f8251a00252744c324))
+
+
+### Bug Fixes
+
+* **coding-agent:** work out each row's session attributes when it is read ([#10371](https://github.com/langwatch/langwatch/issues/10371)) ([e643cd1](https://github.com/langwatch/langwatch/commit/e643cd17a6ee8ecdcb39028fb630890421e9c272))
+* **security:** fix 46 advisories (undici, domutils, sanitize-html, glob, litellm, sqlalchemy, filelock) ([#10380](https://github.com/langwatch/langwatch/issues/10380)) ([2e8a3f1](https://github.com/langwatch/langwatch/commit/2e8a3f1d5d9ec504f214904cfc62ec2742cf1c4c))
+
+
+### Miscellaneous
+
+* **deps:** bump the uv group across 2 directories with 1 update ([#10321](https://github.com/langwatch/langwatch/issues/10321)) ([010d662](https://github.com/langwatch/langwatch/commit/010d66255b07759d8722d77b332ad5152b132ae0))
+* **deps:** drop expired release-age exceptions ([#10384](https://github.com/langwatch/langwatch/issues/10384)) ([68e5d91](https://github.com/langwatch/langwatch/commit/68e5d91b7877ae0898cd6fc4674cee6b44c4dd20))
+
 ## [3.3.0](https://github.com/langwatch/langwatch/compare/mcp-server@v3.2.1...mcp-server@v3.3.0) (2026-12-06)
 
 

@@ -7915,9 +7915,6 @@ importers:
       '@langwatch/secrets':
         specifier: workspace:*
         version: link:../../../packages/secrets
-      '@langwatch/span-normalisation':
-        specifier: workspace:*
-        version: link:../../../packages/span-normalisation
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
@@ -7931,6 +7928,9 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@langwatch/entitlement-process':
+        specifier: workspace:*
+        version: link:../../entitlement/process
       '@langwatch/process-stores':
         specifier: workspace:*
         version: link:../../../packages/process-stores
@@ -8640,6 +8640,9 @@ importers:
       '@langwatch/config':
         specifier: workspace:*
         version: link:../../../packages/config
+      '@langwatch/data-privacy-contract':
+        specifier: workspace:*
+        version: link:../../data-privacy/contract
       '@langwatch/data-retention-contract':
         specifier: workspace:*
         version: link:../../data-retention/contract
@@ -8752,6 +8755,9 @@ importers:
       '@langwatch/clickhouse-migrations':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-migrations
+      '@langwatch/data-privacy-process':
+        specifier: workspace:*
+        version: link:../../data-privacy/process
       '@langwatch/evaluator-process':
         specifier: workspace:*
         version: link:../../evaluator/process
@@ -14943,6 +14949,9 @@ importers:
         specifier: 'catalog:'
         version: 4.5.7(@types/react@19.2.18)(immer@11.1.8)(react@19.2.8)
     devDependencies:
+      '@langwatch/test-harness':
+        specifier: workspace:*
+        version: link:../../../packages/test-harness
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../../packages/vitest-config
