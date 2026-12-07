@@ -26,6 +26,7 @@ import {
 } from "@langwatch/design-system/primitives";
 import type { RotatingColorSet } from "@langwatch/design-system/rotating-colors";
 import { TYPE_SCALE_PX } from "@langwatch/design-system/typography";
+import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { nowInstant } from "@langwatch/time";
 import numeral from "numeral";
 import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
@@ -59,6 +60,7 @@ import type {
 import { analyticsApi } from "../../behavior/analytics-api.ts";
 import { useAnalyticsPeriod } from "../../behavior/use-analytics-period.ts";
 import { useDashboardRefetchInterval } from "../../behavior/use-dashboard-auto-refresh.ts";
+import { useTopicNames } from "../../behavior/use-filter-options.ts";
 import { useFilterParams } from "../../behavior/use-filter-params.ts";
 import { useRetryFailedAnalytics } from "../../behavior/use-retry-failed-analytics.ts";
 import { useGetRotatingColorForCharts } from "../../behavior/use-rotating-chart-color.ts";
@@ -386,6 +388,10 @@ function useSeriesNaming({
     ]),
   );
 
+  // Topics are clustered inside one project, so an aggregate has no names to read (ADR-177 v4.15).
+  const isAggregate = isAggregateProjectKind(useAnalyticsHost().project()?.kind);
+  const topicNames = useTopicNames({ enabled: input.groupBy === "topics.topics" && !isAggregate });
+
   const nameForSeries = useCallback(
     (aggKey: string) => {
       const { series, groupKey } = getSeries(seriesByKey, aggKey);
@@ -394,12 +400,13 @@ function useSeriesNaming({
         groupKey,
         groupLabel: input.groupBy ? getGroup(input.groupBy)?.label : undefined,
         hideGroupLabel,
+        topicNames,
       });
       const seriesName = series?.name ?? aggKey;
       if (input.series.length > 1) return groupName ? `${seriesName} (${groupName})` : seriesName;
       return groupName ? formatSingleSeriesName(groupName) : seriesName;
     },
-    [seriesByKey, input.groupBy, input.series.length, hideGroupLabel],
+    [seriesByKey, input.groupBy, input.series.length, hideGroupLabel, topicNames],
   );
 
   return { seriesByKey, nameForSeries };

@@ -75,6 +75,26 @@ describe("formatSeriesGroupName", () => {
     });
   });
 
+  describe("given the topic group-by", () => {
+    const topicNames = new Map([["topic_a1", "Data Queries"]]);
+    const topic = (groupKey: string) =>
+      rendered({ groupBy: "topics.topics", groupKey, groupLabel: "Topic", topicNames });
+
+    it("names a topic after its stored name, not its id", () => {
+      expect(topic("topic_a1")).toBe("Data Queries");
+    });
+
+    it("names the bucket of traces without a topic 'No topic'", () => {
+      expect(topic("unknown")).toBe("No topic");
+      expect(topic("")).toBe("No topic");
+    });
+
+    /** @scenario "A topic the chart cannot name keeps its id" */
+    it("keeps the id of a topic it has no name for", () => {
+      expect(topic("topic_gone")).toBe("Topic topic_gone");
+    });
+  });
+
   describe("given a series that is not grouped", () => {
     it("contributes no name at all, so the series keeps its own", () => {
       expect(groupName({ groupKey: undefined })).toBe("");

@@ -19,6 +19,12 @@ const VERDICT_LABELS: Record<string, string> = {
 
 const GROUP_BY_WITH_VERDICT_LABELS = "evaluations.evaluation_passed";
 
+/** The query buckets by topic id; the topic's stored name is the label, as in Top Topics. */
+const GROUP_BY_TOPIC = "topics.topics";
+
+/** The bucket of traces no topic was assigned to, the catalogue widgets' own words. */
+export const NO_TOPIC_LABEL = "No topic";
+
 /** Shown when a row carries no group value at all, rather than "undefined". */
 export const MISSING_GROUP_KEY_LABEL = "unknown";
 
@@ -30,6 +36,8 @@ export interface SeriesGroupNameInput {
   /** The group's registry label, for example `Evaluation Passed`. */
   groupLabel: string | undefined;
   hideGroupLabel: boolean;
+  /** Topic names by id, for the topic group-by; an id missing here keeps reading as the id. */
+  topicNames?: ReadonlyMap<string, string> | undefined;
 }
 
 /**
@@ -42,8 +50,15 @@ export const formatSeriesGroupName = ({
   groupKey,
   groupLabel,
   hideGroupLabel,
+  topicNames,
 }: SeriesGroupNameInput): string => {
   if (groupKey === undefined) return "";
+
+  if (groupBy === GROUP_BY_TOPIC) {
+    if (groupKey === "" || groupKey === "unknown") return NO_TOPIC_LABEL;
+    const topicName = topicNames?.get(groupKey);
+    if (topicName) return topicName;
+  }
 
   if (groupBy === GROUP_BY_WITH_VERDICT_LABELS) {
     // A row with no verdict at all belongs in the same bucket as one the
