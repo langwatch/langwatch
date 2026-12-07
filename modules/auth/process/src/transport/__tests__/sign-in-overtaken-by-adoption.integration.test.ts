@@ -1,9 +1,9 @@
 /**
  * @vitest-environment node
  * @see modules/auth/specs/email-confirmation.feature
- * An adoption that lands between the session guard's check and the session's insert: the way in
- * it removed must not leave a session behind. Password: the real transport. Passkey: the guard on
- * Better Auth's real session hooks, the ceremony replayed on its path (no WebAuthn assertion here).
+ * user's real adoption landing between the guard's check and the session's insert, over the tables
+ * Better Auth reads: the way in it removed must leave no session. Password: the real transport.
+ * Passkey: the guard on Better Auth's real session hooks, the ceremony replayed on its path.
  */
 import { randomUUID } from "node:crypto";
 
@@ -32,6 +32,10 @@ import {
 const BASE_URL = "https://app.langwatch.test";
 const PASSWORD = "a-password-set-before-the-proof";
 const NEW_PASSWORD = "the-password-the-owner-reset-to";
+/** What user's real adoption answers when it removes one way in and confirms the address. */
+const ADOPTED = { outcome: "confirmed", droppedWaysIn: 1 };
+
+type StoredRows = Record<string, unknown>[];
 
 /** The guard every credential ceremony passes, with no connection governing any address. */
 const guard = () =>
@@ -55,25 +59,12 @@ async function passwordSignIn({
   resetFirst?: boolean;
   password?: string;
 }) {
-  const userModule = usersOverMemory();
-  const email = `stranger-${randomUUID()}@company.test`;
-  const { id: userId } = await userModule.users.registerCredentialAccount({
-    name: "Stranger",
-    email,
-    password: PASSWORD,
-    addressConfirmed: false,
-  });
   const memory = MemoryAuthDatabase.create();
-  memory.db.User.push({
-    id: userId,
-    name: "Stranger",
-    email,
-    emailVerified: false,
-    lastLoginAt: new Date(),
-    passwordResetRequiredAt: null,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  });
+  // user's people and sign-in methods live on Better Auth's tables: one store, as in Postgres.
+  const userModule = usersOverMemory({ tables: memory.db });
+  const userId = `user-${randomUUID()}`;
+  const email = `stranger-${randomUUID()}@company.test`;
+  userModule.signInMethods.signUpWrittenByBetterAuth({ id: userId, name: "Stranger", email });
   memory.db.Account.push({
     id: `account-${userId}`,
     userId,
@@ -84,17 +75,21 @@ async function passwordSignIn({
     createdAt: new Date(),
     updatedAt: new Date(),
   });
+  // The owner's single sign-on link: the proof the adoption keeps.
+  const vouchedBy = userModule.signInMethods.linkProvider({ userId, provider: "sso-acme" });
   const sessions = browserSessionsOver({ memory });
   // Its own client address: the reset door meters requests per address and client.
   const client = `10.1.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
   const sent: { token: string }[] = [];
   const resets: unknown[] = [];
+  const adoptions: unknown[] = [];
 
-  /** user's delete on the shared Account table, then auth's final revocation, as adoption runs. */
+  /** The owner's arrival, in its order: sessions ended, user's real adoption, sessions ended. */
   const adoption = async () => {
-    const credential = memory.db.Account.findIndex((row) => row.userId === userId);
-    memory.db.Account.splice(credential, 1);
     await sessions.revokeAllBrowserSessions({ userId });
+    const adopted = await userModule.users.adoptByFederatedSignIn({ userId, email, vouchedBy });
+    if (adopted.droppedWaysIn > 0) await sessions.revokeAllBrowserSessions({ userId });
+    return adopted;
   };
   const transport = betterAuthTransportFor(
     {},
@@ -115,7 +110,7 @@ async function passwordSignIn({
         authorizeAndRecordAuthentication: async () => {
           const landing = overtakenBy;
           overtakenBy = undefined;
-          if (landing === "adoption") await adoption();
+          if (landing === "adoption") adoptions.push(await adoption());
           if (landing === "reset") resets.push(await reset());
           return { action: "continue" };
         },
@@ -153,32 +148,45 @@ async function passwordSignIn({
   const answer = await post("/sign-in/email", { email, password });
 
   const signedIn = memory.db.Session.filter((row) => row.userId === userId && !owners.has(row.id));
-  return { answer, resets, sessions: signedIn };
+  const held = {
+    password: memory.db.Account.some(
+      (row) => row.userId === userId && row.provider === "credential",
+    ),
+    confirmed: memory.db.User.find((row) => row.id === userId)?.emailVerified,
+  };
+  return { answer, resets, adoptions, held, sessions: signedIn };
 }
 
 /** A stranger's passkey, its ceremony replayed on the plugin's path in the plugin's order. */
 async function passkeySignIn({ adoptionLands }: { adoptionLands: boolean }) {
   const userId = `user-${randomUUID()}`;
+  const email = `${userId}@company.test`;
   const credentialID = `credential-${userId}`;
-  const database: Record<"user" | "session" | "passkey", Record<string, unknown>[]> = {
-    user: [
-      {
-        id: userId,
-        email: `${userId}@company.test`,
-        name: "Stranger",
-        emailVerified: false,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-    ],
+  const database: Record<"User" | "Account" | "passkey" | "twoFactor" | "session", StoredRows> = {
+    User: [],
+    Account: [],
+    passkey: [],
+    twoFactor: [],
     session: [],
-    passkey: [{ id: `passkey-${userId}`, userId, credentialID, publicKey: "key", counter: 0 }],
   };
+  // One store for both modules: user's rows on the tables the replay's Better Auth reads.
+  const userModule = usersOverMemory({ tables: database });
+  userModule.signInMethods.signUpWrittenByBetterAuth({ id: userId, name: "Stranger", email });
+  database.passkey.push({
+    id: `passkey-${userId}`,
+    userId,
+    credentialID,
+    publicKey: "key",
+    counter: 0,
+  });
+  const vouchedBy = userModule.signInMethods.linkProvider({ userId, provider: "sso-acme" });
+  const adoptions: unknown[] = [];
   const sessionGuard = guard();
   const auth = betterAuth({
     baseURL: BASE_URL,
     secret: "test-secret-test-secret-test-secret",
     database: memoryAdapter(database),
+    user: { modelName: "User" },
     databaseHooks: {
       session: {
         create: {
@@ -207,7 +215,11 @@ async function passkeySignIn({ adoptionLands }: { adoptionLands: boolean }) {
               });
               if (!passkey) throw new Error("the replay needs the passkey it verifies");
               // user's adoption commits here: the passkey row goes; no session exists to end yet.
-              if (adoptionLands) database.passkey = [];
+              if (adoptionLands) {
+                adoptions.push(
+                  await userModule.users.adoptByFederatedSignIn({ userId, email, vouchedBy }),
+                );
+              }
               const session = await ctx.context.internalAdapter.createSession(passkey.userId);
               return ctx.json({ session });
             },
@@ -226,17 +238,26 @@ async function passkeySignIn({ adoptionLands }: { adoptionLands: boolean }) {
   );
   const body = (await response.json().catch(() => ({}))) as { code?: string };
 
-  return { status: response.status, code: body.code ?? null, sessions: database.session };
+  return {
+    status: response.status,
+    code: body.code ?? null,
+    sessions: database.session,
+    adoptions,
+  };
 }
 
 describe("given a stranger signing in to an unconfirmed account the owner's proof is adopting", () => {
   describe("when the adoption removes their password after the guard checked it", () => {
     /** @scenario "A sign-in an adoption overtakes keeps no session from the way in it removed" */
     it("deletes the session the password minted and refuses the sign-in", async () => {
-      const { answer, sessions } = await passwordSignIn({ overtakenBy: "adoption" });
+      const { answer, adoptions, held, sessions } = await passwordSignIn({
+        overtakenBy: "adoption",
+      });
 
-      expect({ answer, sessions }).toMatchObject({
+      expect({ answer, adoptions, held, sessions }).toMatchObject({
         answer: { code: "identity_sign_in_refused" },
+        adoptions: [ADOPTED],
+        held: { password: false, confirmed: true },
         sessions: [],
       });
     });
@@ -285,6 +306,7 @@ describe("given a stranger signing in to an unconfirmed account the owner's proo
         status: 401,
         code: "PASSKEY_NOT_FOUND",
         sessions: [],
+        adoptions: [ADOPTED],
       });
     });
 

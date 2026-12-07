@@ -5,6 +5,7 @@
  * transport wires it, on Better Auth's real two-factor plugin and real password reset.
  */
 import { fromDate } from "@langwatch/time";
+import { compare, hash } from "bcrypt";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { symmetricDecrypt } from "better-auth/crypto";
@@ -46,6 +47,7 @@ async function holderWithSecondFactor() {
     twoFactor: [],
   };
   const mailed: string[] = [];
+  let passwordChecks = 0;
   const guard = CredentialSessionGuard.create(
     CredentialSignInPolicyService.create({
       routing: null,
@@ -60,6 +62,14 @@ async function holderWithSecondFactor() {
     emailAndPassword: {
       enabled: true,
       revokeSessionsOnPasswordReset: true,
+      // The transport's bcrypt (http.better-auth.channel.ts), counted where Better Auth calls it.
+      password: {
+        hash: async (password: string) => hash(password, 10),
+        verify: async ({ password, hash: stored }: { password: string; hash: string }) => {
+          passwordChecks += 1;
+          return compare(password, stored);
+        },
+      },
       sendResetPassword: async ({ token }: { token: string }) => {
         mailed.push(token);
       },
@@ -110,6 +120,7 @@ async function holderWithSecondFactor() {
 
   return {
     db,
+    passwordChecks: () => passwordChecks,
     signIn: (password: string) => auth.handler(request("/sign-in/email", { email, password })),
     finish: async (challenge: Response) =>
       auth.handler(
@@ -148,6 +159,20 @@ describe("given a holder whose sign-in waits on its second factor", () => {
         code: "INVALID_EMAIL_OR_PASSWORD",
         sessions: [],
       });
+    });
+  });
+
+  describe("when the password holds and the factor is still to come", () => {
+    it("checks the password once after Better Auth's own check, not again for the challenge", async () => {
+      const holder = await holderWithSecondFactor();
+      const before = holder.passwordChecks();
+
+      const challenge = await holder.signIn(OLD_PASSWORD);
+
+      expect({
+        challenge: await challenge.json(),
+        checks: holder.passwordChecks() - before,
+      }).toEqual({ challenge: expect.objectContaining({ twoFactorRedirect: true }), checks: 2 });
     });
   });
 

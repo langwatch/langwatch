@@ -17,6 +17,10 @@ import { MemoryUserDatabase } from "../../repositories/memory/memory.user.databa
 import { memoryUserRepositoriesOver } from "../../repositories/memory/memory.user.repositories.ts";
 import type { UserLifecycleSenders } from "../../services/user-lifecycle-notice.service.ts";
 import type { UserPasswordHasher } from "../../services/user-password.service.ts";
+import {
+  type BetterAuthTables,
+  userDatabaseOverTables,
+} from "./users-over-shared-tables.test-fakes.ts";
 
 /** A reversible hash, so a suite never waits on bcrypt. */
 const plainHasher: UserPasswordHasher = {
@@ -54,11 +58,13 @@ export type SeededSignInMethods = {
 
 export type UsersOverMemory = { users: UserApi; signInMethods: SeededSignInMethods };
 
-/** `UserApi` as the user module answers it, over empty memory repositories. */
-export function usersOverMemory(): UsersOverMemory {
-  const database = MemoryUserDatabase.create({
-    processStore: InMemoryProcessStore.createForTesting(),
-  });
+/**
+ * `UserApi` as the user module answers it, over empty memory repositories. Given auth's Better Auth
+ * `tables`, its people and sign-in methods live there, so both modules read one store.
+ */
+export function usersOverMemory({ tables }: { tables?: BetterAuthTables } = {}): UsersOverMemory {
+  const own = MemoryUserDatabase.create({ processStore: InMemoryProcessStore.createForTesting() });
+  const database = tables ? userDatabaseOverTables({ database: own, tables }) : own;
   const users = UserModule.createForTesting({
     repositories: memoryUserRepositoriesOver({ database }),
     channels: { authReads: createApiFixture<AuthApi>({}, "AuthApi") },
