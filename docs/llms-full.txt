@@ -37225,8 +37225,9 @@ The evaluators are grouped in the same five categories the platform shows:
 
 - **LangWatch Cloud:** needs a paid plan. Each check is billed by the characters it reads, at the Strict PII price. Organizations with PII redaction included are not charged for checks, on any plan.
 - **Self-hosted:** needs an Enterprise license and the PII model endpoint, `PII_REDACTION_MODEL_ENDPOINT`, see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
-- **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, not a pass, and is not billed.
-- **When the model fails:** an error, a timeout or a missing endpoint returns an error result, not a pass, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
+- **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, and is not billed.
+- **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
+- **Guardrail calls to the evaluate API:** with `as_guardrail`, a result with `status: "error"` also has `passed: true`. To block the request when the check could not run, read `status` as well as `passed`.
 
 ### API Keys & Secrets Detection
 
