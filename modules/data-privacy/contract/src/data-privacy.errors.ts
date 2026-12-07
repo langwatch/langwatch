@@ -89,3 +89,30 @@ export class DepartmentScopeOwnershipUnavailableError extends HandledError {
     this.name = "DepartmentScopeOwnershipUnavailableError";
   }
 }
+
+/** A public PII call before any organization admin accepted the PII Redaction 1 price. */
+export class PiiPriceNotAcceptedError extends HandledError {
+  declare readonly code: "pii_price_not_accepted";
+
+  constructor() {
+    super(
+      "pii_price_not_accepted",
+      "An organization admin must accept the PII Redaction 1 price before PII calls run.",
+      { httpStatus: 403 },
+    );
+    this.name = "PiiPriceNotAcceptedError";
+  }
+}
+
+/** The PII model gave no usable answer, failed or is off; nothing was charged, so a retry may. */
+export class PiiModelUnansweredError extends HandledError {
+  declare readonly code: "hosted_service_unavailable";
+
+  constructor(message = "The PII model answered no redacted text; retry the call.") {
+    super("hosted_service_unavailable", message, {
+      httpStatus: 503,
+      fault: "provider",
+    });
+    this.name = "PiiModelUnansweredError";
+  }
+}

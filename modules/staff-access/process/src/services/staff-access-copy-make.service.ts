@@ -62,7 +62,7 @@ export type CopyRun = {
   teams: Teams;
   /** What the target approval lets the copy create there, as signed. */
   grant: readonly string[];
-  /** Why the copy must stop now, or null while both approvals are live. */
+  /** Why the copy must stop now, or null while it may still go on. */
   stillLive: () => Promise<string | null>;
 };
 

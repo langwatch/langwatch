@@ -401,7 +401,7 @@ interface Body {
   projects?: string[];
   dryRun?: boolean;
 }
-type Response = z.infer<typeof staffAccessCopyReportSchema>; // ../contract/src/staff-access-rest.schemas.ts:615
+type Response = z.infer<typeof staffAccessCopyReportSchema>; // ../contract/src/staff-access-rest.schemas.ts:618
 ```
 
 #### `POST /api/staff-access/ops/suspensions` · `suspendStaffAccessAccount`
@@ -411,11 +411,11 @@ Platform permission `opsSuspend:create`. Declared at `src/transport/staff-access
 Answers at `/api/staff-access/ops/suspensions`, `/api/v1/staff-access/ops/suspensions`.
 
 ```typescript
-// Body: staffAccessSuspendBodySchema, ../contract/src/staff-access-rest.schemas.ts:626
+// Body: staffAccessSuspendBodySchema, ../contract/src/staff-access-rest.schemas.ts:629
 interface Body {
   userIds: string[];
 }
-type Response = z.infer<typeof staffAccessSuspendAnswerSchema>; // ../contract/src/staff-access-rest.schemas.ts:628
+type Response = z.infer<typeof staffAccessSuspendAnswerSchema>; // ../contract/src/staff-access-rest.schemas.ts:631
 ```
 
 #### `POST /api/staff-access/ops/banned-email-domains` · `banStaffAccessEmailDomains`
@@ -425,11 +425,11 @@ Platform permission `opsBanDomain:create`. Declared at `src/transport/staff-acce
 Answers at `/api/staff-access/ops/banned-email-domains`, `/api/v1/staff-access/ops/banned-email-domains`.
 
 ```typescript
-// Body: staffAccessBanDomainBodySchema, ../contract/src/staff-access-rest.schemas.ts:640
+// Body: staffAccessBanDomainBodySchema, ../contract/src/staff-access-rest.schemas.ts:643
 interface Body {
   domains: string[];
 }
-type Response = z.infer<typeof staffAccessBanDomainAnswerSchema>; // ../contract/src/staff-access-rest.schemas.ts:655
+type Response = z.infer<typeof staffAccessBanDomainAnswerSchema>; // ../contract/src/staff-access-rest.schemas.ts:658
 ```
 
 #### `POST /api/staff-access/ops/feature-flag-rules` · `setStaffAccessFeatureFlagRule`
@@ -439,13 +439,13 @@ Platform permission `opsFeatureFlag:update`. Declared at `src/transport/staff-ac
 Answers at `/api/staff-access/ops/feature-flag-rules`, `/api/v1/staff-access/ops/feature-flag-rules`.
 
 ```typescript
-// Body: staffAccessFeatureFlagRuleBodySchema, ../contract/src/staff-access-rest.schemas.ts:660
+// Body: staffAccessFeatureFlagRuleBodySchema, ../contract/src/staff-access-rest.schemas.ts:663
 interface Body {
   flagKey: string;
   enabled: boolean;
   organizationIds: string[];
 }
-// Response: staffAccessFeatureFlagRuleAnswerSchema, ../contract/src/staff-access-rest.schemas.ts:675
+// Response: staffAccessFeatureFlagRuleAnswerSchema, ../contract/src/staff-access-rest.schemas.ts:678
 interface Response {
   flagKey: string;
   enabled: boolean;
@@ -462,11 +462,11 @@ Platform permission `opsPlusDomain:manage`. Declared at `src/transport/staff-acc
 Answers at `/api/staff-access/ops/plus-address-domains`, `/api/v1/staff-access/ops/plus-address-domains`.
 
 ```typescript
-// Body: staffAccessPlusDomainBodySchema, ../contract/src/staff-access-rest.schemas.ts:688
+// Body: staffAccessPlusDomainBodySchema, ../contract/src/staff-access-rest.schemas.ts:691
 interface Body {
   domains: string[];
 }
-// Response: staffAccessPlusDomainAnswerSchema, ../contract/src/staff-access-rest.schemas.ts:691
+// Response: staffAccessPlusDomainAnswerSchema, ../contract/src/staff-access-rest.schemas.ts:694
 interface Response {
   change: "allow" | "remove";
   changed: string[];
@@ -481,8 +481,8 @@ Platform permission `opsPlusDomain:manage`. Declared at `src/transport/staff-acc
 Answers at `/api/staff-access/ops/plus-address-domains`, `/api/v1/staff-access/ops/plus-address-domains`.
 
 ```typescript
-type Body = z.infer<typeof staffAccessPlusDomainBodySchema>; // ../contract/src/staff-access-rest.schemas.ts:688
-type Response = z.infer<typeof staffAccessPlusDomainAnswerSchema>; // ../contract/src/staff-access-rest.schemas.ts:691
+type Body = z.infer<typeof staffAccessPlusDomainBodySchema>; // ../contract/src/staff-access-rest.schemas.ts:691
+type Response = z.infer<typeof staffAccessPlusDomainAnswerSchema>; // ../contract/src/staff-access-rest.schemas.ts:694
 ```
 
 ## tRPC transport

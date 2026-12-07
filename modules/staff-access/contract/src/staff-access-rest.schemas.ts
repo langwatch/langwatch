@@ -603,7 +603,10 @@ const staffAccessCopyReportSchemaDefinition = z.object({
   source: staffAccessCopyOrganizationSchemaDefinition,
   target: staffAccessCopyOrganizationSchemaDefinition,
   dryRun: z.boolean(),
-  /** Why the copy stopped before its last item (a session ended or was revoked); null otherwise. */
+  /**
+   * Why the copy stopped before its last item (an approval ended, access went off, the operator
+   * lost the grant); null otherwise.
+   */
   stoppedBecause: z.string().nullable(),
   items: z.array(staffAccessCopyItemSchemaDefinition),
   totals: z.record(staffAccessCopyOutcomeSchema, z.number().int()),

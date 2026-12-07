@@ -18,8 +18,8 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".."
  * seat requests, Langy, Grok, trace cache, entitlements, telemetry, braids, registry, playground,
  * payments, SIEM, kill switch, A2A, span, settings, models; 1,629-1,676 staff, digest, judge, ops,
  * seat, suspend, param, ban+rate, mp, traces, obs, screening, inbox claim, session attributes,
- * VK credential. */
-const CEILING = 1_677;
+ * VK credential, LangWatch models. */
+const CEILING = 1_678;
 
 /** Every browser file that declares a module's typed procedures through `createModuleApi`. */
 function moduleApiDeclarations(): string[] {
