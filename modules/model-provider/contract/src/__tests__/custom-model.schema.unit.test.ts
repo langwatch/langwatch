@@ -36,6 +36,34 @@ describe("customModelEntrySchema", () => {
       expect(result.data).toEqual(input);
     });
 
+    it.each([
+      { allowedValues: [], defaultValue: "none" },
+      { allowedValues: ["high", "high"], defaultValue: "high" },
+      { allowedValues: ["low", "high"], defaultValue: "medium" },
+      { allowedValues: ["unknown"], defaultValue: "unknown" },
+    ])("rejects invalid reasoning choices %j", (reasoningConfig) => {
+      const result = customModelEntrySchema.safeParse({
+        modelId: "custom",
+        displayName: "Custom",
+        mode: "chat",
+        supportedParameters: ["reasoning"],
+        reasoningConfig,
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it("rejects reasoning levels without the reasoning control", () => {
+      expect(
+        customModelEntrySchema.validate({
+          modelId: "custom",
+          displayName: "Custom",
+          mode: "chat",
+          supportedParameters: ["temperature"],
+          reasoningConfig: { allowedValues: ["none"], defaultValue: "none" },
+        }),
+      ).toBe(false);
+    });
+
     it("rejects unknown parameter names", () => {
       const input = {
         modelId: "my-model",

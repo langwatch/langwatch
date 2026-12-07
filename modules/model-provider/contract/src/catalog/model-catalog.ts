@@ -6,6 +6,7 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
+import { reasoningLevelValues } from "../custom-model.ts";
 import llmModelsRaw from "./model-catalog.json" with { type: "json" };
 import llmModelsOverlayRaw from "./model-catalog.overlay.json" with { type: "json" };
 import type { LLMModelEntry, LLMModelRegistry } from "./model-catalog.types.ts";
@@ -51,8 +52,8 @@ const modelCatalogEntrySchemaDefinition = z
       .object({
         supported: z.boolean(),
         parameterName: z.string(),
-        allowedValues: z.array(z.enum(["none", "low", "medium", "high", "xhigh", "max"])),
-        defaultValue: z.enum(["none", "low", "medium", "high", "xhigh", "max"]),
+        allowedValues: z.array(z.enum(reasoningLevelValues)),
+        defaultValue: z.enum(reasoningLevelValues),
         canDisable: z.boolean(),
       })
       .optional(),

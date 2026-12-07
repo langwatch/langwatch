@@ -5,6 +5,7 @@ import {
   Box,
   HStack,
   Input,
+  NativeSelect,
   Spacer,
   Text,
   VStack,
@@ -12,10 +13,16 @@ import {
 } from "@langwatch/design-system/primitives";
 import type {
   CustomModelEntry,
+  CustomReasoningConfig,
+  ReasoningEffortOption,
   MultimodalInput,
   SupportedParameter,
 } from "@langwatch/model-provider-contract";
-import { customModelEntrySchema, multimodalInputValues } from "@langwatch/model-provider-contract";
+import {
+  customModelEntrySchema,
+  multimodalInputValues,
+  reasoningLevelValues,
+} from "@langwatch/model-provider-contract";
 import { useCallback, useRef, useState } from "react";
 
 import { fieldErrorsFromZodIssues } from "../../model/zod-field-errors.ts";
@@ -34,6 +41,82 @@ const DIALOG_PARAMETERS: { value: SupportedParameter; label: string }[] = [
 
 const DEFAULT_PARAMETERS: SupportedParameter[] = ["temperature"];
 const DEFAULT_MAX_TOKENS = 8192;
+const DEFAULT_REASONING: CustomReasoningConfig = {
+  allowedValues: ["low", "medium", "high"],
+  defaultValue: "medium",
+};
+const LEVEL_LABELS: Record<ReasoningEffortOption, string> = {
+  none: "None",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "XHigh",
+  max: "Max",
+};
+
+function ReasoningFields({
+  config,
+  onChange,
+}: {
+  config: CustomReasoningConfig;
+  onChange: (config: CustomReasoningConfig) => void;
+}) {
+  const { allowedValues, defaultValue } = config;
+  function toggle(level: ReasoningEffortOption) {
+    const selected = toggleInList(allowedValues, level);
+    const next = reasoningLevelValues.filter((value) => selected.includes(value));
+    const first = next[0];
+    if (!first) return;
+    onChange({
+      allowedValues: next,
+      defaultValue: next.includes(defaultValue) ? defaultValue : first,
+    });
+  }
+
+  return (
+    <>
+      <Box as="fieldset" aria-label="Reasoning levels" borderBottomWidth="1px" paddingY={4}>
+        <Text fontWeight="medium">Reasoning levels</Text>
+        <Text textStyle="bodySm" color="fg.muted">
+          Choose the levels this model accepts.
+        </Text>
+        <Wrap gap={3} marginTop={3}>
+          {reasoningLevelValues.map((level) => (
+            <Checkbox
+              key={level}
+              size="sm"
+              checked={allowedValues.includes(level)}
+              disabled={allowedValues.length === 1 && allowedValues.includes(level)}
+              onCheckedChange={() => toggle(level)}
+            >
+              {LEVEL_LABELS[level]}
+            </Checkbox>
+          ))}
+        </Wrap>
+      </Box>
+      <HorizontalFormControl label="Default reasoning" helper="Used when you select this model.">
+        <NativeSelect.Root size="sm">
+          <NativeSelect.Field
+            aria-label="Default reasoning"
+            value={defaultValue}
+            onChange={(event) => {
+              const level = allowedValues.find((value) => value === event.target.value);
+              if (level) onChange({ ...config, defaultValue: level });
+            }}
+          >
+            {allowedValues.map((value) => (
+              <option key={value} value={value}>
+                {LEVEL_LABELS[value]}
+              </option>
+            ))}
+          </NativeSelect.Field>
+          <NativeSelect.Indicator />
+        </NativeSelect.Root>
+      </HorizontalFormControl>
+    </>
+  );
+}
 
 const MULTIMODAL_LABELS: Record<MultimodalInput, string> = {
   image: "Images",
@@ -88,6 +171,7 @@ export function AddCustomModelDialog({
   const [supportedParameters, setSupportedParameters] = useState<SupportedParameter[]>([
     ...DEFAULT_PARAMETERS,
   ]);
+  const [reasoningConfig, setReasoningConfig] = useState<CustomReasoningConfig>(DEFAULT_REASONING);
   const [multimodalInputs, setMultimodalInputs] = useState<MultimodalInput[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const displayNameTouched = useRef(false);
@@ -101,6 +185,7 @@ export function AddCustomModelDialog({
     setDisplayName(initialValues.displayName);
     setMaxTokens(String(initialValues.maxTokens ?? DEFAULT_MAX_TOKENS));
     setSupportedParameters([...(initialValues.supportedParameters ?? DEFAULT_PARAMETERS)]);
+    setReasoningConfig(initialValues.reasoningConfig ?? DEFAULT_REASONING);
     setMultimodalInputs([...(initialValues.multimodalInputs ?? [])]);
     displayNameTouched.current = true;
   }
@@ -122,6 +207,7 @@ export function AddCustomModelDialog({
     setDisplayName("");
     setMaxTokens(String(DEFAULT_MAX_TOKENS));
     setSupportedParameters([...DEFAULT_PARAMETERS]);
+    setReasoningConfig(DEFAULT_REASONING);
     setMultimodalInputs([]);
     setErrors({});
     displayNameTouched.current = false;
@@ -151,6 +237,7 @@ export function AddCustomModelDialog({
       maxTokens: Number.isNaN(parsedMaxTokens) ? DEFAULT_MAX_TOKENS : parsedMaxTokens,
       supportedParameters: optionalList(supportedParameters),
       multimodalInputs: optionalList(multimodalInputs),
+      ...(supportedParameters.includes("reasoning") && { reasoningConfig }),
     };
 
     const result = customModelEntrySchema.safeParse(entry);
@@ -167,6 +254,7 @@ export function AddCustomModelDialog({
     displayName,
     maxTokens,
     supportedParameters,
+    reasoningConfig,
     multimodalInputs,
     onSubmit,
     onClose,
@@ -249,6 +337,10 @@ export function AddCustomModelDialog({
             </Box>
           </HStack>
         </Box>
+
+        {supportedParameters.includes("reasoning") && (
+          <ReasoningFields config={reasoningConfig} onChange={setReasoningConfig} />
+        )}
 
         <Box as="fieldset" aria-label="Multimodal Support" paddingY={5}>
           <HStack width="full" flexDirection={["column", "column", "row"]} gap={4}>

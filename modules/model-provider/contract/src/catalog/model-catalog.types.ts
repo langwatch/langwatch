@@ -1,3 +1,5 @@
+import type { reasoningLevelValues } from "../custom-model.ts";
+
 /**
  * Types for the LLM Model Registry These types define the structure of llmModels.json which
  * contains model metadata including pricing, parameters, and capabilities.
@@ -49,7 +51,7 @@ export type LLMModelPricing = {
 // Reasoning Configuration Types
 // ============================================================================
 
-export type ReasoningEffortOption = "none" | "low" | "medium" | "high" | "xhigh" | "max";
+export type ReasoningEffortOption = (typeof reasoningLevelValues)[number];
 
 /**
  * Reasoning/thinking parameter configuration for a model

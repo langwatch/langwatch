@@ -1,4 +1,8 @@
-import { DEFAULT_MODEL, type ModelMetadataForFrontend } from "@langwatch/model-provider-contract";
+import {
+  mergeCustomModelMetadata,
+  DEFAULT_MODEL,
+  type ModelMetadataForFrontend,
+} from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -59,6 +63,32 @@ describe("buildModelChangeValues", () => {
   });
 
   describe("when setting select parameter defaults", () => {
+    it("uses the custom reasoning default when switching models", () => {
+      const metadata = mergeCustomModelMetadata(
+        {},
+        {
+          custom: {
+            provider: "custom",
+            customModels: [
+              {
+                modelId: "chat",
+                displayName: "Chat",
+                mode: "chat",
+                supportedParameters: ["reasoning"],
+                reasoningConfig: { allowedValues: ["none", "high"], defaultValue: "none" },
+              },
+            ],
+          },
+        },
+      );
+      const result = buildModelChangeValues({
+        newModel: "custom/chat",
+        newModelMetadata: metadata["custom/chat"],
+        previousValues: { model: DEFAULT_MODEL, reasoning: "medium" },
+      });
+      expect(result.reasoning).toBe("none");
+    });
+
     it("sets reasoning to registry default (medium)", () => {
       const result = buildModelChangeValues({ newModel: DEFAULT_MODEL });
       expect(result.reasoning).toBe("medium");

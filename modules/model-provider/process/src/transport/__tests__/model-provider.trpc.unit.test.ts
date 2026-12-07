@@ -5,7 +5,12 @@
  * @see specs/settings/model-provider-skip-permissions.feature
  */
 import { createTrpcRuntime } from "@langwatch/api/trpc";
-import { ModelNotConfiguredError, type ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  type CustomModelEntry,
+  mergeCustomModelMetadata,
+  ModelNotConfiguredError,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
 import { initTRPC } from "@trpc/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -339,6 +344,54 @@ describe("the modelProvider tRPC namespace", () => {
   });
 
   describe("when a stored provider is listed back", () => {
+    /** @scenario Custom model capabilities survive saving and reloading a provider */
+    it("keeps the saved capabilities in settings and prompt metadata", async () => {
+      const { caller } = mount();
+      const project = { projectId: PROJECT_A };
+      const chat: CustomModelEntry = {
+        modelId: "custom-chat",
+        displayName: "Custom Chat",
+        mode: "chat",
+        maxTokens: 65000,
+        supportedParameters: ["temperature", "reasoning"],
+        multimodalInputs: ["image", "file"],
+        reasoningConfig: { allowedValues: ["none", "minimal", "high"], defaultValue: "none" },
+      };
+      const embedding: CustomModelEntry = {
+        modelId: "custom-embedding",
+        displayName: "Custom Embedding",
+        mode: "embedding",
+        maxTokens: 4096,
+      };
+      const models = { customModels: [chat], customEmbeddingsModels: [embedding] };
+      const saved = await caller.update({
+        ...project,
+        provider: "custom",
+        enabled: true,
+        ...models,
+      });
+
+      const projectRows = await caller.listAllForProjectForFrontend(project);
+      const organizationRows = await caller.listAllForOrganizationForFrontend({
+        organizationId: "organization-1",
+      });
+      const providers = await caller.getAllForProjectForFrontend(project);
+
+      expect(saved).toMatchObject(models);
+      expect(projectRows.find((row) => row.id === saved.id)).toMatchObject(models);
+      expect(organizationRows.find((row) => row.id === saved.id)).toMatchObject(models);
+      expect(mergeCustomModelMetadata({}, providers)["custom/custom-chat"]).toMatchObject({
+        supportedParameters: ["temperature", "reasoning"],
+        maxCompletionTokens: 65000,
+        supportsImageInput: true,
+        reasoningConfig: {
+          allowedValues: ["none", "minimal", "high"],
+          defaultValue: "none",
+          canDisable: true,
+        },
+      });
+    });
+
     /** @scenario "A saved gateway rate limit reopens as saved" */
     it("carries the stored skip list and the gateway knobs on both projections", async () => {
       const saved = storedProvider({

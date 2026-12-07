@@ -2,7 +2,11 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { modelCatalogEntrySchema, getAllModels } from "./catalog/model-catalog.ts";
-import { customModelEntrySchema, type CustomModelEntry } from "./custom-model.ts";
+import {
+  customModelEntrySchema,
+  type CustomModelEntry,
+  supportedParameterValues,
+} from "./custom-model.ts";
 import { pickParameterConstraints, parameterConstraintsSchema } from "./model-provider-registry.ts";
 import {
   modelProviderScopeSchema,
@@ -133,7 +137,10 @@ function narrowestScope(scopes: ModelProviderSummary["scopes"]): {
   return scope ? { scopeType: scope.scopeType, scopeId: scope.scopeId } : {};
 }
 
-function toLegacyCustomModel(model: Model, mode: CustomModelEntry["mode"]): CustomModelEntry {
+export function toLegacyCustomModel(
+  model: Model,
+  mode: CustomModelEntry["mode"],
+): CustomModelEntry {
   return customModelEntrySchema.parse({
     modelId: model.id,
     displayName: model.label,
@@ -141,7 +148,12 @@ function toLegacyCustomModel(model: Model, mode: CustomModelEntry["mode"]): Cust
     ...(model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens }),
     ...(model.supportedParameters === undefined
       ? {}
-      : { supportedParameters: model.supportedParameters }),
+      : {
+          supportedParameters: model.supportedParameters.filter((name) =>
+            supportedParameterValues.some((known) => known === name),
+          ),
+        }),
+    ...(model.reasoningConfig && { reasoningConfig: model.reasoningConfig }),
     ...(model.multimodalInputs === undefined ? {} : { multimodalInputs: model.multimodalInputs }),
   });
 }
@@ -276,6 +288,14 @@ export function mergeCustomModelMetadata(
         name: model.displayName,
         provider: providerKey,
         supportedParameters: model.supportedParameters ?? [],
+        ...(model.reasoningConfig && {
+          reasoningConfig: {
+            ...model.reasoningConfig,
+            supported: true,
+            parameterName: "reasoning_effort",
+            canDisable: model.reasoningConfig.allowedValues.includes("none"),
+          },
+        }),
         contextLength: 0,
         maxCompletionTokens: model.maxTokens ?? null,
         defaultParameters: null,

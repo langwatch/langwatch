@@ -64,6 +64,18 @@ const provider: ModelProviderSummary = {
 };
 
 describe("Model Provider compatibility", () => {
+  it("keeps recognized controls when a stored model also names an unknown parameter", () => {
+    const legacy = toLegacyModelProvider({
+      ...provider,
+      customModels: provider.customModels.map((model) => ({
+        ...model,
+        supportedParameters: ["reasoning", "vendor_specific", "temperature"],
+      })),
+    });
+
+    expect(legacy.customModels?.[0]?.supportedParameters).toEqual(["reasoning", "temperature"]);
+  });
+
   it("retains every canonical provider field in the legacy transport value", () => {
     const legacy = toLegacyModelProvider(provider);
 

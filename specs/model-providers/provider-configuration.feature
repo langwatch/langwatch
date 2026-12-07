@@ -20,6 +20,28 @@ Feature: Model Provider Configuration
     And I have access to a project
     And I have "project:manage" permission
 
+  @unit
+  Scenario: Custom model capabilities survive saving and reloading a provider
+    Given a custom chat model with reasoning, a token ceiling and multimodal inputs
+    And a custom embedding model with its own token ceiling
+    When I save the provider and reload the project and organization settings
+    Then the save response and both lists include the configured capabilities for each model
+    And the prompt editor receives reasoning, the chat token ceiling and image support
+
+  @integration
+  Scenario: Configure reasoning levels and a default on a custom chat model
+    Given I edit a custom chat model that supports reasoning
+    When I enable None and Minimal, disable Medium and choose None as the default
+    Then saving and reopening the model keeps the selected levels and default
+    And turning off reasoning removes the configuration
+
+  @integration
+  Scenario: A custom model must keep a usable reasoning default
+    Given I edit a custom chat model with reasoning enabled
+    When I remove the current default level
+    Then the default moves to a remaining level
+    And I cannot remove the last level while reasoning is enabled
+
   @integration
   Scenario: OpenAI provider form fields
     When I open the model provider configuration drawer for "openai"

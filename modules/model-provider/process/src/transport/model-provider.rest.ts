@@ -17,7 +17,7 @@ import {
   apiResponseOrganizationModelProviderSchema,
   apiResponseOrganizationModelProvidersSchema,
   type CustomModelEntry,
-  customModelEntrySchema,
+  toLegacyCustomModel,
   type Model,
   ModelProviderApi,
   type ModelProviderSummary,
@@ -249,14 +249,5 @@ function publishedProvider(provider: PublishableProvider): ApiResponseModelProvi
 }
 
 function toCustomModelEntries(models: Model[], mode: CustomModelEntry["mode"]): CustomModelEntry[] {
-  return models.map((model) =>
-    customModelEntrySchema.parse({
-      modelId: model.id,
-      displayName: model.label,
-      mode,
-      maxTokens: model.maxTokens,
-      supportedParameters: model.supportedParameters,
-      multimodalInputs: model.multimodalInputs,
-    }),
-  );
+  return models.map((model) => toLegacyCustomModel(model, mode));
 }

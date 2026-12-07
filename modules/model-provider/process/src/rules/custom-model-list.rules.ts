@@ -23,14 +23,13 @@ export function toCanonicalCustomModelList(
     };
     const full = customModelEntrySchema.safeParse({ ...model, mode: type });
     if (!full.success) return [canonical];
-    const { maxTokens, supportedParameters, multimodalInputs } = full.data;
-    return [
-      {
-        ...canonical,
-        ...(maxTokens != null && { maxTokens }),
-        ...(supportedParameters && { supportedParameters }),
-        ...(multimodalInputs && { multimodalInputs }),
-      },
-    ];
+    const {
+      modelId: _id,
+      displayName: _label,
+      mode: _mode,
+      maxTokens,
+      ...capabilities
+    } = full.data;
+    return [{ ...canonical, ...capabilities, ...(maxTokens != null && { maxTokens }) }];
   });
 }
