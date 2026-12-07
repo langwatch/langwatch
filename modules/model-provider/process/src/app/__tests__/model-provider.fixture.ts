@@ -40,6 +40,10 @@ export function createModelProviderTestProjects(): ProjectApi {
   return createApiFixture<ProjectApi>({
     getWithTeam: async (id: string) => testProject(id),
     findWithTeam: async (id: string) => testProject(id),
+    listByOrganization: async ({ page, limit }) => ({
+      data: [testProject("project_a")],
+      pagination: { page, limit, total: 1 },
+    }),
   });
 }
 
