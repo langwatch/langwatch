@@ -150,6 +150,18 @@ describe("given the PII redaction outcome tally", () => {
     });
 
     /** @scenario "A process that stops cleanly writes its pending tally" */
+    it("writes nothing for a count made between two closes", async () => {
+      const { repository, tally, metrics } = setup();
+      metrics.modelFellBack("busy", { organizationId: ACME });
+      await tally.close();
+      metrics.modelFellBack("busy", { organizationId: ACME });
+
+      await tally.close();
+
+      expect(repository.writes).toHaveLength(1);
+    });
+
+    /** @scenario "A process that stops cleanly writes its pending tally" */
     it("gives up on a write that hangs, with one warning, instead of holding up shutdown", async () => {
       const repository = new RecordingOutcomeRepository();
       repository.held = [];

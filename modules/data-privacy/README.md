@@ -86,8 +86,7 @@ organization.
   `pii_redaction_model_fallbacks` (`too_long`, `timeout`, `throttled`, `error`, `breaker_open`,
   `busy`, `unplaceable`, `not_licensed`, `not_accepted`; `routing_error` when a routing flag,
   the split flag, the plan, the free list, the acceptance or the project could not be read;
-  `bad_answer` when the model's clearing holds a different number of texts than were sent, its
-  spend already recorded; `level_unresolved` when a project with the model flag on had a policy
+  `level_unresolved` when a project with the model flag on had a policy
   that could not be resolved, so its batch stayed on Presidio; that count is made on the side
   and never delays the batch). Each fallback also carries
   `size` (`8k_or_less`, `8k_to_32k`, `32k_to_110k`, `over_110k`, from the characters on its

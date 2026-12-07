@@ -97,7 +97,6 @@ export class PiiRedactionModelUsageService {
     detail,
     level = "info",
     error,
-    message = PII_REDACTION_MODEL_USAGE_MESSAGE,
   }: {
     call: UsageCall;
     outcome: FallbackOutcome;
@@ -105,7 +104,6 @@ export class PiiRedactionModelUsageService {
     detail?: PiiRedactionModelFallbackDetail | undefined;
     level?: "info" | "warn";
     error?: unknown;
-    message?: string;
   }): void {
     const { organizationId, characters } = call;
     this.#count({ outcome, organizationId, detail, characters });
@@ -117,7 +115,7 @@ export class PiiRedactionModelUsageService {
       ...(error === undefined ? {} : { errorName: failureName(error) }),
       ...(detail ? { detail } : {}),
     };
-    this.log[level](line, message);
+    this.log[level](line, PII_REDACTION_MODEL_USAGE_MESSAGE);
   }
 
   /**

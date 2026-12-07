@@ -33,7 +33,8 @@ export class PiiRedactionOutcomeTallyService {
   readonly #flushEveryMs: number;
   readonly #log: TallyLogger;
   readonly #closeWithinMs: number;
-  #closed = false;
+  /** The one close, kept so closing again waits for it and writes nothing more. */
+  #closing: Promise<void> | undefined;
   #pending = new Map<string, PiiRedactionOutcomeTally>();
   #timer: ReturnType<typeof setInterval> | undefined;
   #flushing: Promise<void> | undefined;
@@ -71,7 +72,7 @@ export class PiiRedactionOutcomeTallyService {
     const key = `${day}\u0000${organizationId}\u0000${outcome}`;
     const batches = (this.#pending.get(key)?.batches ?? 0) + 1;
     this.#pending.set(key, { day, organizationId, outcome, batches });
-    if (this.#timer === undefined && !this.#closed) {
+    if (this.#timer === undefined && !this.#closing) {
       this.#timer = setInterval(() => void this.flush(), this.#flushEveryMs);
       this.#timer.unref();
     }
@@ -106,8 +107,12 @@ export class PiiRedactionOutcomeTallyService {
    * Stops the timer for good and writes what is pending, waiting at most `closeWithinMs`: a
    * hung write never holds up shutdown, it is only abandoned with a warning.
    */
-  async close(): Promise<void> {
-    this.#closed = true;
+  close(): Promise<void> {
+    this.#closing ??= this.#close();
+    return this.#closing;
+  }
+
+  async #close(): Promise<void> {
     clearInterval(this.#timer);
     this.#timer = undefined;
     let deadline: ReturnType<typeof setTimeout> | undefined;

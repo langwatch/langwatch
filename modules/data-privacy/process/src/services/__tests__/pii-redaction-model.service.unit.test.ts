@@ -961,31 +961,6 @@ describe("PiiRedactionModelService", () => {
       expect(JSON.stringify(usage[0])).not.toContain("Ana");
     });
 
-    /** @scenario "A model answer with the wrong number of texts is counted" */
-    it("counts a clearing of the wrong length as bad_answer and keeps its spend", async () => {
-      const { analysis, presidio, fallbacks, fallbackScopes, priced, usage } = setup();
-      // The model's clearing, the first of the batch, comes back one text short.
-      const short = vi
-        .spyOn(PresidioRedactionService.prototype, "clearCounting")
-        .mockResolvedValueOnce({ cleared: [], findings: 0 });
-      presidio.answerWith(anonymized("call <PERSON>"));
-
-      try {
-        await expect(analysis.clearPresidio(strictBatch())).resolves.toEqual(["call [PERSON]"]);
-      } finally {
-        short.mockRestore();
-      }
-
-      expect(fallbacks).toEqual(["bad_answer"]);
-      expect(fallbackScopes).toEqual([{ organizationId: ORGANIZATION_ID, characters: 8 }]);
-      expect(priced).toHaveLength(1);
-      // The call's own line says ok; the batch's line after it says it fell back.
-      expect(usage.map((line) => [line.level, line.fields.outcome])).toEqual([
-        ["info", "ok"],
-        ["warn", "bad_answer"],
-      ]);
-    });
-
     /** @scenario "Each PII redaction model call leaves one usage log line" */
     it("names a refusal the model reported in its result as result_error", async () => {
       const { analysis, presidio, memoryModel, fallbackScopes, usage } = setup();

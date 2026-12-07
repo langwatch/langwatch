@@ -40,7 +40,10 @@ export class HttpPresidioChannel implements PresidioChannel {
       });
     }
 
-    const answer: unknown = await response.json();
+    const answer: unknown = await response.json().catch((error: unknown) => {
+      // Only a body that is not JSON: an abort while it is read stays a timeout.
+      throw error instanceof SyntaxError ? withErrorDetail({ error, detail: "malformed" }) : error;
+    });
     return {
       kind: "detected",
       results: readPresidioDetectionAnswer({ answer, expected: input.texts.length }),

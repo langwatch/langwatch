@@ -61,8 +61,6 @@ export type PiiRedactionModelFallbackReason =
   | "unplaceable"
   /** Cloud, priced, and no organization admin accepted the model's price yet. */
   | "not_accepted"
-  /** The model answered a different number of texts than it was sent. */
-  | "bad_answer"
   /** A routed project whose policy could not be resolved, so its level was not known. */
   | "level_unresolved";
 

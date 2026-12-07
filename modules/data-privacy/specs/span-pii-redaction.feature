@@ -686,13 +686,6 @@ Feature: Redacting personal data out of a span at ingestion
     When a routed batch falls back to Presidio
     Then the fallback counter labels it with one of four batch sizes: up to 8,000 characters, to 32,000, to 110,000, or more
     And an error is labelled function_error, http_4xx, http_5xx, result_error, malformed, network or other, on the counter and its usage line
+    And a 200 answer that is not JSON is malformed, over HTTP and from the Lambda alike
     And an unplaceable split span is labelled pre_json, pre_space, schema, offsets, rebuild or no_masked, on the counter and its usage line
     And the label never holds an error message or a text
-
-  @unit
-  Scenario: A model answer with the wrong number of texts is counted
-    Given an organization allowlisted for the PII redaction model
-    When the model's clearing holds a different number of texts than were sent
-    Then Presidio answers the batch
-    And it is counted with the reason bad_answer, with a warning that holds counts only
-    And its spend, already recorded when the model answered, stays as it was

@@ -425,6 +425,20 @@ describe("PiiRedactionModelService, pricing a split span (ADR-201 rev, ADR-207)"
     expect(priced.map((fact) => fact.requestId)).toEqual([expectedId, expectedId]);
   });
 
+  /** @scenario "A fallback says which refusal it was and how large its batch was" */
+  it("names a split call the model refused in its result on the counter and the usage line", async () => {
+    const { clear, presidio, fallbacks, fallbackDetails, usage } = setup({
+      turns: Array.from({ length: 12 }, () => "refuse" as const),
+    });
+    presidio.answerWith(presidioAnswer(1));
+
+    expect(await clear([filler(12_000)])).toEqual([PRESIDIO_MASK]);
+
+    expect(fallbacks).toEqual(["error"]);
+    expect(fallbackDetails).toEqual(["result_error"]);
+    expect(usage.at(-1)).toMatchObject({ outcome: "error", detail: "result_error" });
+  });
+
   /** @scenario "A split span with a failed call is priced for nobody" */
   it("records nothing when one call fails, and answers with Presidio's clearing", async () => {
     const { clear, presidio, priced, splitModel } = setup({ turns: ["answer", "fail"] });

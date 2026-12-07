@@ -228,15 +228,6 @@ export class PiiRedactionModelService {
       call: { ...call, texts: sent.texts.length, characters: batchCharactersOf(sent.texts), held },
     });
     if (!cleared) return null;
-    if (cleared.length !== sent.texts.length) {
-      // Its spend is already recorded, as before: counted here, so the gap is seen, not fixed.
-      return this.#fellBack({
-        call,
-        outcome: "bad_answer",
-        level: "warn",
-        message: "PII redaction model answered a different number of texts; using Presidio",
-      });
-    }
     this.metrics.modelRepeatsHeld(input.texts.length - sent.texts.length);
     this.metrics.modelCleared({ organizationId, outcome: "ok" });
     const sentScope = { ...scope, spareNamesAndPlaces: sent.spareNamesAndPlaces };

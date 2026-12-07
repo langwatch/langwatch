@@ -99,8 +99,15 @@ function anonymize(content: string, findings: readonly Finding[]): string {
   return out + chars.slice(cursor).join("");
 }
 
-/** How the fake meets one call: answers, fails, holds until released, or answers after `slowMs`. */
-export type FakeTurn = "answer" | "fail" | "throttle" | "hold" | "lie" | { slowMs: number };
+/** How the fake meets one call: answers, fails, refuses in its result, holds until released, or answers after `slowMs`. */
+export type FakeTurn =
+  | "answer"
+  | "fail"
+  | "refuse"
+  | "throttle"
+  | "hold"
+  | "lie"
+  | { slowMs: number };
 
 type HeldCall = { release: () => void; throttle: () => void };
 
@@ -138,6 +145,16 @@ export function fakePiiModel({
     }),
   });
 
+  const refusal = (texts: readonly string[]): PiiDetectionOutcome => ({
+    kind: "detected",
+    results: texts.map(() => ({
+      status: "error" as const,
+      error_type: "ValueError",
+      details: "the model failed on this text",
+      traceback: [],
+    })),
+  });
+
   const channel: PresidioChannel = {
     detect: (input: PiiDetectionRequest) => {
       if (input.texts.length === 0) return Promise.resolve({ kind: "detected", results: [] });
@@ -152,6 +169,7 @@ export function fakePiiModel({
         return value;
       };
       if (turn === "fail") return Promise.reject(settle(new Error("model refused")));
+      if (turn === "refuse") return Promise.resolve(settle(refusal(input.texts)));
       if (turn === "throttle") {
         const throttled = new Error("Rate exceeded");
         throttled.name = "TooManyRequestsException";
