@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:694`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:698`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -937,42 +937,42 @@ type Response = unknown;
 
 |             |                                              |
 | ----------- | -------------------------------------------- |
-| Declared at | `src/transport/gateway-internal.rest.ts:120` |
+| Declared at | `src/transport/gateway-internal.rest.ts:128` |
 | Base URL    | none: each route's path is its address       |
 | Addressing  | literal                                      |
 | Credential  | internal_secret                              |
 
 #### `GET /api/internal/gateway/health` · `gatewayInternalHealth`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:128`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:136`.
 
 Answers at `/api/internal/gateway/health`.
 
 #### `POST /api/internal/gateway/resolve-key` · `gatewayInternalResolveKey`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:135`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:143`.
 
 Answers at `/api/internal/gateway/resolve-key`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:138)
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:332
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:146)
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:359
 ```
 
 #### `POST /api/internal/gateway/codex/refresh` · `gatewayInternalCodexRefresh`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:148`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:156`.
 
 Answers at `/api/internal/gateway/codex/refresh`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:151)
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:332
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:159)
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:359
 ```
 
 #### `GET /api/internal/gateway/config/:vk_id` · `gatewayInternalConfig`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:164`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:172`.
 
 Answers at `/api/internal/gateway/config/:vk_id`.
 
@@ -981,17 +981,17 @@ Answers at `/api/internal/gateway/config/:vk_id`.
 interface Params {
   vk_id: string;
 }
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:332
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:359
 ```
 
 #### `GET /api/internal/gateway/changes` · `gatewayInternalChanges`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:178`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:186`.
 
 Answers at `/api/internal/gateway/changes`.
 
 ```typescript
-// Query: gatewayInternalChangesQuerySchema, ../contract/src/gateway-internal.schemas.ts:342
+// Query: gatewayInternalChangesQuerySchema, ../contract/src/gateway-internal.schemas.ts:369
 interface Query {
   organization_id?: string;
   since?: string;
@@ -1001,22 +1001,22 @@ interface Query {
 
 #### `POST /api/internal/gateway/guardrail/check` · `gatewayInternalGuardrailCheck`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:185`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:193`.
 
 Answers at `/api/internal/gateway/guardrail/check`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:188)
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:196)
 ```
 
 #### `GET /api/internal/gateway/budget-bucket-spend` · `gatewayInternalBudgetBucketSpend`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:195`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:203`.
 
 Answers at `/api/internal/gateway/budget-bucket-spend`.
 
 ```typescript
-// Query: gatewayInternalBucketQuerySchema, ../contract/src/gateway-internal.schemas.ts:351
+// Query: gatewayInternalBucketQuerySchema, ../contract/src/gateway-internal.schemas.ts:378
 interface Query {
   budget_id?: string;
   end_user_id?: string;
@@ -1025,27 +1025,27 @@ interface Query {
 
 #### `POST /api/internal/gateway/spend-commands` · `gatewayInternalSpendCommands`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:202`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:210`.
 
 Answers at `/api/internal/gateway/spend-commands`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:205)
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:213)
 ```
 
 #### `POST /api/internal/gateway/realtime-sessions` · `gatewayInternalReserveRealtimeSession`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:213`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:221`.
 
 Answers at `/api/internal/gateway/realtime-sessions`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:216)
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:224)
 ```
 
 #### `PATCH /api/internal/gateway/realtime-sessions/:session_id` · `gatewayInternalPatchRealtimeSession`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:223`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:231`.
 
 Answers at `/api/internal/gateway/realtime-sessions/:session_id`.
 
@@ -1054,23 +1054,37 @@ Answers at `/api/internal/gateway/realtime-sessions/:session_id`.
 interface Params {
   session_id: string;
 }
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:230)
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:238)
 ```
 
 #### `POST /api/internal/gateway/realtime-sessions/:session_id/usage` · `gatewayInternalReportRealtimeSessionUsage`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:239`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:247`.
 
 Answers at `/api/internal/gateway/realtime-sessions/:session_id/usage`.
 
 ```typescript
 type Params = z.infer<typeof gatewayInternalSessionParamsSchema>; // ../contract/src/gateway-internal.schemas.ts:200
-// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:246)
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:254)
+```
+
+#### `POST /api/internal/gateway/models/:operation` · `gatewayInternalModelsCall`
+
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:264`.
+
+Answers at `/api/internal/gateway/models/:operation`.
+
+```typescript
+// Params: gatewayInternalModelsParamsSchema, ../contract/src/gateway-internal.schemas.ts:244
+interface Params {
+  operation: string;
+}
+// Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:269)
 ```
 
 #### `GET /api/internal/gateway/bootstrap` · `gatewayInternalBootstrap`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:259`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/gateway-internal.rest.ts:282`.
 
 Answers at `/api/internal/gateway/bootstrap`.
 
@@ -2062,10 +2076,10 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1221`          |
-| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1223`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1224`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1225`          |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1231`          |
+| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1233`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1234`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1235`          |
 | config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:30` |
 | config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:32` |
 | config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:34` |

@@ -31,9 +31,9 @@ import type { z } from "zod";
 import { answer, readJson, refuse } from "../rules/gateway-internal-door.rules.ts";
 import { GatewayAuthDecisionService } from "./gateway-auth-decision.service.ts";
 import { GatewayInternalKeyResolutionService } from "./gateway-internal-key-resolution.service.ts";
-import type { LangwatchModelsKeyService } from "./langwatch-models-door-key.service.ts";
 import type { GatewayInternalSealingService } from "./gateway-internal-sealing.service.ts";
 import { GatewayInternalSecretAnswersService } from "./gateway-internal-secret-answers.service.ts";
+import type { LangwatchModelsKeyService } from "./langwatch-models-door-key.service.ts";
 
 const logger = createLogger("langwatch:gateway-internal");
 
