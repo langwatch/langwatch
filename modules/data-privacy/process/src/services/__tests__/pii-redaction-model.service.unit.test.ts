@@ -1471,18 +1471,19 @@ describe("PiiRedactionModelService", () => {
         expect(dlp.inspections).toHaveLength(1);
       });
 
-      /** @scenario "Presidio gets one 60 second cap for all the requests of a batch" */
-      it("stops a text Presidio reads in several requests 60 seconds after the first one", async () => {
+      /** A text Presidio reads in two requests; `answersAfterMs` says which it answers, when. */
+      const clearTwoRequests = (answersAfterMs: readonly number[]) => {
         vi.useFakeTimers();
         const signals: AbortSignal[] = [];
         const presidioChannel: PresidioChannel = {
           detect: (request: PiiDetectionRequest) => {
-            if (request.texts.length > 0) signals.push(request.signal);
+            const answerMs = answersAfterMs[signals.length];
+            signals.push(request.signal);
             return new Promise((resolve, reject) => {
               request.signal.addEventListener("abort", () => reject(new Error("aborted")));
               const results = request.texts.map(() => ({ status: "skipped" as const }));
-              if (signals.length === 1)
-                setTimeout(() => resolve({ kind: "detected", results }), 40_000);
+              if (answerMs !== undefined)
+                setTimeout(() => resolve({ kind: "detected", results }), answerMs);
             });
           },
         };
@@ -1497,22 +1498,40 @@ describe("PiiRedactionModelService", () => {
           dataPrivacy: { getResolvedForProject: () => Promise.reject(new Error("unused")) },
         });
         const text = "call Ana ".repeat(66_000);
-
         const cleared = policy.clearBatch([{ text, isNameExempt: false }], {
           piiRedactionLevel: "ESSENTIAL",
           effectivePiiLevel: "essential",
           mainMethod: "presidio",
           projectId: PROJECT_ID,
         });
+        return { cleared, dlp, signals, text };
+      };
+
+      /** @scenario "Each Presidio request of a batch gets its own 60 seconds" */
+      it("answers a text whose requests take 40 seconds each, without Google DLP", async () => {
+        const { cleared, dlp, signals } = clearTwoRequests([40_000, 40_000]);
+
+        await vi.advanceTimersByTimeAsync(80_000);
+
+        expect(await cleared).toEqual([null]);
+        expect(signals).toHaveLength(2);
+        expect(dlp.inspections).toHaveLength(0);
+      });
+
+      /** @scenario "Each Presidio request of a batch gets its own 60 seconds" */
+      it("stops a request 60 seconds after it started and sends the batch to Google DLP", async () => {
+        const { cleared, dlp, signals, text } = clearTwoRequests([40_000]);
         await vi.advanceTimersByTimeAsync(40_000);
         expect(signals).toHaveLength(2);
 
-        await vi.advanceTimersByTimeAsync(DATA_PRIVACY_PRESIDIO_TIMEOUT_MS - 40_000 - 1);
+        await vi.advanceTimersByTimeAsync(DATA_PRIVACY_PRESIDIO_TIMEOUT_MS - 1);
         expect(signals[1]!.aborted).toBe(false);
         expect(dlp.inspections).toHaveLength(0);
         await vi.advanceTimersByTimeAsync(1);
+
         expect(signals[1]!.aborted).toBe(true);
         const [redacted] = await cleared;
+        expect(signals).toHaveLength(2);
         expect(dlp.inspections.map((inspection) => inspection.text).join("")).toBe(text);
         expect(redacted?.startsWith("call [REDACTED] ")).toBe(true);
       });

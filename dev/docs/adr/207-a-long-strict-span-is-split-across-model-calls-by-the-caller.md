@@ -158,9 +158,11 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     When the retries fail too, the fallback is counted and logged by the first failure's reason,
     and the usage line records the last one as `retryOutcome`. Only an answered batch is priced;
     the usage line records `retried`. `pii_redaction_model_pressure` counts `slot_wait` (once per
-    span), `retry` and `retry_succeeded`. Presidio's 60 s covers every request of a batch
-    together, so a single-call batch reaches Google DLP after 160 s at most, and a split span after
-    16 minutes.
+    span), `retry` and `retry_succeeded`. Each Presidio request has its own 60 s.
+    A batch of 400,000 characters or less is one request, so a single-call batch reaches Google DLP
+    after 160 s at most. A longer one is read in requests one after another (four or five for
+    1,000,000 characters) and leaves for DLP at the first that fails, so a split span reaches it
+    after 20 minutes at most, and after 16 when Presidio is down.
 
 ## The span deadline
 

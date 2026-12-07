@@ -115,10 +115,13 @@ describe("given an evaluator text checked on the PII model", () => {
       });
     });
 
-    /** @scenario "A long text of only whitespace passes without a call" */
-    it("answers a text of only whitespace with no finding, no call and no spend", async () => {
+    /** @scenario "An empty text or one of only whitespace passes without a call" */
+    it.each([
+      ["an empty text", ""],
+      ["a short text of only whitespace", " \n\t"],
+      ["a long text of only whitespace", " ".repeat(9_000)],
+    ])("answers %s with no finding, no call and no spend", async (_what, text) => {
       const org = await dataPrivacyOverMemory();
-      const text = " ".repeat(9_000);
 
       const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text });
 

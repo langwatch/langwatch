@@ -121,4 +121,14 @@ describe("given a strict log record or metric point past the limit", () => {
 
     expect(metric.attributes).toEqual({ note: "a quiet af[TRUNCATED]", other: "[TRUNCATED]" });
   });
+
+  /** @scenario "The span budget never splits a surrogate pair" */
+  it("stores the marker for a one-character value after a value cut before a pair", async () => {
+    const { service } = makeService({ limit: 3 });
+    const metric = { attributes: { note: "ab😀cd", other: "z" }, resourceAttributes: {} };
+
+    await service.redactMetricAttributes(metric, "STRICT", TENANT);
+
+    expect(metric.attributes).toEqual({ note: "ab[TRUNCATED]", other: "[TRUNCATED]" });
+  });
 });

@@ -76,6 +76,36 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(org.modelCalls()).toHaveLength(2);
     });
 
+    /** @scenario "A check past the caller's deadline fails as a timeout and leaves the breaker alone" */
+    it("fails as a timeout, unbilled, when the model answers after the caller's deadline", async () => {
+      const cancelled = new AbortController();
+      const org = await dataPrivacyOverMemory({ onModelCall: () => cancelled.abort() });
+
+      const answer = await org.app.evaluatePiiOnModel({ ...CHECK, signal: cancelled.signal });
+
+      expect(answer).toEqual({ kind: "failed", reason: "timeout" });
+      expect(org.modelCalls()).toHaveLength(1);
+      expect(await org.priced()).toEqual([]);
+    });
+
+    /** @scenario "A check whose retry the caller's deadline ends fails as a timeout" */
+    it("fails as a timeout when the caller's deadline ends the retry of a refused call", async () => {
+      const cancelled = new AbortController();
+      let calls = 0;
+      const org = await dataPrivacyOverMemory({
+        failures: ["refused", "aborted"],
+        onModelCall: () => {
+          calls += 1;
+          if (calls === 2) cancelled.abort();
+        },
+      });
+
+      const answer = await org.app.evaluatePiiOnModel({ ...CHECK, signal: cancelled.signal });
+
+      expect(answer).toEqual({ kind: "failed", reason: "timeout" });
+      expect(org.modelCalls()).toHaveLength(2);
+    });
+
     /** @scenario "A check already past its deadline never reaches the model or the breaker" */
     it.each([
       ["a short text", TEXT],

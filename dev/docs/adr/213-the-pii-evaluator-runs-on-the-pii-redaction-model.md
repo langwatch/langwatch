@@ -42,7 +42,8 @@ min_threshold } }`, and a result with the findings and the anonymized text.
 4. **Long texts are split, up to 1,000,000 characters.** A longer one is refused with
    `PiiTextTooLongError` (`pii_text_too_long`, 413). Trace processing refuses nothing: it redacts a
    span's, log record's or metric point's first 1,000,000 characters and stores `[TRUNCATED]` in
-   place of the rest. Up to 8,000 characters is one call under the
+   place of the rest. Characters are UTF-16 code units (`text.length`) in the limit, the cuts and
+   the bill, so an emoji outside the basic plane counts as two. Up to 8,000 characters is one call under the
    single-call breaker. Longer texts are cut by ADR-207's rules (4,000-character pieces,
    200-character overlaps) into as many calls as they need, run on the split slots under the split
    breaker. A call waits in the slot queue while every slot is taken, until the caller's deadline

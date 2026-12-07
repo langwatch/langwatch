@@ -79,6 +79,8 @@ export class PiiEvaluationAttemptsService {
         projectId: input.projectId,
         signal: deadline,
       });
+      // An answer the caller no longer waits for is not one, and is not billed.
+      if (deadline.aborted) return { kind: "failed", reason: "timeout", verdict: "unblamed" };
       const findings = piiModelFindingsOf(answer.findings);
       return {
         kind: "answered",

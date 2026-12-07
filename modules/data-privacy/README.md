@@ -76,8 +76,8 @@ organization.
   is not enough on its own: both of those send `STRICT` batches too.
 
 - **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`) and tried
-  once more, then the batch goes to Presidio, which gets its own 60 s timeout. So a batch of 8,000
-  characters or less can wait up to 160 s before it reaches Google DLP; a longer one that splits
+  once more, then the batch goes to Presidio, where each request gets its own 60 s. So a batch of
+  8,000 characters or less can wait up to 160 s before it reaches Google DLP; a longer one that splits
   has its own deadline (below).
   The abort cancels the invoke request; the function itself may run on until its own timeout.
 - **Usage log.** Each batch routed to the model leaves one `PII redaction model call` log line

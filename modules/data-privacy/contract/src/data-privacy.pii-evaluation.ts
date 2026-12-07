@@ -4,8 +4,9 @@
  */
 
 /**
- * The longest text the PII model takes from any caller. A longer evaluator, guardrail or API text
- * is refused with `PiiTextTooLongError`; trace processing redacts this much and truncates the rest.
+ * The longest text the PII model takes, in UTF-16 code units (`text.length`), as it is cut and
+ * billed: most emoji count as two. A longer evaluator, guardrail or API text is refused with
+ * `PiiTextTooLongError`; trace processing redacts this much and truncates the rest.
  */
 export const PII_MODEL_MAX_TEXT_CHARACTERS = 1_000_000;
 

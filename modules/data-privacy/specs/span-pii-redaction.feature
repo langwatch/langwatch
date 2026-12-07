@@ -128,6 +128,7 @@ Feature: Redacting personal data out of a span at ingestion
     Given a value whose 1,000,000th character is the first half of a surrogate pair
     When a process redacts the span
     Then the pair stays out of what is sent, and is replaced by the truncation marker
+    And every value after it is stored as the truncation marker alone, even one of a single character
 
   @unit
   Scenario: Log records and metric points are truncated the same way
@@ -421,11 +422,11 @@ Feature: Redacting personal data out of a span at ingestion
     And with its one retry, a batch of 8,000 characters or less that neither answers reaches Google DLP after 160 seconds at most
 
   @unit
-  Scenario: Presidio gets one 60 second cap for all the requests of a batch
-    Given a batch whose text Presidio reads in several requests, one after another
-    When the first request takes 40 seconds
-    Then the next request is stopped 60 seconds after the first one started
-    And the batch goes on to the Google DLP fallback, so 160 seconds stays the most it waits
+  Scenario: Each Presidio request of a batch gets its own 60 seconds
+    Given a batch whose text Presidio reads in two requests, one after another
+    When each request takes 40 seconds
+    Then Presidio answers the whole batch
+    And a request that has not answered 60 seconds after it started is stopped, no other is sent, and the batch goes on to the Google DLP fallback
 
   @unit
   Scenario: A model call that fails is tried once more before the batch goes to Presidio

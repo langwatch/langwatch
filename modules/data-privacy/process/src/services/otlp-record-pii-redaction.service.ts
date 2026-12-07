@@ -13,7 +13,11 @@ import {
 } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
-import { budgetedTextOf, storedTextOf } from "../rules/pii-redaction-budget.rules.ts";
+import {
+  budgetedTextOf,
+  budgetUsedAfter,
+  storedTextOf,
+} from "../rules/pii-redaction-budget.rules.ts";
 import type {
   OtlpSpanPiiRedactionServiceDependencies,
   PiiAnalysisItem,
@@ -320,7 +324,7 @@ export class OtlpRecordPiiRedactionService {
       writes,
       tryPush({ value, isNameExempt, write }) {
         const budgeted = budgetedTextOf({ text: value, used: used.characters, budget });
-        used.characters += budgeted.sent.length;
+        used.characters = budgetUsedAfter({ budgeted, used: used.characters, budget });
         const store = (cleared: string | null) => {
           const stored = storedTextOf({ budgeted, cleared });
           if (stored !== value) write(stored);

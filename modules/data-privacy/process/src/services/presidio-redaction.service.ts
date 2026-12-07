@@ -53,17 +53,6 @@ export class PresidioRedactionService {
     return canSplit(this.deps.presidio);
   }
 
-  /** `stage` under one time cap from now, shared by every request it sends with its signal. */
-  async withinOneTimeout<T>(stage: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.deps.timeoutMs);
-    try {
-      return await stage(controller.signal);
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
   /** Asked once, with an empty batch that sends nothing; a failed answer is asked again. */
   isConfigured(): Promise<boolean> {
     this.#configured ??= this.deps.presidio

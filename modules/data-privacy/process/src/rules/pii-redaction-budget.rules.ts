@@ -24,6 +24,19 @@ export function budgetedTextOf({
   return { sent: text.slice(0, Math.max(0, end)), truncated: true };
 }
 
+/** Characters used after `budgeted`: a cut value spends the whole budget, so nothing follows it. */
+export function budgetUsedAfter({
+  budgeted,
+  used,
+  budget,
+}: {
+  budgeted: BudgetedText;
+  used: number;
+  budget: number;
+}): number {
+  return budgeted.truncated ? Math.max(used, budget) : used + budgeted.sent.length;
+}
+
 /** What is stored for a budgeted value: its cleared (or unchanged) part, then the marker if cut. */
 export function storedTextOf({
   budgeted,

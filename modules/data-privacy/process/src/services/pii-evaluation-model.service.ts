@@ -214,8 +214,10 @@ export class PiiEvaluationModelService {
     const line = { ...call, ...retryFieldsOf(tried) };
     if (result.kind === "failed") {
       const failure = tried.retried ? tried.first : result;
-      const errorName = failureName(failure.error);
-      return this.#evaluationFailed({ call: line, reason: failure.reason, durationMs, errorName });
+      const errorName = failure.error === undefined ? undefined : failureName(failure.error);
+      // The caller's deadline ended the check, whatever the first call failed with.
+      const reason = result.verdict === "unblamed" ? result.reason : failure.reason;
+      return this.#evaluationFailed({ call: line, reason, durationMs, errorName });
     }
     const findings = result.findings.length;
     this.log.info(

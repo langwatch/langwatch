@@ -135,8 +135,16 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a Cloud organization on a paid plan
       And the caller's deadline has passed when the model call ends
       When the PII evaluator checks a text
-      Then data-privacy answers that the check failed as a timeout
+      Then data-privacy answers that the check failed as a timeout, even if the model answered late
+      And nothing is billed
       And the next check still calls the model
+
+    @unit
+    Scenario: A check whose retry the caller's deadline ends fails as a timeout
+      Given a Cloud organization on a paid plan
+      And the model refuses the first call and the caller's deadline passes during the retry
+      When the PII evaluator checks a text
+      Then data-privacy answers that the check failed as a timeout, not by the first call's reason
 
     @unit
     Scenario: A check already past its deadline never reaches the model or the breaker
@@ -237,8 +245,8 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And the masked text replaces exactly the email address
 
     @unit
-    Scenario: A long text of only whitespace passes without a call
-      Given a text of more than 8,000 whitespace characters
+    Scenario: An empty text or one of only whitespace passes without a call
+      Given a text that is empty, or holds only whitespace, of any length
       When the PII evaluator checks it
       Then it is answered with no finding, the model is not called and nothing is recorded
 

@@ -96,11 +96,11 @@ export function planSpan({
  * text is, whatever its length: a check waits for slots rather than refusing a long text.
  */
 export function planEvaluationText({ text }: { text: string }): EvaluationPlan {
+  if (skipSpaces({ text, from: 0 }) === text.length) return { kind: "blank" };
   if (batchCharactersOf([text]) <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) {
     return { kind: "single" };
   }
-  const calls = packCalls(cutText({ text, index: 0 }));
-  return calls.length === 0 ? { kind: "blank" } : { kind: "split", calls };
+  return { kind: "split", calls: packCalls(cutText({ text, index: 0 })) };
 }
 
 /**

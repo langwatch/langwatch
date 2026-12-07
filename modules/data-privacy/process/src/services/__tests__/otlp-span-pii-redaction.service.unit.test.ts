@@ -555,6 +555,22 @@ describe("given a span whose text exceeds the batch budget", () => {
     expect(attributeValue(span, "huge")).toBe("[PERSON][TRUNCATED]");
   });
 
+  /** @scenario "The span budget never splits a surrogate pair" */
+  it("stores the marker for a one-character value after a value cut before a pair", async () => {
+    const transport = new FakePiiAnalysis();
+    const span = spanWith([
+      { key: "cut", value: { stringValue: "ab😀cd" } },
+      { key: "next", value: { stringValue: "z" } },
+    ]);
+
+    await serviceWith({ transport, nativePolicyEnforced: false, maxAttributeLength: 3 }).redactSpan(
+      { span, resource: null, piiRedactionLevel: "STRICT", tenantId: TENANT },
+    );
+
+    expect(transport.presidioCalls[0]!.texts).toEqual(["ab"]);
+    expect(attributeValue(span, "next")).toBe("[TRUNCATED]");
+  });
+
   /** @scenario "A process that injected no usable limit uses 1,000,000 characters" */
   it("falls back to the platform ceiling when the configured one is not a usable number", async () => {
     const transport = new FakePiiAnalysis();

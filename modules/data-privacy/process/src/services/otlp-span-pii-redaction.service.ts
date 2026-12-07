@@ -24,6 +24,7 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 import {
   type BudgetedText,
   budgetedTextOf,
+  budgetUsedAfter,
   storedTextOf,
 } from "../rules/pii-redaction-budget.rules.ts";
 import { OtlpRecordPiiRedactionService } from "./otlp-record-pii-redaction.service.ts";
@@ -312,7 +313,7 @@ export class OtlpSpanPiiRedactionService {
     return entries;
   }
 
-  /** One value within what is left of the span's budget; `used` advances by what is sent. */
+  /** One value within what is left of the span's budget, which a cut value uses up. */
   private budgetedEntry({
     owner,
     field,
@@ -320,12 +321,9 @@ export class OtlpSpanPiiRedactionService {
     isNameExempt,
     used,
   }: Omit<StringEntry, "budgeted"> & { text: string; used: { characters: number } }): StringEntry {
-    const budgeted = budgetedTextOf({
-      text,
-      used: used.characters,
-      budget: this.deps.piiRedactionMaxAttributeLength,
-    });
-    used.characters += budgeted.sent.length;
+    const budget = this.deps.piiRedactionMaxAttributeLength;
+    const budgeted = budgetedTextOf({ text, used: used.characters, budget });
+    used.characters = budgetUsedAfter({ budgeted, used: used.characters, budget });
     return { owner, field, budgeted, isNameExempt };
   }
 
