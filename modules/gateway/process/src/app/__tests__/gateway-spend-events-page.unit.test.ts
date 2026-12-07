@@ -93,6 +93,8 @@ async function gatewayAppStub({ virtualKeyId = "vk_1" }: { virtualKeyId?: string
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls: false,
       allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
     },
     resources: new ResourceScope(),
     secrets: noSecrets,

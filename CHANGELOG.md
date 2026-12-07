@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.34.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.33.0...langwatch@v3.34.0) (2026-12-07)
+
+
+### Features
+
+* **sdk:** run the TypeScript SDK on OpenTelemetry JS 3.x ([#9686](https://github.com/langwatch/langwatch/issues/9686)) ([424a85b](https://github.com/langwatch/langwatch/commit/424a85b3b86ccf1cb6e559b2d97e79c9f175af9d))
+
 ## [3.33.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.32.0...langwatch@v3.33.0) (2026-12-07)
 
 

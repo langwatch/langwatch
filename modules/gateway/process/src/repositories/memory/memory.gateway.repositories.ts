@@ -6,6 +6,7 @@ import type {
   GatewayAuditRepository,
 } from "../gateway-audit.repository.ts";
 import { GatewayBudgetChangeDedupeRepository } from "../gateway-budget-change-dedupe.repository.ts";
+import { GatewayInternalNonceRepository } from "../gateway-internal-nonce.repository.ts";
 import type { GatewaySpendFoldCacheRepository } from "../gateway-spend-fold-cache.repository.ts";
 import type {
   GatewayPersistenceTransaction,
@@ -91,6 +92,7 @@ export class MemoryGatewayRepositories {
       agentCache: MemoryGatewayAgentCacheEntryRepository.create(),
       spendFoldCache: MemoryGatewaySpendFoldCacheRepository.create(),
       budgetChangeDedupe: MemoryGatewayBudgetChangeDedupeRepository.create(),
+      internalNonces: MemoryGatewayInternalNonceRepository.create(),
     };
   }
 }
@@ -155,5 +157,25 @@ export class MemoryGatewayTransactionRepository implements GatewayTransactionRep
 
   run<T>(work: (transaction: GatewayPersistenceTransaction) => Promise<T>): Promise<T> {
     return this.store.atomically(() => work({}));
+  }
+}
+
+/** Claimed nonces in a set; a memory twin keeps them for the life of the process. */
+export class MemoryGatewayInternalNonceRepository extends GatewayInternalNonceRepository {
+  static create(): MemoryGatewayInternalNonceRepository {
+    return new MemoryGatewayInternalNonceRepository();
+  }
+
+  readonly #claimed = new Set<string>();
+
+  private constructor() {
+    super();
+  }
+
+  claimOnce({ nonce }: { nonce: string; ttlSeconds: number }): Promise<boolean> {
+    if (this.#claimed.has(nonce)) return Promise.resolve(false);
+    this.#claimed.add(nonce);
+
+    return Promise.resolve(true);
   }
 }
