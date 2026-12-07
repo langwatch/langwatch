@@ -234,6 +234,13 @@ Feature: Dashboards telemetry: product events and query telemetry
     And lwql_query_duration_seconds and lwql_rows_read record it by caller
     And no metric label carries a project, dashboard or widget id
 
+  @unit
+  Scenario: Telemetry: each caller's memory-limit count starts at zero
+    Given a process that has run no LangWatchQL query yet
+    When its query telemetry starts
+    Then lwql_queries_total has a query_memory_exceeded series at 0 for every caller and for unnamed
+    And the first query over its memory limit raises that series to 1
+
   @integration
   Scenario: Telemetry: a From LangWatch board's widgets count as dashboard widgets
     Given a member opens a From LangWatch board

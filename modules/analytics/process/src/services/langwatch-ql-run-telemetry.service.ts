@@ -5,7 +5,11 @@
  * @see modules/dashboard/specs/dashboards-telemetry.feature
  */
 
-import type { LangWatchQLRunTelemetry } from "@langwatch/analytics-contract";
+import {
+  LWQL_TELEMETRY_CALLERS,
+  type LangWatchQLRunTelemetry,
+  type QueryMemoryExceededError,
+} from "@langwatch/analytics-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   counter,
@@ -19,20 +23,28 @@ import {
   langWatchQLFailureOutcome,
   langWatchQLTelemetryCaller,
   langWatchQLTelemetryFields,
+  LWQL_UNNAMED_CALLER,
   type LangWatchQLRunOutcome,
 } from "../rules/langwatch-ql-run-telemetry.rules.ts";
 
 const logger = createLogger("langwatch:analytics:lwql");
 
+/** The outcome a run over its memory limit is counted under: the alert reads its series. */
+const MEMORY_LIMIT_OUTCOME: QueryMemoryExceededError["code"] = "query_memory_exceeded";
+
 /** The LangWatchQL run counter, histograms and failure log line; one instance per app. */
 export class LangWatchQLRunTelemetryService {
-  /** Declares the three instruments; their series are written on first use. */
+  /** Declares the three instruments; each caller's memory-limit series starts at 0. */
   static create({ queryHashKey }: { queryHashKey: Uint8Array }): LangWatchQLRunTelemetryService {
     return new LangWatchQLRunTelemetryService({
       queryHashKey,
       runs: counter({
         name: "lwql_queries_total",
         description: "LangWatchQL runs by caller and outcome (ok, empty, or the error code)",
+        zeroSeries: [...LWQL_TELEMETRY_CALLERS, LWQL_UNNAMED_CALLER].map((caller) => ({
+          caller,
+          outcome: MEMORY_LIMIT_OUTCOME,
+        })),
       }),
       duration: histogram({
         name: "lwql_query_duration_seconds",
