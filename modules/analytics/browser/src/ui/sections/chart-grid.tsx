@@ -14,7 +14,9 @@ import {
   CHART_GRID_MARGIN_PX,
   CHART_GRID_MAX_ROW_SPAN,
   CHART_GRID_ROW_HEIGHT_PX,
+  chartGridStacks,
   reflowSingleColumnStack,
+  stackChartGridPlacements,
   type ChartGridPlacement,
 } from "../../model/chart-grid.ts";
 
@@ -106,7 +108,9 @@ export function ChartGrid({
 }: ChartGridProps) {
   const { width: measuredWidth, containerRef, mounted } = useContainerWidth();
   const width = fixedWidth ?? measuredWidth;
-  const isEditable = onPlacementsCommit !== void 0;
+  const stacked = chartGridStacks(width);
+  // A narrow screen moving a stacked card would rewrite the desktop layout.
+  const isEditable = onPlacementsCommit !== void 0 && !stacked;
 
   const commit = useCallback(
     (layout: Layout) => {
@@ -117,13 +121,19 @@ export function ChartGrid({
     [onPlacementsCommit, placements],
   );
 
-  const layout = reflowSingleColumnStack(placements).map((placement) => ({
+  const shown = reflowSingleColumnStack(placements);
+  const layout = (stacked ? stackChartGridPlacements(shown) : shown).map((placement) => ({
     ...toLayoutItem(placement),
     minH: minRowSpan,
   }));
 
   return (
-    <Box ref={containerRef} width="100%" className="chart-grid">
+    <Box
+      ref={containerRef}
+      width="100%"
+      className="chart-grid"
+      css={stacked ? { [`& .${CHART_GRID_DRAG_HANDLE_CLASS}`]: { cursor: "auto" } } : undefined}
+    >
       {(mounted || fixedWidth !== undefined) && (
         <GridLayout
           width={width}

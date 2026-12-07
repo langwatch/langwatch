@@ -152,4 +152,12 @@ describe("the chart frame's base style", () => {
     expect(edges("scroll")).toEqual(["top", "bottom", "left", "right"]);
     expect(edges("local")).toEqual(["top", "bottom", "left", "right"]);
   });
+
+  /** @scenario "A table in a phone-width card keeps its columns" */
+  it("keeps every table cell on one line only in a phone-width frame, so the body scrolls sideways", () => {
+    expect(CHART_FRAME_BASE_STYLE).toContain(
+      "@media (max-width: 400px) { th, td { white-space: nowrap; } }",
+    );
+    expect(CHART_FRAME_BASE_STYLE.replace(/@media[^\n]*/, "")).not.toContain("nowrap");
+  });
 });

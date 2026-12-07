@@ -39,6 +39,9 @@ export function assertChartFrameNonce(nonce: string): void {
 const EDGE_SHADOW = "rgb(0 0 0 / 0.16)";
 const CARD = "var(--chakra-colors-bg-card)";
 
+/** A frame this narrow is a card on a phone; wider frames lay tables out as before. */
+const NARROW_FRAME_MAX_PX = 400;
+
 /**
  * The body is the frame's scroll container, so a widget bigger than its card scrolls inside it.
  * Its scrollbar is styled so systems that hide scrollbars until a scroll still draw one, and
@@ -66,6 +69,8 @@ export const CHART_FRAME_BASE_STYLE = [
   "    background: var(--chakra-colors-border-emphasized, rgb(0 0 0 / 0.3)); border-radius: 4px;",
   "  }",
   "  body::-webkit-scrollbar-corner { background: transparent; }",
+  // A phone-width card keeps each table column on one line and scrolls sideways instead.
+  `  @media (max-width: ${NARROW_FRAME_MAX_PX}px) { th, td { white-space: nowrap; } }`,
 ].join("\n");
 
 /**
