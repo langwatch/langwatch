@@ -204,7 +204,7 @@ Feature: Scenario run hooks: setup and teardown
       Given a setup that returns the state { "project": { "id": "project_1", "name": "Langy test" }, "traces": ["trace_1", "trace_2"] }
       When the run is opened
       Then "State at start" shows that state as indented JSON
-      And every object and array in it has a fold toggle
+      And every non-empty object and array in it has a fold toggle
       And folding "project" hides its fields
       And copying puts the state on the clipboard as JSON indented by two spaces
 

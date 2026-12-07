@@ -28,7 +28,7 @@ function renderTeardown(result: ScenarioHookResult) {
 describe("<SetupBand/>", () => {
   describe("given a setup that returned state", () => {
     /** @scenario "Setup's state shows as JSON you can fold and copy" */
-    it("shows the state as indented JSON with a fold toggle on every object and array", () => {
+    it("shows the state as indented JSON with a fold toggle on every non-empty object and array", () => {
       renderSetup({ status: "ok", durationMs: 400, state: STATE });
 
       const block = screen.getByTestId("hook-setup-state");
