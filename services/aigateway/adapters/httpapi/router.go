@@ -55,6 +55,9 @@ type RouterDeps struct {
 	// InternalSecret is the HMAC shared secret protecting /internal/*.
 	// Empty refuses every /internal/* request (fail closed).
 	InternalSecret string
+	// InternalSecretPrev is also accepted on /internal/* while a rotation
+	// is under way. Empty accepts InternalSecret alone.
+	InternalSecretPrev string
 	// MaxRequestBodyBytes caps the per-request body size. 0 falls back to
 	// config.DefaultMaxRequestBodyBytes (32 MiB), which fits a 1M-context
 	// multimodal payload. Raise it on a deployment that legitimately sends
@@ -185,6 +188,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			v1.Post("/responses", responsesHandler(deps))
 			v1.Post("/embeddings", embeddingsHandler(deps))
 			v1.Post("/decisions", decisionsHandler(deps))
+			v1.Post("/systemone", systemOneHandler(deps))
 			v1.Post("/audio/speech", speechHandler(deps))
 			v1.Post("/audio/transcriptions", transcriptionsHandler(deps))
 			v1.Post("/images/generations", imageGenerationsHandler(deps))
@@ -258,7 +262,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// channels/http/http.ottl-transform.channel.ts); /control-plane serves the
 	// app's checkup and is on no unsigned route.
 	r.Route("/internal", func(in chi.Router) {
-		in.Use(InternalAuthMiddleware(deps.InternalSecret))
+		in.Use(InternalAuthMiddleware(deps.InternalSecret, deps.InternalSecretPrev))
 		in.Get("/control-plane", controlPlaneTargetHandler(deps.ControlPlaneBaseURL))
 		if deps.OTTLServer != nil {
 			in.Post("/validate-ottl", deps.OTTLServer.HandleValidate)
@@ -452,6 +456,23 @@ func embeddingsHandler(deps RouterDeps) http.HandlerFunc {
 // came. Never streams. The full body is read because the model field may sit
 // after a long input.
 func decisionsHandler(deps RouterDeps) http.HandlerFunc {
+	return relayedJSONHandler(deps, deps.App.HandleDecisions)
+}
+
+// systemOneHandler terminates POST /v1/systemone (TypeSafe Jev's System One
+// wire), the same way decisionsHandler does but with no heartbeat: callers
+// wait seconds at most and must read a 429 or 401 as the provider sent it.
+func systemOneHandler(deps RouterDeps) http.HandlerFunc {
+	deps.HeartbeatInterval = -1
+	return relayedJSONHandler(deps, deps.App.HandleSystemOne)
+}
+
+// relayedJSONHandler reads a whole JSON body, hands it to one passthrough
+// Handle method and writes the provider's answer as it came.
+func relayedJSONHandler(
+	deps RouterDeps,
+	handle func(context.Context, *domain.Bundle, []byte, string) (*app.CompletionResult, error),
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		bundle, ok := requireBundle(w, r, deps.Logger)
 		if !ok {
@@ -462,7 +483,7 @@ func decisionsHandler(deps RouterDeps) http.HandlerFunc {
 			return
 		}
 		result, hw, err := withHeartbeat(r.Context(), w, deps.HeartbeatInterval, func() (*app.CompletionResult, error) {
-			return deps.App.HandleDecisions(r.Context(), bundle, body, app.PeekModel(body))
+			return handle(r.Context(), bundle, body, app.PeekModel(body))
 		})
 		if err != nil {
 			writeError(deps.Logger, hw, r.Context(), err)

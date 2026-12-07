@@ -42,6 +42,10 @@ import type { SessionMetricSeriesRepository } from "../repositories/session-metr
 import type { CodingAgentClock } from "./coding-agent-clock.service.ts";
 import type { CodingAgentBillingPolicy } from "./coding-agent-cost-attribution.service.ts";
 import {
+  type CodingAgentCumulativeMetrics,
+  CodingAgentSessionPeriodUsageService,
+} from "./coding-agent-session-period-usage.service.ts";
+import {
   CodingAgentSessionReadService,
   type CodingAgentStoredTraces,
 } from "./coding-agent-session-read.service.ts";
@@ -102,6 +106,7 @@ export class CodingAgentFeatureService implements CodingAgentSessionService {
     sessions: CodingAgentSessionRepository;
     traceSessions: CodingAgentTraceSessionRepository;
     metricSeries: SessionMetricSeriesRepository;
+    cumulativeMetrics: CodingAgentCumulativeMetrics;
     sessionEvents: CodingAgentSessionEventRepository;
     storedTraces: CodingAgentStoredTraces;
     github: GithubApi;
@@ -114,6 +119,11 @@ export class CodingAgentFeatureService implements CodingAgentSessionService {
       sessions: options.sessions,
       traceSessions: options.traceSessions,
       metricSeries: options.metricSeries,
+      periodUsage: CodingAgentSessionPeriodUsageService.create({
+        metricSeries: options.metricSeries,
+        cumulativeMetrics: options.cumulativeMetrics,
+        sessionEvents: options.sessionEvents,
+      }),
       sessionEvents: options.sessionEvents,
       storedTraces: options.storedTraces,
       clock: options.clock,

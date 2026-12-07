@@ -105,6 +105,7 @@ export class InstantEvalJudgeService {
     route,
     costCeiling,
     requestKey,
+    countsTowardBreaker,
   }: InstantEvalClassification & {
     requestKey?: string | undefined;
   }): Promise<InstantEvalJudgement> {
@@ -115,6 +116,8 @@ export class InstantEvalJudgeService {
         { text, questions, decisionModel },
         ...signalArgs,
       );
+      // The AI gateway already recorded this call against its key; a second row would bill twice.
+      if (decisionModel.meteredBy === "gateway") return judgement;
       await this.recordOwnModelUsage({
         projectId,
         model: decisionModel.model,
@@ -137,7 +140,16 @@ export class InstantEvalJudgeService {
       });
     }
     if (!classifier) return instantEvalSkipped("classifier_not_configured");
-    return classifier.classify({ projectId, text, questions, limiter }, ...signalArgs);
+    return classifier.classify(
+      {
+        projectId,
+        text,
+        questions,
+        limiter,
+        ...(countsTowardBreaker === false ? { countsTowardBreaker } : {}),
+      },
+      ...signalArgs,
+    );
   }
 
   /** Best effort: the provider already billed the call, so a ledger failure is only logged. */

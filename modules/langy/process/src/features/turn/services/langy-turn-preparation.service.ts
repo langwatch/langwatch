@@ -74,7 +74,11 @@ export class LangyTurnPreparationService {
     turnContext: object;
     /** Keeps the unattended ceiling: an allowlisted key, no GitHub token, no UI action. */
     readOnly: boolean;
-    unattended?: Pick<NonNullable<StartConversationTurnInput["unattended"]>, "title">;
+    unattended?: Pick<
+      NonNullable<StartConversationTurnInput["unattended"]>,
+      "title" | "heldKeyMinRemainingMs"
+    >;
+    holdKey?: string;
     ciFollowUp?: Omit<NonNullable<StartConversationTurnInput["ciFollowUp"]>, "countTurn">;
     worker: NonNullable<LangyTurnServiceDependencies["worker"]>;
     accessStore: LangyTurnServiceDependencies["accessStore"];
@@ -259,11 +263,13 @@ export class LangyTurnPreparationService {
       projectId: args.projectId,
       organizationId: args.credentials.organizationId,
       ...(args.readOnly ? { ceiling: "unattended" as const } : {}),
+      holdKey: args.holdKey,
+      heldKeyMinRemainingMs: args.unattended?.heldKeyMinRemainingMs,
       conversation: { id: args.conversation.id, turnId: args.turnId },
     });
     args.credentials.langwatchApiKey = minted.token;
     args.credentials.langwatchApiKeyId = minted.apiKeyId;
-    args.attempt.retainSessionKey(minted.apiKeyId);
+    args.attempt.retainSessionKey(minted.apiKeyId, args.holdKey);
   }
 
   private buildPreparedTurn(

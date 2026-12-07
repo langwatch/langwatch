@@ -52,6 +52,10 @@ export class CodingAgentProjectionPersistenceService extends CodingAgentProjecti
     return found ? { kind: "hit", ...found } : { kind: "miss" };
   }
 
+  deleteSession(input: { tenantId: string; sessionId: string }): Promise<void> {
+    return this.repositories.sessions.deleteSession(input);
+  }
+
   appendTraceSessions(
     records: CodingAgentTraceSessionRecord[],
     retentionDays: number,

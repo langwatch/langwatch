@@ -1,4 +1,3 @@
-import { SignUpChallengeUnavailableError } from "@langwatch/auth-contract";
 import { createLogger } from "@langwatch/observability";
 import { captcha } from "better-auth/plugins/captcha";
 import { z } from "zod";
@@ -21,6 +20,8 @@ const BASE_PATH = "/api/auth";
 const CHALLENGED_URL = new URL(`${BASE_PATH}${SIGN_UP_CHALLENGE_PATH}`, "http://localhost");
 /** The plugin's own header for the token. */
 const CAPTCHA_HEADER = "x-captcha-response";
+/** Carries the caller's resolved address on the synthetic request; never read off a real one. */
+const CALLER_ADDRESS_HEADER = "x-langwatch-challenge-caller";
 /** Logged once per outage refusal; an alert keys on these exact words (ADR-211). */
 const UNAVAILABLE_LOG_MESSAGE =
   "sign-up challenge unavailable: Turnstile siteverify did not answer";
@@ -28,24 +29,32 @@ const UNAVAILABLE_LOG_MESSAGE =
 type CaptchaPlugin = ReturnType<typeof captcha>;
 type CaptchaContext = Parameters<CaptchaPlugin["onRequest"]>[1];
 
+const CAPTCHA_LOGGER: CaptchaContext["logger"] = {
+  get level() {
+    return "warn" as const;
+  },
+  debug: () => undefined,
+  info: () => undefined,
+  success: () => undefined,
+  warn: (message, ...details) => logger.warn({ details }, message),
+  error: (message, ...details) => logger.error({ details }, message),
+};
+
 /**
  * The plugin reads only `options` (the base path and IP settings) and `logger` off better-auth's
- * request context; the channel's integration test fails if it starts reading more.
+ * request context; the channel's integration test fails if it starts reading more. Without a
+ * caller address IP tracking is off, so no development fallback address is ever sent.
  */
-const CAPTCHA_CONTEXT: Pick<CaptchaContext, "options" | "logger"> = {
-  // No caller address rides along: siteverify's remote address is optional.
-  options: { basePath: BASE_PATH, advanced: { ipAddress: { disableIpTracking: true } } },
-  logger: {
-    get level() {
-      return "warn" as const;
-    },
-    debug: () => undefined,
-    info: () => undefined,
-    success: () => undefined,
-    warn: (message, ...details) => logger.warn({ details }, message),
-    error: (message, ...details) => logger.error({ details }, message),
-  },
-};
+function captchaContext({ withCaller }: { withCaller: boolean }) {
+  const ipAddress = withCaller
+    ? { ipAddressHeaders: [CALLER_ADDRESS_HEADER], trustedProxies: [], ipv6Subnet: 128 }
+    : { disableIpTracking: true };
+  const context: Pick<CaptchaContext, "options" | "logger"> = {
+    options: { basePath: BASE_PATH, advanced: { ipAddress } },
+    logger: CAPTCHA_LOGGER,
+  };
+  return context as CaptchaContext;
+}
 
 /** The plugin's refusal body: `MISSING_RESPONSE`, `VERIFICATION_FAILED` or `UNKNOWN_ERROR`. */
 const refusalBody = z.object({ code: z.string().optional() }).catch({});
@@ -76,11 +85,16 @@ export class HttpSignUpChallengeChannel extends SignUpChallengeChannel {
 
   async verify({
     token,
-  }: Readonly<{ token: string | undefined }>): Promise<SignUpChallengeVerdict> {
+    remoteIp,
+  }: Readonly<{
+    token: string | undefined;
+    remoteIp?: string | undefined;
+  }>): Promise<SignUpChallengeVerdict> {
     const headers = new Headers(token ? { [CAPTCHA_HEADER]: token } : {});
+    if (remoteIp) headers.set(CALLER_ADDRESS_HEADER, remoteIp);
     const refusal = await this.plugin.onRequest(
       new Request(CHALLENGED_URL, { method: "POST", headers }),
-      CAPTCHA_CONTEXT as CaptchaContext,
+      captchaContext({ withCaller: Boolean(remoteIp) }),
     );
     if (!refusal) return "passed";
 
@@ -95,6 +109,6 @@ export class HttpSignUpChallengeChannel extends SignUpChallengeChannel {
       },
       UNAVAILABLE_LOG_MESSAGE,
     );
-    throw new SignUpChallengeUnavailableError();
+    return "unavailable";
   }
 }

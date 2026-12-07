@@ -42,8 +42,15 @@ const GUIDANCE_COMMAND_PREFIX = "langwatch ingest guidance";
 
 const OWNED_COMMAND_PREFIXES = [OWNED_COMMAND_PREFIX, GUIDANCE_COMMAND_PREFIX] as const;
 
-/** The two events a session's git context can have changed between. */
-const HOOK_EVENTS = ["SessionStart", "Stop"] as const;
+type HookEvent = "SessionStart" | "Stop" | "SessionEnd";
+
+/** The two events a session's git context can have changed between, and its end where it counts. */
+function hookEventsOf(tool: HookedTool): readonly HookEvent[] {
+  const agent: SessionContextAgent = SESSION_CONTEXT_AGENTS[tool];
+  return agent.hasSessionEndHook === true
+    ? ["SessionStart", "Stop", "SessionEnd"]
+    : ["SessionStart", "Stop"];
+}
 
 /** The command an installed hook entry runs, for one agent. */
 export function sessionContextHookCommand(tool: HookedTool): string {
@@ -90,7 +97,7 @@ export function installSessionContextHooks({
   const before = JSON.stringify(document);
 
   const hooks = isPlainObject(document.hooks) ? document.hooks : {};
-  for (const event of HOOK_EVENTS) {
+  for (const event of hookEventsOf(tool)) {
     hooks[event] = mergeHookEntries({ raw: hooks[event], tool, event });
   }
   document.hooks = hooks;
@@ -251,7 +258,7 @@ function mergeHookEntries({
 }: {
   raw: unknown;
   tool: HookedTool;
-  event: (typeof HOOK_EVENTS)[number];
+  event: HookEvent;
 }): unknown[] {
   const entries = Array.isArray(raw) ? (raw as unknown[]) : [];
   const ours = entries.filter(isLangwatchHookEntry);
@@ -272,10 +279,7 @@ function mergeHookEntries({
  * row naming `sessionStartGuidance` carries it as a second command, so removal
  * holds for both. Codex's guidance rides the AGENTS.md block instead.
  */
-function sessionContextHookEntry(
-  tool: HookedTool,
-  event: (typeof HOOK_EVENTS)[number],
-): Record<string, unknown> {
+function sessionContextHookEntry(tool: HookedTool, event: HookEvent): Record<string, unknown> {
   const commands = [sessionContextHookCommand(tool)];
   const agent: SessionContextAgent = SESSION_CONTEXT_AGENTS[tool];
   if (agent.sessionStartGuidance !== undefined && event === "SessionStart") {

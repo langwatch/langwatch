@@ -20,7 +20,10 @@ import { createLogger } from "@langwatch/observability";
 import {
   type OrganizationApi,
   type OrganizationUserRole,
+  type SignUpProviderFacts,
   signUpRefusalFor,
+  type SignUpScreeningResult,
+  type SignUpRefusalReason,
   type SignUpVerdict,
 } from "@langwatch/organization-contract";
 import { fromDate, nowInstant } from "@langwatch/time";
@@ -70,10 +73,31 @@ export type SsoDomainOrganizations = Pick<
 /** The one identity ledger write the account hook makes: a link proposal. */
 export type LinkProposals = Pick<IdentityLedgerApi, "proposeLink">;
 
-/** Whether the installation admits a new account for an address. */
+/** Whether the installation admits a new account for an address, and its one screening. */
 export type SignUpPolicy = Readonly<{
   checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
+}> &
+  SignUpScreeningPeer;
+
+/** organization's one screening per sign-up (ADR-223), and the link to the account written. */
+export type SignUpScreeningPeer = Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
+
+/**
+ * This request's slot: what the provider profile said about the person, and the screening the
+ * before hook made, so the after hook links that one. Empty outside a request.
+ */
+export type SignUpRequestScope = Readonly<{
+  findProviderFacts(): SignUpProviderFacts | undefined;
+  noteScreening(result: SignUpScreeningResult): void;
+  findScreening(): SignUpScreeningResult | undefined;
 }>;
+
+/** A scope that keeps nothing, for a build with no request slot. */
+export const NO_SIGN_UP_REQUEST_SCOPE: SignUpRequestScope = {
+  findProviderFacts: () => undefined,
+  noteScreening: () => undefined,
+  findScreening: () => undefined,
+};
 
 const logger = createLogger("langwatch:better-auth:hooks");
 
@@ -83,9 +107,11 @@ const logger = createLogger("langwatch:better-auth:hooks");
 export function createBeforeUserCreateHook({
   policy,
   findGoverningConnections,
+  request,
 }: {
   policy: SignUpPolicy;
   findGoverningConnections: FindGoverningConnections;
+  request: SignUpRequestScope;
 }): NonNullable<
   NonNullable<
     NonNullable<NonNullable<BetterAuthOptions["databaseHooks"]>["user"]>["create"]
@@ -97,16 +123,60 @@ export function createBeforeUserCreateHook({
       return false;
     }
     await refuseRestrictedSignUp({ email: user.email, policy, findGoverningConnections });
+    // Watch mode only: the screening records its verdict and refuses nobody (ADR-223).
+    request.noteScreening(await policy.screenSignUp(socialScreeningOf({ user, request })));
     // Org auto-assignment happens in the after-create hook so that we have a
     // real user id to link with.
     return undefined;
   };
 }
 
+/** The one-account-per-inbox refusal, which no organization's connection vouches past. */
+const RULE_REFUSALS: ReadonlySet<SignUpRefusalReason> = new Set(["inbox_taken"]);
+
 /**
- * The one place every way of creating an account passes through, federated
- * sign-in included. An address an organization's own connection governs is
- * admitted: the organization that configured the connection vouches for it.
+ * After the account is written: the before hook's screening, kept in the request's slot, linked
+ * to the new account (ADR-223 decision 5). Outside a request, it is found again by its address.
+ */
+export async function linkCreatedUserScreening({
+  policy,
+  user,
+  request,
+}: {
+  policy: SignUpScreeningPeer;
+  user: Readonly<{ id: string; email: string; name?: string | null }>;
+  request: SignUpRequestScope;
+}): Promise<void> {
+  const result =
+    request.findScreening() ?? (await policy.screenSignUp(socialScreeningOf({ user, request })));
+  if (result.outcome === "screened") {
+    await policy.linkSignUpScreening({
+      screeningId: result.screening.screeningId,
+      userId: user.id,
+    });
+  }
+}
+
+function socialScreeningOf({
+  user,
+  request,
+}: {
+  user: Readonly<{ email: string; name?: string | null }>;
+  request: SignUpRequestScope;
+}) {
+  const facts = request.findProviderFacts();
+  return {
+    email: user.email,
+    door: "social" as const,
+    name: user.name ?? null,
+    ...(facts ? { providerFacts: facts } : {}),
+  };
+}
+
+/**
+ * The one place every way of creating an account passes through, federated sign-in included.
+ * An organization's own connection vouches for the address it governs, but never past an inbox
+ * an account already holds (ADR-221).
  */
 async function refuseRestrictedSignUp({
   email,
@@ -119,18 +189,23 @@ async function refuseRestrictedSignUp({
 }): Promise<void> {
   const verdict = await policy.checkSignUp({ email });
   if (verdict.allowed) return;
-  if ((await findGoverningConnections({ email })).length > 0) return;
+  const vouched =
+    !RULE_REFUSALS.has(verdict.reason) && (await findGoverningConnections({ email })).length > 0;
+  if (vouched) return;
 
-  logger.warn(
-    { reason: verdict.reason },
-    verdict.reason === "disposable_email"
-      ? "Refused sign-up: the address is on a disposable email domain"
-      : "Refused sign-up: the installation restricts it",
-  );
+  logger.warn({ reason: verdict.reason }, refusalLogLine({ reason: verdict.reason }));
   // Thrown rather than returned false, so Better Auth carries the code to the
   // sign-in screen as `?error=`.
   const { code } = signUpRefusalFor({ reason: verdict.reason });
   throw APIError.from("FORBIDDEN", { code, message: code });
+}
+
+function refusalLogLine({ reason }: { reason: SignUpRefusalReason }): string {
+  if (reason === "disposable_email") {
+    return "Refused sign-up: the address is on a disposable email domain";
+  }
+  if (reason === "inbox_taken") return "Refused sign-up: an account already holds the inbox";
+  return "Refused sign-up: the installation restricts it";
 }
 
 /**
@@ -490,7 +565,7 @@ export function createBeforeAccountCreateHook({
       .catch(skipOn("user_not_found"));
     if (!user?.email) return;
 
-    if (user.deactivatedAt) {
+    if (hasDeactivation(user)) {
       // signIn hook will also block this via session.create.before, but fail
       // fast to avoid leaving a stray Account row. Throw APIError so BetterAuth
       // preserves the error code in the OAuth callback redirect URL.
@@ -797,6 +872,21 @@ const PASSWORD_SIGN_IN_PATH = "/sign-in/email";
 /** better-auth's code for a correct password whose user must choose a new one first. */
 export const PASSWORD_RESET_REQUIRED_CODE = "PASSWORD_RESET_REQUIRED";
 
+function hasDeactivation(user: BetterAuthHookUser | undefined): boolean {
+  return user?.deactivatedAt != null;
+}
+
+export async function cannotResetPassword({
+  repo,
+  userId,
+}: {
+  repo: BetterAuthHooksRepository;
+  userId: string;
+}): Promise<boolean> {
+  const user = await repo.getUserForHooks({ userId }).catch(skipOn("user_not_found"));
+  return !user || hasDeactivation(user);
+}
+
 /**
  * Blocks deactivated users at this last layer, and refuses a way in the
  * cutover retired: a member linked before it started creates no account row,
@@ -821,7 +911,7 @@ export function createBeforeSessionCreateHook({
     const user = await repo
       .getUserForHooks({ userId: session.userId })
       .catch(skipOn("user_not_found"));
-    if (user?.deactivatedAt) {
+    if (hasDeactivation(user)) {
       logger.warn({ userId: session.userId }, "Blocked session create: user deactivated");
       return false;
     }

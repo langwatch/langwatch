@@ -68,6 +68,12 @@ const metadataConfigSchema = z.object({
   label: z.string().optional(),
   tags: z.array(z.string()).default([]).transform(normalizeVkTags),
 });
+/**
+ * Whether the key's traces keep message bodies: `structural` keeps timings, usage, cost, status
+ * and model only. Spec: specs/ai-gateway/trace-content.feature
+ */
+export const virtualKeyTraceContentSchema = z.enum(["content", "structural"]);
+export type VirtualKeyTraceContent = z.infer<typeof virtualKeyTraceContentSchema>;
 /** ModelProvider ids; null means all providers including future ones. */
 const providersAllowedSchema = z.array(z.string()).nullable();
 const emptyProvidersMeanAll = (v: string[] | null) => (v && v.length > 0 ? v : null);
@@ -83,6 +89,7 @@ const virtualKeyConfigSchemaDefinition = z.object({
   rateLimits: rateLimitsConfigSchema.default({ rpm: null, tpm: null, rpd: null }),
   realtime: realtimeConfigSchema.default({ maxOpenSessions: null }),
   metadata: metadataConfigSchema.default({ tags: [] }),
+  traceContent: virtualKeyTraceContentSchema.default("content"),
 });
 export interface VirtualKeyConfigSchema extends Named<typeof virtualKeyConfigSchemaDefinition> {}
 export const virtualKeyConfigSchema: VirtualKeyConfigSchema = virtualKeyConfigSchemaDefinition;
@@ -102,6 +109,7 @@ const virtualKeyConfigPatchSchemaDefinition = z.object({
   rateLimits: rateLimitsConfigSchema.optional(),
   realtime: realtimeConfigSchema.optional(),
   metadata: metadataConfigSchema.optional(),
+  traceContent: virtualKeyTraceContentSchema.optional(),
 });
 export interface VirtualKeyConfigPatchSchema extends Named<
   typeof virtualKeyConfigPatchSchemaDefinition

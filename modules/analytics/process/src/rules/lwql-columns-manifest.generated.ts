@@ -81,6 +81,7 @@ export interface LwqlClickHouseRows {
     readonly AccountUsageResetsAt: "Nullable(DateTime64(3))";
     readonly AccountUsageReadAt: "Nullable(DateTime64(3))";
     readonly AccountLimitedUntil: "Nullable(DateTime64(3))";
+    readonly Attributes: "Map(LowCardinality(String), String)";
   };
   readonly coding_agent_session_events_id_index: {
     readonly TenantId: "String";
@@ -270,6 +271,30 @@ export interface LwqlClickHouseRows {
     readonly RunId: "String";
     readonly FromAt: "DateTime64(3)";
     readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly eval_results: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly SpanId: "String";
+    readonly QuestionHash: "String";
+    readonly Question: "String";
+    readonly Kind: "LowCardinality(String)";
+    readonly JudgeModel: "LowCardinality(String)";
+    readonly InputHash: "String";
+    readonly JudgedColumn: "LowCardinality(String)";
+    readonly KeyVersion: "UInt16";
+    readonly Source: "LowCardinality(String)";
+    readonly SourceId: "String";
+    readonly Status: "LowCardinality(String)";
+    readonly Score: "Nullable(Float64)";
+    readonly Label: "String";
+    readonly Probability: "Nullable(Float64)";
+    readonly Probabilities: "String";
+    readonly Error: "String";
+    readonly OccurredAt: "DateTime64(3)";
+    readonly JudgedAt: "DateTime64(3)";
+    readonly UpdatedAt: "DateTime64(3)";
     readonly _retention_days: "UInt16";
   };
   readonly evaluation_analytics: {
@@ -1431,6 +1456,17 @@ export interface LwqlClickHouseRows {
     readonly Sign: "Int8";
     readonly Revision: "UInt64";
     readonly _retention_days: "UInt16";
+  };
+  readonly trace_removals: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly State: "LowCardinality(String)";
+    readonly OccurredAt: "DateTime64(3)";
+    readonly RemovedAt: "DateTime64(3)";
+    readonly RemovedByUserId: "String";
+    readonly EraseAt: "Nullable(DateTime64(3))";
+    readonly RequestId: "String";
+    readonly UpdatedAt: "DateTime64(3)";
   };
   readonly trace_summaries: {
     readonly ProjectionId: "String";

@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The portable, callable Langy capability shared by process transports.
 
-Peers call these through the token, declared at `../contract/src/langy.api.ts:349`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/langy.api.ts:353`; nothing else in this package is public.
 
 #### `ingestInternalTurnResult`
 
@@ -1351,7 +1351,7 @@ type Output = z.infer<typeof langyStreamFrameSchema>; // ../contract/src/langy.s
 
 ### `langyEgress`
 
-Contract `../contract/src/langy.trpc.ts:207`, router `src/transport/langy.trpc.ts:236`.
+Contract `../contract/src/langy.trpc.ts:207`, router `src/transport/langy.trpc.ts:238`.
 
 | Procedure         | Kind     | Gate                      | Input                       | Output                   |
 | ----------------- | -------- | ------------------------- | --------------------------- | ------------------------ |

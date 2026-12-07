@@ -108,6 +108,7 @@ const CLI_GROUPS = new Set([
   "simulation-runs",
   "skills",
   "status",
+  "switch",
   "teams",
   "test-suite",
   "test-suites",

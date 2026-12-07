@@ -48,6 +48,10 @@ class NoopCodingAgentProjectionPersistence extends CodingAgentProjectionPersiste
   appendSessionEvents(): Promise<void> {
     return Promise.resolve();
   }
+
+  deleteSession(): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 class TestTraceCanonicalisationService extends TraceCanonicalisationService {
@@ -84,6 +88,10 @@ class TestTraceCanonicalisationService extends TraceCanonicalisationService {
 export class TestModelProviderService implements ModelProviderApi {
   countUsage(): Promise<{ providers: string[] }> {
     return Promise.resolve({ providers: [] });
+  }
+
+  findOpsFactsForOrganization(): Promise<never[]> {
+    return Promise.resolve([]);
   }
 
   countEnabledInScopes(): Promise<number> {

@@ -14,20 +14,24 @@ import { toaster } from "@langwatch/design-system/toaster";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
+import { isPersonalProject } from "../../../model/analytics-personal-project.ts";
 import { organizationBoardPath } from "../model/boards.ts";
 import { dashboardDeleted } from "../model/dashboard-usage-events.ts";
 import { HOME_PRODUCT_LABELS, type LibraryBoard } from "../model/organization-library.ts";
 import { useBoardFromTemplate } from "./use-board-from-template.ts";
-import { useStartLibraryDraft } from "./use-draft-board.ts";
+import { useStartDraft, useStartLibraryDraft } from "./use-draft-board.ts";
 import { useStoreProject } from "./use-store-project.ts";
 
 /**
  * The dialog's Create opens the new board unsaved; its first edit stores it (AC162). It is kept
- * in the project the dialog picked, else the store project.
+ * in the project the dialog picked, else the store project. A personal project's board opens at
+ * that project's address: a personal project is never remembered, so only the address names it.
  */
 export function useLibraryCreate() {
   const { storeProject } = useStoreProject();
   const startDraft = useStartLibraryDraft();
+  const startProjectDraft = useStartDraft();
+  const scopeGraph = analyticsApi.organization.getScopeGraph.useQuery({});
 
   const createBoard = ({
     name,
@@ -41,7 +45,17 @@ export function useLibraryCreate() {
     project?: DashboardProject;
   }) => {
     if (!project) return Promise.resolve(false);
-    startDraft({ project, name, scope, homeProduct });
+    if (isPersonalProject({ graph: scopeGraph.data ?? [], projectId: project.id })) {
+      startProjectDraft({
+        projectId: project.id,
+        projectSlug: project.slug,
+        name,
+        scope,
+        homeProduct,
+      });
+    } else {
+      startDraft({ project, name, scope, homeProduct });
+    }
     return Promise.resolve(true);
   };
 

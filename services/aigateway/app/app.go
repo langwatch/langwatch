@@ -295,7 +295,7 @@ func (a *App) addDiscovered(ctx context.Context, bundle *domain.Bundle, add func
 	if a.providers == nil {
 		return nil, nil
 	}
-	discovered, gaps, err := a.providers.ListModels(ctx, bundle.Credentials)
+	discovered, gaps, err := a.providers.ListModels(ctx, translatedRouteCredentials(bundle.Credentials))
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +384,7 @@ func reachableProviders(bundle *domain.Bundle) func(domain.ProviderID) bool {
 func soleCredentialProviderID(creds []domain.Credential) domain.ProviderID {
 	var providerID domain.ProviderID
 	for _, cred := range creds {
-		if !cred.ServesBareModels() {
+		if !cred.ServesBareModels() || domain.IsSurfaceOnlyProvider(cred.ProviderID) {
 			continue
 		}
 		if providerID == "" {

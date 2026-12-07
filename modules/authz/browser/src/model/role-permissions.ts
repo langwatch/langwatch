@@ -136,6 +136,21 @@ const RESOURCE_COPY = {
     blurb: "Suspending abusive accounts in one step, by an approved staff agent.",
     area: "Platform operations",
   },
+  opsBanDomain: {
+    label: "Sign-up domain bans",
+    blurb: "Banning sign-up email domains, by an approved staff agent.",
+    area: "Platform operations",
+  },
+  opsFeatureFlag: {
+    label: "Feature flag rules",
+    blurb: "Setting one feature flag for named organizations, by an approved staff agent.",
+    area: "Platform operations",
+  },
+  opsPlusDomain: {
+    label: "Plus-address sign-up domains",
+    blurb: "Changing which domains allow plus-address sign-ups, by an approved staff agent.",
+    area: "Platform operations",
+  },
   auditLog: {
     label: "Audit log",
     blurb: "The record of what was done, and by whom.",

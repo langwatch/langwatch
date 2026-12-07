@@ -24,10 +24,16 @@
   ],
   "references": [
     {
+      "path": "../../../sdks/typescript"
+    },
+    {
       "path": "../../user/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/upgrade/tsconfig.build.json"
+    },
+    {
+      "path": "../../trace/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/time/tsconfig.build.json"
@@ -40,6 +46,9 @@
     },
     {
       "path": "../../../packages/redis-client/tsconfig.build.json"
+    },
+    {
+      "path": "../../prompt/contract/tsconfig.build.json"
     },
     {
       "path": "../../project/contract/tsconfig.build.json"
@@ -75,6 +84,9 @@
       "path": "../../../packages/internal-slack/tsconfig.build.json"
     },
     {
+      "path": "../../instant-eval-judge/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../identity/contract/tsconfig.build.json"
     },
     {
@@ -87,13 +99,16 @@
       "path": "../../entitlement/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../enterprise/modules/scim/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../enterprise/modules/licensing/contract/tsconfig.build.json"
     },
     {
       "path": "../../../enterprise/modules/billing/contract/tsconfig.build.json"
     },
     {
-      "path": "../../../enterprise/modules/scim/contract/tsconfig.build.json"
+      "path": "../../../packages/config/tsconfig.build.json"
     },
     {
       "path": "../../authz/contract/tsconfig.build.json"
@@ -102,7 +117,13 @@
       "path": "../../../packages/authorization/tsconfig.build.json"
     },
     {
+      "path": "../../auth/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../user/process/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).
@@ -110,6 +131,7 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/clickhouse-client",
+        "@langwatch/entitlement-process",
         "@langwatch/process-stores",
         "@langwatch/test-harness",
         "@langwatch/vitest-config"

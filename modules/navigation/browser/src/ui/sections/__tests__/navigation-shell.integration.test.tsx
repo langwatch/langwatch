@@ -53,6 +53,7 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
   },
 }));
 
+import type { NavigationHistoryAction } from "../../../model/navigation-host.ts";
 import { SHELL_SIDEBAR_WIDTH_EXPANDED } from "../../../model/shell-layout.ts";
 import { WithStubNavigationHost, type StubNavigationReadings } from "../../../testing.tsx";
 import { NavigationShell } from "../navigation-shell.tsx";
@@ -1324,6 +1325,88 @@ describe("the organization's Dashboards library at /dashboards", () => {
     });
   });
 
+  describe("when a draft made here is stored as a board homed elsewhere", () => {
+    /** The shell at an address, reached by a new entry unless told; storing replaces in place. */
+    const tree = (pathname: string, historyAction: NavigationHistoryAction = "push") => (
+      <WithStubNavigationHost
+        readings={{ ...BASE_READINGS, ...libraryReadings, pathname, historyAction }}
+        actions={{ rememberScope: rememberScopeMock }}
+      >
+        <NavigationShell>
+          <div data-testid="page-body" />
+        </NavigationShell>
+      </WithStubNavigationHost>
+    );
+
+    beforeEach(() => {
+      releasedTo({ org_1: true });
+      resolvedBoards = { board_1: { homeProduct: "gateway", scope: "ORGANIZATION" } };
+    });
+
+    /** @scenario "Building a widget myself on a new board from Dashboards keeps me in Dashboards" */
+    it("keeps the Dashboards chrome and the page, until the board is opened again", () => {
+      const { rerender } = renderWithDesignSystem(tree("/dashboards/new"));
+      const page = screen.getByTestId("page-body");
+
+      rerender(tree("/dashboards/board_1", "replace"));
+
+      expect(screen.getByTestId("page-body")).toBe(page);
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Dashboards",
+      );
+
+      rerender(tree("/dashboards"));
+      rerender(tree("/dashboards/board_1"));
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent("Gateway");
+    });
+
+    /** @scenario "A Project board stored from Dashboards puts its project in view" */
+    it("still reads the board, so a Project board puts its own project in view", async () => {
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "gateway",
+          scope: "PROJECT",
+          project: { id: "project_2", slug: "support-bot" },
+        },
+      };
+      const { rerender } = renderWithDesignSystem(tree("/dashboards/new"));
+      const page = screen.getByTestId("page-body");
+
+      rerender(tree("/dashboards/board_1", "replace"));
+
+      expect(screen.getByTestId("page-body")).toBe(page);
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Dashboards",
+      );
+      await waitFor(() =>
+        expect(rememberScopeMock).toHaveBeenCalledWith({
+          teamId: "team_1",
+          projectSlug: "support-bot",
+        }),
+      );
+    });
+
+    /** @scenario "Back from a new board's draft opens an older board in its own product" */
+    it("still opens a board in its own product when Back leaves the draft for it", () => {
+      const { rerender } = renderWithDesignSystem(tree("/dashboards/board_1"));
+      rerender(tree("/dashboards/new"));
+
+      rerender(tree("/dashboards/board_1", "pop"));
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent("Gateway");
+    });
+
+    /** @scenario "Back from a new board's draft opens an older board in its own product" */
+    it("still opens it in its own product when the draft was reloaded before Back", () => {
+      const { rerender } = renderWithDesignSystem(tree("/dashboards/new"));
+
+      rerender(tree("/dashboards/board_1", "pop"));
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent("Gateway");
+    });
+  });
+
   describe("when the organization has the new flag off", () => {
     /** @scenario "With the flag off, /dashboards forwards to my project as before" */
     it("forwards to the reader's project, as the address did before, drawing no page", async () => {
@@ -1548,6 +1631,7 @@ describe("a board with the organization's library released", () => {
           projectSlug: "support-bot",
         });
       });
+      expect(replaceMock).not.toHaveBeenCalled();
     });
 
     /** @scenario "A board only its project lists switches the app to that project" */
@@ -1578,6 +1662,46 @@ describe("a board with the organization's library released", () => {
       expect(screen.getByTestId("page-body")).toBeInTheDocument();
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(rememberScopeMock).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A board in my personal project opens at my personal project's address" */
+    it("moves a board in my personal project to that project's address, query kept", async () => {
+      releaseLibrary();
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "me",
+          scope: "PRIVATE",
+          project: { id: "project_personal", slug: "personal-ada-abc123" },
+        },
+      };
+      renderShell({
+        readings: { ...releasedReadings, pathname: "/dashboards/board_1", search: "?widget=w1" },
+      });
+
+      await waitFor(() =>
+        expect(replaceMock).toHaveBeenCalledWith(
+          "/personal-ada-abc123/dashboards/board_1?widget=w1",
+        ),
+      );
+      expect(rememberScopeMock).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A board in my personal project opens at my personal project's address" */
+    it("leaves a board in my personal project where it is once the address names the project", async () => {
+      releaseLibrary();
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "me",
+          scope: "PRIVATE",
+          project: { id: "project_personal", slug: "personal-ada-abc123" },
+        },
+      };
+      renderShell({
+        readings: { ...releasedReadings, pathname: "/personal-ada-abc123/dashboards/board_1" },
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(replaceMock).not.toHaveBeenCalled();
     });
 
     /** @scenario "A Coding agents board stored in my personal project opens in Coding agents" */

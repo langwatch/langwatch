@@ -165,7 +165,7 @@ func (p *ConnectProxy) handle(client net.Conn) {
 		status := http.StatusBadGateway
 		if errors.Is(err, ErrBlocked) {
 			status = http.StatusForbidden
-			p.logger.Warn("egress_proxy_refused", zap.String("host", target), zap.Error(err))
+			p.logger.Warn("egress_proxy_refused", zap.String("host", target), zap.String("reason", RefusalReason(err)))
 		}
 		writeStatus(client, status)
 		return

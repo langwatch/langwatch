@@ -84,8 +84,8 @@ export class OrganizationSignalsService {
       announceNewOrganization: (input) => signupAnnouncements.announceNewOrganization(input),
       announceJoin: (input) => signupAnnouncements.announceJoin(input),
       sendHubspotSignupForm: async () => unsent("a sign-up form"),
-      reportError: (error) => {
-        logger.error({ error }, "an organization surface failed");
+      reportError: (error, context) => {
+        logger.error({ error, tags: context?.tags }, "an organization surface failed");
       },
     };
   }

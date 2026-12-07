@@ -12,10 +12,12 @@ import { workflowChannels } from "#channels/workflow-channels.registry";
 import { workflowAgentArchiveCascadeEventing } from "#eventing/workflow-agent-archive-cascade.pipeline";
 import { workflowLifecycleEventing } from "#eventing/workflow-lifecycle.pipeline";
 import { workflowNlpLambdaCleanupEventing } from "#eventing/workflow-nlp-lambda-cleanup.pipeline";
+import { workflowProviderSpendEventing } from "#eventing/workflow-provider-spend.pipeline";
 import { workflowRepositories } from "#repositories/workflow-repositories.registry";
 import { WorkflowCurrentVersionBackfillService } from "#services/workflow-current-version-backfill.service";
 import { WorkflowHttpCredentialsBackfillService } from "#services/workflow-http-credentials-backfill.service";
 import { WorkflowHttpSecretsService } from "#services/workflow-http-secrets.service";
+import { WorkflowProviderUsageReenterTask } from "#tasks/workflow-provider-usage-reenter.task";
 import { workflowExecuteSyncRest } from "#transport/workflow-execute-sync.rest";
 import { workflowOptimizationTrpcTransport } from "#transport/workflow-optimization.trpc";
 import { workflowRunRest } from "#transport/workflow-run.rest";
@@ -42,6 +44,12 @@ export const workflowProcessModule: PublishedProcessModule<
   .withEventing(workflowNlpLambdaCleanupEventing)
   .withEventing(workflowLifecycleEventing)
   .withEventing(workflowAgentArchiveCascadeEventing)
+  .withEventing(workflowProviderSpendEventing)
+  .withTasks(({ app }) => [
+    WorkflowProviderUsageReenterTask.create({
+      handOff: { requestWrite: (input) => app.requestProviderUsageWrite(input) },
+    }),
+  ])
   // Background, after old writers are gone: agent's fields arrive from version_saved (round 20).
   .withMigrations(({ app, dependencies, repositories }) => [
     defineMigrationStep({

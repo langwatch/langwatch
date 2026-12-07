@@ -121,6 +121,19 @@ export abstract class LangWatchQLProvisioningRepository {
   abstract queryRows(sql: string): Promise<Record<string, unknown>[]>;
   /** Every row policy on `tables` (`database.table`), as the server holds it. */
   abstract findRowPolicies(input: { tables: readonly string[] }): Promise<LwqlRowPolicy[]>;
+  /** Whether `user` may select every one of `columns` of `database.table`; throws if unread. */
+  abstract holdsSelectGrant(input: {
+    user: string;
+    database: string;
+    table: string;
+    columns: readonly string[];
+  }): Promise<boolean>;
+  /** Which of `views` in `database` exist with a definition that names `relation`. */
+  abstract findViewsNaming(input: {
+    database: string;
+    views: readonly string[];
+    relation: string;
+  }): Promise<string[]>;
   abstract findKeyMapHashes(input: { table: string; tenantId: string }): Promise<string[]>;
   abstract insertKeyMapRows(input: {
     table: string;

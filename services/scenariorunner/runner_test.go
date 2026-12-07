@@ -83,7 +83,7 @@ func TestAgentTestTurnIsRefusedByTheFence(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, false, answer["success"])
-	assert.Contains(t, answer["error"], "could not be reached: Access to private or localhost IP addresses is not allowed for security reasons")
+	assert.Contains(t, answer["error"], "could not be reached: This destination is not allowed by the outbound address policy")
 }
 
 // @scenario "A run without its egress policy or telemetry destination refuses by name"

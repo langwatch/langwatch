@@ -27,6 +27,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from langevals_core.egress import EgressDestinationRefusedError
 from langevals_core.litellm_patch import (
     RequestEndpointWithoutKeyError,
+    VertexServiceAccountKeyRequiredError,
     patch_litellm,
 )
 from langevals_core.request_env import bind_request_env, request_env
@@ -376,10 +377,10 @@ class BaseEvaluator(BaseModel, Generic[TEntry, TSettings, TResult], ABC):
     def __evaluate_entry_bound(self, entry, retries, restore_tqdm):
         try:
             retryer = Retrying(
-                # A deterministic provider answer is the same on every attempt:
-                # a 400 content, policy or parameter failure, a 401 or 403
-                # credential refusal, a 404 missing model, or a refused
-                # destination. Retrying only burns time and delays the real error.
+                # A deterministic failure is the same on every attempt: a 400
+                # content, policy or parameter failure, a 401 or 403 credential
+                # refusal, a 404 missing model, or a refused destination or
+                # credential. Retrying only burns time and delays the real error.
                 retry=retry_if_not_exception_type(
                     (
                         litellm.BadRequestError,
@@ -387,6 +388,7 @@ class BaseEvaluator(BaseModel, Generic[TEntry, TSettings, TResult], ABC):
                         litellm.PermissionDeniedError,
                         litellm.NotFoundError,
                         EgressDestinationRefusedError,
+                        VertexServiceAccountKeyRequiredError,
                     )
                 ),
                 stop=stop_retrying(retries),

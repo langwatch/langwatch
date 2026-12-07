@@ -24,6 +24,7 @@ export {
   allowLoopbackVoiceProviders,
   blockLocalHttpCalls,
   clickhouseCluster,
+  deploymentEnvironment,
   foldCacheTtlSeconds,
   gatewayAddressOf,
   gatewayInternalUrl,

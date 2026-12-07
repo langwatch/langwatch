@@ -1,9 +1,9 @@
 """Unit tests for the retry policy in `BaseEvaluator._evaluate_entry`.
 
-A deterministic provider answer (a content-policy block, a bad parameter, an
-authentication or permission refusal, or a missing model) must not be retried:
-retrying only burns time and delays the clear error the caller needs. A
-transient error (a 5xx, a rate limit) must still be retried.
+A deterministic provider or credential failure (a content-policy block, a bad
+parameter, an authentication or permission refusal, or a missing model) must
+not be retried: retrying only burns time and delays the clear error the caller
+needs. A transient error (a 5xx, a rate limit) must still be retried.
 
 The fake evaluator counts calls through a module-level list, so every
 assertion is about how many attempts `_evaluate_entry` makes. No API keys and
@@ -24,6 +24,7 @@ from langevals_core.base_evaluator import (
     LLMEvaluatorSettings,
     SingleEvaluationResult,
 )
+from langevals_core.litellm_patch import VertexServiceAccountKeyRequiredError
 
 
 @pytest.fixture(autouse=True)
@@ -154,6 +155,18 @@ def test_not_found_error_is_not_retried():
     assert len(calls) == 1
     assert result.status == "error"
     assert result.error_type == "NotFoundError"
+
+
+# @scenario "A refused Vertex credential is answered without retrying"
+def test_a_refused_vertex_credential_is_not_retried():
+    calls: list = []
+    evaluator = make_evaluator(VertexServiceAccountKeyRequiredError(), calls)
+
+    result = evaluator._evaluate_entry(CountingEntry(output="x"), retries=3)
+
+    assert len(calls) == 1
+    assert result.status == "error"
+    assert result.error_type == "VertexServiceAccountKeyRequiredError"
 
 
 # @scenario "A transient provider failure is still retried"
