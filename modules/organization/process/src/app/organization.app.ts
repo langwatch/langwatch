@@ -699,6 +699,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       attempts: setup.repositories.signUpAttempts,
       announcements: signupAnnouncements,
       companySeries: { windowHours: setup.config.signUp.companySeriesWindowHours },
+      // Off screens nothing, so no card is ever posted in it.
+      mode: screeningMode === "enforce" ? "enforce" : "watch",
     });
     application.#signUpReviews = SignUpReviewService.create({
       attempts: setup.repositories.signUpAttempts,

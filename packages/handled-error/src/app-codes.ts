@@ -121,6 +121,7 @@ export const APP_ERROR_CODES = [
   "auth_rate_limited",
   "auth_sign_up_challenge_failed",
   "auth_sign_up_challenge_unavailable",
+  "auth_sign_up_closed",
   "auth_sign_up_disposable_email",
   "auth_sign_up_inbox_taken",
   "auth_sign_up_restricted",

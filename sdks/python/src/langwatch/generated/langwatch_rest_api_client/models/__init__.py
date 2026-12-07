@@ -11536,6 +11536,9 @@ from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_susp
 from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_1 import (
     SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1,
 )
+from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_2 import (
+    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType2,
+)
 from .suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_counts import (
     SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionCounts,
 )
@@ -17697,6 +17700,7 @@ __all__ = (
     "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension",
     "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType0",
     "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1",
+    "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType2",
     "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionCounts",
     "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionFailedStepsItem",
     "SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionNeedsHumanItem",

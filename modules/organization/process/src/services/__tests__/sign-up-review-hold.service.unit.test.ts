@@ -43,10 +43,10 @@ describe("SignUpReviewHoldService", () => {
     });
 
     /** @scenario "A sign-up the screening would refuse that still got in waits on review" */
-    it("holds an account whose sign-up the screening would have refused", async () => {
+    it("holds an account whose refused sign-up still got in, as an organization's own connection lets it", async () => {
       const verdict = await w.signUp({ email: "xkqzvbt4471@gmail.com", userId: "user_refused" });
 
-      expect(verdict).toMatchObject({ decision: "refuse", allowed: true });
+      expect(verdict).toMatchObject({ decision: "refuse", allowed: false });
       await expect(w.hold().isUnderReview({ userId: "user_refused" })).resolves.toBe(true);
     });
   });

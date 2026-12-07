@@ -147,6 +147,20 @@ export function answerForInvitation({
   return invited && decision === "refuse" ? INVITED_SIGN_UP_WOULD_BE_REFUSED_BECOMES : decision;
 }
 
+/**
+ * Whether a verdict refuses, not only records a refusal: in enforce only, so turning the switch
+ * back to watch lets the same sign-up in (ADR-223 decision 4).
+ */
+export function refusalIsEnforced({
+  mode,
+  decision,
+}: {
+  mode: SignUpScreeningMode;
+  decision: SignUpScreeningDecision;
+}): boolean {
+  return mode === "enforce" && decision === "refuse";
+}
+
 function scoreSignalsOf({
   email,
   invited,

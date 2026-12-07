@@ -126,6 +126,10 @@ export class CredentialRegistrationService {
       door: "email",
       name: input.name,
     });
+    // In enforce a refusal writes no account; only an opened link reaches here (ADR-223 4).
+    if (screening.outcome === "screened" && !screening.screening.allowed) {
+      throw signUpRefusalFor({ reason: "closed" });
+    }
 
     const user = await this.peers.users.registerCredentialAccount({
       name: input.name,

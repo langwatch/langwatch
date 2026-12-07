@@ -231,6 +231,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | company-name series hold           | yes (config)      | new companies    | unit tests on the rule and the hold; store contract on memory and Postgres; watch data |
 | attempt store + sweep              | no (deletes data) | personal data    | sweep tested on a fixed clock; ships with its spec                                     |
 | refuse-after-review (switch-off)   | yes (unsuspend)   | one account      | ADR-209's passkey approval, unchanged                                                  |
+| company refusal switch-off (v20)   | partly (lift)     | one account      | owner flips `enforce`; review waits, once per screening, sole organizations only (v21) |
 
 ## Schema
 
@@ -503,3 +504,29 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   screened fact records the outcome as that trace's parent span there: the verdict, the layer that
   decided, the model's answer and probability or its no-answer reason, and the prompt version, never an
   address, name, domain, IP or text. Amends decision 6, its rate key and the decision model constant.
+- v20 (2026-12-06, captain: Sergio Cardenas): refusals now refuse in `enforce`. A sign-up the score
+  or the decision model refuses gets no account: the email door after its link is opened, the
+  passkey door after its ceremony and Google, GitHub and SSO in the user-create hook all answer
+  `closed`, `auth_sign_up_closed`, "Sign-ups are closed for now." (decision 4); the address step
+  still always sends the link. An invited address, or one an organization's own connection
+  governs, is let in under review instead. With no model answer the score's bands decide (v18),
+  so an outage never refuses an address the score allows. A company refused in `enforce` puts
+  its founder under review at once and records `SignUpScreeningRefused { screeningId, userId }`
+  in the same write as the screened fact, so a failed write keeps neither and the next check
+  screens again. account-suspension reacts with ADR-209's `suspend`, its actor the sign-up
+  screening (a new actor kind, recorded as the system's `sign-up-screening`), once per screening
+  in the account's whole suspension history, and only while the review still waits. A paying
+  organization's member and an account staff accepted are never refused. `watch` and `off`
+  refuse nobody, so switching to `watch` stops new refusals; accounts already switched off stay
+  off until staff lift them. Cards say "Sign-up refused" in `enforce`. The company switch-off
+  asks no passkey approval: a lift restores the account, but keys ADR-209 revoked stay revoked, so
+  a wrong refusal costs the founder their keys. A failed read of whether staff accepted the
+  founder stops the company check. Amends decisions 4 and 7.
+- v21 (2026-12-07, captain: Sergio Cardenas): the company switch-off runs only where every
+  organization the founder belongs to is theirs alone (ADR-209's own standing). A founder who
+  shares an organization with other people is not suspended: that membership, the keys attributed
+  to them there and the account are left alone, and the founder stays under review, held at the
+  gated doors with the refused company, for staff to decide. A screening's suspension reads the
+  standing again before every step and stops at the first that finds a shared organization, run
+  or rerun, leaving it in `needsHuman`. A join landing during one step's owner calls is seen at the
+  next step: what that step changed stays, named in `needsHuman` for staff to lift. Amends v20.

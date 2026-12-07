@@ -40,6 +40,8 @@ type ScreeningOptions = {
   modelMode?: SignUpScreeningMode;
   store?: SignUpAttemptRepository;
   reviewStore?: SignUpReviewRepository;
+  /** Every founder holds a seat in an organization on a paid plan. */
+  paying?: boolean;
 };
 
 export function screeningWorld() {
@@ -56,6 +58,8 @@ export function screeningWorld() {
     founders: 0,
     adminEmails: [] as string[],
     reviews: MemorySignUpReviewRepository.create(),
+    /** The founder took a paid seat since the screening began, whatever `paying` said. */
+    paidSince: false,
     accounts: new Map<string, { email: string; name: string | null }>([
       ["user_sam", { email: "sam.jones@acme.io", name: "Sam Jones" }],
     ]),
@@ -85,6 +89,7 @@ export function screeningWorld() {
     modelMode = "off",
     store = world.attempts,
     reviewStore = world.reviews,
+    paying = false,
   }: ScreeningOptions = {}) {
     const service = SignUpScreeningService.create({
       mode,
@@ -105,8 +110,14 @@ export function screeningWorld() {
       attempts: store,
       reviews: reviewStore,
       users: { findById: async ({ id }) => world.accounts.get(id) ?? null },
-      memberships: { findMembershipStates: async () => [], findMemberUserIds: async () => [] },
-      plans: { getActivePlan: async () => ({ free: true }) },
+      memberships: {
+        findMembershipStates: async () =>
+          paying || world.paidSince
+            ? [{ organizationId: "organization_paid", disabled: false }]
+            : [],
+        findMemberUserIds: async () => [],
+      },
+      plans: { getActivePlan: async () => ({ free: !(paying || world.paidSince) }) },
       model: SignUpDecisionModelService.create({
         channel: world.channel,
         prompt: prompts.service,
@@ -192,7 +203,14 @@ export function screeningWorld() {
     await world.reviews.settle({ userId: "user_sam", at: START });
   };
 
+  /** The facts that asked for their founder's switch-off, by screening and account. */
+  const refusals = () =>
+    world.sent.flatMap(({ screeningId, switchOffUserId }) =>
+      switchOffUserId ? [{ screeningId, userId: switchOffUserId }] : [],
+    );
+
   return Object.assign(world, {
+    refusals,
     prompts,
     answers,
     modelAsked,

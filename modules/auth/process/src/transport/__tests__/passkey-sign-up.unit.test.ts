@@ -97,6 +97,8 @@ const checkSignUp = vi.fn<PasskeySignUpPolicy["checkSignUp"]>();
 /** Each screening asked, with the writes and spends that had happened by then. */
 const screened: { request: SignUpScreeningRequest; journalAtScreen: string[] }[] = [];
 const linked: { screeningId: string; userId: string }[] = [];
+/** Whether the screening refuses the sign-up, as enforce does; it allows unless a test says so. */
+const screeningRefuses = { current: false };
 const screening: Pick<PasskeySignUpPolicy, "screenSignUp" | "linkSignUpScreening"> = {
   screenSignUp: async (request) => {
     screened.push({ request, journalAtScreen: [...journal] });
@@ -105,11 +107,11 @@ const screening: Pick<PasskeySignUpPolicy, "screenSignUp" | "linkSignUpScreening
       screening: {
         screeningId: "screening_1",
         door: request.door,
-        decision: "allow",
+        decision: screeningRefuses.current ? "refuse" : "allow",
         decidedBy: "score",
         signalIds: [],
         underReview: false,
-        allowed: true,
+        allowed: !screeningRefuses.current,
       },
     };
   },
@@ -148,6 +150,7 @@ describe("given passkey sign-up, which creates an account with no session", () =
     signedInAs.current = { signedIn: false };
     screened.length = 0;
     linked.length = 0;
+    screeningRefuses.current = false;
   });
 
   describe("when the address became routed to single sign-on after its proof", () => {
@@ -415,6 +418,25 @@ describe("given passkey sign-up, which creates an account with no session", () =
 
       expect(journal).toEqual(["claim:proof_1", "create:someone@example.com"]);
       expect(verification.live.has("proof_1")).toBe(false);
+    });
+  });
+
+  describe("when the screening refuses the sign-up", () => {
+    beforeEach(() => {
+      screeningRefuses.current = true;
+    });
+
+    /** @scenario "The passkey door writes no account for a refused sign-up" */
+    it("refuses the finished ceremony with the closed code, writing and announcing nothing", async () => {
+      const context = signUp("someone@example.com");
+      await resolveUser({ ctx: fakeContext().ctx, context });
+
+      await expect(afterVerification({ ctx: fakeContext().ctx, context })).rejects.toMatchObject({
+        body: { code: "auth_sign_up_closed" },
+      });
+      expect(createPasskeyUser).not.toHaveBeenCalled();
+      expect(linked).toEqual([]);
+      expect(announcements.signedUp).toEqual([]);
     });
   });
 

@@ -38,6 +38,7 @@ import {
   SIGN_UP_SCREENING_PIPELINE_NAME,
   signUpScreenedEventSchema,
   signUpScreeningAcceptedEventSchema,
+  signUpScreeningRefusedEventSchema,
   signUpScreeningSwitchedOffEventSchema,
 } from "./sign-up-screening.events.ts";
 import { runSignUpAttemptSweep } from "./sign-up-screening.intent.ts";
@@ -103,6 +104,7 @@ function signUpScreeningCommands({
         signUpScreenedEventSchema,
         signUpScreeningAcceptedEventSchema,
         signUpScreeningSwitchedOffEventSchema,
+        signUpScreeningRefusedEventSchema,
       ])
       .withCommand("recordSignUpScreened", RecordSignUpScreenedCommand)
       .withCommand("acceptSignUpScreening", AcceptSignUpScreeningCommand)
