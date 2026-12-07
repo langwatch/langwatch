@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import {
   check,
   closureOf,
+  excludedGlobs,
   isCovered,
   readLogs,
   suggestRow,
@@ -18,7 +19,10 @@ import {
 const members = new Map<string, Member>([
   ["@fix/app", { root: "modules/app/process", dependencies: ["@fix/lib", "vitest"] }],
   ["@fix/lib", { root: "packages/lib", dependencies: ["@fix/time"] }],
-  ["@fix/time", { root: "packages/time", dependencies: [] }],
+  [
+    "@fix/time",
+    { root: "packages/time", dependencies: [], excluded: ["packages/time/examples/**/*"] },
+  ],
   ["@fix/harness", { root: "packages/harness", dependencies: [] }],
 ]);
 const directories = new Set(["docs", "docs/guides", "modules"]);
@@ -79,9 +83,19 @@ void describe("given the reads a package's cached tests made", () => {
   });
 
   void describe("when a test reads a dependency's test file", () => {
-    void it("fails, because ^production leaves test files out", () => {
+    void it("fails, because ^runtimeReads leaves test files out", () => {
       const errors = run({ paths: ["packages/lib/src/lib.test.ts"] });
       assert.equal(errors[1], '  "@fix/app": ["packages/lib/src/lib.test.ts"],');
+    });
+  });
+
+  void describe("when a test reads a file the dependency's own runtimeReads leaves out", () => {
+    const paths = ["packages/time/examples/demo/main.ts"];
+
+    /** @scenario "A test that reads an SDK file outside its key declares it" */
+    void it("fails until the reader declares it", () => {
+      assert.equal(run({ paths })[1], '  "@fix/app": ["packages/time/examples/demo/main.ts"],');
+      assert.deepEqual(run({ paths, reads: { "@fix/app": paths } }), []);
     });
   });
 
@@ -97,6 +111,20 @@ void describe("given the reads a package's cached tests made", () => {
       assert.deepEqual(run({ paths: ["anything.txt"], name: "@fix/harness" }), []);
       assert.deepEqual(run({ paths: ["anything.txt"], name: "@fix/gone" }), []);
     });
+  });
+});
+
+void describe("given a manifest's own named inputs", () => {
+  void it("follows runtimeReads through the inputs it names", () => {
+    const namedInputs = {
+      production: ["default", "!{projectRoot}/src/cli/**/*"],
+      runtimeReads: ["production", "!{projectRoot}/examples/**/*"],
+    };
+    assert.deepEqual(excludedGlobs({ root: "sdk", manifest: { nx: { namedInputs } } }), [
+      "sdk/src/cli/**/*",
+      "sdk/examples/**/*",
+    ]);
+    assert.deepEqual(excludedGlobs({ root: "sdk", manifest: {} }), []);
   });
 });
 

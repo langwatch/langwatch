@@ -1,5 +1,5 @@
 // Fails when a cached test read a file its Nx cache key does not hash: outside its own
-// package, its dependencies' production files, sharedGlobals and its `testReads` row.
+// package, its dependencies' `runtimeReads`, sharedGlobals and its `testReads` row.
 // The reads come from dev/nx/test-reads-hook.cjs, loaded by the package-suites job.
 // ADR-150, "tests that read outside their package declare it".
 
@@ -14,7 +14,24 @@ import { memberRoots } from "../../dev/nx/workspace-members.mjs";
 export interface Member {
   root: string;
   dependencies: string[];
+  /** Globs the package's own `runtimeReads` leaves out of its dependants' keys. */
+  excluded?: string[];
 }
+
+interface Manifest {
+  nx?: { namedInputs?: Record<string, unknown[]> };
+}
+
+/** The `!{projectRoot}/` globs a manifest's `runtimeReads` reaches, as repository paths. */
+export const excludedGlobs = ({ root, manifest }: { root: string; manifest: Manifest }) => {
+  const named = manifest.nx?.namedInputs ?? {};
+  const expand = (input: unknown): string[] => {
+    if (typeof input !== "string") return [];
+    if (input.startsWith("!{projectRoot}/")) return [input.replace("!{projectRoot}", root)];
+    return (named[input] ?? []).flatMap(expand);
+  };
+  return expand("runtimeReads");
+};
 
 const dependencyFields = [
   "dependencies",
@@ -22,7 +39,7 @@ const dependencyFields = [
   "peerDependencies",
   "optionalDependencies",
 ];
-// `^production` leaves these out of a dependency's hash (nx.json namedInputs).
+// `^runtimeReads` leaves these out of every dependency's hash (nx.json namedInputs).
 const notProduction = /\.test\.(ts|tsx|mts)$|(^|\/)vitest(\.integration)?\.config\.[^/]+$/;
 
 // Nx's input globs match dot-files; path.matchesGlob does not, so both sides hide the dot.
@@ -67,20 +84,23 @@ export const isCovered = ({
   isDirectory,
   ownRoot,
   dependencyRoots,
+  excluded = [],
   globs,
 }: {
   path: string;
   isDirectory: boolean;
   ownRoot: string;
   dependencyRoots: string[];
+  excluded?: string[];
   globs: string[];
 }): boolean => {
   if (within({ path, dir: ownRoot })) return true;
   if (!isDirectory) {
-    const inDependency = dependencyRoots.some((dir) => within({ path, dir }));
-    return (
-      (inDependency && !notProduction.test(path)) || globs.some((glob) => matches({ path, glob }))
-    );
+    const hashedByDependency =
+      dependencyRoots.some((dir) => within({ path, dir })) &&
+      !notProduction.test(path) &&
+      !excluded.some((glob) => matches({ path, glob }));
+    return hashedByDependency || globs.some((glob) => matches({ path, glob }));
   }
   const areas = [ownRoot, ...dependencyRoots, ...globs.map(globBase)];
   return areas.some((area) => within({ path, dir: area }) || within({ path: area, dir: path }));
@@ -167,9 +187,11 @@ export const check = ({
   for (const [name, paths] of [...recorded].toSorted(([a], [b]) => a.localeCompare(b))) {
     const member = members.get(name);
     if (member === undefined || uncached.has(name)) continue;
-    const dependencyRoots = [...closureOf({ name, members })].flatMap(
-      (dependency) => members.get(dependency)?.root ?? [],
+    const dependencies = [...closureOf({ name, members })].flatMap(
+      (dependency) => members.get(dependency) ?? [],
     );
+    const dependencyRoots = dependencies.map(({ root }) => root);
+    const excluded = dependencies.flatMap((dependency) => dependency.excluded ?? []);
     const globs = [...sharedGlobals, ...(reads[name] ?? [])];
     const candidates = [...paths]
       .toSorted()
@@ -179,7 +201,14 @@ export const check = ({
       })
       .filter(
         ({ path, isDirectory }) =>
-          !isCovered({ path, isDirectory, ownRoot: member.root, dependencyRoots, globs }),
+          !isCovered({
+            path,
+            isDirectory,
+            ownRoot: member.root,
+            dependencyRoots,
+            excluded,
+            globs,
+          }),
       );
     const ignored = ignoredOf(candidates.map(({ path }) => path));
     const uncovered = candidates.filter(({ path }) => !ignored.has(path));
@@ -209,7 +238,8 @@ if (isEntrypoint()) {
   for (const memberRoot of memberRoots(root)) {
     const manifest = JSON.parse(readFileSync(join(root, memberRoot, "package.json"), "utf8"));
     const dependencies = dependencyFields.flatMap((field) => Object.keys(manifest[field] ?? {}));
-    members.set(manifest.name, { root: memberRoot, dependencies });
+    const excluded = excludedGlobs({ root: memberRoot, manifest });
+    members.set(manifest.name, { root: memberRoot, dependencies, excluded });
   }
   const nxJson = JSON.parse(readFileSync(join(root, "nx.json"), "utf8"));
   const recorded = readLogs(dir);

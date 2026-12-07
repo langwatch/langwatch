@@ -113,7 +113,13 @@ export const reads = {
   ],
   "@langwatch/webhook-process": ["specs/webhooks/**/*"],
   "@langwatch/egress": ["pkg/ssrf/testdata/**/*", "go.work"],
-  "@langwatch/langy-browser": ["services/langyagent/**/*", "infra/docker/Dockerfile.langyagent"],
+  "@langwatch/langy-browser": [
+    "services/langyagent/**/*",
+    "infra/docker/Dockerfile.langyagent",
+    "sdks/typescript/src/cli/program.ts",
+    "sdks/typescript/src/cli/utils/apiKey.ts",
+  ],
+  "@langwatch/api-key-process": ["sdks/typescript/src/cli/utils/loginScopeHint.ts"],
   "@langwatch/langy-contract": [
     "services/langyagent/**/*",
     "pnpm-workspace.yaml",
