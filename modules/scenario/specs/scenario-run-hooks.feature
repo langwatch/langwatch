@@ -195,6 +195,73 @@ Feature: Scenario run hooks: setup and teardown
       When the run is read from the simulation runs API
       Then the response has no hooks field
 
+  # Hook state is whatever the agent returns, so the run reads it generically: JSON for all of it,
+  # a "Created" list for the entities in it, and one summary line for a teardown that succeeded.
+  Rule: How a run shows the state its hooks returned
+
+    @integration
+    Scenario: Setup's state shows as JSON you can fold and copy
+      Given a setup that returns the state { "project": { "id": "project_1", "name": "Langy test" }, "traces": ["trace_1", "trace_2"] }
+      When the run is opened
+      Then "State at start" shows that state as indented JSON
+      And every object and array in it has a fold toggle
+      And folding "project" hides its fields
+      And copying puts the state on the clipboard as JSON indented by two spaces
+
+    @integration
+    Scenario: Teardown's returned object shows as JSON you can fold and copy
+      Given a teardown that returns { "archivedProjects": ["project_1"], "errors": [] }
+      When the run is opened
+      Then "Returned by teardown" shows that object as indented JSON
+      And copying puts the object on the clipboard as JSON indented by two spaces
+
+    @unit
+    Scenario: Setup's entities are the top-level objects with an id, or lists of them
+      Given a setup state with a project that has an id and a name, a list of two traces that have ids and no names, a list of plain strings and a count
+      When its created entities are read
+      Then there is one entity for the project, named by its name, and one for each trace, named by its id
+      And each entity's type is the key it came under
+      And the plain strings and the count are not entities
+
+    @unit
+    Scenario: A created entity links only to an http or https url
+      Given entities whose url is https, http, "javascript:" and missing
+      When their created entities are read
+      Then only the https and http entities carry a link
+
+    @integration
+    Scenario: Setup lists what it created, linking in a new tab
+      Given a setup whose state holds a project with an https url and a list of two traces without one
+      When the run is opened
+      Then "Created" lists the project and the two traces, one row each
+      And only the project's row is a link, and it opens in a new tab
+
+    @integration
+    Scenario: Setup that created no entities shows no "Created" list
+      Given a setup that returns the state { "order_id": "42" }
+      When the run is opened
+      Then the Setup band shows no "Created" list
+
+    @unit
+    Scenario: A teardown's returned object sums up in one line
+      Given a teardown that returns { "archivedProjects": ["p1"], "keptTraces": [5 ids], "errors": [], "note": "done" }
+      When its summary is read
+      Then the summary reads "archivedProjects 1 · keptTraces 5 · errors 0 · note"
+
+    @integration
+    Scenario: Only a teardown that succeeded shows the summary line
+      Given a teardown that returned { "keptTraces": ["trace_1", "trace_2"] } and succeeded
+      When the run is opened
+      Then the Teardown band shows "keptTraces 2" above "Returned by teardown"
+      And a teardown that failed shows no summary line
+
+    @integration
+    Scenario: A state over 64 KiB shows the note and no JSON
+      Given a setup whose state was over 64 KiB
+      When the run is opened
+      Then the Setup band shows "The state was over 64 KiB, so the run keeps no copy of it."
+      And it shows no state JSON and no "Created" list
+
   Rule: Timeouts
 
     @unit

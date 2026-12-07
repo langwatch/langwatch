@@ -158,7 +158,7 @@ describe("<AgentTestingRunDrawer/> setup and teardown", () => {
       arrange();
 
       const band = screen.getByTestId("hook-band-teardown");
-      expect(within(band).getByTestId("hook-teardown-returned")).toHaveTextContent("deleted3");
+      expect(within(band).getByTestId("hook-teardown-returned")).toHaveTextContent('"deleted": 3');
     });
 
     /** @scenario "A run opened from Agent testing shows its hooks" */

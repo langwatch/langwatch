@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { cleanup, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { renderWithDesignSystem } from "../../../testing/index.tsx";
@@ -29,5 +30,48 @@ describe("live JSON values", () => {
     expect(screen.getByText("[]")).toBeTruthy();
     expect(screen.getByText("null")).toBeTruthy();
     expect(screen.queryByTitle("Changed since previous snapshot")).toBeNull();
+  });
+});
+
+describe("foldable JSON values", () => {
+  const data = { project: { id: "project_1", name: "Langy test" }, traces: ["trace_1"], empty: {} };
+
+  it("draws no fold toggles unless asked to", () => {
+    renderWithDesignSystem(<JsonValuePreview data={data} />);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("gives every object and array with children a fold toggle", () => {
+    renderWithDesignSystem(<JsonValuePreview data={data} foldable />);
+    expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(
+      ["Fold value", "Fold project", "Fold traces"],
+    );
+  });
+
+  it("hides an object's children when it is folded and shows them again when unfolded", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(<JsonValuePreview data={data} foldable />);
+
+    await user.click(screen.getByRole("button", { name: "Fold project" }));
+
+    expect(screen.queryByText('"Langy test"')).toBeNull();
+    expect(screen.getByText("{…}")).toBeTruthy();
+    expect(screen.getByText('"trace_1"')).toBeTruthy();
+    const unfold = screen.getByRole("button", { name: "Unfold project" });
+    expect(unfold.getAttribute("aria-expanded")).toBe("false");
+
+    await user.click(unfold);
+
+    expect(screen.getByText('"Langy test"')).toBeTruthy();
+  });
+
+  it("hides the whole value when the root is folded", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(<JsonValuePreview data={data} foldable />);
+
+    await user.click(screen.getByRole("button", { name: "Fold value" }));
+
+    expect(screen.queryByText('"project"')).toBeNull();
+    expect(screen.getByText("{…}")).toBeTruthy();
   });
 });
