@@ -2807,7 +2807,8 @@ export const prismaModelFieldCatalogue = {
     "licenseExpiresAt",
     "licenseId",
     "lineageUserId",
-    "lineageApiKeyId"
+    "lineageApiKeyId",
+    "providerCredential"
   ],
   "VirtualKeyScope": [
     "id",

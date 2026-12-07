@@ -58,6 +58,7 @@ Anything else staff-access needs belongs to another module and is reached throug
 | `projects`           | `ProjectApi`           | [project](../project/README.md)                       |
 | `prompts`            | `PromptApi`            | [prompt](../prompt/README.md)                         |
 | `scenarios`          | `ScenarioApi`          | [scenario](../scenario/README.md)                     |
+| `topics`             | `TopicApi`             | [topic](../topic/README.md)                           |
 | `traces`             | `TraceApi`             | [trace](../trace/README.md)                           |
 | `users`              | `UserApi`              | [user](../user/README.md)                             |
 

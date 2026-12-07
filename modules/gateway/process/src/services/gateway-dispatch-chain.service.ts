@@ -2,19 +2,25 @@
  * The providers a key dispatches to and why the others were dropped: the step config
  * materialisation ships, and the chain staff reads answer without any credential (ADR-202).
  */
-import type {
-  GatewayDispatchChainEntry,
-  GatewayKeyDispatchChain,
-  ModelProvider,
-  VirtualKeyWithScopes,
+import {
+  type GatewayDispatchChainEntry,
+  type GatewayKeyDispatchChain,
+  type ModelProvider,
+  PROVIDER_TYPE_BY_CREDENTIAL_KIND,
+  parseVirtualKeyConfig,
+  type VirtualKeyProviderCredentialSummary,
+  type VirtualKeyWithScopes,
 } from "@langwatch/gateway-contract";
-import { parseVirtualKeyConfig } from "@langwatch/gateway-contract";
 
 import {
   providerExclusions,
   providerExclusionWire,
   type ProviderExclusionWire,
 } from "../rules/gateway-config-wire.rules.ts";
+import {
+  OWN_CREDENTIAL_PROVIDER_ID_PREFIX,
+  ownsProviderCredential,
+} from "../rules/virtual-key-provider-credential.rules.ts";
 import {
   CONNECT_LANGWATCH_PROVIDER_ID,
   CONNECT_LANGWATCH_PROVIDER_TYPE,
@@ -77,6 +83,7 @@ export class GatewayDispatchChainService {
    * eligible set, allowlist filter, exclusions and upstream slot, for staff reads (ADR-202).
    */
   async dispatchChain(vk: VirtualKeyWithScopes): Promise<GatewayKeyDispatchChain> {
+    if (ownsProviderCredential(vk)) return ownCredentialChain(vk, vk.providerCredential ?? null);
     const eligibleProviders = await this.scopeResolution.eligibleModelProvidersForVk(vk);
     const config = parseVirtualKeyConfig(vk.config);
     const { providers, exclusions } = await this.dispatchAndExclusions(
@@ -111,4 +118,32 @@ export class GatewayDispatchChainService {
       accessExcluded: exclusions.access_excluded_providers.map(entryOf),
     };
   }
+}
+
+/** A key with its own credential dispatches to that one slot and reaches nothing else. */
+function ownCredentialChain(
+  vk: VirtualKeyWithScopes,
+  credential: VirtualKeyProviderCredentialSummary | null,
+): GatewayKeyDispatchChain {
+  return {
+    virtualKeyId: vk.id,
+    traceProjectId: vk.traceProjectId,
+    status: vk.status,
+    purpose: vk.purpose,
+    routingMode: vk.routingMode,
+    routingPolicyId: vk.routingPolicyId,
+    routingPolicyName: vk.routingPolicy?.name ?? null,
+    providersAllowed: null,
+    // A stored value that does not read ships no slot, so the chain is empty too.
+    chain: credential
+      ? [
+          {
+            modelProviderId: `${OWN_CREDENTIAL_PROVIDER_ID_PREFIX}${vk.id}`,
+            provider: PROVIDER_TYPE_BY_CREDENTIAL_KIND[credential.kind],
+          },
+        ]
+      : [],
+    routingExcluded: [],
+    accessExcluded: [],
+  };
 }

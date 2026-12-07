@@ -77,11 +77,14 @@ export class VirtualKeyService {
     standing: Pick<AuthzApi, "getStanding">;
     /** The requesting key a new key's person is read from (ADR-210). */
     apiKeys: Pick<ApiKeyApi, "findById">;
+    /** The outbound address policy a credential's endpoint is checked against at write. */
+    destinationPolicy?: Readonly<{ blockLocal: boolean; allowedHosts: readonly string[] }>;
   }): VirtualKeyService {
     const validation = VirtualKeyValidationService.create({
       repository: input.repository,
       scopeResolution: input.scopeResolution,
       projects: input.projects,
+      ...(input.destinationPolicy ? { destinationPolicy: input.destinationPolicy } : {}),
     });
     const budgets = VirtualKeyBudgetService.create({
       keyBudgets: input.keyBudgets,

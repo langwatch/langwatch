@@ -1,0 +1,346 @@
+{
+  "release": "3.32.0",
+  "previous": "3.31.0",
+  "cutAt": "2026-12-07T05:27:36+01:00",
+  "steps": [
+    {
+      "id": "prisma:20261126180000_dashboard_sidebar_order",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "dashboard",
+      "description": "Postgres schema: dashboard sidebar order"
+    },
+    {
+      "id": "prisma:20261126190000_staff_access",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "staff-access",
+      "description": "Postgres schema: staff access"
+    },
+    {
+      "id": "prisma:20261126190001_session_impersonation_expiry_index",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "auth",
+      "description": "Postgres schema: session impersonation expiry index"
+    },
+    {
+      "id": "prisma:20261126190002_trace_plan_limit_refusal",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trace plan limit refusal"
+    },
+    {
+      "id": "prisma:20261127000000_organization_pii_redaction_model_acceptance",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: organization pii redaction model acceptance"
+    },
+    {
+      "id": "prisma:20261127100000_staff_access_copy_ledger",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "staff-access",
+      "description": "Postgres schema: staff access copy ledger"
+    },
+    {
+      "id": "prisma:20261127100001_staff_access_copy_counterpart",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "staff-access",
+      "description": "Postgres schema: staff access copy counterpart"
+    },
+    {
+      "id": "prisma:20261127180000_retention_apply_status_shortened_by_category",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "data-retention",
+      "description": "Postgres schema: retention apply status shortened by category"
+    },
+    {
+      "id": "prisma:20261127180500_subscription_one_live_stripe_plan",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: subscription one live stripe plan"
+    },
+    {
+      "id": "prisma:20261127181000_organization_user_role_version",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: organization user role version"
+    },
+    {
+      "id": "prisma:20261127181001_seat_request_reason",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: seat request reason"
+    },
+    {
+      "id": "prisma:20261127181002_billing_blocked_seat_change",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: billing blocked seat change"
+    },
+    {
+      "id": "prisma:20261127181003_organization_user_last_role_change",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: organization user last role change"
+    },
+    {
+      "id": "prisma:20261128100000_user_suspension_hold",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "user",
+      "description": "Postgres schema: user suspension hold"
+    },
+    {
+      "id": "prisma:20261128100001_account_suspension",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "account-suspension",
+      "description": "Postgres schema: account suspension"
+    },
+    {
+      "id": "prisma:20261128100002_staff_access_request_subject",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "staff-access",
+      "description": "Postgres schema: staff access request subject"
+    },
+    {
+      "id": "prisma:20261201100000_billing_meter_checkpoint_pending_since",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: billing meter checkpoint pending since"
+    },
+    {
+      "id": "prisma:20261201100001_insight_run_in_flight_projection",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "insight",
+      "description": "Postgres schema: insight run in flight projection"
+    },
+    {
+      "id": "prisma:20261202100000_api_key_lineage",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: api key lineage"
+    },
+    {
+      "id": "prisma:20261202100001_virtual_key_lineage",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: virtual key lineage"
+    },
+    {
+      "id": "prisma:20261202100002_model_provider_lineage",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: model provider lineage"
+    },
+    {
+      "id": "prisma:20261203100000_banned_email_domain",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: banned email domain"
+    },
+    {
+      "id": "prisma:20261203100001_staff_access_request_banned_domains",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "staff-access",
+      "description": "Postgres schema: staff access request banned domains"
+    },
+    {
+      "id": "prisma:20261203100002_pii_redaction_daily_outcome",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: pii redaction daily outcome"
+    },
+    {
+      "id": "prisma:20261203140000_staff_access_request_lease_minutes",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "staff-access",
+      "description": "Postgres schema: staff access request lease minutes"
+    },
+    {
+      "id": "prisma:20261204120000_project_legacy_api_key_hash",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "project",
+      "description": "Postgres schema: project legacy api key hash"
+    },
+    {
+      "id": "prisma:20261204180000_staff_access_request_feature_flag_rule",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "staff-access",
+      "description": "Postgres schema: staff access request feature flag rule"
+    },
+    {
+      "id": "prisma:20261204180001_trace_erasure_request",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trace erasure request"
+    },
+    {
+      "id": "prisma:20261204180002_gateway_realtime_session_erasure_pending",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: gateway realtime session erasure pending"
+    },
+    {
+      "id": "prisma:20261204190000_plus_address_domain",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: plus address domain"
+    },
+    {
+      "id": "prisma:20261204190001_staff_access_request_plus_address_domains",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "staff-access",
+      "description": "Postgres schema: staff access request plus address domains"
+    },
+    {
+      "id": "prisma:20261205160000_user_inbox_lookup_indexes",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "user",
+      "description": "Postgres schema: user inbox lookup indexes"
+    },
+    {
+      "id": "prisma:20261205170000_user_created_by",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "user",
+      "description": "Postgres schema: user created by"
+    },
+    {
+      "id": "prisma:20261205170001_sign_up_attempt",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: sign up attempt"
+    },
+    {
+      "id": "prisma:20261205170002_sign_up_review",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: sign up review"
+    },
+    {
+      "id": "prisma:20261205170003_sign_up_attempt_company_name",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: sign up attempt company name"
+    },
+    {
+      "id": "prisma:20261205170004_sign_up_attempt_company_series_key",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: sign up attempt company series key"
+    },
+    {
+      "id": "prisma:20261205170005_sign_up_attempt_company_folded_name",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: sign up attempt company folded name"
+    },
+    {
+      "id": "prisma:20261205170006_sign_up_attempt_runner_decision",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: sign up attempt runner decision"
+    },
+    {
+      "id": "prisma:20261206120000_bug_report_screening",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "ops",
+      "description": "Postgres schema: bug report screening"
+    },
+    {
+      "id": "clickhouse:00136",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "coding-agent",
+      "description": "ClickHouse schema: coding agent session events account"
+    },
+    {
+      "id": "clickhouse:00137",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "evaluation",
+      "description": "ClickHouse schema: evaluation runs evaluator version"
+    },
+    {
+      "id": "clickhouse:00138",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "instant-eval",
+      "description": "ClickHouse schema: create eval results"
+    },
+    {
+      "id": "clickhouse:00139",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "trace",
+      "description": "ClickHouse schema: trace removals"
+    },
+    {
+      "id": "clickhouse:00140",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "coding-agent",
+      "description": "ClickHouse schema: coding agent session events attributes"
+    },
+    {
+      "id": "identity:clear-stored-oauth-tokens",
+      "kind": "data",
+      "mode": "background",
+      "owner": "identity",
+      "description": "Removes the access, refresh and ID tokens older releases stored after each OAuth or SSO sign-in.",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "ops:fill-queue-tenant-claims",
+      "kind": "data",
+      "mode": "background",
+      "owner": "ops",
+      "description": "Lists the queue groups claimed before each tenant's claimed-groups index existed, so a projection replay can wait on the index instead of walking Redis.",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "project:hash-legacy-api-keys",
+      "kind": "data",
+      "mode": "background",
+      "owner": "project",
+      "description": "Stores the SHA-256 digest of every live legacy project key, the value the key is looked up by, and clears digests of revoked keys.",
+      "needsOldWritersGone": true
+    }
+  ]
+}

@@ -1629,6 +1629,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       licenseId: "omit", // not offered until gateway decides how its licence columns read
       lineageUserId: "omit", // credential lineage, read by the standing check (ADR-210)
       lineageApiKeyId: "omit", // credential lineage, read by the standing check (ADR-210)
+      providerCredential: "omit", // secret, a sealed provider credential
     },
   }),
   webhook_endpoint_deliveries: defineTableCatalogue({

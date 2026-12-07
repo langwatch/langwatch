@@ -19,6 +19,30 @@ if TYPE_CHECKING:
     from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_metadata import (
         PatchApiGatewayV1VirtualKeysByIdBodyMetadata,
     )
+    from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_0 import (
+        PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type0,
+    )
+    from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_1 import (
+        PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type1,
+    )
+    from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_2 import (
+        PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type2,
+    )
+    from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_3 import (
+        PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type3,
+    )
+    from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_4 import (
+        PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type4,
+    )
+    from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_5 import (
+        PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type5,
+    )
+    from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_6 import (
+        PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type6,
+    )
+    from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_7 import (
+        PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type7,
+    )
     from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_scopes_item import (
         PatchApiGatewayV1VirtualKeysByIdBodyScopesItem,
     )
@@ -42,6 +66,15 @@ class PatchApiGatewayV1VirtualKeysByIdBody:
         config (PatchApiGatewayV1VirtualKeysByIdBodyConfig | Unset):
         external_id (None | str | Unset):
         metadata (PatchApiGatewayV1VirtualKeysByIdBodyMetadata | Unset):
+        provider_credential (None | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type0 |
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type1 |
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type2 |
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type3 |
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type4 |
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type5 |
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type6 |
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type7 | Unset): Omit to keep the key's own provider
+            credential; send one to replace it in place (same key, budget and spend); send null to clear it.
     """
 
     name: str | Unset = UNSET
@@ -55,11 +88,47 @@ class PatchApiGatewayV1VirtualKeysByIdBody:
     config: PatchApiGatewayV1VirtualKeysByIdBodyConfig | Unset = UNSET
     external_id: None | str | Unset = UNSET
     metadata: PatchApiGatewayV1VirtualKeysByIdBodyMetadata | Unset = UNSET
+    provider_credential: (
+        None
+        | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type0
+        | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type1
+        | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type2
+        | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type3
+        | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type4
+        | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type5
+        | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type6
+        | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type7
+        | Unset
+    ) = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_budget_type_0 import (
             PatchApiGatewayV1VirtualKeysByIdBodyBudgetType0,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_0 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type0,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_1 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type1,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_2 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type2,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_3 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type3,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_4 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type4,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_5 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type5,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_6 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type6,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_7 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type7,
         )
 
         name = self.name
@@ -121,6 +190,28 @@ class PatchApiGatewayV1VirtualKeysByIdBody:
         if not isinstance(self.metadata, Unset):
             metadata = self.metadata.to_dict()
 
+        provider_credential: dict[str, Any] | None | Unset
+        if isinstance(self.provider_credential, Unset):
+            provider_credential = UNSET
+        elif isinstance(self.provider_credential, PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type0):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type1):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type2):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type3):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type4):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type5):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type6):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type7):
+            provider_credential = self.provider_credential.to_dict()
+        else:
+            provider_credential = self.provider_credential
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
@@ -146,6 +237,8 @@ class PatchApiGatewayV1VirtualKeysByIdBody:
             field_dict["external_id"] = external_id
         if metadata is not UNSET:
             field_dict["metadata"] = metadata
+        if provider_credential is not UNSET:
+            field_dict["provider_credential"] = provider_credential
 
         return field_dict
 
@@ -159,6 +252,30 @@ class PatchApiGatewayV1VirtualKeysByIdBody:
         )
         from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_metadata import (
             PatchApiGatewayV1VirtualKeysByIdBodyMetadata,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_0 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type0,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_1 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type1,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_2 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type2,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_3 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type3,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_4 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type4,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_5 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type5,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_6 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type6,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_provider_credential_type_0_type_7 import (
+            PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type7,
         )
         from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_scopes_item import (
             PatchApiGatewayV1VirtualKeysByIdBodyScopesItem,
@@ -259,6 +376,120 @@ class PatchApiGatewayV1VirtualKeysByIdBody:
         else:
             metadata = PatchApiGatewayV1VirtualKeysByIdBodyMetadata.from_dict(_metadata)
 
+        def _parse_provider_credential(
+            data: object,
+        ) -> (
+            None
+            | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type0
+            | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type1
+            | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type2
+            | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type3
+            | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type4
+            | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type5
+            | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type6
+            | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type7
+            | Unset
+        ):
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_0_type_0 = (
+                    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type0.from_dict(data)
+                )
+
+                return provider_credential_type_0_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_0_type_1 = (
+                    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type1.from_dict(data)
+                )
+
+                return provider_credential_type_0_type_1
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_0_type_2 = (
+                    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type2.from_dict(data)
+                )
+
+                return provider_credential_type_0_type_2
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_0_type_3 = (
+                    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type3.from_dict(data)
+                )
+
+                return provider_credential_type_0_type_3
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_0_type_4 = (
+                    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type4.from_dict(data)
+                )
+
+                return provider_credential_type_0_type_4
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_0_type_5 = (
+                    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type5.from_dict(data)
+                )
+
+                return provider_credential_type_0_type_5
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_0_type_6 = (
+                    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type6.from_dict(data)
+                )
+
+                return provider_credential_type_0_type_6
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_0_type_7 = (
+                    PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type7.from_dict(data)
+                )
+
+                return provider_credential_type_0_type_7
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(
+                None
+                | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type0
+                | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type1
+                | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type2
+                | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type3
+                | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type4
+                | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type5
+                | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type6
+                | PatchApiGatewayV1VirtualKeysByIdBodyProviderCredentialType0Type7
+                | Unset,
+                data,
+            )
+
+        provider_credential = _parse_provider_credential(d.pop("provider_credential", UNSET))
+
         patch_api_gateway_v1_virtual_keys_by_id_body = cls(
             name=name,
             description=description,
@@ -271,6 +502,7 @@ class PatchApiGatewayV1VirtualKeysByIdBody:
             config=config,
             external_id=external_id,
             metadata=metadata,
+            provider_credential=provider_credential,
         )
 
         patch_api_gateway_v1_virtual_keys_by_id_body.additional_properties = d
