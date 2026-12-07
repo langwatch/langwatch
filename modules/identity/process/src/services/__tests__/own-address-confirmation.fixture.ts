@@ -224,8 +224,24 @@ function composeIdentifiers({
     store: records,
     heads,
     identity,
-    deps: { isLatched, now },
+    deps: { isLatched, latchCache, now },
   });
+  // Another api process over the same tables: its latch answers are held by its own cache.
+  const elsewhereCache = CachedIdentityLatchService.create({
+    repository: latch,
+    ttlMs: IDENTITY_LATCH_CACHE_TTL_MS,
+    maxUsers: 10,
+    now,
+  });
+  const elsewhere = {
+    isLatched: elsewhereCache.gate(),
+    ceremony: VerificationCeremonyService.create({
+      store: records,
+      heads,
+      identity,
+      deps: { isLatched: elsewhereCache.gate(), latchCache: elsewhereCache, now },
+    }),
+  };
   const mail = MemoryAddressConfirmationMailChannel.create();
   const service = AccountIdentifiersService.create({
     heads,
@@ -240,7 +256,7 @@ function composeIdentifiers({
     adoption,
     now,
   });
-  return { service, ceremony, latch, ledger, mail, records };
+  return { service, ceremony, elsewhere, latch, ledger, mail, records };
 }
 
 export function harness({
@@ -255,7 +271,7 @@ export function harness({
   const now = () => nowMs;
   const legacy = { held, others, accountAddress, latched, pinned, lastLoginAtMs };
   const { store, heads } = seedLegacyState(legacy);
-  const { service, ceremony, latch, ledger, mail, records } = composeIdentifiers({
+  const { service, ceremony, elsewhere, latch, ledger, mail, records } = composeIdentifiers({
     store,
     heads,
     accountAddress,
@@ -269,14 +285,20 @@ export function harness({
       codeChallenge: s256Challenge(VERIFIER[userId] ?? ""),
     });
   /** Opening the link: the signed-in person's session completes the mailed ceremony. */
-  const open = ({ link, by = USER }: { link: (typeof mail.sent)[number]; by?: string }) =>
-    ceremony.completeEmailVerification({
-      userId: by,
-      identifierId: link.identifierId,
-      verificationId: link.verificationId,
-      token: link.token,
-      codeVerifier: VERIFIER[link.identifierId === "idf_bea" ? OTHER_USER : USER] ?? "",
-    });
+  const openOn =
+    (on: VerificationCeremonyService) =>
+    ({ link, by = USER }: { link: (typeof mail.sent)[number]; by?: string }) =>
+      on.completeEmailVerification({
+        userId: by,
+        identifierId: link.identifierId,
+        verificationId: link.verificationId,
+        token: link.token,
+        codeVerifier: VERIFIER[link.identifierId === "idf_bea" ? OTHER_USER : USER] ?? "",
+      });
+  const open = openOn(ceremony);
+  /** The same link opened on another api process, and what that process reads of the person. */
+  const openElsewhere = openOn(elsewhere.ceremony);
+  const readElsewhere = () => elsewhere.isLatched({ userId: USER });
   const identifiersOf = (userId = USER) => structuredClone(heads.heads.get(userId)?.identifiers);
   const advance = (ms: number) => {
     nowMs += ms;
@@ -284,5 +306,17 @@ export function harness({
 
   const takenOn = () => latch.isFinalized({ userId: USER });
 
-  return { ask, open, mail, records, ledger, identifiersOf, advance, takenOn, now };
+  return {
+    ask,
+    open,
+    openElsewhere,
+    readElsewhere,
+    mail,
+    records,
+    ledger,
+    identifiersOf,
+    advance,
+    takenOn,
+    now,
+  };
 }

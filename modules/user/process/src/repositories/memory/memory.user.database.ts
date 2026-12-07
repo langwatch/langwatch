@@ -15,6 +15,8 @@ export type MemoryUserRow = {
   name: string | null;
   email: string | null;
   emailVerified: boolean;
+  /** Set while a sign-up waits for its mailed link (`User.signupConfirmationPending`). */
+  signupConfirmationPending?: boolean;
   image: string | null;
   pendingSsoSetup: boolean;
   createdAt: Instant;

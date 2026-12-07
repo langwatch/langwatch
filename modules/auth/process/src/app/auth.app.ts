@@ -54,6 +54,7 @@ import {
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
+  type AdoptionKeep,
   type EmailIdentifierAdded,
   IdentityApi,
   organizationConnectionsOf,
@@ -1670,11 +1671,15 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
 
 /** Identity ceremonies over identity's `*Api`: a user delete erases, an account write attaches. */
 class IdentityBetterAuthCeremonies extends BetterAuthIdentityCeremonies {
-  static create(identity: Pick<IdentityApi, "ceremonies">): IdentityBetterAuthCeremonies {
+  static create(
+    identity: Pick<IdentityApi, "ceremonies" | "retireWaysInAfterAdoption">,
+  ): IdentityBetterAuthCeremonies {
     return new IdentityBetterAuthCeremonies(identity);
   }
 
-  private constructor(private readonly identity: Pick<IdentityApi, "ceremonies">) {
+  private constructor(
+    private readonly identity: Pick<IdentityApi, "ceremonies" | "retireWaysInAfterAdoption">,
+  ) {
     super();
   }
 
@@ -1688,6 +1693,10 @@ class IdentityBetterAuthCeremonies extends BetterAuthIdentityCeremonies {
 
   beforeAccountDelete(account: BetterAuthAccountRow): Promise<void> {
     return this.identity.ceremonies().beforeAccountDelete(account);
+  }
+
+  retireWaysInAfterAdoption(input: { userId: string; keep: AdoptionKeep }): Promise<number> {
+    return this.identity.retireWaysInAfterAdoption(input);
   }
 }
 

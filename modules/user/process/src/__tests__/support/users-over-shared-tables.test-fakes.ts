@@ -49,6 +49,7 @@ function userRowOf(row: StoredRow): UserRow {
     name: text("name"),
     email: text("email"),
     emailVerified: row.emailVerified === true,
+    signupConfirmationPending: row.signupConfirmationPending === true,
     image: text("image"),
     pendingSsoSetup: row.pendingSsoSetup === true,
     createdAt: at("createdAt") ?? nowInstant(),

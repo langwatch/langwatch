@@ -388,7 +388,7 @@ export class MemoryUserRepository implements UserRepository {
       this.#database.deleteAccount(account.id);
     }
     this.#database.deletePasskeysOf(input.id);
-    this.#database.writeUser({ ...row, emailVerified: true });
+    this.#database.writeUser({ ...row, emailVerified: true, signupConfirmationPending: false });
 
     return "adopted";
   }
@@ -403,7 +403,12 @@ export class MemoryUserRepository implements UserRepository {
     const [row] = this.#database.usersById([id]);
     if (!row || row.email?.toLowerCase() !== email.toLowerCase()) return "not_held";
     if (row.emailVerified) return "already_confirmed";
-    this.#database.writeUser({ ...row, emailVerified: true, updatedAt: nowInstant() });
+    this.#database.writeUser({
+      ...row,
+      emailVerified: true,
+      signupConfirmationPending: false,
+      updatedAt: nowInstant(),
+    });
 
     return "confirmed";
   }
@@ -475,16 +480,18 @@ export class MemoryUserRepository implements UserRepository {
     const dropped = this.#database.accountsOf(id).filter((account) => !keeps(account));
     for (const account of dropped) this.#database.deleteAccount(account.id);
     const passkeys = this.#database.passkeyCount(id);
+    const twoFactors = this.#database.twoFactorCount(id);
     this.#database.deletePasskeysOf(id);
     this.#database.deleteTwoFactorsOf(id);
     this.#database.writeUser({
       ...row,
       emailVerified: true,
+      signupConfirmationPending: false,
       twoFactorEnabled: false,
       updatedAt: nowInstant(),
     });
 
-    return { outcome: "confirmed", droppedWaysIn: dropped.length + passkeys };
+    return { outcome: "confirmed", droppedWaysIn: dropped.length + passkeys + twoFactors };
   }
 
   async findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus> {

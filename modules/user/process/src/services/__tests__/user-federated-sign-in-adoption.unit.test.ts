@@ -48,11 +48,18 @@ async function preRegisteredAccount({ emailVerified }: { emailVerified: boolean 
   link({ id: "account-other-subject", provider: CONNECTION, providerAccountId: "stranger" });
   link({ id: "account-sso", ...VOUCHED_BY });
   const [row] = database.usersById([id]);
-  if (row) database.writeUser({ ...row, twoFactorEnabled: true });
+  if (row) {
+    database.writeUser({
+      ...row,
+      twoFactorEnabled: true,
+      signupConfirmationPending: !emailVerified,
+    });
+  }
   database.writeTwoFactor({ id: "totp-before-the-proof", userId: id });
   const service = UserEmailConfirmationService.create({ repository: users });
   const standing = async () => ({
     confirmed: (await users.findById(id))?.emailVerified,
+    signUpWaiting: database.usersById([id])[0]?.signupConfirmationPending,
     links: (await credentials.findLinkedAccounts({ userId: id }))
       .map((account) => `${account.provider}:${account.providerAccountId}`)
       .toSorted(),
@@ -68,15 +75,17 @@ describe("given an unconfirmed account holding a password, a passkey, other link
   describe("when the single sign-on adopts it", () => {
     /** @scenario "A single sign-on adopts an unconfirmed account, keeping only the link that vouched" */
     /** @scenario "Adopting an account by a proof removes the two-step verification enrolled before it" */
+    /** @scenario "Confirming an address by any proof ends the sign-up's wait for its mailed link" */
     it("confirms it and keeps only the vouching link, dropping every other way in and the authenticator app", async () => {
       const { id, service, standing } = await preRegisteredAccount({ emailVerified: false });
 
       await expect(
         service.adoptByFederatedSignIn({ userId: id, email: EMAIL, vouchedBy: VOUCHED_BY }),
-      ).resolves.toEqual({ outcome: "confirmed", droppedWaysIn: 4 });
+      ).resolves.toEqual({ outcome: "confirmed", droppedWaysIn: 5 });
 
       expect(await standing()).toEqual({
         confirmed: true,
+        signUpWaiting: false,
         links: [`${CONNECTION}:owner-at-the-idp`],
         passkey: false,
         twoStep: false,
@@ -138,6 +147,39 @@ describe("given accounts a single sign-on vouches for", () => {
         moved: await count(unconfirmed, "someone-else@acme.com"),
       }).toEqual({ unconfirmed: 5, confirmed: 0, moved: 0 });
       expect(await unconfirmed.standing()).toEqual(before);
+    });
+  });
+});
+
+describe("given an unconfirmed account holding only the vouching link and an authenticator app", () => {
+  describe("when the sign-on asks what adopting it would remove, then adopts it", () => {
+    /** @scenario "An adoption by a proof reports every way in and two-step enrolment it removed" */
+    it("reports the authenticator app it removed, as many as the question counted", async () => {
+      const database = MemoryUserDatabase.create({
+        processStore: InMemoryProcessStore.createForTesting(),
+      });
+      const users = MemoryUserRepository.create({ database });
+      const { id } = await users.create({ name: "Owner", email: EMAIL });
+      database.writeAccount({
+        id: "account-sso",
+        userId: id,
+        type: "oauth",
+        issuer: CONNECTION,
+        password: null,
+        ...VOUCHED_BY,
+      });
+      database.writeTwoFactor({ id: "totp-before-the-proof", userId: id });
+      const service = UserEmailConfirmationService.create({ repository: users });
+      const proof = { userId: id, email: EMAIL, vouchedBy: VOUCHED_BY };
+
+      const counted = await service.countFederatedAdoptionDrops(proof);
+      const adoption = await service.adoptByFederatedSignIn(proof);
+
+      expect({ counted, adoption, authenticatorApps: database.twoFactorCount(id) }).toEqual({
+        counted: 1,
+        adoption: { outcome: "confirmed", droppedWaysIn: 1 },
+        authenticatorApps: 0,
+      });
     });
   });
 });

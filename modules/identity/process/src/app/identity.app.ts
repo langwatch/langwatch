@@ -42,6 +42,7 @@ import {
   type VerifiedEmailsResolution,
   type IdentityStorageAdapterInput,
   type IdentityCeremoniesApi,
+  type AdoptionKeep,
 } from "@langwatch/identity-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 /**
@@ -184,6 +185,7 @@ import {
   IdentityNewbornReconciliationService,
 } from "../services/identity-newborn-reconciliation.service.ts";
 import { IdentityOAuthTokenClearService } from "../services/identity-oauth-token-clear.service.ts";
+import { IdentityProofAdoptionService } from "../services/identity-proof-adoption.service.ts";
 import { IdentityRequestedAdoptionService } from "../services/identity-requested-adoption.service.ts";
 import { IdentitySecretCarryService } from "../services/identity-secret-carry.service.ts";
 import { IdentityService } from "../services/identity.service.ts";
@@ -219,6 +221,8 @@ type IdentityAppParts = {
   identity: IdentityService;
   verification: VerificationCeremonyService;
   accountIdentifiers: AccountIdentifiersService;
+  /** Retires the ways in a proof's adoption removed (ADR-220 decision 6). */
+  proofAdoption: IdentityProofAdoptionService;
   sessionClaims: SessionClaimsService;
   microsoftAccountRekey: MicrosoftAccountRekeyService;
   newbornSweep: IdentityNewbornReconciliationService;
@@ -525,7 +529,7 @@ export class IdentityModule
       store: setup.repositories.verification,
       heads: setup.repositories.heads,
       identity,
-      deps: { isLatched },
+      deps: { isLatched, latchCache: latch },
     });
     const ceremonies = IdentityCeremoniesService.create({
       heads: setup.repositories.heads,
@@ -587,6 +591,14 @@ export class IdentityModule
         auditLog: setup.dependencies.auditLog,
       });
     const backfill = backfillOver(IdentityService.create(identityGuards, backfillLedger));
+    // Waits for the fold: the address it establishes is what the detach guard then reads.
+    const proofAdoption = IdentityProofAdoptionService.create({
+      reads: setup.repositories.backfill,
+      heads: setup.repositories.heads,
+      identity,
+      secrets,
+      now: () => nowInstant().epochMilliseconds,
+    });
     // A person asking for a link waits for the fold, so the pass proves and latches at once.
     const requestedAdoption = IdentityRequestedAdoptionService.create({
       backfill: backfillOver(identity),
@@ -741,6 +753,7 @@ export class IdentityModule
         latch: setup.repositories.latch,
       }),
       addresses: setup.dependencies.users,
+      waysIn: proofAdoption,
       sessions: setup.channels.authCommands,
       signups: signupAnnouncements,
       notifications: SsoArrivalNoticeService.create({ notifier: joinRequestNotifier }),
@@ -912,6 +925,7 @@ export class IdentityModule
         identifiers: CryptoIdentifierIdentityService.create(),
       }),
       accountIdentifiers,
+      proofAdoption,
       microsoftAccountRekey: MicrosoftAccountRekeyService.create({
         accounts: setup.repositories.accountRekey,
       }),
@@ -1116,6 +1130,10 @@ export class IdentityModule
 
   removeIdentifier(input: { userId: string; identifierId: string }): Promise<void> {
     return this.#parts.accountIdentifiers.removeIdentifier(input);
+  }
+
+  retireWaysInAfterAdoption(input: { userId: string; keep: AdoptionKeep }): Promise<number> {
+    return this.#parts.proofAdoption.retireWaysIn(input);
   }
 
   moveLegacyMicrosoftAccountKey(input: {

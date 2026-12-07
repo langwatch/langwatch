@@ -373,6 +373,21 @@ Feature: Canonical user lifecycle
     Then the answer counts each of them and nothing about the account changes
     And a confirmed account, or one that holds another address now, counts nothing
 
+  # The second session ending runs only when the adoption reports a removal (ADR-220 decision 6),
+  # so it reports everything it removed, as many as asking first counted.
+  @integration
+  Scenario: An adoption by a proof reports every way in and two-step enrolment it removed
+    Given an account awaiting confirmation whose only removable method is an authenticator app
+    When a single sign-on asks what adopting it would remove, then adopts it
+    Then the adoption reports as many removals as the question counted, and not zero
+
+  # Auth refuses a session while a sign-up waits for its mailed link; any proof ends that wait.
+  @integration
+  Scenario: Confirming an address by any proof ends the sign-up's wait for its mailed link
+    Given an account whose sign-up still waits for its mailed confirmation link
+    When an address proof, a completed password reset or a single sign-on confirms it
+    Then the sign-up no longer waits, on the memory backend as on Postgres
+
   Rule: Every backend the feature stores accounts in answers the same way
 
     @unit

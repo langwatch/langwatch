@@ -265,8 +265,8 @@ export const adoptByFederatedSignInInputSchema: AdoptByFederatedSignInInputSchem
 export type AdoptByFederatedSignInInput = z.infer<typeof adoptByFederatedSignInInputSchema>;
 
 /**
- * What an adoption by a proof did. `droppedWaysIn` counts the passwords, passkeys and provider
- * links it removed, each of which could have opened a session before the proof.
+ * What an adoption by a proof did. `droppedWaysIn` counts the passwords, passkeys, provider links
+ * and two-step enrolments it removed, as `countFederatedAdoptionDrops` counts them beforehand.
  */
 const proofAdoptionSchemaDefinition = z.object({
   outcome: emailConfirmationOutcomeSchema,

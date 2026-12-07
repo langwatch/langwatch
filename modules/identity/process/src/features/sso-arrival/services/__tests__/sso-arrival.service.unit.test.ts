@@ -4,6 +4,7 @@ import {
 } from "@langwatch/auth-process/testing";
 import type { AuthzApi, AuthzPendingAdmission } from "@langwatch/authz-contract";
 import {
+  type AdoptionKeep,
   emptySsoConnection,
   type SsoConnectionState,
   type SsoDomainVerification,
@@ -95,6 +96,7 @@ function serviceOver({
   held = false,
   users = usersHoldingTheArrival(),
   sessions = browserSessionsOverMemory(),
+  retired = async () => 0,
 }: {
   row: SsoConnectionState | null;
   member?: boolean;
@@ -111,6 +113,8 @@ function serviceOver({
   users?: UsersOverMemory;
   /** auth's real session revocation over memory, reached through identity's bound channel. */
   sessions?: BrowserSessionsOverMemory;
+  /** What identity's retirement of the adopted ways in answers, or throws. */
+  retired?: () => Promise<number>;
 }) {
   let pending = pendingAdmission;
   /** What the arrival did to the organization, in order. */
@@ -171,6 +175,12 @@ function serviceOver({
   const announceSignup = vi.fn<SsoArrivalSignupAnnouncement["announceJoin"]>().mockResolvedValue();
   const startNurturing = vi.fn();
   const adopt = vi.fn<() => Promise<void>>().mockResolvedValue();
+  /** At each retirement: the sessions still live, and how much the arrival had done before. */
+  const atRetirement: { live: string[]; eventsBefore: number }[] = [];
+  const retireWaysIn = vi.fn(async ({ userId }: { userId: string; keep: AdoptionKeep }) => {
+    atRetirement.push({ live: sessions.liveSessionIds({ userId }), eventsBefore: events.length });
+    return retired();
+  });
 
   const connections = new OneConnectionReads(getConnection);
   const authz = createApiFixture<AuthzApi>({
@@ -196,6 +206,7 @@ function serviceOver({
       signups: { announceJoin: announceSignup },
       adoption: { adopt },
       addresses: users.users,
+      waysIn: { retireWaysIn },
       sessions: sessions.sessions,
     }),
     users,
@@ -217,6 +228,8 @@ function serviceOver({
     completeAdmission,
     clearPendingAdmission,
     adopt,
+    retireWaysIn,
+    atRetirement,
   };
 }
 
@@ -934,6 +947,7 @@ describe("given a process that composed nowhere for a join request to be raised"
       },
       adoption: { adopt },
       addresses: usersHoldingTheArrival().users,
+      waysIn: { retireWaysIn: async () => 0 },
       sessions: browserSessionsOverMemory().sessions,
     });
 
@@ -1313,6 +1327,94 @@ describe("given a newcomer whose account this sign-in created", () => {
         live: parts.sessions.liveSessionIds({ userId: person.id }),
         confirmed: (await users.users.findById({ id: person.id }))?.emailVerified,
       }).toEqual({ events: ["createMembership"], live: [ownSession], confirmed: true });
+    });
+  });
+});
+
+describe("given an unconfirmed account identity has taken on, which a stranger made and stayed signed in to", () => {
+  const arriveAs = (parts: ReturnType<typeof serviceOver>, user: typeof USER) =>
+    parts.service.admit({
+      user,
+      connectionId: CONNECTION_ID,
+      account: VOUCHING,
+      domain: "acme.com",
+    });
+
+  describe("when the owner of the address signs in through the connection on its verified domain", () => {
+    /** @scenario "An SSO arrival that adopts an account identity has taken on retires its ways in before admitting it" */
+    it("asks identity to retire every way in but this sign-in's link, then admits the account", async () => {
+      const { users, account } = await strangersAccountLinked();
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await arriveAs(parts, account);
+
+      expect({
+        asked: parts.retireWaysIn.mock.calls[0]?.[0],
+        eventsBeforeRetirement: parts.atRetirement.map((at) => at.eventsBefore),
+        events: parts.events,
+      }).toEqual({
+        asked: {
+          userId: account.id,
+          keep: {
+            kind: "link",
+            providerId: VOUCHING.providerId,
+            providerAccountId: VOUCHING.accountId,
+          },
+        },
+        eventsBeforeRetirement: [0],
+        events: ["createMembership"],
+      });
+    });
+
+    /** @scenario "An SSO arrival that adopts an account identity has taken on retires its ways in before admitting it" */
+    /** @scenario "A proof whose ways in identity cannot retire fails, and its retry asks identity again" */
+    it("asks again on the next arrival and ends the sessions when identity retired a way in", async () => {
+      const { users, account } = await strangersAccountLinked();
+      // The earlier arrival's adoption committed; identity's retirement after it failed.
+      await users.users.adoptByFederatedSignIn({
+        userId: account.id,
+        email: account.email,
+        vouchedBy: { provider: VOUCHING.providerId, providerAccountId: VOUCHING.accountId },
+      });
+      const parts = serviceOver({
+        row: connection({ arrivalPolicy: "admit" }),
+        users,
+        retired: async () => 1,
+      });
+      const strangersSession = parts.sessions.seedLiveSession({ userId: account.id });
+
+      await arriveAs(parts, account);
+
+      expect({
+        liveAtRetirement: parts.atRetirement.map((at) => at.live),
+        liveAtMembership: parts.liveAtMembership,
+        events: parts.events,
+      }).toEqual({
+        liveAtRetirement: [[strangersSession]],
+        liveAtMembership: [[]],
+        events: ["createMembership"],
+      });
+    });
+  });
+
+  describe("when identity cannot retire the ways in the adoption removed", () => {
+    /** @scenario "An SSO arrival that adopts an account identity has taken on retires its ways in before admitting it" */
+    it("admits nobody", async () => {
+      const { users, account } = await strangersAccountLinked();
+      const parts = serviceOver({
+        row: connection({ arrivalPolicy: "admit" }),
+        users,
+        retired: async () => {
+          throw new Error("identity refused to strand the person");
+        },
+      });
+
+      await arriveAs(parts, account);
+
+      expect({ asked: parts.retireWaysIn.mock.calls.length, events: parts.events }).toEqual({
+        asked: 1,
+        events: [],
+      });
     });
   });
 });

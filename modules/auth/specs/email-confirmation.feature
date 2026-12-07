@@ -153,6 +153,15 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Then it is deleted and the sign-in is refused
       And a sign-in with the password the reset set keeps its session
 
+    # EC-31. A challenge reuses the row the password proved at its sign-in's session only for that
+    # request and that person; anything else checks the password again before recording a row.
+    @integration
+    Scenario: A second-factor challenge its own sign-in did not prove checks the password again
+      Given a second-factor challenge created with no row saved for its request, or one saved for another person
+      When the submitted password does not verify against the person's credential
+      Then no challenge companion is written and the sign-in is refused
+      And a password that verifies records that person's credential row
+
     # EC-25. The connection's domain proof vouching for an unconfirmed account used to confirm it in
     # the sign-in's own commit, before the arrival looked, so nothing set before the proof was removed.
     @unit
@@ -162,6 +171,41 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       When the owner signs in through the connection
       Then the session ends, the password, the passkey and the social link are gone and the address is confirmed
       And all of it happens before the single sign-on link and its session are written
+
+    # EC-32. Once identity has taken an account on, Better Auth reads its ways in from identity's
+    # tables, so an adoption that only removes user's rows leaves the stranger's password signing in.
+    @integration
+    Scenario: A reset that adopts an account identity has taken on leaves identity serving only the new password
+      Given an unconfirmed account identity has taken on, whose password and provider link identity serves
+      When a password reset on its address completes
+      Then identity is asked, after the adoption, to retire every way in but the password the reset set
+      And the account's sessions end again, as identity retired a way in
+
+    # EC-33
+    @unit
+    Scenario: An SSO link that adopts an account identity has taken on asks identity to retire what the adoption removed
+      Given an unconfirmed account identity has taken on, whose password identity serves
+      And the connection's verified domain vouches for its address
+      When the owner signs in through the connection
+      Then identity is asked, after the adoption and before the link is written, to retire every way in but that link
+      And the account's sessions end again, as identity retired a way in
+
+    # EC-34. Fail closed, as a failed adoption does: the account must not end up confirmed for the
+    # owner while identity still lets the stranger in, so the proof fails and its retry asks again.
+    @unit
+    Scenario: A proof whose ways in identity cannot retire fails, and its retry asks identity again
+      Given an unconfirmed account identity has taken on
+      When the owner's reset or SSO link adopts it and identity cannot retire the ways in it removed
+      Then the reset fails or the sign-in is refused
+      And the next proof asks identity to retire them again, though the account is now confirmed
+
+    # EC-35
+    @unit
+    Scenario: An SSO arrival that adopts an account identity has taken on retires its ways in before admitting it
+      Given an unconfirmed account identity has taken on, holding a password and a live session
+      When the owner of the address signs in through the organization's SSO connection
+      Then identity retires every way in but the link this sign-in wrote, then the sessions end, then the account is admitted
+      And when identity cannot retire them the account is not admitted
 
     # EC-07
     @unit
@@ -250,6 +294,15 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       When they ask for a confirmation link and open it
       Then the account's address is confirmed
       And the password still signs them in
+
+    # EC-30. Each api process holds its latch answer for a minute; the one that took the person on
+    # forgets it, the one the link lands on may still hold the answer read before.
+    @unit
+    Scenario: The link works on another api process that read the person as not taken on a moment before
+      Given a person signed in with a password to an account whose address is unconfirmed
+      And another api process read, a moment ago, that identity has not taken that person on
+      When they ask for a confirmation link and open it on that other process
+      Then the account's address is confirmed
 
     # EC-17
     @unit

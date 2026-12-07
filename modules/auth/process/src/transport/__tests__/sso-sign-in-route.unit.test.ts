@@ -1,5 +1,10 @@
 import type { AuthApi } from "@langwatch/auth-contract";
-import { SsoSignInRefusedError, type SsoAssertionApi } from "@langwatch/identity-contract";
+import {
+  type AdoptionKeep,
+  type IdentityApi,
+  SsoSignInRefusedError,
+  type SsoAssertionApi,
+} from "@langwatch/identity-contract";
 /**
  * The single sign-on door: `POST /api/auth/sign-in/sso` is mounted at all, and
  * what identity's assertion gate makes of a verified assertion on the way to a
@@ -49,13 +54,21 @@ const assertionOf = (email: string) =>
 const untouched = () => ({
   users: createApiFixture<Pick<UserApi, "adoptByFederatedSignIn">>({}, "UserApi"),
   sessions: createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({}, "AuthApi"),
+  identity: createApiFixture<Pick<IdentityApi, "retireWaysInAfterAdoption">>({}, "IdentityApi"),
 });
 
 /**
  * A stranger's unconfirmed account on the owner's address, in the real user module, with a live
  * session in auth's store ended by auth's own revocation.
  */
-async function preRegisteredAccount({ email }: { email: string }) {
+async function preRegisteredAccount({
+  email,
+  retired = async () => 0,
+}: {
+  email: string;
+  /** identity's retirement of the adopted ways in: its answer, or a throw. */
+  retired?: () => Promise<number>;
+}) {
   const userModule = usersOverMemory();
   const { id: userId } = await userModule.users.registerCredentialAccount({
     name: null,
@@ -74,7 +87,16 @@ async function preRegisteredAccount({ email }: { email: string }) {
     passkeys: userModule.signInMethods.passkeyCount({ userId }),
     sessions: memory.db.Session.filter((session) => session.userId === userId).length,
   });
-  return { userId, users: userModule.users, sessions, standing };
+  const retirements: { keep: AdoptionKeep; standing: Awaited<ReturnType<typeof standing>> }[] = [];
+  const identity = createApiFixture<Pick<IdentityApi, "retireWaysInAfterAdoption">>({
+    retireWaysInAfterAdoption: async (input) => {
+      retirements.push({ keep: input.keep, standing: await standing() });
+      // A session a way identity still served opened after the first ending.
+      seedLiveSession({ memory, userId: input.userId });
+      return retired();
+    },
+  });
+  return { userId, users: userModule.users, sessions, identity, retirements, standing };
 }
 
 const linkConfirming = (userId: string) =>
@@ -134,6 +156,7 @@ describe("given identity decides whether an assertion may become a session", () 
         input: assertionOf("person@acme.test"),
         users: account.users,
         sessions: account.sessions,
+        identity: account.identity,
       }),
     ).resolves.toEqual({ action: "link", userId: account.userId, profile: "preserve" });
 
@@ -160,6 +183,7 @@ describe("given identity decides whether an assertion may become a session", () 
         input: assertionOf("person@acme.test"),
         users: account.users,
         sessions,
+        identity: account.identity,
       }),
     ).rejects.toThrow("the session store is unavailable");
 
@@ -168,6 +192,66 @@ describe("given identity decides whether an assertion may become a session", () 
       links: ["credential", "github"],
       passkeys: 1,
       sessions: 1,
+    });
+  });
+
+  /** @scenario "An SSO link that adopts an account identity has taken on asks identity to retire what the adoption removed" */
+  it("asks identity after the adoption, before the link is written, then ends the sessions again", async () => {
+    const account = await preRegisteredAccount({
+      email: "person@acme.test",
+      retired: async () => 1,
+    });
+
+    await resolveSsoUser({
+      assertions: linkConfirming(account.userId),
+      input: assertionOf("person@acme.test"),
+      users: account.users,
+      sessions: account.sessions,
+      identity: account.identity,
+    });
+
+    expect({ retirements: account.retirements, after: await account.standing() }).toEqual({
+      retirements: [
+        {
+          keep: { kind: "link", providerId: "connection_1", providerAccountId: "subject-1" },
+          standing: { confirmed: true, links: [], passkeys: 0, sessions: 0 },
+        },
+      ],
+      after: { confirmed: true, links: [], passkeys: 0, sessions: 0 },
+    });
+  });
+
+  /** @scenario "A proof whose ways in identity cannot retire fails, and its retry asks identity again" */
+  it("refuses the sign-in when identity cannot retire them, and the retry asks identity again", async () => {
+    let calls = 0;
+    const account = await preRegisteredAccount({
+      email: "person@acme.test",
+      retired: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("identity refused to strand the person");
+        return 0;
+      },
+    });
+    const signIn = () =>
+      resolveSsoUser({
+        assertions: linkConfirming(account.userId),
+        input: assertionOf("person@acme.test"),
+        users: account.users,
+        sessions: account.sessions,
+        identity: account.identity,
+      });
+
+    await expect(signIn()).rejects.toThrow("identity refused to strand the person");
+    const confirmedMeanwhile = (await account.standing()).confirmed;
+
+    await expect(signIn()).resolves.toEqual({
+      action: "link",
+      userId: account.userId,
+      profile: "preserve",
+    });
+    expect({ confirmedMeanwhile, asked: account.retirements.length }).toEqual({
+      confirmedMeanwhile: true,
+      asked: 2,
     });
   });
 

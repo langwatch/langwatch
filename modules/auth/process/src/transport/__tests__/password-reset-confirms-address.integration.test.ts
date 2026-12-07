@@ -7,7 +7,11 @@
 import { randomUUID } from "node:crypto";
 
 import type { AuthApi } from "@langwatch/auth-contract";
-import { NO_SESSION_CLAIMS, type SsoMigrationCallbackApi } from "@langwatch/identity-contract";
+import {
+  type AdoptionKeep,
+  NO_SESSION_CLAIMS,
+  type SsoMigrationCallbackApi,
+} from "@langwatch/identity-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
 import { usersOverMemory } from "@langwatch/user-process/testing";
@@ -34,7 +38,16 @@ type Fault = "none" | "sessions" | "adoption";
 async function holder({
   addressConfirmed = false,
   fault = "none",
-}: { addressConfirmed?: boolean; fault?: Fault } = {}) {
+  retired = 0,
+  identityFailures = 0,
+}: {
+  addressConfirmed?: boolean;
+  fault?: Fault;
+  /** How many ways in identity answers it retired. */
+  retired?: number;
+  /** How many of identity's first retirements fail. */
+  identityFailures?: number;
+} = {}) {
   // One address per account: the reset door meters requests per address across the suite.
   const EMAIL = `holder-${randomUUID()}@company.test`;
   const client = `10.0.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
@@ -89,6 +102,21 @@ async function holder({
     },
   });
 
+  let identityCalls = 0;
+  const retirements: { userId: string; keep: AdoptionKeep }[] = [];
+  const identity = {
+    beforeUserDelete: async () => undefined,
+    createAccountIdentifier: async () => ({ pinned: false as const }),
+    beforeAccountDelete: async () => undefined,
+    retireWaysInAfterAdoption: async (input: { userId: string; keep: AdoptionKeep }) => {
+      asked.push("retireWaysInAfterAdoption");
+      retirements.push(input);
+      identityCalls += 1;
+      if (identityCalls <= identityFailures) throw new Error("identity refused to strand them");
+      return retired;
+    },
+  };
+
   const sent: { email: string; token: string }[] = [];
   const transport = betterAuthTransportFor(
     {},
@@ -100,6 +128,7 @@ async function holder({
       },
       auth: auth as AuthApi,
       users: users as UserApi,
+      identity,
       ssoMigration: createApiFixture<SsoMigrationCallbackApi>({
         decideAccountLink: async () => ({ kind: "not_migrating" }),
         authorizeAndRecordAuthentication: async () => ({ action: "continue" }),
@@ -141,7 +170,7 @@ async function holder({
     strangersSession: memory.db.Session.some((session) => session.id === strangersSession),
   });
 
-  return { email: EMAIL, post, sent, asked, completeReset, standing };
+  return { email: EMAIL, userId, post, sent, asked, retirements, completeReset, standing };
 }
 
 describe("an account whose address is unconfirmed", () => {
@@ -168,8 +197,52 @@ describe("an account whose address is unconfirmed", () => {
       expect(account.asked).toEqual([
         "revokeAllBrowserSessions",
         "adoptByPasswordReset",
+        "retireWaysInAfterAdoption",
         "revokeAllBrowserSessions",
       ]);
+    });
+
+    /** @scenario "A reset that adopts an account identity has taken on leaves identity serving only the new password" */
+    it("asks identity after the adoption to retire every way in but the new password, then ends the sessions again", async () => {
+      const account = await holder({ retired: 2 });
+
+      const reset = await account.completeReset();
+
+      expect({ status: (reset as Response).status, asked: account.asked }).toEqual({
+        status: 200,
+        asked: [
+          "revokeAllBrowserSessions",
+          "adoptByPasswordReset",
+          "retireWaysInAfterAdoption",
+          "revokeAllBrowserSessions",
+        ],
+      });
+      expect(account.retirements).toEqual([{ userId: account.userId, keep: { kind: "password" } }]);
+    });
+  });
+
+  describe("when identity cannot retire the ways in the adoption removed", () => {
+    /** @scenario "A proof whose ways in identity cannot retire fails, and its retry asks identity again" */
+    it("fails the reset, and the next reset asks identity again though the address is now confirmed", async () => {
+      const account = await holder({ retired: 1, identityFailures: 1 });
+
+      const failed = await account.completeReset();
+      const confirmedMeanwhile = (await account.standing()).confirmed;
+      const retried = await account.completeReset("the-third-password-3");
+
+      expect({
+        failed: (failed as Response).status === 200,
+        confirmedMeanwhile,
+        retried: (retried as Response).status,
+        asked: account.asked.slice(-3),
+        retirements: account.retirements.length,
+      }).toEqual({
+        failed: false,
+        confirmedMeanwhile: true,
+        retried: 200,
+        asked: ["adoptByPasswordReset", "retireWaysInAfterAdoption", "revokeAllBrowserSessions"],
+        retirements: 2,
+      });
     });
   });
 
@@ -247,7 +320,11 @@ describe("an account whose address is already confirmed", () => {
         passkeys: 1,
         strangersSession: false,
       });
-      expect(account.asked).toEqual(["revokeAllBrowserSessions", "adoptByPasswordReset"]);
+      expect(account.asked).toEqual([
+        "revokeAllBrowserSessions",
+        "adoptByPasswordReset",
+        "retireWaysInAfterAdoption",
+      ]);
     });
   });
 });

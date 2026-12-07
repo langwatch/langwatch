@@ -169,7 +169,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
 
       await expect(
         users.adoptByPasswordReset({ id: userId, email: `RESET@${RUN}.test` }),
-      ).resolves.toEqual({ outcome: "confirmed", droppedWaysIn: 4 });
+      ).resolves.toEqual({ outcome: "confirmed", droppedWaysIn: 5 });
 
       await expect(standing(userId)).resolves.toEqual({
         emailVerified: true,
@@ -226,7 +226,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
           email: `SSO@${RUN}.test`,
           vouchedBy: { provider: CONNECTION, providerAccountId: "sso-owner" },
         }),
-      ).resolves.toEqual({ outcome: "confirmed", droppedWaysIn: 4 });
+      ).resolves.toEqual({ outcome: "confirmed", droppedWaysIn: 5 });
 
       await expect(standing(userId)).resolves.toEqual({
         emailVerified: true,
@@ -299,6 +299,46 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
         moved: await count(unconfirmed, `elsewhere@${RUN}.test`, "count"),
       }).toEqual({ unconfirmed: 5, confirmed: 0, moved: 0 });
       await expect(standing(unconfirmed)).resolves.toEqual(before);
+    });
+  });
+
+  describe("when the only thing a single sign-on would remove is an authenticator app", () => {
+    /** @scenario "An adoption by a proof reports every way in and two-step enrolment it removed" */
+    it("reports that removal, as many as asking first counted", async () => {
+      const client = connection.client;
+      const { id } = await client.user.create({
+        data: { email: `totp-only@${RUN}.test`, emailVerified: false, lastLoginAt: new Date() },
+      });
+      const vouchedBy = { provider: CONNECTION, providerAccountId: "totp-only-owner" };
+      await client.account.create({ data: { userId: id, ...vouchedBy } });
+      await client.twoFactor.create({ data: { userId: id, secret: "totp", backupCodes: "codes" } });
+      const users = PrismaUserRepository.create({ prisma: client });
+      const proof = { id, email: `totp-only@${RUN}.test`, vouchedBy };
+
+      const counted = await users.countFederatedAdoptionDrops(proof);
+      const adoption = await users.adoptByFederatedSignIn(proof);
+
+      expect({ counted, adoption }).toEqual({
+        counted: 1,
+        adoption: { outcome: "confirmed", droppedWaysIn: 1 },
+      });
+    });
+  });
+
+  describe("when an address proof confirms a sign-up still waiting for its mailed link", () => {
+    /** @scenario "Confirming an address by any proof ends the sign-up's wait for its mailed link" */
+    it("confirms the address and ends the wait", async () => {
+      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const userId = await seedAccount({ label: "link", emailVerified: false, signedIn: false });
+
+      await expect(
+        users.markEmailConfirmed({ id: userId, email: `link@${RUN}.test` }),
+      ).resolves.toBe("confirmed");
+
+      await expect(standing(userId)).resolves.toMatchObject({
+        emailVerified: true,
+        signupConfirmationPending: false,
+      });
     });
   });
 

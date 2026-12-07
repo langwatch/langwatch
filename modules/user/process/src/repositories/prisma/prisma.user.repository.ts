@@ -711,7 +711,7 @@ export class PrismaUserRepository
 
       const accounts = await transaction.account.deleteMany({ where: { userId: id, NOT: kept } });
       const passkeys = await transaction.passkey.deleteMany({ where: { userId: id } });
-      await transaction.twoFactor.deleteMany({ where: { userId: id } });
+      const twoFactors = await transaction.twoFactor.deleteMany({ where: { userId: id } });
       await transaction.user.update({
         where: { id },
         data: {
@@ -722,7 +722,8 @@ export class PrismaUserRepository
         },
       });
 
-      return { outcome: "confirmed", droppedWaysIn: accounts.count + passkeys.count };
+      const droppedWaysIn = accounts.count + passkeys.count + twoFactors.count;
+      return { outcome: "confirmed", droppedWaysIn };
     });
   }
 

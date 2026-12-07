@@ -48,12 +48,24 @@
    reset (`UserApi.adoptByPasswordReset`) keeps only the password it set; an SSO sign-in
    (`adoptByFederatedSignIn`) keeps only the link that vouched, matched by provider and account
    id. Every other password, passkey and provider link goes, and so does any two-step enrolment.
-   Sessions end before the adoption commits and again after it when it dropped a way in: a
-   reset; an SSO link the domain proof vouches for, before the link is written; an SSO arrival,
-   which first asks user what the adoption would drop (`countFederatedAdoptionDrops`), so a
-   newcomer keeps the session its sign-in minted. A failed ending or adoption commits nothing
-   and fails the reset or admits nobody, so the next try starts over; an arrival for an account
-   that holds another address admits nobody. A session minted from a password or passkey an
+   For a person identity has taken on, Better Auth reads the ways in from identity's tables, so
+   after each adoption that holds the address (confirmed now or already) the caller asks
+   `IdentityApi.retireWaysInAfterAdoption` with the way the proof keeps: identity first verifies
+   the proved address (`User.emailVerified` now says so), then detaches every live identifier
+   whose `Account` row is gone but the kept one, then drops their carried secrets. The address
+   comes first because the strand guard refuses detaching the last verified way in: on an SSO
+   link the link is written only after, so the address is the way back meanwhile. A refusal is
+   thrown, never swallowed; a confirmed account whose rows match identity's loses nothing.
+   Sessions end before the adoption commits and again after it when it, or identity, removed a
+   way in or a two-step enrolment: a reset; an SSO link the domain proof vouches for, before the
+   link is written; an SSO arrival, which first asks user what the adoption would remove
+   (`countFederatedAdoptionDrops`, counting what the adoption reports), so a newcomer keeps the
+   session its sign-in minted. A failed first ending or adoption commits nothing and fails the
+   reset, refuses the link or admits nobody, so the next try starts over. Identity's retirement
+   and the second ending run after the commit, so their failure fails them too but leaves the
+   account confirmed and adopted; the next proof asks identity again, as it asks on an already
+   confirmed account (the last Negative consequences say what that leaves); an arrival for an
+   account that holds another address admits nobody. A session minted from a password or passkey an
    adoption removed between the session guard's check and the insert is deleted and refused, and
    so is one minted from a password a reset replaced after the sign-in checked it.
    Whoever made the account before the proof keeps no password, passkey or provider link. A
@@ -141,8 +153,15 @@ None. `User.emailVerified` already exists.
 - Negative: the reset's password is written before the adoption runs, so a failed adoption leaves
   the new password set and the account unconfirmed, other ways in included, until a retry
   succeeds. Only a session a dropped way opens in the moment between the first ending and the
-  commit depends on the second ending; if that one fails, nobody is admitted, but the next
-  arrival finds the account confirmed with nothing to drop and does not end it.
+  commit depends on the second ending. If that ending fails, the reset fails, the link is refused
+  and nobody is admitted, but that session stays usable until it expires or something else ends
+  it (a sign-out, a later reset): no check refuses it, as the session guard checks a way in only
+  when a session is written, and the next proof finds nothing to drop, so it ends nothing.
+- Negative: if identity's retirement fails after the adoption committed, the account is confirmed
+  while identity still serves the ways in the adoption removed, until the next reset or SSO
+  sign-in asks again; the failed proof is refused, so the owner retries. If the proved address
+  cannot be verified (another person holds it), the retirement refuses on every try rather than
+  strand the person, and the pre-proof way stays until the address is settled.
 - Neutral: read-only product use stays open to an unconfirmed account.
 - Staff access and impersonation (ADR-202), read from `packages/api` runtimes: on tRPC the new
   `spends`/`sendsToUrl` marks reach only the account gates (no staff key uses tRPC; impersonation
@@ -160,6 +179,16 @@ None. `User.emailVerified` already exists.
 
 ## Revisions
 
+- v12 (2026-12-07): decision 6: for a person identity has taken on, the adoption's callers ask
+  `IdentityApi.retireWaysInAfterAdoption` after it, keeping the reset's password or the vouching
+  link. Identity verifies the proved address, then detaches each live identifier whose `Account`
+  row is gone (bar the kept one), then drops their carried secrets, all with the backfill's own
+  command ids; refusals are thrown. Asked on an already confirmed account too, so a retry finishes
+  a failed one. Ruled in review r10 (option 1 of r9), for the captain's confirmation.
+- v11 (2026-12-07): decision 6: an adoption reports the two-step enrolments it removed, so the
+  second ending runs for them too; the second ending runs after the commit, so it is excepted
+  from "commits nothing", and the consequence states the session its failure leaves usable.
+  Proposed in review, for the captain's ruling.
 - v10 (2026-12-07): composed with ADR-223's review hold when main merged in: one door call asks
   the address first, then the review (decision 10), and an ownerless key is judged by one
   organization for both. Creating an organization or project moves from `spends` to its own tRPC

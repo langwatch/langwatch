@@ -12,6 +12,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { UserApi } from "@langwatch/user-contract";
 
+import type { IdentityProofAdoptionService } from "../../../services/identity-proof-adoption.service.ts";
 import type { SsoConnectionReadRepository } from "../../sso-connection/repositories/sso-connection.repository.ts";
 import type {
   JoinedOrganization,
@@ -34,6 +35,8 @@ interface SsoArrivalServiceDeps {
   adoption: SsoArrivalIdentityAdoption;
   /** user's adoption: a connection on a domain its organization proved vouches for the address. */
   addresses: Pick<UserApi, "adoptByFederatedSignIn" | "countFederatedAdoptionDrops">;
+  /** identity's half of that adoption: the ways in it removed, retired from identity's tables. */
+  waysIn: Pick<IdentityProofAdoptionService, "retireWaysIn">;
   /** auth's sessions, through identity's bound channel: ended around an adoption that drops. */
   sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
   /** Where a connection that ASKS raises its request. Absent, an arrival on
@@ -236,8 +239,8 @@ export class SsoArrivalService {
 
   /**
    * ADR-220 decision 6: the directory is the proof. Sessions end BEFORE an adoption that would
-   * drop a way in (a failed ending commits nothing) and again after it; a newcomer's stays.
-   * False admits nobody: a failure, or an address the account no longer holds.
+   * drop a way in, and again once identity retired what it removed; a newcomer's stays. False
+   * admits nobody: a failure, or an address the account no longer holds.
    */
   private async confirmAddress({
     user,
@@ -260,14 +263,23 @@ export class SsoArrivalService {
         );
         return false;
       }
-      if (adoption.droppedWaysIn > 0) {
+      // Asked after every adoption that holds the address, so a retry finishes a failed one.
+      const retired = await this.deps.waysIn.retireWaysIn({
+        userId: user.id,
+        keep: {
+          kind: "link",
+          providerId: account.providerId,
+          providerAccountId: account.accountId,
+        },
+      });
+      if (adoption.droppedWaysIn > 0 || retired > 0) {
         await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
       }
       return true;
     } catch (error) {
       logger.error(
         { error, userId: user.id },
-        "a single sign-on arrival on a proved domain could not end the account's sessions or adopt it, so it was not admitted; the next arrival starts over",
+        "an arrival on a proved domain could not end the sessions, adopt it or retire what it removed, so it was not admitted; the next one retries",
       );
       return false;
     }

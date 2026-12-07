@@ -41,7 +41,13 @@ async function preRegisteredAccount({ emailVerified }: { emailVerified: boolean 
   });
   database.writePasskey({ id: "passkey-stranger", userId: id });
   const [row] = database.usersById([id]);
-  if (row) database.writeUser({ ...row, twoFactorEnabled: true });
+  if (row) {
+    database.writeUser({
+      ...row,
+      twoFactorEnabled: true,
+      signupConfirmationPending: !emailVerified,
+    });
+  }
   database.writeTwoFactor({ id: "totp-stranger", userId: id });
   const service = UserEmailConfirmationService.create({ repository: users });
   const methods = async () =>
@@ -55,6 +61,7 @@ describe("given an unconfirmed account holding a password, a social sign-in and 
     /** @scenario "Completing a mailed password reset confirms the address" */
     /** @scenario "A completed password reset adopts an unconfirmed account, keeping only the password it set" */
     /** @scenario "Adopting an account by a proof removes the two-step verification enrolled before it" */
+    /** @scenario "Confirming an address by any proof ends the sign-up's wait for its mailed link" */
     it("confirms it, drops the social sign-in, the passkey and the authenticator app, and keeps the password", async () => {
       const { id, users, database, service, methods } = await preRegisteredAccount({
         emailVerified: false,
@@ -62,11 +69,12 @@ describe("given an unconfirmed account holding a password, a social sign-in and 
 
       await expect(service.adoptByPasswordReset({ userId: id, email: EMAIL })).resolves.toEqual({
         outcome: "confirmed",
-        droppedWaysIn: 2,
+        droppedWaysIn: 3,
       });
 
       expect({
         confirmed: (await users.findById(id))?.emailVerified,
+        signUpWaiting: database.usersById([id])[0]?.signupConfirmationPending,
         methods: await methods(),
         passkey: (await users.findPasskeyNudgeStatus(id)).hasPasskey,
         twoStep: (await users.findPasskeyNudgeStatus(id)).twoStepEnabled,
@@ -74,6 +82,7 @@ describe("given an unconfirmed account holding a password, a social sign-in and 
         password: await users.hasPassword(id),
       }).toEqual({
         confirmed: true,
+        signUpWaiting: false,
         methods: ["credential"],
         passkey: false,
         twoStep: false,

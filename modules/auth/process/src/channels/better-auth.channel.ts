@@ -1,4 +1,4 @@
-import type { SignInMethodPolicy } from "@langwatch/identity-contract";
+import type { AdoptionKeep, SignInMethodPolicy } from "@langwatch/identity-contract";
 import type { OrganizationUserRole } from "@langwatch/organization-contract";
 
 /**
@@ -43,6 +43,12 @@ export abstract class BetterAuthIdentityCeremonies {
   abstract createAccountIdentifier(account: BetterAuthAccountRow): Promise<BetterAuthAccountPin>;
 
   abstract beforeAccountDelete(account: BetterAuthAccountRow): Promise<void>;
+
+  /** After a proof's adoption (ADR-220, 6): identity retires the ways in it removed but `keep`. */
+  abstract retireWaysInAfterAdoption(input: {
+    userId: string;
+    keep: AdoptionKeep;
+  }): Promise<number>;
 }
 
 /** The `Account` fields a ceremony reads. Structural on purpose. */

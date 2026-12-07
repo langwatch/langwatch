@@ -69,6 +69,9 @@ class StubIdentity implements BetterAuthIdentityCeremonies {
   beforeAccountDelete(): Promise<void> {
     return Promise.reject(new Error("unused"));
   }
+  retireWaysInAfterAdoption(): Promise<number> {
+    return Promise.reject(new Error("unused"));
+  }
 }
 
 const deployment: BetterAuthDeploymentConfiguration = {

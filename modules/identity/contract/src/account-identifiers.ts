@@ -48,3 +48,21 @@ const methodsLastUsedSchemaDefinition = z
 export interface MethodsLastUsedSchema extends Named<typeof methodsLastUsedSchemaDefinition> {}
 export const methodsLastUsedSchema: MethodsLastUsedSchema = methodsLastUsedSchemaDefinition;
 export type MethodsLastUsed = z.infer<typeof methodsLastUsedSchema>;
+
+/**
+ * The one way in a proof that adopted an account vouches for (ADR-220 decision 6): the password a
+ * reset set, or the link a single sign-on came through, by better-auth's provider and account id.
+ */
+const adoptionKeepSchemaDefinition = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("password") }).strict(),
+  z
+    .object({
+      kind: z.literal("link"),
+      providerId: z.string().min(1),
+      providerAccountId: z.string().min(1),
+    })
+    .strict(),
+]);
+export interface AdoptionKeepSchema extends Named<typeof adoptionKeepSchemaDefinition> {}
+export const adoptionKeepSchema: AdoptionKeepSchema = adoptionKeepSchemaDefinition;
+export type AdoptionKeep = z.infer<typeof adoptionKeepSchema>;

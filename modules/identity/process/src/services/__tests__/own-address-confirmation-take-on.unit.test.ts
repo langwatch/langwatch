@@ -85,6 +85,25 @@ describe("confirming one's own address in place", () => {
       });
     });
 
+    describe("when another api process read them as not taken on a moment before they open the link there", () => {
+      /** @scenario "The link works on another api process that read the person as not taken on a moment before" */
+      it("confirms the address on that process too", async () => {
+        const { ask, openElsewhere, readElsewhere, mail, identifiersOf } = harness({
+          held: [],
+          latched: false,
+        });
+
+        const readBefore = await readElsewhere();
+        const { identifierId } = await ask();
+        await openElsewhere({ link: mail.sent[0]! });
+
+        expect({ readBefore, own: identifiersOf()?.[identifierId]?.state }).toEqual({
+          readBefore: false,
+          own: "VERIFIED",
+        });
+      });
+    });
+
     describe("when an operator has held them back from identity's sign-in", () => {
       /** @scenario "Asking for a link does not take on a person an operator has held back from identity" */
       it("mails nothing, leaves them off identity and says the address was not found", async () => {
