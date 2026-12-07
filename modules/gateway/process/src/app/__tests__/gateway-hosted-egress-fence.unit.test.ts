@@ -55,6 +55,8 @@ function boot({
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls,
       allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
     },
     resources: new ResourceScope(),
     secrets: noSecrets,

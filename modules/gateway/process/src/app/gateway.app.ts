@@ -305,6 +305,7 @@ import { GatewayInternalDoorService } from "../services/gateway-internal-door.se
 import { GatewayInternalIdentityService } from "../services/gateway-internal-identity.service.ts";
 import { GatewayInternalProtocolService } from "../services/gateway-internal-protocol.service.ts";
 import type { GatewaySpendCommandSender } from "../services/gateway-internal-protocol.service.ts";
+import { GatewayInternalSealingService } from "../services/gateway-internal-sealing.service.ts";
 import { GatewayJwtService } from "../services/gateway-jwt.service.ts";
 import { GatewayOrganizationDirectoryService } from "../services/gateway-organization-directory.service.ts";
 import {
@@ -321,6 +322,7 @@ import { TwilioCredentialService } from "../services/twilio-credential.service.t
 import type {
   GatewayInternalBucketRequest,
   GatewayInternalChangesRequest,
+  GatewayInternalCodexRefreshRequest,
   GatewayInternalConfigRequest,
   GatewayInternalDoorApi,
   GatewayInternalGuardrailRequest,
@@ -1442,6 +1444,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       internalDoor: GatewayInternalIdentityService.create({
         secret: secrets.internalSecret,
         previousSecret: secrets.internalSecretPrevious,
+        strict: setup.config?.internalStrict ?? false,
+        nonces: repositories.internalNonces,
+      }),
+      internalSealing: GatewayInternalSealingService.create({
+        publicKey: setup.config?.configSealingPublicKey,
+        strict: setup.config?.internalStrict ?? false,
       }),
       spendPipeline: {
         ledger: controlPlane.spendLedger,
@@ -1517,6 +1525,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     voice,
     internalProtocol,
     internalDoor,
+    internalSealing,
     spendPipeline,
     spend,
     budgetOverviewDeps,
@@ -1540,6 +1549,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     voice: GatewayVoiceServices;
     internalProtocol: GatewayInternalProtocolService;
     internalDoor: RestIdentity;
+    internalSealing: GatewayInternalSealingService;
     spendPipeline?: GatewaySpendPipelineParts;
     spend?: GatewaySpendCollaborators;
     budgetOverviewDeps?: GatewayBudgetOverviewDeps;
@@ -1563,6 +1573,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     this.#internalProtocol = internalProtocol;
     this.#internalAnswers = GatewayInternalDoorService.create({
       protocol: internalProtocol,
+      sealing: internalSealing,
       langwatchModels,
     });
     this.#modelsDoor = modelsDoor;
@@ -1864,7 +1875,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   }
 
   answerInternalCodexRefresh(
-    input: GatewayInternalRawRequest,
+    input: GatewayInternalCodexRefreshRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalCodexRefreshAnswers>> {
     return this.#internalAnswers.answerCodexRefresh(input);
   }
