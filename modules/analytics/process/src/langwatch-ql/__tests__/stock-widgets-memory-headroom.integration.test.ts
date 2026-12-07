@@ -1,0 +1,163 @@
+/**
+ * @vitest-environment node
+ * up-loops at 512 MiB, spills scaled: 100k traces, 20 retries and a loop each, 30% other-source.
+ * The spans read alone costs ~190 MiB on 4 threads.
+ */
+import type { QueryMemoryExceededError } from "@langwatch/analytics-contract";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
+import {
+  LOOPS_EXPECTED_ROWS,
+  LOOPS_PARAMETERS,
+  LOOPS_TENANT,
+  LOOPS_VIEWS,
+  provisionLoopsViews,
+  seedLoopsTenant,
+} from "./loops-widgets-seed.ts";
+import {
+  type LangWatchQLClickHouseHarness,
+  startLangWatchQLClickHouse,
+} from "./lwql-clickhouse-harness.ts";
+import {
+  cappedMedian,
+  createMeasurer,
+  described,
+  expectAnswered,
+  type Form,
+  limitsAt,
+  MEMORY_LIMIT_EXCEEDED,
+  mib,
+  stockQueryForms,
+} from "./stock-widgets-measurement.ts";
+
+/** Production's 1 GB is out of reach of a seed CI can write in time. */
+const LOOPS_MEMORY_CAP_BYTES = 512 * 2 ** 20;
+const LIMITS = limitsAt(LOOPS_MEMORY_CAP_BYTES);
+/** The gathered form only sets the bar, so it runs fewer times than the form under test. */
+const RUNS: Record<Form, number> = { main: 3, catalogue: 5 };
+/** 0.85 leaves room over the measured ~0.62 (ADR-009). */
+const HEADROOM = 0.85;
+/** Five runs of a form, each allowed the profile's 60 s. */
+const CASE_TIMEOUT_MS = 600_000;
+
+/** The refusal a run stopped at the memory limit carries. */
+const MEMORY_REFUSAL: QueryMemoryExceededError["code"] = "query_memory_exceeded";
+/** How a gathered run may end: answered, or stopped at the memory limit; anything else fails. */
+const GATHERED_ENDINGS = [
+  { exceptionCode: 0, refusal: undefined },
+  { exceptionCode: MEMORY_LIMIT_EXCEEDED, refusal: MEMORY_REFUSAL },
+];
+
+const LABELS = ["up-loops/daily", "up-loops/steps"] as const;
+type Label = (typeof LABELS)[number];
+
+/** The gathered form's SQL, frozen before ADR-009, and the catalogue's. */
+const sqlOf = stockQueryForms({
+  baseline: "stock-widget-queries.memory-headroom-baseline.json",
+  labels: LABELS,
+});
+
+describe("given a month of loops and retries, 30% of the traces from another source", () => {
+  let harness: LangWatchQLClickHouseHarness;
+  let executor: ClickHouseLangWatchQLExecutorRepository;
+  let seedSeconds = Number.NaN;
+  const measurer = createMeasurer({
+    harness: () => harness,
+    executor: () => executor,
+    sqlOf,
+    parameters: LOOPS_PARAMETERS,
+    views: LOOPS_VIEWS,
+  });
+  const measured = ({ form, label }: { form: Form; label: Label }) =>
+    measurer.measured({ form, label, tenant: LOOPS_TENANT, runs: RUNS[form] });
+
+  beforeAll(async () => {
+    harness = await startLangWatchQLClickHouse({
+      suite: "loops-memory-headroom",
+      facts: "migrated",
+    });
+    await provisionLoopsViews({ harness, limits: LIMITS });
+    seedSeconds = await seedLoopsTenant({ harness });
+    executor = ClickHouseLangWatchQLExecutorRepository.create({
+      connection: {
+        ...harness.restrictedConnection(),
+        database: harness.names.database,
+        tenantSetting: harness.names.tenantSetting,
+      },
+    });
+  }, 600_000);
+
+  afterAll(async () => {
+    const rows: Record<string, unknown>[] = [];
+    for (const [key, pending] of measurer.measurements) {
+      const { form, label } = JSON.parse(key) as { form: Form; label: Label };
+      const runs = await pending.catch(() => []);
+      for (const [n, run] of runs.entries()) {
+        rows.push({ form, label, run: n + 1, peakMiB: mib(run.peakBytes), ...run });
+      }
+    }
+    console.table(rows);
+    console.table({
+      cap: { capMiB: mib(LOOPS_MEMORY_CAP_BYTES), seedSeconds: Number(seedSeconds.toFixed(1)) },
+    });
+    await executor?.close();
+    await harness?.stop();
+  }, 120_000);
+
+  it("runs the restricted identity at the scaled cap", async () => {
+    const result = await executor.execute({
+      sql: "SELECT toString(getSetting('max_memory_usage')) AS cap",
+      tenantCapability: LOOPS_TENANT.keyHash,
+      projectIds: [LOOPS_TENANT.tenantId],
+    });
+    expect(result.rows).toEqual([{ cap: String(LOOPS_MEMORY_CAP_BYTES) }]);
+  });
+
+  describe.each(LABELS)("when %s runs in each form", (label) => {
+    /** @scenario "up-loops peaks well below the gathered form (before ADR-009) at a scaled cap" */
+    it(
+      "answers every run of the catalogue's form below the cap",
+      async () => {
+        const runs = await measured({ form: "catalogue", label });
+        expect(runs).toHaveLength(RUNS.catalogue);
+        expectAnswered({ runs, context: label });
+      },
+      CASE_TIMEOUT_MS,
+    );
+
+    /** @scenario "up-loops peaks well below the gathered form (before ADR-009) at a scaled cap" */
+    it(
+      `returns the seed's ${LOOPS_EXPECTED_ROWS[label]} rows in the catalogue's form`,
+      async () => {
+        const result = await executor.execute({
+          sql: sqlOf({ form: "catalogue", label }),
+          parameters: LOOPS_PARAMETERS,
+          tenantCapability: LOOPS_TENANT.keyHash,
+          projectIds: [LOOPS_TENANT.tenantId],
+        });
+        expect(result.rows).toHaveLength(LOOPS_EXPECTED_ROWS[label]);
+      },
+      CASE_TIMEOUT_MS,
+    );
+
+    /** @scenario "up-loops peaks well below the gathered form (before ADR-009) at a scaled cap" */
+    it(
+      `keeps its median peak at most ${HEADROOM} of the gathered form's, a capped run at the cap`,
+      async () => {
+        const gathered = await measured({ form: "main", label });
+        const catalogue = await measured({ form: "catalogue", label });
+        const context = `${described(catalogue)} against the gathered form ${described(gathered)}`;
+        // Only an answer or the memory limit is a measure: a broken frozen SQL must not pass.
+        for (const { exceptionCode, refusal } of gathered) {
+          expect(GATHERED_ENDINGS, context).toContainEqual({ exceptionCode, refusal });
+        }
+        const cap = LOOPS_MEMORY_CAP_BYTES;
+        expect(cappedMedian({ runs: catalogue, cap }), context).toBeLessThanOrEqual(
+          HEADROOM * cappedMedian({ runs: gathered, cap }),
+        );
+      },
+      CASE_TIMEOUT_MS,
+    );
+  });
+});

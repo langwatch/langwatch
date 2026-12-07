@@ -4,27 +4,12 @@
  * at 25.10, its peak no longer grows with older history; the sweep shows main's refused (code 241).
  * @see specs/lwql/stock-widgets-on-trace-metrics.feature
  */
-import {
-  DEFAULT_LWQL_RESOURCE_LIMITS,
-  type LangWatchQLResourceLimits,
-} from "@langwatch/analytics-contract/langwatch-ql-limits";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
 import { floorLangWatchQLDedup } from "../../rules/lwql-dedup-floor.rules.ts";
 import {
-  createMeasurer,
-  described,
-  expectAnswered,
-  type Form,
-  median,
-  MEMORY_LIMIT_EXCEEDED,
-  mib,
-  type QueryLabel,
-  type Run,
-  sqlOf,
-} from "./attribution-widgets-measurement.ts";
-import {
+  PARAMETERS,
   PERMANENT_TENANTS,
   provisionAttributionViews,
   SEED_BUDGET_SECONDS,
@@ -41,6 +26,29 @@ import {
   startLangWatchQLClickHouse,
 } from "./lwql-clickhouse-harness.ts";
 import { COST_COUNTED_ONCE } from "./stock-cost-counted-once.ts";
+import {
+  createMeasurer,
+  described,
+  expectAnswered,
+  type Form,
+  limitsAt,
+  median,
+  MEMORY_LIMIT_EXCEEDED,
+  mib,
+  type Run,
+  stockQueryForms,
+} from "./stock-widgets-measurement.ts";
+
+/** The three queries the fix changed; the cost queries run in the catalogue's form only. */
+const COMPARED_LABELS = ["att-change/change", "att-change/units", "att-table/passRates"] as const;
+type QueryLabel = (typeof COMPARED_LABELS)[number] | (typeof COST_COUNTED_ONCE)[number];
+
+/** Main's SQL for the three, frozen before the fix, and the catalogue's. */
+const sqlOf = stockQueryForms({
+  baseline: "stock-widget-queries.attribution-baseline.json",
+  labels: COMPARED_LABELS,
+  catalogueOnly: COST_COUNTED_ONCE,
+});
 
 /**
  * C, below the shipped 1 GB: CI cannot seed production-size history in time. Swept at C, the
@@ -66,21 +74,6 @@ const MAIN_RUNS = SWEEP ? RUNS : 1;
 const SWEEP_SEED_BUDGET_SECONDS = 900;
 /** Up to twelve runs a sweep case. */
 const SWEEP_CASE_TIMEOUT_MS = 900_000;
-
-const SHIPPED = DEFAULT_LWQL_RESOURCE_LIMITS;
-/** A shipped byte budget, kept in its shipped proportion to the memory cap. */
-const scaledToCap = (bytes: number, cap = ATTRIBUTION_MEMORY_CAP_BYTES) =>
-  Math.floor((bytes * cap) / SHIPPED.maxMemoryUsageBytes);
-
-/** Production's ceilings at `cap` on four threads, its spill and join budgets scaled with it. */
-const limitsAt = (cap: number): LangWatchQLResourceLimits => ({
-  ...SHIPPED,
-  maxMemoryUsageBytes: cap,
-  maxThreads: 4,
-  maxBytesBeforeExternalGroupBy: scaledToCap(SHIPPED.maxBytesBeforeExternalGroupBy, cap),
-  maxBytesBeforeExternalSort: scaledToCap(SHIPPED.maxBytesBeforeExternalSort, cap),
-  maxBytesInJoin: scaledToCap(SHIPPED.maxBytesInJoin, cap),
-});
 
 /** Production's ceilings at C, the cap every describe but units runs under. */
 const LIMITS = limitsAt(ATTRIBUTION_MEMORY_CAP_BYTES);
@@ -132,10 +125,17 @@ describe("given three tenants' attribution traces, read over a 60-day period and
   let harness: LangWatchQLClickHouseHarness;
   let executor: ClickHouseLangWatchQLExecutorRepository;
   let seedSeconds = Number.NaN;
-  const measurer = createMeasurer({ harness: () => harness, executor: () => executor });
+  const measuring = {
+    harness: () => harness,
+    executor: () => executor,
+    sqlOf,
+    parameters: PARAMETERS,
+    views: VIEWS,
+  };
+  const measurer = createMeasurer(measuring);
   const { measurements } = measurer;
   /** A separate cache, so units' raised-cap runs never mix with the 192 MiB ones. */
-  const unitsMeasurer = createMeasurer({ harness: () => harness, executor: () => executor });
+  const unitsMeasurer = createMeasurer(measuring);
 
   const measured = ({
     form,

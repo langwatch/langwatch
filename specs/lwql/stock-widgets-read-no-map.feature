@@ -146,3 +146,19 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     Then they count the trace by its first row inside the window, so it counts in the period
     And every other rewritten query returns main's rows, but for the stock cost queries of tasks#1125
     And those date it by its first row, in the period before, so it is out of the period
+
+  @integration
+  Scenario: up-loops returns the gathered form's rows (before ADR-009)
+    Given loops, retries, two calls, a failed last call, unpriced spans, a Langy trace and a loop across midnight
+    And a failed call whose later call has another parent, and another tenant's loops
+    When up-loops daily and steps run in the gathered form, frozen before ADR-009, and in the shipped form under each source list
+    Then both return the same rows
+    And a tie at rank 3 is broken by step name in both, and an empty week returns no rows from either
+    And neither counts the call under another parent as a retry, nor shows the other tenant's loops
+
+  @integration
+  Scenario: up-loops peaks well below the gathered form (before ADR-009) at a scaled cap
+    Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
+    When the gathered form of up-loops daily and steps runs 3 times and the shipped form 5 times
+    Then the shipped form answers every run below the cap, and returns a row a day and its top 3 steps
+    And its median peak is at most 0.85 of the gathered form's, a run stopped at the memory limit counted at the cap
