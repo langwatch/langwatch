@@ -4,7 +4,9 @@
  * @vitest-environment jsdom
  * Spec: specs/langy/langy-panel-layout.feature
  */
+import { COMPANION_DIALOG_MIN_ROOM_PX, Dialog } from "@langwatch/design-system/dialog";
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -372,6 +374,35 @@ describe("given the docked Langy panel is open", () => {
     expect(widthOf(handle)).toBe(452);
     expect(useLangyStore.getState().panelWidths).toEqual({ sidebar: 452 });
     expect(screen.getByTestId("dock-room")).toHaveTextContent("452");
+  });
+});
+
+describe("given the docked panel was widened past the room a companion dialog needs", () => {
+  /** @scenario "A companion dialog beside the widest dock keeps its minimum room" */
+  it("renders the dock beside the dialog, then restores the dragged width when it closes", async () => {
+    window.innerWidth = 1_280;
+    useLangyStore.setState({ panelMode: "sidebar", panelWidths: { sidebar: 1_053 } });
+    renderPanel();
+    expect(widthOf(await screen.findByRole("separator", HANDLE))).toBe(1_053);
+
+    const companion = renderWithDesignSystem(
+      <Dialog open companion onClose={() => undefined} title="Traffic">
+        chart
+      </Dialog>,
+    );
+
+    const roomCapPx = 1_280 - COMPANION_DIALOG_MIN_ROOM_PX;
+    const handle = screen.getByRole("separator", HANDLE);
+    const panel = screen.getByRole("complementary", { name: "Langy assistant" });
+    expect(widthOf(handle)).toBeLessThanOrEqual(roomCapPx);
+    expect(Number(handle.getAttribute("aria-valuemax"))).toBeLessThanOrEqual(roomCapPx);
+    expect(getComputedStyle(panel).width).toBe(`${widthOf(handle)}px`);
+    expect(screen.getByTestId("dock-room")).toHaveTextContent(String(widthOf(handle)));
+    expect(useLangyStore.getState().panelWidths).toEqual({ sidebar: 1_053 });
+
+    companion.unmount();
+    expect(widthOf(screen.getByRole("separator", HANDLE))).toBe(1_053);
+    expect(screen.getByTestId("dock-room")).toHaveTextContent("1053");
   });
 });
 

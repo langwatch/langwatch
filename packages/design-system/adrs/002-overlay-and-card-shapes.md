@@ -165,7 +165,8 @@ over it stays non-modal. Size `fit` takes its content's width up to that room.
 Defaults keep every existing consumer unchanged.
 
 The room is the panel's live width, not its default, since a companion dialog does not shrink
-the panel as a drawer does. A panel writer passes that inset through `useCompanionDialogEndInset`,
-which caps it so the dialog keeps `COMPANION_DIALOG_MIN_ROOM_PX` (the `sm` width and its 2rem
-margin) as the window resizes. Beside a near-full-width panel the dialog then overlaps it by the
-least that room allows, rather than collapsing to nothing.
+the panel as a drawer does. Because the panel sits above the dialog, a docked panel renders no
+wider than the window less `COMPANION_DIALOG_MIN_ROOM_PX` (the `sm` width and its 2rem margin)
+while one is open, keeping the user's width to restore on close. A panel writer passes its inset
+through `useCompanionDialogEndInset`, which caps it at that same room as the window resizes, so
+at the cap the inset equals the panel's width and the two sit side by side, never overlapping.

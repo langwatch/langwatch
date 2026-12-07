@@ -142,7 +142,7 @@ Feature: Langy panel layout modes
   Scenario: A companion dialog beside a widened dock clears the live width
     Given I widened the docked Langy panel beyond its default width
     When a companion dialog opens, such as a dashboard widget's enlarged view
-    Then the panel keeps its widened width beside the dialog
+    Then the panel keeps its widened width beside the dialog, while that leaves the dialog its minimum room
     And the dialog centres in the room left of the widened panel, sized to fit there
     When the dialog closes
     Then a drawer opened next still yields only the default dock width
@@ -155,15 +155,18 @@ Feature: Langy panel layout modes
     Then the panel drops to its default width beside the drawer
     And the drawer and the dialog both yield only the default dock width
 
-  # Regression: yielding the whole width of a near-full-screen dock left the dialog no room at all.
+  # Regression: the panel sits above a companion dialog, so a dock wider than the window less the
+  # dialog's room covered all but a sliver of it (at 1280px, a 1053px dock left 214px showing).
   @regression @integration
   Scenario: A companion dialog beside the widest dock keeps its minimum room
     Given I widened the docked Langy panel as far as it goes, to the viewport less 24px
     When a companion dialog opens
-    Then the dialog keeps at least the narrowest dialog width and its margins (480px) of the window
-    And the panel overlaps the dialog only by what that minimum room needs
+    Then the panel narrows to the window less the narrowest dialog width and its margins (480px)
+    And the dialog keeps that room beside the panel, never under it
     When I widen the window
-    Then the dialog's room follows the window until it clears the whole panel
+    Then the panel and the dialog's room follow the window
+    When the dialog closes
+    Then the panel returns to the width I dragged it to
 
   @integration
   Scenario: The docked companion keeps its own Minimise

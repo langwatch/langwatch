@@ -127,4 +127,14 @@ describe("given the docked Langy panel was widened", () => {
     });
     expect(readDrawerInset()).toBe(WIDE_VIEWPORT_PX - COMPANION_DIALOG_MIN_ROOM_PX);
   });
+
+  /** @scenario "A companion dialog beside the widest dock keeps its minimum room" */
+  it("sets a companion dialog beside the dock Langy narrowed for it, never under it", () => {
+    // Beside a companion dialog Langy publishes at most the window less the dialog's room.
+    const narrowedPx = WIDE_VIEWPORT_PX - COMPANION_DIALOG_MIN_ROOM_PX;
+    dockLangy({ dockWidthPx: narrowedPx });
+    renderWithDesignSystem(<ShellWith companionDialog />);
+
+    expect(readDrawerInset()).toBe(narrowedPx);
+  });
 });

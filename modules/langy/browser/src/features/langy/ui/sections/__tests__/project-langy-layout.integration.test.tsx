@@ -242,6 +242,7 @@ beforeEach(() => {
   gate.isDemoProject = false;
   drawerState.current = null;
   drawerState.inPlace = false;
+  window.innerWidth = 1_024;
   // The store is a module singleton — start every test closed and uncounted.
   useLangyStore.setState({
     isOpen: false,
@@ -568,6 +569,42 @@ describe("ProjectLangyLayout", () => {
       const inset = Number(screen.getByTestId("drawer-end-inset").textContent);
       expect(window.innerWidth - inset).toBeGreaterThanOrEqual(COMPANION_DIALOG_MIN_ROOM_PX);
       expect(inset).toBe(window.innerWidth - COMPANION_DIALOG_MIN_ROOM_PX);
+      // The panel lifts above the dialog, so the dock narrows to start where the room ends.
+      expect(useLangyStore.getState().dockWidthPx).toBeLessThanOrEqual(inset);
+    });
+
+    /** @scenario "A companion dialog beside the widest dock keeps its minimum room" */
+    it("narrows a widened dock beside a companion dialog and restores it on close", async () => {
+      function InsetProbe() {
+        return <output data-testid="drawer-end-inset">{useDrawerEndInset()}</output>;
+      }
+      window.innerWidth = 1_280;
+      render(<InsetProbe />);
+      renderAt("/demo/traces");
+      act(() => {
+        useLangyStore.setState({ panelMode: "sidebar" });
+      });
+      await openLangy();
+      act(() => {
+        useLangyStore.getState().setPanelWidth({ placement: "sidebar", width: 1_053 });
+      });
+      expect(useLangyStore.getState().dockWidthPx).toBe(1_053);
+
+      const companion = renderWithDesignSystem(
+        <Dialog open companion onClose={() => undefined} title="Traffic">
+          chart
+        </Dialog>,
+      );
+      const dockWidthPx = useLangyStore.getState().dockWidthPx;
+      const inset = Number(screen.getByTestId("drawer-end-inset").textContent);
+      expect(dockWidthPx).toBeLessThanOrEqual(1_280 - COMPANION_DIALOG_MIN_ROOM_PX);
+      expect(1_280 - inset).toBeGreaterThanOrEqual(COMPANION_DIALOG_MIN_ROOM_PX);
+      expect(inset).toBeGreaterThanOrEqual(dockWidthPx);
+      expect(getComputedStyle(dockWrapper() as HTMLElement).paddingRight).toBe(`${dockWidthPx}px`);
+
+      companion.unmount();
+      expect(useLangyStore.getState().dockWidthPx).toBe(1_053);
+      expect(useLangyStore.getState().panelWidths).toEqual({ sidebar: 1_053 });
     });
 
     /** @scenario "Dragging the free edge resizes the panel" */
