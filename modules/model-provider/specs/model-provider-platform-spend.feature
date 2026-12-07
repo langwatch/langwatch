@@ -24,8 +24,8 @@ Feature: A platform call's provider usage reaches the spend ledger even when the
   @unit @integration
   Scenario: A platform call's ledger write that keeps failing ends dead in the outbox, not dropped
     Given a platform call whose every ledger write fails
-    When the worker's retries run out: 21 attempts, 5 seconds doubling to a 30 minute cap,
-      spanning 6 hours 12 minutes 35 seconds from the first retry to the last
+    When the worker's retries run out: 21 attempts, 5 seconds doubling to a 30 minute cap
+    And those retries span 6 hours 12 minutes 35 seconds from the first to the last
     Then the outbox message for its request id is dead, with every figure it carried
     And it is written once an operator redrives it after the ledger is back
 
