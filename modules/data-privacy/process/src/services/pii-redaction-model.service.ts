@@ -314,10 +314,7 @@ export class PiiRedactionModelService {
     return this.#clearSingle({ input, organizationId, priced, projectId, call });
   }
 
-  /**
-   * A batch of 8,000 characters or less in one call (ADR-207 decision 15): sent again while the
-   * model is full, and retried once after a timeout or a refusal.
-   */
+  /** A batch of 8,000 characters or less: one call and its further tries (ADR-207 decision 15). */
   async #clearSingle({
     input,
     organizationId,
