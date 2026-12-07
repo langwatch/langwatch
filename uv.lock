@@ -3000,7 +3000,7 @@ wheels = [
 
 [[package]]
 name = "langwatch"
-version = "2.1.0"
+version = "2.2.0"
 source = { editable = "sdks/python" }
 dependencies = [
     { name = "attrs" },

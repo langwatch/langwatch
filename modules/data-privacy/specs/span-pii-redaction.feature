@@ -521,6 +521,67 @@ Feature: Redacting personal data out of a span at ingestion
     Then the masked text equals the text with each planted value replaced by its marker, and every other character unchanged
     And a name found short in one piece and whole in the next is masked over the widest range, labelled by the higher-scoring finding
 
+  # ADR-207 decision 7: the model masks a found name everywhere in a text it reads whole; the
+  # caller does the same across the pieces of a text it cut.
+
+  @unit
+  Scenario: A name found in one piece is masked in every other piece of its text
+    Given a split batch whose text names "Ana Silva" in its first piece
+    And a bare "Ana" far behind it that the model does not report, right after an escaped line break
+    When the batch is cleared
+    Then both are masked as persons
+    And "Banana" and "ana" in that text, and "Ana" in another text of the batch, stay as they were
+
+  @unit
+  Scenario: The name rule across pieces answers as the model's own name rule does
+    Given the cases the model's own tests hold its name rule to
+    Then a cased name is matched by whole word and an uncased one by its characters
+    And a name written as "Last, First" is one name, unless another finding is on its other half
+    And stop words, lower case words, words under three letters and words with digits are never searched
+    And hyphens, apostrophes and characters outside the basic plane are read as the model reads them
+
+  @unit
+  Scenario: Escaped line breaks are read as the model reads them when names are searched
+    Given a cut piece of escaped JSON, where a name follows "\n", "\t", "\r" or their longer forms
+    Then the escape is read as the character it stands for, at the same offsets
+
+  @unit
+  Scenario: A name split from its other half by a cut is masked whole
+    Given a text with "Moreau, Lucie" where the piece that found "Lucie" starts after "Moreau"
+    Then "Moreau, Lucie" is masked as one person
+    And it is not where another finding is on "Moreau"
+
+  @unit
+  Scenario: A word beside a name is spread only while the model may have found it as a name
+    Given the model joined a name with the capitalised word across its comma, as in "Great, Ana"
+    When the word also stands unmasked in the same piece
+    Then the word is not masked in the rest of the text and the name is
+    But with nothing to tell which of the two was found, both are masked
+
+  @unit
+  Scenario: A cut inside a name without letter case does not spread part of it
+    Given a text without spaces cut inside a Chinese name
+    When one piece finds the part before the cut and the next finds the whole name
+    Then the whole name is masked everywhere and the part alone is not
+
+  @unit
+  Scenario: A cut inside a word of a name does not spread part of the word
+    Given a text without spaces cut inside "Maria", where one piece finds "Mar" and the next "Maria"
+    Then "Maria" is masked everywhere and a bare "Mar" is not
+    But a "Mar" the first piece also found elsewhere is a name of its own and is masked everywhere
+
+  @unit
+  Scenario: A name on another finding's characters is labelled as one unsplit call labels it
+    Given a name of one piece that stands inside another finding of a later piece
+    Then the two are masked once over the widest range
+    And the higher score names it, and on equal scores the one that starts and then ends first
+
+  @unit
+  Scenario: A name added across pieces counts in the usage line, and a spared text counts none
+    Given a split batch whose text names a person in one piece and stands bare in another
+    Then the usage line counts every masked range, the added one included
+    And a text spared from name and place findings has no name added, masked or counted
+
   @unit
   Scenario: No length sends a batch to Presidio where splitting is on
     Given an organization allowlisted for the PII redaction model, with splitting on
