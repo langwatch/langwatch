@@ -104,8 +104,8 @@ export class PiiRedactionOutcomeTallyService {
   }
 
   /**
-   * Stops the timer for good and writes what is pending, waiting at most `closeWithinMs`: a
-   * hung write never holds up shutdown, it is only abandoned with a warning.
+   * Stops the timer for good and writes what is pending, once more if that write is refused. It
+   * waits at most `closeWithinMs`; counts still unwritten then are abandoned with a warning.
    */
   close(): Promise<void> {
     this.#closing ??= this.#close();
@@ -120,14 +120,21 @@ export class PiiRedactionOutcomeTallyService {
       deadline = setTimeout(() => settle("late"), this.#closeWithinMs);
       deadline.unref();
     });
-    const ended = await Promise.race([this.flush(), late]);
+    const ended = await Promise.race([this.#lastWrite(), late]);
     clearTimeout(deadline);
-    if (ended === "late") {
+    if (ended !== "written") {
       this.#log.warn(
-        { waitedMs: this.#closeWithinMs },
+        { ended, withinMs: this.#closeWithinMs },
         "PII redaction outcome tally not written before close; abandoned",
       );
     }
+  }
+
+  /** The last write; a refused one leaves its sums pending, so it is tried once more. */
+  async #lastWrite(): Promise<"written" | "refused"> {
+    await this.flush();
+    if (this.#pending.size > 0) await this.flush();
+    return this.#pending.size === 0 ? "written" : "refused";
   }
 
   #settled(write: Promise<void>): void {

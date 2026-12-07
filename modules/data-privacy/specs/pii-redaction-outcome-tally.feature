@@ -44,6 +44,7 @@ Feature: PII redaction model outcomes are tallied per day and organization
     When the process closes data-privacy
     Then one write adds the pending counts
     And closing again writes nothing more
+    And a refused write is tried once more, and its counts are abandoned with a warning if that fails too
     And a write that hangs is given up after 5 seconds with one warning
     And a count made after closing starts no flush timer
 

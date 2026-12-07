@@ -181,6 +181,34 @@ describe("given the PII redaction outcome tally", () => {
     });
 
     /** @scenario "A process that stops cleanly writes its pending tally" */
+    it("writes the sums again when the first write is refused", async () => {
+      const { repository, tally, metrics } = setup();
+      repository.failNext = 1;
+      metrics.modelFellBack("busy", { organizationId: ACME });
+
+      await tally.close();
+
+      expect(repository.writes).toHaveLength(2);
+      await expect(repository.findTallies({ since: DAY, until: DAY + 1 })).resolves.toEqual([
+        { day: DAY, organizationId: ACME, outcome: "busy", batches: 1 },
+      ]);
+    });
+
+    /** @scenario "A process that stops cleanly writes its pending tally" */
+    it("says the counts are abandoned when the second write is refused too", async () => {
+      const { repository, tally, metrics, warnings } = setup();
+      repository.failNext = 2;
+      metrics.modelFellBack("busy", { organizationId: ACME });
+
+      await tally.close();
+
+      expect(repository.writes).toHaveLength(2);
+      expect(warnings.at(-1)).toBe(
+        "PII redaction outcome tally not written before close; abandoned",
+      );
+    });
+
+    /** @scenario "A process that stops cleanly writes its pending tally" */
     it("starts no flush timer for a count made after close", async () => {
       vi.useFakeTimers();
       try {
