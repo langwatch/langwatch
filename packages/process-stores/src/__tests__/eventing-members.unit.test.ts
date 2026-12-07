@@ -129,6 +129,7 @@ describe("buildEventing", () => {
         "project_abc:user:user_1",
         "pending",
       );
+      await redis.set("projection-replay:live:userSummary", "1", "EX", 120);
 
       try {
         await expect(built.value.replayMarkerChecker?.check("userSummary", event)).rejects.toThrow(
