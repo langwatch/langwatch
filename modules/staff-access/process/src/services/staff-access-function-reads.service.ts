@@ -39,6 +39,7 @@ import type { StaffAccessPeopleFunctionReadsService } from "./staff-access-peopl
 import type { StaffAccessPlatformFunctionReadsService } from "./staff-access-platform-function-reads.service.ts";
 import type { StaffAccessProviderFunctionReadsService } from "./staff-access-provider-function-reads.service.ts";
 import type { StaffAccessTelemetryFunctionReadsService } from "./staff-access-telemetry-function-reads.service.ts";
+import type { StaffAccessTopicFunctionReadsService } from "./staff-access-topic-function-reads.service.ts";
 
 type ReadsDeps = Readonly<{
   organizations: Pick<OrganizationApi, "listProvisioningSummaries" | "getOpsSnapshot">;
@@ -61,6 +62,7 @@ type ReadsDeps = Readonly<{
   observability: Pick<StaffAccessObservabilityFunctionReadsService, "reads">;
   platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
   providers: Pick<StaffAccessProviderFunctionReadsService, "reads">;
+  topics: Pick<StaffAccessTopicFunctionReadsService, "reads">;
 }>;
 
 /**
@@ -91,6 +93,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.observability.reads,
       ...deps.platformTraces.reads,
       ...deps.providers.reads,
+      ...deps.topics.reads,
     };
   }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  type TraceClusteringLabelWeekRow,
   type TraceClusteringSampleCounts,
   TraceClusteringSampleRepository,
   type TraceClusteringSampleRow,
@@ -12,11 +13,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 type PageQuery = Parameters<TraceClusteringSampleRepository["findPageRows"]>[0];
 type CountQuery = Parameters<TraceClusteringSampleRepository["countTraces"]>[0];
+type LabelQuery = Parameters<TraceClusteringSampleRepository["countLabelsByWeek"]>[0];
 
 /** Answers fixed rows and remembers what it was asked. */
 class RecordingClusteringSampleRepository extends TraceClusteringSampleRepository {
   readonly pageQueries: PageQuery[] = [];
   readonly countQueries: CountQuery[] = [];
+  readonly labelQueries: LabelQuery[] = [];
+  labelWeeks: TraceClusteringLabelWeekRow[] = [];
 
   constructor(
     private readonly rows: TraceClusteringSampleRow[] = [],
@@ -33,6 +37,11 @@ class RecordingClusteringSampleRepository extends TraceClusteringSampleRepositor
   async findPageRows(input: PageQuery): Promise<TraceClusteringSampleRow[]> {
     this.pageQueries.push(input);
     return this.rows;
+  }
+
+  async countLabelsByWeek(input: LabelQuery): Promise<TraceClusteringLabelWeekRow[]> {
+    this.labelQueries.push(input);
+    return this.labelWeeks;
   }
 }
 
@@ -294,6 +303,37 @@ describe("TraceTopicClusteringReadService", () => {
       const page = await reader(repository).readPage(firstPage);
 
       expect(page.occurredAtMsByTraceId).toEqual({ "trace-a": 7_000 });
+    });
+  });
+
+  describe("readLabelCounts()", () => {
+    it("counts the labels over the 49-day hot tier against the ids topic names", async () => {
+      const repository = new RecordingClusteringSampleRepository();
+      const week = {
+        weekStartMs: NOW - 7 * DAY_MS,
+        resolved: 2,
+        dangling: 1,
+        empty: 0,
+        unlabelled: 3,
+      };
+      repository.labelWeeks = [week];
+
+      const counts = await reader(repository).readLabelCounts({
+        projectId: "project-1",
+        topicIds: ["topic-a"],
+        subtopicIds: ["sub-a"],
+      });
+
+      expect(repository.labelQueries).toEqual([
+        {
+          tenantId: "project-1",
+          windowStartMs: NOW - 49 * DAY_MS,
+          windowEndMs: NOW,
+          topicIds: ["topic-a"],
+          subtopicIds: ["sub-a"],
+        },
+      ]);
+      expect(counts).toEqual({ windowStartMs: NOW - 49 * DAY_MS, windowEndMs: NOW, weeks: [week] });
     });
   });
 });

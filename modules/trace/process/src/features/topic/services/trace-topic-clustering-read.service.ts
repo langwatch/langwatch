@@ -4,6 +4,8 @@ import type {
   TraceTopicClusteringPage,
   TraceTopicClusteringPageInput,
   TraceTopicClusteringTrace,
+  TraceTopicLabelCounts,
+  TraceTopicLabelCountsInput,
 } from "@langwatch/trace-contract";
 
 import type {
@@ -51,6 +53,20 @@ export class TraceTopicClusteringReadService {
       recentTracesCount: counts.recent,
       assignedTracesCount: counts.assigned,
     };
+  }
+
+  /** The hot tier's conversations by label, the window clustering pages and repairs. */
+  async readLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts> {
+    const windowEndMs = this.now();
+    const windowStartMs = windowEndMs - CLUSTERING_FETCH_WINDOW_DAYS * DAY_MS;
+    const weeks = await this.repository.countLabelsByWeek({
+      tenantId: input.projectId,
+      windowStartMs,
+      windowEndMs,
+      topicIds: input.topicIds,
+      subtopicIds: input.subtopicIds,
+    });
+    return { windowStartMs, windowEndMs, weeks };
   }
 
   async readPage(input: TraceTopicClusteringPageInput): Promise<TraceTopicClusteringPage> {
