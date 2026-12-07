@@ -82,7 +82,8 @@ function doorOver(store: KeyStore): ApiRestCredentialsService {
       hasApiKeyPermission: () => Promise.reject(new Error("the key door asks no permission")),
       getApiKeyProjectDecision: () => Promise.reject(new Error("the key door asks no permission")),
       hasProjectPermission: () => Promise.reject(new Error("the key door asks no permission")),
-      listApiKeyBindings: () => Promise.reject(new Error("the key door asks no permission")),
+      // A key with no project bindings listed is never mistaken for an archived project's key.
+      listApiKeyBindings: () => Promise.resolve([]),
       getScope: () => Promise.reject(new Error("the key door reads no scope")),
     },
     featureFlags: KEEPS_FULL_ACCESS,
@@ -397,7 +398,9 @@ describe("the project door", () => {
         hasApiKeyPermission: ({ scope }) => Promise.resolve(holdsAt.has(scope.id)),
         getApiKeyProjectDecision: () => Promise.reject(new Error("asked through the ceiling")),
         hasProjectPermission: () => Promise.reject(new Error("no person is asked")),
-        listApiKeyBindings: () => Promise.reject(new Error("no bindings are listed")),
+        // An organization binding: the key reaches projects through it, never only archived ones.
+        listApiKeyBindings: () =>
+          Promise.resolve([{ scopeType: "ORGANIZATION", scopeId: "org-2" }] as never),
         getScope: () => Promise.reject(new Error("no scope is read")),
       },
       featureFlags: KEEPS_FULL_ACCESS,
@@ -537,6 +540,64 @@ describe("the project door", () => {
 
       expect(credential.project.id).toBe("project-1");
       expect(listed).toBe(0);
+    });
+  });
+
+  describe("given a live key whose project bindings all point at archived projects", () => {
+    const archivedOnly = (bindings: string[], live: string[]) =>
+      ApiRestCredentialsService.create({
+        apiKeys: new KeyStore(new Map(), new Map([["sk-lw-org", ORG_KEY]]), {
+          projects: new Map(),
+          // Only a live project resolves; an archived one resolves to nothing (#10332).
+          named: new Map(
+            live.map((id) => [
+              `sk-lw-org@${id}`,
+              {
+                type: "apiKey",
+                apiKeyId: "key-org",
+                userId: null,
+                organizationId: "org-2",
+                ingestSourceType: null,
+                ingestionTemplateId: null,
+                project: { ...PROJECT, id, organizationId: "org-2" },
+              } satisfies ResolvedApiKeyCredential,
+            ]),
+          ),
+        }),
+        authz: {
+          hasApiKeyPermission: () => Promise.reject(new Error("no permission is asked")),
+          getApiKeyProjectDecision: () => Promise.reject(new Error("no decision is asked")),
+          hasProjectPermission: () => Promise.reject(new Error("no person is asked")),
+          listApiKeyBindings: () =>
+            Promise.resolve(bindings.map((id) => ({ scopeType: "PROJECT", scopeId: id })) as never),
+          getScope: () => Promise.reject(new Error("no scope is read")),
+        },
+        featureFlags: KEEPS_FULL_ACCESS,
+        cliProjects: {
+          getCliAccessProject: () => Promise.reject(new Error("no CLI session is read")),
+        },
+        organizations: { getSettings: () => Promise.reject(new Error("no organization is read")) },
+      });
+
+    /** @scenario "A key whose project is archived is refused as an invalid credential" */
+    it("is refused as invalid credentials (401) when it names no project, not told to name one", async () => {
+      const asked = request({ authorization: "Bearer sk-lw-org" });
+
+      expect(
+        await refusalCode(archivedOnly(["project-gone"], []).identify({ request: asked })),
+      ).toBe("invalid_credentials");
+    });
+
+    it("is still told to name a project while one of its bound projects is live", async () => {
+      const asked = request({ authorization: "Bearer sk-lw-org" });
+
+      expect(
+        await refusalCode(
+          archivedOnly(["project-gone", "project-live"], ["project-live"]).identify({
+            request: asked,
+          }),
+        ),
+      ).toBe("project_required");
     });
   });
 
