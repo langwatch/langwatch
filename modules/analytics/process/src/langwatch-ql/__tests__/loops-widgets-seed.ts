@@ -55,10 +55,14 @@ const FIRST_TOOL_CALL = 1 + 2 * RETRY_GROUPS;
 /** Spans a trace has: its root, two calls a retry group and its tool calls. */
 const LOOPS_SPANS_PER_TRACE = FIRST_TOOL_CALL + TOOL_CALLS;
 
-/** The catalogue's up-loops rows here: one a day, as every day holds traces; the top 3 steps. */
+/**
+ * The catalogue's up-loops rows here: one a day, as every day holds traces; the top 3 steps; and
+ * repeated's one count.
+ */
 export const LOOPS_EXPECTED_ROWS = {
   "up-loops/daily": PERIOD_DAYS,
   "up-loops/steps": Math.min(3, MODEL_STEPS + TOOL_STEPS),
+  "up-loops/repeated": 1,
 } as const;
 
 const tenantId = "loops-memory-headroom";
@@ -164,18 +168,22 @@ export async function seedLoopsTenant({
     request_timeout: LOOPS_SEED_BUDGET_SECONDS * 1000,
   });
   const seedStartedAt = performance.now();
-  for (const query of seedStatements({ facts })) {
-    await seeder.command({
-      query,
-      query_params: {
-        tenantId: LOOPS_TENANT.tenantId,
-        end: new Date(PERIOD_END).toISOString().slice(0, 23).replace("T", " "),
-      },
-      clickhouse_settings: SEED_SETTINGS,
-    });
+  try {
+    for (const query of seedStatements({ facts })) {
+      await seeder.command({
+        query,
+        query_params: {
+          tenantId: LOOPS_TENANT.tenantId,
+          end: new Date(PERIOD_END).toISOString().slice(0, 23).replace("T", " "),
+        },
+        clickhouse_settings: SEED_SETTINGS,
+      });
+    }
+  } finally {
+    // A failed close must not replace a failed insert's error.
+    await seeder.close().catch(() => undefined);
   }
   const seedSeconds = (performance.now() - seedStartedAt) / 1000;
-  await seeder.close();
 
   const expected = TRACES * LOOPS_SPANS_PER_TRACE;
   for (const table of ["stored_spans", "span_analytics"]) {

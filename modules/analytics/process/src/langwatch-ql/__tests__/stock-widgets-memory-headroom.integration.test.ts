@@ -49,13 +49,18 @@ const GATHERED_ENDINGS = [
   { exceptionCode: MEMORY_LIMIT_EXCEEDED, refusal: MEMORY_REFUSAL },
 ];
 
-const LABELS = ["up-loops/daily", "up-loops/steps"] as const;
+/** The queries with a gathered form, frozen before ADR-009, to compare against. */
+const COMPARED = ["up-loops/daily", "up-loops/steps"] as const;
+/** Written after ADR-009, so it never had a gathered form: only the catalogue's is measured. */
+const REPEATED = "up-loops/repeated";
+const LABELS = [...COMPARED, REPEATED] as const;
 type Label = (typeof LABELS)[number];
 
 /** The gathered form's SQL, frozen before ADR-009, and the catalogue's. */
 const sqlOf = stockQueryForms({
   baseline: "stock-widget-queries.memory-headroom-baseline.json",
-  labels: LABELS,
+  labels: COMPARED,
+  catalogueOnly: [REPEATED],
 });
 
 describe("given a month of loops and retries, 30% of the traces from another source", () => {
@@ -114,7 +119,7 @@ describe("given a month of loops and retries, 30% of the traces from another sou
     expect(result.rows).toEqual([{ cap: String(LOOPS_MEMORY_CAP_BYTES) }]);
   });
 
-  describe.each(LABELS)("when %s runs in each form", (label) => {
+  describe.each(LABELS)("when %s runs in the catalogue's form", (label) => {
     /** @scenario "up-loops peaks well below the gathered form (before ADR-009) at a scaled cap" */
     it(
       "answers every run of the catalogue's form below the cap",
@@ -122,6 +127,11 @@ describe("given a month of loops and retries, 30% of the traces from another sou
         const runs = await measured({ form: "catalogue", label });
         expect(runs).toHaveLength(RUNS.catalogue);
         expectAnswered({ runs, context: label });
+        for (const run of runs) {
+          expect(run.peakBytes, `${label}: ${described(runs)}`).toBeLessThan(
+            LOOPS_MEMORY_CAP_BYTES,
+          );
+        }
       },
       CASE_TIMEOUT_MS,
     );
@@ -140,7 +150,9 @@ describe("given a month of loops and retries, 30% of the traces from another sou
       },
       CASE_TIMEOUT_MS,
     );
+  });
 
+  describe.each(COMPARED)("when %s runs in the gathered form too", (label) => {
     /** @scenario "up-loops peaks well below the gathered form (before ADR-009) at a scaled cap" */
     it(
       `keeps its median peak at most ${HEADROOM} of the gathered form's, a capped run at the cap`,
