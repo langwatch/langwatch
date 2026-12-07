@@ -20,9 +20,9 @@ exclude-newer = "7 days"
 
 # Security fixes released inside the 7-day window above, admitted up to a fixed
 # date so the rest of the tree keeps the cooldown. Drop each once its date is
-# more than 7 days old (certifi: #8958). litellm 1.112.2 (GHSA-mr5r-2ffj-28wp,
-# published 2026-12-04T22:26Z) is temporary: remove it after 2026-12-11.
-exclude-newer-package = { certifi = "2026-10-21T00:00:00Z", litellm = "2026-12-05T00:00:00Z" }
+# more than 7 days old. litellm 1.112.2 (GHSA-mr5r-2ffj-28wp, published
+# 2026-12-04T22:26Z) is temporary: remove it after 2026-12-11.
+exclude-newer-package = { litellm = "2026-12-05T00:00:00Z" }
 
 # Transitive-dependency security pins. Keep these even when the importing
 # package isn't a direct dependency, so a future re-resolution can't silently
