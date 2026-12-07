@@ -4,7 +4,8 @@ Feature: Resizable drawers
   So that the content fits the way I work, and the drawer opens that way next time
 
   A drawer opts in with `resizable` and a `widthKey`. The width stays between 360 pixels
-  and about 90% of the window, and is remembered under the key in the store the app
+  and about 90% of the window (or the width the drawer opened at, when that is wider), and
+  is remembered under the key in the store the app
   installs: the signed-in reader's localStorage, forgotten at sign-out. Drawers that do
   not opt in keep the width their size gives them.
 
@@ -21,6 +22,25 @@ Feature: Resizable drawers
     Then the drawer widens
     And a drag past about 90% of the window stops there
     And a drag to the right stops at 360 pixels
+
+  @integration
+  Scenario: A drag remembers the width once, when the edge is let go
+    Given a resizable drawer is open
+    When the reader drags its left edge through several widths
+    Then the drawer follows every move
+    And the width is written to the store once, when the edge is let go
+
+  @integration
+  Scenario: Widening a drawer that opens past 90% of the window never narrows it
+    Given a window where a drawer opens wider than 90% of it
+    When the reader presses the left arrow on its edge
+    Then the drawer keeps the width it opened at
+    And it opens at that width next time
+
+  @integration
+  Scenario: The drawer content takes the resized width
+    Given the reader resized a drawer, including one built from parts with its own maximum width
+    Then the drawer content is drawn at the resized width from md up
 
   @integration
   Scenario: Arrow keys on the edge resize the drawer

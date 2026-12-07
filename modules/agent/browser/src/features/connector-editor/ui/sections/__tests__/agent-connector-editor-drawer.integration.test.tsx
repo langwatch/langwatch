@@ -8,8 +8,6 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
-import { AGENT_EDITOR_WIDTH_KEY } from "../../../../../model/get-agent-editor-drawer.ts";
-
 vi.mock(
   "../../../../../behavior/agent-api.ts",
   async () => (await import("./connector-editor-doubles.test-helpers.tsx")).agentApiDouble,
@@ -45,8 +43,9 @@ const { renderConnectorDrawer, resetConnectorState } =
   await import("./connector-editor.test-helpers.tsx");
 const { CALL_STARTER, SETUP_STARTER, TEARDOWN_STARTER } =
   await import("../../../model/connector-starters.ts");
-// After the reset, so a second drawer shares the connector drawer's remembered widths.
-const { Drawer } = await import("@langwatch/design-system/drawer");
+// After the reset, so a second editor shares the connector drawer's remembered widths.
+const { AgentCodeEditorDrawer } =
+  await import("../../../../../ui/sections/agent-code-editor-drawer.tsx");
 const { renderWithDesignSystem } = await import("@langwatch/design-system/testing");
 
 const CALL_CODE =
@@ -433,11 +432,18 @@ describe("AgentConnectorEditorDrawer", () => {
       expect(edge).toHaveAttribute("aria-valuenow", String(wider));
       cleanup();
       renderWithDesignSystem(
-        <Drawer
-          title="Edit Code Agent"
-          onClose={() => undefined}
-          resizable
-          widthKey={AGENT_EDITOR_WIDTH_KEY}
+        <AgentCodeEditorDrawer
+          open
+          onClose={vi.fn()}
+          onCreate={vi.fn()}
+          onUpdate={vi.fn()}
+          onError={vi.fn()}
+          renderCodeEditor={() => null}
+          renderCodeModal={() => null}
+          renderInputs={() => null}
+          renderOutputs={() => null}
+          renderMappings={() => null}
+          renderTestPanel={() => null}
         />,
       );
       expect(screen.getByRole("separator", { name: "Resize drawer" })).toHaveAttribute(

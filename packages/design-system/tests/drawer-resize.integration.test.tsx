@@ -22,6 +22,37 @@ function renderResizable({ widthKey = "run" }: { widthKey?: string } = {}) {
   return edge();
 }
 
+/** The drawer content: the element the resize edge sits in. */
+const drawerContent = () =>
+  edge().closest("[data-drawer-resize-edge]")?.parentElement ?? document.body;
+
+/**
+ * The declarations the content's own class gets at `md` and up. jsdom applies no media
+ * queries, so the width a resize sets is read from the CSS Chakra emits for that breakpoint.
+ */
+function mdDeclarations(element: Element): string {
+  const css = [...document.querySelectorAll("style")].map((tag) => tag.textContent).join("\n");
+  const classes = [...element.classList].map((name) => `.${name}`);
+  const blocks = css.split("@media").slice(1);
+  return blocks
+    .filter((block) => block.includes("48rem") && classes.some((name) => block.includes(name)))
+    .join("\n");
+}
+
+function setRenderedWidth(width: number) {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+    width,
+    height: 800,
+    top: 0,
+    left: 0,
+    right: width,
+    bottom: 800,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+}
+
 function drag(handle: HTMLElement, { from, to }: { from: number; to: number }) {
   fireEvent.pointerDown(handle, { button: 0, clientX: from, pointerId: 1 });
   fireEvent.pointerMove(handle, { clientX: to, pointerId: 1 });
@@ -82,6 +113,77 @@ describe("Drawer resizable", () => {
       fireEvent.pointerUp(handle, { clientX: 1500, pointerId: 1 });
       expect(handle.getAttribute("aria-valuenow")).toBe("360");
       expect(remembered("run")).toBe("360");
+    });
+  });
+
+  describe("when a drag moves the edge several times", () => {
+    /** @scenario "A drag remembers the width once, when the edge is let go" */
+    it("follows every move in this tab and writes the store once, on release", () => {
+      const writes: string[] = [];
+      setDrawerWidthStorage({
+        getItem: () => null,
+        setItem: (_key, value) => void writes.push(value),
+        removeItem: () => undefined,
+      });
+      const handle = renderResizable();
+
+      fireEvent.pointerDown(handle, { button: 0, clientX: 500, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientX: 480, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientX: 460, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientX: 440, pointerId: 1 });
+      expect(handle.getAttribute("aria-valuenow")).toBe("732");
+      expect(writes).toEqual([]);
+
+      fireEvent.pointerUp(handle, { clientX: 440, pointerId: 1 });
+      expect(writes).toEqual(["732"]);
+    });
+  });
+
+  describe("given a window where the drawer opens wider than 90% of it", () => {
+    /** @scenario "Widening a drawer that opens past 90% of the window never narrows it" */
+    it("offers its opening width as the maximum and keeps it on the left arrow", () => {
+      // A 950px wide drawer in the 1000px window: 90% of the window is 900.
+      setRenderedWidth(950);
+      const handle = renderResizable();
+      expect(handle.getAttribute("aria-valuenow")).toBe("950");
+      expect(handle.getAttribute("aria-valuemax")).toBe("950");
+
+      fireEvent.keyDown(handle, { key: "ArrowLeft" });
+      expect(handle.getAttribute("aria-valuenow")).toBe("950");
+      cleanup();
+
+      expect(renderResizable().getAttribute("aria-valuenow")).toBe("950");
+    });
+  });
+
+  describe("given the reader resized a drawer", () => {
+    /** @scenario "The drawer content takes the resized width" */
+    it("sets the content's width and lifts the size's maximum width", () => {
+      drag(renderResizable(), { from: 500, to: 400 });
+
+      const md = mdDeclarations(drawerContent());
+      expect(md).toContain("width:772px");
+      expect(md).toContain("max-width:none");
+      expect(md).not.toMatch(/max-width:min\(/);
+    });
+
+    /** @scenario "The drawer content takes the resized width" */
+    it("lifts a maximum width the content part set for itself", () => {
+      renderWithDesignSystem(
+        <Drawer.Root open>
+          <Drawer.Content resizable widthKey="classic-run" maxWidth="720px">
+            <Drawer.Body>
+              <Text>Transcript</Text>
+            </Drawer.Body>
+          </Drawer.Content>
+        </Drawer.Root>,
+      );
+
+      drag(edge(), { from: 500, to: 400 });
+
+      const md = mdDeclarations(drawerContent());
+      expect(md).toContain("width:772px");
+      expect(md).toContain("max-width:none");
     });
   });
 

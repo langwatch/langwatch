@@ -76,34 +76,54 @@ function readWidth(widthKey: string | undefined): number | null {
   }
 }
 
-function writeWidth({ widthKey, width }: { widthKey: string; width: number | null }) {
+/** `persist: false` moves the drawer for this tab only, as a drag does until it ends. */
+function writeWidth({
+  widthKey,
+  width,
+  persist,
+}: {
+  widthKey: string;
+  width: number | null;
+  persist: boolean;
+}) {
   tabWidths.set(widthKey, width);
+  if (persist) rememberWidth({ widthKey, width });
+  notify();
+}
+
+function rememberWidth({ widthKey, width }: { widthKey: string; width: number | null }) {
   try {
     if (width === null) storage?.removeItem(KEY_PREFIX + widthKey);
     else storage?.setItem(KEY_PREFIX + widthKey, String(width));
   } catch {
     // A device that will not remember still resizes for this tab.
   }
-  notify();
 }
 
 /** A resizable drawer's width and the bounds a drag or an arrow key keeps it in. */
 export interface DrawerWidth {
-  /** The remembered width, inside today's bounds; null keeps the drawer's default width. */
+  /** The remembered width, inside `fit`; null keeps the drawer's default width. */
   width: number | null;
   min: number;
+  /** The widest a drag goes: about 90% of the window. */
   max: number;
+  /** The widest the drawer is drawn: the window less its margins and any docked panel. */
+  fit: number;
+  /** Moves the drawer for this tab without remembering it, for each step of a drag. */
+  previewWidth: (width: number) => void;
   setWidth: (width: number) => void;
   /** Forgets the remembered width, so the drawer returns to its default. */
   reset: () => void;
 }
 
-/** The widest a drawer may be: about 90vw, and never under a docked panel's `inset`. */
+/**
+ * A drag stops at about 90vw (`max`); a drawer is drawn no wider than the window less its
+ * margins (`fit`), the cap its default size already has. Neither goes under a docked `inset`.
+ */
 export function drawerWidthBounds({ viewport, inset }: { viewport: number; inset: number }) {
-  const max = Math.round(
-    Math.min(viewport * DRAWER_MAX_VIEWPORT_SHARE, viewport - FLOAT_MARGINS_PX - inset),
-  );
-  return { min: DRAWER_MIN_WIDTH_PX, max: Math.max(DRAWER_MIN_WIDTH_PX, max) };
+  const fit = Math.max(DRAWER_MIN_WIDTH_PX, Math.round(viewport - FLOAT_MARGINS_PX - inset));
+  const share = Math.max(DRAWER_MIN_WIDTH_PX, Math.round(viewport * DRAWER_MAX_VIEWPORT_SHARE));
+  return { min: DRAWER_MIN_WIDTH_PX, max: Math.min(share, fit), fit };
 }
 
 /**
@@ -129,13 +149,16 @@ export function useDrawerWidth({
   );
   const bounds = drawerWidthBounds({ viewport, inset });
   return {
-    width: stored === null ? null : clampWidth({ width: stored, ...bounds }),
+    width: stored === null ? null : clampWidth({ width: stored, min: bounds.min, max: bounds.fit }),
     ...bounds,
+    previewWidth: (width) => {
+      if (widthKey) writeWidth({ widthKey, width, persist: false });
+    },
     setWidth: (width) => {
-      if (widthKey) writeWidth({ widthKey, width });
+      if (widthKey) writeWidth({ widthKey, width, persist: true });
     },
     reset: () => {
-      if (widthKey) writeWidth({ widthKey, width: null });
+      if (widthKey) writeWidth({ widthKey, width: null, persist: true });
     },
   };
 }
