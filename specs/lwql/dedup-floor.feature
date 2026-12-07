@@ -71,6 +71,13 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And a deployment missing the view itself still refuses as unavailable
 
   @unit
+  Scenario: A read the key map does not cover yet is refused, never sent as written
+    Given a pushed organisation whose key map does not cover the run yet
+    When the floored statement is refused as unavailable, marked retryable
+    Then it is refused lwql_unavailable without a second try as written
+      # a key map catching up is no missing twin: the view as written fails the same check
+
+  @unit
   Scenario: A twin the server reports as an unknown table function is unavailable
     Given a floored statement on a deployment where the twin is not provisioned yet
     When ClickHouse refuses it with UNKNOWN_FUNCTION naming the twin as an unknown table function

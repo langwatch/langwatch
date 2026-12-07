@@ -1,4 +1,6 @@
+import type { LedgerActor } from "@langwatch/authorization";
 import { generate } from "@langwatch/ksuid";
+import { inboxOf } from "@langwatch/organization-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 import {
   EmailAlreadyRegisteredError,
@@ -6,9 +8,11 @@ import {
   userAccountInfoSchema,
   userFullProfileSchema,
   userPasskeyNudgeStatusSchema,
+  userAccountOnDomainSchema,
   userProfileSchema,
   userTourPreferenceSchema,
   UserNotFoundError,
+  UserSuspendedError,
   USER_ACCOUNT_KSUID_RESOURCE,
   USER_KSUID_RESOURCE,
   type AdoptUnconfirmedAccountOutcome,
@@ -23,9 +27,12 @@ import {
   type UserNotificationTopic,
   type UserTourPreference,
   type UserCodeAccessPreference,
+  type UserAccountOnDomain,
   type UserUsageCount,
+  type InboxHolder,
 } from "@langwatch/user-contract";
 
+import { createdByOf } from "../../rules/user-created-by.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -92,6 +99,43 @@ export class MemoryUserRepository implements UserRepository {
     return this.#database
       .rows()
       .some((row) => row.email?.trim().toLowerCase().split("@")[1] === domain);
+  }
+
+  async findCreatedSince({
+    since,
+    limit,
+  }: {
+    since: number;
+    limit: number;
+  }): Promise<UserProfile[]> {
+    return this.#database
+      .rows()
+      .filter((row) => row.createdAt.epochMilliseconds >= since)
+      .toReversed()
+      .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)
+      .slice(0, limit)
+      .map((row) => userProfileSchema.parse(profileOf(row)));
+  }
+
+  async findAccountsOnDomain({
+    domains,
+    limit,
+  }: {
+    domains: readonly string[];
+    limit: number;
+  }): Promise<UserAccountOnDomain[]> {
+    const suffixes = domains.flatMap((domain) => [`@${domain}`, `.${domain}`]);
+    return this.#database
+      .rows()
+      .filter((row) => {
+        const email = row.email?.toLowerCase() ?? "";
+        return suffixes.some((suffix) => email.endsWith(suffix));
+      })
+      .toSorted((a, b) => a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds)
+      .slice(0, limit)
+      .map((row) =>
+        userAccountOnDomainSchema.parse({ id: row.id, createdAt: toDate(row.createdAt) }),
+      );
   }
 
   async hasAnyAccount(): Promise<boolean> {
@@ -195,6 +239,22 @@ export class MemoryUserRepository implements UserRepository {
       .map((row) => userProfileSchema.parse(profileOf(row)));
   }
 
+  async findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
+    return this.#database
+      .rows()
+      .toSorted(
+        (a, b) =>
+          a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds || a.id.localeCompare(b.id),
+      )
+      .flatMap((row) => {
+        if (row.email === null) return [];
+        const held = inboxOf({ email: row.email });
+        return held.kind === "inbox" && held.inbox === input.inbox
+          ? [{ userId: row.id, email: row.email, createdBy: row.createdBy ?? null }]
+          : [];
+      });
+  }
+
   async findByEmailAnyCase(email: string): Promise<UserProfile[]> {
     const wanted = email.toLowerCase();
 
@@ -209,8 +269,13 @@ export class MemoryUserRepository implements UserRepository {
     if (this.#database.usersWithEmail(input.email).length > 0) {
       throw new EmailAlreadyRegisteredError();
     }
-    const row = this.#insertUser({ name: input.name, email: input.email, emailVerified: false });
-    await this.#appendMintFacts({ row });
+    const row = this.#insertUser({
+      name: input.name,
+      email: input.email,
+      emailVerified: false,
+      createdBy: input.actor ? createdByOf({ actor: input.actor }) : null,
+    });
+    await this.#appendMintFacts({ row, actor: input.actor });
 
     return userProfileSchema.parse(profileOf(row));
   }
@@ -474,6 +539,38 @@ export class MemoryUserRepository implements UserRepository {
     return userProfileSchema.parse(profileOf(updated));
   }
 
+  async holdForSuspension(input: {
+    id: string;
+    suspensionId: string;
+    heldAt: Instant;
+    from?: string;
+  }): Promise<void> {
+    const row = this.#require(input.id);
+    if (input.from !== undefined && (row.suspensionHeldBy ?? null) !== input.from) return;
+    this.#database.writeUser({
+      ...row,
+      suspensionHeldAt: row.suspensionHeldAt ?? input.heldAt,
+      suspensionHeldBy: input.suspensionId,
+    });
+  }
+
+  async releaseSuspensionHold(input: { id: string; suspensionId: string }): Promise<void> {
+    const row = this.#require(input.id);
+    const owner = row.suspensionHeldBy ?? null;
+    if (owner !== null && owner !== input.suspensionId) return;
+    this.#database.writeUser({ ...row, suspensionHeldAt: null, suspensionHeldBy: null });
+  }
+
+  async reactivateUnlessHeld(input: { id: string }): Promise<UserProfile> {
+    const row = this.#require(input.id);
+    if ((row.suspensionHeldAt ?? null) !== null) throw new UserSuspendedError(input.id);
+    return this.setDeactivatedAt({ id: input.id, deactivatedAt: null });
+  }
+
+  async isSuspensionHeld(id: string): Promise<boolean> {
+    return (this.#database.usersById([id])[0]?.suspensionHeldAt ?? null) !== null;
+  }
+
   async setAvatar(input: { id: string; image: string | null }): Promise<void> {
     const row = this.#require(input.id);
     this.#database.writeUser({ ...row, image: input.image });
@@ -496,11 +593,18 @@ export class MemoryUserRepository implements UserRepository {
   async #appendMintFacts({
     row,
     registration,
+    actor,
   }: {
     row: MemoryUserRow;
     registration?: { accountId: string; createdAtMs: number; email: string };
+    actor?: LedgerActor;
   }): Promise<void> {
-    const fact = { tenantId: row.id, userId: row.id, occurredAt: row.createdAt.epochMilliseconds };
+    const fact = {
+      tenantId: row.id,
+      userId: row.id,
+      occurredAt: row.createdAt.epochMilliseconds,
+      ...(actor ? { actor } : {}),
+    };
     await this.#database.appendFacts({
       userId: row.id,
       intents: [
@@ -516,6 +620,7 @@ export class MemoryUserRepository implements UserRepository {
     name: string | null;
     email: string;
     emailVerified: boolean;
+    createdBy?: string | null;
   }): MemoryUserRow {
     const stamp = nowInstant();
     const row: MemoryUserRow = {
@@ -535,6 +640,7 @@ export class MemoryUserRepository implements UserRepository {
       twoFactorEnabled: false,
       joinOfferDismissedDomains: [],
       notificationPreferences: {},
+      createdBy: input.createdBy ?? null,
     };
     this.#database.writeUser(row);
 

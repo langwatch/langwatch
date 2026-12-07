@@ -1,5 +1,8 @@
 import type { Authorization, PrincipalRef } from "@langwatch/authorization";
-import type { InstantEvalRunReference } from "@langwatch/instant-eval-contract";
+import type {
+  InstantEvalRunReference,
+  InstantEvalTraceResultWire,
+} from "@langwatch/instant-eval-contract";
 import { moduleApi } from "@langwatch/module";
 
 import type { ConversationView } from "./conversation/conversation-steps.ts";
@@ -142,7 +145,7 @@ import type {
   TracesSessionsPage,
 } from "./trace.responses.ts";
 import type { NormalizedSpan, OwnedSpan } from "./trace.spans.ts";
-import type { SpanTreeNode, SpanTreePage } from "./trace.ts";
+import type { SpanTreeNode, SpanTreePage, TraceRemovalApi, TraceRemovalReadsApi } from "./trace.ts";
 import type { TraceSessionGroupsInput } from "./traces.trpc.ts";
 
 /** A reviewer correction target owned by Trace, shared structurally with Annotation. */
@@ -203,7 +206,7 @@ export type TraceDrawerReadInput = {
   viewerUserId: string;
 };
 
-export interface TraceApi extends TraceOtlpIngestApi {
+export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemovalReadsApi {
   extractInlineMediaFromEvent(input: {
     event: unknown;
     projectId: string;
@@ -1008,6 +1011,19 @@ export interface TraceApi extends TraceOtlpIngestApi {
           viewerUserId: string;
         },
   ): Promise<unknown>;
+  /**
+   * The trace member's kept Instant Evals results, asked of instant-eval over the trace's time
+   * window (ADR-189 section 3); empty where its flag is off or no member holds the trace.
+   */
+  readInstantEvalResults(input: {
+    projectId: string;
+    traceId: string;
+    tenantId?: string | undefined;
+    occurredFrom: number;
+    occurredUntil: number;
+    authorization: Authorization;
+    viewerUserId: string;
+  }): Promise<InstantEvalTraceResultWire[]>;
   /** The transcript through the viewer's own protections; `codingAgents.transcript` reads it. */
   readCodingAgentTranscript(input: {
     projectId: string;
@@ -1122,7 +1138,7 @@ export interface TraceApi extends TraceOtlpIngestApi {
   /**
    * A staff investigation's ingestion figures (ADR-202): one row per asked project, zeros when
    * nothing arrived in `[since, until)` (epoch ms). Refusals are counted per UTC day, so a range
-   * takes every day it touches.
+   * takes every day it touches. The projects are one organization's, read as one set.
    */
   countIngestionByProject(input: {
     projectIds: string[];

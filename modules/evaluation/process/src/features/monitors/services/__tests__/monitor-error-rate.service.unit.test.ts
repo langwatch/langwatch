@@ -15,6 +15,8 @@ import type {
   RecordEvaluationLifecycleCompletedCommandData,
   RecordEvaluationRanCommandData,
   RecordMonitorErrorRateExceededCommandData,
+  RecordTraceRowsErasedCommandData,
+  RecordTraceRowsEraseFailedCommandData,
 } from "../../../../eventing/evaluation-lifecycle.events.ts";
 import { MemoryMonitorErrorRateRepository } from "../../../../repositories/memory/memory.monitor-error-rate.repository.ts";
 import { EvaluationLifecycleService } from "../../../../services/evaluation-lifecycle.service.ts";
@@ -59,6 +61,8 @@ function harness({
     recordEvaluationRan: recorder<RecordEvaluationRanCommandData>([]),
     recordEvaluationLifecycleCompleted: recorder<RecordEvaluationLifecycleCompletedCommandData>([]),
     recordMonitorErrorRateExceeded: recorder(reported),
+    recordTraceRowsErased: recorder<RecordTraceRowsErasedCommandData>([]),
+    recordTraceRowsEraseFailed: recorder<RecordTraceRowsEraseFailedCommandData>([]),
   });
   const deps = buildExecutionDeps({
     monitor: buildMonitor({ executionMode, updatedAt: REVISION }),

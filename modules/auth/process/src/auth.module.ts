@@ -1,5 +1,5 @@
 import { bindApiDoor } from "@langwatch/api/hosting";
-import { callerAddressOfRequest } from "@langwatch/api/rest";
+import { callerAddressOfRequest, callerCountryOfRequest } from "@langwatch/api/rest";
 import { bindTrpcMiddlewareContext, type TrpcRuntimeContext } from "@langwatch/api/trpc";
 import type { AuthApi, AuthServerConfig } from "@langwatch/auth-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
@@ -32,7 +32,10 @@ export const authProcessModule: PublishedProcessModule<"auth", AuthApi, AuthServ
     .withEventing(authEventing)
     .withEventing(authLifecycleEventing)
     .withEventing(impersonationExpiryEventing)
-    .provideMiddlewareContext({ callerAddress: callerAddressOfRequest })
+    .provideMiddlewareContext({
+      callerAddress: callerAddressOfRequest,
+      callerCountry: callerCountryOfRequest,
+    })
     .withTasks(({ app, repositories, dependencies }) => [
       ClearStalePendingSsoSetupTask.create({
         candidates: repositories.pendingSsoSetup,

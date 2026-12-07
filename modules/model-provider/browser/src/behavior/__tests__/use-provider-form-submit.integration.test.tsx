@@ -172,7 +172,7 @@ describe("useProviderFormSubmit()", () => {
           error: {
             code: "model_provider_invalid",
             httpStatus: 400,
-            meta: { reason: "endpoint_not_allowed", refusal: "cloud_internal_domain" },
+            meta: { reason: "endpoint_not_allowed" },
           },
         },
       });
@@ -192,6 +192,32 @@ describe("useProviderFormSubmit()", () => {
       act(() => result.current.clearErrors());
 
       expect(result.current.errors.customKeysRoot).toBeUndefined();
+    });
+  });
+
+  describe("given the save is refused because the provider would be switched on with no key", () => {
+    /** @scenario "A save refused for a missing key asks for it in the form" */
+    it("asks for the key beside the credential fields instead of in a toast", async () => {
+      mockUpdateMutateAsync.mockRejectedValueOnce({
+        data: {
+          error: {
+            code: "model_provider_credentials_required",
+            httpStatus: 400,
+            meta: { provider: "openai" },
+          },
+        },
+      });
+      const { result } = renderSubmitHook({
+        snapshot: buildSnapshot({ useAsDefaultProvider: false }),
+      });
+
+      await act(async () => {
+        await result.current.submit();
+      });
+
+      expect(result.current.errors.customKeysRoot).toContain("Add the API key");
+      expect(result.current.errors.customKeysRoot).toContain("nothing was saved");
+      expect(mockToasterCreate).not.toHaveBeenCalled();
     });
   });
 

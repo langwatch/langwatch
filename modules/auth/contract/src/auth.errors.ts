@@ -35,6 +35,23 @@ export class AuthUnavailableError extends HandledError {
   }
 }
 
+/**
+ * The door refuses a declaration that spends, mints a credential or sends to a URL while the
+ * caller's account waits on sign-up review (ADR-223 decision 3); everything else stays open.
+ */
+export class AccountUnderReviewError extends HandledError {
+  declare readonly code: "account_under_review";
+
+  constructor() {
+    super("account_under_review", "Your account is being reviewed; this unlocks shortly.", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("account_under_review"),
+    });
+    this.name = "AccountUnderReviewError";
+  }
+}
+
 export class NoAddressToConfirmError extends HandledError {
   constructor() {
     super("auth_no_address_to_confirm", "This account has no email address to confirm.", {
@@ -196,6 +213,75 @@ export class DirectRegistrationUnavailableError extends HandledError {
       fault: "customer",
     });
     this.name = "DirectRegistrationUnavailableError";
+  }
+}
+
+/** A new address's sign-up came without a passed Turnstile challenge (ADR-211). */
+export class SignUpChallengeFailedError extends HandledError {
+  declare readonly code: "auth_sign_up_challenge_failed";
+
+  constructor(input: { reason: "missing" | "failed" }) {
+    super(
+      "auth_sign_up_challenge_failed",
+      input.reason === "missing"
+        ? "The sign-up request carried no challenge token."
+        : "The sign-up challenge did not pass.",
+      { httpStatus: 403, fault: "customer", ...remediation("auth_sign_up_challenge_failed") },
+    );
+    this.name = "SignUpChallengeFailedError";
+  }
+}
+
+/** Cloudflare could not check a sign-up's Turnstile token, so nothing is sent yet (ADR-211). */
+export class SignUpChallengeUnavailableError extends HandledError {
+  declare readonly code: "auth_sign_up_challenge_unavailable";
+
+  constructor() {
+    super(
+      "auth_sign_up_challenge_unavailable",
+      "Sign-up checking is briefly unavailable. Try again shortly.",
+      {
+        httpStatus: 503,
+        fault: "provider",
+        retryable: true,
+        ...remediation("auth_sign_up_challenge_unavailable"),
+      },
+    );
+    this.name = "SignUpChallengeUnavailableError";
+  }
+}
+
+/**
+ * A provider sign-in start, an invitation accepted or invitations sent without a passed
+ * Turnstile check (ADR-211 v5).
+ */
+export class HumanCheckFailedError extends HandledError {
+  declare readonly code: "auth_human_check_failed";
+
+  constructor(input: { reason: "missing" | "failed" }) {
+    super(
+      "auth_human_check_failed",
+      input.reason === "missing"
+        ? "The request carried no human check token."
+        : "The human check did not pass.",
+      { httpStatus: 403, fault: "customer", ...remediation("auth_human_check_failed") },
+    );
+    this.name = "HumanCheckFailedError";
+  }
+}
+
+/** Cloudflare could not check a Turnstile token, so the act it guards did not happen. */
+export class HumanCheckUnavailableError extends HandledError {
+  declare readonly code: "auth_human_check_unavailable";
+
+  constructor() {
+    super("auth_human_check_unavailable", "Checking is briefly unavailable. Try again shortly.", {
+      httpStatus: 503,
+      fault: "provider",
+      retryable: true,
+      ...remediation("auth_human_check_unavailable"),
+    });
+    this.name = "HumanCheckUnavailableError";
   }
 }
 

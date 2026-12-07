@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   MonitorPerformanceRepository,
   type EvaluatorOutcomeRow,
+  type EvaluatorProjectUsageRow,
   type EvaluatorTypeUsageRow,
   type MonitorPerformanceBucket,
 } from "../../../../repositories/monitor-performance.repository.ts";
@@ -32,6 +33,10 @@ class InMemoryMonitorPerformanceRepository extends MonitorPerformanceRepository 
   }
 
   async findTypeUsageRows(): Promise<EvaluatorTypeUsageRow[]> {
+    return [];
+  }
+
+  async findTypeProjectRows(): Promise<EvaluatorProjectUsageRow[]> {
     return [];
   }
 }

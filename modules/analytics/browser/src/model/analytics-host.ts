@@ -135,6 +135,11 @@ export abstract class AnalyticsHostApi {
 
   abstract route(): AnalyticsRouteReading;
 
+  /** The drawn address with the mount's last query write that no render has drawn yet. */
+  addressNow(): AnalyticsRouteReading {
+    return this.route();
+  }
+
   /** Replaces the WHOLE query, so a screen can remove a key as well as set one. */
   abstract setQuery(
     next: Readonly<Record<string, string | undefined>>,

@@ -73,7 +73,9 @@ const MANAGE_ONLY: readonly AuthzResource[] = ["braids"];
 export function validActionsForResource(resource: AuthzResource): AuthzAction[] {
   if (VIEW_ONLY.includes(resource)) return [AUTHZ_ACTIONS.VIEW];
   if (MANAGE_ONLY.includes(resource)) return [AUTHZ_ACTIONS.MANAGE];
-  if (resource === "traces") return [AUTHZ_ACTIONS.VIEW, AUTHZ_ACTIONS.SHARE];
+  if (resource === "traces") {
+    return [AUTHZ_ACTIONS.VIEW, AUTHZ_ACTIONS.SHARE, AUTHZ_ACTIONS.DELETE];
+  }
   if (resource === "agents" || resource === "evaluators") return [AUTHZ_ACTIONS.DEPLOY];
   if (VIEW_AND_MANAGE.includes(resource)) return [AUTHZ_ACTIONS.VIEW, AUTHZ_ACTIONS.MANAGE];
   return [

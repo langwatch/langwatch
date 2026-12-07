@@ -137,6 +137,22 @@ function scenarios(backend: Backend): void {
       });
     });
 
+    describe("when two operators read the overview", () => {
+      /** @scenario "The server says which sessions are the reader's own" */
+      it("marks only each reader's own agent's request as theirs", async () => {
+        const w = world();
+        w.state.passkeys.add(PEDRO);
+        const { requestId } = await pending(w, ["org:metadata"]);
+        const ownership = async (userId: string) =>
+          (await w.app.overview(w.operator(userId))).sessions.find(
+            (session) => session.requestId === requestId,
+          )?.isOwnedByViewer;
+
+        await expect(ownership(OLIVIA)).resolves.toBe(true);
+        await expect(ownership(PEDRO)).resolves.toBe(false);
+      });
+    });
+
     describe("when an operator enrols an agent", () => {
       /** @scenario "An operator without a passkey cannot enrol an agent" */
       it("refuses an operator with no passkey and mints nothing", async () => {
@@ -374,6 +390,7 @@ function scenarios(backend: Backend): void {
       });
 
       /** @scenario "An approval lands in the customer's audit log and notifies the other operators" */
+      /** @scenario "A customer's audit log shows the staff agent's network, not its machine" */
       it("writes staffAccess.approved to ACME's log and emails the other operators", async () => {
         const w = world();
         const { requestId } = await pending(w, ["org:support"]);
@@ -388,6 +405,7 @@ function scenarios(backend: Backend): void {
             organizationId: ACME.id,
             action: "staffAccess.approved",
             userId: OLIVIA,
+            ipAddress: "203.0.113.0/24",
             metadata: expect.objectContaining({
               principal: "LangWatch Support",
               approvedBy: expect.objectContaining({ name: "Olivia" }),
@@ -520,6 +538,7 @@ function scenarios(backend: Backend): void {
         ).resolves.toBe("staff_spend_not_approved");
       });
 
+      /** @scenario "A customer's audit log shows the staff agent's network, not its machine" */
       it("admits a spending route once spend was approved and writes staffAccess.write", async () => {
         const w = world();
         const { requestId } = await redeemed(w, { scopes: ["org:support"], spendApproved: true });
@@ -541,6 +560,7 @@ function scenarios(backend: Backend): void {
           action: "staffAccess.write",
           organizationId: ACME.id,
           userId: OLIVIA,
+          ipAddress: "203.0.113.0/24",
           metadata: { principal: "LangWatch Support", reason: "fix ACME's broken evaluator" },
         });
         await expect(w.repositories.events.findByRequest({ requestId })).resolves.toEqual([

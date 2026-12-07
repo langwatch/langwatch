@@ -261,15 +261,17 @@ export const NO_ACCOUNT_COLUMNS: CodingAgentAccountColumns = Object.freeze({
 });
 
 /**
- * One durable row in the ordered coding-agent session-event read model. `aiUnits` (00123) and
- * the account columns (00136) are written for the pull-request read and LWQL queries, not part
- * of the events answer.
+ * One durable row in the ordered coding-agent session-event read model. `aiUnits` (00123), the
+ * account columns (00136) and the custom attributes (00140) are written for the pull-request read
+ * and LWQL queries, not part of the events answer.
  */
 const codingAgentSessionEventRecordSchemaDefinition = codingAgentSessionEventSchema
   .safeExtend({
     tenantId: z.string(),
     aiUnits: z.number(),
     ...codingAgentAccountColumnsSchema.shape,
+    /** The set a declaration row declares; `{}` on every other row. */
+    attributes: z.record(z.string(), z.string()),
   })
   .strict();
 export interface CodingAgentSessionEventRecordSchema extends Named<
@@ -599,7 +601,14 @@ export interface CodingAgentSessionListRowSchema extends Named<
 export const codingAgentSessionListRowSchema: CodingAgentSessionListRowSchema =
   codingAgentSessionListRowSchemaDefinition;
 
-const codingAgentSessionsListInputSchemaDefinition = z.object({ projectId: z.string() }).strict();
+/** A picked period scopes each row's tokens and cost to the model calls inside it. */
+const codingAgentSessionsUsageWindowSchema = z
+  .object({ fromMs: z.number().int(), toMs: z.number().int() })
+  .strict();
+
+const codingAgentSessionsListInputSchemaDefinition = z
+  .object({ projectId: z.string(), usageWindow: codingAgentSessionsUsageWindowSchema.optional() })
+  .strict();
 export interface CodingAgentSessionsListInputSchema extends Named<
   typeof codingAgentSessionsListInputSchemaDefinition
 > {}

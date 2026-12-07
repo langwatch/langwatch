@@ -4,21 +4,42 @@
  * @see modules/instant-eval-judge/specs/instant-eval-scenario-judge.feature
  */
 
-import type { InstantEvalScenarioJudgeTool } from "@langwatch/instant-eval-judge-contract";
+import {
+  instantEvalTokenCountSchema,
+  type InstantEvalScenarioJudgeTool,
+} from "@langwatch/instant-eval-judge-contract";
 import { z } from "zod";
 
 /** JSON-schema keys the API refuses in a function's parameters. */
 const REFUSED_SCHEMA_KEYS: readonly string[] = ["$schema", "additionalProperties", "strict"];
 
-/** `value` without the refused keys at any depth; arrays and plain values pass through. */
+/** Keywords whose keys are names (a criterion may be called `strict`), each naming a schema. */
+const SCHEMAS_BY_NAME_KEYS: readonly string[] = ["properties", "$defs", "definitions"];
+
+/** `value` without the refused keywords at any depth; arrays and plain values pass through. */
 export function instantEvalGeminiSchemaOf(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(instantEvalGeminiSchemaOf);
-  if (typeof value !== "object" || value === null) return value;
+  if (!isRecord(value)) return value;
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key]) => !REFUSED_SCHEMA_KEYS.includes(key))
-      .map(([key, inner]) => [key, instantEvalGeminiSchemaOf(inner)]),
+      .map(([key, inner]) => [
+        key,
+        SCHEMAS_BY_NAME_KEYS.includes(key) && isRecord(inner)
+          ? schemasByNameOf(inner)
+          : instantEvalGeminiSchemaOf(inner),
+      ]),
   );
+}
+
+function schemasByNameOf(schemas: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(schemas).map(([name, schema]) => [name, instantEvalGeminiSchemaOf(schema)]),
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** One user turn and the tools, with a call of `allowed` (one name, or any offered) required. */
@@ -72,13 +93,18 @@ const responseSchema = z.object({
       }),
     )
     .optional(),
+});
+
+/** Read apart from the answer: a paid call of an unreadable shape still bills what it reports. */
+const usageEnvelopeSchema = z.object({
   usageMetadata: z
     .object({
-      promptTokenCount: z.number().optional(),
-      candidatesTokenCount: z.number().optional(),
-      thoughtsTokenCount: z.number().optional(),
+      promptTokenCount: instantEvalTokenCountSchema,
+      candidatesTokenCount: instantEvalTokenCountSchema,
+      thoughtsTokenCount: instantEvalTokenCountSchema,
     })
-    .optional(),
+    .optional()
+    .catch(undefined),
 });
 
 type GeminiReading = Readonly<{
@@ -90,15 +116,18 @@ type GeminiReading = Readonly<{
 }>;
 
 export function readInstantEvalGeminiAnswer(body: unknown): GeminiReading {
+  const usage = usageEnvelopeSchema.safeParse(body).data?.usageMetadata;
+  const tokens = {
+    inputTokens: usage?.promptTokenCount ?? 0,
+    outputTokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
+  };
   const parsed = responseSchema.safeParse(body);
-  if (!parsed.success) return { calls: [], inputTokens: 0, outputTokens: 0 };
-  const usage = parsed.data.usageMetadata;
+  if (!parsed.success) return { calls: [], ...tokens };
   const parts = parsed.data.candidates?.[0]?.content?.parts ?? [];
   return {
     calls: parts.flatMap(({ functionCall }) =>
       functionCall ? [{ name: functionCall.name, args: functionCall.args ?? {} }] : [],
     ),
-    inputTokens: usage?.promptTokenCount ?? 0,
-    outputTokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
+    ...tokens,
   };
 }

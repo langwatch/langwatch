@@ -19,6 +19,7 @@ import {
   connectorBlockOutputs,
   connectorBlockWorkflow,
   connectorCallReply,
+  connectorCallState,
   connectorCodeTimeoutMs,
   connectorIdempotencyKey,
   connectorSetupAnswer,
@@ -35,12 +36,17 @@ import type { ScenarioHookCaller } from "./scenario-run-hooks.service.ts";
 
 type HookKind = Exclude<ConnectorBlockKind, "call">;
 
+/** One turn as the call block gets it. */
+export type ConnectorTurn = { message: string; history: ConnectorMessage[] };
+
 type ScenarioConnectorOptions = {
   config: ConnectorAgentData;
   channel: ConnectorBlockChannel;
   projectApiKey: string;
   parameters?: RunParameterValues;
   run?: ConnectorRun;
+  /** The conversation id the scenario plays its turns under; absent outside a scenario run. */
+  threadId?: string;
   /** Fixed in a test; a fresh id per run otherwise. */
   attemptId?: string;
 };
@@ -56,6 +62,7 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
   private readonly projectApiKey: string;
   private readonly parameters: RunParameterValues;
   private readonly run: ConnectorRun;
+  private readonly threadId: string | undefined;
   private readonly attemptId: string;
   private state: ConnectorObject | null = null;
   private turnCount = 0;
@@ -70,6 +77,7 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
     this.projectApiKey = options.projectApiKey;
     this.parameters = options.parameters ?? {};
     this.run = options.run ?? {};
+    this.threadId = options.threadId;
     this.attemptId = options.attemptId ?? generate("hookattempt").toString();
   }
 
@@ -82,7 +90,7 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
     return { setup: Boolean(setup) || refusal !== undefined, teardown: Boolean(teardown) };
   }
 
-  /** What setup returned as the run's state, which turns, the simulated user and the judge see. */
+  /** The run's state: setup's, or the last call's update. Turns, user and judge see it. */
   get runState(): ConnectorObject | null {
     return this.state;
   }
@@ -122,10 +130,11 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
   }
 
   /**
-   * Runs the call block for one turn and answers its reply, scrubbed of secrets.
-   * @throws ConnectorBlockError when the block fails, times out or returns no reply.
+   * Runs the call block for one turn and answers its reply, scrubbed of secrets. A `state` it
+   * returns, scrubbed, replaces the run's state for later calls, teardown and the judge.
+   * @throws ConnectorBlockError when the block fails, times out, returns no reply or a bad state.
    */
-  async callTurn(turn: { message: string; history: ConnectorMessage[] }): Promise<string> {
+  async callTurn(turn: ConnectorTurn): Promise<string> {
     return this.scrubbingFailures(async () => {
       const outputs = await this.runBlock({
         kind: "call",
@@ -139,6 +148,8 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
         outputs,
         scrubbed: (value) => this.activeScrubber.json(value),
       });
+      const state = connectorCallState(outputs);
+      if (state) this.state = this.scrubbed(state);
       return this.scrub(reply);
     });
   }
@@ -170,13 +181,14 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
     kind: ConnectorBlockKind;
     block: ConnectorAgentData["call"];
     timeoutMs: number;
-    turn?: { message: string; history: ConnectorMessage[] };
+    turn?: ConnectorTurn;
     turnIndex?: number;
   }): Promise<ConnectorObject> {
     if (this.config.refusal !== undefined) throw this.refusal(kind);
     const input = connectorBlockInput({
       kind,
       run: this.run,
+      threadId: this.threadId,
       idempotencyKey: connectorIdempotencyKey({
         run: this.run,
         attemptId: this.attemptId,
@@ -184,9 +196,8 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
         turn: turnIndex,
       }),
       params: this.parameters,
-      rows: this.config.rows,
       state: this.state,
-      ...(turn ? { turn } : {}),
+      ...(turn ? { turn: { message: turn.message, history: turn.history } } : {}),
     });
     const workflow = connectorBlockWorkflow({
       workflowId: `scenario-connector-${this.config.agentId}-${kind}`,

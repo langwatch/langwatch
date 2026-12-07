@@ -19,6 +19,22 @@ const fields = {
   counterpartOrganizationId: null,
   counterpartOrganizationName: null,
   copyGrant: [] as string[],
+  subjectUserIds: [] as string[],
+  subjectBases: [] as {
+    userId: string;
+    basis: string;
+    liftUnfinished: boolean;
+    suspension: "none" | "open" | "lifted";
+  }[],
+  bannedDomains: [] as string[],
+  plusAddressDomains: [] as string[],
+  plusAddressChange: null as "allow" | "remove" | null,
+  leaseMinutes: null as number | null,
+  featureFlagRule: null as {
+    flagKey: string;
+    enabled: boolean;
+    organizationIds: readonly string[];
+  } | null,
   reason: "fix the evaluator",
   machine: "laptop",
   requestIp: "203.0.113.7",
@@ -28,6 +44,148 @@ const fields = {
 };
 
 describe("approvalChallengeOf", () => {
+  /** @scenario "The passkey signs the lease length" */
+  it("signs a lease's length and leaves every other request's hash as it was", () => {
+    const lease = { ...fields, scopes: ["ops:lease"], functions: [], leaseMinutes: 240 };
+    expect(approvalChallengeOf(lease)).not.toBe(
+      approvalChallengeOf({ ...lease, leaseMinutes: 60 }),
+    );
+    expect(approvalChallengeOf(fields)).toBe("wl2btGn5GmJe5bEOW8fAB_I28W4i2aTrvacfskXIknQ");
+  });
+
+  /** @scenario "The passkey signs the flag, the value and every organization" */
+  it("signs the flag, the value and every organization, in any order, and leaves other hashes unchanged", () => {
+    const featureFlagRule = {
+      flagKey: "release_pii_redaction_model_free",
+      enabled: true,
+      organizationIds: ["org_acme", "org_globex"],
+    };
+    const rule = {
+      ...fields,
+      scopes: ["platform:feature-flag-rule"],
+      functions: [],
+      featureFlagRule,
+    };
+    const signed = approvalChallengeOf(rule);
+    expect(
+      approvalChallengeOf({
+        ...rule,
+        featureFlagRule: { ...featureFlagRule, organizationIds: ["org_globex", "org_acme"] },
+      }),
+    ).toBe(signed);
+    for (const other of [
+      { ...featureFlagRule, flagKey: "release_pii_redaction_model_enabled" },
+      { ...featureFlagRule, enabled: false },
+      { ...featureFlagRule, organizationIds: ["org_acme"] },
+      { ...featureFlagRule, organizationIds: ["org_acme", "org_globex", "org_initech"] },
+    ]) {
+      expect(approvalChallengeOf({ ...rule, featureFlagRule: other })).not.toBe(signed);
+    }
+    expect(approvalChallengeOf({ ...fields, featureFlagRule: null })).toBe(
+      approvalChallengeOf(fields),
+    );
+  });
+
+  /** @scenario "The passkey signs the change and every domain" */
+  it("signs the change and every plus-address domain, in any order, and leaves other hashes unchanged", () => {
+    const plus = {
+      ...fields,
+      scopes: ["signup:allow-plus-domain"],
+      functions: [],
+      organizationId: null,
+      organizationName: null,
+      plusAddressDomains: ["a.example", "b.example"],
+      plusAddressChange: "allow" as const,
+    };
+    const signed = approvalChallengeOf(plus);
+
+    expect(approvalChallengeOf({ ...plus, plusAddressChange: "remove" })).not.toBe(signed);
+    for (const plusAddressDomains of [
+      ["a.example"],
+      ["a.example", "b.example", "c.example"],
+      ["a.example", "c.example"],
+    ]) {
+      expect(approvalChallengeOf({ ...plus, plusAddressDomains })).not.toBe(signed);
+    }
+    expect(approvalChallengeOf({ ...plus, plusAddressDomains: ["b.example", "a.example"] })).toBe(
+      signed,
+    );
+    expect(approvalChallengeOf(fields)).toBe("wl2btGn5GmJe5bEOW8fAB_I28W4i2aTrvacfskXIknQ");
+  });
+
+  /** @scenario "The passkey signs every domain to ban" */
+  it("signs every domain a ban-domain request names, in any order, and leaves other hashes unchanged", () => {
+    const ban = {
+      ...fields,
+      scopes: ["signup:ban-domain"],
+      bannedDomains: ["a.example", "b.example"],
+    };
+    const signed = approvalChallengeOf(ban);
+    expect(approvalChallengeOf({ ...ban, bannedDomains: ["b.example", "a.example"] })).toBe(signed);
+    for (const bannedDomains of [
+      ["a.example", "c.example"],
+      ["a.example"],
+      ["a.example", "b.example", "c.example"],
+    ]) {
+      expect(approvalChallengeOf({ ...ban, bannedDomains })).not.toBe(signed);
+    }
+    expect(approvalChallengeOf({ ...fields, bannedDomains: [] })).toBe(approvalChallengeOf(fields));
+  });
+
+  /** @scenario "The passkey signs every person to suspend" */
+  it("signs every person a suspend request names, in any order, and leaves other hashes unchanged", () => {
+    const suspend = {
+      ...fields,
+      scopes: ["account:suspend"],
+      subjectUserIds: ["user_sam", "user_tom"],
+    };
+    const signed = approvalChallengeOf(suspend);
+    expect(approvalChallengeOf({ ...suspend, subjectUserIds: ["user_tom", "user_sam"] })).toBe(
+      signed,
+    );
+    for (const subjectUserIds of [
+      ["user_sam", "user_ravi"],
+      ["user_sam"],
+      ["user_sam", "user_tom", "user_ravi"],
+    ]) {
+      expect(approvalChallengeOf({ ...suspend, subjectUserIds })).not.toBe(signed);
+    }
+    expect(approvalChallengeOf({ ...fields, subjectUserIds: [] })).toBe(
+      approvalChallengeOf(fields),
+    );
+  });
+
+  /** @scenario "The passkey signs each person's suspension as it is when they sign" */
+  it("signs each person's basis and an unfinished lift, in any order", () => {
+    const sam = {
+      userId: "user_sam",
+      basis: "suspension_a:open",
+      liftUnfinished: false,
+      suspension: "open" as const,
+    };
+    const tom = {
+      userId: "user_tom",
+      basis: "none",
+      liftUnfinished: false,
+      suspension: "none" as const,
+    };
+    const suspend = {
+      ...fields,
+      scopes: ["account:suspend"],
+      subjectUserIds: ["user_sam", "user_tom"],
+      subjectBases: [sam, tom],
+    };
+    const signed = approvalChallengeOf(suspend);
+    expect(approvalChallengeOf({ ...suspend, subjectBases: [tom, sam] })).toBe(signed);
+    for (const changed of [
+      { ...sam, basis: "suspension_a:lifted" },
+      { ...sam, basis: "suspension_b:open" },
+      { ...sam, liftUnfinished: true },
+    ]) {
+      expect(approvalChallengeOf({ ...suspend, subjectBases: [changed, tom] })).not.toBe(signed);
+    }
+  });
+
   it("is the same for the same fields in any scope order", () => {
     expect(approvalChallengeOf(fields)).toBe(
       approvalChallengeOf({ ...fields, scopes: ["org:content", "org:support"] }),

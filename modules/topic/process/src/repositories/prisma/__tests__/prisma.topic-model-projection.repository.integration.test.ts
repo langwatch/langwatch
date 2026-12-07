@@ -22,6 +22,7 @@ import {
   type TopicModelData,
   TopicModelFoldProjection,
 } from "../../../eventing/topic-model.projection.ts";
+import { PrismaTopicClusteringRepository } from "../prisma.topic-clustering.repository.ts";
 import {
   PrismaTopicModelProjectionRepository,
   type TopicModelProjectionDatabase,
@@ -114,6 +115,7 @@ describe.skipIf(!databaseUrl)("Prisma topic model projection store", () => {
   let failOnUpsertChunk = 0;
   let upsertChunk = 0;
   let repository: PrismaTopicModelProjectionRepository;
+  let clustering: PrismaTopicClusteringRepository;
   let fold: TopicModelFoldProjection;
 
   beforeAll(async () => {
@@ -137,6 +139,7 @@ describe.skipIf(!databaseUrl)("Prisma topic model projection store", () => {
       topicModelProjection: prisma.topicModelProjection,
     };
     repository = PrismaTopicModelProjectionRepository.create({ database });
+    clustering = PrismaTopicClusteringRepository.create({ database: prisma });
     fold = TopicModelFoldProjection.create({ store: repository });
 
     await prisma.organization.create({
@@ -208,6 +211,29 @@ describe.skipIf(!databaseUrl)("Prisma topic model projection store", () => {
 
       expect(await storedTopics()).toEqual(topics.toSorted(byId));
       expect(await cursorEventId()).toBe("event-1");
+    });
+  });
+
+  describe("when the clustering reads ask about a stored model", () => {
+    it("answers the stored record's time as the cursor and its topics as the rows", async () => {
+      const topics = model("event-cursor", { parents: 2, children: 2 });
+      const occurredAt = Date.UTC(2026, 8, 15, 9, 0);
+
+      await repository.store({ ...projection("event-cursor", topics), occurredAt }, context);
+
+      await expect(clustering.findTopicModelCursor(projectId)).resolves.toEqual({
+        id: expect.any(String),
+        occurredAtMs: occurredAt,
+      });
+      const index = await clustering.findTopicIndexRows(projectId);
+      expect(index.map((row) => row.id).toSorted()).toEqual(topics.map((t) => t.id).toSorted());
+      const roots = await clustering.findModelTopics(projectId);
+      expect(roots.map((row) => row.id).toSorted()).toEqual(
+        topics
+          .filter((t) => t.parentId === null)
+          .map((t) => t.id)
+          .toSorted(),
+      );
     });
   });
 

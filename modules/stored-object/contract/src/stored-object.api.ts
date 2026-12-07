@@ -10,6 +10,12 @@ import type {
 import type { StoredObjectReference } from "./references.ts";
 import type { StoredObjectStorageDestination } from "./storage-uri.ts";
 import type {
+  ImageProxySealOwner,
+  ImageProxySealsInput,
+  ImageProxyUrls,
+  SignedImageProxyRequest,
+} from "./stored-object-file-route.ts";
+import type {
   StoredObjectsDeleteInput,
   StoredObjectsDeleteOutput,
   StoredObjectsGetInput,
@@ -161,6 +167,15 @@ export interface StoredObjectApi {
   deleteOwnedBy(input: {
     projectId: StoredObjectProjectId;
   }): Promise<DeleteProjectStoredObjectsResult>;
+  /**
+   * Erases what these owners hold (ADR-217): ends their links, deletes each object no other owner
+   * holds. Safe to repeat; throws when an object could not be deleted, so the caller retries.
+   */
+  deleteOwnerObjects(input: {
+    projectId: StoredObjectProjectId;
+    ownerKind: string;
+    ownerIds: readonly string[];
+  }): Promise<{ deletedObjects: number }>;
   /** The owner's upgrade step: links objects stored before owner links (ADR-002 Consequences). */
   linkUnownedObjects(input: LinkUnownedStoredObjectsInput): Promise<LinkUnownedStoredObjectsResult>;
   /**
@@ -194,6 +209,23 @@ export interface StoredObjectApi {
     objectId: string;
     signature: string;
   }): Promise<StoredObjectSignedContent>;
+  /**
+   * For share: a seal per outside web address, naming that address, link and project. Each
+   * lapses within the hour and never after `notAfter`. Share serves the picture route.
+   */
+  sealImageProxyAddresses(input: ImageProxySealsInput): Promise<ImageProxyUrls>;
+  /**
+   * The link and project a seal names, counting the ask per link and caller first, so share's
+   * liveness read stays behind the limit. 401 if it does not open or has lapsed, 429 past it.
+   */
+  openImageProxySeal(
+    input: SignedImageProxyRequest & { callerAddress: string | null },
+  ): Promise<ImageProxySealOwner>;
+  /**
+   * The outside picture a seal names, fetched behind the fence. It neither counts nor asks
+   * whether the link is live: call it only after `openImageProxySeal` and share's liveness check.
+   */
+  proxySignedImage(input: SignedImageProxyRequest): Promise<Response>;
   /** Throws `StoredObjectNotFoundError` when the project holds no such row. */
   readById(input: { projectId: string; id: string }): Promise<StoredObjectFileRead>;
   /** Throws `StoredObjectNotFoundError` when no instance holds the id. */

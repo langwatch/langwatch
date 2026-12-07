@@ -28,9 +28,11 @@ import type {
   GatewayTransactionRepository,
 } from "../../../repositories/gateway-transaction.repository.ts";
 import type { GatewayVirtualKeyRepository } from "../../../repositories/gateway-virtual-key.repository.ts";
+import type { VirtualKeyLineage } from "../../../rules/virtual-key-lineage.rules.ts";
 import type { GatewayGovernanceSignals } from "../../../services/gateway-governance-events.service.ts";
 import type { VirtualKeyBudgetService } from "./virtual-key-budget.service.ts";
 import type { GatewayVirtualKeyCrypto } from "./virtual-key-crypto.service.ts";
+import type { VirtualKeyLineageService } from "./virtual-key-lineage.service.ts";
 import {
   VirtualKeyValidationService,
   type CreatedVirtualKey,
@@ -58,6 +60,7 @@ export class VirtualKeyProvisioningService {
   private readonly validation: VirtualKeyValidationService;
   private readonly budgets: VirtualKeyBudgetService;
   private readonly governanceSignals?: GatewayGovernanceSignals;
+  private readonly lineages: VirtualKeyLineageService;
 
   private constructor({
     transactions,
@@ -68,6 +71,7 @@ export class VirtualKeyProvisioningService {
     validation,
     budgets,
     governanceSignals,
+    lineages,
   }: {
     transactions: GatewayTransactionRepository;
     repository: GatewayVirtualKeyRepository;
@@ -77,6 +81,7 @@ export class VirtualKeyProvisioningService {
     validation: VirtualKeyValidationService;
     budgets: VirtualKeyBudgetService;
     governanceSignals?: GatewayGovernanceSignals;
+    lineages: VirtualKeyLineageService;
   }) {
     this.transactions = transactions;
     this.repository = repository;
@@ -86,6 +91,7 @@ export class VirtualKeyProvisioningService {
     this.validation = validation;
     this.budgets = budgets;
     this.governanceSignals = governanceSignals;
+    this.lineages = lineages;
   }
 
   static create(input: {
@@ -97,6 +103,7 @@ export class VirtualKeyProvisioningService {
     validation: VirtualKeyValidationService;
     budgets: VirtualKeyBudgetService;
     governanceSignals?: GatewayGovernanceSignals;
+    lineages: VirtualKeyLineageService;
   }): VirtualKeyProvisioningService {
     return new VirtualKeyProvisioningService({
       transactions: input.transactions,
@@ -107,6 +114,7 @@ export class VirtualKeyProvisioningService {
       validation: input.validation,
       budgets: input.budgets,
       governanceSignals: input.governanceSignals,
+      lineages: input.lineages,
     });
   }
 
@@ -114,6 +122,7 @@ export class VirtualKeyProvisioningService {
     if (input.scopes.length === 0) {
       throw new VirtualKeyScopesRequiredError();
     }
+    const lineage = await this.lineages.lineageForCreate(input);
 
     const config = virtualKeyConfigSchema.parse({
       ...defaultVirtualKeyConfig(),
@@ -147,6 +156,7 @@ export class VirtualKeyProvisioningService {
       .run((tx) =>
         this.applyCreate({
           input,
+          lineage,
           config,
           hashedSecret,
           displayPrefix,
@@ -174,6 +184,7 @@ export class VirtualKeyProvisioningService {
   /** The write itself: the key row, its optional cap, and the records of its creation. */
   private async applyCreate({
     input,
+    lineage,
     config,
     hashedSecret,
     displayPrefix,
@@ -182,6 +193,7 @@ export class VirtualKeyProvisioningService {
     tx,
   }: {
     input: CreateVirtualKeyInput;
+    lineage: VirtualKeyLineage;
     config: VirtualKeyConfig;
     hashedSecret: string;
     displayPrefix: string;
@@ -198,6 +210,8 @@ export class VirtualKeyProvisioningService {
         hashedSecret,
         displayPrefix,
         principalUserId: input.principalUserId,
+        lineageUserId: lineage.userId,
+        lineageApiKeyId: lineage.apiKeyId,
         config,
         externalId: input.externalId ?? null,
         // Metadata REPLACES rather than merges: a merge cannot express
@@ -242,6 +256,8 @@ export class VirtualKeyProvisioningService {
       },
       tx,
     );
+    // Asked again just before the commit, so only the commit separates the check from the write.
+    await this.lineages.refuseInSuspendedOrganization({ organizationId: input.organizationId });
 
     return vk;
   }

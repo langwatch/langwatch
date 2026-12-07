@@ -259,3 +259,27 @@ Feature: Model → provider routing via VK config
       When a request arrives on /v1/chat/completions
       Then the route pins no provider
       And the resolved model decides which credential serves the request
+
+    @unit
+    Scenario: A Vertex credential that is not a service account key is refused before dispatch
+      Given a key with a Vertex credential whose JSON is not a service account key
+      When a request reaches the Vertex provider
+      Then the request is refused as a bad request naming the service account key
+      And no call is made to Google
+
+    @unit
+    Scenario: Studio and workflow calls to Vertex AI use the provider's saved service account key
+      Given a Vertex provider with a saved service account key
+      And the key reaches the gateway from the control plane, from Studio and workflows, or from /go/proxy
+      When a request reaches the Vertex provider
+      Then the call to Google signs in with that service account key
+      And the key is checked as a service account key before dispatch, on every route
+      And any other value, a key file path included, is refused as a bad request
+
+    @unit
+    Scenario: A Vertex credential with no service account key is refused, never served by the gateway's own Google login
+      Given a key with a Vertex credential that carries no service account key
+      And the key field is empty or missing under auth_credentials, vertex_credentials and the key slot
+      When a request reaches the Vertex provider
+      Then the request is refused as a bad request naming the service account key
+      And no call is made to Google with the gateway's own Google credentials

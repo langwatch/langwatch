@@ -344,6 +344,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
 
   .post("/virtual-keys", "postApiGatewayV1VirtualKeys")
   .keepsRecords()
+  .mintsCredential()
   .withAudit("virtualKeys.create")
   .withCredential("api_key")
   .withInput(gatewayCreateVirtualKeySchema)
@@ -377,9 +378,8 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   })
   .withMiddlewareContext(gatewayVirtualKeyCaller)
   .handle(async ({ app, input }, caller) => {
-    const { actor, actorUserId, organizationId, projectId } = await app.getVirtualKeyCaller({
-      caller,
-    });
+    const { actor, actorUserId, organizationId, projectId, requestedBy } =
+      await app.getVirtualKeyCaller({ caller });
     const scopes = scopesFromWire(input.scopes, projectId);
     await app.authorizeVirtualKeyCreate({
       actor,
@@ -405,6 +405,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       metadata: input.metadata,
       actorUserId,
       revealOnce: input.reveal_once === true,
+      requestedBy,
     });
     return createdVirtualKeyWire(await app.toVirtualKeySnakeDto(minted.virtualKey), minted);
   })
@@ -512,6 +513,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
 
   .post("/virtual-keys/:id/rotate", "postApiGatewayV1VirtualKeysByIdRotate")
   .keepsRecords()
+  .mintsCredential()
   .withAudit("virtualKeys.rotate")
   .withCredential("api_key")
   .withParams(gatewayIdParamsSchema)

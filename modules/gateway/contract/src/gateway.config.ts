@@ -1,5 +1,7 @@
 import {
+  allowedProxyHosts,
   allowLoopbackVoiceProviders,
+  blockLocalHttpCalls,
   Config,
   foldCacheTtlSeconds,
   gatewayAddressOf,
@@ -7,6 +9,7 @@ import {
   gatewayLegacyUrl,
   gatewayPublicUrl,
   isSaas,
+  nodeEnvironment,
   publicBaseUrl,
   type ConfigOf,
 } from "@langwatch/config";
@@ -35,11 +38,16 @@ export const gatewayConfig = Config.define((c) => ({
   baseUrl: gatewayLegacyUrl,
   /** Where apps outside the deployment reach the gateway. */
   publicUrl: gatewayPublicUrl,
-  /** The process's own leaf, read here only to pick the browser's default address. */
+  /** The process's own leaf: picks the browser's default address, and gates the fence check. */
   isSaas,
+  /** `production` with `isSaas` is a hosted deployment, which refuses to boot without the fence. */
+  nodeEnvironment,
   /** Dev only: an ElevenLabs row may name a loopback stand-in. */
   allowLoopbackVoiceProviders,
   foldCacheTtlSeconds,
+  /** The outbound address fence an A2A target URL is checked against at save time. */
+  blockLocalHttpCalls,
+  allowedProxyHosts,
 }));
 
 export type GatewayServerConfig = ConfigOf<typeof gatewayConfig>;
@@ -51,7 +59,15 @@ export const GATEWAY_SECRET_ENVS = [
   "LW_VIRTUAL_KEY_PEPPER",
 ] as const;
 
-export type GatewaySecretEnv = (typeof GATEWAY_SECRET_ENVS)[number];
+/** The rotation values each side also accepts while its secret rotates; optional. */
+export const GATEWAY_PREVIOUS_SECRET_ENVS = [
+  "LW_GATEWAY_INTERNAL_SECRET_PREVIOUS",
+  "LW_GATEWAY_JWT_SECRET_PREVIOUS",
+] as const;
+
+export type GatewaySecretEnv =
+  | (typeof GATEWAY_SECRET_ENVS)[number]
+  | (typeof GATEWAY_PREVIOUS_SECRET_ENVS)[number];
 
 /**
  * The shortest value accepted, in characters — 32 bytes of hex is 64, and the
@@ -86,6 +102,7 @@ export function assertGatewaySecretsAllOrNone(source: Readonly<Record<string, un
     const raw = source[env];
     return typeof raw === "string" ? raw.trim() : "";
   };
+  assertPreviousGatewaySecretsUsable(source);
   const present = GATEWAY_SECRET_ENVS.filter((env) => stated(env) !== "");
   if (present.length === 0) return;
 
@@ -109,6 +126,55 @@ export function assertGatewaySecretsAllOrNone(source: Readonly<Record<string, un
       `gateway needs none. Generate each value with: ${GATEWAY_SECRET_GENERATE_COMMAND}`,
     missing,
   );
+}
+
+/**
+ * A set previous secret shorter than the floor is a placeholder such as
+ * "unset", which would admit anyone who signs with it: refused at boot.
+ */
+export function assertPreviousGatewaySecretsUsable(
+  source: Readonly<Record<string, unknown>>,
+): void {
+  const short = GATEWAY_PREVIOUS_SECRET_ENVS.filter((name) => {
+    const raw = source[name];
+    const value = typeof raw === "string" ? raw.trim() : "";
+    return value !== "" && value.length < GATEWAY_SECRET_MIN_LENGTH;
+  });
+  if (short.length === 0) return;
+
+  throw new GatewaySecretsConfigurationError(
+    `${short.join(", ")} ${short.length === 1 ? "is" : "are"} shorter than the minimum of ` +
+      `${GATEWAY_SECRET_MIN_LENGTH} characters. Unset it, or set it to the old secret it replaces.`,
+    short,
+  );
+}
+
+/** The refusal a hosted control plane gives when the outbound address fence is not on. */
+export class GatewayEgressConfigurationError extends Error {
+  override readonly name = "GatewayEgressConfigurationError";
+  readonly env = "BLOCK_LOCAL_HTTP_CALLS";
+}
+
+/**
+ * A hosted production deployment refuses to boot with BLOCK_LOCAL_HTTP_CALLS unset or false, as
+ * the Go gateway does off a local ENVIRONMENT, so a missing variable cannot open the private
+ * network. Self-hosted and development keep today's default (specs/security/ssrf-blocking.feature).
+ */
+export function assertHostedEgressFence({
+  isSaas,
+  nodeEnvironment,
+  blockLocalHttpCalls,
+}: Pick<GatewayServerConfig, "isSaas" | "nodeEnvironment" | "blockLocalHttpCalls">): void {
+  if (!isSaas || nodeEnvironment !== "production" || blockLocalHttpCalls) return;
+  throw new GatewayEgressConfigurationError(
+    "A hosted deployment (IS_SAAS, NODE_ENV=production) requires BLOCK_LOCAL_HTTP_CALLS=true: " +
+      "without it, customer-supplied URLs could reach private and loopback addresses.",
+  );
+}
+
+/** Whether a previous secret may be accepted beside the current one: set and over the floor. */
+export function isUsablePreviousGatewaySecret(value: string | undefined): value is string {
+  return (value?.trim().length ?? 0) >= GATEWAY_SECRET_MIN_LENGTH;
 }
 
 /** Where this deployment reaches the gateway, and where the gateway should reach back. */

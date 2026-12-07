@@ -168,6 +168,9 @@
       "path": "../../enterprise/modules/enterprise-gateway/process/tsconfig.build.json"
     },
     {
+      "path": "../../enterprise/modules/digest/process/tsconfig.build.json"
+    },
+    {
       "path": "../../enterprise/modules/demo-data/process/tsconfig.build.json"
     },
     {
@@ -222,6 +225,9 @@
       "path": "../../modules/agent/process/tsconfig.build.json"
     },
     {
+      "path": "../../modules/account-suspension/process/tsconfig.build.json"
+    },
+    {
       "path": "../../modules/user/contract/tsconfig.build.json"
     },
     {
@@ -252,6 +258,9 @@
       "path": "../../packages/module/tsconfig.build.json"
     },
     {
+      "path": "../../modules/log/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../modules/langy/contract/tsconfig.build.json"
     },
     {
@@ -274,9 +283,6 @@
     },
     {
       "path": "../../modules/automation/contract/tsconfig.build.json"
-    },
-    {
-      "path": "../../enterprise/modules/digest/process/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).

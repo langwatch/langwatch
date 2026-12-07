@@ -2,7 +2,11 @@ import { createHmac } from "node:crypto";
 
 import { normalizeIdentifierValue } from "@langwatch/identity-contract";
 import { createLogger } from "@langwatch/observability";
-import type { SignUpVerdict } from "@langwatch/organization-contract";
+import {
+  type OrganizationApi,
+  signUpRefusalFor,
+  type SignUpVerdict,
+} from "@langwatch/organization-contract";
 import type { UserApi } from "@langwatch/user-contract";
 import type { GenericEndpointContext } from "better-auth";
 import { APIError, getSessionFromCtx } from "better-auth/api";
@@ -13,10 +17,11 @@ import type { BetterAuthAnnouncements } from "../better-auth.channel.ts";
 /** Everything the passkey ceremony asks of the user directory. */
 export type PasskeySignUpDirectory = Pick<UserApi, "findByEmail" | "createPasskeyUser">;
 
-/** Whether the installation admits a new account for an address. */
+/** Whether the installation admits a new account for an address, and its one screening. */
 export type PasskeySignUpPolicy = Readonly<{
   checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
-}>;
+}> &
+  Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
 
 /** The mailbox proof a spent confirmation link minted: checked before the ceremony,
  *  spent after it. */
@@ -42,9 +47,6 @@ export const PASSKEY_SIGNUP_VERIFICATION_REQUIRED = "VERIFICATION_REQUIRED";
 
 /** A signed-in browser ran the sign-up ceremony for some other address. */
 export const PASSKEY_SIGNUP_ALREADY_SIGNED_IN = "ALREADY_SIGNED_IN";
-
-/** The installation restricts who may create an account, and this address is not admitted. */
-export const PASSKEY_SIGNUP_RESTRICTED = "auth_sign_up_restricted";
 
 /** Main's code for an address that must use its organization's sign-in method. */
 export const PASSKEY_SIGNUP_NOT_LOCAL = "REGISTRATION_NOT_ALLOWED";
@@ -174,10 +176,8 @@ async function refuseIfPolicyRefuses({
   const verdict = await policy.checkSignUp({ email });
   if (verdict.allowed) return;
 
-  throw new APIError("FORBIDDEN", {
-    code: PASSKEY_SIGNUP_RESTRICTED,
-    message: "Accounts on this installation are created by invitation.",
-  });
+  const refusal = signUpRefusalFor({ reason: verdict.reason });
+  throw new APIError("FORBIDDEN", { code: refusal.code, message: refusal.message });
 }
 
 /**
@@ -262,14 +262,21 @@ function createAfterVerification({
     await refuseIfRegistered({ users, email: resolvedEmail });
     // Before the proof is spent: a refused address keeps its link.
     await refuseIfPolicyRefuses({ policy, email: resolvedEmail });
-
     // Spent before anything is written: the proof is the authority to enrol.
     if (!(await verification.claimAddressProof({ token: addressProof, email: resolvedEmail }))) {
       logger.info("a passkey sign-up finished without a live address proof; nothing was created");
       throw verificationRequired();
     }
+    // Once per sign-up, after the claim as on the email door, so a lost race stores no attempt.
+    const screening = await policy.screenSignUp({ email: resolvedEmail, door: "passkey" });
 
     const user = await users.createPasskeyUser({ email: resolvedEmail });
+    if (screening.outcome === "screened") {
+      await policy.linkSignUpScreening({
+        screeningId: screening.screening.screeningId,
+        userId: user.id,
+      });
+    }
     announcements.signUpNurturing({ userId: user.id });
 
     return {

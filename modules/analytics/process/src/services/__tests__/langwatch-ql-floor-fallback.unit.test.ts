@@ -3,18 +3,24 @@
  * A deployment whose floored twin is not provisioned yet (a rolling deploy) answers a floored read
  * as written, from the whole-history view, instead of refusing it.
  * @see specs/lwql/dedup-floor.feature
+ * @see specs/lwql/isolation.feature
  * @see modules/analytics/adrs/005-evaluation-metrics-dedup-floor.md
  */
 import {
+  ClickHouseUnavailableError,
   LangWatchQLProvisioningIncompleteError,
   LangWatchQLUnavailableError,
 } from "@langwatch/analytics-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ADMIT_EVERY_PLACEMENT,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
+import {
+  keyMapCheckingExecutor,
+  keyMapIncompleteRaised,
+} from "../../repositories/clickhouse/__tests__/lwql-key-map-refusal.fixture.ts";
 import {
   LangWatchQLExecutorRepository,
   type LangWatchQLExecutionRequest,
@@ -22,6 +28,14 @@ import {
 } from "../../repositories/langwatch-ql-executor.repository.ts";
 import { LangWatchQLService } from "../langwatch-ql.service.ts";
 import { EVERY_CATALOGUE_PERMISSION } from "./lwql-catalogue-access.fixture.ts";
+
+const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
+
+/** The ClickHouse client double the shipped executor sends through: `queryMock` answers. */
+vi.mock("@clickhouse/client", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createClient: () => ({ query: queryMock, close: async () => undefined }),
+}));
 
 const FLOORED_READ =
   "SELECT count() AS n FROM evaluation_metrics WHERE OccurredAt >= subtractDays(now(), 7) LIMIT 1";
@@ -58,7 +72,19 @@ class DeploymentWithout extends LangWatchQLExecutorRepository {
   }
 }
 
-async function run(executor: DeploymentWithout) {
+/** A pushed server that does not answer, as the executor refuses it once the gate has admitted. */
+class UnreachablePushedServer extends LangWatchQLExecutorRepository {
+  readonly sent: string[] = [];
+
+  execute(request: LangWatchQLExecutionRequest): Promise<LangWatchQLExecutionResult> {
+    this.sent.push(request.sql);
+    return Promise.reject(
+      new LangWatchQLUnavailableError({ reasons: [new ClickHouseUnavailableError()] }),
+    );
+  }
+}
+
+async function run(executor: LangWatchQLExecutorRepository) {
   const service = LangWatchQLService.create({
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
@@ -124,5 +150,36 @@ describe("given a deployment missing the view itself", () => {
     const refusal = await run(executor).catch((error: unknown) => error);
 
     expect((refusal as { code?: string }).code).toBe("lwql_unavailable");
+  });
+});
+
+describe("given an admitted run, its access model answered from the cache", () => {
+  describe("when the pushed route's server does not answer", () => {
+    /** @scenario "A run while the link is down is refused unavailable" */
+    it("is refused lwql_unavailable, without a second try as written", async () => {
+      const executor = new UnreachablePushedServer();
+
+      const refusal = await run(executor).catch((error: unknown) => error);
+
+      expect((refusal as { code?: string }).code).toBe("lwql_unavailable");
+      expect(executor.sent).toHaveLength(1);
+    });
+  });
+});
+
+describe("given a pushed organisation whose key map does not cover the run yet", () => {
+  describe("when the floored statement is refused for it", () => {
+    /** @scenario "A read the key map does not cover yet is refused, never sent as written" */
+    it("is refused lwql_unavailable, without a second try as written", async () => {
+      queryMock.mockReset();
+      queryMock.mockRejectedValue(keyMapIncompleteRaised());
+
+      const refusal = await run(keyMapCheckingExecutor()).catch((error: unknown) => error);
+
+      expect(refusal).toMatchObject({ code: "lwql_unavailable", retryable: true });
+      expect(queryMock).toHaveBeenCalledTimes(1);
+      const [request] = queryMock.mock.calls[0] as [{ query: string }];
+      expect(request.query).toContain("evaluation_metrics__floor(");
+    });
   });
 });

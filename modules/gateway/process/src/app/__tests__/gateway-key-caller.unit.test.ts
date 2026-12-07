@@ -68,7 +68,10 @@ async function gatewayApp(): Promise<GatewayModule> {
       baseUrl: undefined,
       publicUrl: undefined,
       isSaas: false,
+      nodeEnvironment: void 0,
       allowLoopbackVoiceProviders: false,
+      blockLocalHttpCalls: false,
+      allowedProxyHosts: [],
     },
     resources: new ResourceScope(),
     secrets: noSecrets,
@@ -218,6 +221,7 @@ describe("GatewayModule.getVirtualKeyCaller", () => {
   });
 
   describe("given an organization key that names no project", () => {
+    /** @scenario The virtual key routes name the key or person a create came in as */
     it("reaches its organization with no project, asking no permission", async () => {
       const app = await gatewayApp();
 
@@ -233,6 +237,7 @@ describe("GatewayModule.getVirtualKeyCaller", () => {
           organizationId: ORGANIZATION_ID,
         },
         actorUserId: "user_1",
+        requestedBy: { apiKeyId: "key_org", userId: "user_1" },
       });
       expectNoPermissionAsked();
     });
@@ -277,6 +282,7 @@ describe("GatewayModule.getVirtualKeyCaller", () => {
           organizationId: ORGANIZATION_ID,
         },
         actorUserId: "user_1",
+        requestedBy: { apiKeyId: "key_project", userId: "user_1" },
       });
       expectNoPermissionAsked();
     });
@@ -315,12 +321,14 @@ describe("GatewayModule.getVirtualKeyCaller", () => {
         projectId: PROJECT_ID,
         actor: { kind: "legacyProjectKey", projectId: PROJECT_ID },
         actorUserId: `svc_${PROJECT_ID}`,
+        requestedBy: { apiKeyId: null, userId: null },
       });
       expectNoPermissionAsked();
     });
   });
 
   describe("given a project-bound access token", () => {
+    /** @scenario The virtual key routes name the key or person a create came in as */
     it("acts as its person in the project it is bound to, asking no permission", async () => {
       const app = await gatewayApp();
 
@@ -339,6 +347,7 @@ describe("GatewayModule.getVirtualKeyCaller", () => {
         projectId: PROJECT_ID,
         actor: { kind: "cliAccessToken", userId: "user_9", projectId: PROJECT_ID },
         actorUserId: "user_9",
+        requestedBy: { apiKeyId: null, userId: "user_9" },
       });
       expect(findOrganizationId).not.toHaveBeenCalled();
       expectNoPermissionAsked();

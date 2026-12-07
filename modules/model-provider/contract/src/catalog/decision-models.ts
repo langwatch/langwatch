@@ -187,6 +187,11 @@ export type DecisionModelEntry = Readonly<{
   endpointParams?: Readonly<Record<string, DecisionEndpointParam>>;
   /** Bearer when absent. */
   authHeader?: DecisionModelAuthHeader;
+  /**
+   * What the provider bills per million tokens, for spend rating where the AI gateway relays the
+   * call (ADR-223 v19): the registry has no decision models, so it would rate them at zero.
+   */
+  gatewayPrice?: Readonly<{ usdPerMillionInputTokens: number; usdPerMillionOutputTokens: number }>;
 }>;
 
 const CLOUDFLARE_ACCOUNT = {
@@ -276,6 +281,7 @@ export const DECISION_MODELS: readonly DecisionModelEntry[] = [
     wire: "jev",
     providerModel: "jev-1.14.0",
     endpoint: "https://api.typesafe.ai/v1/systemone",
+    gatewayPrice: { usdPerMillionInputTokens: 0.042, usdPerMillionOutputTokens: 0 },
   },
   {
     id: "azure/decisions:gpt-6-luna",

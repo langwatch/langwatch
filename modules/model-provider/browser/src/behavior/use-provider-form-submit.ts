@@ -158,15 +158,18 @@ function modelImportToast({
   };
 }
 
-/** A save refused for its base URL belongs beside the credential fields, not in a toast. */
-function isRefusedEndpoint(error: unknown): boolean {
+/** The save refusals about the base URL: the policy refused it, or it is not an http(s) URL. */
+const BASE_URL_REFUSALS = new Set(["endpoint_not_allowed", "endpoint_invalid_url"]);
+
+/** A save refused for its base URL or a missing key belongs beside the credential fields. */
+function isCredentialRefusal(error: unknown): boolean {
   const handled = readHandledError(error);
-  return (
-    handled?.code === "model_provider_invalid" && handled.meta?.reason === "endpoint_not_allowed"
-  );
+  if (handled?.code === "model_provider_credentials_required") return true;
+  if (handled?.code !== "model_provider_invalid") return false;
+  return BASE_URL_REFUSALS.has(String(handled.meta?.reason));
 }
 
-/** A refused base URL is shown beside the credential fields; anything else is a toast. */
+/** A credential refusal is shown beside the credential fields; anything else is a toast. */
 function reportSaveFailure({
   error,
   setErrors,
@@ -176,7 +179,7 @@ function reportSaveFailure({
   setErrors: (errors: { customKeysRoot?: string }) => void;
   showErrorToast: ReturnType<typeof useShowErrorToast>;
 }): void {
-  if (isRefusedEndpoint(error)) {
+  if (isCredentialRefusal(error)) {
     setErrors({
       customKeysRoot: describeError({ error, fallbackTitle: "That provider can't be saved" }),
     });

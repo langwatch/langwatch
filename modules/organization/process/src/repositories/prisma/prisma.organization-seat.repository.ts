@@ -317,10 +317,13 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
     if (user.role !== OrganizationUserRole.EXTERNAL) {
       return classifyMemberType(user.role, undefined);
     }
-    const permissions = await this.getUserPermissionsMap(
-      organizationId,
-      [user],
-      await this.getCustomRoleMap(organizationId),
+    const bindings = await this.getExternalTeamBindings(organizationId, [user]);
+    const permissions = this.getUserPermissionsMap(
+      bindings,
+      await this.getCustomRoleMap(
+        organizationId,
+        bindings.map((binding) => binding.customRoleId),
+      ),
     );
     return classifyMemberType(user.role, permissions.get(userId), {
       billingOnly: user.billingOnly,
@@ -398,14 +401,17 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
     }
     return classifyMemberType(
       invite.role,
-      this.getInvitePermissions(teamAssignments, await this.getCustomRoleMap(organizationId)),
+      this.getInvitePermissions(
+        teamAssignments,
+        await this.getCustomRoleMap(
+          organizationId,
+          teamAssignments.map((assignment) => assignment.customRoleId),
+        ),
+      ),
     );
   }
 
-  /**
-   * Fetches all data needed for member classification.
-   * Shared between getMemberCount and getMembersLiteCount.
-   */
+  /** Every seat holder with the permissions of only the custom roles they reference. */
   private async getMemberClassificationContext(
     organizationId: string,
   ): Promise<MemberClassificationContext> {
@@ -413,15 +419,9 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
       where: { organizationId, ...SEAT_HOLDING_MEMBER },
       select: { userId: true, role: true, billingOnly: true },
     });
+    const bindings = await this.getExternalTeamBindings(organizationId, users);
 
-    const customRoleMap = await this.getCustomRoleMap(organizationId);
-    const userPermissionsMap = await this.getUserPermissionsMap(
-      organizationId,
-      users,
-      customRoleMap,
-    );
-
-    const pendingInvites = await this.prisma.organizationInvite.findMany({
+    const invites = await this.prisma.organizationInvite.findMany({
       where: { organizationId, ...seatHoldingInvitation() },
       select: {
         id: true,
@@ -432,28 +432,42 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
         billingOnly: true,
       },
     });
+    const pendingInvites = invites.map((i) => ({
+      id: i.id,
+      expiresAt: i.expiration ? fromDate(i.expiration).epochMilliseconds : null,
+      role: i.role,
+      email: i.email,
+      teamAssignments: teamAssignmentsSchema.safeParse(i.teamAssignments).data ?? null,
+      billingOnly: i.billingOnly,
+    }));
+
+    const customRoleMap = await this.getCustomRoleMap(organizationId, [
+      ...bindings.map((binding) => binding.customRoleId),
+      ...pendingInvites.flatMap((invite) =>
+        (invite.teamAssignments ?? []).map((assignment) => assignment.customRoleId),
+      ),
+    ]);
 
     return {
       users,
       customRoleMap,
-      userPermissionsMap,
-      pendingInvites: pendingInvites.map((i) => ({
-        id: i.id,
-        expiresAt: i.expiration ? fromDate(i.expiration).epochMilliseconds : null,
-        role: i.role,
-        email: i.email,
-        teamAssignments: teamAssignmentsSchema.safeParse(i.teamAssignments).data ?? null,
-        billingOnly: i.billingOnly,
-      })),
+      userPermissionsMap: this.getUserPermissionsMap(bindings, customRoleMap),
+      pendingInvites,
     };
   }
 
   /**
-   * Gets custom roles and their permissions for an organization.
+   * The permissions of the named custom roles, in this organization only. Never every role of
+   * the organization: one holding an API key role per key has tens of thousands of them.
    */
-  private async getCustomRoleMap(organizationId: string): Promise<Map<string, string[]>> {
+  private async getCustomRoleMap(
+    organizationId: string,
+    customRoleIds: readonly (string | null | undefined)[],
+  ): Promise<Map<string, string[]>> {
+    const ids = [...new Set(customRoleIds.filter((id): id is string => !!id))];
+    if (ids.length === 0) return new Map();
     const customRoles = await this.prisma.customRole.findMany({
-      where: { organizationId },
+      where: { organizationId, id: { in: ids } },
       select: { id: true, permissions: true },
     });
     return new Map(
@@ -461,20 +475,17 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
     );
   }
 
-  /**
-   * Builds a map of user ID to their merged permissions from team assignments.
-   */
-  private async getUserPermissionsMap(
+  /** The team bindings of these EXTERNAL members: only theirs a custom role classifies. */
+  private async getExternalTeamBindings(
     organizationId: string,
     users: { userId: string; role: OrganizationUserRole }[],
-    customRoleMap: Map<string, string[]>,
-  ): Promise<Map<string, string[]>> {
+  ): Promise<{ userId: string | null; customRoleId: string | null }[]> {
     const externalUserIds = users
       .filter((u) => u.role === OrganizationUserRole.EXTERNAL)
       .map((u) => u.userId);
 
     if (externalUserIds.length === 0) {
-      return new Map();
+      return [];
     }
 
     const teams = await this.prisma.team.findMany({
@@ -483,20 +494,25 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
     });
 
     if (teams.length === 0) {
-      return new Map();
+      return [];
     }
 
-    const teamIds = teams.map((t) => t.id);
-    const bindings = await this.prisma.roleBinding.findMany({
+    return this.prisma.roleBinding.findMany({
       where: {
         organizationId,
         scopeType: RoleBindingScopeType.TEAM,
-        scopeId: { in: teamIds },
+        scopeId: { in: teams.map((t) => t.id) },
         userId: { in: externalUserIds },
       },
       select: { userId: true, customRoleId: true },
     });
+  }
 
+  /** Each member's permissions, merged from the custom roles their team bindings carry. */
+  private getUserPermissionsMap(
+    bindings: { userId: string | null; customRoleId: string | null }[],
+    customRoleMap: Map<string, string[]>,
+  ): Map<string, string[]> {
     const userPermissionsMap = new Map<string, string[]>();
     for (const binding of bindings) {
       if (binding.customRoleId && binding.userId) {

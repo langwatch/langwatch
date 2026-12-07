@@ -13,6 +13,9 @@ Analytics SQL (LangWatchQL) answers questions about many traces at once: a
 count, a rate, a percentile, any of them grouped or over time, and joins across
 views. It returns columns, not traces.
 
+The [LangWatchQL guide](/features/langwatchql/overview) has worked queries for
+each view, the limits and rate limits, and fixes for common errors.
+
 | When you want                                              | Use           |
 | ---------------------------------------------------------- | ------------- |
 | The traces matching a condition, to read them              | Trace filter  |
@@ -90,9 +93,13 @@ Send `"all"` (the string, in any case; `--projects all` on the CLI) to read ever
 
 If the key reads no project and it sends `"all"` or names no project, the run is refused with `projects_unreadable` (422); ask an admin to grant it `analytics:view` on one. A project it names and cannot read is refused with `project_not_found` (404). A member who reads none gets `project_not_found` (404). If it reads more than 10,000, the run is refused with a 422 asking you to name the projects. A widget does not store `"all"`; name its project ids.
 
-Every REST answer carries `params`: each placeholder the statement declares, by its SQL name, with the value it ran with (for example `dashboard_context_sources` and `dashboard_context_projects`), plus the `period` it followed. The CLI returns the same `params` and the `diagnostics` beside the rows in `-o json` and `--format json` (one object with `rows`, `params` and `diagnostics`). For CSV and JSON lines it prints `params` as one JSON line on stderr, and the table format adds a line under the table.
+Every REST answer carries `params`: each placeholder the statement declares, by its SQL name, with the value it ran with (for example `dashboard_context_sources` and `dashboard_context_projects`), plus the `period` it followed. The CLI returns the same `params` and the `diagnostics` beside the rows in `-o json` and `--format json` (one object with `rows`, `params` and `diagnostics`). For CSV and JSON lines it prints `params` and the `diagnostics` as JSON lines on stderr, and the table format adds them under the table.
 
 The placeholder does not filter by itself: write a condition such as `WHERE Source IN {dashboard_context_sources:Array(String)}`. A statement that never uses `{dashboard_context_sources:Array(String)}` counts every origin. When the request named `sources`, the answer says so with a `SOURCES_IGNORED` diagnostic; a request that named none gets no note. When the period is too long for the step asked, the query runs at a coarser step and the answer carries a `GRANULARITY_COARSENED` diagnostic.
+
+A query the database spent 5 seconds or more on, or that read a third of the row or byte limit, answers with a `SLOW_QUERY` diagnostic.
+
+Its message says how long the query took and what it read, names the likely heavy part (for example `spans.CapturedInput`, which reads the whole attribute map for every row) and lists the fixes, such as reading `span_metrics` instead of `spans` or adding a time range. The same note reaches the editor, Langy, the REST API and the CLI.
 
 `--sources` (`sources`) sets the origins that parameter is bound to; the default is `application`, which applies only to a statement that uses the parameter.
 

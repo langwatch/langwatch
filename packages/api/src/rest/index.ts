@@ -34,6 +34,7 @@ export {
 export {
   browserSessionContext,
   callerAddressContext,
+  callerCountryContext,
   defineRestRouter,
   permissionOf,
   projectRequestContext,
@@ -177,6 +178,7 @@ export {
   browserCallerOfRequest,
   browserSessionOfRequest,
   callerAddressOfRequest,
+  callerCountryOfRequest,
   credentialPrincipalOf,
   credentialPrincipalOfToken,
   keyCredentialOfRequest,
@@ -236,6 +238,7 @@ export {
   DECLARED_ANSWER,
   declined,
   ENDPOINT_INPUT,
+  legacyErrorOf,
   ENDPOINT_ROUTE,
   errorSchema,
   FALLBACK_API_ERROR_TYPE,

@@ -1,5 +1,77 @@
 # Changelog
 
+## [2.6.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v2.5.0...typescript-sdk@v2.6.0) (2026-12-06)
+
+
+### Features
+
+* **auth:** operators ban sign-up email domains at runtime, by hand or through an approved agent ([#10253](https://github.com/langwatch/langwatch/issues/10253)) ([1b9acb1](https://github.com/langwatch/langwatch/commit/1b9acb1f6aa093559760ebc791633269a6548e16))
+* **cli:** one login reaches every organization ([#10245](https://github.com/langwatch/langwatch/issues/10245)) ([1a2c7b7](https://github.com/langwatch/langwatch/commit/1a2c7b7e67ccf9945a8958827ff8916f7a05fe00))
+* **evaluation:** run the PII evaluator and guardrail on the LangWatch PII model ([#10239](https://github.com/langwatch/langwatch/issues/10239)) ([373e7fa](https://github.com/langwatch/langwatch/commit/373e7faade12eb903feb6cc072804906c36b1b4a))
+* **model-provider:** organization-level provider writes over REST and the CLI ([#10311](https://github.com/langwatch/langwatch/issues/10311)) ([10b0bce](https://github.com/langwatch/langwatch/commit/10b0bce8ba2f85b0466b106bd86a2c4af4a6dd54))
+* **model-provider:** say when each provider was last saved ([#10334](https://github.com/langwatch/langwatch/issues/10334)) ([d879cce](https://github.com/langwatch/langwatch/commit/d879ccec15a6bb8030fd2ef8a5835aa865269e2a))
+* **organization:** one account per inbox, with an Ops exemption list ([#10317](https://github.com/langwatch/langwatch/issues/10317)) ([e9e205a](https://github.com/langwatch/langwatch/commit/e9e205a6417f3b1eebd8c86dd4771e7ae0964a04))
+* **scenario:** fixture parameters, connector released, test data docs ([#10248](https://github.com/langwatch/langwatch/issues/10248)) ([b62799d](https://github.com/langwatch/langwatch/commit/b62799de093107315b40d1e090d928c1895dbcad))
+* **staff-access:** an approved agent sets one feature flag rule ([#10322](https://github.com/langwatch/langwatch/issues/10322)) ([1b9af8a](https://github.com/langwatch/langwatch/commit/1b9af8aaf6fd3e71d7bc1221a95c525ee7ccec0a))
+* **staff-access:** time-boxed operator lease for account and sign-up actions ([#10279](https://github.com/langwatch/langwatch/issues/10279)) ([608b3f3](https://github.com/langwatch/langwatch/commit/608b3f35c0cd5287b1f0d8bad4e4d3fdd5d5c47f))
+* **trace:** archive traces and delete them forever (GDPR) ([#10271](https://github.com/langwatch/langwatch/issues/10271)) ([7bd5178](https://github.com/langwatch/langwatch/commit/7bd5178738841720edb2a8b07fa1051f26b912ea))
+
+
+### Bug Fixes
+
+* **agent-plugin,cli:** keep claude helper runs whose model call failed off the Sessions list ([#10260](https://github.com/langwatch/langwatch/issues/10260)) ([76a6fa0](https://github.com/langwatch/langwatch/commit/76a6fa0577ab0462737c1789588301488c55b63d))
+* **analytics:** widgets bucket and label time on the reader's clock ([#9963](https://github.com/langwatch/langwatch/issues/9963)) ([44a1dff](https://github.com/langwatch/langwatch/commit/44a1dff4f1d0bd0eed5cb98e0a7dc8339cee41f6))
+* **auth:** review follow-ups for operator-banned email domains ([#10269](https://github.com/langwatch/langwatch/issues/10269)) ([35ec8f5](https://github.com/langwatch/langwatch/commit/35ec8f555a1874f5e27d1729c2fe93e73d44f35e))
+* **insight:** run daily insights on from langwatch boards ([#8815](https://github.com/langwatch/langwatch/issues/8815)) ([63f1b5b](https://github.com/langwatch/langwatch/commit/63f1b5b82bc1bf40dc191c85036e544b5e452c8f))
+* **langy:** a 403 with no error body reads as missing access, never a sign-in ([#10315](https://github.com/langwatch/langwatch/issues/10315)) ([95cf6e3](https://github.com/langwatch/langwatch/commit/95cf6e3df916681fabd2e53d5fe0ddb9c7918a30))
+* **security:** fix CVE-2026-118764 (minimatch) ([#9223](https://github.com/langwatch/langwatch/issues/9223)) ([ed9a25d](https://github.com/langwatch/langwatch/commit/ed9a25d5ebd413321d79e10644e702b833be3c54))
+* **security:** fix GHSA-g987-ghpm-49w8, GHSA-wwgw-vggh-5g74 (axios) ([#9898](https://github.com/langwatch/langwatch/issues/9898)) ([79cdc63](https://github.com/langwatch/langwatch/commit/79cdc63303d41699d6c8c0c841bfa24795a8381c))
+* **security:** fix GHSA-mrhx-c7xc-m3w5 (zod, @langwatch/scenario 1.8.2) ([#10211](https://github.com/langwatch/langwatch/issues/10211)) ([3685d8b](https://github.com/langwatch/langwatch/commit/3685d8bde8ef935a997b37c6ff2c58019cf04ad8))
+
+## [2.5.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v2.4.0...typescript-sdk@v2.5.0) (2026-12-02)
+
+
+### Features
+
+* **account-suspension:** suspend an abusive account in one step, and undo it ([#10135](https://github.com/langwatch/langwatch/issues/10135)) ([324f78f](https://github.com/langwatch/langwatch/commit/324f78f6775fbfbb491b45445afc41f59babfdfe))
+
+
+### Bug Fixes
+
+* **coding-agent:** name Claude Code sessions by the person or rush and keep tool runs off the Sessions list ([#10217](https://github.com/langwatch/langwatch/issues/10217)) ([6b6626f](https://github.com/langwatch/langwatch/commit/6b6626f189c211f3b9bf0b1af8735c59cf3f709c))
+* **security:** fix 7 advisories (cross-spawn, mysql2) ([#10151](https://github.com/langwatch/langwatch/issues/10151)) ([66eaf6e](https://github.com/langwatch/langwatch/commit/66eaf6ea08e29c458ed43e7b3e1adc5c92df3451))
+
+## [2.4.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v2.3.0...typescript-sdk@v2.4.0) (2026-12-01)
+
+
+### Features
+
+* **agent:** every agent type can declare run parameters, and runs use them ([#10150](https://github.com/langwatch/langwatch/issues/10150)) ([ce24a1a](https://github.com/langwatch/langwatch/commit/ce24a1aa4317bd17e21472d63cfb7ee7418dc0cd))
+* **experiments:** opt-in CI gate on evaluator failures; TS run() sends every input ([#9501](https://github.com/langwatch/langwatch/issues/9501)) ([eff2dac](https://github.com/langwatch/langwatch/commit/eff2dac43c18163cd5fac4f3cf850a55d9587d8c))
+* **nurturing:** send langy_start, backfill the onboarding path, and retry a key's first request ([#9893](https://github.com/langwatch/langwatch/issues/9893)) ([fbb0277](https://github.com/langwatch/langwatch/commit/fbb0277e6592191cda34928f4f2bc42b26706714))
+* **scenario:** add the Scenario Agent Connector agent type, runner only, behind a flag (ADR-194 phase 1) ([#9274](https://github.com/langwatch/langwatch/issues/9274)) ([bcb2d33](https://github.com/langwatch/langwatch/commit/bcb2d332e08518d843f674f613453b654b91c470))
+* **scenario:** return setup and teardown hook results on the run REST response ([#10148](https://github.com/langwatch/langwatch/issues/10148)) ([11617a4](https://github.com/langwatch/langwatch/commit/11617a43c0101e8c76e438407cfe097872c7b578))
+* **staff-access:** copy an organization's projects into another organization ([#9538](https://github.com/langwatch/langwatch/issues/9538)) ([7abf0c5](https://github.com/langwatch/langwatch/commit/7abf0c5335e079eec12250f52aca603df516fb25))
+* **staff-access:** ops functions for the prod investigations that needed AWS keys ([#10042](https://github.com/langwatch/langwatch/issues/10042)) ([18477ad](https://github.com/langwatch/langwatch/commit/18477ad093f152190b06f983267a7d659437ee4f))
+* **staff-access:** passkey-approved one-hour agent access for operators ([#9267](https://github.com/langwatch/langwatch/issues/9267)) ([26bb2bf](https://github.com/langwatch/langwatch/commit/26bb2bffbd7b03f91b7e4205d058aba307317a02))
+* **trace:** store trace media by default and accept 64 MiB trace exports ([#9767](https://github.com/langwatch/langwatch/issues/9767)) ([aed8b00](https://github.com/langwatch/langwatch/commit/aed8b008f0270cd55794e5393124b2dfa25d0935))
+
+
+### Bug Fixes
+
+* **gateway:** settle the A2A proxy review follow-ups ([#9824](https://github.com/langwatch/langwatch/issues/9824)) ([5714ee1](https://github.com/langwatch/langwatch/commit/5714ee1d46c4768290d8bb1f233542f22579dfdd))
+* **lwql,docs:** bare view names, keyset cursor aliases, SSO tier wording ([#8842](https://github.com/langwatch/langwatch/issues/8842)) ([f053227](https://github.com/langwatch/langwatch/commit/f05322776206d953afaf33a3ab05aa3275e5d974))
+* **security:** fix 3 advisories (hono) ([#10043](https://github.com/langwatch/langwatch/issues/10043)) ([d2e82a6](https://github.com/langwatch/langwatch/commit/d2e82a63ec052172144faa5a24db7950b4b70918))
+* **security:** raise zod to 4.6.6 in the SDK examples and move AG-UI to 1.0 ([#9897](https://github.com/langwatch/langwatch/issues/9897)) ([0a9c1a3](https://github.com/langwatch/langwatch/commit/0a9c1a3f22711ba5a72bc4289bfbe0e1ed6b59ea))
+* **security:** vitest 5.0.5, go-chi, scenario-go grpc, fastmcp-slim and the remaining uv floors ([#8995](https://github.com/langwatch/langwatch/issues/8995)) ([1349269](https://github.com/langwatch/langwatch/commit/1349269a6001241beaf31ed23855808f15a13d7b))
+* **skills:** the CLI skills bundle keeps the login steps Langy's render leaves out ([#9829](https://github.com/langwatch/langwatch/issues/9829)) ([cad58b0](https://github.com/langwatch/langwatch/commit/cad58b0dbe761ba531e33d3900efee0ff1b18b51))
+* **skills:** trace search defaults to 7 days, find-traces falls back outside Langy, tracing checks use the installing interpreter and the run's start time ([#9835](https://github.com/langwatch/langwatch/issues/9835)) ([c6f7733](https://github.com/langwatch/langwatch/commit/c6f77331bcc987e36e4ad10f595ada7518cb8118))
+
+
+### Miscellaneous
+
+* **main:** release langwatch 3.31.0 ([#10004](https://github.com/langwatch/langwatch/issues/10004)) ([1edc0e5](https://github.com/langwatch/langwatch/commit/1edc0e59ff48ffe7704527abe0d741d21a45604c))
+
 ## [2.3.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v2.2.0...typescript-sdk@v2.3.0) (2026-11-23)
 
 

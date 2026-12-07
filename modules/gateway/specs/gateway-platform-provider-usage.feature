@@ -81,7 +81,7 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     Given the spend pipeline refuses or fails on a workflow node's usage
     When the workflow run answers
     Then the run's events and answer reach the caller unchanged
-    And the refusal is logged with every figure it carried
+    And the usage is handed to the worker to retry (modules/workflow/specs/workflow-provider-spend.feature)
 
   @unit
   Scenario: An own Instant Evals decision model records the provider tokens it used

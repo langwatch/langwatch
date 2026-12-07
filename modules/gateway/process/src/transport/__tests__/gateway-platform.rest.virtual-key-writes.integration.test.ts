@@ -103,7 +103,10 @@ async function mountedKeyWrites() {
       baseUrl: void 0,
       publicUrl: void 0,
       isSaas: false,
+      nodeEnvironment: void 0,
       allowLoopbackVoiceProviders: false,
+      blockLocalHttpCalls: false,
+      allowedProxyHosts: [],
     },
     resources: new ResourceScope(),
     secrets,
@@ -114,6 +117,7 @@ async function mountedKeyWrites() {
       actor: { kind: "legacyProjectKey" },
       actorUserId: "svc_project_1",
       projectId: PROJECT_ID,
+      requestedBy: { apiKeyId: null, userId: null },
     }),
     authorizeVirtualKeyOperation: (input) =>
       real.getExistingVirtualKey({ organizationId: input.organizationId, id: input.id }),

@@ -5,6 +5,7 @@ import {
   type IdBoundOptions,
   queryWindowed,
   type WindowFragment,
+  type ClickHouseQueryClient,
 } from "@langwatch/clickhouse-client";
 import {
   AGENT_TEST_SET_SUFFIX,
@@ -31,6 +32,14 @@ import {
 import { SimulationRepository } from "../simulation.repository.ts";
 import { CRITERIA_COLUMNS } from "./simulation-criteria.mapper.ts";
 import {
+  holdsRemovedTraceSql,
+  LAST_TRACE_REMOVAL_SQL,
+  shownMessagesSelectSql,
+  shownMessagesSql,
+  shownTraceIdsSql,
+  withoutRemovedRunsSql,
+} from "./simulation-removed-traces.mapper.ts";
+import {
   type ClickHouseSimulationRunRow,
   mapClickHouseRowToScenarioRunData,
   mapStatus,
@@ -41,6 +50,8 @@ const DEFAULT_SET_ID = "default";
 export const TABLE_NAME = "simulation_runs" as const;
 
 export const RUN_ID_CAP = 10000;
+/** Project ids per run-count statement: one set parameter, far under the statement size cap. */
+const RUN_COUNTS_PROJECT_CHUNK = 1_000;
 
 /**
  * The id-index markers of the set and batch reads; a caller's own date filter stays beside
@@ -122,13 +133,17 @@ type BatchAggregateRow = {
   MaxStartedAt: string;
 };
 
-/** A whole run's columns, given the criteria select list its target answers. */
+/** A whole run's columns, read as `t`, given the criteria select list its target answers. */
 const runColumns = (criteria: string) => `
   ScenarioRunId, ScenarioId, BatchRunId, ScenarioSetId,
   Status, Name, Description, Metadata,
-  \`Messages.Id\`, \`Messages.Role\`, \`Messages.Content\`,
-  \`Messages.TraceId\`, \`Messages.Rest\`,
-  TraceIds,
+  ${shownMessagesSelectSql("t.")},
+  ${shownMessagesSql("t.", "Id")} AS \`Messages.Id\`,
+  ${shownMessagesSql("t.", "Role")} AS \`Messages.Role\`,
+  ${shownMessagesSql("t.", "Content")} AS \`Messages.Content\`,
+  ${shownMessagesSql("t.", "TraceId")} AS \`Messages.TraceId\`,
+  ${shownMessagesSql("t.", "Rest")} AS \`Messages.Rest\`,
+  ${shownTraceIdsSql("t.")} AS TraceIds,
   Verdict, Reasoning, MetCriteria, UnmetCriteria, InconclusiveCriteria, Error,
   ${EVALUATION_COLUMNS_SQL},
   ${criteria},
@@ -142,15 +157,16 @@ const runColumns = (criteria: string) => `
 
 /**
  * Columns for list/grid views: truncated messages (first 6), excludes heavy JSON data.
- * `TotalMessageCount` must be table-qualified or it measures the sliced array only.
+ * `TotalMessageCount` counts the shown messages before the slice.
  */
 const listColumns = (criteria: string) => `
   ScenarioRunId, ScenarioId, BatchRunId, ScenarioSetId,
   Status, Name, Description, Metadata,
-  toString(length(t.\`Messages.Role\`)) AS TotalMessageCount,
-  arraySlice(\`Messages.Id\`, 1, 6) AS \`Messages.Id\`,
-  arraySlice(\`Messages.Role\`, 1, 6) AS \`Messages.Role\`,
-  arraySlice(\`Messages.Content\`, 1, 6) AS \`Messages.Content\`,
+  ${shownMessagesSelectSql("t.")},
+  toString(arrayCount(is_shown -> is_shown, MessageIsShown)) AS TotalMessageCount,
+  arraySlice(${shownMessagesSql("t.", "Id")}, 1, 6) AS \`Messages.Id\`,
+  arraySlice(${shownMessagesSql("t.", "Role")}, 1, 6) AS \`Messages.Role\`,
+  arraySlice(${shownMessagesSql("t.", "Content")}, 1, 6) AS \`Messages.Content\`,
   CAST([] AS Array(String)) AS \`Messages.TraceId\`,
   CAST([] AS Array(String)) AS \`Messages.Rest\`,
   CAST([] AS Array(String)) AS TraceIds,
@@ -211,7 +227,7 @@ function deriveRunActor(params: {
   return label ? { id: params.id, label } : null;
 }
 
-/** Columns for a slim batch-history preview — no full message arrays. */
+/** Columns for a slim batch-history preview — no full message arrays; read as `t`. */
 const PREVIEW_COLUMNS = `
   ScenarioRunId, BatchRunId, Name, Description, Status,
   toString(DurationMs) AS DurationMs,
@@ -220,8 +236,9 @@ const PREVIEW_COLUMNS = `
   ${RUN_NOTE_EXPR} AS Note,
   ${RUN_ACTOR_ID_EXPR} AS ActorId,
   ${RUN_ACTOR_LABEL_EXPR} AS ActorLabel,
-  arraySlice(\`Messages.Role\`, 1, 4) AS MessagePreviewRoles,
-  arraySlice(\`Messages.Content\`, 1, 4) AS MessagePreviewContents` as const;
+  ${shownMessagesSelectSql("t.")},
+  arraySlice(${shownMessagesSql("t.", "Role")}, 1, 4) AS MessagePreviewRoles,
+  arraySlice(${shownMessagesSql("t.", "Content")}, 1, 4) AS MessagePreviewContents` as const;
 
 interface CursorPayload {
   ts: string;
@@ -263,9 +280,70 @@ export type SimulationClickHouseClient = {
 
 type SimulationClickHouseClientResolver = (tenantId: string) => Promise<SimulationClickHouseClient>;
 
+/** The run rows and the id index keyed by the run; the batch and set indexes span runs. */
+const ERASED_RUN_TABLES = ["simulation_runs_id_index", "simulation_runs"] as const;
+/** The most run ids one delete names: they travel as one query parameter. */
+const RUNS_PER_ERASE = 1000;
+
 export class SimulationClickHouseRepository extends SimulationRepository {
-  static create(resolveClient: SimulationClickHouseClientResolver): SimulationClickHouseRepository {
-    return new SimulationClickHouseRepository(resolveClient);
+  static create(
+    resolveClient: SimulationClickHouseClientResolver,
+    /** The routed client a GDPR erase deletes through (ADR-217); absent, an erase throws. */
+    erasureClient?: ClickHouseQueryClient,
+  ): SimulationClickHouseRepository {
+    return new SimulationClickHouseRepository(resolveClient, erasureClient);
+  }
+
+  async findRunIdsOfTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]> {
+    if (traceIds.length === 0) return [];
+    const found = await this.requireErasureClient().query<{ scenarioRunId: string }>({
+      tenantId,
+      table: "simulation_runs",
+      sql: `
+        SELECT DISTINCT ScenarioRunId AS scenarioRunId
+        FROM simulation_runs
+        WHERE TenantId = {tenantId:String}
+          AND (hasAny(TraceIds, {traceIds:Array(String)})
+            OR hasAny(\`Messages.TraceId\`, {traceIds:Array(String)}))
+      `,
+      params: { tenantId, traceIds: [...traceIds] },
+    });
+    return found.rows.map((row) => row.scenarioRunId);
+  }
+
+  async eraseRuns({
+    tenantId,
+    runIds,
+  }: {
+    tenantId: string;
+    runIds: readonly string[];
+  }): Promise<void> {
+    const clickhouse = this.requireErasureClient();
+    for (let at = 0; at < runIds.length; at += RUNS_PER_ERASE) {
+      // The run rows last: a retry finds the runs through them.
+      for (const table of ERASED_RUN_TABLES) {
+        await clickhouse.command({
+          tenantId,
+          table,
+          kind: "write",
+          sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND ScenarioRunId IN {runIds:Array(String)}`,
+          params: { tenantId, runIds: runIds.slice(at, at + RUNS_PER_ERASE) },
+          settings: { mutations_sync: 2 },
+        });
+      }
+    }
+  }
+
+  private requireErasureClient(): ClickHouseQueryClient {
+    if (!this.erasureClient)
+      throw new Error("The simulation repository was built without its routed client");
+    return this.erasureClient;
   }
 
   /**
@@ -341,7 +419,10 @@ export class SimulationClickHouseRepository extends SimulationRepository {
     };
   }
 
-  private constructor(private readonly resolveClient: SimulationClickHouseClientResolver) {
+  private constructor(
+    private readonly resolveClient: SimulationClickHouseClientResolver,
+    private readonly erasureClient: ClickHouseQueryClient | undefined,
+  ) {
     super();
   }
 
@@ -406,6 +487,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
          WHERE TenantId = {tenantId:String}
            ${dateFilter.whereClause}
            ${AGENT_TEST_SET_EXCLUSION}
+           ${withoutRemovedRunsSql()}
            ${SimulationClickHouseRepository.simulationRunDedupPredicate(`TenantId = {tenantId:String} ${dateFilter.whereClause}`)}
        )
        WHERE ArchivedAt IS NULL
@@ -443,6 +525,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
        WHERE t.TenantId = {tenantId:String}
          AND t.ScenarioRunId = {scenarioRunId:String}
          AND t.ArchivedAt IS NULL
+         ${withoutRemovedRunsSql("t.")}
          {{idBound:simulation_runs.ScenarioRunId:scenarioRunId:t}}
          AND t.UpdatedAt = (
            SELECT max(s.UpdatedAt)
@@ -461,6 +544,26 @@ export class SimulationClickHouseRepository extends SimulationRepository {
     const row = rows[0];
     if (!row) return null;
     return mapClickHouseRowToScenarioRunData(row);
+  }
+
+  async hasRemovedTrace({
+    projectId,
+    scenarioRunId,
+  }: {
+    projectId: string;
+    scenarioRunId: string;
+  }): Promise<boolean> {
+    const rows = await this.queryRows<{ Held: string }>(
+      `SELECT toString(count()) AS Held
+       FROM ${TABLE_NAME} AS t
+       WHERE t.TenantId = {tenantId:String}
+         AND t.ScenarioRunId = {scenarioRunId:String}
+         {{idBound:simulation_runs.ScenarioRunId:scenarioRunId:t}}
+         AND ${holdsRemovedTraceSql("t.")}`,
+      { tenantId: projectId, scenarioRunId },
+      ID_BOUND_READ,
+    );
+    return Number(rows[0]?.Held ?? "0") > 0;
   }
 
   private static mapPreviewItem(r: PreviewItemRow) {
@@ -520,6 +623,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
          ${SET_BOUND}
          ${dateFilter.whereClause}
          AND ArchivedAt IS NULL
+         ${withoutRemovedRunsSql()}
          ${SimulationClickHouseRepository.simulationRunDedupPredicate(`TenantId = {tenantId:String} AND ScenarioSetId IN ({scenarioSetIds:Array(String)}) ${SET_BOUND} ${dateFilter.whereClause}`)}`,
       {
         tenantId: projectId,
@@ -538,6 +642,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
          ${SET_BOUND}
          ${dateFilter.whereClause}
          AND ArchivedAt IS NULL
+         ${withoutRemovedRunsSql()}
          ${SimulationClickHouseRepository.simulationRunDedupPredicate(`TenantId = {tenantId:String} AND ScenarioSetId IN ({scenarioSetIds:Array(String)}) ${SET_BOUND} ${dateFilter.whereClause}`)}
        GROUP BY BatchRunId
        ${combinedHaving}
@@ -595,13 +700,14 @@ export class SimulationClickHouseRepository extends SimulationRepository {
         // ID_BOUND_SKIP: bounded by its page's own StartedAt window from step 1.
         return this.queryRows<PreviewItemRow>(
           `SELECT ${PREVIEW_COLUMNS}
-       FROM ${TABLE_NAME}
-       WHERE TenantId = {tenantId:String}
-         AND ScenarioSetId IN ({scenarioSetIds:Array(String)})
-         AND BatchRunId IN ({batchRunIds:Array(String)})
-         AND ArchivedAt IS NULL
+       FROM ${TABLE_NAME} AS t
+       WHERE t.TenantId = {tenantId:String}
+         AND t.ScenarioSetId IN ({scenarioSetIds:Array(String)})
+         AND t.BatchRunId IN ({batchRunIds:Array(String)})
+         AND t.ArchivedAt IS NULL
+         ${withoutRemovedRunsSql("t.")}
          ${startedAtWindow.whereClause}
-         ${SimulationClickHouseRepository.simulationRunDedupPredicate("TenantId = {tenantId:String} AND ScenarioSetId IN ({scenarioSetIds:Array(String)}) AND BatchRunId IN ({batchRunIds:Array(String)})")}
+         ${SimulationClickHouseRepository.qualifiedDedupPredicate("TenantId = {tenantId:String} AND ScenarioSetId IN ({scenarioSetIds:Array(String)}) AND BatchRunId IN ({batchRunIds:Array(String)})")}
        ORDER BY CreatedAt ASC`,
           {
             tenantId: projectId,
@@ -692,6 +798,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
        FROM ${TABLE_NAME}
        WHERE ${whereFilters}
          AND ArchivedAt IS NULL
+         ${withoutRemovedRunsSql()}
          ${SimulationClickHouseRepository.simulationRunDedupPredicate(whereFilters)}
        GROUP BY BatchRunId`,
       { tenantId: projectId, batchRunId },
@@ -725,7 +832,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
   > {
     if (sinceTimestamp !== undefined) {
       const tsRows = await this.queryRows<{ LastUpdatedAt: string }>(
-        `SELECT toString(toUnixTimestamp64Milli(max(UpdatedAt))) AS LastUpdatedAt
+        `SELECT toString(toUnixTimestamp64Milli(greatest(max(UpdatedAt), ${LAST_TRACE_REMOVAL_SQL}))) AS LastUpdatedAt
          FROM ${TABLE_NAME}
          WHERE TenantId = {tenantId:String}
            AND BatchRunId = {batchRunId:String}
@@ -760,6 +867,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
          AND t.BatchRunId = {batchRunId:String}
          ${BATCH_BOUND_T}
          AND t.ArchivedAt IS NULL
+         ${withoutRemovedRunsSql("t.")}
          AND (t.TenantId, t.ScenarioSetId, t.BatchRunId, t.ScenarioRunId, t.UpdatedAt) IN (
            SELECT TenantId, ScenarioSetId, BatchRunId, ScenarioRunId, max(UpdatedAt)
            FROM ${TABLE_NAME}
@@ -804,6 +912,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
          ${SET_BOUND}
          ${dateFilter.whereClause}
          AND ArchivedAt IS NULL
+         ${withoutRemovedRunsSql()}
          ${SimulationClickHouseRepository.simulationRunDedupPredicate(`TenantId = {tenantId:String} AND ScenarioSetId IN ({scenarioSetIds:Array(String)}) ${SET_BOUND} ${dateFilter.whereClause}`)}`,
       {
         tenantId: projectId,
@@ -831,6 +940,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
          AND t.ScenarioSetId IN ({scenarioSetIds:Array(String)})
          ${SET_BOUND_T}
          AND t.ArchivedAt IS NULL
+         ${withoutRemovedRunsSql("t.")}
          AND (t.TenantId, t.ScenarioSetId, t.BatchRunId, t.ScenarioRunId, t.UpdatedAt) IN (
            SELECT TenantId, ScenarioSetId, BatchRunId, ScenarioRunId, max(UpdatedAt)
            FROM ${TABLE_NAME}
@@ -902,6 +1012,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
          ${SET_BOUND}
          ${dateFilter.whereClause}
          AND ArchivedAt IS NULL
+         ${withoutRemovedRunsSql()}
          ${SimulationClickHouseRepository.simulationRunDedupPredicate(`TenantId = {tenantId:String} AND ScenarioSetId IN ({scenarioSetIds:Array(String)}) ${SET_BOUND} ${dateFilter.whereClause}`)}
        GROUP BY BatchRunId
        ${combinedHaving}
@@ -962,7 +1073,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
    */
   private async readMaxUpdatedAt(projectId: string): Promise<number> {
     const tsRows = await this.queryRows<{ LastUpdatedAt: string }>(
-      `SELECT toString(toUnixTimestamp64Milli(max(UpdatedAt))) AS LastUpdatedAt
+      `SELECT toString(toUnixTimestamp64Milli(greatest(max(UpdatedAt), ${LAST_TRACE_REMOVAL_SQL}))) AS LastUpdatedAt
        FROM ${TABLE_NAME}
        WHERE TenantId = {tenantId:String}
          AND ArchivedAt IS NULL
@@ -1014,6 +1125,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
        WHERE TenantId = {tenantId:String}
          ${dateFilter.whereClause}
          AND ArchivedAt IS NULL
+         ${withoutRemovedRunsSql()}
          ${AGENT_TEST_SET_EXCLUSION}
          ${SimulationClickHouseRepository.simulationRunDedupPredicate(`TenantId = {tenantId:String} ${dateFilter.whereClause}`)}
        GROUP BY BatchRunId
@@ -1185,7 +1297,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
     // (ReplacingMergeTree version column), so no dedup subquery is needed.
     // Reads only light columns; the StartedAt window prunes partitions.
     const rows = await this.queryRows<{ LastUpdatedAt: string | null }>(
-      `SELECT toString(toUnixTimestamp64Milli(max(UpdatedAt))) AS LastUpdatedAt
+      `SELECT toString(toUnixTimestamp64Milli(greatest(max(UpdatedAt), ${LAST_TRACE_REMOVAL_SQL}))) AS LastUpdatedAt
        FROM ${TABLE_NAME}
        WHERE TenantId = {tenantId:String}
          ${setFilter}
@@ -1280,6 +1392,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
            WHERE TenantId = {tenantId:String}
              ${wherePredicate}
              ${dateFilter.whereClause}
+             ${withoutRemovedRunsSql()}
              ${SimulationClickHouseRepository.simulationRunDedupPredicate(`TenantId = {tenantId:String} ${wherePredicate} ${dateFilter.whereClause}`)}
          )
          WHERE ArchivedAt IS NULL
@@ -1355,6 +1468,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
                 StartedAt, CreatedAt, UpdatedAt, ArchivedAt
          FROM ${TABLE_NAME}
          WHERE ${whereFilters}
+           ${withoutRemovedRunsSql()}
            ${SimulationClickHouseRepository.simulationRunDedupPredicate(whereFilters)}
        )
        WHERE ArchivedAt IS NULL
@@ -1446,6 +1560,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
          ${setBound.outer}
          ${dateClause}
          AND t.ArchivedAt IS NULL
+         ${withoutRemovedRunsSql("t.")}
          ${SimulationClickHouseRepository.qualifiedDedupPredicate(`TenantId = {tenantId:String} ${SimulationClickHouseRepository.unqualify(stableClause)} ${setBound.inner}`)}`,
       { tenantId: projectId, ...params },
       ID_BOUND_READ,
@@ -1519,54 +1634,59 @@ export class SimulationClickHouseRepository extends SimulationRepository {
   }
 
   /**
-   * One read for the whole organization, routed by its first project like countOrganizationRuns,
-   * latest version per run, one row per project with runs in the window.
+   * One set read per chunk of one organization's projects, one chunk after another, each routed
+   * by its first project; latest version per run, one row per project with runs in the window.
    */
   async findRunCountsByProject({
     projectIds,
     since,
     until,
   }: SimulationRunCountsInput): Promise<SimulationProjectRunCount[]> {
-    const tenantIds = [...new Set(projectIds)];
-    const [routingTenant] = tenantIds;
-    if (routingTenant === undefined) return [];
-    const placeholders = tenantIds.map((_, i) => `{tenant${i}:String}`).join(", ");
+    const asked = [...new Set(projectIds)];
     const windowOf = (alias: string) =>
       `${alias}StartedAt >= fromUnixTimestamp64Milli(toInt64({since:String}))
          AND ${alias}StartedAt < fromUnixTimestamp64Milli(toInt64({until:String}))`;
-    const client = await this.getClient(routingTenant);
-    const result = await client.query({
-      query: `SELECT t.TenantId AS ProjectId,
-              toString(count()) AS Runs,
-              toString(uniqExact(if(t.ScenarioSetId = '', {defaultSetId:String}, t.ScenarioSetId))) AS Suites,
-              toString(countIf(t.Status IN ('FAILED', 'ERROR'))) AS Failed
-       FROM ${TABLE_NAME} AS t
-       WHERE t.TenantId IN (${placeholders})
-         AND ${windowOf("t.")}
-         AND t.ArchivedAt IS NULL
-         AND (t.TenantId, t.ScenarioSetId, t.BatchRunId, t.ScenarioRunId, t.UpdatedAt) IN (
-           SELECT TenantId, ScenarioSetId, BatchRunId, ScenarioRunId, max(UpdatedAt)
-           FROM ${TABLE_NAME}
-           WHERE TenantId IN (${placeholders})
-             AND ${windowOf("")}
-           GROUP BY TenantId, ScenarioSetId, BatchRunId, ScenarioRunId
-         )
-       GROUP BY t.TenantId`,
-      query_params: {
-        ...Object.fromEntries(tenantIds.map((id, i) => [`tenant${i}`, id])),
-        since: String(since),
-        until: String(until),
-        defaultSetId: DEFAULT_SET_ID,
-      },
-      format: "JSONEachRow",
-      tenantIds,
-    });
-    const rows = await result.json<{
-      ProjectId: string;
-      Runs: string;
-      Suites: string;
-      Failed: string;
-    }>();
+    const rows: { ProjectId: string; Runs: string; Suites: string; Failed: string }[] = [];
+    for (let start = 0; start < asked.length; start += RUN_COUNTS_PROJECT_CHUNK) {
+      const tenantIds = asked.slice(start, start + RUN_COUNTS_PROJECT_CHUNK);
+      const [routingTenant] = tenantIds;
+      if (routingTenant === undefined) break;
+      const client = await this.getClient(routingTenant);
+      const result = await client.query({
+        query: `SELECT t.TenantId AS ProjectId,
+                toString(count()) AS Runs,
+                toString(uniqExact(if(t.ScenarioSetId = '', {defaultSetId:String}, t.ScenarioSetId))) AS Suites,
+                toString(countIf(t.Status IN ('FAILED', 'ERROR'))) AS Failed
+         FROM ${TABLE_NAME} AS t
+         WHERE t.TenantId IN ({tenantIds:Array(String)})
+           AND ${windowOf("t.")}
+           AND t.ArchivedAt IS NULL
+           AND (t.TenantId, t.ScenarioSetId, t.BatchRunId, t.ScenarioRunId, t.UpdatedAt) IN (
+             SELECT TenantId, ScenarioSetId, BatchRunId, ScenarioRunId, max(UpdatedAt)
+             FROM ${TABLE_NAME}
+             WHERE TenantId IN ({tenantIds:Array(String)})
+               AND ${windowOf("")}
+             GROUP BY TenantId, ScenarioSetId, BatchRunId, ScenarioRunId
+           )
+         GROUP BY t.TenantId`,
+        query_params: {
+          tenantIds,
+          since: String(since),
+          until: String(until),
+          defaultSetId: DEFAULT_SET_ID,
+        },
+        format: "JSONEachRow",
+        tenantIds,
+      });
+      rows.push(
+        ...(await result.json<{
+          ProjectId: string;
+          Runs: string;
+          Suites: string;
+          Failed: string;
+        }>()),
+      );
+    }
     return rows
       .map((row) => ({
         projectId: row.ProjectId,
@@ -1630,6 +1750,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
          ${dateClause}
          ${cursorPredicate}
          AND t.ArchivedAt IS NULL
+         ${withoutRemovedRunsSql("t.")}
          ${SimulationClickHouseRepository.qualifiedDedupPredicate(`TenantId = {tenantId:String} ${SimulationClickHouseRepository.unqualify(stableClause)} ${setBound.inner}`)}
        ORDER BY ${EXPORT_SORT_KEY} ASC, t.ScenarioRunId ASC
        LIMIT {fetchLimit:UInt32}`,
@@ -1796,6 +1917,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
          ${BATCHES_BOUND_T}
          ${setFilter}
          AND t.ArchivedAt IS NULL
+         ${withoutRemovedRunsSql("t.")}
          AND (t.TenantId, t.ScenarioSetId, t.BatchRunId, t.ScenarioRunId, t.UpdatedAt) IN (
            SELECT TenantId, ScenarioSetId, BatchRunId, ScenarioRunId, max(UpdatedAt)
            FROM ${TABLE_NAME}

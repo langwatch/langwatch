@@ -222,6 +222,16 @@ public class LLMService {
 }
 ```
 
+## Evaluation Results
+
+LangWatch reads OpenTelemetry's standard evaluation event, `gen_ai.evaluation.result`, and shows it as an evaluation on the trace. Send it as a span event, or as a log record with the span's trace and span ids to the logs endpoint:
+
+```text
+https://app.langwatch.ai/api/otel/v1/logs
+```
+
+See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and the attributes it reads.
+
 ## Environment Variables
 
 Set these environment variables for authentication:

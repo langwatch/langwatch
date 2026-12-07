@@ -133,9 +133,9 @@ Feature: A package's integration suite runs in CI when it declares one
     # runs alone: design-system's story tests time out under any CPU sharing.
     # Integration suites
     # stay one at a time because their files share one datastore and run serially
-    # for that reason. Browser suites stay one at a time because each installs its
-    # browser through apt, which holds a machine-wide lock. Each suite's output is
-    # held back and printed as one group when it ends, so two never interleave.
+    # for that reason. Browser suites stay one at a time because they share
+    # one Playwright browser cache. Each suite's output is held back and printed as
+    # one group when it ends, so two never interleave.
     # An integration suite and a browser suite never overlap either (tasks#1178).
 
     @unit
@@ -313,3 +313,41 @@ Feature: A package's integration suite runs in CI when it declares one
       When a template built from the current migrations is built
       Then the older template is dropped
       And databases that are not a version of that template stay
+
+  Rule: The api's suites that read only the test Postgres run where it is migrated
+
+    # @langwatch/platform-api is in the excluded register because test-unit runs its suite, and
+    # test-unit starts no datastore. Its suites that open the test Postgres themselves run in the
+    # package suites job instead (cmd/apipostgressuites). The live api suites, which also need
+    # Redis and ClickHouse beside a booted api, are picked only when named in LiveAdmitted
+    # (tools/apipostgres), once seen passing in that job, which stands up all three stores.
+
+    @unit
+    Scenario: An api suite that reads the test database itself is run by the package suites job
+      Given an api integration suite that reads LANGWATCH_TEST_DATABASE_URL itself
+      When the api's Postgres suites are picked
+      Then it is picked
+
+    @unit
+    Scenario: An api suite that boots the live stores is left to its own lane
+      Given an api integration suite that reaches the stores only through the live fixture
+      When the api's Postgres suites are picked
+      Then it is not picked
+
+    @unit
+    Scenario: A live api suite admitted by name is run by the package suites job
+      Given a live api suite named in the admitted list, beside one that is not
+      When the api's Postgres suites are picked
+      Then only the admitted one is picked, and a skipped run of it fails the job
+
+    @unit
+    Scenario: An api Postgres suite that passes no test fails the job
+      Given a picked api suite that skipped every test, or was not run at all
+      When its run is judged
+      Then the job fails naming that suite
+
+    @unit
+    Scenario: The package suites job runs the api's Postgres suites on one shard after the upgrade
+      Given the package suites job in langwatch-app-ci.yml
+      Then one shard runs the api's Postgres suites
+      And it runs them after the upgrade has migrated the test database

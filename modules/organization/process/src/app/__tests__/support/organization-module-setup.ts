@@ -1,5 +1,6 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { IdentityApi } from "@langwatch/identity-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
@@ -8,6 +9,7 @@ import type { RoleApi } from "@langwatch/role-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant, type Instant } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 
 import { MemoryOrganizationChannels } from "../../../channels/memory/memory.organization.channels.ts";
 import { MemoryOrganizationDatabase } from "../../../repositories/memory/memory.organization.database.ts";
@@ -38,10 +40,25 @@ export function organizationModuleSetup(
       notifications:
         peers.notifications ?? createApiFixture<NotificationService>({}, "NotificationService"),
       billing: peers.billing ?? createApiFixture<BillingApi>({}, "BillingApi"),
+      users: peers.users ?? createApiFixture<UserApi>({}, "UserApi"),
+      licensing: peers.licensing ?? createApiFixture<LicensingApi>({}, "LicensingApi"),
     },
     config: {
-      signUp: { mode: "open", allowedDomains: [], adminEmails: [] },
+      signUp: {
+        mode: "open",
+        allowedDomains: [],
+        adminEmails: [],
+        disposableEmails: undefined,
+        screening: undefined,
+        screeningModel: undefined,
+        screeningPromptProject: undefined,
+        companySeriesWindowHours: 48,
+        companySeriesMinMatches: 2,
+        runnerGate: true,
+        restrictEmailAliases: false,
+      },
       publicBaseUrl: "https://app.langwatch.test",
+      gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },
       isSaas: false,
     },
     resources: new ResourceScope(),

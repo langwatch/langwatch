@@ -1,6 +1,6 @@
 import type { AgentApi } from "@langwatch/agent-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
-import type { ScenarioApi } from "@langwatch/scenario-contract";
+import type { RunTargetDeclarations, ScenarioApi } from "@langwatch/scenario-contract";
 import { ScenarioTestSuiteNotFoundError } from "@langwatch/scenario-contract";
 /**
  * Resolving what a suite run covers: the scenarios its scope names, the targets it points at,
@@ -11,6 +11,7 @@ import {
   RUN_ALL_SUITE_NAME,
   normalizePlanScope,
   sortSuiteTargets,
+  targetLabelOf,
   targetLabels,
   type ConnectedTargetAgent,
   type Suite,
@@ -257,6 +258,8 @@ export class SuiteRunScopeService {
     missing: SuiteTarget[];
     /** The active targets' own connected agents, for the ownership check. */
     connectedAgents: ConnectedTargetAgent[];
+    /** What each active agent target declares on its own, by reference id. */
+    targetDeclarations: Map<string, RunTargetDeclarations>;
   }> {
     const agentTargets = input.targets.filter((target) => isAgentTarget(target));
     const promptTargets = input.targets.filter((target) => target.type === "prompt");
@@ -281,6 +284,7 @@ export class SuiteRunScopeService {
     const archived: SuiteTarget[] = [];
     const missing: SuiteTarget[] = [];
     const connectedAgents: ConnectedTargetAgent[] = [];
+    const targetDeclarations = new Map<string, RunTargetDeclarations>();
     for (const target of agentTargets) {
       const agent = agentById.get(target.referenceId);
       if (!agent) {
@@ -289,6 +293,15 @@ export class SuiteRunScopeService {
         archived.push(target);
       } else {
         active.push(target);
+        targetDeclarations.set(agent.id, {
+          targetDefinitions: agent.parameters ?? [],
+          targetFixtureTypes: agent.fixtureTypes ?? [],
+          targetLabel: targetLabelOf({
+            name: agent.name ?? agent.id,
+            environment: agent.environment,
+            differingNames: new Set(),
+          }),
+        });
         if (agent.type === "connected") {
           connectedAgents.push({
             id: agent.id,
@@ -308,6 +321,6 @@ export class SuiteRunScopeService {
       }
     }
 
-    return { active, archived, missing, connectedAgents };
+    return { active, archived, missing, connectedAgents, targetDeclarations };
   }
 }

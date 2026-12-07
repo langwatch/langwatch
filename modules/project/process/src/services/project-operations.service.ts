@@ -2,6 +2,7 @@ import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import { generate } from "@langwatch/ksuid";
 import {
   assertNotGovernanceProject,
+  isGovernanceProject,
   ProjectNotFoundError,
   ProjectS3SecretRequiredError,
   setTraceSharingInputSchema,
@@ -257,6 +258,32 @@ export class ProjectOperationsService {
       organizationId: project.team.organizationId,
       revokedByUserId: by.id,
     });
+  }
+
+  /**
+   * Suspension (ADR-209): rotates each live legacy key of these projects and answers the keys it
+   * retired, so api-key can forget their held answers. Governance and revoked keys are skipped.
+   */
+  async revokeLegacyApiKeysForSuspension(
+    input: Readonly<{ projectIds: readonly string[]; revokedByUserId: string }>,
+  ): Promise<{ retired: { projectId: string; token: string }[] }> {
+    const retired: { projectId: string; token: string }[] = [];
+    for (const projectId of new Set(input.projectIds)) {
+      const project = await this.dependencies.projects.findWithTeam(projectId);
+      if (!project || isGovernanceProject(project.kind) || isLegacyKeyRevoked(project.apiKey)) {
+        continue;
+      }
+      const rotated = await this.dependencies.projects.rotateLegacyApiKey({
+        projectId,
+        token: `${REVOKED_LEGACY_KEY_PREFIX}${generate(REVOKED_KEY_KSUID_RESOURCE).toString()}`,
+      });
+      if (!rotated) continue;
+      // No legacyKeyRevoked notice: the suspended person is the only member left to tell.
+      await this.recordApiKeyRevoked({ userId: input.revokedByUserId, projectId });
+      retired.push({ projectId, token: project.apiKey });
+    }
+
+    return { retired };
   }
 
   /** Best effort: an audit failure must not undo a revocation that has happened. */

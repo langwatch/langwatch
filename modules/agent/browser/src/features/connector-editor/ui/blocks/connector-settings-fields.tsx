@@ -1,42 +1,4 @@
-import { Field, Input, NativeSelect } from "@langwatch/design-system/primitives";
-
-import type { ConnectorDatasetOption } from "../../model/connector-form.ts";
-
-/** The dataset whose rows every block receives; a saved one since deleted stays selectable. */
-export function ConnectorDatasetField({
-  datasets,
-  fixturesDatasetId,
-  onChange,
-}: {
-  datasets: readonly ConnectorDatasetOption[];
-  fixturesDatasetId: string;
-  onChange: (fixturesDatasetId: string) => void;
-}) {
-  const isMissing =
-    fixturesDatasetId !== "" && !datasets.some((dataset) => dataset.id === fixturesDatasetId);
-  return (
-    <Field.Root>
-      <Field.Label>Fixtures dataset</Field.Label>
-      <NativeSelect.Root>
-        <NativeSelect.Field
-          value={fixturesDatasetId}
-          onChange={(event) => onChange(event.target.value)}
-          data-testid="connector-dataset-select"
-        >
-          <option value="">No fixtures dataset</option>
-          {datasets.map((dataset) => (
-            <option key={dataset.id} value={dataset.id}>
-              {dataset.name}
-            </option>
-          ))}
-          {isMissing && <option value={fixturesDatasetId}>A dataset that no longer exists</option>}
-        </NativeSelect.Field>
-        <NativeSelect.Indicator />
-      </NativeSelect.Root>
-      <Field.HelperText>Every block receives its rows as input["rows"].</Field.HelperText>
-    </Field.Root>
-  );
-}
+import { Field, Input } from "@langwatch/design-system/primitives";
 
 export function ConnectorTimeoutField({
   timeoutSeconds,

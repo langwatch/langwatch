@@ -333,6 +333,7 @@ function renderEditor(overrides: Partial<React.ComponentProps<typeof MemberAcces
 describe("<MemberAccessEditor/>", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCompleteChange.mockReset();
     mockMemberGrantsData.current = [];
     mockListForMemberData.current = [];
     mockNextSeat.current = OrganizationUserRole.EXTERNAL;
@@ -1351,6 +1352,8 @@ describe("<MemberAccessEditor/>", () => {
         }),
       );
       mockCompleteChange.mockResolvedValue({ status: "applied", reason: null });
+      // The wait is drawn before the effect that listens for the return has run.
+      await act(async () => {});
       fireEvent.focus(window);
       fireEvent.focus(window);
       expect(mockCompleteChange).toHaveBeenCalledTimes(1);

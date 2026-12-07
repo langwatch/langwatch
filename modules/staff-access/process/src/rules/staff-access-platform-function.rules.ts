@@ -1,6 +1,6 @@
 /**
- * The platform ops functions' pure decisions (ADR-202): stored words and ids collapse to "other"
- * unless they are plain, an upgrade error's free text becomes a code, and the 12 UTC months.
+ * The platform ops functions' pure decisions (ADR-202): plain words or "other", upgrade error
+ * codes, the 12 UTC months, how a project ran an evaluator type, and PII fallback folds.
  * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import type { Instant } from "@langwatch/time";
@@ -65,4 +65,134 @@ export function utcMonthsUntil({ at, count }: { at: Instant; count: number }): U
       until: Math.min(next.epochMilliseconds, at.epochMilliseconds),
     };
   });
+}
+
+export type EvaluatorKind = "monitor" | "guardrail" | "experiment" | "api";
+
+/** The parts of a monitor that say how it runs an evaluator. */
+export type MonitorKindFacts = Readonly<{
+  id: string;
+  experimentId: string | null;
+  executionMode: string;
+}>;
+
+/**
+ * How a project ran an evaluator type, from the evaluators behind its runs: a known monitor by
+ * its own kind, else a guardrail run as "guardrail" and anything else as "api". Sorted.
+ */
+export function evaluatorKindsOf({
+  evaluators,
+  monitors,
+}: {
+  evaluators: readonly { evaluatorId: string; guardrail: boolean }[];
+  monitors: readonly MonitorKindFacts[];
+}): EvaluatorKind[] {
+  const byId = new Map(monitors.map((monitor) => [monitor.id, monitor]));
+  const kinds = new Set<EvaluatorKind>();
+  for (const evaluator of evaluators) {
+    const monitor = byId.get(evaluator.evaluatorId);
+    if (monitor) kinds.add(monitorKindOf(monitor));
+    else kinds.add(evaluator.guardrail ? "guardrail" : "api");
+  }
+  return [...kinds].toSorted();
+}
+
+function monitorKindOf(monitor: MonitorKindFacts): EvaluatorKind {
+  if (monitor.experimentId !== null) return "experiment";
+  return monitor.executionMode === "AS_GUARDRAIL" ? "guardrail" : "monitor";
+}
+
+/** One tallied count: one organization's batches with one outcome on one UTC day. */
+export type OutcomeTally = Readonly<{
+  day: number;
+  organizationId: string;
+  outcome: string;
+  batches: number;
+}>;
+
+type ReasonCounts = Record<string, number>;
+
+/** The fallbacks of a fold: per day, per organization, and the totals over both. */
+export type FallbackFold = {
+  fallbacks: number;
+  modelBatches: number;
+  organizationsAffected: number;
+  days: {
+    day: number;
+    modelBatches: number;
+    fallbacks: number;
+    fallbacksByReason: ReasonCounts;
+    organizations: number;
+  }[];
+  organizations: {
+    organizationId: string;
+    fallbacks: number;
+    fallbacksByReason: ReasonCounts;
+    modelBatches: number;
+  }[];
+};
+
+/**
+ * Tallied outcomes folded into fallbacks: `answered` outcomes count as model batches, every
+ * other one as a fallback by its reason (a reason that is not a plain word reads as "other").
+ * Only organizations with a fallback are listed; days come oldest first.
+ */
+export function foldFallbacks({
+  tallies,
+  answered,
+}: {
+  tallies: readonly OutcomeTally[];
+  answered: readonly string[];
+}): FallbackFold {
+  const days = new Map<number, FallbackFold["days"][number] & { fellBack: Set<string> }>();
+  const organizations = new Map<string, FallbackFold["organizations"][number]>();
+  for (const tally of tallies) {
+    const day = days.get(tally.day) ?? {
+      day: tally.day,
+      modelBatches: 0,
+      fallbacks: 0,
+      fallbacksByReason: {},
+      organizations: 0,
+      fellBack: new Set<string>(),
+    };
+    const organization = organizations.get(tally.organizationId) ?? {
+      organizationId: tally.organizationId,
+      fallbacks: 0,
+      fallbacksByReason: {},
+      modelBatches: 0,
+    };
+    if (answered.includes(tally.outcome)) {
+      day.modelBatches += tally.batches;
+      organization.modelBatches += tally.batches;
+    } else if (tally.batches > 0) {
+      const reason = plainWordOf(tally.outcome);
+      day.fallbacks += tally.batches;
+      day.fallbacksByReason[reason] = (day.fallbacksByReason[reason] ?? 0) + tally.batches;
+      day.fellBack.add(tally.organizationId);
+      organization.fallbacks += tally.batches;
+      organization.fallbacksByReason[reason] =
+        (organization.fallbacksByReason[reason] ?? 0) + tally.batches;
+    }
+    days.set(tally.day, day);
+    organizations.set(tally.organizationId, organization);
+  }
+  const affected = [...organizations.values()].filter((row) => row.fallbacks > 0);
+  const dayRows = [...days.values()]
+    .map(({ fellBack, ...row }) => ({ ...row, organizations: fellBack.size }))
+    .toSorted((a, b) => a.day - b.day);
+  return {
+    fallbacks: dayRows.reduce((sum, row) => sum + row.fallbacks, 0),
+    modelBatches: dayRows.reduce((sum, row) => sum + row.modelBatches, 0),
+    organizationsAffected: affected.length,
+    days: dayRows,
+    organizations: affected,
+  };
+}
+
+const MOST_FIRST_CEILING = 1_000_000_000;
+
+/** A page key that sorts the largest count first, then by id, for `pageOf`'s key order. */
+export function mostFirstKey({ count, id }: { count: number; id: string }): string {
+  const inverted = Math.max(0, MOST_FIRST_CEILING - count);
+  return `${String(inverted).padStart(10, "0")}:${id}`;
 }

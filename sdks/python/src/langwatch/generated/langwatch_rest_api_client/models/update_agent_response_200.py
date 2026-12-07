@@ -12,10 +12,12 @@ from ..models.update_agent_response_200_not_selectable_reason_type_0 import (
 )
 from ..models.update_agent_response_200_status import UpdateAgentResponse200Status
 from ..models.update_agent_response_200_type import UpdateAgentResponse200Type
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.update_agent_response_200_config_type_0 import UpdateAgentResponse200ConfigType0
     from ..models.update_agent_response_200_created_by_type_0 import UpdateAgentResponse200CreatedByType0
+    from ..models.update_agent_response_200_fixture_types_item import UpdateAgentResponse200FixtureTypesItem
     from ..models.update_agent_response_200_instances_item import UpdateAgentResponse200InstancesItem
     from ..models.update_agent_response_200_labels_item import UpdateAgentResponse200LabelsItem
     from ..models.update_agent_response_200_owner_type_0 import UpdateAgentResponse200OwnerType0
@@ -43,8 +45,9 @@ class UpdateAgentResponse200:
             when the agent is personal or shared.
         last_seen_at (datetime.datetime | None): When an instance of a connected agent was last connected. Null for
             every other kind.
-        parameters (list[UpdateAgentResponse200ParametersItem]): The run parameters a connected agent declares from its
-            function signature: name, type, options, default and description. Empty for every other kind.
+        parameters (list[UpdateAgentResponse200ParametersItem]): The run parameters the agent declares: a connected
+            agent from its function signature, any other kind except voice from runParameters in its config. Each has a
+            name, type, options, default and description. Empty when it declares none.
         owner (None | UpdateAgentResponse200OwnerType0): The person a personal development agent belongs to. Null when
             the agent is shared or host-scoped.
         status (UpdateAgentResponse200Status): online while at least one process running the connected agent is
@@ -67,6 +70,9 @@ class UpdateAgentResponse200:
         created_at (datetime.datetime):
         updated_at (datetime.datetime):
         platform_url (str):
+        fixture_types (list[UpdateAgentResponse200FixtureTypesItem] | Unset): The fixture entity types a Scenario
+            Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for
+            every other kind.
     """
 
     id: str
@@ -90,6 +96,7 @@ class UpdateAgentResponse200:
     created_at: datetime.datetime
     updated_at: datetime.datetime
     platform_url: str
+    fixture_types: list[UpdateAgentResponse200FixtureTypesItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.update_agent_response_200_config_type_0 import UpdateAgentResponse200ConfigType0
@@ -176,6 +183,13 @@ class UpdateAgentResponse200:
 
         platform_url = self.platform_url
 
+        fixture_types: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.fixture_types, Unset):
+            fixture_types = []
+            for fixture_types_item_data in self.fixture_types:
+                fixture_types_item = fixture_types_item_data.to_dict()
+                fixture_types.append(fixture_types_item)
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -203,6 +217,8 @@ class UpdateAgentResponse200:
                 "platformUrl": platform_url,
             }
         )
+        if fixture_types is not UNSET:
+            field_dict["fixtureTypes"] = fixture_types
 
         return field_dict
 
@@ -210,6 +226,7 @@ class UpdateAgentResponse200:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.update_agent_response_200_config_type_0 import UpdateAgentResponse200ConfigType0
         from ..models.update_agent_response_200_created_by_type_0 import UpdateAgentResponse200CreatedByType0
+        from ..models.update_agent_response_200_fixture_types_item import UpdateAgentResponse200FixtureTypesItem
         from ..models.update_agent_response_200_instances_item import UpdateAgentResponse200InstancesItem
         from ..models.update_agent_response_200_labels_item import UpdateAgentResponse200LabelsItem
         from ..models.update_agent_response_200_owner_type_0 import UpdateAgentResponse200OwnerType0
@@ -372,6 +389,15 @@ class UpdateAgentResponse200:
 
         platform_url = d.pop("platformUrl")
 
+        _fixture_types = d.pop("fixtureTypes", UNSET)
+        fixture_types: list[UpdateAgentResponse200FixtureTypesItem] | Unset = UNSET
+        if _fixture_types is not UNSET:
+            fixture_types = []
+            for fixture_types_item_data in _fixture_types:
+                fixture_types_item = UpdateAgentResponse200FixtureTypesItem.from_dict(fixture_types_item_data)
+
+                fixture_types.append(fixture_types_item)
+
         update_agent_response_200 = cls(
             id=id,
             name=name,
@@ -394,6 +420,7 @@ class UpdateAgentResponse200:
             created_at=created_at,
             updated_at=updated_at,
             platform_url=platform_url,
+            fixture_types=fixture_types,
         )
 
         return update_agent_response_200

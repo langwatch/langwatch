@@ -36,6 +36,7 @@ export const reads = {
   "@langwatch/analytics-process": [
     "dev/docs/**/*",
     "docs/api-reference/query/**/*",
+    "docs/features/langwatchql/**/*",
     "mcp/typescript/src/__tests__/fixtures/**/*",
     "modules/trace/process/src/features/legacy/repositories/clickhouse/trace-legacy-read.repository.ts",
     "modules/dashboard/process/src/**/*",
@@ -66,6 +67,17 @@ export const reads = {
     "go.work",
     "go.work.sum",
   ],
+  "@langwatch/platform-api": [
+    "modules/*/{contract,process}/src/**/*.ts",
+    "enterprise/modules/*/{contract,process}/src/**/*.ts",
+    "packages/*/src/**/*.ts",
+    "enterprise/packages/*/src/**/*.ts",
+    "apps/{worker,scenario-child}/src/**/*.ts",
+    "apps/ui/src/shell/route-patterns.generated.json",
+    "modules/staff-access/process/src/features/traces/rules/trace-vocabulary.generated.json",
+    "services/{aigateway,nlpgo,langyagent}/**/*.go",
+    "pkg/{httpmiddleware,lifecycle,otelsetup}/**/*.go",
+  ],
   "@langwatch/internal-slack": ["modules/automation/**/*", ".oxlintrc.native.jsonc"],
   "@langwatch/identity-process": ["modules/auth/**/*"],
   "@langwatch/clickhouse-client": ["packages/clickhouse-migrations/**/*"],
@@ -89,6 +101,7 @@ export const reads = {
     "plugins/langwatch/**/*",
     "modules/agent/contract/src/connected-agent.protocol.ts",
     "infra/docker/Dockerfile.langyagent",
+    "docs/api-reference/openapiLangWatch.json",
   ],
   "@langwatch/evaluation-process": ["charts/langwatch/**/*", "docs/self-hosting/**/*"],
   "@langwatch/auth-process": ["charts/langwatch/**/*", "docs/self-hosting/**/*"],
@@ -138,7 +151,11 @@ export const reads = {
   "@langwatch/automation-contract": ["modules/automation/**/*"],
   "@langwatch/config": ["packages/browser/src/wire/public-config.ts"],
   "@langwatch/mail": ["skills/tracing/SKILL.mdx"],
-  "@langwatch/mcp-server": ["feature-map.json", "docs/features/querying-your-data.mdx"],
+  "@langwatch/mcp-server": [
+    "feature-map.json",
+    "docs/features/querying-your-data.mdx",
+    "docs/api-reference/openapiLangWatch.json",
+  ],
   "@langwatch/plans": ["packages/prisma-client/prisma/schema.prisma"],
   "@langwatch/langy-process": [
     "specs/langy/langy-frame-auth.vectors.json",
@@ -148,10 +165,15 @@ export const reads = {
   "@langwatch/ui": [
     "modules/auth/browser/src/ui/elements/auth-front-door.css",
     "packages/design-system/src/components/brand/langy-theme.css",
+    // The installed-list test looks for every browser half, installed or not.
+    "modules/*/browser/package.json",
+    "enterprise/modules/*/browser/package.json",
   ],
   "@langwatch/analytics-browser": [
     "apps/ui/public/images/dashboards/templates/**/*",
     "pnpm-workspace.yaml",
+  ],
+  "@langwatch/analytics-catalogue": [
     "modules/analytics/process/src/langwatch-ql/__tests__/fixtures/stock-widget-queries.json",
   ],
   "@langwatch/dashboard-process": ["docs/features/dashboards.mdx"],
@@ -230,6 +252,7 @@ export const reads = {
     "tools/dev-runtime/package.json",
     "tools/devscripts/ensurebuilt.go",
     "dev/dogfood/langy/package.json",
+    "dev/dogfood/signup-screening/package.json",
     "dev/dogfood/acme-support/typescript/package.json",
     "dev/scripts/**/*",
     "dev/nx/executors/package.json",
@@ -251,6 +274,8 @@ export const reads = {
   "@langwatch/analytics-contract": [
     "dev/scripts/build-charts-lib.mjs",
     "docs/features/querying-your-data.mdx",
+    "services/langyagent/internal/assets/skills/dashboard-widgets/SKILL.md",
+    "skills/recipes/dashboard-widgets/SKILL.mdx",
   ],
   "@langwatch/clickhouse-migrations": ["packages/upgrade/releases/image/code-steps.json"],
   "@langwatch/seedgen-runner": ["tools/seedgen/**/*"],

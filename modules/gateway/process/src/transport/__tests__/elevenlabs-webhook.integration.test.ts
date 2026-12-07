@@ -35,6 +35,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import type { GatewayModule } from "../../app/gateway.app.ts";
 import type { ConfirmSpendCommandData } from "../../eventing/gateway-spend-commands.process.ts";
 import {
@@ -42,6 +43,7 @@ import {
   GatewayRealtimeSessionService,
   type GatewayRealtimeSessionCollaborators,
 } from "../../features/realtime-session/services/gateway-realtime-session.service.ts";
+import { GatewayErasedSpendService } from "../../features/spend/services/gateway-erased-spend.service.ts";
 import { ModelCatalogGatewaySpendRatingService } from "../../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import { gatewayProcessModule } from "../../gateway.module.ts";
 import { PrismaGatewayRealtimeSessionRepository } from "../../repositories/prisma/prisma.gateway-realtime-session.repository.ts";
@@ -139,6 +141,7 @@ async function mountWebhook(): Promise<MountableRestApp> {
     sessions: PrismaGatewayRealtimeSessionRepository.create({ database: database() }),
     spendRating: ModelCatalogGatewaySpendRatingService.create(),
     spendConfirmation: new RecordingSpendConfirmation(),
+    erasedSpend: GatewayErasedSpendService.create({ traces: new ErasedTraces().api }),
     spanIngestion: { ingestNormalizedSpan: async () => {} },
   };
   // The gateway resolves its secrets through the process chain; an empty one leaves each unset.
@@ -163,7 +166,10 @@ async function mountWebhook(): Promise<MountableRestApp> {
         baseUrl: undefined,
         publicUrl: undefined,
         isSaas: false,
+        nodeEnvironment: void 0,
         allowLoopbackVoiceProviders: false,
+        blockLocalHttpCalls: false,
+        allowedProxyHosts: [],
       },
     })
     // The live tier, over only the stores supplied here: real Postgres, no ClickHouse.

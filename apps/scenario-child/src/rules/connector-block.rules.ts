@@ -10,6 +10,7 @@ import {
   CONNECTOR_SETUP_SECRETS_MAX_BYTES,
   STATE_MAX_BYTES,
 } from "@langwatch/agent-contract";
+import { generate } from "@langwatch/ksuid";
 import type { ConnectorBlockData, RunParameterValues } from "@langwatch/scenario-contract";
 import { SECRET_NAME_PATTERN } from "@langwatch/secret-contract";
 import { LATEST_SPEC_VERSION } from "@langwatch/workflow-contract";
@@ -90,33 +91,43 @@ export function connectorIdempotencyKey({
   return [run.scenarioRunId, attemptId, kind, turn?.toString()].filter(Boolean).join(":");
 }
 
+/**
+ * A connector run's conversation id; undefined for other targets, so the library mints theirs.
+ * Setup runs before the library would mint one, so the child does and hands the library the id.
+ * Ids are opaque: only that a run's blocks and turns share one matters, not the library's format.
+ */
+export function connectorRunThreadId({ adapterType }: { adapterType: string }): string | undefined {
+  return adapterType === "connector" ? generate("scenariothread").toString() : undefined;
+}
+
 /** One message of the conversation as a call block receives it. */
 export type ConnectorMessage = { role: string; content: unknown };
 
-/** What a block's code is called with. Setup gets no state; call and teardown get setup's. */
+/** What a block's code is called with. Setup gets no state; call and teardown get the run's. */
 export function connectorBlockInput({
   kind,
   run,
+  threadId,
   idempotencyKey,
   params,
-  rows,
   state,
   turn,
 }: {
   kind: ConnectorBlockKind;
   run: ConnectorRun;
+  /** The conversation id the scenario plays its turns under; absent outside a scenario run. */
+  threadId?: string;
   idempotencyKey: string;
   params: RunParameterValues;
-  rows: ConnectorObject[] | undefined;
   state: ConnectorObject | null;
   turn?: { message: string; history: ConnectorMessage[] };
 }): ConnectorObject {
   return {
     kind,
     run,
+    ...(threadId ? { threadId } : {}),
     idempotencyKey,
     params,
-    ...(rows ? { rows } : {}),
     ...(kind === "setup" ? {} : { state: state ?? {} }),
     ...(turn ? { message: turn.message, history: turn.history } : {}),
   };
@@ -379,6 +390,25 @@ export function connectorCallReply({
   return typeof clean === "string" ? clean : JSON.stringify(clean);
 }
 
+/**
+ * The run state a call block's `state` replaces, or undefined when it sends none, so the state
+ * stays as it was (as a connected agent's turn does).
+ * @throws ConnectorBlockError when the state is not a JSON object or is over the cap.
+ */
+export function connectorCallState(outputs: ConnectorObject): ConnectorObject | undefined {
+  const { state } = outputs;
+  if (state === undefined || state === null) return undefined;
+  if (!isObject(state)) {
+    throw new ConnectorBlockError({ message: "The call block's state must be a JSON object." });
+  }
+  if (byteLength(state) > STATE_MAX_BYTES) {
+    throw new ConnectorBlockError({
+      message: `The call block's state is over the ${STATE_MAX_BYTES / 1024} KiB a run keeps.`,
+    });
+  }
+  return state;
+}
+
 /** Teardown's whole answer, which the run only shows. */
 export function connectorTeardownAnswer(outputs: ConnectorObject): { state?: ConnectorObject } {
   return Object.keys(outputs).length > 0 ? { state: outputs } : {};
@@ -410,6 +440,18 @@ export interface SecretScrubber {
   json<T>(value: T): T;
 }
 
+const DECIMAL = /^-?[1-9]\d*$|^0$/;
+
+/**
+ * Whether a number leaf is a known secret. Parsed JSON rounds a decimal past 15 digits, so its
+ * String() no longer equals the secret; the secret's own Number() rounds the same way.
+ */
+function secretNumberMatcher(values: readonly string[]): (item: number) => boolean {
+  const known = new Set(values);
+  const knownNumbers = new Set(values.filter((value) => DECIMAL.test(value)).map(Number));
+  return (item) => known.has(String(item)) || knownNumbers.has(item);
+}
+
 export function secretScrubberOf(values: readonly string[]): SecretScrubber {
   const variants = secretVariants(values).toSorted((a, b) => b.length - a.length);
   const text = (input: string): string => {
@@ -419,8 +461,11 @@ export function secretScrubberOf(values: readonly string[]): SecretScrubber {
     }
     return scrubbed;
   };
+  const isSecretNumber = secretNumberMatcher(values);
   const scrub = (item: unknown): unknown => {
     if (typeof item === "string") return text(item);
+    // A number leaf holds no text to search, so a numeric secret matches it whole.
+    if (typeof item === "number" && isSecretNumber(item)) return REDACTED_PLACEHOLDER;
     if (Array.isArray(item)) return item.map(scrub);
     if (isObject(item)) {
       return Object.fromEntries(

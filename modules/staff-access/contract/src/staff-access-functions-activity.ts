@@ -10,6 +10,7 @@ import {
   entry,
   isoTime,
   pageInput,
+  SCAN_PAGES,
   rangeInput,
   staffAccessPageSchema,
   type StaffAccessFunctionEntry,
@@ -106,7 +107,9 @@ export const STAFF_ACCESS_ACTIVITY_FUNCTIONS = {
   "scenarios.runs_by_org": entry({
     title: "Scenario runs per organization: plan, projects, suites, runs, failures",
     scope: "platform",
-    answers: "How many organizations run scenarios and how much, for example to size a plan cap.",
+    answers:
+      "How many organizations run scenarios and how much, for example to size a plan cap. " +
+      SCAN_PAGES,
     input: z.object({ ...rangeInput, ...pageInput }).strict(),
     output: staffAccessPageSchema(
       z

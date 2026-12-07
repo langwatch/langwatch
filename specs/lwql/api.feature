@@ -166,12 +166,14 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     And tenant-a's key hash is removed from the key map
     When it selects from a LangWatchQL table
     Then zero rows are returned
+    And on a pushed organisation's own ClickHouse the same removal refuses the run with error code lwql_unavailable, never zero rows
 
   @integration
   Scenario: The restricted identity cannot enumerate the key map beyond its own key
     Given the restricted identity carries tenant-a's valid key-hash context
     When it attempts to read the key map
     Then it cannot obtain any other tenant's key hash
+    And on a pushed organisation's own ClickHouse the key-map check reads only the rows of the hashes the run carries
 
   @integration
   Scenario: Writes, DDL, and temporary objects are rejected by the restricted identity itself
@@ -795,6 +797,7 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     And it connects as the reader derived from the key pepper and the organization id
     And it never connects with the user or password in the route URL, nor with the shared LangWatchQL user or password
     And a query for an organization without a private ClickHouse still runs on the shared ClickHouse as the LangWatchQL identity
+    And a run for an organisation whose key map is pushed carries the key-map check and organisation-bound hashes, while a postgres-mode run carries neither
 
   @unit
   Scenario: A private route with no key pepper to derive a reader from is refused
@@ -1026,10 +1029,11 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
 
   @unit
   Scenario: A private ClickHouse without lwql_postgres is left unprovisioned and warns
-    Given a private ClickHouse that holds no lwql_postgres named collection
+    Given a private ClickHouse in postgres mode (its LWQL_PRIVATE_KEY_MAP__ variable unset or "postgres") that holds no lwql_postgres named collection
     When the upgrade provisions LangWatchQL on it
     Then no statement runs on that server and a warning says the collection is absent
     And the organization's queries stay refused
+    And a pushed organisation's server needs no lwql_postgres and is provisioned without it
 
   @unit
   Scenario: The Postgres scoped schema carries a row-scoped copy of each project's key capability
@@ -1041,17 +1045,19 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
 
   @unit
   Scenario: A private ClickHouse reads its key map from Postgres through lwql_postgres
-    Given a private ClickHouse that mounts lwql_postgres
+    Given a private ClickHouse in postgres mode that mounts lwql_postgres
     When the upgrade provisions LangWatchQL on it
     Then its key map is a PostgreSQL-engine table over the scoped project keys, bound to lwql_postgres
     And no local key-map table is created and every row policy reads that engine table
     And no statement gives the server a key row, so the engine table is its only source
+    And a pushed organisation's key map is instead a local MergeTree-family table
 
   @unit
   Scenario: No provisioning statement sent to a private ClickHouse carries a capability
-    Given the plan for a private ClickHouse
+    Given the plan for a private ClickHouse in postgres mode
     When its statements are rendered
     Then none inserts a row and none carries a key hash or a tenant capability value, only the reader's own password hash
+    And a pushed organisation's provisioning plan carries none either: its key rows come only from the worker's push, under its own scenarios
 
   @unit
   Scenario: The shared ClickHouse keeps its local key-map table
@@ -1077,6 +1083,45 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     Given the ClickHouse route variables cannot be read
     When the provisioning task runs
     Then it warns without the route text, skips the private servers and the upgrade completes
+
+  @unit
+  Scenario: A private ClickHouse that hides its named-collection list is proven by a read through the collection
+    Given a private ClickHouse whose named-collection list is empty because show_named_collections is 0
+    And a read through the lwql_postgres collection succeeds
+    When the private converge runs
+    Then setup continues and the private statements run
+
+  @unit
+  Scenario: A failed read through the collection stops setup with the absent-collection error
+    Given a private ClickHouse that hides its named-collection list
+    And a read through the lwql_postgres collection fails
+    When the private converge runs
+    Then it stops with the absent-collection error carrying the read's error as its cause
+    And no private statement runs
+    And the warning names both causes, the collection is absent or PostgreSQL is unreachable or refusing the login
+
+  @unit
+  Scenario: The read goes through every replica of the widest cluster, under its discovered name
+    Given a private ClickHouse whose host belongs to a cluster of more than one host
+    And the cluster's name in system.clusters differs from the database name
+    When the collection is read
+    Then the read goes through every replica under the discovered cluster name
+
+  @unit
+  Scenario: A single-host private ClickHouse is read on that host
+    Given a private ClickHouse whose widest cluster has one host or none
+    When the collection is read
+    Then the read runs on that host with no cluster name
+
+  @unit
+  Scenario: A private ClickHouse reporting more replicas than its widest cluster reaches is refused before any read
+    Given a private ClickHouse that hides its named-collection list
+    And system.replicas reports more replicas than the widest cluster holding this host reaches
+    And that cluster has one host or none, or several hosts but fewer than the replicas
+    When the private converge runs
+    Then it stops with the unreachable-replicas error before any read through the collection
+    And no private statement runs
+    And the warning names the replica count and the hosts reached
 
   @unit
   Scenario: The project-keys copy is written and granted on every scoped converge
@@ -2353,3 +2398,31 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
       Given a user with an API key
       When they query for the key's owner and scope
       Then they get the user, organization, projects and permissions the key carries
+
+  Rule: Read the limits that apply to me in the guide
+
+    @unit
+    Scenario: The guide's limits table carries the shipped resource limits and the statement length
+      Given docs/features/langwatchql/limits-and-cost.mdx
+      Then its limits table states each default resource limit and the maximum statement length the code enforces
+
+    @unit
+    Scenario: The guide's per-plan rate table carries each plan's queries per minute
+      Given docs/features/langwatchql/limits-and-cost.mdx
+      Then its rate table states the lwqlPerMinute bound of each tier, with monthly Launch on the free bound, annual Launch on the paid bound and self-hosted open source on the enterprise bound
+
+    @unit
+    Scenario: The guide's extraction function page carries the key cap of each kind of key
+      Given docs/features/langwatchql/extraction-functions.mdx
+      Then it states the conversation, trace, span and distinct text caps the extraction functions enforce
+
+    @unit
+    Scenario: The guide's row limit figures outside the limits table match the shipped row limit
+      Given docs/features/langwatchql/limits-and-cost.mdx and docs/features/langwatchql/common-questions.mdx
+      Then every row count they state for a response, and every LIMIT they add or suggest, is the shipped maximum result rows
+
+    @unit
+    Scenario: The guide's error messages and error codes are the ones the code returns
+      Given docs/features/langwatchql/common-questions.mdx and the error codes table in docs/features/langwatchql/limits-and-cost.mdx
+      Then each quoted error message is text the LangWatchQL validator or error classes produce
+      And each error code in the table is a registered application error code

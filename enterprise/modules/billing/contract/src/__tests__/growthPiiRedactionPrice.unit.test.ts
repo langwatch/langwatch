@@ -64,13 +64,16 @@ describe("given a Stripe mode where both currencies' PII redaction prices are pr
   });
 
   describe("when the price is asked for directly", () => {
-    it("answers each currency with its own price", () => {
-      expect(pickGrowthPiiRedactionPriceId({ currency: "USD", prices })).toBe(
+    it("answers each currency with its own monthly price, and no annual one it does not map", () => {
+      expect(pickGrowthPiiRedactionPriceId({ currency: "USD", interval: "monthly", prices })).toBe(
         "price_pii_redaction_usd",
       );
-      expect(pickGrowthPiiRedactionPriceId({ currency: "EUR", prices })).toBe(
+      expect(pickGrowthPiiRedactionPriceId({ currency: "EUR", interval: "monthly", prices })).toBe(
         "price_pii_redaction_eur",
       );
+      expect(
+        pickGrowthPiiRedactionPriceId({ currency: "USD", interval: "annual", prices }),
+      ).toBeUndefined();
     });
   });
 });
