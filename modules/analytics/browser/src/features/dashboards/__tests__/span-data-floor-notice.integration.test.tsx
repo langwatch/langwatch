@@ -92,6 +92,22 @@ describe("given a widget that reads span_metrics", () => {
 
       await waitFor(() => expect(footerText()).toContain("Span data from 10 Oct 2026"));
     });
+
+    // jsdom lays nothing out, so this proves placement in the DOM, not pixels.
+    /** @scenario "AC216 Change markers" */
+    it("draws the notice in the footer row, after a chart body that clips", async () => {
+      renderCard({ sql: SPAN_SQL, from: "2026-10-10T08:30:00Z" });
+      await waitFor(() => expect(footerText()).toContain("Span data from"));
+
+      const footer = screen.getByTestId("widget-card-footer");
+      const chart = screen.getByTestId("sandboxed-frame");
+      const rows = [...(footer.parentElement?.children ?? [])];
+      const body = rows.find((row) => row.contains(chart));
+      if (!body) throw new Error("the chart is in no row beside the footer");
+      expect(body.contains(footer)).toBe(false);
+      expect(rows.indexOf(footer)).toBeGreaterThan(rows.indexOf(body));
+      expect(getComputedStyle(body).overflow).toBe("hidden");
+    });
   });
 
   describe("when its period starts after the recorded span floor", () => {

@@ -170,5 +170,5 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     When the gathered form of up-loops daily and steps runs 3 times and the shipped form 5 times
     And up-loops repeated, which has no gathered form, runs 5 times in the shipped form
     Then the shipped form answers every run below the cap, each run's peak under it
-    And it returns a row a day, the top 3 steps and repeated's one count
+    And it returns a row a day, the top 3 steps and repeated's one count, above 0 as every seeded trace loops
     And daily's and steps' median peak is at most 0.85 of the gathered form's, a run stopped at the memory limit counted at the cap

@@ -163,7 +163,7 @@ function MarkedChart({ points, series, format, rightFormat, markers = [], domain
               domain={domain} tickFormatter={format} allowDecimals={format !== count} />
             {right && (
               <YAxis yAxisId="right" orientation="right" tick={AXIS} tickLine={false}
-                axisLine={false} width={40} domain={[0, 1]} tickFormatter={rightFormat} />
+                axisLine={false} width={60} domain={[0, 1]} tickFormatter={rightFormat} />
             )}
             <Tooltip contentStyle={TIP} formatter={tip} filterNull={false} />
             {shown.map((marker) => (

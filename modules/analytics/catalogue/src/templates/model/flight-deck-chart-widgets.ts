@@ -152,7 +152,7 @@ export const THROUGHPUT_CODE = widgetCode({
             <YAxis yAxisId="req" tick={AXIS} tickLine={false} axisLine={false} width={44}
               tickFormatter={count} allowDecimals={false} />
             <YAxis yAxisId="ms" orientation="right" tick={AXIS} tickLine={false}
-              axisLine={false} width={48} tickFormatter={ms} />
+              axisLine={false} width={60} tickFormatter={ms} />
             <YAxis yAxisId="rate" hide domain={[0, maxRate * 4]} />
             <Tooltip contentStyle={TIP} formatter={tip} filterNull={false} />
             <Area yAxisId="rate" type="monotone" dataKey="errorRate" name="Share with an error"

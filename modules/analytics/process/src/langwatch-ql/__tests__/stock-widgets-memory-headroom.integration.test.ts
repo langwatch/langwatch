@@ -55,6 +55,7 @@ const COMPARED = ["up-loops/daily", "up-loops/steps"] as const;
 const REPEATED = "up-loops/repeated";
 const LABELS = [...COMPARED, REPEATED] as const;
 type Label = (typeof LABELS)[number];
+const rowsWord = (n: number) => (n === 1 ? "one row" : `${n} rows`);
 
 /** The gathered form's SQL, frozen before ADR-009, and the catalogue's. */
 const sqlOf = stockQueryForms({
@@ -76,6 +77,13 @@ describe("given a month of loops and retries, 30% of the traces from another sou
   });
   const measured = ({ form, label }: { form: Form; label: Label }) =>
     measurer.measured({ form, label, tenant: LOOPS_TENANT, runs: RUNS[form] });
+  const catalogueRows = (label: Label) =>
+    executor.execute({
+      sql: sqlOf({ form: "catalogue", label }),
+      parameters: LOOPS_PARAMETERS,
+      tenantCapability: LOOPS_TENANT.keyHash,
+      projectIds: [LOOPS_TENANT.tenantId],
+    });
 
   beforeAll(async () => {
     harness = await startLangWatchQLClickHouse({
@@ -122,7 +130,7 @@ describe("given a month of loops and retries, 30% of the traces from another sou
   describe.each(LABELS)("when %s runs in the catalogue's form", (label) => {
     /** @scenario "up-loops peaks well below the gathered form (before ADR-009) at a scaled cap" */
     it(
-      "answers every run of the catalogue's form below the cap",
+      "answers every run of the catalogue's form with that run's peak below the cap",
       async () => {
         const runs = await measured({ form: "catalogue", label });
         expect(runs).toHaveLength(RUNS.catalogue);
@@ -138,15 +146,22 @@ describe("given a month of loops and retries, 30% of the traces from another sou
 
     /** @scenario "up-loops peaks well below the gathered form (before ADR-009) at a scaled cap" */
     it(
-      `returns the seed's ${LOOPS_EXPECTED_ROWS[label]} rows in the catalogue's form`,
+      `returns the ${rowsWord(LOOPS_EXPECTED_ROWS[label])} the seed expects`,
       async () => {
-        const result = await executor.execute({
-          sql: sqlOf({ form: "catalogue", label }),
-          parameters: LOOPS_PARAMETERS,
-          tenantCapability: LOOPS_TENANT.keyHash,
-          projectIds: [LOOPS_TENANT.tenantId],
-        });
+        const result = await catalogueRows(label);
         expect(result.rows).toHaveLength(LOOPS_EXPECTED_ROWS[label]);
+      },
+      CASE_TIMEOUT_MS,
+    );
+  });
+
+  describe(`when ${REPEATED} runs over a seed where every trace loops`, () => {
+    /** @scenario "up-loops peaks well below the gathered form (before ADR-009) at a scaled cap" */
+    it(
+      "counts more than 0 repeated traces, so its one row is not an empty answer",
+      async () => {
+        const result = await catalogueRows(REPEATED);
+        expect(Number(result.rows[0]?.traces)).toBeGreaterThan(0);
       },
       CASE_TIMEOUT_MS,
     );

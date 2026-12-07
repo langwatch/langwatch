@@ -50,10 +50,11 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And a cost of 12345 dollars shows as "$12.3K"
     # Evidence: unit test of the formatter and a board screenshot showing a cost
 
-  @unit
+  @unit @integration
   Scenario: AC214 Count axis whole numbers
-    Given a count chart whose largest value is 0, 1 or 2
+    Given a count chart whose largest value is below 5, such as 3
     Then every y-axis tick is a whole number
+    And so is every tick of an axis whose formatter is chosen at run time and can be the count
     # Evidence: errors-by-day card, haven screenshot
 
   @unit
@@ -276,10 +277,11 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     # A quiet period is not a setup step (AC13)
     # Evidence: a new project's board with the banner and Langy's drafted prompt
 
-  @unit
+  @unit @integration
   Scenario: AC217 Needs model
     Given an evaluations widget whose query reads a model column no row carries
-    Then it reads "Choose a model in the evaluator's settings."
+    Then it shows "Needs model"
+    And it reads "Choose a model in the evaluator's settings."
 
   @unit
   Scenario: AC14 Reviewer thumbs are named as reviewer thumbs
@@ -527,8 +529,10 @@ Feature: Dashboards v2 polish and bring-your-own-AI
   Scenario: AC216 Change markers
     Given Errors per day, Wrong tool rate, Conversations resolved per day and Cost per document at 1280 px and at the narrowest card width, with markers 1 day apart
     Then no marker label is drawn on the plot or past the right axis
+    And every tick label on a right axis fits inside the card, "100.0%" included
     And hovering a marker shows its readable name, never a raw id
     And the "Span data from" note sits clear of the x-axis and the legend
+    And the note is in the card's footer row, after the chart's body, which clips a chart taller than its room
     # Evidence: haven screenshots at both widths
 
   @unit

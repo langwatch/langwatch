@@ -1054,6 +1054,28 @@ describe("given an empty widget on a board", () => {
       ).toBeTruthy();
     });
   });
+
+  describe("when its evaluations query needs the model no evaluation carries", () => {
+    /** @scenario "AC217 Needs model" */
+    it("names the model and says to choose one in the evaluator's settings", async () => {
+      const run = frameRuns(() =>
+        Promise.resolve(
+          resultWith(
+            report({
+              state: "missing",
+              unit: "evaluations",
+              fields: [{ field: "Model", label: "model", present: 0 }],
+            }),
+          ),
+        ),
+      );
+      render(boardWidget({}));
+      await run();
+
+      expect(screen.getByText("Needs model")).toBeTruthy();
+      expect(screen.getByText("Choose a model in the evaluator's settings.")).toBeTruthy();
+    });
+  });
 });
 
 describe("given a widget whose card wants to know when it is empty", () => {

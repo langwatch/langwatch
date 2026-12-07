@@ -58,3 +58,12 @@ Feature: The Release check finds an application's releases where the application
     When the changes query runs under the application list
     Then it lists no release
     And it still lists a model that production began to use in the period
+
+  @integration
+  Scenario: A saved prompt version is named by the handle the customer wrote, without its storage prefix
+    Given prompt versions saved in the period on a project prompt and an organization prompt
+    And storage keeps each handle behind its project's or organization's id and a "/"
+    And one handle the customer wrote holds a "/" of its own, and one was stored with no prefix
+    When the changes query and the prompt version names query run
+    Then each names the prompt by the handle as the customer wrote it, "/" included
+    And neither shows a project or organization id

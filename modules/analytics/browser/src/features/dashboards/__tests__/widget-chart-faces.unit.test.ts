@@ -40,6 +40,20 @@ const built = [
   ...BOARD_TEMPLATES.flatMap((template) => template.widgets),
 ];
 const code = (id: string) => implementedWidget(id)?.definition.code ?? "";
+const allCode = built.map(({ definition }) => definition.code).join("\n");
+// Axis formatters no widget hands count: ms is a duration, and rightFormat and lineFormat draw
+// a share on a [0, 1] axis. The scan checks no caller passes count into the two props.
+const NEVER_COUNT = new Set(["ms", "rightFormat", "lineFormat"]);
+/** Every built widget's y-axis tags; `=>` is read through, so an inline arrow does not end one. */
+const yAxes = () =>
+  built.flatMap(({ key, definition }) =>
+    (definition.code.match(/<YAxis(?:=>|[^>])*>/g) ?? []).map((axis) => ({ key, axis })),
+  );
+/** A count axis turns decimals off; a variable one turns them off when it holds count. */
+const decimalsRule = (formatter: string) =>
+  formatter === "count"
+    ? /allowDecimals=\{false\}/
+    : new RegExp(`allowDecimals=\\{${formatter} !== count\\}`);
 
 const report = ({ total, unpriced }: { total: number; unpriced: number }) => ({
   state: unpriced === total ? "missing" : "partial",
@@ -63,6 +77,49 @@ describe("given a count chart", () => {
       for (const axis of definition.code.match(/<YAxis[^>]*tickFormatter=\{count\}[^>]*>/g) ?? []) {
         expect(axis, key).toContain("allowDecimals={false}");
       }
+    }
+  });
+
+  /** @scenario "AC214 Count axis whole numbers" */
+  it("disables decimals on every axis whose formatter is a variable that can be count", () => {
+    const axes = yAxes().map((found) => ({
+      ...found,
+      formatter: /tickFormatter=\{(\w+)\}/.exec(found.axis)?.[1] ?? "",
+    }));
+    const inline = axes.filter(({ formatter }) => formatter === "");
+    const neverCount = axes.filter(({ formatter }) => NEVER_COUNT.has(formatter));
+    const guarded = axes.filter(({ formatter }) => formatter !== "" && !NEVER_COUNT.has(formatter));
+
+    expect(guarded.map(({ formatter }) => formatter)).toEqual(
+      expect.arrayContaining(["count", "format", "barsFormat"]),
+    );
+    for (const { key, axis } of inline) {
+      expect(axis, key).not.toMatch(/tickFormatter=\{[^}]*\bcount\(/);
+    }
+    for (const { key, formatter } of neverCount) {
+      expect(allCode, `${key}: ${formatter}`).not.toContain(`${formatter}={count}`);
+    }
+    for (const { key, axis, formatter } of guarded) {
+      expect(axis, key).toMatch(decimalsRule(formatter));
+    }
+  });
+});
+
+describe("given a chart with a second axis on its right", () => {
+  // Recharts starts a right tick label 8 px past the axis; "100.0%" at AXIS's 14 px takes up to
+  // ~53 px in system-ui's widest fallback, so 60 px with the chart's 4 px margin leaves slack.
+  const RIGHT_AXIS_MIN_WIDTH = 60;
+
+  /** @scenario "AC216 Change markers" */
+  it("gives every right axis room for its widest label, so none is cut at the card's edge", () => {
+    const right = yAxes().filter(
+      ({ axis }) => axis.includes('orientation="right"') && !/\bhide\b/.test(axis),
+    );
+
+    expect(right.map(({ key }) => key)).toEqual(expect.arrayContaining(["up-errors"]));
+    for (const { key, axis } of right) {
+      const width = Number(/width=\{(\d+)\}/.exec(axis)?.[1]);
+      expect(width, `${key}: ${axis}`).toBeGreaterThanOrEqual(RIGHT_AXIS_MIN_WIDTH);
     }
   });
 });
@@ -148,6 +205,19 @@ describe("given a widget that marks changes on its time axis", () => {
       expect(definition.code, key).toContain("<title>{name}</title>");
       for (const line of definition.code.match(/<ReferenceLine[^>]*>/g) ?? []) {
         expect(line, key).toMatch(/label=\{markHover\((mark|marker)\.label\)\}/);
+      }
+    }
+  });
+
+  /** @scenario "AC216 Change markers" */
+  it("draws the marker as a band with no SVG text, its name only in the hover title", () => {
+    const named = MARK_HOVER.replace("<title>{name}</title>", "").replace("aria-label={name}", "");
+    expect(named).not.toContain("{name}");
+    expect(MARK_HOVER).not.toMatch(/<(text|tspan|Label|Text)\b/);
+    for (const { key, definition } of marked) {
+      // A self-closing marker line has no <Label> child to draw text beside it.
+      for (const line of definition.code.match(/<ReferenceLine(?:=>|[^>])*>/g) ?? []) {
+        expect(line, key).toMatch(/\/>$/);
       }
     }
   });

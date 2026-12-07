@@ -72,7 +72,7 @@ function MarkedChart({ points, bars, line, marks, barFormat, lineFormat }) {
               tickFormatter={barsFormat} allowDecimals={barsFormat !== count} />
             {bars.length > 0 && line && (
               <YAxis yAxisId="line" orientation="right" tick={AXIS} tickLine={false}
-                axisLine={false} width={48} tickFormatter={lineFormat} />
+                axisLine={false} width={60} tickFormatter={lineFormat} />
             )}
             <Tooltip contentStyle={TIP} filterNull={false} formatter={(value, name) =>
               tipValue(name === line?.label ? lineFormat : barFormat)(value, name)} />
