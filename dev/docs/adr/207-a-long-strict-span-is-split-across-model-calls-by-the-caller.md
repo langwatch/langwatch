@@ -126,7 +126,8 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     stops every long span. Any answer starts the count again. It stays open for the same 2 minutes;
     a call already in flight when it opened does not prolong them. **A redaction span waits for
     the next probe** within its deadline, holding no slot, instead of falling back: when the
-    cool-down ends one call goes out as the probe, and its answer wakes every waiting span. An
+    cool-down ends one call goes out as the probe, and its answer wakes every waiting span. A probe
+    its caller's deadline cuts is given back: the next call is the probe, with no new cool-down. An
     evaluator check does not wait: it fails as `breaker_open`, as before, so a guardrail waits no
     longer than it did. The single-call breaker is unchanged: one timeout or throttle opens it.
     Rejected: one shared breaker (a long span's throttle would push short spans, which work today,

@@ -11,6 +11,7 @@ import {
   planSpan,
   type SplitCall,
   splitFindingsCount,
+  singleEvaluationOf,
   splitEvaluationOf,
 } from "../pii-redaction-split.rules.ts";
 
@@ -454,24 +455,93 @@ describe("isAnsweredAsAlone", () => {
 });
 
 describe("splitEvaluationOf", () => {
+  const email = (start: number, score = 1) => ({
+    entity_type: "EMAIL_ADDRESS",
+    score,
+    start,
+    end: start + 15,
+  });
+
   describe("when a piece may have been unfolded as JSON before the model looked", () => {
     /** @scenario "A long text whose offsets cannot be trusted has findings and no masked text" */
-    it("answers the findings without a masked text", () => {
-      const text = String.raw`{"note":"hi\nana@example.com"}`;
-      const findings = [{ entity_type: "EMAIL_ADDRESS", score: 1, start: 12, end: 27 }];
+    it("answers each finding over its whole piece, without a masked text", () => {
+      const before = "ana@example.com \u{1F600} ";
+      const json = String.raw`{"note":"hi\nbob@example.com eve@example.com"}`;
+      const text = before + json;
+      const at = { start: Array.from(before).length, end: Array.from(text).length };
 
       const answer = splitEvaluationOf({
         text,
         answers: [
           {
-            piece: { text: 0, start: 0, end: text.length, whole: false },
-            findings,
-            anonymized: "unused",
+            piece: { text: 0, start: 0, end: 15, whole: false },
+            findings: [email(0)],
+            anonymized: "<EMAIL_ADDRESS>",
+          },
+          {
+            piece: { text: 0, start: before.length, end: text.length, whole: false },
+            findings: [email(11), email(27, 0.6)],
+            anonymized: String.raw`{"note":"hi\n<EMAIL_ADDRESS> <EMAIL_ADDRESS>"}`,
           },
         ],
       });
 
-      expect(answer).toEqual({ findings, anonymized: undefined });
+      expect(answer).toEqual({
+        findings: [email(0), { ...email(0), ...at }, { ...email(0, 0.6), ...at }],
+        anonymized: undefined,
+      });
+    });
+  });
+
+  describe("when a finding lies outside its piece or does not rebuild the masked piece", () => {
+    /** @scenario "A long text whose offsets cannot be trusted has findings and no masked text" */
+    it.each([
+      ["past the end of the piece", 1_000],
+      ["on other characters than the model masked", 3],
+    ])("keeps a finding %s, over the whole piece", (_what, start) => {
+      const text = "Reach ana@example.com today";
+
+      const answer = splitEvaluationOf({
+        text,
+        answers: [
+          {
+            piece: { text: 0, start: 6, end: text.length, whole: false },
+            findings: [email(start)],
+            anonymized: "<EMAIL_ADDRESS> today",
+          },
+        ],
+      });
+
+      expect(answer).toEqual({
+        findings: [{ ...email(0), start: 6, end: text.length }],
+        anonymized: undefined,
+      });
+    });
+  });
+});
+
+describe("singleEvaluationOf", () => {
+  /** @scenario "A short text whose offsets cannot be trusted keeps its findings and the model's masked text" */
+  it("answers a JSON text's finding over the whole text, with the model's masked text", () => {
+    const text = String.raw`{"note":"hi\nana@example.com"}`;
+    const anonymized = String.raw`{"note":"hi\n<EMAIL_ADDRESS>"}`;
+    const finding = { entity_type: "EMAIL_ADDRESS", score: 1, start: 11, end: 26 };
+
+    expect(singleEvaluationOf({ text, answer: { findings: [finding], anonymized } })).toEqual({
+      findings: [{ ...finding, start: 0, end: text.length }],
+      anonymized,
+    });
+  });
+
+  /** @scenario "A short text whose offsets cannot be trusted keeps its findings and the model's masked text" */
+  it("leaves the offsets the model's masked text confirms as they are", () => {
+    const text = "\u{1F600} ana@example.com";
+    const finding = { entity_type: "EMAIL_ADDRESS", score: 1, start: 2, end: 17 };
+    const anonymized = "\u{1F600} <EMAIL_ADDRESS>";
+
+    expect(singleEvaluationOf({ text, answer: { findings: [finding], anonymized } })).toEqual({
+      findings: [finding],
+      anonymized,
     });
   });
 });

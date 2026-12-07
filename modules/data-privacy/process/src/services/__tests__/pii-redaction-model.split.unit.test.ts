@@ -120,13 +120,30 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
   });
 
   /** @scenario "A long batch of only whitespace is cleared without a call" */
-  it("clears 9,000 spaces as they were, with no call and no spend", async () => {
-    const { clear, presidioCalls, priced, splitModel, fallbacks } = setup();
+  it("clears 9,000 spaces as they were, with no call and no spend, however often they come", async () => {
+    const { clear, presidioCalls, priced, splitModel, fallbacks, usage } = setup();
+    const spaces = " ".repeat(9_000);
 
-    expect(await clear([" ".repeat(9_000)])).toEqual([null]);
+    expect(await clear([spaces], { recordKey: "trace:first" })).toEqual([null]);
+    expect(await clear([spaces], { recordKey: "trace:second" })).toEqual([null]);
 
     expect(splitModel.calls).toHaveLength(0);
     expect([presidioCalls(), priced, fallbacks]).toEqual([[], [], []]);
+    expect(usage.map((line) => line.outcome)).toEqual(["ok", "ok"]);
+  });
+
+  /** @scenario "The whole span passes the size limits before held texts are left out" */
+  it("prices a held text beside new whitespace on the whole span, calling no model", async () => {
+    const { clear, priced, splitModel } = setup();
+    const held = filler(9_000);
+    await clear([held], { recordKey: "trace:first" });
+    const sent = splitModel.calls.length;
+
+    const cleared = await clear([held, " ".repeat(9_000)], { recordKey: "trace:second" });
+
+    expect(cleared).toEqual([null, null]);
+    expect(splitModel.calls).toHaveLength(sent);
+    expect(priced.map((fact) => fact.characters)).toEqual([9_000, 18_000]);
   });
 
   /** @scenario "The whole span passes the size limits before held texts are left out" */

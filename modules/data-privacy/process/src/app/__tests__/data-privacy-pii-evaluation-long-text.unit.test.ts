@@ -120,6 +120,7 @@ describe("given an evaluator text checked on the PII model", () => {
       ["an empty text", ""],
       ["a short text of only whitespace", " \n\t"],
       ["a long text of only whitespace", " ".repeat(9_000)],
+      ["a text of only whitespace over the length limit", " ".repeat(1_000_001)],
     ])("answers %s with no finding, no call and no spend", async (_what, text) => {
       const org = await dataPrivacyOverMemory();
 

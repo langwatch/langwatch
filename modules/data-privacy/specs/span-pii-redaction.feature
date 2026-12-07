@@ -532,6 +532,7 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: A long batch of only whitespace is cleared without a call
     Given a split batch whose one text is 9,000 spaces
     Then it is cleared as it was, with no call, no Presidio and no spend
+    And the same batch sent again in another span is not priced either
 
   @regression
   Scenario: A piece the model could reshape sends the whole span to Presidio
@@ -565,6 +566,7 @@ Feature: Redacting personal data out of a span at ingestion
     When the whole span is over 8,000 characters with splitting off
     Then the span goes to Presidio and is priced for nobody, as it would with nothing held
     And a span whose every text is held is priced on all its characters with no model call
+    And so is a span whose only text not held is whitespace
 
   @regression
   Scenario: A text cut only because its span was long is not reused where it would go whole

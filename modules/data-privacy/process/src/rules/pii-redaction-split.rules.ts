@@ -34,9 +34,9 @@ type SpanPlan =
   | Readonly<{ kind: "split"; calls: readonly SplitCall[] }>
   | Readonly<{ kind: "too_long" }>;
 
-/** How an evaluator text reaches the model; `blank`: only characters the model trims, no call. */
+/** How an evaluator text reaches the model. */
 type EvaluationPlan =
-  | Readonly<{ kind: "single" | "blank" }>
+  | Readonly<{ kind: "single" }>
   | Readonly<{ kind: "split"; calls: readonly SplitCall[] }>;
 
 /** The model's answer for one piece, as its Presidio route returns it. */
@@ -96,7 +96,6 @@ export function planSpan({
  * text is, whatever its length: a check waits for slots rather than refusing a long text.
  */
 export function planEvaluationText({ text }: { text: string }): EvaluationPlan {
-  if (skipSpaces({ text, from: 0 }) === text.length) return { kind: "blank" };
   if (batchCharactersOf([text]) <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) {
     return { kind: "single" };
   }
@@ -165,6 +164,11 @@ function cutBefore({ text, start }: { text: string; start: number }): number {
 function offLowSurrogate({ text, at }: { text: string; at: number }): number {
   const code = text.charCodeAt(at);
   return code >= 0xdc00 && code <= 0xdfff ? at - 1 : at;
+}
+
+/** Whether the model would trim the whole text away, so there is nothing to send it. */
+export function isBlankText(text: string): boolean {
+  return skipSpaces({ text, from: 0 }) === text.length;
 }
 
 function skipSpaces({ text, from }: { text: string; from: number }): number {
@@ -292,7 +296,7 @@ function lacksMaskedText({
   return [...whole].some(
     ([index, answer]) =>
       (typeof answer.anonymized !== "string" || answer.anonymized === "") &&
-      !Array.from(texts[index] ?? "").every((char) => isPythonSpace(char)),
+      !isBlankText(texts[index] ?? ""),
   );
 }
 
@@ -310,10 +314,16 @@ export function splitFindingsCount({
   );
 }
 
+/** An evaluator text's findings in its code points, and its masked text where there is one. */
+type EvaluationAnswer = Readonly<{
+  findings: PresidioFinding[];
+  anonymized: string | undefined;
+}>;
+
 /**
- * One evaluator text's findings from its pieces' answers (ADR-213), in the text's code points as
- * the model gives them, the overlap's repeats merged. Every finding counts, but the masked text
- * is left out when a piece's offsets may not index its raw characters.
+ * A long evaluator text's findings from its pieces' answers (ADR-213), the overlap's repeats
+ * merged. No finding is dropped: one that cannot be placed covers its piece, unmerged, so it hides
+ * no other, and there is then no masked text.
  */
 export function splitEvaluationOf({
   text,
@@ -321,35 +331,63 @@ export function splitEvaluationOf({
 }: {
   text: string;
   answers: readonly PieceAnswer[];
-}): { findings: PresidioFinding[]; anonymized: string | undefined } {
-  const merged = mergeOverlapping(shiftedFindings({ texts: [text], answers })[0] ?? []);
-  const toCodePoint = codeUnitToCodepointConverter(text);
-  const findings = merged.map((finding) => ({
-    ...finding,
-    start: toCodePoint(finding.start),
-    end: toCodePoint(finding.end),
-  }));
-  const placeable = answers.every(
-    ({ piece }) => piecePlacementOf(pieceTextOf({ texts: [text], piece })) === "placeable",
-  );
-  return { findings, anonymized: placeable ? maskedEvaluationText({ text, findings }) : undefined };
+}): EvaluationAnswer {
+  const pieces = answers.map((answer) => evaluationFindingsOf({ text, answer }));
+  const placed = mergeOverlapping(pieces.flatMap((piece) => piece.placed));
+  const unplaced = pieces.flatMap((piece) => piece.unplaced);
+  return {
+    findings: inCodePoints({ text, findings: [...placed, ...unplaced] }),
+    anonymized:
+      unplaced.length === 0
+        ? masked({ text, findings: placed, marker: (entity) => `<${entity}>` })
+        : undefined,
+  };
 }
 
-/** An evaluator text masked from code-point findings, as the model masks it: `<ENTITY>` each. */
-export function maskedEvaluationText({
+/** A short evaluator text's findings from its one answer, with the model's own masked text. */
+export function singleEvaluationOf({
+  text,
+  answer,
+}: {
+  text: string;
+  answer: Readonly<{ findings: unknown; anonymized: unknown }>;
+}): EvaluationAnswer {
+  const piece = { text: 0, start: 0, end: text.length, whole: true };
+  const { placed, unplaced } = evaluationFindingsOf({ text, answer: { ...answer, piece } });
+  return {
+    findings: inCodePoints({ text, findings: [...placed, ...unplaced] }),
+    anonymized: typeof answer.anonymized === "string" ? answer.anonymized : undefined,
+  };
+}
+
+/**
+ * One piece's findings in the text's UTF-16 offsets: placed under the guards a redaction span
+ * has, else each over the whole piece, where the model did find it.
+ */
+function evaluationFindingsOf({ text, answer }: { text: string; answer: PieceAnswer }): {
+  placed: PresidioFinding[];
+  unplaced: PresidioFinding[];
+} {
+  const placed = placedFindings({ text, answer });
+  if (Array.isArray(placed)) return { placed, unplaced: [] };
+  const { start, end } = answer.piece;
+  const found = presidioFindingsSchema.parse(answer.findings);
+  return { placed: [], unplaced: found.map((finding) => ({ ...finding, start, end })) };
+}
+
+function inCodePoints({
   text,
   findings,
 }: {
   text: string;
   findings: readonly PresidioFinding[];
-}): string {
-  const toCodeUnit = codepointToCodeUnitConverter(text);
-  const placed = findings.map((finding) => ({
+}): PresidioFinding[] {
+  const toCodePoint = codeUnitToCodepointConverter(text);
+  return findings.map((finding) => ({
     ...finding,
-    start: toCodeUnit(finding.start),
-    end: toCodeUnit(finding.end),
+    start: toCodePoint(finding.start),
+    end: toCodePoint(finding.end),
   }));
-  return masked({ text, findings: placed, marker: (entity) => `<${entity}>` });
 }
 
 /** Each text's findings from its pieces' answers, shifted into the text's UTF-16 offsets. */

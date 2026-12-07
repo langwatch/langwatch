@@ -5,12 +5,15 @@ import type {
 } from "@langwatch/data-privacy-contract";
 
 import {
+  assertPiiModelFindings,
   isPiiModelFindings,
-  piiModelAnonymizedOf,
-  piiModelFindingsOf,
 } from "../rules/pii-evaluation-on-model.rules.ts";
 import { failureOutcomeOf, SPLIT_RUN_RULES } from "../rules/pii-redaction-model.rules.ts";
-import { type SplitCall, splitEvaluationOf } from "../rules/pii-redaction-split.rules.ts";
+import {
+  singleEvaluationOf,
+  type SplitCall,
+  splitEvaluationOf,
+} from "../rules/pii-redaction-split.rules.ts";
 import type { AttemptVerdict } from "./pii-redaction-model-retry.service.ts";
 import type {
   PiiRedactionSplitCallsService,
@@ -81,11 +84,10 @@ export class PiiEvaluationAttemptsService {
       });
       // An answer the caller no longer waits for is not one, and is not billed.
       if (deadline.aborted) return { kind: "failed", reason: "timeout", verdict: "unblamed" };
-      const findings = piiModelFindingsOf(answer.findings);
+      assertPiiModelFindings(answer.findings);
       return {
         kind: "answered",
-        findings,
-        anonymized: piiModelAnonymizedOf({ raw: answer.anonymized, text: input.text, findings }),
+        ...singleEvaluationOf({ text: input.text, answer }),
         callDurationsMs: [Math.round(performance.now() - startedAt)],
       };
     } catch (error) {

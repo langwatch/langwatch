@@ -249,9 +249,9 @@ export class PiiRedactionSplitCallsService {
   }
 
   /**
-   * One try on one slot, waited for in the queue. Settles as the call does; the slot itself stays
-   * taken after a call our abort rejected until the model's own deadline has passed, so the slots
-   * never count as free what the model may still run.
+   * One try on one slot, waited for in the queue unless the breaker is open or opens meanwhile.
+   * Settles as the call does; the slot stays taken after a call our abort rejected until the
+   * model's own deadline has passed, so no slot counts as free what the model may still run.
    */
   #onSlot({
     run,
@@ -262,8 +262,18 @@ export class PiiRedactionSplitCallsService {
     splitCall: SplitCall;
     isRetry: boolean;
   }): Promise<CallOutcome> {
+    if (this.breakers.isRefusing("split")) return Promise.resolve({ kind: "refused" });
     return new Promise((settle) => {
+      const queued = new AbortController();
+      const leave = () => queued.abort();
+      const stopListening = this.breakers.onOpen({ kind: "split", listener: leave });
+      run.over.signal.addEventListener("abort", leave, { once: true });
+      const left = () => {
+        stopListening();
+        run.over.signal.removeEventListener("abort", leave);
+      };
       const task = async () => {
+        left();
         // Monotonic, as the single call's: a wall-clock step never makes a duration or hold wrong.
         const startedAt = performance.now();
         const outcome = await this.#call({ run, splitCall, isRetry, startedAt });
@@ -273,8 +283,10 @@ export class PiiRedactionSplitCallsService {
         const holdMs = startedAt + PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS - performance.now();
         if (cut && holdMs > 0) await new Promise((wake) => setTimeout(wake, holdMs));
       };
-      run.slots.run({ task, signal: run.over.signal }).catch((error: unknown) => {
-        settle({ kind: error instanceof QueueFullError ? "full" : "over" });
+      run.slots.run({ task, signal: queued.signal }).catch((error: unknown) => {
+        left();
+        if (error instanceof QueueFullError) return settle({ kind: "full" });
+        settle({ kind: run.ended ? "over" : "refused" });
       });
     });
   }
@@ -315,7 +327,9 @@ export class PiiRedactionSplitCallsService {
     } catch (error) {
       const reason = failureOutcomeOf(error);
       // A call the run's own deadline cut says nothing about the model.
-      if (!run.deadline.aborted) {
+      if (run.deadline.aborted) {
+        this.breakers.release({ kind: "split", admission });
+      } else {
         this.breakers.settle({ kind: "split", admission, unavailable: reason !== "error" });
       }
       return { kind: "failed", reason, error };

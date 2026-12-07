@@ -87,7 +87,7 @@ export class PiiRedactionModelRetryService {
     return this.breakers.settleForRetry({ kind, admission, unavailable });
   }
 
-  /** An answer or a model failure settles the breaker; a caller's stop says nothing. */
+  /** An answer or a model failure settles the breaker; a caller's stop only gives a probe back. */
   #settle({
     kind,
     admission,
@@ -97,7 +97,10 @@ export class PiiRedactionModelRetryService {
     admission: BreakerAdmission;
     attempt: ModelAttempt;
   }): void {
-    if (attempt.kind === "failed" && attempt.verdict === "unblamed") return;
+    if (attempt.kind === "failed" && attempt.verdict === "unblamed") {
+      this.breakers.release({ kind, admission });
+      return;
+    }
     const unavailable = attempt.kind === "failed" && attempt.verdict === "unavailable";
     this.breakers.settle({ kind, admission, unavailable });
   }

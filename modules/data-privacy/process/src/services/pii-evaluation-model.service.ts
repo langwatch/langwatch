@@ -18,7 +18,11 @@ import {
   retryFieldsOf,
   splitRetryFieldsOf,
 } from "../rules/pii-redaction-model.rules.ts";
-import { planEvaluationText, type SplitCall } from "../rules/pii-redaction-split.rules.ts";
+import {
+  isBlankText,
+  planEvaluationText,
+  type SplitCall,
+} from "../rules/pii-redaction-split.rules.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 import { PiiEvaluationAttemptsService } from "./pii-evaluation-attempts.service.ts";
 import type { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
@@ -144,6 +148,8 @@ export class PiiEvaluationModelService {
     if (routing.kind !== "model") {
       return this.#evaluationFailed({ call: { projectId }, reason: routing.kind });
     }
+    // Asked before the limit: whitespace the model would trim is no text, however long.
+    if (isBlankText(text)) return { kind: "answered", findings: [], anonymized: text };
     if (batchCharactersOf([text]) > PII_MODEL_MAX_TEXT_CHARACTERS) {
       throw new PiiTextTooLongError({ maxCharacters: PII_MODEL_MAX_TEXT_CHARACTERS });
     }
@@ -157,7 +163,6 @@ export class PiiEvaluationModelService {
     // Asked before a breaker, so an expired check never takes its one probe.
     if (deadline.aborted) return this.#evaluationFailed({ call, reason: "timeout" });
     const plan = planEvaluationText({ text });
-    if (plan.kind === "blank") return { kind: "answered", findings: [], anonymized: text };
     const answered =
       plan.kind === "split"
         ? await this.#evaluateSplit({ input, call, calls: plan.calls, deadline })
@@ -215,8 +220,8 @@ export class PiiEvaluationModelService {
     if (result.kind === "failed") {
       const failure = tried.retried ? tried.first : result;
       const errorName = failure.error === undefined ? undefined : failureName(failure.error);
-      // The caller's deadline ended the check, whatever the first call failed with.
-      const reason = result.verdict === "unblamed" ? result.reason : failure.reason;
+      // Past the caller's deadline the check is late, whatever its calls failed with.
+      const reason = deadline.aborted ? "timeout" : failure.reason;
       return this.#evaluationFailed({ call: line, reason, durationMs, errorName });
     }
     const findings = result.findings.length;

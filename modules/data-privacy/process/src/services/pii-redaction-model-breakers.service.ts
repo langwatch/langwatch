@@ -6,12 +6,12 @@ import {
 
 /**
  * Whether calls of one context go to the model. Closed: all do; `failures` counts timeouts and
- * throttles since the last answer. Open: none until `until`; then one tries alone and pushes
- * `until` one cool-down on, so a try that never settles cannot skip the model for good.
+ * throttles since the last answer. Open: none until `until`; then one tries alone, `probing`, and
+ * pushes `until` one cool-down on, so a try that never settles cannot skip the model for good.
  */
 type ModelBreaker =
   | Readonly<{ kind: "closed"; failures: number }>
-  | Readonly<{ kind: "open"; until: number; window: number }>;
+  | Readonly<{ kind: "open"; until: number; window: number; probing: boolean }>;
 
 /** How a call was let through: as usual, or as the one try of the cool-down `window` it opened. */
 export type BreakerAdmission =
@@ -32,8 +32,13 @@ export class PiiRedactionModelBreakersService {
     single: { kind: "closed", failures: 0 },
     split: { kind: "closed", failures: 0 },
   };
-  /** Told when a breaker closes, by context: whoever waits to ask it again. */
+  /** Told when a breaker closes or its probe is given back: whoever waits to ask it again. */
   readonly #waiting: Record<ModelCallContext, Set<() => void>> = {
+    single: new Set(),
+    split: new Set(),
+  };
+  /** Told when a breaker opens, by context: whoever waits for a slot to call it. */
+  readonly #opening: Record<ModelCallContext, Set<() => void>> = {
     single: new Set(),
     split: new Set(),
   };
@@ -48,8 +53,32 @@ export class PiiRedactionModelBreakersService {
   admit(kind: ModelCallContext): BreakerAdmission | "refused" {
     const breaker = this.#breakers[kind];
     if (breaker.kind === "closed") return { kind: "call" };
-    if (this.now() < breaker.until) return "refused";
-    return { kind: "probe", window: this.open(kind) };
+    if (this.isRefusing(kind)) return "refused";
+    return { kind: "probe", window: this.#open({ kind, probing: true }) };
+  }
+
+  /** Whether a call would be refused now; unlike `admit`, it takes no probe. */
+  isRefusing(kind: ModelCallContext): boolean {
+    const breaker = this.#breakers[kind];
+    return breaker.kind === "open" && this.now() < breaker.until;
+  }
+
+  /** Calls `listener` each time the breaker opens, until the function it answers is called. */
+  onOpen({ kind, listener }: { kind: ModelCallContext; listener: () => void }): () => void {
+    this.#opening[kind].add(listener);
+    return () => void this.#opening[kind].delete(listener);
+  }
+
+  /**
+   * A call its own caller stopped, which says nothing about the model. The try after a cool-down
+   * gives its window back, so another call may try at once; a cool-down a failure opened stays.
+   */
+  release({ kind, admission }: { kind: ModelCallContext; admission: BreakerAdmission }): void {
+    const breaker = this.#breakers[kind];
+    if (breaker.kind !== "open" || !breaker.probing) return;
+    if (!isProbeOf({ admission, window: breaker.window })) return;
+    this.#breakers[kind] = { ...breaker, until: this.now(), probing: false };
+    this.#wake(kind);
   }
 
   /**
@@ -82,7 +111,7 @@ export class PiiRedactionModelBreakersService {
     this.open(kind);
   }
 
-  /** Resolves when a refused call may ask again: closed, the time is up, or `signal` aborted. */
+  /** Resolves when a refused call may ask again: closed, released, time up or `signal` aborted. */
   waitToAsk({ kind, signal }: { kind: ModelCallContext; signal: AbortSignal }): Promise<void> {
     const breaker = this.#breakers[kind];
     if (breaker.kind === "closed" || signal.aborted) return Promise.resolve();
@@ -126,17 +155,27 @@ export class PiiRedactionModelBreakersService {
 
   #close(kind: ModelCallContext): void {
     this.#breakers[kind] = { kind: "closed", failures: 0 };
+    this.#wake(kind);
+  }
+
+  #wake(kind: ModelCallContext): void {
     for (const wake of this.#waiting[kind]) wake();
   }
 
   /** Opens the breaker for one cool-down from now; answers that cool-down's window. */
   open(kind: ModelCallContext): number {
+    return this.#open({ kind, probing: false });
+  }
+
+  #open({ kind, probing }: { kind: ModelCallContext; probing: boolean }): number {
     const window = ++this.#windows;
     this.#breakers[kind] = {
       kind: "open",
       until: this.now() + PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS,
       window,
+      probing,
     };
+    for (const opened of this.#opening[kind]) opened();
     return window;
   }
 }

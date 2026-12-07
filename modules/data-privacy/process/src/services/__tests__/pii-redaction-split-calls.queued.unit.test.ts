@@ -9,6 +9,7 @@ import { ConcurrencyLimiter } from "@langwatch/limiter";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
+import { PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS } from "../../rules/pii-redaction-model.rules.ts";
 import { planEvaluationText } from "../../rules/pii-redaction-split.rules.ts";
 import { PiiEvaluationAttemptsService } from "../pii-evaluation-attempts.service.ts";
 import { PiiRedactionModelBreakersService } from "../pii-redaction-model-breakers.service.ts";
@@ -32,14 +33,21 @@ const flush = () => new Promise<void>((done) => setTimeout(done, 0));
 function busyProcess({
   maxQueued = 100,
   held = true,
+  now = () => 0,
   onSend = () => undefined,
-}: { maxQueued?: number; held?: boolean; onSend?: (sent: number) => void } = {}) {
+}: {
+  maxQueued?: number;
+  held?: boolean;
+  now?: () => number;
+  /** Runs as each call starts, which waits for it. */
+  onSend?: (sent: number, request: PiiDetectionRequest) => unknown;
+} = {}) {
   const sent: PiiDetectionRequest[] = [];
   const channel: SplittingPresidioChannel = {
     splits: true,
     detect: async (request: PiiDetectionRequest): Promise<PiiDetectionOutcome> => {
       sent.push(request);
-      onSend(sent.length);
+      await onSend(sent.length, request);
       return {
         kind: "detected",
         results: request.texts.map((text) => ({
@@ -54,7 +62,7 @@ function busyProcess({
   const holder = held
     ? slots.run({ task: () => new Promise<void>((done) => (release = done)) })
     : Promise.resolve();
-  const breakers = PiiRedactionModelBreakersService.create({ now: () => 0 });
+  const breakers = PiiRedactionModelBreakersService.create({ now });
   const model = PresidioRedactionService.create({ presidio: channel, metrics, timeoutMs: 60_000 });
   const attempts = PiiEvaluationAttemptsService.create({
     model,
@@ -113,14 +121,26 @@ describe("given a long evaluator text waiting for split slots", () => {
   });
 
   /** @scenario "A long check never waits for an open split breaker" */
-  it("fails as breaker_open, calling nothing, when the breaker opened while it waited", async () => {
+  it("fails as breaker_open without waiting for a slot when the breaker is already open", async () => {
+    process.breakers.open("split");
+
+    const outcome = await process.check(deadline.signal);
+
+    expect(outcome).toEqual({ kind: "failed", reason: "breaker_open", retried: false });
+    await process.free();
+    await flush();
+    expect(process.sent).toEqual([]);
+  });
+
+  /** @scenario "A long check never waits for an open split breaker" */
+  it("fails as breaker_open while every slot is still taken when the breaker opens", async () => {
     const running = process.check(deadline.signal);
     await flush();
 
     process.breakers.open("split");
-    await process.free();
 
     expect(await running).toEqual({ kind: "failed", reason: "breaker_open", retried: false });
+    await process.free();
     await flush();
     expect(process.sent).toEqual([]);
   });
@@ -138,6 +158,30 @@ describe("given a long evaluator text waiting for split slots", () => {
 
     expect(outcome).toEqual({ kind: "failed", reason: "breaker_open", retried: false });
     expect(process.sent).toHaveLength(1);
+  });
+
+  /** @scenario "A probe its caller's deadline ends lets the next call try the model at once" */
+  it("gives the probe back when the caller's deadline cuts it", async () => {
+    let clock = 0;
+    const cutByDeadline = (_sent: number, request: PiiDetectionRequest) =>
+      new Promise((_answer, reject) => {
+        const aborted = new DOMException("Request aborted", "AbortError");
+        request.signal.addEventListener("abort", () => reject(aborted), { once: true });
+      });
+    process = busyProcess({ held: false, now: () => clock, onSend: cutByDeadline });
+    process.breakers.open("split");
+    clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS;
+    const running = process.check(deadline.signal);
+    await flush();
+    expect(process.sent).toHaveLength(1);
+    expect(process.breakers.admit("split")).toBe("refused");
+
+    deadline.abort();
+    const outcome = await running;
+    await flush();
+
+    expect(outcome).toEqual({ kind: "failed", reason: "timeout", retried: false });
+    expect(process.breakers.admit("split")).toMatchObject({ kind: "probe" });
   });
 
   /** @scenario "A long check refused by a full slot queue fails as busy" */

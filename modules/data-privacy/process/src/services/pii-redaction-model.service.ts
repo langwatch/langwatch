@@ -28,6 +28,7 @@ import {
 } from "../rules/pii-redaction-model.rules.ts";
 import {
   clearSplitSpan,
+  isBlankText,
   isTooLongForModel,
   piecePlacementOf,
   pieceTextOf,
@@ -198,6 +199,12 @@ export class PiiRedactionModelService {
     if (splitting === "unread") return this.#fellBack({ call, outcome: "routing_error" });
     if (isTooLongForModel({ characters, splitting })) {
       return this.#fellBack({ call, outcome: "too_long" });
+    }
+    // Only whitespace, which the model would trim away: nothing to find, send, hold or price.
+    if (splitting && input.texts.every(isBlankText)) {
+      this.metrics.modelCleared({ organizationId, outcome: "ok" });
+      this.#logUnsent({ ...call, calls: 0, outcome: "ok" });
+      return input.texts.map(() => null);
     }
     const scope = {
       organizationId,
@@ -396,11 +403,6 @@ export class PiiRedactionModelService {
       .map((p) => piecePlacementOf(pieceTextOf({ texts: input.texts, piece: p })))
       .find((placement): placement is "pre_json" | "pre_space" => placement !== "placeable");
     if (refused) return fallBack("unplaceable", { detail: refused });
-    // Only whitespace, which the model would trim away: nothing to find, send or price.
-    if (calls.length === 0) {
-      this.#logUnsent({ ...spanCall, outcome: "ok" });
-      return input.texts.map(() => null);
-    }
 
     const startedAt = performance.now();
     const result = await withDeadline({

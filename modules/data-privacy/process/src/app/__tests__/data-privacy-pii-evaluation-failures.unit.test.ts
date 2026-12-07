@@ -106,6 +106,26 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(org.modelCalls()).toHaveLength(2);
     });
 
+    /** @scenario "A check whose retry the caller's deadline ends fails as a timeout" */
+    it.each(Array.from({ length: 8 }, (_, step) => step))(
+      "fails as a timeout when the deadline passes %i steps after the refused call started",
+      async (steps) => {
+        const cancelled = new AbortController();
+        const passDeadline = async () => {
+          for (let step = 0; step < steps; step++) await Promise.resolve();
+          cancelled.abort();
+        };
+        const org = await dataPrivacyOverMemory({
+          failures: ["refused", "refused"],
+          onModelCall: () => void passDeadline(),
+        });
+
+        const answer = await org.app.evaluatePiiOnModel({ ...CHECK, signal: cancelled.signal });
+
+        expect(answer).toEqual({ kind: "failed", reason: "timeout" });
+      },
+    );
+
     /** @scenario "A check already past its deadline never reaches the model or the breaker" */
     it.each([
       ["a short text", TEXT],

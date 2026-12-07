@@ -40,7 +40,8 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    (`error_type: pii_model_<reason>`), so a guardrail follows its on-error policy. Nothing is
    billed for a failed check.
 4. **Long texts are split, up to 1,000,000 characters.** A longer one is refused with
-   `PiiTextTooLongError` (`pii_text_too_long`, 413). Trace processing refuses nothing: it redacts a
+   `PiiTextTooLongError` (`pii_text_too_long`, 413), unless it is only whitespace, which passes
+   with no call at any length. Trace processing refuses nothing: it redacts a
    span's, log record's or metric point's first 1,000,000 characters and stores `[TRUNCATED]` in
    place of the rest. Characters are UTF-16 code units (`text.length`) in the limit, the cuts and
    the bill, so an emoji outside the basic plane counts as two. Up to 8,000 characters is one call under the
@@ -49,11 +50,14 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    breaker. A call waits in the slot queue while every slot is taken, until the caller's deadline
    (the guardrail's deadline, the evaluation's signal) or at most 5 minutes, the evaluator's
    timeout; then the check fails as `timeout`. A deadline the caller set says nothing about the
-   model, so it neither opens nor closes a breaker. The same deadline covers reading the
+   model, so it neither opens nor closes a breaker; a probe it cuts is given back, so the next call
+   may try the model at once. The same deadline covers reading the
    organization's plan, so a caller who stops during it is answered at once. Every character is billed. The pieces' findings are shifted
-   into the text's offsets, in code points as a single call answers them, and merged where the
-   overlap repeats them. When a piece may have been unfolded as JSON its offsets are not safe to
-   mask by, so the answer has the findings and no masked text. An HTTP endpoint answers one request
+   into the text's offsets, in code points, and merged where the overlap repeats them. A piece's
+   offsets are used under the guards a redaction span has (ADR-207 decision 5). Where they fail,
+   each finding of the piece is kept and covers the whole piece, so a check never passes because a
+   finding could not be placed, and the answer has no masked text. A single call's offsets have the
+   same guards, and it keeps the model's own masked text. An HTTP endpoint answers one request
    at a time (ADR-207 decision 8), so there the pieces are sent one after another.
 5. **An answered check is priced as a Strict batch.** One priced fact per check at 500 nano-USD
    per character, through the same spend pipeline and meter. Its record key is
@@ -85,7 +89,8 @@ caller's deadline bounds the wait. Every call, a check's or a trace redaction sp
 slot of its own and spans queue at most 8 calls each (ADR-207 v7), so a check is served in turn
 beside them. Trace redaction runs in the worker and a guardrail in the api process, so a guardrail
 never queues behind a redaction span; an online evaluation, which runs in the worker, can. A check
-does not wait for an open breaker. Only a full slot queue (10,000 waiting calls) fails a check as
+does not wait for an open breaker: it fails before it queues for a slot, and leaves the queue when
+the breaker opens. Only a full slot queue (10,000 waiting calls) fails a check as
 `busy`.
 
 Rate-limiting the error line keeps Loki usable while the levels that run Presidio by design still

@@ -142,7 +142,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     @unit
     Scenario: A check whose retry the caller's deadline ends fails as a timeout
       Given a Cloud organization on a paid plan
-      And the model refuses the first call and the caller's deadline passes during the retry
+      And the model refuses the first call and the caller's deadline passes before or during the retry
       When the PII evaluator checks a text
       Then data-privacy answers that the check failed as a timeout, not by the first call's reason
 
@@ -160,11 +160,17 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the breaker stays open until the next cool-down's own probe answers
 
     @unit
+    Scenario: A probe its caller's deadline ends lets the next call try the model at once
+      Given the breaker's cool-down has passed and a check is the one call that tries the model
+      When the check's own deadline ends that call
+      Then the breaker stays open and the next call tries the model without a new cool-down
+      And a cool-down a later failure or the check's own timeout opened is not cut short
+
+    @unit
     Scenario: A long check never waits for an open split breaker
-      Given a long check waiting for split slots
-      And other calls open the split breaker while it waits
-      When a slot is freed
-      Then its next call is not sent and it fails as breaker_open
+      Given every split slot of the process is taken
+      When a long check meets an open split breaker, or other calls open it while the check waits
+      Then the check fails as breaker_open at once, before any slot is freed, without a call
       And a check that already sent calls stops the same way before its next call
 
     @unit
@@ -213,7 +219,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     @unit
     Scenario: A text over 1,000,000 characters is refused as too long
       Given a Cloud organization on a paid plan
-      When an evaluator, guardrail or API check sends a text of 1,000,001 characters
+      When an evaluator, guardrail or API check sends a text of 1,000,001 characters that is not only whitespace
       Then the check is refused with the code pii_text_too_long and the status 413
       And the model is not called and nothing is recorded
 
@@ -246,7 +252,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
     @unit
     Scenario: An empty text or one of only whitespace passes without a call
-      Given a text that is empty, or holds only whitespace, of any length
+      Given a text that is empty, or holds only whitespace, of any length, over 1,000,000 characters included
       When the PII evaluator checks it
       Then it is answered with no finding, the model is not called and nothing is recorded
 
@@ -265,8 +271,17 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     @unit
     Scenario: A long text whose offsets cannot be trusted has findings and no masked text
       Given a piece of a long text the model may have unfolded as JSON before it looked
+      Or a piece whose findings lie outside it or do not rebuild the model's own masked piece
       When the PII evaluator checks the text
-      Then the findings are answered without a masked text
+      Then every finding of that piece is answered, its offsets covering the whole piece
+      And no masked text is answered
+
+    @unit
+    Scenario: A short text whose offsets cannot be trusted keeps its findings and the model's masked text
+      Given a text of 8,000 characters or less the model may have unfolded as JSON before it looked
+      When the PII evaluator checks the text
+      Then every finding is answered, its offsets covering the whole text
+      And the masked text is the model's own
 
     @unit
     Scenario: A long check waits for a split slot while the process is busy

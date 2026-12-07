@@ -152,3 +152,84 @@ describe("given a closed split breaker", () => {
     });
   });
 });
+
+describe("given the one call that tries the model again after a cool-down", () => {
+  let clock: number;
+  let breakers: PiiRedactionModelBreakersService;
+
+  const probeOf = (): BreakerAdmission => {
+    const admission = breakers.admit("single");
+    if (admission === "refused") throw new Error("expected a probe");
+    return admission;
+  };
+  const retry = () =>
+    PiiRedactionModelRetryService.create({
+      breakers,
+      metrics: { modelPressure: () => undefined },
+    });
+
+  beforeEach(() => {
+    clock = 0;
+    breakers = PiiRedactionModelBreakersService.create({ now: () => clock });
+    breakers.open("single");
+    clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS;
+  });
+
+  describe("when its caller stops it", () => {
+    /** @scenario "A probe its caller's deadline ends lets the next call try the model at once" */
+    it("lets the next call try alone, without closing the breaker", async () => {
+      await retry().once({
+        kind: "single",
+        admission: probeOf(),
+        attempt: async () => ({ kind: "failed", verdict: "unblamed" }),
+      });
+
+      expect(breakers.admit("single")).toMatchObject({ kind: "probe" });
+      expect(breakers.admit("single")).toBe("refused");
+    });
+
+    /** @scenario "A probe its caller's deadline ends lets the next call try the model at once" */
+    it("wakes a call that waits for the breaker", async () => {
+      const probe = probeOf();
+      const waiting = breakers.waitToAsk({
+        kind: "single",
+        signal: new AbortController().signal,
+      });
+
+      breakers.release({ kind: "single", admission: probe });
+
+      await expect(waiting).resolves.toBeUndefined();
+    });
+  });
+
+  describe("when its caller stops it after the breaker opened again", () => {
+    /** @scenario "A probe its caller's deadline ends lets the next call try the model at once" */
+    it("leaves the newer cool-down and its probe alone", () => {
+      const older = probeOf();
+      clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS;
+      probeOf();
+
+      breakers.release({ kind: "single", admission: older });
+
+      expect(breakers.admit("single")).toBe("refused");
+    });
+  });
+
+  describe("when a call that timed out is stopped by its caller on its retry", () => {
+    /** @scenario "A probe its caller's deadline ends lets the next call try the model at once" */
+    it("keeps the cool-down the timeout opened", async () => {
+      breakers.settle({ kind: "single", admission: probeOf(), unavailable: false });
+      const verdicts = ["unavailable", "unblamed"] as const;
+      let attempts = 0;
+
+      await retry().once({
+        kind: "single",
+        admission: probeOf(),
+        attempt: async () => ({ kind: "failed", verdict: verdicts[attempts++] ?? "unblamed" }),
+      });
+
+      expect(attempts).toBe(2);
+      expect(breakers.admit("single")).toBe("refused");
+    });
+  });
+});

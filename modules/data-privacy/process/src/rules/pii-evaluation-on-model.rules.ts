@@ -2,10 +2,7 @@
  * How an evaluator's check on the PII redaction model is read and keyed (ADR-213).
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
-import type { PiiModelFinding } from "@langwatch/data-privacy-contract";
 import { z } from "zod";
-
-import { maskedEvaluationText } from "./pii-redaction-split.rules.ts";
 
 const findingSchema = z.object({
   entity_type: z.string().min(1),
@@ -22,26 +19,11 @@ export function isPiiModelFindings(raw: unknown): boolean {
   return findingsSchema.validate(raw);
 }
 
-/** The model's findings for one text; throws when the answer holds no list of them. */
-export function piiModelFindingsOf(raw: unknown): PiiModelFinding[] {
-  const parsed = findingsSchema.safeParse(raw);
-  if (!parsed.success) {
+/** Throws when the answer holds no readable list of findings, so it counts as a failed call. */
+export function assertPiiModelFindings(raw: unknown): void {
+  if (!isPiiModelFindings(raw)) {
     throw new Error("the model answered an evaluator check without a list of findings");
   }
-  return parsed.data;
-}
-
-/** The model's masked text, or the text masked from its findings when it sent none. */
-export function piiModelAnonymizedOf({
-  raw,
-  text,
-  findings,
-}: {
-  raw: unknown;
-  text: string;
-  findings: readonly PiiModelFinding[];
-}): string {
-  return typeof raw === "string" ? raw : maskedEvaluationText({ text, findings });
 }
 
 /**

@@ -88,7 +88,7 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
 
   @integration
   Scenario: With long-span splitting on, the small print names no length limit and says how a split span is billed
-    Given release_pii_redaction_model_enabled and release_pii_redaction_model_split_enabled are on for "acme"
+    Given release_pii_redaction_model_enabled and release_pii_redaction_model_split_enabled are on for "acme" on LangWatch Cloud
     When an admin opens the information beside Strict's price
     Then it says a span goes to the rule-based detector (Presidio) when the model cannot answer it, naming no length
     And it says a span over 8,000 characters is sent to the model in several parts and billed once on its own characters, the overlap between parts free
@@ -394,4 +394,5 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
   Scenario: The settings page names the model's own length limit
     Given the process routes a span over PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS to Presidio
     Then the fallback note names that same limit, read from the contract
-    And with long-span splitting on for the organization it names no limit, as no length sends a span to Presidio
+    And on LangWatch Cloud, whose model is a Lambda function, with long-span splitting on for the organization it names no limit, as no length sends a span to Presidio
+    And self-hosted it always names the limit, whatever the splitting flag says, as an HTTP model takes no split calls

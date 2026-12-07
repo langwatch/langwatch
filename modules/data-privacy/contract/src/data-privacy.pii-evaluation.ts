@@ -27,7 +27,10 @@ export type PiiEvaluationOnModelInput = Readonly<{
   signal?: AbortSignal | undefined;
 }>;
 
-/** One finding the model reported, as Presidio's analyzer reports it. */
+/**
+ * One finding the model reported, as Presidio's analyzer reports it, in code points of the text.
+ * Where its position cannot be trusted it covers the whole piece of the text it was found in.
+ */
 export type PiiModelFinding = Readonly<{
   entity_type: string;
   score: number;
