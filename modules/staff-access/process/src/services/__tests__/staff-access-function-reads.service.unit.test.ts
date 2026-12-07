@@ -18,6 +18,7 @@ import { StaffAccessPeopleFunctionReadsService } from "../staff-access-people-fu
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../staff-access-provider-function-reads.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../staff-access-telemetry-function-reads.service.ts";
+import { StaffAccessTopicFunctionReadsService } from "../staff-access-topic-function-reads.service.ts";
 import { inFlightCounter } from "./support/in-flight.ts";
 
 const AT = Temporal.Instant.from("2026-11-02T10:00:00Z");
@@ -109,6 +110,10 @@ function evaluatorErrorsOver({ count }: { count: number }) {
       gateway: createApiFixture({}),
       projects: createApiFixture({}),
       organizations: createApiFixture({}),
+    }),
+    topics: StaffAccessTopicFunctionReadsService.create({
+      projects: createApiFixture({}),
+      topics: createApiFixture({}),
     }),
     platformTraces: StaffAccessTraceFunctionReadsService.create({
       tempo: { configured: false },

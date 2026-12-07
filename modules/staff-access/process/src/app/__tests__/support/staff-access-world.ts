@@ -68,6 +68,7 @@ import {
 } from "./staff-access-platform-peers.ts";
 import { providerPeers, providerPeerState } from "./staff-access-provider-peers.ts";
 import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
+import { topicPeer, topicPeerState } from "./staff-access-topic-peers.ts";
 
 export const OLIVIA = "user_olivia";
 export const PEDRO = "user_pedro";
@@ -180,6 +181,7 @@ export function staffAccessWorld({
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
     experiments: experimentPeerState(),
+    topics: topicPeerState(),
     providers: providerPeerState(),
     /** The suspension store is down: a whole run fails, as no person's refusal would. */
     suspendRefused: false,
@@ -563,6 +565,7 @@ export function staffAccessWorld({
       instantEvals: activityPeers.instantEvals(state.activityAsks),
       scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),
       experiments: experimentPeer(state.experiments),
+      topics: topicPeer(state.topics),
       billing: billingPeer,
       evaluators: copy.evaluators,
       monitors: createApiFixture<MonitorApi>({
