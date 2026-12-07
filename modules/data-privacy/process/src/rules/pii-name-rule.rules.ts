@@ -147,7 +147,7 @@ function namesStartingAt({
 }
 
 /** Whether no letter stands right before or after the range; two code units hold any character. */
-function isWholeWord({ text, start, end }: TextRange & { text: string }): boolean {
+export function isWholeWord({ text, start, end }: TextRange & { text: string }): boolean {
   return (
     !LETTER_LAST.test(text.slice(Math.max(0, start - 2), start)) &&
     !LETTER_FIRST.test(text.slice(end, end + 2))

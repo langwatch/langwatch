@@ -4,6 +4,7 @@ import {
   endWithWordAfter,
   findNames,
   isUncasedName,
+  isWholeWord,
   type NameMatch,
   searchedNamesOf,
   startWithWordBefore,
@@ -145,12 +146,32 @@ function searchedIn({
       (found.includes(",") && !isUncasedName(name) ? doubtful : names).add(name);
     }
   }
-  for (const finding of people) {
-    if (!isShortenedByCut({ piece, finding, pieces })) continue;
-    const shortened = nameCandidatesOf(view.slice(finding.start, finding.end));
-    for (const name of shortened.flatMap(searchedNamesOf).filter(isUncasedName)) names.delete(name);
+  for (const part of partsLeftByCuts({ view, piece, pieces, people })) {
+    names.delete(part);
+    doubtful.delete(part);
   }
   return { names, doubtful };
+}
+
+/** The searched names that are only a part of a name, left where the piece was cut. */
+function partsLeftByCuts({
+  view,
+  piece,
+  pieces,
+  people,
+}: {
+  view: string;
+  piece: PlacedPiece;
+  pieces: readonly PlacedPiece[];
+  people: readonly PresidioFinding[];
+}): string[] {
+  return people
+    .filter((finding) => isShortenedByCut({ piece, finding, pieces }))
+    .flatMap((finding) =>
+      nameCandidatesOf(view.slice(finding.start, finding.end))
+        .flatMap(searchedNamesOf)
+        .filter((name) => isUncasedName(name) || isOnlyCutWord({ view, finding, name, people })),
+    );
 }
 
 /** A finding and, where it may be two halves the model joined across a comma, each of them. */
@@ -160,8 +181,8 @@ function nameCandidatesOf(found: string): string[] {
 }
 
 /**
- * Whether the finding ends at its piece's cut and another piece found more of the same name. Part
- * of an uncased name would match inside other words, so only the whole one is searched.
+ * Whether the finding ends at its piece's cut and another piece found more of the same name, so
+ * that a part of a word may stand in it.
  */
 function isShortenedByCut({
   piece,
@@ -181,6 +202,33 @@ function isShortenedByCut({
           covers({ finding: longer, range: finding }) &&
           longer.end - longer.start > finding.end - finding.start,
       ),
+  );
+}
+
+/**
+ * Whether a cased name is only the part of a word its piece was cut in, as "Mar" of "Maria". One
+ * that another finding of the piece holds may be a name of its own, so it is kept.
+ */
+function isOnlyCutWord({
+  view,
+  finding,
+  name,
+  people,
+}: {
+  view: string;
+  finding: PresidioFinding;
+  name: string;
+  people: readonly PresidioFinding[];
+}): boolean {
+  const { start, end } = finding;
+  const found = view.slice(start, end);
+  const isCut =
+    (found.endsWith(name) && !isWholeWord({ text: view, start: end - name.length, end })) ||
+    (found.startsWith(name) && !isWholeWord({ text: view, start, end: start + name.length }));
+  if (!isCut) return false;
+  return !people.some(
+    (other) =>
+      other !== finding && searchedNamesOf(view.slice(other.start, other.end)).includes(name),
   );
 }
 

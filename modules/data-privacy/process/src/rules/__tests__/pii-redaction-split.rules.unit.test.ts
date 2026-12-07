@@ -311,6 +311,24 @@ describe("the findings a cleared span counts", () => {
       findings: 0,
     });
   });
+
+  /** @scenario "A name added across pieces counts in the usage line, and a spared text counts none" */
+  it("counts no name of a spared text sent whole, and the name of one that is not spared", () => {
+    const text = "Ana Silva wrote.";
+    const answers: PieceAnswer[] = [
+      {
+        piece: { text: 0, start: 0, end: text.length, whole: true },
+        findings: [person(0, 9)],
+        anonymized: "<PERSON> wrote.",
+      },
+    ];
+
+    expect(clearSplitSpan({ texts: [text], answers, spareNamesAndPlaces: [true] })).toEqual({
+      texts: [null],
+      findings: 0,
+    });
+    expect(clearSplitSpan({ texts: [text], answers })).toMatchObject({ findings: 1 });
+  });
 });
 
 describe("clearSplitSpan", () => {

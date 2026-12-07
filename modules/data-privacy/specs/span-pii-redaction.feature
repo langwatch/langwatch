@@ -565,6 +565,12 @@ Feature: Redacting personal data out of a span at ingestion
     Then the whole name is masked everywhere and the part alone is not
 
   @unit
+  Scenario: A cut inside a word of a name does not spread part of the word
+    Given a text without spaces cut inside "Maria", where one piece finds "Mar" and the next "Maria"
+    Then "Maria" is masked everywhere and a bare "Mar" is not
+    But a "Mar" the first piece also found elsewhere is a name of its own and is masked everywhere
+
+  @unit
   Scenario: A name on another finding's characters is labelled as one unsplit call labels it
     Given a name of one piece that stands inside another finding of a later piece
     Then the two are masked once over the widest range

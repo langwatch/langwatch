@@ -102,12 +102,16 @@ describe("given an evaluator text checked on the PII model", () => {
 
       const late = await org.app.evaluatePiiOnModel({ ...CHECK, signal: cancelled.signal });
       const pricedLate = await org.priced();
-      const next = await org.app.evaluatePiiOnModel(CHECK);
+      // Together: a breaker still open would let one of them probe and refuse the other.
+      const next = await Promise.all([
+        org.app.evaluatePiiOnModel(CHECK),
+        org.app.evaluatePiiOnModel(CHECK),
+      ]);
 
       expect(late).toEqual({ kind: "failed", reason: "timeout" });
       expect(pricedLate).toEqual([]);
-      expect(next.kind).toBe("answered");
-      expect(org.modelCalls()).toHaveLength(3);
+      expect(next.map(({ kind }) => kind)).toEqual(["answered", "answered"]);
+      expect(org.modelCalls()).toHaveLength(4);
     });
 
     /** @scenario "A check whose retry the caller's deadline ends fails as a timeout" */

@@ -143,6 +143,34 @@ describe("withNamesAcrossPieces", () => {
     });
   });
 
+  describe("when a cut falls inside a word of a name with capitals", () => {
+    const text = "Mar.x.Maria.y.Mar.z.Maria.";
+    const at = text.indexOf("Maria");
+    const person = ({ start, end }: { start: number; end: number }): PresidioFinding => ({
+      entity_type: "PERSON",
+      start,
+      end,
+      score: 0.9,
+    });
+    const piecesWith = (found: readonly PresidioFinding[]): PlacedPiece[] => [
+      { start: 0, end: at + 3, findings: [...found, person({ start: at, end: at + 3 })] },
+      { start: at - 1, end: at + 7, findings: [person({ start: at, end: at + 5 })] },
+      { start: at + 7, end: text.length, findings: [] },
+    ];
+
+    /** @scenario "A cut inside a word of a name does not spread part of the word" */
+    it("spreads the whole word and not the part before the cut", () => {
+      expect(maskedBy({ text, pieces: piecesWith([]) })).toBe("Mar.x.<PERSON>.y.Mar.z.<PERSON>.");
+    });
+
+    /** @scenario "A cut inside a word of a name does not spread part of the word" */
+    it("spreads the part too when the piece also found it elsewhere", () => {
+      expect(maskedBy({ text, pieces: piecesWith([person({ start: 0, end: 3 })]) })).toBe(
+        "<PERSON>.x.<PERSON>.y.<PERSON>.z.<PERSON>.",
+      );
+    });
+  });
+
   describe("when a name stands inside another finding of a later piece", () => {
     const text = "Ana Silva wrote. | Mail Ana.Silva@example.com or Ana Street 5 now.";
     const masked = (score: number) =>

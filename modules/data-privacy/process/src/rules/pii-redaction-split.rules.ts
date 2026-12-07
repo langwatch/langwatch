@@ -302,10 +302,15 @@ function clearWholeText({
     spareNamesAndPlaces: spared,
   });
   const parsed = presidioFindingsSchema.safeParse(answer.findings);
+  const found = parsed.success ? parsed.data : [];
   return {
     text: clearing.kind === "redacted" ? clearing.text : null,
-    findings: parsed.success ? mergeOverlapping(parsed.data).length : 0,
+    findings: mergeOverlapping(spared ? withoutNamesAndPlaces(found) : found).length,
   };
+}
+
+function withoutNamesAndPlaces(findings: readonly PresidioFinding[]): PresidioFinding[] {
+  return findings.filter((finding) => !NAME_AND_PLACE_ENTITIES.has(finding.entity_type));
 }
 
 /** A cut text masked once from all its pieces: names spread across them, unless it is spared. */
@@ -319,9 +324,7 @@ function clearCutText({
   spared: boolean;
 }): ClearedText {
   const findings = spared
-    ? pieces
-        .flatMap((piece) => piece.findings)
-        .filter((finding) => !NAME_AND_PLACE_ENTITIES.has(finding.entity_type))
+    ? withoutNamesAndPlaces(pieces.flatMap((piece) => piece.findings))
     : withNamesAcrossPieces({ text, pieces });
   const ranges = mergeOverlapping(findings);
   if (ranges.length === 0) return { text: null, findings: 0 };

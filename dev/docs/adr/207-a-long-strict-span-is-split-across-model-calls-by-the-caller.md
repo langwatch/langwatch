@@ -98,7 +98,8 @@ and 12) so a split span stays one priced fact.
    - **A name the model found inside a longer name** with at least its score is not in the answer,
      so it is spread only by the words of the longer one.
    - **A cut inside a word without spaces.** A part of an uncased name is not searched when the next
-     piece found the name whole, and a cut through the other half of "Last, First" leaves the rest
+     piece found the name whole, nor is a part of a cased word ("Mar" of "Maria") unless its piece
+     also found it elsewhere. A cut through the other half of "Last, First" leaves the rest
      of that word unmasked unless the next piece finds it.
    - **Entities the model was not asked for** stop "Last, First" in an unsplit call. They are not in
      the answer, so at a cut they do not stop it here.
