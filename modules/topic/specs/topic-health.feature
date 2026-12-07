@@ -29,3 +29,9 @@ Feature: Topic health for an operator
     When trace counts the labels against the stored topic ids
     Then each conversation is counted once, at its latest version, in its week
     And the old and the removed conversations are not counted
+
+  @unit
+  Scenario: A week without conversations still answers a bucket of zeros
+    Given a project with no conversations in the window's last week
+    When trace counts the labels by week
+    Then every week the 49-day window touches has a bucket, the quiet one with zero counts
