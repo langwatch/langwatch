@@ -76,6 +76,18 @@ const EVENT_LOG_COLUMNS = [
 
 export const EVENT_LOG_SELECT_COLUMNS = EVENT_LOG_COLUMNS.join(",\n            ");
 
+/**
+ * A paged read merges one stream per part in key order before its LIMIT. Lazy materialization
+ * sorts on the key columns and reads EventPayload only for the page's rows, up to a LIMIT ceiling
+ * the server defaults below a page, so the ceiling is the page size.
+ */
+function pagedReadSettings(limit: number): Record<string, number> {
+  return {
+    query_plan_optimize_lazy_materialization: 1,
+    query_plan_max_limit_for_lazy_materialization: limit,
+  };
+}
+
 /** Raw `event_log` row shape shared by every read query and the mapper. */
 interface EventLogRow {
   EventId: string;
@@ -684,13 +696,14 @@ export class EventingClickHouseEventRepository implements EventRepository {
         occurredAtFromMs: request.occurredAtFromMs,
       });
       const client = await this.getClient(tenantId);
-      const { query, query_params, declaresFullScan } = this.buildPagedQuery({
+      const { query, query_params, clickhouse_settings, declaresFullScan } = this.buildPagedQuery({
         ...request,
         occurredAtFromMs,
       });
       const result = await client.query({
         query,
         query_params,
+        clickhouse_settings,
         format: "JSONEachRow",
         // Unbounded, as in `getEventRecords`: a long-lived aggregate's history by its key.
         ...(declaresFullScan ? { SKIP_COLD_SCAN_CHECK: true as const } : {}),
@@ -719,6 +732,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
   }): {
     query: string;
     query_params: Record<string, unknown>;
+    clickhouse_settings: Record<string, number>;
     declaresFullScan: boolean;
   } {
     const {
@@ -789,6 +803,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
           : {}),
         limit,
       },
+      clickhouse_settings: pagedReadSettings(limit),
       declaresFullScan: !hasLowerBound,
     };
   }

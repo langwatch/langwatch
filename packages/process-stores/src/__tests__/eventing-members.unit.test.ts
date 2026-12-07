@@ -134,4 +134,32 @@ describe("buildEventing", () => {
       }
     });
   });
+
+  describe("given a paged history read that carries its own ClickHouse settings", () => {
+    /** @scenario "An event-log read's own ClickHouse settings reach the ClickHouse member" */
+    it("passes the settings through to the routed ClickHouse member", async () => {
+      const reads: QueryRequest[] = [];
+      const built = consumingEventingOver({ inserts: [], reads });
+      const tenantId = createTenantId("project_abc");
+
+      try {
+        await built.value.eventStore?.getEventsUpToPaged?.({
+          aggregateId: "user_1",
+          aggregateType: "user",
+          context: { tenantId },
+          upToEvent: eventOf({ aggregateType: "user", type: "lw.user.created" }),
+          after: undefined,
+          limit: 1000,
+        });
+
+        const page = reads.find((read) => read.sql.includes("ORDER BY IdempotencyKey"));
+        expect(page?.settings).toMatchObject({
+          query_plan_optimize_lazy_materialization: 1,
+          query_plan_max_limit_for_lazy_materialization: 1000,
+        });
+      } finally {
+        await built.close?.();
+      }
+    });
+  });
 });

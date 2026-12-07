@@ -72,6 +72,15 @@ Feature: Durable hand-off from an append to its lanes
     And the upper bound on arrival time only filters
     And the applied set it stores still holds the newest events by arrival
 
+  # Each part streams in key order into one merge before the LIMIT; read eagerly, every stream
+  # carried its rows' payloads, so a page held payloads for far more rows than it returned.
+  @integration @unit
+  Scenario: A paged history read sorts on its keys and reads payloads for its page alone
+    Given a fold that does not depend on event order and can read its history in pages
+    When it reads a page of an aggregate's history
+    Then the read sorts and limits on the key columns alone
+    And it reads the payload columns only for the rows of the page, whatever the page size
+
   @unit
   Scenario: A paged rebuild retries a history that lags behind what the fold applied
     Given a fold that does not depend on event order and can read its history in pages

@@ -3,7 +3,7 @@
  * A role says which half of event sourcing it runs; the queue underneath is
  * the same everywhere and is settled here, over this process's one Redis.
  */
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import type { ClickHouseQueryClient, QueryRequest } from "@langwatch/clickhouse-client";
 import {
   createEventingGroupQueueFactory,
   type EventingParticipation,
@@ -33,6 +33,7 @@ import {
   EventingClickHouseReplayEventSource,
   OtelProcessRetentionMetricsAdapter,
   PrismaProcessStore,
+  type EventingClickHouseClient,
   type EventingClickHouseClientResolver,
   type EventLogIdIndex,
   type EventLogIndexReadiness,
@@ -346,13 +347,7 @@ function eventingClickHouseResolver(
         Promise.resolve({
           json: <Row>() =>
             clickhouse
-              .query<Row>({
-                tenantId,
-                sql: request.query,
-                ...(request.query_params === undefined ? {} : { params: request.query_params }),
-                ...(request.SKIP_COLD_SCAN_CHECK === true ? { SKIP_COLD_SCAN_CHECK: true } : {}),
-                ...(request.tenantIds === undefined ? {} : { tenantIds: request.tenantIds }),
-              })
+              .query<Row>(memberQueryOf({ tenantId, request }))
               .then((result) => result.rows),
         }),
       insert: (request) =>
@@ -364,6 +359,24 @@ function eventingClickHouseResolver(
           ...(request.tenantIds === undefined ? {} : { tenantIds: request.tenantIds }),
         }),
     });
+}
+
+/** One Eventing read in the routed member's request vocabulary. */
+function memberQueryOf({
+  tenantId,
+  request,
+}: {
+  tenantId: string;
+  request: Parameters<EventingClickHouseClient["query"]>[0];
+}): QueryRequest {
+  return {
+    tenantId,
+    sql: request.query,
+    ...(request.query_params === undefined ? {} : { params: request.query_params }),
+    ...(request.SKIP_COLD_SCAN_CHECK === true ? { SKIP_COLD_SCAN_CHECK: true } : {}),
+    ...(request.tenantIds === undefined ? {} : { tenantIds: request.tenantIds }),
+    ...(request.clickhouse_settings === undefined ? {} : { settings: request.clickhouse_settings }),
+  };
 }
 
 /** The Group Queue this role dispatches through, as Eventing's queue port. */
