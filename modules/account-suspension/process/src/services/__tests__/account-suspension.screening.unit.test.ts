@@ -208,7 +208,7 @@ describe("AccountSuspensionService.suspendForRefusedCompany", () => {
 
   describe("given Kim joins Sam's organization while the screening's suspension runs", () => {
     /** @scenario "A company refusal leaves a founder who shares an organization with other people under review, not switched off" */
-    it("stops at the next step, leaving Sam's membership and the keys there alone", async () => {
+    it("stops at the next step and names the organization for staff, the retirement kept", async () => {
       const world = samsWorld();
       world.virtualKeys.push({ organizationId: "org_sam", revoked: false, principalUserId: SAM });
       world.before.set("deactivate", async () => {
@@ -218,9 +218,12 @@ describe("AccountSuspensionService.suspendForRefusedCompany", () => {
 
       await world.service().suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" });
 
+      const [row] = await world.repository.findNewest({ userId: SAM });
       expect(world.membershipOf("org_sam", SAM).disabledAt).toBeNull();
       expect(world.virtualKeys.every((key) => !key.revoked)).toBe(true);
       expect(world.runners.get("project_sam")).toBe("running");
+      expect(world.users.get(SAM)?.deactivatedAt).not.toBeNull();
+      expect(row?.needsHuman.map((org) => org.organizationId)).toEqual(["org_sam"]);
     });
   });
 });

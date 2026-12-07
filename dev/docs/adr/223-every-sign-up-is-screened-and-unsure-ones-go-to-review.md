@@ -528,4 +528,5 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   to them there and the account are left alone, and the founder stays under review, held at the
   gated doors with the refused company, for staff to decide. A screening's suspension reads the
   standing again before every step and stops at the first that finds a shared organization, run
-  or rerun, leaving it in `needsHuman`. Amends v20.
+  or rerun, leaving it in `needsHuman`. A join landing during one step's owner calls is seen at the
+  next step: what that step changed stays, named in `needsHuman` for staff to lift. Amends v20.

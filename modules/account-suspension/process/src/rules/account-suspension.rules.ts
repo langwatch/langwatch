@@ -39,7 +39,7 @@ export function ledgerActorOf(actor: AccountSuspensionActor): {
   return { type: "user", id: actor.operatorUserId };
 }
 
-/** The sign-up screening's suspension: it never reaches an organization others share (v21). */
+/** The sign-up screening's suspension: its run stops at a step that finds a shared organization. */
 export function soleOnly({ row }: { row: Pick<AccountSuspensionRow, "actor"> }): boolean {
   return row.actor.kind === "screening";
 }
