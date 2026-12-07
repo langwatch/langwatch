@@ -61,51 +61,59 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Real time for an hour of simulated traffic, on a busy machine. */
+const SIMULATED_HOUR_TIMEOUT_MS = 60_000;
+
 describe("given long spans of 10,000 to 1,000,000 characters and a stream of short batches", () => {
   describe("when 31 long spans of 2,200,000 characters in all arrive together", () => {
     /** @scenario "Long spans of mixed sizes arriving together are all answered by the model" */
-    it("answers every one within the deadline, none by Presidio, the small ones first", async () => {
-      const process = processUnderLoad();
-      const sizes = [
-        1_000_000,
-        300_000,
-        ...Array<number>(2).fill(150_000),
-        ...Array<number>(3).fill(80_000),
-        ...Array<number>(4).fill(40_000),
-        ...Array<number>(20).fill(10_000),
-      ];
-      const total = sizes.reduce((sum, size) => sum + size, 0);
-      const started = Date.now();
-      const answeredAfterMs = new Map<number, number>();
-      const long = sizes.map((size, span) =>
-        process
-          .clear([distinct(size, span)])
-          .then(() => answeredAfterMs.set(span, Date.now() - started)),
-      );
-      const short: Promise<unknown>[] = [];
-      while (answeredAfterMs.size < sizes.length) {
-        short.push(process.clear([distinct(2_000, 100 + short.length)]));
+    it(
+      "answers every one within the deadline, none by Presidio, the small ones first",
+      async () => {
+        const process = processUnderLoad();
+        const sizes = [
+          1_000_000,
+          300_000,
+          ...Array<number>(2).fill(150_000),
+          ...Array<number>(3).fill(80_000),
+          ...Array<number>(4).fill(40_000),
+          ...Array<number>(20).fill(10_000),
+        ];
+        const total = sizes.reduce((sum, size) => sum + size, 0);
+        const started = Date.now();
+        const answeredAfterMs = new Map<number, number>();
+        const long = sizes.map((size, span) =>
+          process
+            .clear([distinct(size, span)])
+            .then(() => answeredAfterMs.set(span, Date.now() - started)),
+        );
+        const short: Promise<unknown>[] = [];
+        while (answeredAfterMs.size < sizes.length) {
+          short.push(process.clear([distinct(2_000, 100 + short.length)]));
+          await vi.advanceTimersByTimeAsync(5_000);
+          if (Date.now() - started > 2 * PII_REDACTION_MODEL_SPAN_DEADLINE_MS) break;
+        }
         await vi.advanceTimersByTimeAsync(5_000);
-        if (Date.now() - started > 2 * PII_REDACTION_MODEL_SPAN_DEADLINE_MS) break;
-      }
-      await vi.advanceTimersByTimeAsync(5_000);
-      await Promise.all([...long, ...short]);
+        await Promise.all([...long, ...short]);
 
-      expect(process.fallbacks).toEqual([]);
-      expect(process.presidioCalls()).toHaveLength(0);
-      expect(process.usage.every((line) => line.outcome === "ok")).toBe(true);
-      expect(process.pressure).toContain("retry");
-      const lastMs = Math.max(...answeredAfterMs.values());
-      expect(lastMs).toBeLessThan(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
-      // Eight slots at 400 characters a second are 3,200; overlaps, retries and the tail take some.
-      const perSecond = total / (lastMs / 1_000);
-      expect(perSecond).toBeGreaterThan(2_500);
-      expect(perSecond).toBeLessThan(3_200);
-      const smallMs = sizes.flatMap((size, span) =>
-        size === 10_000 ? [answeredAfterMs.get(span) ?? Infinity] : [],
-      );
-      expect(Math.max(...smallMs)).toBeLessThan(lastMs / 2);
-    });
+        expect(process.fallbacks).toEqual([]);
+        expect(process.presidioCalls()).toHaveLength(0);
+        expect(process.usage.every((line) => line.outcome === "ok")).toBe(true);
+        expect(process.pressure).toContain("retry");
+        const lastMs = Math.max(...answeredAfterMs.values());
+        expect(lastMs).toBeLessThan(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
+        // Eight slots at 400 characters a second are 3,200; overlaps, retries and the tail take
+        // some.
+        const perSecond = total / (lastMs / 1_000);
+        expect(perSecond).toBeGreaterThan(2_500);
+        expect(perSecond).toBeLessThan(3_200);
+        const smallMs = sizes.flatMap((size, span) =>
+          size === 10_000 ? [answeredAfterMs.get(span) ?? Infinity] : [],
+        );
+        expect(Math.max(...smallMs)).toBeLessThan(lastMs / 2);
+      },
+      SIMULATED_HOUR_TIMEOUT_MS,
+    );
   });
 
   /** Spans of mixed sizes at `perSecond` characters for an hour, then time for the last to end. */
@@ -128,22 +136,30 @@ describe("given long spans of 10,000 to 1,000,000 characters and a stream of sho
 
   describe("when they arrive for an hour at 2,700 characters a second", () => {
     /** @scenario "Long spans of mixed sizes arriving together are all answered by the model" */
-    it("keeps up, with no span on Presidio", async () => {
-      const { process, onPresidio } = await hourAt(2_700);
+    it(
+      "keeps up, with no span on Presidio",
+      async () => {
+        const { process, onPresidio } = await hourAt(2_700);
 
-      expect(process.fallbacks).toEqual([]);
-      expect(onPresidio).toBe(0);
-    });
+        expect(process.fallbacks).toEqual([]);
+        expect(onPresidio).toBe(0);
+      },
+      SIMULATED_HOUR_TIMEOUT_MS,
+    );
   });
 
   describe("when they arrive for an hour at 5,000 characters a second", () => {
     /** @scenario "A process given more long text than it can clear sends the rest to Presidio at the deadline" */
-    it("falls behind and answers the spans past their deadline from Presidio", async () => {
-      const { process, onPresidio } = await hourAt(5_000);
+    it(
+      "falls behind and answers the spans past their deadline from Presidio",
+      async () => {
+        const { process, onPresidio } = await hourAt(5_000);
 
-      expect(onPresidio).toBeGreaterThan(0);
-      expect(process.fallbacks).toHaveLength(onPresidio);
-      expect(new Set(process.fallbacks)).toEqual(new Set(["timeout"]));
-    });
+        expect(onPresidio).toBeGreaterThan(0);
+        expect(process.fallbacks).toHaveLength(onPresidio);
+        expect(new Set(process.fallbacks)).toEqual(new Set(["timeout"]));
+      },
+      SIMULATED_HOUR_TIMEOUT_MS,
+    );
   });
 });

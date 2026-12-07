@@ -219,6 +219,30 @@ describe("given the one call that tries the model again after a cool-down", () =
     });
   });
 
+  describe("when the model answers it after its caller's deadline", () => {
+    /** @scenario "A probe the model answers after the caller's deadline closes the breaker" */
+    it("closes the breaker without a second try", async () => {
+      let attempts = 0;
+
+      const { result, retried } = await retry().once({
+        kind: "single",
+        admission: probeOf(),
+        attempt: async () => {
+          attempts += 1;
+          return { kind: "failed" as const, verdict: "late" as const };
+        },
+      });
+
+      expect({ kind: result.kind, retried, attempts }).toEqual({
+        kind: "failed",
+        retried: false,
+        attempts: 1,
+      });
+      expect(breakers.admit("single")).not.toMatchObject({ kind: "probe" });
+      expect(breakers.admit("single")).not.toBe("refused");
+    });
+  });
+
   describe("when its caller stops it after the breaker opened again", () => {
     /** @scenario "A probe its caller's deadline ends lets the next call try the model at once" */
     it("leaves the newer cool-down and its probe alone", () => {

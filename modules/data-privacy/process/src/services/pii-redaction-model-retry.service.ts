@@ -7,9 +7,10 @@ import type {
 
 /**
  * What a failed attempt says about the model: `unavailable` (timeout or throttle), `refusal`
- * (any other model error) or `unblamed` (the caller stopped it).
+ * (any other model error), `late` (it answered after the caller's deadline, so it is healthy) or
+ * `unblamed` (the caller stopped it before it answered).
  */
-export type AttemptVerdict = "unavailable" | "refusal" | "unblamed";
+export type AttemptVerdict = "unavailable" | "refusal" | "late" | "unblamed";
 
 /** One attempt on the model: answered, or failed with what the breaker must hear. */
 type ModelAttempt =
@@ -79,7 +80,7 @@ export class PiiRedactionModelRetryService {
     first: ModelAttempt;
     mayRetry: () => boolean;
   }): BreakerAdmission | "refused" {
-    if (first.kind === "answered" || first.verdict === "unblamed" || !mayRetry()) {
+    if (first.kind === "answered" || isPastDeadline(first.verdict) || !mayRetry()) {
       this.#settle({ kind, admission, attempt: first });
       return "refused";
     }
@@ -87,7 +88,10 @@ export class PiiRedactionModelRetryService {
     return this.breakers.settleForRetry({ kind, admission, unavailable });
   }
 
-  /** An answer or a model failure settles the breaker; a caller's stop only gives a probe back. */
+  /**
+   * An answer, a late one included, or a model failure settles the breaker; a caller's stop only
+   * gives a probe back.
+   */
   #settle({
     kind,
     admission,
@@ -104,6 +108,11 @@ export class PiiRedactionModelRetryService {
     const unavailable = attempt.kind === "failed" && attempt.verdict === "unavailable";
     this.breakers.settle({ kind, admission, unavailable });
   }
+}
+
+/** Whether the caller no longer waits, so there is no second try. */
+function isPastDeadline(verdict: AttemptVerdict): boolean {
+  return verdict === "late" || verdict === "unblamed";
 }
 
 function isFailed<Attempt extends ModelAttempt>(
