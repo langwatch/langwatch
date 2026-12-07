@@ -674,11 +674,12 @@ of its files.
 
 | Edited SDK file          | Test keys moved before | After |
 | ------------------------ | ---------------------- | ----- |
-| an example's manifest    | 233                    | 2     |
+| an example's manifest    | 233                    | 3     |
 | the generated REST types | 233                    | 2     |
 | `src/observability-sdk`  | 233                    | 233   |
 
-The two that still move are the SDK and the architecture enforcer, which reads `sdks/**`.
+The SDK and the architecture enforcer, which reads `sdks/**`, still move on every SDK edit. The
+server's pack tests read the example manifests, so `@langwatch/server` declares them.
 
 `check-test-reads.ts` counted every file of a dependency as hashed. It now reads the exclusions
 from the dependency's manifest, so a test that reads one of those files needs a `testReads` row.
