@@ -31,3 +31,9 @@ Feature: The eventing member holds one process store in every role
     Given the consuming role over the routed ClickHouse member
     When eventing reads a long-lived aggregate's whole history with no time bound
     Then the member receives the read declared as a full scan, so it logs no cold-scan warning
+
+  @unit
+  Scenario: An event-log read's own ClickHouse settings reach the ClickHouse member
+    Given the consuming role over the routed ClickHouse member
+    When eventing reads a page of an aggregate's history with settings of its own
+    Then the member receives the read with those settings

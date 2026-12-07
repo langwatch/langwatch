@@ -266,6 +266,7 @@ describe("EventRepositoryClickHouse paged history read", () => {
   function pagedCall(client: EventingClickHouseClient): {
     query: string;
     query_params: Record<string, unknown>;
+    clickhouse_settings?: Record<string, string | number>;
   } {
     return (client.query as ReturnType<typeof vi.fn>).mock.calls[0]![0];
   }
@@ -308,6 +309,26 @@ describe("EventRepositoryClickHouse paged history read", () => {
         afterTimestamp: 1700000000000,
         afterEventId: "evt-7",
         limit: 10,
+      });
+    });
+  });
+
+  describe.each([
+    { page: "the first page", after: undefined },
+    {
+      page: "a later page",
+      after: { idempotencyKey: "key-7", timestamp: 1700000000000, eventId: "evt-7" },
+    },
+  ])("given $page", ({ after }) => {
+    /** @scenario "A paged history read sorts on its keys and reads payloads for its page alone" */
+    it("reads the payload columns lazily, up to the page size", async () => {
+      const client = createMockClient({});
+
+      await repositoryFor(client).getEventRecordsUpToPaged({ ...upTo, after, limit: 1000 });
+
+      expect(pagedCall(client).clickhouse_settings).toEqual({
+        query_plan_optimize_lazy_materialization: 1,
+        query_plan_max_limit_for_lazy_materialization: 1000,
       });
     });
   });
