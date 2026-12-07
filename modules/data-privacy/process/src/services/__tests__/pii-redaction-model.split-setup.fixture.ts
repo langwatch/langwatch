@@ -154,6 +154,7 @@ function analysisOver({
       metrics: {
         modelFellBack: (reason) => seen.fallbacks.push(reason),
         modelRepeatsHeld: () => {},
+        modelCleared: () => {},
       },
       log: {
         info: (fields) => seen.usage.push(fields),

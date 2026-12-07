@@ -26,11 +26,13 @@ import type {
 } from "../repositories/staff-access.repository.ts";
 import { functionFitsScopes } from "../rules/staff-access-function.rules.ts";
 import type { StaffAccessFunctionReadsService } from "./staff-access-function-reads.service.ts";
+import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 
 type FunctionDeps = Readonly<{
   requests: Pick<StaffAccessRequestRepository, "findById">;
   events: StaffAccessEventRepository;
   reads: StaffAccessFunctionReadsService;
+  refusals: Pick<StaffAccessRefusalTrailService, "markWritten">;
   now: () => Instant;
 }>;
 
@@ -64,17 +66,19 @@ export class StaffAccessFunctionService {
   /**
    * @throws {StaffFunctionUnknownError} for a name the registry does not hold
    * @throws {StaffFunctionNotApprovedError} for a function the approval did not name
-   * @throws {StaffFunctionBadInputError} for an input its schema refuses
+   * @throws {StaffFunctionBadInputError} for an input its schema refuses, after its trail row
    * @throws {StaffAccessAuditUnavailableError} when the trail row could not be written
    */
   async callFunction({
     session,
     name,
     input,
+    signal,
   }: {
     session: StaffAccessDoorSession;
     name: string;
     input: unknown;
+    signal?: AbortSignal | undefined;
   }): Promise<StaffAccessFunctionAnswer> {
     if (session.kind !== "ops") throw new StaffAccessNotFoundError();
     if (!isStaffAccessFunctionName(name)) {
@@ -92,13 +96,10 @@ export class StaffAccessFunctionService {
       throw new StaffFunctionScopeMismatchError({ name });
     }
     const parsed = STAFF_ACCESS_FUNCTIONS[name].input.safeParse(input ?? {});
-    if (!parsed.success) {
-      throw new StaffFunctionBadInputError({
-        issues: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
-      });
-    }
-
-    const eventId = await this.trail({ session, row, name, input: parsed.data, organizationId });
+    const trailed = parsed.success
+      ? JSON.stringify(this.deps.reads.trailInputOf({ name, input: parsed.data }))
+      : null;
+    const eventId = await this.trail({ session, row, name, input: trailed, organizationId });
     const startedAt = this.deps.now();
     const finish = (
       status: number,
@@ -114,12 +115,21 @@ export class StaffAccessFunctionService {
           ...answered,
         })
         .catch(() => undefined);
+    if (!parsed.success) {
+      const refused = new StaffFunctionBadInputError({
+        issues: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+      });
+      await finish(refused.httpStatus, refused.code);
+      this.deps.refusals.markWritten(refused);
+      throw refused;
+    }
     try {
       const raw = await this.deps.reads.run({
         name,
         input: parsed.data,
         organizationId,
         at: startedAt,
+        call: { requestId: row.id, eventId, signal },
       });
       const output = STAFF_ACCESS_FUNCTIONS[name].output.parse(raw) as unknown;
       const rows = rowCountOf(output);
@@ -133,6 +143,7 @@ export class StaffAccessFunctionService {
     } catch (error) {
       const handled = HandledError.isHandled(error) ? error : null;
       await finish(handled?.httpStatus ?? 500, handled?.code ?? null);
+      this.deps.refusals.markWritten(error);
       throw error;
     }
   }
@@ -147,7 +158,8 @@ export class StaffAccessFunctionService {
     session: Extract<StaffAccessDoorSession, { kind: "ops" }>;
     row: StaffAccessRequestRow;
     name: StaffAccessFunctionName;
-    input: unknown;
+    /** Null for an input its schema refused: the row then names the function alone. */
+    input: string | null;
     organizationId: string | null;
   }): Promise<string> {
     const id = generate("staffevent").toString();
@@ -160,7 +172,7 @@ export class StaffAccessFunctionService {
         path: `/api/staff-access/functions/${name}`,
         operation: "staffAccess.callFunction",
         functionName: name,
-        functionInput: JSON.stringify(input),
+        functionInput: input,
         rowCount: null,
         permissions: [],
         organizationId,

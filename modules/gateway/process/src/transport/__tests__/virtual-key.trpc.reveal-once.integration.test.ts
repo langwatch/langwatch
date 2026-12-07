@@ -45,7 +45,10 @@ async function mountedCreate({ stashed }: { stashed: StashRevealInput[] }) {
   const app = await GatewayModule.create({
     channels: MemoryGatewayChannels.create(),
     dependencies: {
-      authz: createApiFixture<AuthzApi>({ hasPermission: async () => true }),
+      authz: createApiFixture<AuthzApi>({
+        hasPermission: async () => true,
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
       projects: createApiFixture<ProjectApi>({
         findOrganizationId: async () => ORGANIZATION_ID,
         findIdentity: async (id) => ({
@@ -77,6 +80,8 @@ async function mountedCreate({ stashed }: { stashed: StashRevealInput[] }) {
       }),
       apiKeys: createApiFixture({}),
       licensing: createApiFixture({}),
+      instantEvalJudge: createApiFixture({}),
+      dataPrivacy: createApiFixture({}),
     },
     repositories,
     config: {
@@ -88,9 +93,12 @@ async function mountedCreate({ stashed }: { stashed: StashRevealInput[] }) {
       baseUrl: void 0,
       publicUrl: void 0,
       isSaas: false,
+      nodeEnvironment: void 0,
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls: false,
       allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
     },
     resources: new ResourceScope(),
     secrets,

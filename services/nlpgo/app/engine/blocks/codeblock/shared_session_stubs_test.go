@@ -76,7 +76,7 @@ func sharedSessionExec(t *testing.T, endpoint string) *codeblock.Executor {
 	if python == "" {
 		t.Skip("no interpreter with `requests` and the workspace `langwatch`; run `uv sync` in sdks/python")
 	}
-	e, err := codeblock.New(codeblock.Options{Python: python, SandboxEndpoint: endpoint})
+	e, err := codeblock.New(codeblock.Options{Python: python, SandboxEndpoint: endpoint, EgressAllowedHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err)
 	return e
 }

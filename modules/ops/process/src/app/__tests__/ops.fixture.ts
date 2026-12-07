@@ -122,7 +122,7 @@ export function createOpsTestInfrastructure(
         withdraw: async () => {},
         startPass: async () => {},
       }),
-    bugReportNotifier: { notify: async () => {} },
+    bugReportNotifier: { notify: async () => {}, notifyAlertCapReached: async () => {} },
     explainClients: { findClient: () => null },
     findOpsApiKey: () => null,
     findProductAnalyticsTargets: () => [],

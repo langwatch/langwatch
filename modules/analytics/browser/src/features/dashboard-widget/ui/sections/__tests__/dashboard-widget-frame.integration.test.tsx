@@ -4,6 +4,7 @@
  * code's own errors, and draws what its queries' completeness reports say in place of the chart.
  * @see specs/analytics/custom-chart-playground-dashboard-placement.feature
  * @see modules/analytics/specs/dashboard-widget-frame-states.feature
+ * @see modules/analytics/specs/dashboard-widget-time-zone.feature
  */
 import type { QueryCompleteness } from "@langwatch/analytics-contract";
 import type { ChartQueryError } from "@langwatch/analytics-contract/chart-frame-protocol";
@@ -70,13 +71,13 @@ const period = ({ startMs, endMs }: { startMs: number; endMs: number }) => ({
   },
 });
 
-const widget = (refreshedAt?: number) => (
+const widget = (refreshedAt?: number, graph = GRAPH) => (
   <AnalyticsHostProvider value={new StubAnalyticsHost()}>
     <DesignSystemProvider forcedTheme="light">
       <DashboardRefreshedAtContext.Provider value={refreshedAt}>
         <DashboardWidgetFrame
           id="graph_1"
-          graph={GRAPH}
+          graph={graph}
           projectId="project_1"
           projectSlug="project"
           maxHeight={300}
@@ -147,6 +148,18 @@ describe("given a placed dashboard widget", () => {
       expect(executorMock).toHaveBeenLastCalledWith("project_1", GRAPH.queries, {
         timeWindow: { start: 5_000, end: 9_000 },
       });
+    });
+  });
+
+  describe("when its queries do or do not declare the reader's zone", () => {
+    /** @scenario "TZ16 A widget whose queries do not bind the time zone keeps UTC labels" */
+    it.each([
+      ["SELECT {dashboard_context_timezone:String} AS zone", true],
+      ["SELECT toStartOfDay(OccurredAt) AS day FROM traces", false],
+    ])("for %j tells the frame the zone is bound: %s", (sql, isTimezoneBound) => {
+      render(widget(undefined, { ...GRAPH, queries: [{ name: "main", sql }] }));
+
+      expect(lastFrameProps().dashboardContext).toMatchObject({ isTimezoneBound });
     });
   });
 

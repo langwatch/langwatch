@@ -1,4 +1,5 @@
 import { ProjectMissingCredentialsError } from "@langwatch/api";
+import type { ApiKey, ApiKeyApi } from "@langwatch/api-key-contract";
 import {
   bindMiddlewareContext,
   canonicalErrorResponse,
@@ -109,6 +110,7 @@ async function mountedCreate(
     channels: MemoryGatewayChannels.create(),
     dependencies: {
       authz: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
         hasApiKeyPermission: async (input) =>
           credential.kind === "apiKey" &&
           credential.holds({
@@ -150,8 +152,13 @@ async function mountedCreate(
       modelProviders: createApiFixture({}),
       traces: createApiFixture({}),
       oneTimeReveals: oneTimeReveals ?? createApiFixture({}),
-      apiKeys: createApiFixture({}),
+      apiKeys: createApiFixture<ApiKeyApi>({
+        findById: async ({ id }) =>
+          id === "api_key_1" ? ({ id, userId: null, lineageUserId: "user_alice" } as ApiKey) : null,
+      }),
       licensing: createApiFixture({}),
+      instantEvalJudge: createApiFixture({}),
+      dataPrivacy: createApiFixture({}),
     },
     repositories,
     config: {
@@ -163,9 +170,12 @@ async function mountedCreate(
       baseUrl: void 0,
       publicUrl: void 0,
       isSaas: false,
+      nodeEnvironment: void 0,
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls: false,
       allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
     },
     resources: new ResourceScope(),
     secrets,
@@ -219,7 +229,7 @@ async function mountedCreate(
     const text = await response.text();
     return { status: response.status, text, body: wire.parse(JSON.parse(text)) };
   };
-  return { call };
+  return { call, repositories };
 }
 
 const holdsEverything: Credential = { kind: "apiKey", holds: () => true };
@@ -230,6 +240,22 @@ const langySession: Credential = {
 };
 
 describe("the platform family's virtual-key create", () => {
+  describe("given an API key that creates a virtual key with no principal", () => {
+    /** @scenario A virtual key made through an API key records that key and its person */
+    it("records the API key it came in on and that key's person", async () => {
+      const { call, repositories } = await mountedCreate(holdsEverything);
+
+      const created = await call("POST", "/virtual-keys", { body: { name: "through-a-key" } });
+
+      expect(created.status).toBe(201);
+      const stored = await repositories.virtualKeys.findById({
+        id: created.body.virtual_key?.id ?? "",
+        organizationId: ORGANIZATION_ID,
+      });
+      expect(stored).toMatchObject({ lineageUserId: "user_alice", lineageApiKeyId: "api_key_1" });
+    });
+  });
+
   describe("given a create that asks for reveal_once", () => {
     /** @scenario "The REST create with reveal_once answers with the reveal id and the prefix, not the secret" */
     it("answers the key, its prefix and a reveal id, and parks the secret for that id", async () => {

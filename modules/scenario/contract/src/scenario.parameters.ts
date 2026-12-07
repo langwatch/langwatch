@@ -3,7 +3,11 @@ import { z } from "zod";
 
 export const MAX_SCENARIO_PARAMETER_DEFINITIONS = 20;
 export const MAX_RUN_PARAMETER_KEYS = 50;
-export const MAX_RUN_PARAMETER_BYTES = 16_384;
+/**
+ * All of a run's values together, serialized. 64 KiB, the same cap as a connector block's state,
+ * so a run's fixtures fit what its setup may return for them.
+ */
+export const MAX_RUN_PARAMETER_BYTES = 65_536;
 export const MAX_PARAMETER_VALUE_LENGTH = 4096;
 export const MAX_PARAMETER_NAME_LENGTH = 64;
 export const MAX_PARAMETER_DESCRIPTION_LENGTH = 500;
@@ -26,12 +30,225 @@ const parameterNameMessage =
   "Parameter names start with a letter or underscore and may contain only letters, digits and underscores";
 const reservedNameMessage = `Parameter names cannot be ${[...reservedParameterNames].join(", ")}`;
 
-const parameterValueSchema = z.union([
+const scalarParameterValueSchema = z.union([
   z.string().max(MAX_PARAMETER_VALUE_LENGTH),
   z.number(),
   z.boolean(),
 ]);
+/** A string, number or boolean: what an option list holds. */
+export type ScalarParameterValue = z.infer<typeof scalarParameterValueSchema>;
+
+// Fixture parameters (decision 2026-12-02, scenario params as fixtures): a parameter named for an
+// entity type holds one entity object or a list of them, and links to another entity with an
+// explicit `{"$ref": "customers[0].id"}`. LangWatch only checks the links; the connector's setup
+// resolves them, because only it learns the real ids.
+
+const REFERENCE_KEY = "$ref";
+/** `entity.field` for a single-object fixture, `entity[index].field` for a list. */
+const REFERENCE_PATH =
+  /^([A-Za-z_][A-Za-z0-9_]*)(?:\[(0|[1-9][0-9]*)\])?\.([A-Za-z_][A-Za-z0-9_]*)$/;
+const malformedReferenceMessage =
+  'A $ref is an object with only the key "$ref", whose value is a path such as "customers[0].id" or "project.id"';
+
+/** A `{"$ref": path}` link from one fixture entity to a field of another. */
+export type FixtureReference = {
+  path: string;
+  /** The parameter that holds the target entity. */
+  entity: string;
+  /** The target's place in a list fixture; absent for a single-object fixture. */
+  index: number | undefined;
+  field: string;
+};
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** What an object reads as: not a reference, a well-formed one, or a malformed one. */
+function readReference(
+  value: Record<string, unknown>,
+): { kind: "none" } | { kind: "malformed" } | { kind: "reference"; reference: FixtureReference } {
+  if (!Object.hasOwn(value, REFERENCE_KEY)) return { kind: "none" };
+  const path = value[REFERENCE_KEY];
+  if (Object.keys(value).length !== 1 || typeof path !== "string") return { kind: "malformed" };
+  const match = REFERENCE_PATH.exec(path);
+  if (!match) return { kind: "malformed" };
+  const [, entity = "", index, field = ""] = match;
+  return {
+    kind: "reference",
+    reference: { path, entity, index: index === undefined ? undefined : Number(index), field },
+  };
+}
+
+/** Every reference inside a value, depth first, and whether any object was malformed. */
+function walkReferences(value: unknown): { references: FixtureReference[]; faults: string[] } {
+  const references: FixtureReference[] = [];
+  const faults: string[] = [];
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    if (!isJsonObject(node)) return;
+    const read = readReference(node);
+    if (read.kind === "malformed") {
+      faults.push(malformedReferenceMessage);
+      return;
+    }
+    if (read.kind === "reference") {
+      references.push(read.reference);
+      return;
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if (reservedParameterNames.has(key)) faults.push(`A fixture field cannot be named ${key}`);
+      visit(child);
+    }
+  };
+  visit(value);
+  return { references, faults };
+}
+
+/** A JSON value inside a fixture entity. */
+export type FixtureField =
+  | string
+  | number
+  | boolean
+  | null
+  | FixtureList
+  | { [key: string]: FixtureField };
+/**
+ * A JSON list inside a fixture. An interface, not `FixtureField[]`: TypeScript maps an array
+ * type's element eagerly, so react-hook-form's deep types recursed on one without end (TS2589).
+ */
+export interface FixtureList extends Array<FixtureField> {}
+const fixtureFieldSchema: z.ZodType<FixtureField> = z.json();
+
+const fixtureEntitySchema = z
+  .record(z.string(), fixtureFieldSchema)
+  .superRefine((entity, context) => {
+    if (readReference(entity).kind !== "none") {
+      context.addIssue({
+        code: "custom",
+        message: "A fixture entity is an object of fields, not a $ref",
+      });
+      return;
+    }
+    for (const message of new Set(walkReferences(entity).faults)) {
+      context.addIssue({ code: "custom", message });
+    }
+  });
+
+/** One entity object, or a list of them: what a fixture parameter holds. */
+const fixtureValueSchema = z.union([fixtureEntitySchema, z.array(fixtureEntitySchema)]);
+export type FixtureValue = z.infer<typeof fixtureValueSchema>;
+
+/** How deep objects and lists may nest in one parameter value, the value itself counted as one. */
+export const MAX_FIXTURE_DEPTH = 32;
+const fixtureDepthMessage = `A fixture nests at most ${MAX_FIXTURE_DEPTH} levels of objects and lists`;
+
+/** Whether a value nests past the limit, measured over a stack so no depth can overflow it. */
+function nestsTooDeep(value: unknown): boolean {
+  const pending: { node: unknown; depth: number }[] = [{ node: value, depth: 1 }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node, depth } = next;
+    if (typeof node !== "object" || node === null) continue;
+    if (depth > MAX_FIXTURE_DEPTH) return true;
+    for (const child of Object.values(node)) pending.push({ node: child, depth: depth + 1 });
+  }
+  return false;
+}
+
+const parameterValueUnionSchema = z.union([scalarParameterValueSchema, fixtureValueSchema]);
+// The depth check refuses first, so z.json() and the $ref walk never recurse past the limit.
+const parameterValueSchema = z.preprocess<
+  unknown,
+  typeof parameterValueUnionSchema,
+  z.input<typeof parameterValueUnionSchema>
+>((value, context) => {
+  if (nestsTooDeep(value)) context.addIssue({ code: "custom", message: fixtureDepthMessage });
+  return value;
+}, parameterValueUnionSchema);
+export interface ScenarioParameterValueSchema extends Named<typeof parameterValueSchema> {}
+/** One run parameter value, for a peer that carries run values under its own record. */
+export const scenarioParameterValueSchema: ScenarioParameterValueSchema = parameterValueSchema;
+/** A scalar, or a fixture: one entity object or a list of them. */
 export type ScenarioParameterValue = z.infer<typeof parameterValueSchema>;
+
+/** Whether a value is a fixture rather than a scalar. */
+export function isFixtureValue(value: ScenarioParameterValue): value is FixtureValue {
+  return typeof value === "object";
+}
+
+/** A value as one line of text: a scalar as itself, a fixture as its JSON. */
+export function parameterValueText(value: ScenarioParameterValue): string {
+  return isFixtureValue(value) ? JSON.stringify(value) : String(value);
+}
+
+/** Where a fixture entity sits once the earlier parameters are read. */
+type SeenFixture = { list: true; length: number } | { list: false };
+
+function pointsAtEarlierEntity({
+  reference,
+  seen,
+  name,
+  index,
+}: {
+  reference: FixtureReference;
+  seen: ReadonlyMap<string, SeenFixture>;
+  /** The parameter holding the reference. */
+  name: string;
+  /** The holder's place in its list; absent for a single-object fixture. */
+  index: number | undefined;
+}): boolean {
+  if (reference.entity === name) {
+    return index !== undefined && reference.index !== undefined && reference.index < index;
+  }
+  const target = seen.get(reference.entity);
+  if (target === undefined) return false;
+  if (!target.list) return reference.index === undefined;
+  return reference.index !== undefined && reference.index < target.length;
+}
+
+/**
+ * The first `$ref` that does not point at an entity before it: a fixture parameter earlier in
+ * the values, or an earlier item of the same list. The values' order is the dependency order the
+ * connector's setup creates entities in, so a link forward could never be resolved.
+ */
+export function findUnresolvableFixtureReference(
+  values: RunParameterValues,
+): { name: string; ref: string } | undefined {
+  const seen = new Map<string, SeenFixture>();
+  for (const [name, value] of Object.entries(values)) {
+    if (!isFixtureValue(value)) continue;
+    const [ref] = findUnresolvableReferences({ name, value, seen });
+    if (ref !== undefined) return { name, ref };
+    seen.set(name, describeFixture(value));
+  }
+  return undefined;
+}
+
+function describeFixture(value: FixtureValue): SeenFixture {
+  return Array.isArray(value) ? { list: true, length: value.length } : { list: false };
+}
+
+/** The paths of the references in one fixture parameter that point at no earlier entity. */
+function findUnresolvableReferences({
+  name,
+  value,
+  seen,
+}: {
+  name: string;
+  value: FixtureValue;
+  seen: ReadonlyMap<string, SeenFixture>;
+}): string[] {
+  const entities: unknown[] = Array.isArray(value) ? value : [value];
+  return entities.flatMap((entity, position) => {
+    const index = Array.isArray(value) ? position : undefined;
+    return walkReferences(entity)
+      .references.filter((reference) => !pointsAtEarlierEntity({ reference, seen, name, index }))
+      .map((reference) => reference.path);
+  });
+}
 
 /** What a secret parameter with a default value is refused with. */
 export const SECRET_PARAMETER_DEFAULT_MESSAGE = "A secret parameter cannot carry a default value";
@@ -63,7 +280,7 @@ const scenarioParameterDefinitionSchemaDefinition = z
      * value outside the list is refused before anything is scheduled.
      */
     options: z
-      .array(parameterValueSchema)
+      .array(scalarParameterValueSchema)
       .max(MAX_PARAMETER_OPTIONS, `A parameter can list at most ${MAX_PARAMETER_OPTIONS} options`)
       .optional(),
     /**
@@ -122,6 +339,11 @@ export interface ScenarioParameterDefinitionsSchema extends Named<
 export const scenarioParameterDefinitionsSchema: ScenarioParameterDefinitionsSchema =
   scenarioParameterDefinitionsSchemaDefinition;
 
+/** The UTF-8 size of a run's values as they are sent on: what `MAX_RUN_PARAMETER_BYTES` caps. */
+export function runParameterBytes(values: Readonly<Record<string, unknown>>): number {
+  return new TextEncoder().encode(JSON.stringify(values)).length;
+}
+
 const runParameterKeySchema = z.string().refine((name) => !reservedParameterNames.has(name), {
   message: reservedNameMessage,
 });
@@ -145,7 +367,7 @@ const runParameterValuesObjectSchema = z
         message: `A run can supply at most ${MAX_RUN_PARAMETER_KEYS} parameter values`,
       });
     }
-    if (new TextEncoder().encode(JSON.stringify(values)).length > MAX_RUN_PARAMETER_BYTES) {
+    if (runParameterBytes(values) > MAX_RUN_PARAMETER_BYTES) {
       context.addIssue({
         code: "custom",
         message: `Parameter values are limited to ${MAX_RUN_PARAMETER_BYTES} bytes in total`,
@@ -190,7 +412,10 @@ export function parseRunParametersJson(raw: string): RunParameterValues {
   for (const [name, value] of Object.entries(parsed)) {
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       values[name] = value;
+      continue;
     }
+    const parsedValue = parameterValueSchema.safeParse(value);
+    if (parsedValue.success) values[name] = parsedValue.data;
   }
   return values;
 }
@@ -230,7 +455,10 @@ export function withoutParameterNames({
   return Object.fromEntries(Object.entries(values).filter(([name]) => !names.has(name)));
 }
 
-/** Resolves declared defaults, overridden by caller-provided values. */
+/**
+ * Resolves declared defaults, overridden by caller-provided values, in declaration order: the
+ * first declaration of a name places it, so fixtures reach setup in the order they depend on.
+ */
 export function mergeRunParameters({
   definitions,
   values,
@@ -247,7 +475,14 @@ export function mergeRunParameters({
   for (const [name, value] of Object.entries(values ?? {})) {
     if (isUsableParameterName(name)) resolved.set(name, value);
   }
-  return Object.fromEntries(resolved);
+  const declaredAt = new Map<string, number>();
+  for (const [position, { name }] of definitions.entries()) {
+    if (!declaredAt.has(name)) declaredAt.set(name, position);
+  }
+  const placeOf = (name: string) => declaredAt.get(name) ?? Number.POSITIVE_INFINITY;
+  return Object.fromEntries(
+    [...resolved].toSorted(([left], [right]) => placeOf(left) - placeOf(right)),
+  );
 }
 
 /** Lists supplied names that no scenario in a run declares. */

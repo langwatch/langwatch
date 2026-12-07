@@ -12,10 +12,12 @@ from ..models.replace_agent_response_200_not_selectable_reason_type_0 import (
 )
 from ..models.replace_agent_response_200_status import ReplaceAgentResponse200Status
 from ..models.replace_agent_response_200_type import ReplaceAgentResponse200Type
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.replace_agent_response_200_config_type_0 import ReplaceAgentResponse200ConfigType0
     from ..models.replace_agent_response_200_created_by_type_0 import ReplaceAgentResponse200CreatedByType0
+    from ..models.replace_agent_response_200_fixture_types_item import ReplaceAgentResponse200FixtureTypesItem
     from ..models.replace_agent_response_200_instances_item import ReplaceAgentResponse200InstancesItem
     from ..models.replace_agent_response_200_labels_item import ReplaceAgentResponse200LabelsItem
     from ..models.replace_agent_response_200_owner_type_0 import ReplaceAgentResponse200OwnerType0
@@ -68,6 +70,9 @@ class ReplaceAgentResponse200:
         created_at (datetime.datetime):
         updated_at (datetime.datetime):
         platform_url (str):
+        fixture_types (list[ReplaceAgentResponse200FixtureTypesItem] | Unset): The fixture entity types a Scenario
+            Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for
+            every other kind.
     """
 
     id: str
@@ -91,6 +96,7 @@ class ReplaceAgentResponse200:
     created_at: datetime.datetime
     updated_at: datetime.datetime
     platform_url: str
+    fixture_types: list[ReplaceAgentResponse200FixtureTypesItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.replace_agent_response_200_config_type_0 import ReplaceAgentResponse200ConfigType0
@@ -177,6 +183,13 @@ class ReplaceAgentResponse200:
 
         platform_url = self.platform_url
 
+        fixture_types: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.fixture_types, Unset):
+            fixture_types = []
+            for fixture_types_item_data in self.fixture_types:
+                fixture_types_item = fixture_types_item_data.to_dict()
+                fixture_types.append(fixture_types_item)
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -204,6 +217,8 @@ class ReplaceAgentResponse200:
                 "platformUrl": platform_url,
             }
         )
+        if fixture_types is not UNSET:
+            field_dict["fixtureTypes"] = fixture_types
 
         return field_dict
 
@@ -211,6 +226,7 @@ class ReplaceAgentResponse200:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.replace_agent_response_200_config_type_0 import ReplaceAgentResponse200ConfigType0
         from ..models.replace_agent_response_200_created_by_type_0 import ReplaceAgentResponse200CreatedByType0
+        from ..models.replace_agent_response_200_fixture_types_item import ReplaceAgentResponse200FixtureTypesItem
         from ..models.replace_agent_response_200_instances_item import ReplaceAgentResponse200InstancesItem
         from ..models.replace_agent_response_200_labels_item import ReplaceAgentResponse200LabelsItem
         from ..models.replace_agent_response_200_owner_type_0 import ReplaceAgentResponse200OwnerType0
@@ -373,6 +389,15 @@ class ReplaceAgentResponse200:
 
         platform_url = d.pop("platformUrl")
 
+        _fixture_types = d.pop("fixtureTypes", UNSET)
+        fixture_types: list[ReplaceAgentResponse200FixtureTypesItem] | Unset = UNSET
+        if _fixture_types is not UNSET:
+            fixture_types = []
+            for fixture_types_item_data in _fixture_types:
+                fixture_types_item = ReplaceAgentResponse200FixtureTypesItem.from_dict(fixture_types_item_data)
+
+                fixture_types.append(fixture_types_item)
+
         replace_agent_response_200 = cls(
             id=id,
             name=name,
@@ -395,6 +420,7 @@ class ReplaceAgentResponse200:
             created_at=created_at,
             updated_at=updated_at,
             platform_url=platform_url,
+            fixture_types=fixture_types,
         )
 
         return replace_agent_response_200

@@ -42,6 +42,7 @@ import type {
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
 import { functionsFor } from "../rules/staff-access-function.rules.ts";
+import { organizationNamed } from "../rules/staff-access-organization.rules.ts";
 import {
   approvalChallengeOf,
   approvalFieldsOf,
@@ -50,11 +51,13 @@ import {
   isoText,
   later,
   organizationNameMatches,
+  namedTargetLines,
+  organizationLines,
   pendingRequestRow,
   pkceChallengeOf,
+  sessionTtlMsOf,
   STAFF_ACCESS_RATE_WINDOW_MS,
   STAFF_ACCESS_REQUESTS_PER_HOUR,
-  STAFF_ACCESS_SESSION_TTL_MS,
   typedNameRequired,
 } from "../rules/staff-access.rules.ts";
 import { StaffAccessApprovalAuditService } from "./staff-access-approval-audit.service.ts";
@@ -74,7 +77,7 @@ type RequestDeps = Readonly<{
   apiKeys: Pick<ApiKeyApi, "mintStaffAccessKey" | "revokeStaffAccessKey">;
   auditLog: Pick<AuditLogApi, "record">;
   users: Pick<UserApi, "findById">;
-  accountSuspensions: Pick<AccountSuspensionApi, "previewSuspension">;
+  accountSuspensions: Pick<AccountSuspensionApi, "previewSuspension" | "findSuspensionBases">;
   notices: StaffAccessNoticeService;
   facts: Pick<StaffAccessRequestFactsService, "changed">;
   sessions: StaffAccessSessionService;
@@ -172,12 +175,10 @@ export class StaffAccessRequestService {
       subject: "Your agent is waiting for your approval",
       lines: [
         { label: "Approve at", value: approvalUrl },
-        { label: "Organization", value: organization?.name ?? "None (ops read only)" },
+        ...organizationLines(row),
         { label: "Scopes", value: row.scopes.join(", ") },
         ...(functions.length > 0 ? [{ label: "Functions", value: functions.join(", ") }] : []),
-        ...(subjects.length > 0
-          ? [{ label: "Accounts to suspend", value: subjects.join(", ") }]
-          : []),
+        ...namedTargetLines({ subjects }),
         { label: "Reason", value: row.reason },
         { label: "Machine", value: row.machine },
         { label: "Waits until", value: isoText(row.expiresAt) },
@@ -294,7 +295,7 @@ export class StaffAccessRequestService {
       actingUserId: userId,
       subject: "An operator approved staff access",
       lines: [
-        { label: "Organization", value: row.organizationName ?? "None (ops read only)" },
+        ...organizationLines(row),
         { label: "Scopes", value: row.scopes.join(", ") },
         ...(row.functions.length > 0
           ? [{ label: "Functions", value: row.functions.join(", ") }]
@@ -350,7 +351,7 @@ export class StaffAccessRequestService {
     if (pkceChallengeOf(codeVerifier) !== row.codeChallenge) {
       throw new StaffAccessInvalidCodeVerifierError();
     }
-    const accessExpiresAt = later({ at, ms: STAFF_ACCESS_SESSION_TTL_MS });
+    const accessExpiresAt = later({ at, ms: sessionTtlMsOf(row) });
     const redeemed = await this.deps.requests.redeem({
       id: row.id,
       requesterId,
@@ -375,7 +376,7 @@ export class StaffAccessRequestService {
       actingUserId: row.ownerUserId,
       subject: "An agent started a staff access session",
       lines: [
-        { label: "Organization", value: row.organizationName ?? "None (ops read only)" },
+        ...organizationLines(row),
         { label: "Scopes", value: row.scopes.join(", ") },
         { label: "Machine", value: row.machine },
         { label: "Address", value: ipAddress },
@@ -416,7 +417,10 @@ export class StaffAccessRequestService {
         throw new StaffAccessAccountEmailMismatchError();
       }
     }
-    const challenge = approvalChallengeOf(approvalFieldsOf({ row, spendApproved }));
+    const subjectBases = await this.deps.accountSuspensions.findSuspensionBases({
+      userIds: row.subjectUserIds,
+    });
+    const challenge = approvalChallengeOf(approvalFieldsOf({ row, spendApproved, subjectBases }));
     return { row, challenge, spendApproved };
   }
 
@@ -432,10 +436,8 @@ export class StaffAccessRequestService {
   }): Promise<OrganizationProvisioningSummary> {
     const byId = await this.deps.organizations.findProvisioningSummary(organization);
     if (byId) return byId;
-    const all = await this.deps.organizations.listProvisioningSummaries();
-    const bySlug = all.find((summary) => summary.slug === organization);
-    if (!bySlug) throw new StaffAccessNotFoundError();
-    return bySlug;
+    const summaries = await this.deps.organizations.listProvisioningSummaries();
+    return organizationNamed({ query: organization, summaries });
   }
 
   private async rowOf({ id }: { id: string }): Promise<StaffAccessRequestRow> {

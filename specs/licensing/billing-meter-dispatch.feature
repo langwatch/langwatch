@@ -63,6 +63,29 @@ Feature: Billing Meter Dispatch
     When the usage reporting job runs for the organization
     Then the error is re-thrown for the worker to retry
 
+  # Stripe forgets a meter event identifier after 24 hours, so a pending total
+  # first written longer ago could be charged twice if it were sent again. Its
+  # meter summary cannot tell this send apart from others, so it is held.
+
+  @unit
+  Scenario: A pending total first written less than 23 hours ago is sent again
+    Given a pending total first written less than 23 hours ago
+    When the report runs
+    Then the pending total is sent again under its own identifier
+
+  @unit
+  Scenario: A pending total first written more than 23 hours ago is held for an operator
+    Given a pending total first written more than 23 hours ago
+    When the report runs
+    Then nothing is sent to Stripe and the pending total stays
+    And an alarm names the organization, the month, the meter and the total
+
+  @unit
+  Scenario: A pending total with no recorded start is held for an operator
+    Given a pending total written before its start was recorded
+    When the report runs, however recently the checkpoint was touched
+    Then nothing is sent to Stripe and an alarm is raised
+
   # ============================================================================
   # Billing Dispatch Subscriber — Post-Fold Side Effect
   # ============================================================================

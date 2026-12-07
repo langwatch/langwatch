@@ -11,6 +11,7 @@ import { MemoryAuthSessionRepository } from "./memory.auth-session.repository.ts
 import { MemoryAuthDatabase, type MemoryUserRow } from "./memory.auth.database.ts";
 import { MemoryBetterAuthHooksRepository } from "./memory.better-auth-hooks.repository.ts";
 import { MemoryBetterAuthMapSecondaryStorageRepository } from "./memory.better-auth-map-secondary-storage.repository.ts";
+import { MemoryBlockedSignUpTallyRepository } from "./memory.blocked-sign-up-tally.repository.ts";
 import { MemoryCliDeviceSessionRepository } from "./memory.cli-device-session.repository.ts";
 import { MemoryPasskeyRepository } from "./memory.passkey.repository.ts";
 import { MemoryPendingSsoSetupRepository } from "./memory.pending-sso-setup.repository.ts";
@@ -68,6 +69,7 @@ export class MemoryAuthRepositories {
   readonly signUpTokens: AuthRepositories["signUpTokens"];
   readonly signInLocks: MemorySignInAttemptLockRepository;
   readonly rateLimits: MemoryAuthRateLimitRepository;
+  readonly blockedSignUps = MemoryBlockedSignUpTallyRepository.create();
   readonly betterAuthStorage: MemoryBetterAuthStorageRepository;
   readonly betterAuthSecondaryStorage: AuthRepositories["betterAuthSecondaryStorage"];
   readonly betterAuthHooks: MemoryBetterAuthHooksRepository;

@@ -1,5 +1,9 @@
 import {
+  allowedProxyHosts,
+  blockLocalHttpCalls,
   Config,
+  deploymentEnvironment,
+  isSaas,
   langevalsStagingThresholdBytes,
   langevalsStagingTtlSeconds,
   nlpCodeBlockTimeoutSeconds,
@@ -130,6 +134,11 @@ export const workflowConfig = Config.define(() => ({
   publicBaseUrl,
   /** The engine's code-block ceiling, raw; the process owner holds the same leaf. */
   nlpCodeBlockTimeoutSeconds,
+  /** With the fence below, what a per-project studio function's outbound calls answer to. */
+  isSaas,
+  blockLocalHttpCalls,
+  allowedProxyHosts,
+  deploymentEnvironment,
 }));
 
 export type WorkflowServerConfig = ConfigOf<typeof workflowConfig>;

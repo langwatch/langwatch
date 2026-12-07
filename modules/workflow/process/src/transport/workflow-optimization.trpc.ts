@@ -18,6 +18,8 @@ export const workflowOptimizationTrpcTransport: TrpcRouterDeclaration<
    * endpoint declares - not on the permission to look at it.
    */
   .procedure("chat")
+  .spends()
+  .runsCode()
   .withPermission("workflows:manage")
   .handle(({ app, input, actor }) =>
     app.runPublished({

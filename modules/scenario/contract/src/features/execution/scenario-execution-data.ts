@@ -262,8 +262,8 @@ export const ConnectorBlockDataSchema: ConnectorBlockDataSchema =
 export type ConnectorBlockData = z.infer<typeof ConnectorBlockDataSchema>;
 
 /**
- * Pre-fetched Scenario Connector agent (ADR-194): its blocks, and only the secrets and fixture
- * rows it names. Every block runs in the code runner; the child never evaluates one.
+ * Pre-fetched Scenario Connector agent (ADR-194): its blocks, and only the secrets it names.
+ * Every block runs in the code runner; the child never evaluates one.
  */
 const ConnectorAgentDataSchemaDefinition = z.object({
   type: z.literal("connector"),
@@ -273,11 +273,9 @@ const ConnectorAgentDataSchemaDefinition = z.object({
   teardown: ConnectorBlockDataSchema.optional(),
   /** The values of the secrets the agent names; no other secret travels to its blocks. */
   secrets: z.record(z.string(), z.string()).default({}),
-  /** The fixtures dataset's entries, which every block receives. */
-  rows: z.array(z.record(z.string(), z.unknown())).optional(),
   /** The call block's budget per turn, in milliseconds, already capped by the platform. */
   timeoutMs: z.number().int().positive(),
-  /** Why no block may run (release off, missing secret, unusable fixtures); each fails with it. */
+  /** Why no block may run (release off, missing secret); each fails with it. */
   refusal: z.string().optional(),
 });
 export interface ConnectorAgentDataSchema extends Named<

@@ -54,6 +54,7 @@ export const COMMANDS_WITHOUT_PROJECT: Record<string, string> = {
   "skills update": "installs skill files on this machine",
   "copilot-app connect": "wires a coding tool on this machine",
   langy: "relays a local agent session",
+  "ingest attributes": "wires telemetry on this machine",
   "ingest codex": "wires telemetry on this machine",
   "ingest context": "wires telemetry on this machine",
   "ingest guidance": "wires telemetry on this machine",
@@ -73,6 +74,7 @@ export const COMMANDS_WITHOUT_PROJECT: Record<string, string> = {
 
   // The person, and the organization they belong to.
   whoami: "answers for the logged-in person",
+  switch: "sets the default project stored on this machine",
   "governance status": "answers for the organization",
   "governance ingestion-templates admin-list": "answers for the organization",
   "governance ingestion-templates archive": "answers for the organization",
@@ -246,5 +248,39 @@ export const isProjectScoped = (cmd: Command): boolean =>
 export const projectSelectorOf = (cmd: Command): string | undefined => {
   if (!isProjectScoped(cmd)) return undefined;
   const value = cmd.opts<{ project?: unknown }>().project;
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+};
+
+/** Help for `--org`, declared next to `--project` on every command that talks to the platform. */
+export const ORG_FLAG_HELP = "Organization to run in, by slug or id";
+
+/** Whether a command answers for an organization: the management plane, or across its projects. */
+export const runsInOrganizationPath = (path: string): boolean =>
+  COMMANDS_WITHOUT_PROJECT[path] === "answers for the organization" ||
+  path in COMMANDS_ACROSS_PROJECTS;
+
+/** Marks a command whose `--org` names the organization its request runs in. */
+const ORGANIZATION_SCOPED = Symbol("langwatch.cli.organizationScoped");
+
+/**
+ * Declare `--org` on every leaf that runs inside a project or an organization; called once at the
+ * end of `buildProgram`. Machine-local commands and `ops` (its own `--org`) are left alone.
+ */
+export const applyOrganizationOption = (program: Command): void => {
+  for (const leaf of leafCommands(program)) {
+    const path = commandPath(leaf);
+    if (path === "ops" || path.startsWith("ops ")) continue;
+    if (path in COMMANDS_WITH_OWN_PROJECT_FLAG) continue;
+    if (path in COMMANDS_WITHOUT_PROJECT && !runsInOrganizationPath(path)) continue;
+    if (leaf.options.some((option) => option.long === "--org")) continue;
+    leaf.option("--org <slugOrId>", ORG_FLAG_HELP);
+    (leaf as unknown as Record<symbol, boolean>)[ORGANIZATION_SCOPED] = true;
+  }
+};
+
+/** The organization the command about to run was pointed at with its own `--org`. */
+export const organizationSelectorOf = (cmd: Command): string | undefined => {
+  if ((cmd as unknown as Record<symbol, boolean>)[ORGANIZATION_SCOPED] !== true) return undefined;
+  const value = cmd.opts<{ org?: unknown }>().org;
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
 };

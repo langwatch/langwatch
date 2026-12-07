@@ -13,6 +13,7 @@ export class LiveLogRepositories {
       logRecords: ClickHouseCanonicalLogRecordAppendRepository.create({
         resolveClient: ClickHouseCanonicalLogRecordAppendRepository.resolverOver(clickhouse),
         defaultRetentionDays: LOG_DEFAULT_RETENTION_DAYS,
+        erasureClient: clickhouse,
       }),
     };
   }

@@ -342,6 +342,10 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
             page: "pages/settings/data-privacy",
           },
           {
+            path: "/settings/data-deletion",
+            page: "pages/settings/data-deletion",
+          },
+          {
             path: "/settings/audit-log",
             page: "pages/settings/audit-log",
           },
@@ -947,6 +951,8 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
       },
       // Suspend an abusive account in one step, and lift it, each signed with a passkey.
       { path: "/ops/suspensions", page: "pages/ops/suspensions" },
+      // Sign-up email domains an operator banned (ADR-218).
+      { path: "/ops/banned-email-domains", page: "pages/ops/banned-email-domains" },
       {
         // Organization steps are the Organizations tab of the Upgrades page.
         path: "/ops/migrations",

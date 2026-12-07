@@ -10,6 +10,7 @@ import {
   runActorSchema,
   runNoteSchema,
   runParameterValuesSchema,
+  scenarioParameterValueSchema,
   traceQuietPeriodMsSchema,
   traceWaitTimeoutMsSchema,
 } from "@langwatch/scenario-contract";
@@ -151,7 +152,7 @@ export type Suite = z.infer<typeof suiteSchema>;
  * `z.string().min(1)` on the key.
  */
 const suiteRunParametersSchemaDefinition = z
-  .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+  .record(z.string(), scenarioParameterValueSchema)
   .superRefine((parameters, ctx) => {
     for (const name of Object.keys(parameters)) {
       if (name.length === 0) {

@@ -13,6 +13,7 @@ import {
   LWQL_POSTGRES_CATALOG,
   LWQL_POSTGRES_CATALOGUE,
 } from "../features/lwql-catalogue/rules/lwql-postgres-view-catalog.rules.ts";
+import { LWQL_SOURCE_ALIAS } from "../features/lwql-catalogue/rules/lwql-source-alias.rules.ts";
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import {
   defineLwqlCatalog,
@@ -670,6 +671,13 @@ const EVALUATIONS: UngatedViewDefinition = {
       type: "Nullable(String)",
       description: "The payload the evaluator was given.",
       sourceColumns: ["Inputs"],
+    },
+    {
+      name: "EvaluatorVersion",
+      type: "Nullable(UInt32)",
+      description:
+        "Version of the evaluator that judged the run. Null when the evaluator has no versions, or the run was written before this column existed.",
+      sourceColumns: ["EvaluatorVersion"],
     },
   ],
 };
@@ -2503,6 +2511,33 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
 };
 
 /**
+ * Per session, when each declared set takes effect (`TimeUnixMs`) and the sets (`Attributes`).
+ * One aggregation and a plain join, so a session filter reaches it. A prompt hook's set starts
+ * at the newest prompt within 30 s, if no earlier declaration followed it.
+ */
+function attributeDeclarationsSql(table: string): string {
+  return `SELECT TenantId, SessionId,
+  arrayMap(
+    (declared, i) -> if(
+      declared.2
+        AND arrayLast(prompt -> prompt <= declared.1, Prompts) >= declared.1 - toIntervalSecond(30)
+        AND arrayLast(prompt -> prompt <= declared.1, Prompts) > if(i = 1, toDateTime64(0, 3), Declarations[i - 1].1),
+      arrayLast(prompt -> prompt <= declared.1, Prompts),
+      declared.1),
+    Declarations, arrayEnumerate(Declarations)) AS TimeUnixMs,
+  arrayMap(declared -> declared.3, Declarations) AS Attributes
+FROM (
+  SELECT TenantId, SessionId,
+    arraySort(groupArrayIf(TimeUnixMs, EventKind = 'user_prompt')) AS Prompts,
+    arraySort(declared -> declared.1, groupArrayIf(
+      (TimeUnixMs, EventKind = 'prompt_attributes_declared', Attributes), EventKind != 'user_prompt')) AS Declarations
+  FROM ${table}
+  WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')
+  GROUP BY TenantId, SessionId
+)`;
+}
+
+/**
  * Coding-agent session events: one row per per-call fact of a session (ADR-056, migration 00073 and
  * 00087) — a model call, compaction, rate limit, API error, tool run, prompt or sub-agent
  * completion.
@@ -2519,6 +2554,17 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "SessionId", "TimeUnixMs", "RecordId"],
     versionColumn: "UpdatedAt",
+  },
+  join: {
+    table: "coding_agent_session_events",
+    alias: "declared",
+    kind: "LEFT",
+    select: attributeDeclarationsSql,
+    on:
+      `declared.\`TenantId\` = ${LWQL_SOURCE_ALIAS}.\`TenantId\` AND ` +
+      `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\``,
+    onSourceColumns: { primary: ["TenantId", "SessionId"] },
+    sourceColumns: ["TenantId", "SessionId", "EventKind", "Attributes", "TimeUnixMs"],
   },
   columns: [
     {
@@ -2549,7 +2595,8 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
     {
       name: "EventKind",
       type: "LowCardinality(String)",
-      description: "What kind of event this row is.",
+      description:
+        "What kind of event this row is. attributes_declared and prompt_attributes_declared rows are attribute declarations, not activity: filter on EventKind when counting events.",
       sourceColumns: ["EventKind"],
     },
     {
@@ -2859,6 +2906,26 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
         "While the account is out of usage, when it can run again. Set on model_call and rate_limit rows only; NULL otherwise.",
       sourceColumns: ["AccountLimitedUntil"],
     },
+    {
+      name: "Attributes",
+      // Not the source's `Map(LowCardinality(String), String)`: the view casts to
+      // one type every server version returns (plainStringMapSql).
+      type: "Map(String, String)",
+      description:
+        "Custom attributes of the turn the event belongs to, as a tool declared them for the session (for example Attributes['kanban.conversation'] or Attributes['laze.channel']). Keys are <namespace>.<name>; empty when nothing was declared. Declarations are rows of their own, EventKind attributes_declared or prompt_attributes_declared.",
+      sourceColumns: ["Attributes", "TimeUnixMs"],
+      joinedSourceColumns: ["Attributes", "TimeUnixMs"],
+      // The newest declaration that took effect at or before the row; a row no
+      // declaration governs keeps the set stored on it (rows stamped when written).
+      expression: (source, joined) => {
+        const governing = `arrayLastIndex(at -> at <= ${source("TimeUnixMs")}, ${joined!("TimeUnixMs")})`;
+        return plainStringMapSql(
+          contentFilteredMapSql(
+            `if(${governing} = 0, ${source("Attributes")}, arrayElement(${joined!("Attributes")}, ${governing}))`,
+          ),
+        );
+      },
+    },
   ],
 };
 
@@ -3071,6 +3138,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       NextAttemptAt: "omit",
       LastProcessedEventId: "omit",
       LastEventOccurredAt: "omit",
+      EvaluatorVersion: "inherit",
       _retention_days: "omit",
       _size_bytes: "omit",
       CapturedInputs: { source: "Inputs", content: "input" },
@@ -3532,6 +3600,8 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       AccountUsageResetsAt: "inherit",
       AccountUsageReadAt: "inherit",
       AccountLimitedUntil: "inherit",
+      // Read off the declaration rows of the same table, through the as-of join.
+      Attributes: "inherit",
     },
   }),
   coding_tool_results: defineTableCatalogue({
@@ -4478,8 +4548,8 @@ export const LWQL_VIEW_CATALOG: readonly LangWatchQLViewDefinition[] = [
   // Deliberately excluded (absent = unqueryable), see specs/lwql/catalog-inclusion.feature:
   // the *_mv materialised-view objects, the *_id_index tables (read plumbing that maps an id to
   // its time range, dev/docs/plans/id-index-2026-10-10.md), goose_db_version (tooling, no tenant
-  // column), instant_eval_runs (read through the runs API) and lwql_api_key_tenant_map
-  // (access-control plumbing the row policy reads).
+  // column), instant_eval_runs (read through the runs API), lwql_api_key_tenant_map
+  // (access-control plumbing the row policy reads) and trace_removals (read only by the views).
   ...LWQL_POSTGRES_CATALOG,
 ];
 

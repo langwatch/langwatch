@@ -261,8 +261,12 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   // asserts it, so scenarios under specs/ci/ can only bind from this root.
   // Without it those feature files report "all bound" while binding nothing.
   "tools/ciguard",
+  // The Lambda extension launcher: only its Go tests assert which variables the
+  // web adapter starts without (specs/nlp-go/code-block.feature).
+  "cmd/lambdaextension",
   // The wait for CI's background datastore containers (specs/ci/app-ci-datastores.feature).
   "tools/waitcontainers",
+  "tools/apipostgres",
   "tools/deployimpact",
   "tools/operatornotes",
   "tools/cachesweep",
@@ -499,7 +503,6 @@ const LEGACY_INERT: string[] = [
   "specs/features/devtools/worktree-creation.feature",
   "specs/features/evaluation-cli.feature",
   "specs/features/graph-cli.feature",
-  "specs/features/model-provider-cli.feature",
   "specs/features/onboarding/primary-use-setting.feature",
   "specs/features/prompt-versions-cli.feature",
   "specs/features/secret-cli.feature",
@@ -631,7 +634,6 @@ const LEGACY_INERT: string[] = [
   "specs/trace-drawer/attribute-table.feature",
   "specs/trace-drawer/eval-chips-in-header.feature",
   "specs/trace-drawer/playground-affordance.feature",
-  "specs/trace-processing/oversized-trace-lighter-processing.feature",
   "specs/traces-v2/accessibility.feature",
   "specs/traces-v2/attribute-value-readability.feature",
   "specs/traces-v2/column-configuration.feature",
@@ -686,6 +688,10 @@ const LEGACY_INERT: string[] = [
 
 /** Feature files with mixed tagged/untagged scenarios (legacy tolerance; new files fail) */
 const LEGACY_PARTIAL: string[] = [
+  // Reason: left LEGACY_INERT when the list gained the Updated column and the
+  // organization scope, and the organization write scenarios were bound. The
+  // older list and set scenarios stay untagged.
+  "specs/features/model-provider-cli.feature",
   // Reason: left LEGACY_INERT when the not-found scenarios were bound: a tool
   // that cannot start exits 127 with a docs link and no setup written. The
   // login, env and routing scenarios stay untagged.

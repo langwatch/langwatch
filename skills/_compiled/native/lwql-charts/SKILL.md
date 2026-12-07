@@ -68,6 +68,8 @@ langwatch chart run <chart-id> \
 
 `--start`/`--end` fill the reserved period parameters and `--granularity` the datapoint step, which only accepts the offered steps: `1` (second), `60` (minute), `3600` (hour). A chart whose SQL declares the reserved period parameters **requires** `--start` and `--end` on every run — there is no default window, and running without them is refused. Only a chart that declares none of them runs without the flags.
 
+Read the run's `diagnostics` before placing it. A `SLOW_QUERY` note means the database spent 5 s or more on the query, or it read a third of a limit: its message says what it read, the likely heavy part of the statement and the fixes. Apply only the fixes that keep the answer the chart asks for (its period and filters stay as they are) with `langwatch chart update`, then run it again; when none does, keep the chart and tell the person it is slow and why.
+
 ## Step 4: Place it on an Analytics Report
 
 A saved chart goes on an Analytics Report, never on a Dashboards dashboard (those take widgets: the `dashboard-widgets` skill).
@@ -86,9 +88,11 @@ With no `--grid-row`, the platform allocates the next free row, so it never land
 ```bash
 langwatch chart list -f json
 langwatch chart get <chart-id> -f json    # SQL, parameters, spec, placement
-langwatch chart update <chart-id> --sql-file query.sql
+langwatch chart update <chart-id> --sql-file query.sql --param since=7 --spec-file spec.json
 langwatch chart delete <chart-id>   # destructive: confirm on a choices card first
 ```
+
+`chart update` replaces the whole definition: pass the SQL, every `--param` and the `--spec-file` again, as `chart get` shows them, or the saved parameters and spec are dropped.
 
 ## Failure modes worth knowing
 

@@ -60,9 +60,9 @@ const inputsRowsSchema = z.array(inputsRowSchema);
 const logger = createLogger("langwatch:evaluation:clickhouse.evaluation-run-read");
 
 /**
- * The columns goose 00122 (attempts) and 00131 (IdLayout) add, each with the default it reads
- * as until the tenant's target has it (`ClickHouseColumns.select`, NO-HOLDS, ARCHITECTURE.md
- * section 7). A NULL IdLayout reads as "v1-legacy".
+ * The columns goose 00122 (attempts), 00131 (IdLayout) and 00137 (EvaluatorVersion) add, each
+ * with the default it reads as until the tenant's target has it (`ClickHouseColumns.select`,
+ * NO-HOLDS, ARCHITECTURE.md section 7). A NULL IdLayout reads as "v1-legacy".
  */
 const LATE_COLUMNS = {
   Attempts: "toUInt16(0)",
@@ -70,6 +70,7 @@ const LATE_COLUMNS = {
   LastAttemptError: "CAST(NULL AS Nullable(String))",
   NextAttemptAt: "CAST(NULL AS Nullable(DateTime64(3)))",
   IdLayout: "CAST(NULL AS Nullable(String))",
+  EvaluatorVersion: "CAST(NULL AS Nullable(UInt32))",
 } as const;
 
 /** The attempt moments in epoch ms, read off the attempt columns' aliases. */
@@ -643,6 +644,7 @@ export class EvaluationRunClickHouseReadRepository {
       lastAttemptError: row.LastAttemptError ?? null,
       nextAttemptAt: toNumberOrNull(row.NextAttemptAtMs ?? null),
       idLayout: row.IdLayout ?? "v1-legacy",
+      evaluatorVersion: row.EvaluatorVersion == null ? null : Number(row.EvaluatorVersion),
     });
   }
 }

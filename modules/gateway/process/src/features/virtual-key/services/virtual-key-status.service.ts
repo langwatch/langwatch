@@ -96,7 +96,8 @@ export class VirtualKeyStatusService {
 
   /**
    * Suspension (ADR-209) in a shared organization: only the person's unrevoked keys (created by
-   * or attributed to them), each through the single revoke's path. A rerun answers 0.
+   * or attributed to them, never product-managed), each through the single revoke's path. A
+   * rerun answers 0.
    */
   async revokeOfUser(input: {
     organizationIds: readonly string[];
