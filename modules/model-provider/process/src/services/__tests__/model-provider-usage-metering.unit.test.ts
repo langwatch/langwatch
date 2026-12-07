@@ -1,4 +1,3 @@
-import { createTestLogger } from "@langwatch/test-harness";
 /**
  * A platform call through the execution proxy writes its answered usage to the gateway spend
  * ledger, whether generated or streamed, and a ledger refusal never fails the call (ADR-193).
@@ -10,10 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryModelProviderSpendChannel } from "../../channels/memory/memory.model-provider-spend.channel.ts";
 import { ModelProviderPlatformSpendHandOffService } from "../model-provider-platform-spend-hand-off.service.ts";
-import {
-  ModelProviderUsageMeteringService,
-  type PlatformUsageHandOff,
-} from "../model-provider-usage-metering.service.ts";
+import { ModelProviderUsageMeteringService } from "../model-provider-usage-metering.service.ts";
 
 const USAGE = {
   inputTokens: { total: 1_200, noCache: 1_000, cacheRead: 200, cacheWrite: 0 },
@@ -118,33 +114,6 @@ describe("ModelProviderUsageMeteringService", () => {
     });
 
     expect(text).toBe("hello");
-  });
-
-  /** @scenario "Platform call usage the hand-off cannot take either is logged with every figure" */
-  it("answers without waiting on a hand-off that never settles, and logs the usage", async () => {
-    // A stalled queue: no memory twin answers never, so this hand-off is one that never settles.
-    const stalled: PlatformUsageHandOff = { requestWrite: () => new Promise<void>(() => {}) };
-    const { logger, lines } = createTestLogger();
-    const metering = ModelProviderUsageMeteringService.create({
-      spend: MemoryModelProviderSpendChannel.create({
-        answer: () => Promise.reject(new Error("timed out fetching a new connection")),
-      }),
-      handOff: stalled,
-      logger,
-      handOffTimeoutMs: 20,
-    });
-
-    const { text } = await generateText({
-      model: metering.metered(answering(), CALL),
-      prompt: "hi",
-    });
-
-    expect(text).toBe("hello");
-    expect(lines.findLine("error", "platform call usage not written to the ledger")).toMatchObject({
-      requestId: "platform:prompt.create_default:chatcmpl-1",
-      projectId: "project-1",
-      reason: expect.anything(),
-    });
   });
 
   it("hands the model back unchanged when no ledger is composed", () => {

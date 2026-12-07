@@ -4,6 +4,7 @@
  */
 import {
   buildIntentHandlers,
+  type EventingCommands,
   EventSourcing,
   InMemoryProcessStore,
   OutboxDispatcherService,
@@ -21,7 +22,10 @@ import { MemoryModelProviderSpendChannel } from "../../../channels/memory/memory
 import { ModelProviderPlatformSpendHandOffService } from "../../../services/model-provider-platform-spend-hand-off.service.ts";
 import { ModelProviderUsageMeteringService } from "../../../services/model-provider-usage-metering.service.ts";
 import { platformUsageWriteRequestSchema } from "../../model-provider-platform-spend.events.ts";
-import { buildModelProviderPlatformSpendPipeline } from "../../model-provider-platform-spend.pipeline.ts";
+import {
+  buildModelProviderPlatformSpendPipeline,
+  type ModelProviderPlatformSpendPipeline,
+} from "../../model-provider-platform-spend.pipeline.ts";
 import { MODEL_PROVIDER_PLATFORM_SPEND_PROCESS_NAME } from "../../model-provider-platform-spend.process.ts";
 
 export const PROJECT_ID = "project-1";
@@ -78,17 +82,27 @@ export function platformCalls({
   connected = true,
   store = InMemoryProcessStore.createForTesting(),
   projectId = PROJECT_ID,
+  sendsAfter,
+  handOffTimeoutMs,
 }: {
   ledgerAnswers: readonly Answer[];
   /** False leaves the hand-off unbound, so it refuses as before its pipeline registers. */
   connected?: boolean;
   store?: ProcessStore;
   projectId?: string;
+  /** Holds the real sender's send until this settles: a hand-off slower than the call waits. */
+  sendsAfter?: Promise<void>;
+  handOffTimeoutMs?: number;
 }) {
   const ledger = MemoryModelProviderSpendChannel.create({ answer: scripted(ledgerAnswers) });
   const { logger, lines } = createTestLogger();
   const handOff = ModelProviderPlatformSpendHandOffService.create();
-  const metering = ModelProviderUsageMeteringService.create({ spend: ledger, handOff, logger });
+  const metering = ModelProviderUsageMeteringService.create({
+    spend: ledger,
+    handOff,
+    logger,
+    ...(handOffTimeoutMs ? { handOffTimeoutMs } : {}),
+  });
   const definition = buildModelProviderPlatformSpendPipeline({ ledger: metering });
   const process = definition.processManagers.get(MODEL_PROVIDER_PLATFORM_SPEND_PROCESS_NAME);
   if (!process) throw new Error("the declaration built no platform-spend process manager");
@@ -97,7 +111,7 @@ export function platformCalls({
     processStore: store,
   });
   const registered = eventing.register(definition);
-  if (connected) handOff.connect(registered.commands);
+  if (connected) handOff.connect(heldUntil({ commands: registered.commands, sendsAfter }));
   const ref = {
     processName: MODEL_PROVIDER_PLATFORM_SPEND_PROCESS_NAME,
     projectId,
@@ -144,6 +158,25 @@ export function platformCalls({
     stop: () => (stopped ??= eventing.close()),
     ...outboxClock({ store, process: process.config, ref }),
   };
+}
+
+/** The registered senders, whose platform-usage send waits for `sendsAfter` before it sends. */
+function heldUntil({
+  commands,
+  sendsAfter,
+}: {
+  commands: EventingCommands<ModelProviderPlatformSpendPipeline>;
+  sendsAfter: Promise<void> | undefined;
+}): EventingCommands<ModelProviderPlatformSpendPipeline> {
+  if (!sendsAfter) return commands;
+  const sender = commands.requestPlatformUsageWrite;
+  const held = new Proxy(sender, {
+    get: (target, property, receiver) =>
+      property === "send"
+        ? (...input: Parameters<typeof sender.send>) => sendsAfter.then(() => sender.send(...input))
+        : Reflect.get(target, property, receiver),
+  });
+  return { ...commands, requestPlatformUsageWrite: held };
 }
 
 /** Drives the outbox on a test clock once the runtime has stopped: retries and a redrive. */

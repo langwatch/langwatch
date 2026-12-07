@@ -186,3 +186,30 @@ describe("given a ledger write that fails and a hand-off that is not connected",
     expect(await spend.messages()).toEqual([]);
   });
 });
+
+describe("given a ledger write that fails and a hand-off that does not answer within its bound", () => {
+  /** @scenario "Platform call usage the hand-off cannot take either is logged with every figure" */
+  it("answers without waiting, logs the usage, and the late send still lands once", async () => {
+    let settle = () => {};
+    const sendsAfter = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const spend = lane({ ledgerAnswers: ["throw", "recorded"], sendsAfter, handOffTimeoutMs: 20 });
+
+    expect(await spend.generate()).toBe(ANSWER);
+    expect(spend.lines.findLine("error", NOT_WRITTEN)).toMatchObject({
+      ...FIGURES,
+      reason: expect.anything(),
+    });
+    expect(await spend.messages()).toEqual([]);
+
+    settle();
+
+    expect(await spend.firstAttempt()).toMatchObject({
+      status: "dispatched",
+      payload: { entry: FIGURES },
+    });
+    expect(await spend.messages()).toHaveLength(1);
+    expect(spend.ledger.recorded.map((entry) => entry.requestId)).toEqual([REQUEST_ID, REQUEST_ID]);
+  });
+});
