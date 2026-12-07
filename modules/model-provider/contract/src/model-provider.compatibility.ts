@@ -153,6 +153,7 @@ export function toLegacyCustomModel(
             supportedParameterValues.some((known) => known === name),
           ),
         }),
+    ...(model.reasoningConfig && { reasoningConfig: model.reasoningConfig }),
     ...(model.multimodalInputs === undefined ? {} : { multimodalInputs: model.multimodalInputs }),
   });
 }
@@ -287,6 +288,14 @@ export function mergeCustomModelMetadata(
         name: model.displayName,
         provider: providerKey,
         supportedParameters: model.supportedParameters ?? [],
+        ...(model.reasoningConfig && {
+          reasoningConfig: {
+            ...model.reasoningConfig,
+            supported: true,
+            parameterName: "reasoning_effort",
+            canDisable: model.reasoningConfig.allowedValues.includes("none"),
+          },
+        }),
         contextLength: 0,
         maxCompletionTokens: model.maxTokens ?? null,
         defaultParameters: null,

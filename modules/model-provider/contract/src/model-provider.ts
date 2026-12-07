@@ -3,6 +3,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { MODEL_ROLES } from "./catalog/model-feature-registry.ts";
+import { customReasoningConfigSchema } from "./custom-model.ts";
 import type { ModelImportOutcome } from "./model-listing-import.ts";
 
 export const MODEL_PROVIDER_FEATURE_ID = "model-provider" as const;
@@ -33,6 +34,7 @@ const modelSchemaDefinition = z
     type: z.enum(["chat", "embedding", "other"]),
     maxTokens: z.number().positive().nullable().optional(),
     supportedParameters: z.array(z.string()).optional(),
+    reasoningConfig: customReasoningConfigSchema.optional(),
     multimodalInputs: z.array(z.enum(["image", "file", "audio"])).optional(),
   })
   .strict();

@@ -2,11 +2,10 @@
  * The legacy Model Provider shapes the execution paths still speak.
  */
 import {
-  customModelEntrySchema,
+  toLegacyCustomModel,
   type CustomModelEntry,
   getSchemaShape,
   modelProviders,
-  type Model,
   type ModelProviderExecution,
   type ModelProviderApi,
   type ModelProviderSummary,
@@ -73,22 +72,6 @@ function narrowestScope(scopes: LegacyModelProviderExecution["scopes"]): {
     (left, right) => scopeRank(right.scopeType) - scopeRank(left.scopeType),
   )[0];
   return scope ? { scopeType: scope.scopeType, scopeId: scope.scopeId } : {};
-}
-
-function toLegacyCustomModel(
-  model: Model,
-  mode: "chat" | "embedding",
-): LegacyModelProviderExecution["customModels"][number] {
-  return customModelEntrySchema.parse({
-    modelId: model.id,
-    displayName: model.label,
-    mode,
-    ...(model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens }),
-    ...(model.supportedParameters === undefined
-      ? {}
-      : { supportedParameters: model.supportedParameters }),
-    ...(model.multimodalInputs === undefined ? {} : { multimodalInputs: model.multimodalInputs }),
-  });
 }
 
 function toLegacyExecutionShape(

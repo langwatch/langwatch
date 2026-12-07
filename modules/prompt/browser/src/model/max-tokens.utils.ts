@@ -25,7 +25,7 @@ export function calculateSensibleDefaults(
   const defaults: Record<string, number | string | undefined> = {};
 
   for (const paramName of registry.getAllNames()) {
-    const config = registry.getConfig(paramName);
+    const config = registry.getEffectiveConfig(paramName, modelMetadata?.reasoningConfig);
     if (!config) continue;
 
     const formKey = registry.getFormKey(paramName);

@@ -20,6 +20,30 @@ export type SupportedParameter = (typeof supportedParameterValues)[number];
 export const multimodalInputValues = ["image", "file", "audio"] as const;
 export type MultimodalInput = (typeof multimodalInputValues)[number];
 
+export const reasoningLevelValues = ["none", "low", "medium", "high", "xhigh", "max"] as const;
+const reasoningLevelSchema = z.enum(reasoningLevelValues);
+const customReasoningConfigSchemaDefinition = z
+  .strictObject({
+    allowedValues: z
+      .array(reasoningLevelSchema)
+      .min(1)
+      .refine(
+        (levels) => new Set(levels).size === levels.length,
+        "Choose each reasoning level only once",
+      ),
+    defaultValue: reasoningLevelSchema,
+  })
+  .refine((config) => config.allowedValues.includes(config.defaultValue), {
+    message: "Choose a default from the supported reasoning levels",
+    path: ["defaultValue"],
+  });
+export interface CustomReasoningConfigSchema extends Named<
+  typeof customReasoningConfigSchemaDefinition
+> {}
+export const customReasoningConfigSchema: CustomReasoningConfigSchema =
+  customReasoningConfigSchemaDefinition;
+export type CustomReasoningConfig = z.infer<typeof customReasoningConfigSchema>;
+
 const customModelEntrySchemaDefinition = z
   .object({
     modelId: z.string().min(1),
@@ -28,8 +52,18 @@ const customModelEntrySchemaDefinition = z
     maxTokens: z.number().positive().nullable().optional(),
     supportedParameters: z.array(z.enum(supportedParameterValues)).optional(),
     multimodalInputs: z.array(z.enum(multimodalInputValues)).optional(),
+    reasoningConfig: customReasoningConfigSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (entry) =>
+      !entry.reasoningConfig ||
+      (entry.mode === "chat" && entry.supportedParameters?.includes("reasoning")),
+    {
+      message: "Enable reasoning on a chat model to configure its levels",
+      path: ["reasoningConfig"],
+    },
+  );
 export interface CustomModelEntrySchema extends Named<typeof customModelEntrySchemaDefinition> {}
 export const customModelEntrySchema: CustomModelEntrySchema = customModelEntrySchemaDefinition;
 export type CustomModelEntry = z.infer<typeof customModelEntrySchema>;

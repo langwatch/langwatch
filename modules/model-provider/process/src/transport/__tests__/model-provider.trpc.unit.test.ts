@@ -355,6 +355,7 @@ describe("the modelProvider tRPC namespace", () => {
         maxTokens: 65000,
         supportedParameters: ["temperature", "reasoning"],
         multimodalInputs: ["image", "file"],
+        reasoningConfig: { allowedValues: ["none", "high"], defaultValue: "none" },
       };
       const embedding: CustomModelEntry = {
         modelId: "custom-embedding",
@@ -383,6 +384,11 @@ describe("the modelProvider tRPC namespace", () => {
         supportedParameters: ["temperature", "reasoning"],
         maxCompletionTokens: 65000,
         supportsImageInput: true,
+        reasoningConfig: {
+          allowedValues: ["none", "high"],
+          defaultValue: "none",
+          canDisable: true,
+        },
       });
     });
 

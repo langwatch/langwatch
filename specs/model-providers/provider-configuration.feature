@@ -29,6 +29,20 @@ Feature: Model Provider Configuration
     And the prompt editor receives reasoning, the chat token ceiling and image support
 
   @integration
+  Scenario: Configure reasoning levels and a default on a custom chat model
+    Given I edit a custom chat model that supports reasoning
+    When I enable None, disable Medium and choose None as the default
+    Then saving and reopening the model keeps the selected levels and default
+    And turning off reasoning removes the configuration
+
+  @integration
+  Scenario: A custom model must keep a usable reasoning default
+    Given I edit a custom chat model with reasoning enabled
+    When I remove the current default level
+    Then the default moves to a remaining level
+    And I cannot remove the last level while reasoning is enabled
+
+  @integration
   Scenario: OpenAI provider form fields
     When I open the model provider configuration drawer for "openai"
     Then I see the following fields:

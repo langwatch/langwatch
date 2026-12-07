@@ -1,4 +1,5 @@
 import {
+  customReasoningConfigSchema,
   ModelProviderNotFoundError,
   modelProviderSchema,
   readStoredSkipList,
@@ -55,6 +56,7 @@ const storedModelSchema = z.union([
     displayName: z.string().optional(),
     maxTokens: z.number().nullable().optional(),
     supportedParameters: z.array(z.string()).optional(),
+    reasoningConfig: customReasoningConfigSchema.optional().catch(void 0),
     multimodalInputs: z.array(z.enum(["image", "file", "audio"])).optional(),
   }),
 ]);
@@ -591,6 +593,9 @@ export class PrismaModelProviderRepository implements ModelProviderRepository {
           type,
           maxTokens: parsed.data.maxTokens ?? null,
           supportedParameters: parsed.data.supportedParameters ?? [],
+          ...(type === "chat" &&
+            parsed.data.supportedParameters?.includes("reasoning") &&
+            parsed.data.reasoningConfig && { reasoningConfig: parsed.data.reasoningConfig }),
           multimodalInputs: parsed.data.multimodalInputs ?? [],
         },
       ];
