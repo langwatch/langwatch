@@ -803,7 +803,11 @@ export interface IdentityApi {
    * serves whose `Account` row is gone, but `keep`, establishing the proved address first so the
    * person keeps a way back. Throws rather than leave one live; idempotent. Answers how many went.
    */
-  retireWaysInAfterAdoption(input: { userId: string; keep: AdoptionKeep }): Promise<number>;
+  retireWaysInAfterAdoption(input: {
+    userId: string;
+    keep: AdoptionKeep;
+    removedAccountIds?: readonly string[];
+  }): Promise<number>;
   /**
    * Moves a pre-3.17 Azure AD account onto the key better-auth 1.7 looks it up by, from the
    * Microsoft id token claims of a sign-in; throws where the move fails, so the sign-in stops.

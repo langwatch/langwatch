@@ -197,6 +197,25 @@ describe("given an unconfirmed person identity has taken on, adopted by a proof"
       });
     });
 
+    /** @scenario "A reset's adoption leaves identity serving only the password it set" */
+    it("detaches a link whose account row a fold re-created, from the ids the adoption removed", async () => {
+      const person = await adoptedPerson({
+        held: [ownAddress, password, google],
+        kept: [password, google],
+      });
+
+      const retired = await person.service.retireWaysIn({
+        userId: USER,
+        keep: KEEP_PASSWORD,
+        removedAccountIds: ["acc_google"],
+      });
+
+      expect({ retired, standing: (await person.standing()).identifiers.idf_google }).toEqual({
+        retired: 1,
+        standing: "DETACHED",
+      });
+    });
+
     it("keeps the password the reset set though its account row is not projected yet", async () => {
       const person = await adoptedPerson({ held: [ownAddress, password, google], kept: [] });
 

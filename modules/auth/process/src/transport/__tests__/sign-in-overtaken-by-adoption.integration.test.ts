@@ -33,7 +33,7 @@ const BASE_URL = "https://app.langwatch.test";
 const PASSWORD = "a-password-set-before-the-proof";
 const NEW_PASSWORD = "the-password-the-owner-reset-to";
 /** What user's real adoption answers when it removes one way in and confirms the address. */
-const ADOPTED = { outcome: "confirmed", droppedWaysIn: 1 };
+const ADOPTED = { outcome: "confirmed", droppedWaysIn: 1, removedAccountIds: expect.any(Array) };
 
 type StoredRows = Record<string, unknown>[];
 

@@ -70,6 +70,7 @@ describe("given an unconfirmed account holding a password, a social sign-in and 
       await expect(service.adoptByPasswordReset({ userId: id, email: EMAIL })).resolves.toEqual({
         outcome: "confirmed",
         droppedWaysIn: 3,
+        removedAccountIds: expect.any(Array),
       });
 
       expect({
@@ -98,7 +99,7 @@ describe("given an unconfirmed account holding a password, a social sign-in and 
 
       await expect(
         service.adoptByPasswordReset({ userId: id, email: "someone-else@acme.com" }),
-      ).resolves.toEqual({ outcome: "not_held", droppedWaysIn: 0 });
+      ).resolves.toEqual({ outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] });
 
       expect({
         confirmed: (await users.findById(id))?.emailVerified,
@@ -121,6 +122,7 @@ describe("given a confirmed account holding a password, a social sign-in and a p
       await expect(service.adoptByPasswordReset({ userId: id, email: EMAIL })).resolves.toEqual({
         outcome: "already_confirmed",
         droppedWaysIn: 0,
+        removedAccountIds: [],
       });
 
       expect({

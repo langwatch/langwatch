@@ -1131,6 +1131,7 @@ async function adoptBySsoProof({
       providerId: input.providerId,
       providerAccountId: input.accountKey.accountId,
     },
+    removedAccountIds: adoption.removedAccountIds,
   });
   if (adoption.droppedWaysIn > 0 || retired > 0)
     await sessions.revokeAllBrowserSessions({ userId });
@@ -1350,7 +1351,11 @@ async function adoptByReset({
   const retired =
     adoption.outcome === "not_held"
       ? 0
-      : await identity.retireWaysInAfterAdoption({ userId: user.id, keep: { kind: "password" } });
+      : await identity.retireWaysInAfterAdoption({
+          userId: user.id,
+          keep: { kind: "password" },
+          removedAccountIds: adoption.removedAccountIds,
+        });
   if (adoption.droppedWaysIn > 0 || retired > 0) {
     await sessions.revokeAllBrowserSessions({ userId: user.id });
   }

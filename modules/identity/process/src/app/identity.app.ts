@@ -1132,7 +1132,11 @@ export class IdentityModule
     return this.#parts.accountIdentifiers.removeIdentifier(input);
   }
 
-  retireWaysInAfterAdoption(input: { userId: string; keep: AdoptionKeep }): Promise<number> {
+  retireWaysInAfterAdoption(input: {
+    userId: string;
+    keep: AdoptionKeep;
+    removedAccountIds?: readonly string[];
+  }): Promise<number> {
     return this.#parts.proofAdoption.retireWaysIn(input);
   }
 

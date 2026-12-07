@@ -108,7 +108,11 @@ async function holder({
     beforeUserDelete: async () => undefined,
     createAccountIdentifier: async () => ({ pinned: false as const }),
     beforeAccountDelete: async () => undefined,
-    retireWaysInAfterAdoption: async (input: { userId: string; keep: AdoptionKeep }) => {
+    retireWaysInAfterAdoption: async (input: {
+      userId: string;
+      keep: AdoptionKeep;
+      removedAccountIds?: readonly string[];
+    }) => {
       asked.push("retireWaysInAfterAdoption");
       retirements.push(input);
       identityCalls += 1;
@@ -217,7 +221,13 @@ describe("an account whose address is unconfirmed", () => {
           "revokeAllBrowserSessions",
         ],
       });
-      expect(account.retirements).toEqual([{ userId: account.userId, keep: { kind: "password" } }]);
+      expect(account.retirements).toEqual([
+        {
+          userId: account.userId,
+          keep: { kind: "password" },
+          removedAccountIds: expect.any(Array),
+        },
+      ]);
     });
   });
 

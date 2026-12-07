@@ -44,7 +44,15 @@ export class IdentityProofAdoptionService {
   private constructor(private readonly deps: IdentityProofAdoptionDeps) {}
 
   /** Answers how many ways in it detached; a guard's refusal is thrown, never swallowed. */
-  async retireWaysIn({ userId, keep }: { userId: string; keep: AdoptionKeep }): Promise<number> {
+  async retireWaysIn({
+    userId,
+    keep,
+    removedAccountIds = [],
+  }: {
+    userId: string;
+    keep: AdoptionKeep;
+    removedAccountIds?: readonly string[];
+  }): Promise<number> {
     const user = await this.deps.reads.getUser({ userId }).catch((error: unknown) => {
       if (HandledError.isHandled(error) && error.code === "user_not_found") return null;
       throw error;
@@ -54,11 +62,13 @@ export class IdentityProofAdoptionService {
     const liveAccountIds = new Set(
       (await this.deps.reads.findAccountRows({ userId })).map((account) => account.id),
     );
+    const removed = new Set(removedAccountIds.map((id) => accountLivenessKey(id)));
     const held = Object.values((await this.deps.heads.findHeads({ userId })).identifiers);
     const gone = held.filter(
       (head): head is IdentifierFact & { accountId: string } =>
         head.accountId !== null &&
-        !liveAccountIds.has(accountLivenessKey(head.accountId)) &&
+        (removed.has(accountLivenessKey(head.accountId)) ||
+          !liveAccountIds.has(accountLivenessKey(head.accountId))) &&
         !isKept({ head, keep }),
     );
     const retiring = gone.filter((head) => isLiveIdentifierState(head.state));

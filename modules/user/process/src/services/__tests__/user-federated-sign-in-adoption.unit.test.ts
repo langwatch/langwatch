@@ -81,7 +81,11 @@ describe("given an unconfirmed account holding a password, a passkey, other link
 
       await expect(
         service.adoptByFederatedSignIn({ userId: id, email: EMAIL, vouchedBy: VOUCHED_BY }),
-      ).resolves.toEqual({ outcome: "confirmed", droppedWaysIn: 5 });
+      ).resolves.toEqual({
+        outcome: "confirmed",
+        droppedWaysIn: 5,
+        removedAccountIds: expect.any(Array),
+      });
 
       expect(await standing()).toEqual({
         confirmed: true,
@@ -106,7 +110,7 @@ describe("given an unconfirmed account holding a password, a passkey, other link
           email: "someone-else@acme.com",
           vouchedBy: VOUCHED_BY,
         }),
-      ).resolves.toEqual({ outcome: "not_held", droppedWaysIn: 0 });
+      ).resolves.toEqual({ outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] });
 
       expect(await standing()).toEqual(before);
       expect(before.links).toHaveLength(4);
@@ -123,7 +127,7 @@ describe("given a confirmed account holding a password, a passkey, other links a
 
       await expect(
         service.adoptByFederatedSignIn({ userId: id, email: EMAIL, vouchedBy: VOUCHED_BY }),
-      ).resolves.toEqual({ outcome: "already_confirmed", droppedWaysIn: 0 });
+      ).resolves.toEqual({ outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] });
 
       expect(await standing()).toEqual(before);
       expect(before).toMatchObject({ passkey: true, twoStep: true, authenticatorApps: 1 });
@@ -177,7 +181,7 @@ describe("given an unconfirmed account holding only the vouching link and an aut
 
       expect({ counted, adoption, authenticatorApps: database.twoFactorCount(id) }).toEqual({
         counted: 1,
-        adoption: { outcome: "confirmed", droppedWaysIn: 1 },
+        adoption: { outcome: "confirmed", droppedWaysIn: 1, removedAccountIds: expect.any(Array) },
         authenticatorApps: 0,
       });
     });

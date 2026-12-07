@@ -473,9 +473,10 @@ export class MemoryUserRepository implements UserRepository {
   }): ProofAdoption {
     const [row] = this.#database.usersById([id]);
     if (!row || row.email?.toLowerCase() !== email.toLowerCase()) {
-      return { outcome: "not_held", droppedWaysIn: 0 };
+      return { outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] };
     }
-    if (row.emailVerified) return { outcome: "already_confirmed", droppedWaysIn: 0 };
+    if (row.emailVerified)
+      return { outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] };
 
     const dropped = this.#database.accountsOf(id).filter((account) => !keeps(account));
     for (const account of dropped) this.#database.deleteAccount(account.id);
@@ -491,7 +492,11 @@ export class MemoryUserRepository implements UserRepository {
       updatedAt: nowInstant(),
     });
 
-    return { outcome: "confirmed", droppedWaysIn: dropped.length + passkeys + twoFactors };
+    return {
+      outcome: "confirmed",
+      droppedWaysIn: dropped.length + passkeys + twoFactors,
+      removedAccountIds: dropped.map((account) => account.id),
+    };
   }
 
   async findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus> {

@@ -48,6 +48,7 @@ export abstract class BetterAuthIdentityCeremonies {
   abstract retireWaysInAfterAdoption(input: {
     userId: string;
     keep: AdoptionKeep;
+    removedAccountIds?: readonly string[];
   }): Promise<number>;
 }
 

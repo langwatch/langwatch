@@ -1695,7 +1695,11 @@ class IdentityBetterAuthCeremonies extends BetterAuthIdentityCeremonies {
     return this.identity.ceremonies().beforeAccountDelete(account);
   }
 
-  retireWaysInAfterAdoption(input: { userId: string; keep: AdoptionKeep }): Promise<number> {
+  retireWaysInAfterAdoption(input: {
+    userId: string;
+    keep: AdoptionKeep;
+    removedAccountIds?: readonly string[];
+  }): Promise<number> {
     return this.identity.retireWaysInAfterAdoption(input);
   }
 }

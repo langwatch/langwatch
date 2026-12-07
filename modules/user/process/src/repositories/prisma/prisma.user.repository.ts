@@ -706,9 +706,14 @@ export class PrismaUserRepository
         where: { id, email: { equals: email, mode: "insensitive" } },
         select: { emailVerified: true },
       });
-      if (!row) return { outcome: "not_held", droppedWaysIn: 0 };
-      if (row.emailVerified) return { outcome: "already_confirmed", droppedWaysIn: 0 };
+      if (!row) return { outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] };
+      if (row.emailVerified)
+        return { outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] };
 
+      const removed = await transaction.account.findMany({
+        where: { userId: id, NOT: kept },
+        select: { id: true },
+      });
       const accounts = await transaction.account.deleteMany({ where: { userId: id, NOT: kept } });
       const passkeys = await transaction.passkey.deleteMany({ where: { userId: id } });
       const twoFactors = await transaction.twoFactor.deleteMany({ where: { userId: id } });
@@ -723,7 +728,11 @@ export class PrismaUserRepository
       });
 
       const droppedWaysIn = accounts.count + passkeys.count + twoFactors.count;
-      return { outcome: "confirmed", droppedWaysIn };
+      return {
+        outcome: "confirmed",
+        droppedWaysIn,
+        removedAccountIds: removed.map((account) => account.id),
+      };
     });
   }
 

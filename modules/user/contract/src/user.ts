@@ -271,6 +271,7 @@ export type AdoptByFederatedSignInInput = z.infer<typeof adoptByFederatedSignInI
 const proofAdoptionSchemaDefinition = z.object({
   outcome: emailConfirmationOutcomeSchema,
   droppedWaysIn: z.number().int().nonnegative(),
+  removedAccountIds: z.array(z.string()),
 });
 export interface ProofAdoptionSchema extends Named<typeof proofAdoptionSchemaDefinition> {}
 export const proofAdoptionSchema: ProofAdoptionSchema = proofAdoptionSchemaDefinition;

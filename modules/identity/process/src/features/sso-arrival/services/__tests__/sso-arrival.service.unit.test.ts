@@ -1360,6 +1360,7 @@ describe("given an unconfirmed account identity has taken on, which a stranger m
             providerId: VOUCHING.providerId,
             providerAccountId: VOUCHING.accountId,
           },
+          removedAccountIds: [expect.any(String)],
         },
         eventsBeforeRetirement: [0],
         events: ["createMembership"],

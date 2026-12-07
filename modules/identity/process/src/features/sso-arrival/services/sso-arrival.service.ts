@@ -271,6 +271,7 @@ export class SsoArrivalService {
           providerId: account.providerId,
           providerAccountId: account.accountId,
         },
+        removedAccountIds: adoption.removedAccountIds,
       });
       if (adoption.droppedWaysIn > 0 || retired > 0) {
         await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
