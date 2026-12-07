@@ -4,7 +4,7 @@
   "sdks/go": "1.1.0",
   "sdks/typescript": "3.0.0",
   "sdks/python": "2.1.0",
-  "mcp/typescript": "3.3.0",
+  "mcp/typescript": "3.4.0",
   "packages/ksuid": "2.0.3",
   "packages/ksuid-python": "1.1.0",
   "services/langevals": "3.2.0",
