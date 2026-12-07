@@ -5073,6 +5073,8 @@
     "process lwqlReconvergence evolve",
     "process lwql_key_map_push dispatch push",
     "process lwql_key_map_push evolve",
+    "process modelProviderPlatformSpend dispatch writePlatformUsage",
+    "process modelProviderPlatformSpend evolve",
     "process notificationWebPush dispatch prune",
     "process notificationWebPush dispatch send",
     "process notificationWebPush evolve",
