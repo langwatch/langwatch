@@ -6,12 +6,8 @@ import {
   type SimulationRunResult as ScenarioResults,
 } from "@langwatch/scenario-contract";
 
-import {
-  CONSOLE_COLORS,
-  REASONING_VERDICT_COLOR_MAP,
-} from "../../../model/simulation-console/constants.ts";
-
-type ConsoleColor = (typeof CONSOLE_COLORS)[string] | undefined;
+import { CONSOLE_COLORS, type ConsoleColor } from "../../../model/simulation-console/constants.ts";
+import { LogLine } from "./log-line.tsx";
 
 interface CriteriaDetailsProps {
   results?: ScenarioResults | null;
@@ -33,6 +29,7 @@ const CRITERIA_GROUPS: readonly {
   },
 ];
 
+/** The group's heading carries the outcome colour and mark; its criteria read as plain log text. */
 function CriteriaGroup({
   title,
   mark,
@@ -46,25 +43,25 @@ function CriteriaGroup({
 }) {
   if (criteria.length === 0) return null;
   return (
-    <Box>
+    <LogLine kind="judge">
       <Text color={color} fontWeight="semibold" mb={1}>
         {mark} {title} ({criteria.length}):
       </Text>
       <VStack align="start" gap={1} pl={2}>
         {criteria.map((result, idx) => (
           <Box key={idx}>
-            <Text color={color} fontSize="sm">
+            <Text color={CONSOLE_COLORS.consoleText} fontSize="sm">
               • {result.criterion}
             </Text>
             {result.reasoning ? (
-              <Text color={CONSOLE_COLORS.consoleText} fontSize="xs" pl={3} whiteSpace="pre-wrap">
+              <Text color={CONSOLE_COLORS.keyText} fontSize="xs" pl={3} whiteSpace="pre-wrap">
                 {result.reasoning}
               </Text>
             ) : null}
           </Box>
         ))}
       </VStack>
-    </Box>
+    </LogLine>
   );
 }
 
@@ -78,32 +75,28 @@ export function CriteriaDetails({ results }: CriteriaDetailsProps) {
   });
 
   return (
-    <VStack align="start" gap={3} pl={4}>
+    <VStack align="start" gap={3} width="100%">
       {CRITERIA_GROUPS.map((group) => (
         <CriteriaGroup
           key={group.status}
           title={group.title}
           mark={group.mark}
           color={group.color}
-          criteria={criteria.filter((result) => result.status === group.status)}
+          criteria={criteria.filter(
+            (result: ScenarioCriterionResult) => result.status === group.status,
+          )}
         />
       ))}
 
       {results.reasoning && (
-        <Box>
-          <Text color="fg" fontWeight="semibold" mb={1}>
+        <LogLine kind="judge">
+          <Text color={CONSOLE_COLORS.keyText} fontWeight="semibold" mb={1}>
             Reasoning:
           </Text>
-          <Text
-            color={REASONING_VERDICT_COLOR_MAP[results.verdict]}
-            fontSize="sm"
-            pl={2}
-            whiteSpace="pre-wrap"
-            fontWeight="bold"
-          >
+          <Text color={CONSOLE_COLORS.consoleText} fontSize="sm" pl={2} whiteSpace="pre-wrap">
             {results.reasoning}
           </Text>
-        </Box>
+        </LogLine>
       )}
     </VStack>
   );
