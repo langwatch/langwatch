@@ -1,7 +1,8 @@
 import { type ClickHouseQueryClient, type IdBoundOptions } from "@langwatch/clickhouse-client";
-import type {
-  CodingAgentSessionEvent,
-  CodingAgentSessionEventRecord,
+import {
+  ATTRIBUTE_DECLARATION_EVENT_KINDS,
+  type CodingAgentSessionEvent,
+  type CodingAgentSessionEventRecord,
 } from "@langwatch/coding-agent-contract";
 import { EventUtils, SecurityError } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
@@ -305,6 +306,8 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
     ];
     if (kinds && kinds.length > 0) {
       conditions.push("EventKind IN {kinds:Array(String)}");
+    } else {
+      conditions.push("EventKind NOT IN {declarationKinds:Array(String)}");
     }
     if (cursor) {
       conditions.push(
@@ -332,6 +335,7 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
         tenantId,
         sessionId,
         kinds,
+        declarationKinds: ATTRIBUTE_DECLARATION_EVENT_KINDS,
         cursorTimeMs: cursor?.timeUnixMs,
         cursorRecordId: cursor?.recordId,
         limit,

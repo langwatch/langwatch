@@ -251,7 +251,7 @@ export const CODING_AGENT_CONTRIBUTION_KEYS: readonly string[] = [
   "langwatch.session.auxiliary",
   // The custom attributes a tool declared for the turns that follow (the
   // conversation or channel a prompt came from), one JSON object string. The
-  // contribute command validates it again and stamps it on the fact rows.
+  // projection validates it again and keeps it as a declaration row.
   "langwatch.session.attributes",
   "langwatch.session.attributes.from_prompt",
   "user.id",

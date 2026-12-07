@@ -22,6 +22,10 @@ import {
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 
 const SESSION_ID = "session-og";
+/** A session whose rows were stamped when written and that has no declaration rows. */
+const STAMPED_SESSION_ID = "session-stamped";
+/** A session whose declarations must not reach back to their prompt. */
+const LATE_SESSION_ID = "session-late";
 const NOW = Date.now();
 
 const at = (time: number) => new Date(time).toISOString().slice(0, 23).replace("T", " ");
@@ -42,11 +46,46 @@ const costBySourceQuery = (database: string) => `
   ORDER BY Cost DESC
 `;
 
-const SEEDS: { record: string; cost: number; attributes: Record<string, string> }[] = [
-  { record: "a", cost: 1.5, attributes: { "kanban.conversation": "swift-otter" } },
-  { record: "b", cost: 0.5, attributes: { "kanban.conversation": "swift-otter" } },
-  { record: "c", cost: 0.75, attributes: { "laze.channel": "deploys", "laze.thread": "msg_1" } },
-  { record: "d", cost: 0.25, attributes: {} },
+const T0 = NOW - 10 * 60_000;
+const OTTER = { "kanban.conversation": "swift-otter" };
+const DEPLOYS = { "laze.channel": "deploys", "laze.thread": "msg_1" };
+
+/**
+ * Three turns. Each prompt hook declares a moment after its prompt, and the
+ * turn's prompt and first model call are written before the declaration.
+ */
+const EVENTS: { record: string; at: number; kind: string; cost: number }[] = [
+  { record: "prompt-a", at: T0, kind: "user_prompt", cost: 0 },
+  { record: "call-a1", at: T0 + 300, kind: "model_call", cost: 1.5 },
+  { record: "call-a2", at: T0 + 5_000, kind: "model_call", cost: 0.5 },
+  { record: "prompt-b", at: T0 + 60_000, kind: "user_prompt", cost: 0 },
+  { record: "call-b1", at: T0 + 60_300, kind: "model_call", cost: 0.75 },
+  { record: "prompt-c", at: T0 + 120_000, kind: "user_prompt", cost: 0 },
+  { record: "call-c1", at: T0 + 120_300, kind: "model_call", cost: 0.25 },
+  // Turn d's prompt row has not arrived: its declaration starts at its own time.
+  { record: "call-c2", at: T0 + 123_000, kind: "model_call", cost: 0 },
+  { record: "call-d1", at: T0 + 126_000, kind: "model_call", cost: 0.125 },
+];
+const DECLARATIONS: { record: string; at: number; attributes: Record<string, string> }[] = [
+  { record: "declare-a", at: T0 + 800, attributes: OTTER },
+  { record: "declare-b", at: T0 + 60_800, attributes: DEPLOYS },
+  { record: "declare-c", at: T0 + 120_800, attributes: {} },
+  { record: "declare-d", at: T0 + 125_800, attributes: { "laze.channel": "late" } },
+];
+
+/**
+ * Declarations that do not reach back: a prompt hook's set made more than 30 s after its prompt,
+ * and a set declared outside the prompt hook just after a prompt.
+ */
+const LATE_ROWS: [string, number, string, Record<string, string>][] = [
+  ["declare-before", T0 - 10_000, "attributes_declared", { "laze.channel": "before" }],
+  ["prompt-e", T0, "user_prompt", {}],
+  ["call-e1", T0 + 300, "model_call", {}],
+  ["declare-e", T0 + 40_000, "prompt_attributes_declared", { "laze.channel": "late" }],
+  ["call-e2", T0 + 41_000, "model_call", {}],
+  ["prompt-f", T0 + 60_000, "user_prompt", {}],
+  ["declare-f", T0 + 60_500, "attributes_declared", { "laze.channel": "handover" }],
+  ["call-f1", T0 + 61_000, "model_call", {}],
 ];
 
 describe("given one session that talks in a Kanban conversation and a Laze channel", () => {
@@ -63,31 +102,50 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
     });
     database = harness.names.database;
     const facts = harness.factDatabase;
-    const row = (tenantId: string, index: number, seed: (typeof SEEDS)[number]) => ({
+    const row = (
+      tenantId: string,
+      record: string,
+      atMs: number,
+      kind: string,
+      fields: { cost?: number; attributes?: Record<string, string>; sessionId?: string },
+    ) => ({
       TenantId: tenantId,
-      SessionId: SESSION_ID,
-      TimeUnixMs: at(NOW - (SEEDS.length - index) * 60_000),
-      RecordId: `${tenantId}-${seed.record}`.padEnd(64, "0"),
-      EventKind: "model_call",
+      SessionId: fields.sessionId ?? SESSION_ID,
+      TimeUnixMs: at(atMs),
+      RecordId: `${tenantId}-${record}`.padEnd(64, "0"),
+      EventKind: kind,
       Agent: "claude_code",
-      Model: "claude-opus-5-5",
-      CostUsd: seed.cost,
+      Model: kind === "model_call" ? "claude-opus-5-5" : "",
+      CostUsd: fields.cost ?? 0,
       UpdatedAt: at(NOW),
-      Attributes: seed.attributes,
+      Attributes: fields.attributes ?? {},
     });
+    const a = harness.tenantA.tenantId;
+    const insert = (values: ReturnType<typeof row>[]) =>
+      harness.admin.insert({
+        table: `${facts}.coding_agent_session_events`,
+        format: "JSONEachRow",
+        values,
+      });
 
-    await harness.admin.insert({
-      table: `${facts}.coding_agent_session_events`,
-      format: "JSONEachRow",
-      values: [
-        ...SEEDS.map((seed, index) => row(harness.tenantA.tenantId, index, seed)),
-        row(harness.tenantB.tenantId, 0, {
-          record: "other",
-          cost: 9,
-          attributes: { "kanban.conversation": "swift-otter" },
-        }),
-      ],
-    });
+    // The rows first, the declarations after: arrival order must not matter.
+    await insert(EVENTS.map((event) => row(a, event.record, event.at, event.kind, event)));
+    await insert([
+      ...DECLARATIONS.map((declared) =>
+        row(a, declared.record, declared.at, "prompt_attributes_declared", declared),
+      ),
+      row(harness.tenantB.tenantId, "declare-other", T0 - 1_000, "attributes_declared", {
+        attributes: { "kanban.conversation": "other-tenant" },
+      }),
+      row(a, "stamped-call", T0, "model_call", {
+        cost: 0.5,
+        attributes: OTTER,
+        sessionId: STAMPED_SESSION_ID,
+      }),
+      ...LATE_ROWS.map(([record, atMs, kind, attributes]) =>
+        row(a, record, atMs, kind, { attributes, sessionId: LATE_SESSION_ID }),
+      ),
+    ]);
 
     await mapPostgresIntoClickHouse({ harness, postgres });
     await harness.applyAsAdmin(
@@ -106,6 +164,67 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
     await postgres?.stop();
   });
 
+  /** @scenario A turn's first rows carry the set its prompt hook declared */
+  it("gives each turn's prompt and first model call the set its prompt hook declared", async () => {
+    const rows = await selectRows<{ RecordId: string; Attributes: Record<string, string> }>(
+      tenantA,
+      `SELECT trimRight(RecordId, '0') AS RecordId, Attributes FROM ${database}.coding_session_events ` +
+        `WHERE SessionId = '${SESSION_ID}' AND EventKind IN ('user_prompt', 'model_call') ` +
+        `ORDER BY TimeUnixMs`,
+    );
+
+    const a = harness.tenantA.tenantId;
+    expect(rows).toEqual([
+      { RecordId: `${a}-prompt-a`, Attributes: OTTER },
+      { RecordId: `${a}-call-a1`, Attributes: OTTER },
+      { RecordId: `${a}-call-a2`, Attributes: OTTER },
+      { RecordId: `${a}-prompt-b`, Attributes: DEPLOYS },
+      { RecordId: `${a}-call-b1`, Attributes: DEPLOYS },
+      { RecordId: `${a}-prompt-c`, Attributes: {} },
+      { RecordId: `${a}-call-c1`, Attributes: {} },
+      { RecordId: `${a}-call-c2`, Attributes: {} },
+      { RecordId: `${a}-call-d1`, Attributes: { "laze.channel": "late" } },
+    ]);
+  });
+
+  /** @scenario A row no declaration governs keeps the set stored on it */
+  it("keeps the set stored on a row no declaration governs", async () => {
+    const rows = await selectRows<{ Attributes: Record<string, string> }>(
+      tenantA,
+      `SELECT Attributes FROM ${database}.coding_session_events ` +
+        `WHERE SessionId = '${STAMPED_SESSION_ID}'`,
+    );
+
+    expect(rows).toEqual([{ Attributes: OTTER }]);
+  });
+
+  const lateSessionRows = () =>
+    selectRows<{ RecordId: string; Attributes: Record<string, string> }>(
+      tenantA,
+      `SELECT trimRight(RecordId, '0') AS RecordId, Attributes FROM ${database}.coding_session_events ` +
+        `WHERE SessionId = '${LATE_SESSION_ID}' AND EventKind IN ('user_prompt', 'model_call') ` +
+        `ORDER BY TimeUnixMs`,
+    );
+
+  /** @scenario A prompt hook's late declaration starts when it was made */
+  it("leaves a prompt more than 30 seconds before the declaration with the set before it", async () => {
+    const a = harness.tenantA.tenantId;
+    expect((await lateSessionRows()).slice(0, 3)).toEqual([
+      { RecordId: `${a}-prompt-e`, Attributes: { "laze.channel": "before" } },
+      { RecordId: `${a}-call-e1`, Attributes: { "laze.channel": "before" } },
+      { RecordId: `${a}-call-e2`, Attributes: { "laze.channel": "late" } },
+    ]);
+  });
+
+  /** @scenario A set declared outside the prompt hook starts when it was declared */
+  it("starts a set declared outside the prompt hook at its own time", async () => {
+    const a = harness.tenantA.tenantId;
+    expect((await lateSessionRows()).slice(3)).toEqual([
+      { RecordId: `${a}-prompt-f`, Attributes: { "laze.channel": "late" } },
+      { RecordId: `${a}-call-f1`, Attributes: { "laze.channel": "handover" } },
+    ]);
+  });
+
   /** @scenario "A dashboard groups a session's cost by an attribute" */
   it("splits the session's cost by where each turn came from", async () => {
     const rows = await selectRows<Record<string, unknown>>(tenantA, costBySourceQuery(database));
@@ -119,7 +238,8 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
     ).toEqual([
       { source: "kanban: swift-otter", cost: 2, calls: 2 },
       { source: "laze: deploys", cost: 0.75, calls: 1 },
-      { source: "other", cost: 0.25, calls: 1 },
+      { source: "other", cost: 0.25, calls: 2 },
+      { source: "laze: late", cost: 0.125, calls: 1 },
     ]);
   });
 });

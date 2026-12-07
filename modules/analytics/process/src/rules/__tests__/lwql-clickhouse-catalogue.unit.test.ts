@@ -49,9 +49,14 @@ describe("given the ClickHouse views", () => {
       const table = catalogue[view.name];
       if (!table) throw new Error(`no catalogue table for ${view.name}`);
       const declared = exposedCatalogueColumns({ table }).map((c) => `${c.name} <- ${c.source}`);
-      // A column only the join feeds is declared through the join's primary key.
+      // A column only the join feeds is declared through the join's primary key, or as itself
+      // when the join reads the view's own table.
       const joinKey = view.join?.onSourceColumns?.primary?.at(-1);
-      const built = view.columns.map((c) => `${c.name} <- ${c.sourceColumns[0] ?? joinKey}`);
+      const selfJoin = view.join?.table === view.sourceTable;
+      const built = view.columns.map(
+        (c) =>
+          `${c.name} <- ${c.sourceColumns[0] ?? (selfJoin ? c.joinedSourceColumns?.[0] : joinKey)}`,
+      );
       expect(declared.toSorted(), view.name).toEqual(built.toSorted());
     }
   });

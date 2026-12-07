@@ -1,7 +1,8 @@
-import type {
-  CodingAgentSessionCursor,
-  CodingAgentSessionEvent,
-  CodingAgentSessionEventRecord,
+import {
+  ATTRIBUTE_DECLARATION_EVENT_KINDS,
+  type CodingAgentSessionCursor,
+  type CodingAgentSessionEvent,
+  type CodingAgentSessionEventRecord,
 } from "@langwatch/coding-agent-contract";
 
 import {
@@ -48,7 +49,11 @@ export class MemoryCodingAgentSessionEventRepository extends CodingAgentSessionE
       .filter((held) => held.tenantId === input.tenantId && held.sessionId === input.sessionId)
       .filter((held) => !this.memory.isRemovedTrace(held))
       .filter((held) => held.traceId !== "" || !holdsRemovedTrace)
-      .filter((held) => !input.kinds || input.kinds.includes(held.eventKind))
+      .filter((held) =>
+        input.kinds
+          ? input.kinds.includes(held.eventKind)
+          : !ATTRIBUTE_DECLARATION_EVENT_KINDS.includes(held.eventKind),
+      )
       .filter(
         (held) =>
           !input.occurredAt ||

@@ -233,11 +233,6 @@ describe("EventingContributeSpanFactsService", () => {
           throw new Error("memo down");
         },
         set: async () => {},
-        addAttributes: async () => {},
-        addPrompt: async () => {},
-        attributesAt: async () => {
-          throw new Error("memo down");
-        },
       };
       const [event] = await spanFactsHandler(failing).handle(
         makeCommand(
@@ -456,15 +451,6 @@ describe("EventingContributeLogFactsService", () => {
         set: async () => {
           throw new Error("redis away");
         },
-        addAttributes: async () => {
-          throw new Error("redis away");
-        },
-        addPrompt: async () => {
-          throw new Error("redis away");
-        },
-        attributesAt: async () => {
-          throw new Error("redis away");
-        },
       };
       const handler = logFactsHandler(failing);
       const [event] = await handler.handle(
@@ -484,13 +470,6 @@ describe("EventingContributeLogFactsService", () => {
         set: async () => {
           throw new Error("redis away");
         },
-        addAttributes: async () => {
-          throw new Error("redis away");
-        },
-        addPrompt: async () => {
-          throw new Error("redis away");
-        },
-        attributesAt: async () => ({}),
       };
       const handler = logFactsHandler(failing);
 
