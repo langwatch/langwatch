@@ -6773,6 +6773,10 @@ const presentations = {
     describe: () =>
       "It may have been deleted, or it isn't shared with you. Reload to see the keys you can open.",
   },
+  virtual_key_provider_credential_destination_refused: {
+    title: "The gateway does not call that address",
+    describe: () => OUTBOUND_REFUSAL_REMEDY,
+  },
   virtual_key_expiry_in_past: {
     // Says what to do rather than what was wrong: the date is still in the
     // field, so the only useful sentence is the one that gets it saved.
