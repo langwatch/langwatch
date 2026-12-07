@@ -24,7 +24,10 @@ export interface FeatureFlagDefinition {
    * name, for a flag migrating from an older, differently-named env var.
    */
   legacyEnvVar?: string;
-  /** Stored key the flag had before a rename, read while no row exists under `key`. */
+  /**
+   * Stored key the flag had before a rename, read while no row exists under `key`. A percentage
+   * rule of that row draws its audience by `key`, so the rename picks other users or projects.
+   */
   legacyStoredKey?: string;
   /**
    * Set to `false` to opt the flag out of the auto-derived

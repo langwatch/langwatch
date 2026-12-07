@@ -246,6 +246,13 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
       When an operator clears the flag
       Then the old key's row is deleted first
 
+    @integration
+    Scenario: A renamed flag cleared while another operator saves it does not get its old value back
+      Given a renamed flag whose row is still stored under its old key
+      When one operator clears the flag while another operator's write copies the old row
+      Then no row is copied once the old row is deleted
+      And the old row is not deleted until a copy already started is stored
+
     @unit
     Scenario: Clearing a renamed flag clears the row stored under its old key
       Given a flag was renamed and its operator row is still stored under the old key

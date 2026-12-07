@@ -29,17 +29,13 @@ export class RenamedFeatureFlagRowService {
   /** Copies the old row to the flag's key, so a first write there keeps the rest of it. */
   async adopt({ key, lastEditedBy }: FeatureFlagWrite): Promise<void> {
     const oldKey = this.oldKeyOf(key);
-    const old = oldKey ? await this.stores.repository.findByKey(oldKey) : null;
-    if (!old) return;
-    await this.stores.repository.insertIfAbsent({
-      key,
-      enabled: old.enabled,
-      rules: old.rules,
-      lastEditedBy,
-    });
+    if (oldKey) await this.stores.repository.copyIfAbsent({ fromKey: oldKey, key, lastEditedBy });
   }
 
-  /** Old row first: the current one answers until it is gone, so the old value never returns. */
+  /**
+   * Old row first: the current one answers until it is gone, and a write copying the old row at
+   * the same time has stored its copy before the current one is deleted.
+   */
   async clear(key: string): Promise<void> {
     const oldKey = this.oldKeyOf(key);
     for (const storedKey of oldKey ? [oldKey, key] : [key]) {
