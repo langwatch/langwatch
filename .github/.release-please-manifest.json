@@ -1,5 +1,5 @@
 {
-  "charts/clickhouse-serverless": "0.5.1",
+  "charts/clickhouse-serverless": "0.6.0",
   "infra/clickhouse-serverless": "0.6.0",
   "sdks/go": "1.1.0",
   "sdks/typescript": "3.0.0",
