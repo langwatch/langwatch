@@ -4,7 +4,6 @@
  */
 
 import { CopyButton } from "@langwatch/design-system/copy-button";
-import { JsonValuePreview } from "@langwatch/design-system/json-value-preview";
 import { Box, Collapsible, Icon, Text } from "@langwatch/design-system/primitives";
 import { type FixtureValue as Fixture, parameterValueText } from "@langwatch/scenario-contract";
 import { ChevronRight } from "lucide-react";
@@ -13,6 +12,8 @@ import { useState } from "react";
 /** The JSON stays closed until asked for, so a long list does not push the conversation down. */
 export function FixtureValue({ name, value }: { name: string; value: Fixture }) {
   const [isOpen, setIsOpen] = useState(false);
+  // The body shows exactly what the copy button copies: every character, escaped as JSON.
+  const json = JSON.stringify(value, null, 2);
 
   return (
     <Collapsible.Root
@@ -56,9 +57,21 @@ export function FixtureValue({ name, value }: { name: string; value: Fixture }) 
           paddingRight={9}
           data-testid={`run-parameter-json-${name}`}
         >
-          <JsonValuePreview data={value} maxHeight="320px" />
+          <Box
+            as="pre"
+            margin={0}
+            fontFamily="mono"
+            textStyle="xs"
+            lineHeight="short"
+            overflow="auto"
+            maxHeight="320px"
+            whiteSpace="pre-wrap"
+            wordBreak="break-all"
+          >
+            {json}
+          </Box>
           <CopyButton
-            value={JSON.stringify(value, null, 2)}
+            value={json}
             label={name}
             aria-label={`Copy ${name}`}
             size="2xs"

@@ -5,6 +5,7 @@
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { ScenarioRunStatus, SimulationVerdict } from "@langwatch/scenario-contract";
 import type { ScenarioHookResult, ScenarioRunData } from "@langwatch/scenario-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -19,15 +20,35 @@ vi.mock("@langwatch/prompt-client", () => ({
     prompts: { getAllPromptsForProject: { useQuery: () => ({ data: [] }) } },
   },
 }));
+
+/** The slice of the scenario client the drawer reads; anything else throws by name. */
+type DrawerClient = {
+  useUtils: () => { scenarios: { getRunState: RunStateUtils } };
+  scenarios: {
+    getRunState: { useQuery: () => { data: ScenarioRunData | null; error: null } };
+    getByIdIncludingArchived: { useQuery: () => { data: { archivedAt: null } } };
+    getBatchRunData: { useQuery: () => { data: undefined } };
+  };
+};
+type RunStateUtils = { invalidate: (input?: { scenarioRunId: string }) => Promise<void> };
+
 vi.mock("@langwatch/scenario-client", () => ({
-  scenarioClient: {
-    useUtils: () => ({ scenarios: { getRunState: { invalidate: vi.fn() } } }),
-    scenarios: {
-      getRunState: { useQuery: () => ({ data: mocks.runState, error: null }) },
-      getByIdIncludingArchived: { useQuery: () => ({ data: { archivedAt: null } }) },
-      getBatchRunData: { useQuery: () => ({ data: undefined }) },
+  scenarioClient: createApiFixture<DrawerClient>(
+    {
+      // A settled run with a verdict is never re-read, so invalidate stays unconfigured.
+      useUtils: () => ({
+        scenarios: {
+          getRunState: createApiFixture<RunStateUtils>({}, "scenarioClient.utils.getRunState"),
+        },
+      }),
+      scenarios: {
+        getRunState: { useQuery: () => ({ data: mocks.runState, error: null }) },
+        getByIdIncludingArchived: { useQuery: () => ({ data: { archivedAt: null } }) },
+        getBatchRunData: { useQuery: () => ({ data: undefined }) },
+      },
     },
-  },
+    "scenarioClient",
+  ),
 }));
 vi.mock("../../../../../model/scenario-host.ts", () => ({
   useScenarioHost: () => ({ hasPermission: () => true, isLoading: () => false }),
@@ -204,6 +225,22 @@ describe("<AgentTestingRunDrawer/> parameters", () => {
       const json = await screen.findByTestId("run-parameter-json-users");
       expect(json).toHaveTextContent('"role": "ADMIN"');
       expect(within(json).getByRole("button", { name: "Copy users" })).toBeInTheDocument();
+    });
+  });
+
+  describe("given a fixture holding a long string with quotes", () => {
+    const note = `${"a".repeat(200)}Z said "hi"`;
+
+    /** @scenario "A fixture reads as one line of JSON that opens into the whole value" */
+    it("opens into every character, escaped as JSON", async () => {
+      const user = userEvent.setup();
+      mocks.runState = buildRunState({ parameters: { users: [{ note }] } });
+      renderDrawer();
+
+      await user.click(screen.getByRole("button", { name: "users as JSON" }));
+
+      const json = await screen.findByTestId("run-parameter-json-users");
+      expect(json).toHaveTextContent(`"note": ${JSON.stringify(note)}`);
     });
   });
 });
