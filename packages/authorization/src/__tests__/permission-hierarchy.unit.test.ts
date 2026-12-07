@@ -285,14 +285,25 @@ describe("the append-only registry", () => {
     expect(findPermissionIndex(SPAN_BRAID_PERMISSION)).toBe(INDICES_BEFORE_BRAIDS.length + 1);
   });
 
-  it("appends the A2A target permissions, then opsRead:view, opsCopy:create and opsSuspend:create, after spans:braided, moving no earlier index", () => {
+  it("appends the A2A target permissions, then the ops permissions, traces:delete and models:call in order, after spans:braided, moving no earlier index", () => {
     expect(ALL_PERMISSIONS.slice(INDICES_BEFORE_BRAIDS.length + 2)).toEqual([
       "gatewayA2aTargets:view",
       "gatewayA2aTargets:manage",
       "opsRead:view",
       "opsCopy:create",
       "opsSuspend:create",
+      "opsBanDomain:create",
+      "opsFeatureFlag:update",
+      "traces:delete",
+      "opsPlusDomain:manage",
+      "models:call",
     ]);
+  });
+
+  it("appends traces:delete after the last resource when it was added, moving no earlier index", () => {
+    expect(findPermissionIndex("traces:delete")).toBe(INDICES_BEFORE_BRAIDS.length + 9);
+    expect(findPermissionIndex("traces:share")).toBeLessThan(INDICES_BEFORE_BRAIDS.length);
+    expect(grantablePermissionSchema.validate("traces:delete")).toBe(true);
   });
 
   /** @scenario "The braid permission is appended right after braids:manage and is never grantable" */

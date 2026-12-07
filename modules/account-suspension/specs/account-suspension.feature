@@ -227,6 +227,15 @@ Feature: Suspending an abusive account
     When Olivia unsuspends Sam, who is not suspended
     Then it is refused with "account_not_suspended"
 
+  # ADR-223: in enforce, a company the sign-up screening refuses switches its founder off through
+  # this same operation, with no operator behind it; the screening is the actor.
+  @unit
+  Scenario: The sign-up screening switches an account off through the same operation
+    When the sign-up screening refuses a company Sam created
+    Then Sam is suspended as by any operator, the actor named the sign-up screening with its screening id
+    And the account is retired and audited as the system's sign-up screening
+    And the same refusal delivered again, even after a lift, suspends Sam no second time
+
   @unit
   Scenario: A platform operator cannot be suspended
     When Olivia suspends Priya, who holds the platform-operator grant
@@ -254,6 +263,20 @@ Feature: Suspending an abusive account
     When Sam is suspended
     Then the challenge for the same suspension differs, so the same signature cannot run it again
     And changing the person or the reason changes the challenge
+
+  @unit
+  Scenario: An agent approval reads each person's suspension as a passkey signs it
+    Given Sam was never suspended
+    Then his basis reads none
+    When Sam is suspended, a lift of it is claimed, and the lift finishes
+    Then his basis reads that suspension open, then lifted with the lift unfinished, then lifted
+
+  @unit
+  Scenario: An Ops signature over an unfinished lift never suspends anew
+    Given a lift of Sam's suspension is under way
+    And Olivia signs a suspension of Sam in Ops
+    When the lift finishes before she submits it
+    Then her signature is refused and no new suspension is written
 
   @unit
   Scenario: The Ops passkey signs the whole list of people

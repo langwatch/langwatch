@@ -19,6 +19,8 @@ export const OCSF_PUSH_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 export const ocsfPushIntentSchema = z.object({
   organizationId: z.string().min(1),
+  /** The event's project; absent on an intent a build without it queued. */
+  projectId: z.string().min(1).optional(),
   endpointId: z.string().min(1),
   /** The governance event id: the same event written again repeats it. */
   eventId: z.string().min(1),

@@ -28,8 +28,8 @@ catalog:
   '@aws-sdk/client-sqs': ^3.1108.0
   '@aws-sdk/s3-request-presigner': ^3.826.0
   '@azure/identity': ^4.14.1
-  '@better-auth/passkey': 1.7.11
-  '@better-auth/sso': 1.7.11
+  '@better-auth/passkey': 1.7.28
+  '@better-auth/sso': 1.7.28
   '@chakra-ui/react': ^3.36.0
   '@clickhouse/client': ^1.23.0
   '@dnd-kit/core': ^6.3.1
@@ -40,29 +40,29 @@ catalog:
   '@emotion/react': ^11.14.0
   '@hono/node-server': ^2.1.11
   '@hookform/resolvers': ^5.4.0
-  '@langwatch/scenario': 1.8.1
+  '@langwatch/scenario': 1.8.3-dev.otel3
   '@mdx-js/react': ^3.1.0
   '@mdx-js/rollup': ^3.1.0
   '@modelcontextprotocol/sdk': 1.32.0
   '@monaco-editor/react': ^4.7.0
   '@noble/hashes': ^2.4.0
-  '@opentelemetry/api': ^1.9.1
-  '@opentelemetry/api-logs': 0.221.0
-  '@opentelemetry/context-async-hooks': 2.10.0
-  '@opentelemetry/core': 2.10.0
-  '@opentelemetry/exporter-logs-otlp-http': 0.221.0
-  '@opentelemetry/exporter-logs-otlp-proto': 0.221.0
-  '@opentelemetry/exporter-trace-otlp-http': ^0.221.0
-  '@opentelemetry/exporter-trace-otlp-proto': ^0.221.0
-  '@opentelemetry/instrumentation': ^0.221.0
-  '@opentelemetry/otlp-exporter-base': 0.221.0
+  '@opentelemetry/api': ~1.10.0
+  '@opentelemetry/context-async-hooks': 3.1.1
+  '@opentelemetry/core': 3.1.1
+  '@opentelemetry/exporter-logs-otlp-http': 0.301.1
+  '@opentelemetry/exporter-logs-otlp-proto': 0.301.1
+  '@opentelemetry/exporter-metrics-otlp-http': 0.301.1
+  '@opentelemetry/exporter-trace-otlp-http': 0.301.1
+  '@opentelemetry/exporter-trace-otlp-proto': 0.301.1
+  '@opentelemetry/instrumentation': 0.301.1
+  '@opentelemetry/otlp-exporter-base': 0.301.1
+  # Ingestion decodes with this release's generated protobuf root and request types,
+  # which later releases no longer ship.
   '@opentelemetry/otlp-transformer': 0.55.0
-  '@opentelemetry/resources': ^2.8.0
-  '@opentelemetry/sdk-logs': ^0.221.0
-  '@opentelemetry/sdk-metrics': ^2.8.0
-  '@opentelemetry/sdk-trace-base': 2.10.0
-  '@opentelemetry/sdk-trace-node': 2.10.0
-  '@opentelemetry/sdk-trace-web': 2.10.0
+  '@opentelemetry/resources': 3.1.1
+  '@opentelemetry/sdk-logs': 3.1.1
+  '@opentelemetry/sdk-metrics': 3.1.1
+  '@opentelemetry/sdk-trace': 3.1.1
   '@opentelemetry/semantic-conventions': ^1.41.1
   '@paper-design/shaders': ^0.0.76
   '@paper-design/shaders-react': ^0.0.76
@@ -110,7 +110,7 @@ catalog:
   ai: ^6.0.217
   ajv: ^8.20.0
   bcrypt: ^6.0.0
-  better-auth: 1.7.11
+  better-auth: 1.7.28
   chakra-react-select: ^6.1.3
   chalk: ^6.0.0
   commander: ^15.0.0
@@ -133,7 +133,7 @@ catalog:
   jsonwebtoken: ^9.0.2
   knip: ^6.35.1
   libphonenumber-js: ^1.13.7
-  lighthouse: 13.5.0
+  lighthouse: 13.6.0
   lightningcss: 1.33.0
   liqe: ^3.8.7
   liquidjs: ^10.27.2
@@ -155,7 +155,7 @@ catalog:
   oxc-transform-react: ~0.145.0
   oxlint: 1.85.0
   oxlint-tsgolint: 7.0.2002
-  papaparse: ^5.5.4
+  papaparse: ^5.7.1
   pg: ^8.22.0
   pino: ^10.3.1
   pino-opentelemetry-transport: ^4.0.2
@@ -178,7 +178,7 @@ catalog:
   react-icons: ^5.7.0
   react-markdown: ^10.1.0
   react-resizable-panels: ^2.1.9
-  react-router: ^8.0.1
+  react-router: ^8.5.1
   recharts: ^3.9.1
   rehype-slug: ^6.0.0
   remark-frontmatter: ^5.0.0
@@ -195,7 +195,7 @@ catalog:
   tsup: ^8.5.0
   typescript: ^7.0.2
   typescript-eslint: ^8.55.0
-  undici: ^8.12.2
+  undici: ^8.14.1
   unified: ^11.0.5
   use-debounce: ^10.1.1
   usehooks-ts: ^3.1.1
@@ -205,7 +205,7 @@ catalog:
   vitest: ~5.0.5
   vitest-browser-react: ^2.3.0
   web-push: ^3.6.7
-  ws: ^8.21.0
+  ws: ^8.23.0
   yaml: ^2.6.0
   zod: ^4.6.7
   zod-validation-error: ^5.0.0
@@ -235,26 +235,19 @@ verifyDepsBeforeRun: false
 minimumReleaseAge: 10080
 
 minimumReleaseAgeExclude:
-  - 'tsrs@0.18.0-ts7.1.0-dev.20260929'
-  - '@tsrs/darwin-arm64@0.18.0-ts7.1.0-dev.20260929'
-  - '@tsrs/linux-x64-gnu@0.18.0-ts7.1.0-dev.20260929'
-  - '@tsrs/linux-x64-musl@0.18.0-ts7.1.0-dev.20260929'
-  - '@tsrs/linux-arm64-gnu@0.18.0-ts7.1.0-dev.20260929'
-  - '@tsrs/linux-arm64-musl@0.18.0-ts7.1.0-dev.20260929'
   - '@langwatch/scenario'
-  - langwatch@1.0.0
-  - ws@8.21.1
-  - '@browserbasehq/sdk@2.16.0'
-  - postcss@8.5.19
-  - deepmerge-ts@8.0.0
-  - dayjs@1.11.23
-  - qs@6.17.0
-  - es-toolkit@1.51.0
-  - '@earendil-works/pi-coding-agent@0.84.2'
-  - '@earendil-works/pi-ai@0.84.2'
-  # hono 4.13.23 fixes GHSA-656w-x92q-369m, GHSA-mhwf-w6q6-q58w, GHSA-586x-c76g-h528;
-  # published 2026-11-26. Remove after 2026-12-03, once it clears the 7-day gate.
-  - hono@4.13.23
+  # tar 8.0.5 fixes 24 tar advisories (CVE-2026-140118 and others, GHSA-8282-h5g3-523j,
+  # GHSA-844h-fxvq-x544, GHSA-p4w4-63wp-74wq); published 2026-12-02. Remove after 2026-12-09.
+  - tar@8.0.5
+  # undici 8.14.1 fixes CVE-2026-129981, CVE-2026-132045, CVE-2026-133890 and 7 more; published 2026-12-04.
+  # Remove after 2026-12-11, once it clears the 7-day gate.
+  - undici@8.14.1
+  # domutils 4.1.0 fixes CVE-2026-145158 and 5 more (only 4.x is patched); published 2026-12-03.
+  # Remove after 2026-12-10, once it clears the 7-day gate.
+  - domutils@4.1.0
+  # glob 14.0.8 fixes GHSA-HP5P-9WVV-F553; published 2026-12-06.
+  # Remove after 2026-12-13, once it clears the 7-day gate.
+  - glob@14.0.8
 
 allowBuilds:
   '@prisma/client': true
@@ -285,8 +278,9 @@ allowBuilds:
 overrides:
   '@ai-sdk/provider-utils@>=4.0.0-beta.10 <4.0.33': '>=4.0.33 <5'
   '@aws-sdk/xml-builder>fast-xml-parser': ^5.7.0
-  '@better-auth/core': 1.7.11
-  '@better-auth/utils': 0.5.0
+  '@babel/generator@<7.29.15': '>=7.29.15 <8'
+  '@better-auth/core': 1.7.28
+  '@better-auth/utils': 0.5.1
   '@elastic/elasticsearch': '-'
   '@fastify/busboy@<3.2.2': '>=3.2.2 <4'
   '@grpc/grpc-js@<1.14.5': '>=1.14.5 <2'
@@ -294,28 +288,32 @@ overrides:
   '@hono/node-server@>=2.0.0 <2.1.11': '>=2.1.11 <3'
   '@langchain/community>fast-xml-parser': ^5.7.0
   '@langchain/core@<0.3.80': '>=0.3.80'
-  '@langwatch/scenario': 1.8.1
-  '@langwatch/scenario@1.8.1>langwatch': workspace:*
+  '@langwatch/scenario': file:./vendor/langwatch-scenario-1.8.3-dev.otel3.tgz
+  '@langwatch/scenario@1.8.3-dev.otel3>langwatch': workspace:*
   '@modelcontextprotocol/client@>=2.0.0 <2.2.0': '>=2.2.0 <3'
   '@modelcontextprotocol/sdk>@hono/node-server': '>=2.1.11 <3'
   '@modelcontextprotocol/sdk@>=1.10.0 <1.32.0': '>=1.32.0 <2'
   '@opensearch-project/opensearch': '-'
+  # One API copy per process: a second one refuses the first one's global registrations.
+  '@opentelemetry/api': 'catalog:'
   '@opentelemetry/core@<2.8.0': '>=2.8.0'
   '@opentelemetry/exporter-prometheus@<0.217.0': '>=0.217.0'
+  # otlp-transformer 0.55.0 imports only types from the deprecated sdk-trace-base.
+  '@opentelemetry/otlp-transformer@0.55.0>@opentelemetry/sdk-trace-base': npm:@opentelemetry/sdk-trace@3.1.1
   '@opentelemetry/propagator-jaeger@<2.9.0': '>=2.9.0'
   '@opentelemetry/sdk-node@<0.217.0': '>=0.217.0'
   '@tiptap/core@<3.30.4': '>=3.30.4 <4'
   '@types/node': ^26.0.1
   '@vitest/browser@>=4.0.0 <4.1.10': '>=4.1.10'
   ai: ^6.0.161
-  axios@>=1.0.0 <1.20.0: '>=1.20.0 <2'
+  axios@>=1.0.0 <1.21.0: '>=1.21.0 <2'
   body-parser@<1.20.6: '>=1.20.6 <2'
   body-parser@>=2.0.0 <2.4.0: '>=2.4.0 <3'
   brace-expansion@<1.1.21: '>=1.1.21 <2'
   brace-expansion@>=2.0.0 <2.1.7: '>=2.1.7 <3'
   brace-expansion@>=4.0.0 <5.0.12: '>=5.0.12 <6'
   braces: ^3.0.3
-  cross-spawn: ^7.0.6
+  cross-spawn: ^7.1.1
   deepmerge-ts@<8.0.0: 8.0.0
   dompurify@<3.5.0: '>=3.5.0 <4'
   effect@<3.22.1: '>=3.22.1 <4'
@@ -326,16 +324,18 @@ overrides:
   fast-uri@<4.2.3: '>=4.2.3 <5'
   fast-xml-builder@<1.1.7: '>=1.1.7'
   fast-xml-parser@>=4.1.3 <4.5.4: '>=4.5.4 <5'
-  fast-xml-parser@>=5.0.0 <5.3.6: '>=5.3.6 <6'
+  fast-xml-parser@>=5.0.0 <5.12.0: '>=5.12.0 <6'
   file-type@>=13.0.0 <21.3.1: '>=21.3.1 <22'
   follow-redirects@<1.16.2: '>=1.16.2 <2'
   form-data@<4.0.6: '>=4.0.6'
-  glob: ^11.1.0
+  glob: ^14.0.8
   hono@<4.13.23: '>=4.13.23 <4.13.24'
+  domutils@<4.1.0: '>=4.1.0 <5'
   ip-address@<10.7.1: '>=10.7.1 <11'
   js-yaml@>=3.0.0 <3.15.2: '>=3.15.2 <4'
   js-yaml@>=4.0.0 <4.3.2: '>=4.3.2 <5'
   js-yaml@>=5.0.0 <5.4.1: '>=5.4.1 <6'
+  katex@<0.18.2: '>=0.18.2 <0.19'
   kysely: 0.28.17
   langchain@<0.3.37: '>=0.3.37'
   langsmith@<0.8.0: '>=0.8.0 <1'
@@ -345,7 +345,12 @@ overrides:
   minimatch@<3.1.4: '>=3.1.4 <4'
   minimatch@>=5.0.0 <5.1.8: '>=5.1.8 <6'
   minimatch@>=9.0.0 <9.0.7: '>=9.0.7 <10'
-  mysql2@<3.23.1: '>=3.23.1 <4'
+  # CVE-2026-118764 (GHSA-g3hv-75wg-m249) covers >=7.0.0 <11.0.1 with no 10.x fix.
+  minimatch@>=10.0.0 <11.0.1: '>=11.0.1 <12'
+  # minimatch 11 removed makeRe, which nx 23 calls (run-many -p patterns). nx is
+  # root dev tooling and never sets optimizationLevel >= 2, which the CVE needs.
+  nx>minimatch: 10.2.5
+  mysql2@<3.26.0: '>=3.26.0 <4'
   next@>=13.0.0 <15.5.15: '>=15.5.15'
   nodemailer@<10.1.4: '>=10.1.4 <11'
   picomatch: '>=4.0.4'
@@ -361,23 +366,27 @@ overrides:
   react: ^19.2.7
   react-dom: ^19.2.7
   react-is: ^19.2.7
-  sanitize-html@<2.18.1: '>=2.18.1 <3'
+  samlify@<2.15.1: '>=2.15.1 <3'
+  sanitize-html@<2.18.2: '>=2.18.2 <3'
   shell-quote@<1.11.0: '>=1.11.0 <2'
   smol-toml@<1.9.0: '>=1.9.0 <2'
   source-map-js@>=1.0.0 <1.2.2: '>=1.2.2 <2'
   systeminformation@<5.33.16: '>=5.33.16 <6'
+  terser@>=5.0.0 <5.51.3: '>=5.51.3 <6'
   thread-stream: ^4.0.0
   tmp: '>=0.2.6'
   toml@<5.0.1: '>=5.0.1 <6'
   undici@>=6.0.0 <6.29.1: '>=6.29.1 <7'
   undici@>=7.0.0 <7.30.1: '>=7.30.1 <8'
-  undici@>=8.0.0 <8.12.2: '>=8.12.2 <9'
+  undici@>=8.0.0 <8.14.1: '>=8.14.1 <9'
   uuid@<11.1.1: '>=11.1.1 <12'
   validator@<13.15.22: '>=13.15.22'
   vite@<7.0.0: 8.0.16
   vite@>=7.0.0 <7.3.5: '>=7.3.5 <8'
   vite@>=8.0.0 <8.0.16: '>=8.0.16'
   vitest@<4.1.0: '>=4.1.0'
+  ws@>=7.0.0 <7.5.14: '>=7.5.14 <8'
+  ws@>=8.0.0 <8.23.0: '>=8.23.0 <9'
   zod@>=4.0.0 <4.6.6: '>=4.6.6 <5'
 
 packageExtensions:
@@ -396,8 +405,9 @@ packageExtensions:
 
 # Local fixes carried until upstream releases them (dev/docs/ARCHITECTURE.md, patched dependencies).
 patchedDependencies:
-  '@better-auth/sso@1.7.11': patches/@better-auth__sso@1.7.11.patch
-  '@better-auth/core@1.7.11': patches/@better-auth__core@1.7.11.patch
+  '@better-auth/sso@1.7.28': patches/@better-auth__sso@1.7.28.patch
+  '@better-auth/core@1.7.28': patches/@better-auth__core@1.7.28.patch
+  better-auth@1.7.28: patches/better-auth@1.7.28.patch
   typescript@7.0.2: patches/typescript@7.0.2.patch
   vitest@5.0.5: patches/vitest@5.0.5.patch
   oxlint@1.85.0: patches/oxlint@1.85.0.patch

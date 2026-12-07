@@ -136,6 +136,21 @@ const RESOURCE_COPY = {
     blurb: "Suspending abusive accounts in one step, by an approved staff agent.",
     area: "Platform operations",
   },
+  opsBanDomain: {
+    label: "Sign-up domain bans",
+    blurb: "Banning sign-up email domains, by an approved staff agent.",
+    area: "Platform operations",
+  },
+  opsFeatureFlag: {
+    label: "Feature flag rules",
+    blurb: "Setting one feature flag for named organizations, by an approved staff agent.",
+    area: "Platform operations",
+  },
+  opsPlusDomain: {
+    label: "Plus-address sign-up domains",
+    blurb: "Changing which domains allow plus-address sign-ups, by an approved staff agent.",
+    area: "Platform operations",
+  },
   auditLog: {
     label: "Audit log",
     blurb: "The record of what was done, and by whom.",
@@ -281,6 +296,11 @@ const RESOURCE_COPY = {
     blurb: "Which experiments a project or organization is enrolled in.",
     area: "Organization",
   },
+  models: {
+    label: "LangWatch models",
+    blurb: "Call LangWatch's own models through the gateway with a LangWatch API key.",
+    area: "AI gateway",
+  },
   // Never offered or held: a braid's own grant carries it when a trace is read (ADR-201 §3).
   spans: {
     label: "Braided spans",
@@ -330,6 +350,7 @@ const ACTION_COPY = {
     blurb: "Move a deploy label to another version, and archive one that carries a label.",
   },
   upgrade: { label: "Upgrade", blurb: "Start a paid plan and pay for it." },
+  call: { label: "Call", blurb: "Send calls to them." },
   viewOtherPersonal: {
     label: "View everyone's personal keys",
     blurb: "See the personal keys other people own.",
@@ -375,6 +396,7 @@ const ACTION_ORDER: readonly Action[] = [
   "attach",
   "detach",
   "viewOtherPersonal",
+  "call",
   "manage",
 ];
 

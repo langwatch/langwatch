@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ownProof } from "../../../__tests__/support/authorization-proofs.fixture.ts";
 import { EvaluationRunClickHouseReadRepository } from "../evaluation-run-read.repository.ts";
 import { authorizedClickHouseFor } from "./support/authorized-clickhouse.support.ts";
+import { createTraceRemovalsTable } from "./support/trace-removals-table.fixture.ts";
 
 const TENANT = "tenant_dedup";
 const TRACE_ID = "trace_dedup_1";
@@ -32,7 +33,8 @@ const CREATE_TABLE = `
     Attempts UInt16 DEFAULT 0, LastAttemptAt Nullable(DateTime64(3)),
     LastAttemptError Nullable(String), NextAttemptAt Nullable(DateTime64(3)),
     LastProcessedEventId String, LastEventOccurredAt Nullable(DateTime64(3)),
-    IdLayout LowCardinality(Nullable(String)) DEFAULT NULL
+    IdLayout LowCardinality(Nullable(String)) DEFAULT NULL,
+    EvaluatorVersion Nullable(UInt32) DEFAULT NULL
   ) ENGINE = ReplacingMergeTree(UpdatedAt)
   PARTITION BY toYearWeek(ScheduledAt)
   ORDER BY (TenantId, EvaluationId)
@@ -81,6 +83,7 @@ describe("given an evaluation whose row was rewritten as it progressed", () => {
     // The endpoint is reused across runs, so start from an empty table.
     await client.command({ query: "DROP TABLE IF EXISTS evaluation_runs SYNC" });
     await client.command({ query: CREATE_TABLE });
+    await createTraceRemovalsTable(client);
     await client.insert({
       table: "evaluation_runs",
       format: "JSONEachRow",

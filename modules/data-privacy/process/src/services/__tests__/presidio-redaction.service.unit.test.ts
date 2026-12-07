@@ -75,7 +75,7 @@ function askPieces(service: PresidioRedactionService) {
 
 describe("PresidioRedactionService", () => {
   describe("when the pieces of a split span are asked (ADR-207)", () => {
-    /** @scenario "One failed split call sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
     it("pairs each piece with the model's findings and masked text, sent as a split call", async () => {
       const { contexts, service } = splittingSetup(async () => ({
         kind: "detected",
@@ -92,7 +92,7 @@ describe("PresidioRedactionService", () => {
       expect(contexts).toEqual(["split"]);
     });
 
-    /** @scenario "One failed split call sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
     it("refuses a channel that takes no split calls, sending nothing", async () => {
       const { requests, service } = setup(async () => ({ kind: "detected", results: [] }));
 
@@ -100,7 +100,7 @@ describe("PresidioRedactionService", () => {
       expect(requests).toHaveLength(0);
     });
 
-    /** @scenario "One failed split call sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
     it("refuses a model that is not configured, a missing result and a failed one", async () => {
       const refusals: [PiiDetectionOutcome, string][] = [
         [{ kind: "not_configured" }, "the model is not configured"],
@@ -133,8 +133,7 @@ describe("PresidioRedactionService", () => {
 
   describe("when it sends a batch", () => {
     /** @scenario "The analysis request is the one the service expects" */
-    it("asks for the level's entities, scans within the budget and puts the rest back", async () => {
-      const tail = "y".repeat(5);
+    it("asks for the level's entities and sends every text whole", async () => {
       const { requests, metrics, service } = setup(async () => ({
         kind: "detected",
         results: [
@@ -143,15 +142,17 @@ describe("PresidioRedactionService", () => {
         ],
       }));
 
+      const long = `${"a".repeat(260_000)} reach ana@example.com`;
       const cleared = await service.clear({
-        texts: [`hi Ana${" ".repeat(250_000 - 6)}${tail}`, "nothing"],
+        texts: ["hi Ana", long],
         piiRedactionLevel: "ESSENTIAL",
         projectId: "project-1",
       });
 
-      expect(cleared).toEqual([`hi [PERSON]${tail}`, null]);
+      expect(cleared).toEqual(["hi [PERSON]", null]);
       expect(requests[0]!.projectId).toBe("project-1");
-      expect(requests[0]!.texts[0]).toHaveLength(250_000);
+      expect(requests[0]!.texts).toEqual(["hi Ana", long]);
+      expect(requests[0]!.texts[1]).toHaveLength(long.length);
       expect(requests[0]!.entities).toContain("US_SSN");
       expect(requests[0]!.entities).not.toContain("PERSON");
       expect(metrics.called).toEqual(["presidio"]);

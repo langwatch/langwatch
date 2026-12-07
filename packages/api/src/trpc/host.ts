@@ -479,6 +479,7 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
   const platform = new Map<string, Promise<PlatformDecision>>();
   const organizations = new Map<string, Promise<string | null>>();
   const secondFactors = new Map<string, Promise<void>>();
+  const reviews = new Map<string, Promise<void>>();
   const kinds = new Map<string, Promise<string | null>>();
 
   return {
@@ -503,6 +504,15 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
         () => authz.assertSecondFactor(input),
       ),
     projectKindOf: (projectId) => askOnce(kinds, projectId, () => authz.projectKindOf(projectId)),
+    // A batch asks about one person, or one organization's members, once per way a failed read
+    // answers (a credential mint holds) and per gate (the runner's), refusal included.
+    assertReviewSettled: (input) =>
+      askOnce(
+        reviews,
+        `${"userId" in input ? `user:${input.userId}` : `organization:${input.organizationId}`}` +
+          `:${input.failClosed ? "closed" : "open"}:${input.runsCode ? "runner" : "any"}`,
+        () => authz.assertReviewSettled(input),
+      ),
     // Each proof names its route, so one is minted per procedure, never shared.
     authorization: (input) => authz.authorization(input),
   };

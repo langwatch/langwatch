@@ -81,8 +81,20 @@ export interface UserEmailInputSchema extends Named<typeof userEmailInputSchemaD
 export const userEmailInputSchema: UserEmailInputSchema = userEmailInputSchemaDefinition;
 export type UserEmailInput = z.infer<typeof userEmailInputSchema>;
 
+/** An account holding an inbox, with its address as stored (ADR-221). */
+/** `createdBy` is who minted the account (`system:scim` for a directory push), or null. */
+const inboxHolderSchemaDefinition = z.object({
+  userId: z.string(),
+  email: z.string(),
+  createdBy: z.string().nullable(),
+});
+export interface InboxHolderSchema extends Named<typeof inboxHolderSchemaDefinition> {}
+export const inboxHolderSchema: InboxHolderSchema = inboxHolderSchemaDefinition;
+export type InboxHolder = z.infer<typeof inboxHolderSchema>;
+
+/** `actor` is who minted it, stamped on the created fact (a directory push names SCIM's). */
 const createUserInputSchemaDefinition = z
-  .object({ name: z.string(), email: userEmailSchema })
+  .object({ name: z.string(), email: userEmailSchema, actor: ledgerActorSchema.optional() })
   .strict();
 export interface CreateUserInputSchema extends Named<typeof createUserInputSchemaDefinition> {}
 export const createUserInputSchema: CreateUserInputSchema = createUserInputSchemaDefinition;
@@ -263,6 +275,16 @@ const userAccountInfoSchemaDefinition = z.object({ createdAt: z.date() }).strict
 export interface UserAccountInfoSchema extends Named<typeof userAccountInfoSchemaDefinition> {}
 export const userAccountInfoSchema: UserAccountInfoSchema = userAccountInfoSchemaDefinition;
 export type UserAccountInfo = z.infer<typeof userAccountInfoSchema>;
+
+const userAccountOnDomainSchemaDefinition = z
+  .object({ id: z.string().min(1), createdAt: z.date() })
+  .strict();
+export interface UserAccountOnDomainSchema extends Named<
+  typeof userAccountOnDomainSchemaDefinition
+> {}
+export const userAccountOnDomainSchema: UserAccountOnDomainSchema =
+  userAccountOnDomainSchemaDefinition;
+export type UserAccountOnDomain = z.infer<typeof userAccountOnDomainSchema>;
 
 const userSsoStatusSchemaDefinition = z.object({ pendingSsoSetup: z.boolean() }).strict();
 export interface UserSsoStatusSchema extends Named<typeof userSsoStatusSchemaDefinition> {}

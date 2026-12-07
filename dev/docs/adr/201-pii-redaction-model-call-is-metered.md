@@ -11,6 +11,9 @@ one), and the free list stays with no end date (decisions 12 to 14).
 **Revised 2026-11-25:** a span of 8,001 to 32,000 characters is split across model calls by the
 caller (ADR-207) and stays one priced batch: decisions 2, 6 and 12 say how.
 
+**Revised 2026-12-07:** a split span has no upper length (ADR-207 v7), so spans over 32,000
+characters are answered and priced too.
+
 **Revised 2026-11-26:** usage is billed only from the moment the PII redaction price line was
 added to the Stripe subscription, never from the month's first day (decision 15).
 
@@ -25,6 +28,11 @@ organization admin accepts again; billing counts PII spend only from the later o
 the acceptance (decision 15). The free list is now read when the batch is routed, and an unreadable
 one sends the batch to Presidio (decision 7, which recorded nothing and logged the full price
 before).
+
+**Revised 2026-11-30:** an annual Growth subscription takes an annual PII redaction price in its
+currency, on the same meter at the same unit amount, and both Stripe modes map every price
+(decision 11, ADR-174 v24). A pending total older than Stripe's 24-hour identifier window is held
+for an operator instead of replayed, so a live replay never charges twice.
 
 > One line: every strict batch the PII redaction model answers is priced in data-privacy at a
 > published rate per character and recorded as a priced fact; gateway writes it to
@@ -112,15 +120,14 @@ before).
     circuit breaker; a pending total is replayed. The other meters do not wait on it.
 11. **Checkout adds the price in the subscription's currency (revised 2026-11-26).** A Growth
     checkout in dollars carries the metered `GROWTH_PII_REDACTION_USD` line, like Instant Evals,
-    wherever the mode maps it: $1.00 per dollar of redaction usage, monthly, mapped in test mode
-    only until live is provisioned. A checkout in euros carries `GROWTH_PII_REDACTION_EUR` on the
+    wherever the mode maps it: $1.00 per dollar of redaction usage, monthly. A checkout in euros carries `GROWTH_PII_REDACTION_EUR` on the
     same dollar meter at 85 euro cents per dollar of redaction usage: the dollar price's unit
     amount times 0.85, the seat ratio of EUR 29 to USD 34. The currency is
     the one Stripe holds the customer in, never `Organization.currency`, which can disagree.
-    Neither mode maps a euro id yet; until an operator creates the price under that lookup key
-    and the price sync maps it, a euro checkout carries no PII line. Live ids, dollar and euro
-    alike, wait until annual checkout is settled: Checkout refuses these monthly lines on an
-    annual plan (ADR-174 decision 18 and its open question). The settings page quotes Strict at
+    An annual checkout carries `GROWTH_PII_REDACTION_USD_ANNUAL` or
+    `GROWTH_PII_REDACTION_EUR_ANNUAL` instead, on the same meter at the same unit amount, since
+    Checkout refuses a monthly line on an annual plan (ADR-174 v24). Both modes map every one of
+    these ids. The settings page quotes Strict at
     0.425 euros per 1M characters to a euro Growth subscription, read off its plan type
     (`GROWTH_SEAT_EUR_*`). That is display only; the charge follows the Stripe subscription. The
     page quotes dollars when the reader may not read the plan, or the plan is no
@@ -132,7 +139,7 @@ before).
     that whole total, nothing taken off. The characters
     are counted as sent, after the in-process standard detection has masked what it finds (a
     phone number is counted as its marker), so the customer pays for the text the model read. The
-    length caps (8,000 characters for one call, 32,000 for a split span, ADR-207) are measured on
+    length cap (8,000 characters for one call, a longer span being split, ADR-207) is measured on
     that masked text too, and a split span is priced on its texts' characters once, as if sent in
     one call: the 200-character overlap between pieces is never billed.
 13. **No minimum per call.** A batch is priced at its characters times the rate and never raised
@@ -206,8 +213,7 @@ A free list with no end date (decision 14) keeps the promise made to the organiz
 used the model before it was priced. The cost is our model spend with no revenue for as long as
 they stay; every free row keeps our cost in its metadata, so a margin report sees it.
 
-Spans over 32,000 characters go to Presidio and are priced for nobody (decision 2). Spans of
-8,001 to 32,000 characters, which fell back for free before ADR-207, are now answered and priced
+Spans over 8,000 characters, which fell back for free before ADR-207, are answered and priced
 at the same rate per character: the customer on Strict pays for the model on them.
 
 The model's routing reads the flag and the level, never the subscription. A Strict project of an
@@ -236,19 +242,18 @@ answers a repeat it holds as already existing, and counts one it never got, so d
 double-counts a send Stripe took. The cost: PII spend from before the acceptance that was already
 reported, by a release before this rule or in a pending send, is never corrected down; the floor
 keeps it as it keeps what a line's later start would take back (ADR-174 decision 26). It is accepted
-because no PII total is live: decision 11 maps the meter in test mode only, and the price-line rule
-means nothing is reported before a line exists.
+in live too: no release before this rule reported a live PII total, the price-line rule means nothing
+is reported before a line exists, and what is left is at most one cut-off send, counted once.
 
-One limit is the shared meter reporter's, the same for the events, Instant Evals and PII meters, and
-this ADR leaves it as it is: a pending total is replayed whenever the next report runs, with no
-bound on its age. Stripe keeps an identifier for 24 hours, so a replay after that counts the send
-twice if Stripe had taken it. That needs a day with no report after the cut-off send, or an operator
-clearing a tripped breaker more than a day later: five failures in a row stop every report of that
-meter until one succeeds. It is accepted here because it is not new, a PII total reaches Stripe only
-for a subscription that carries the PII price (decision 10; a pending total is only written after
-that check), and decision 11 maps the meter in test mode only. The follow-up, before the meter is
-mapped live: reconcile a pending total older than the window against Stripe's meter summaries before
-replaying it. The floor retired two other limits for this meter: a month the line or the acceptance
+The shared meter reporter, the same for the events, Instant Evals and PII meters, bounds a replay by
+age (revised 2026-11-30, before the meters were mapped live). Stripe keeps an identifier for 24
+hours, so a pending total first written more than 23 hours ago (`pendingSince` on the checkpoint),
+or one with no recorded start, is not replayed: it holds the month with an alarm for an operator.
+The meter's summary cannot settle it instead, since it sums every send in a window: another month's
+send, an earlier send in the same minute or a negative correction can match or cancel this one. A
+held total may or may not have reached Stripe, so its charge is unknown until an operator settles
+it, but it is never charged twice
+(`stale-pending-replay.rules.ts`). The floor retired two other limits for this meter: a month the line or the acceptance
 narrows sends no negative PII delta, so none lands on an invoice Stripe already finalised, and no
 delta's identifier repeats.
 

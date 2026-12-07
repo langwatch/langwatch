@@ -51,6 +51,7 @@ import {
 } from "@langwatch/annotation-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
+import type { OwnEventStore } from "@langwatch/eventing";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 import {
@@ -76,6 +77,7 @@ import {
 } from "#services/annotation-facts.service";
 import { AnnotationQueueService } from "#services/annotation-queue.service";
 import { AnnotationScoreService } from "#services/annotation-score.service";
+import { AnnotationTraceErasureService } from "#services/annotation-trace-erasure.service";
 import { AnnotationService } from "#services/annotation.service";
 
 /**
@@ -125,7 +127,9 @@ export class AnnotationModule implements AnnotationApi {
   #annotations: AnnotationService;
   #scores: AnnotationScoreService;
   #facts = AnnotationFactsService.create();
-  readonly #lifecycle = buildAnnotationLifecyclePipeline();
+  readonly #lifecycle: AnnotationLifecyclePipeline;
+  /** annotation_lifecycle's own event store, handed over when the pipeline is installed. */
+  #eventStore: OwnEventStore | undefined;
   #queues: AnnotationQueueService;
   #count: AnnotationRepositories["count"];
   #projects: ProjectApi;
@@ -153,6 +157,17 @@ export class AnnotationModule implements AnnotationApi {
       items: repositories.queueItems,
     });
 
+    const traceErasure = AnnotationTraceErasureService.create({
+      annotations: repositories.annotations,
+      queueItems: repositories.queueItems,
+      events: () => this.#eventStore,
+      record: (fact) => this.#facts.traceRowsErased(fact),
+      recordFailed: (fact) => this.#facts.traceRowsEraseFailed(fact),
+    });
+    this.#lifecycle = buildAnnotationLifecyclePipeline({
+      eraseMarkedTraces: (delivery) => traceErasure.eraseMarkedTraces(delivery),
+    });
+
     this.#count = repositories.count;
     this.#projects = dependencies.projects;
     this.#organizations = dependencies.organizations;
@@ -166,8 +181,11 @@ export class AnnotationModule implements AnnotationApi {
     return new AnnotationModule(repositories, dependencies);
   }
 
-  /** The annotation_lifecycle pipeline this module registers, built once with the module. */
-  lifecyclePipeline(): AnnotationLifecyclePipeline {
+  /** The annotation_lifecycle pipeline this module registers, and the store its events live in. */
+  lifecyclePipeline({
+    eventStore,
+  }: { eventStore?: OwnEventStore } = {}): AnnotationLifecyclePipeline {
+    this.#eventStore = eventStore;
     return this.#lifecycle;
   }
 

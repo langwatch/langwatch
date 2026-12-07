@@ -2,6 +2,7 @@ import {
   AccountSuspensionApi,
   type AccountSuspensionActor,
   type AccountSuspensionApi as AccountSuspensionApiContract,
+  type AccountSuspensionBasis,
   type AccountSuspensionBatchResult,
   type AccountSuspensionCaller,
   type AccountSuspensionCeremony,
@@ -92,9 +93,20 @@ export class AccountSuspensionModule implements AccountSuspensionApiContract {
     userIds: readonly string[];
     reason: string;
     actor: AccountSuspensionActor;
-    signedBases?: readonly { userId: string; basis: string }[];
+    signedBases?: readonly { userId: string; basis: string; liftUnfinished?: boolean }[];
   }): Promise<AccountSuspensionBatchResult> {
     return this.#operation.suspend(input);
+  }
+
+  findSuspensionBases(input: {
+    userIds: readonly string[];
+  }): Promise<readonly AccountSuspensionBasis[]> {
+    return this.#decisions.findSuspensionBases(input);
+  }
+
+  /** The worker's switch-off of an account whose company the sign-up screening refused. */
+  suspendForRefusedCompany(input: { userId: string; screeningId: string }): Promise<void> {
+    return this.#operation.suspendForRefusedCompany(input);
   }
 
   /** The worker's sweep: reruns part-way suspensions, then fails and alerts (ADR-209). */

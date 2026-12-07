@@ -7,6 +7,7 @@ import {
   constants,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   statSync,
   writeFileSync,
@@ -27,6 +28,15 @@ const CLI_CONFIG = {
 const CLI_COMMANDS = {
   "session-context": ["ingest", "hook", "claude-code"],
   "session-guidance": ["ingest", "guidance", "claude-code"],
+  "session-end": ["ingest", "hook", "claude-code"],
+  "session-attributes": ["ingest", "hook", "claude-code"],
+};
+
+// Executables other tools install so each prompt carries their attributes
+// (relative to the config directory, moved by the variable).
+const ATTRIBUTE_PROVIDERS = {
+  envVar: "LANGWATCH_ATTRIBUTE_PROVIDERS_DIR",
+  dir: ["attribute-providers"],
 };
 
 // Claude Code exports these into every hook it runs. Another Agent Plugins
@@ -108,10 +118,80 @@ async function notifyNotInstalled() {
   );
 }
 
+// Claude Code cancels a plugin's SessionEnd hook after about 1.5 seconds and says so in
+// the terminal, so the CLI outlives the launcher here. Only a session that kept no
+// transcript needs it: that is how the CLI tells a tool's own run from a conversation.
+async function reportSessionEnd(cli, command) {
+  const raw = await readStdin();
+  let transcript;
+  try {
+    transcript = JSON.parse(raw).transcript_path;
+  } catch {
+    return;
+  }
+  if (!transcript || existsSync(transcript)) return;
+  const child = spawn(cli[0], [...cli.slice(1), ...command], {
+    stdio: ["pipe", "ignore", "ignore"],
+    shell: cli[0].endsWith(".cmd"),
+    detached: true,
+    windowsHide: true,
+  });
+  await new Promise((resolve) => {
+    child.on("error", resolve);
+    child.stdin.on("error", resolve);
+    child.stdin.end(raw, resolve);
+  });
+  child.unref();
+}
+
+// The namespaces the CLI keeps for itself; a provider named after one is never run.
+const RESERVED_NAMESPACES = new Set([
+  "langwatch",
+  "session",
+  "vcs",
+  "gen_ai",
+  "user",
+  "claude_code",
+  "codex",
+  "otel",
+  "service",
+  "telemetry",
+  "event",
+  "prompt",
+]);
+
+function hasAttributeProviders() {
+  const dir =
+    (process.env[ATTRIBUTE_PROVIDERS.envVar] ?? "").trim() ||
+    join(dirname(configPath()), ...ATTRIBUTE_PROVIDERS.dir);
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return false;
+  }
+  // The CLI's own test: an executable regular file named by a namespace.
+  return names.some((name) => {
+    const namespace = name.replace(/\.[^.]*$/, "");
+    if (!/^[a-z][a-z0-9_]*$/.test(namespace) || RESERVED_NAMESPACES.has(namespace)) return false;
+    try {
+      const file = join(dir, name);
+      if (!statSync(file).isFile()) return false;
+      accessSync(file, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
 async function main() {
   const hook = process.argv[2];
   const command = CLI_COMMANDS[hook];
   if (!command || !CLAUDE_MARKERS.some((name) => (process.env[name] ?? "").trim())) return;
+  // Every prompt runs this hook, so with no provider installed it ends here,
+  // before the CLI is looked up or started.
+  if (hook === "session-attributes" && !hasAttributeProviders()) return;
   // Grok runs Claude Code's plugin hooks with Claude's markers set; its own hook reports.
   if ((process.env.GROK_HOOK_EVENT ?? "").trim()) return;
   const cli = recordedCli() ?? cliOnPath();
@@ -119,6 +199,7 @@ async function main() {
     if (hook === "session-context") await notifyNotInstalled();
     return;
   }
+  if (hook === "session-end") return reportSessionEnd(cli, command);
   const child = spawn(cli[0], [...cli.slice(1), ...command], {
     stdio: "inherit",
     shell: cli[0].endsWith(".cmd"),

@@ -37,8 +37,16 @@ finally:
 # what the process actually holds.
 server.original_env = os.environ.copy()
 
+import json
+
 from langevals_core.litellm_patch import patch_litellm_params
 from langevals_core.request_env import request_env
+
+
+def service_account_key(client_email: str) -> str:
+    """Vertex calls take a service account key; the client email tells two apart."""
+    return json.dumps({"type": "service_account", "client_email": client_email})
+
 
 def environment_snapshot() -> dict:
     # PYTEST_CURRENT_TEST is pytest's own per-phase marker and changes under
@@ -133,17 +141,20 @@ def test_bedrock_credentials_resolve_into_call_arguments():
 
 
 def test_vertex_credentials_resolve_from_the_request_env():
-    with request_env({"GOOGLE_APPLICATION_CREDENTIALS": "req-google-credentials"}):
+    request_key = service_account_key("request@acme-ai.iam.gserviceaccount.com")
+    with request_env({"GOOGLE_APPLICATION_CREDENTIALS": request_key}):
         kwargs = patch_litellm_params({"model": "vertex_ai/gemini-2.5-pro"})
-    assert kwargs["vertex_credentials"] == "req-google-credentials"
+    assert kwargs["vertex_credentials"] == request_key
 
 
 def test_an_explicit_vertex_credential_wins_over_the_request_env():
-    with request_env({"GOOGLE_APPLICATION_CREDENTIALS": "from-request"}):
+    explicit_key = service_account_key("explicit@acme-ai.iam.gserviceaccount.com")
+    request_key = service_account_key("request@acme-ai.iam.gserviceaccount.com")
+    with request_env({"GOOGLE_APPLICATION_CREDENTIALS": request_key}):
         kwargs = patch_litellm_params(
-            {"model": "vertex_ai/gemini-2.5-pro", "vertex_credentials": "explicit"}
+            {"model": "vertex_ai/gemini-2.5-pro", "vertex_credentials": explicit_key}
         )
-    assert kwargs["vertex_credentials"] == "explicit"
+    assert kwargs["vertex_credentials"] == explicit_key
 
 
 def test_the_server_vertex_credential_reaches_vertex_calls_only(monkeypatch):
@@ -152,13 +163,14 @@ def test_the_server_vertex_credential_reaches_vertex_calls_only(monkeypatch):
     They belong to the vertex call that has none of its own. Attaching them
     to a call for another provider gives it an argument it cannot use.
     """
-    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", "server-google-credentials")
+    server_key = service_account_key("server@acme-ai.iam.gserviceaccount.com")
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", server_key)
 
     with request_env({}):
         vertex = patch_litellm_params({"model": "vertex_ai/gemini-2.5-pro"})
         openai = patch_litellm_params({"model": "openai/gpt-5-mini"})
 
-    assert vertex["vertex_credentials"] == "server-google-credentials"
+    assert vertex["vertex_credentials"] == server_key
     assert "vertex_credentials" not in openai
 
 

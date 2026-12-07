@@ -3,8 +3,18 @@
  * `/api/...` address it has always answered at, plus its `/api/v1` twin.
  * @see specs/monitors/guardrails-api-compatibility.feature
  */
+import { promoteStoreFailure } from "@langwatch/api";
 import { publicRoute } from "@langwatch/api/access";
-import { defineRestRouter, MANAGEMENT_API_VERSION, resolver } from "@langwatch/api/rest";
+import {
+  canonicalErrorFor,
+  defineRestRouter,
+  legacyErrorOf,
+  MANAGEMENT_API_VERSION,
+  resolver,
+  type RestAnswer,
+  type RestEvent,
+  type RestProtocolProducer,
+} from "@langwatch/api/rest";
 import { mapZodIssuesToLogContext } from "@langwatch/config";
 import {
   EvaluationApi,
@@ -44,12 +54,14 @@ import {
 import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
+import { getOtelSpanContext } from "@langwatch/observability/context";
 import { nowInstant } from "@langwatch/time";
 import { getWorkflowsRequiredFields } from "@langwatch/workflow-contract";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z, ZodError as ZodErrorClass } from "zod";
 import { fromZodError } from "zod-validation-error";
 
+import { acceptsEventStream } from "../rules/evaluation-accept.rules.ts";
 import {
   stripIncompatiblePairwisePrompt,
   translateLegacyPairwisePayload,
@@ -83,6 +95,11 @@ const EVALUATE_MAX_BYTES = 30 * 1024 * 1024;
  */
 const PRODUCES_JSON = "application/json";
 
+const PRODUCES_EVENTS = "text/event-stream";
+
+/** JSON by default; an event stream for a caller that asks, so a slow judge outlives a proxy. */
+const EVALUATE_MEDIA_TYPES = [PRODUCES_JSON, PRODUCES_EVENTS] as const;
+
 const LEGACY_PROTOCOL_REASON =
   "Released SDKs parse these doors' own statuses and bodies, refusals included";
 
@@ -106,7 +123,16 @@ const EVALUATE_RESPONSES = {
   200: {
     description:
       "The evaluator ran, declined, or failed. Branch on `status`; in guardrail mode `passed` is set on all three.",
-    content: { [PRODUCES_JSON]: { schema: resolver(evaluateResponseSchema) } },
+    content: {
+      [PRODUCES_JSON]: { schema: resolver(evaluateResponseSchema) },
+      [PRODUCES_EVENTS]: {
+        schema: {
+          type: "string",
+          description:
+            'For `Accept: text/event-stream`: one `result` event whose data is `{"status": <HTTP status>, "body": <the JSON answer>}`',
+        },
+      },
+    },
   },
   400: {
     description:
@@ -183,6 +209,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
 
   .post("/api/evaluations/:evaluator/evaluate", "postApiEvaluationsByEvaluatorEvaluate")
   .spends()
+  .runsCode()
   .keepsRecords()
   .withoutAudit("run, not a change")
   .withSharedPath(EXPERIMENT_NAMESPACE)
@@ -193,27 +220,30 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
-    produces: PRODUCES_JSON,
+    produces: EVALUATE_MEDIA_TYPES,
     because: LEGACY_PROTOCOL_REASON,
   })
   .withDocs({
     summary: "Run an evaluator",
     requestBody: { schema: evaluationInputSchema },
     description:
-      "Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted.",
+      'Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose data is `{"status": <evaluation status>, "body": <the JSON answer>}`. Once the stream is open the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the evaluator input checks (a 400 for invalid settings, data or a missing required field) and any failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a proxy between you and LangWatch closes requests that stay silent for long.',
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
-  .handle(async ({ app, input: { evaluator, ...body }, scope, response }) =>
-    response.write(
-      await handleEvaluatorCall({
-        app,
-        body,
-        projectId: scope.id,
-        evaluatorSlug: evaluator,
-        asGuardrail: false,
-      }),
-    ),
+  .handle(({ app, input: { evaluator, ...body }, scope, request, response }) =>
+    answerEvaluation({
+      request,
+      response,
+      run: () =>
+        handleEvaluatorCall({
+          app,
+          body,
+          projectId: scope.id,
+          evaluatorSlug: evaluator,
+          asGuardrail: false,
+        }),
+    }),
   )
 
   .post(
@@ -221,6 +251,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     "postApiEvaluationsByEvaluatorBySubpathEvaluate",
   )
   .spends()
+  .runsCode()
   .keepsRecords()
   .withoutAudit("run, not a change")
   .withSharedPath(EXPERIMENT_NAMESPACE)
@@ -231,7 +262,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
-    produces: PRODUCES_JSON,
+    produces: EVALUATE_MEDIA_TYPES,
     because: LEGACY_PROTOCOL_REASON,
   })
   .withDocs({
@@ -242,20 +273,24 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
-  .handle(async ({ app, input: { evaluator, subpath, ...body }, scope, response }) =>
-    response.write(
-      await handleEvaluatorCall({
-        app,
-        body,
-        projectId: scope.id,
-        evaluatorSlug: `${evaluator}/${subpath}`,
-        asGuardrail: false,
-      }),
-    ),
+  .handle(({ app, input: { evaluator, subpath, ...body }, scope, request, response }) =>
+    answerEvaluation({
+      request,
+      response,
+      run: () =>
+        handleEvaluatorCall({
+          app,
+          body,
+          projectId: scope.id,
+          evaluatorSlug: `${evaluator}/${subpath}`,
+          asGuardrail: false,
+        }),
+    }),
   )
 
   .post("/api/guardrails/:evaluator/evaluate", "postApiGuardrailsByEvaluatorEvaluate")
   .spends()
+  .runsCode()
   .keepsRecords()
   .withoutAudit("run, not a change")
   .withParams(evaluatorParamsSchema)
@@ -263,7 +298,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withPermission("evaluations:manage", { legacyKey: "legacy_project_key_evaluations" })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
-    produces: PRODUCES_JSON,
+    produces: EVALUATE_MEDIA_TYPES,
     because: LEGACY_PROTOCOL_REASON,
   })
   .withDocs({
@@ -274,21 +309,81 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
-  .handle(async ({ app, input: { evaluator, ...body }, scope, response }) =>
-    response.write(
-      await handleEvaluatorCall({
-        app,
-        body,
-        projectId: scope.id,
-        evaluatorSlug: evaluator,
-        asGuardrail: true,
-      }),
-    ),
+  .handle(({ app, input: { evaluator, ...body }, scope, request, response }) =>
+    answerEvaluation({
+      request,
+      response,
+      run: () =>
+        handleEvaluatorCall({
+          app,
+          body,
+          projectId: scope.id,
+          evaluatorSlug: evaluator,
+          asGuardrail: true,
+        }),
+    }),
   )
 
   .build();
 
 // ============ The three evaluate doors ============
+
+/**
+ * The JSON answer, or for a caller that asks for an event stream, the same
+ * answer as one `result` event once the run settles. The framework keeps the
+ * stream alive meanwhile, which is what lets a slow judge outlive an edge proxy.
+ */
+async function answerEvaluation({
+  request,
+  response,
+  run,
+}: {
+  request: Request;
+  response: RestProtocolProducer<typeof EVALUATE_MEDIA_TYPES>;
+  run: () => Promise<LegacyAnswer>;
+}): Promise<RestAnswer<"protocol">> {
+  if (!acceptsEventStream({ accept: request.headers.get("accept") })) {
+    return response.write(await run());
+  }
+
+  return response.events(settledEvaluation({ run, traceIds: getOtelSpanContext() ?? {} }));
+}
+
+async function* settledEvaluation({
+  run,
+  traceIds,
+}: {
+  run: () => Promise<LegacyAnswer>;
+  traceIds: { traceId?: string; spanId?: string };
+}): AsyncGenerator<RestEvent> {
+  const settled = await run().catch((raised: unknown) => failedAnswer({ raised, traceIds }));
+
+  yield { event: "result", data: `{"status":${settled.status},"body":${settled.body}}` };
+}
+
+/**
+ * The stream is already open, so a failure is written into it rather than as a status: the
+ * canonical envelope the JSON path answers, with its `code`, `retryable` and trace ids.
+ */
+function failedAnswer({
+  raised,
+  traceIds,
+}: {
+  raised: unknown;
+  traceIds: { traceId?: string; spanId?: string };
+}): LegacyAnswer {
+  const { status, body } = canonicalErrorFor(raised, traceIds);
+  const error = promoteStoreFailure(raised);
+
+  if (!(HandledError.isHandled(error) && error.fault === "customer")) {
+    logger.error({ error }, "evaluation failed after its event stream opened");
+  }
+
+  return answer(
+    { error: legacyErrorOf({ failure: error, code: body.code, status }), ...body },
+    status,
+  );
+}
 
 /** The evaluator a request settled on: built-in, custom, or a saved workflow. */
 type ResolvedEvaluatorDefinition =
@@ -302,6 +397,8 @@ type ResolvedEvaluator = Readonly<{
   name?: string | undefined;
   savedEvaluatorId?: string | undefined;
   workflowDefinition?: Readonly<{ name: string; requiredFields: string[] }> | undefined;
+  /** The evaluator version the saved evaluator or monitor resolved; null when none. */
+  evaluatorVersion?: number | null;
 }>;
 
 async function handleEvaluatorCall({
@@ -436,6 +533,7 @@ async function resolveSavedEvaluator(
       workflowDefinition: resolved.requiredFields
         ? { name: resolved.name, requiredFields: resolved.requiredFields }
         : void 0,
+      evaluatorVersion: resolved.evaluatorVersion,
     };
   } catch (error) {
     if (error instanceof EvaluatorNotFoundError) {
@@ -470,6 +568,7 @@ async function resolveMonitorEvaluator(
     checkType: monitor.checkType,
     settings: monitor.parameters as Record<string, unknown> | undefined,
     name: monitor.name,
+    evaluatorVersion: monitor.evaluatorVersion,
   };
 }
 
@@ -614,6 +713,7 @@ async function runAndReport({
     params.evaluator_id ??
     deriveEvaluatorId({ name: params.name ?? checkType });
   const evaluatorName = saved.name;
+  const evaluatorVersion = saved.evaluatorVersion ?? null;
 
   const runEval = () =>
     app.runEvaluator({
@@ -621,6 +721,7 @@ async function runAndReport({
       evaluatorType: checkType,
       data,
       settings,
+      ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
     });
 
   let result: SingleEvaluationResult;
@@ -657,6 +758,7 @@ async function runAndReport({
     evaluationId,
     evaluatorId,
     evaluatorName: evaluatorName ?? monitor?.name ?? params.name ?? undefined,
+    evaluatorVersion,
     checkType,
     params,
     isGuardrail,
@@ -674,6 +776,7 @@ async function reportVerdict({
   evaluationId,
   evaluatorId,
   evaluatorName,
+  evaluatorVersion,
   checkType,
   params,
   isGuardrail,
@@ -685,6 +788,7 @@ async function reportVerdict({
   evaluationId: string;
   evaluatorId: string;
   evaluatorName: string | undefined;
+  evaluatorVersion: number | null;
   checkType: string;
   params: EvaluationRESTParams;
   isGuardrail: boolean;
@@ -709,6 +813,7 @@ async function reportVerdict({
       ...verdictOf(result),
       details,
       costId: costId ?? null,
+      evaluatorVersion,
       occurredAt: nowInstant().epochMilliseconds,
       error: result.status === "error" ? details : undefined,
     });

@@ -25,6 +25,11 @@ export interface FeatureFlagDefinition {
    */
   legacyEnvVar?: string;
   /**
+   * Stored key the flag had before a rename, read while no row exists under `key`. A percentage
+   * rule of that row draws its audience by `key`, so the rename picks other users or projects.
+   */
+  legacyStoredKey?: string;
+  /**
    * Set to `false` to opt the flag out of the auto-derived
    * UPPERCASE(key) env-var override, leaving the operator store as the
    * only runtime lever.
@@ -78,17 +83,17 @@ export const FEATURE_FLAGS = [
     family: "Event sourcing",
     legacyEnvVar: "LANGWATCH_DISABLE_CAUSALITY_LOOP_GUARD",
   },
-  // Strict-PII analysis-service kill switch. The native secrets + essential
-  // PII floor in the ingestion pipeline is light and always runs; this only
-  // sheds the heavy strict pass that calls the external analysis service
-  // (Presidio via langevals). Operators flip it from /ops/feature-flags.
+  // Strict PII kill switch. The native secrets and essential PII floor always
+  // runs; this only sheds the strict pass (the PII model, Presidio as fallback).
   {
-    key: "ops_pii_strict_presidio_redaction_disabled",
+    key: "ops_pii_strict_redaction_disabled",
     scope: "SYSTEM",
     defaultValue: false,
     description:
-      "Skips the strict PII redaction pass that calls the external analysis service (Presidio via langevals). The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed analysis-service load.",
+      "Skips the strict PII redaction pass that calls the PII model, or Presidio as its fallback. The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed that load.",
     family: "Collector",
+    legacyEnvVar: "OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED",
+    legacyStoredKey: "ops_pii_strict_presidio_redaction_disabled",
   },
   // Kill switch for the evaluator settings recovery (langwatch#6397): without
   // it, a prompt stored at the top level of `config` was silently dropped and
@@ -173,7 +178,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Splits an organization's strict spans of 8,001 to 32,000 characters across several PII redaction model calls instead of sending them to Presidio (ADR-207). Off by default; enable per organization through an operator rule, one organization until the Cloud load test passes. Takes effect only with release_pii_redaction_model_enabled on and the model reached as a Lambda function (PII_REDACTION_MODEL_ENDPOINT an ARN); an HTTP model never splits.",
+      "Splits an organization's strict spans over 8,000 characters, whatever their length, across several PII redaction model calls instead of sending them to Presidio (ADR-207). Off by default; enable per organization through an operator rule, one organization until the Cloud load test passes. Takes effect only with release_pii_redaction_model_enabled on and the model reached as a Lambda function (PII_REDACTION_MODEL_ENDPOINT an ARN); an HTTP model never splits.",
   },
   {
     key: "release_instant_evals",
@@ -182,6 +187,13 @@ export const FEATURE_FLAGS = [
     selfHostedDefaultValue: true,
     description:
       "The operator's switch for Instant Evals and the LangWatchQL eval functions, the judged columns that classify a conversation, a trace or any text a query projects. Off by default on LangWatch Cloud; enable per project or organization via a targeting rule, which is how an enterprise organization that asked gets them. On the hosted service this releases an enterprise organization only: a self-serve one is released by switching them on itself from the search bar, whatever this says. On by default on a self-hosted install, which needs nothing from this flag: one that judges through Connect is released by a license that names Instant Evals alone, and this never releases it; a project on its own decision model is released by that model alone; only an install that judges with its own classifier key, such as a development checkout, reads it, and an operator can still switch it off there. A deployment with no classifier configured keeps LangWatch's model unavailable either way.",
+  },
+  {
+    key: "release_instant_eval_results",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Keeps every trace-linked Instant Evals result in eval_results and recalls it before judging (ADR-189): a quick eval(), a run or a dashboard widget asking the same question of the same trace text with the same judge reuses the stored verdict instead of paying for a new judge call. Off by default; enable per project or organization via a targeting rule. Off, nothing reads or writes eval_results and every judgement is made as today. The usage report counts judged results only for organizations with it on.",
   },
   {
     key: "release_instant_evals_own_decision_model",
@@ -230,6 +242,13 @@ export const FEATURE_FLAGS = [
       "Gates the whole LangWatchQL surface: the Custom query workbench UI, the analytics.lwql tRPC endpoints and building widgets on a dashboard. Off by default on LangWatch Cloud, where targeting rules and the operator store roll it out. On by default on a self-hosted install; an operator switches it off per project or organization with a targeting rule. An install whose LangWatchQL backend is not provisioned refuses each query by name (lwql_not_provisioned) instead of running it.",
   },
   {
+    key: "release_langwatch_models_api",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "LangWatch models on the gateway: a LangWatch API key holding models:call lists LangWatch's own models with prices and calls System One and the PII endpoints. Off by default; enable per organization with a targeting rule.",
+  },
+  {
     key: "release_ui_ai_gateway_menu_enabled",
     scope: "PRODUCT",
     defaultValue: true,
@@ -254,9 +273,9 @@ export const FEATURE_FLAGS = [
   {
     key: SCENARIO_CONNECTOR_FLAG_KEY,
     scope: "PRODUCT",
-    defaultValue: false,
+    defaultValue: true,
     description:
-      "Runs a Scenario Connector agent's setup, call and teardown blocks in the code runner (ADR-194). Off by default on cloud and self-hosted; turn it on per project (or organization) with a targeting rule, or for a whole install with RELEASE_SCENARIO_CONNECTOR_STEPS. On, the Scenario Connector card shows in the new-agent list. Off, the card is hidden and a run of a connector agent records that connector steps are not released for the project, ends as an error and is not scored, and no block reaches the code runner.",
+      "Runs a Scenario Connector agent's setup, call and teardown blocks in the code runner (ADR-194). On by default on cloud and self-hosted; it stays only as a kill switch, turned off per project (or organization) with a targeting rule, or for a whole install with RELEASE_SCENARIO_CONNECTOR_STEPS=0. On, the Scenario Connector card shows in the new-agent list. Off, the card is hidden and a run of a connector agent records that connector steps are not released for the project, ends as an error and is not scored, and no block reaches the code runner.",
   },
   {
     key: "release_voice_agents_enabled",
@@ -390,7 +409,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Opens the Insights inbox (/[project]/insights): each person's own saved insights for the project, which only they read, in Inbox, Stale and Archived folders, the sidebar entry with its unread count, the topbar bell, and 'Save as insight' under a Langy answer (spec: modules/insight/specs/insight-inbox.feature). Default off; while off the page answers not-found, the chrome shows nothing and every insights procedure refuses with insights_not_enabled. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_insights.",
+      "Opens the Insights inbox (/[project]/insights): each person's own saved insights for the project, which only they read, in Inbox, Stale and Archived folders, the LLM Ops sidebar entry with its unread count, and the topbar bell (spec: modules/insight/specs/insight-inbox.feature). Default off; while off the page answers not-found, the chrome shows nothing and every insights procedure refuses with insights_not_enabled. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_insights.",
   },
   {
     key: "release_braids",

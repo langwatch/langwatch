@@ -4,15 +4,15 @@
  * same one; each says what a card's button does.
  */
 
-import { Box, Button, Grid, Heading, Text, VStack } from "@langwatch/design-system/primitives";
-import { type ReactNode, useId } from "react";
-
 import {
   type CatalogueFilters,
   filterCatalogue,
   NO_CATALOGUE_FILTERS,
   trunkCounts,
-} from "../../model/catalogue-filter.ts";
+} from "@langwatch/analytics-catalogue";
+import { Box, Button, Grid, Heading, Text, VStack } from "@langwatch/design-system/primitives";
+import { type ReactNode, useId } from "react";
+
 import {
   finderPool,
   type LibraryTemplate,

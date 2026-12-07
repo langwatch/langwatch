@@ -1,52 +1,138 @@
-import { ConcurrencyLimiter } from "@langwatch/limiter";
+import { ConcurrencyLimiter, QueueFullError } from "@langwatch/limiter";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
-import { failureOutcomeOf, MODEL_CALL_RULES } from "../rules/pii-redaction-model.rules.ts";
+import {
+  failureOutcomeOf,
+  MODEL_CALL_RULES,
+  type SplitRunRules,
+} from "../rules/pii-redaction-model.rules.ts";
 import {
   PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS,
   type PieceAnswer,
   pieceTextOf,
   type SplitCall,
 } from "../rules/pii-redaction-split.rules.ts";
+import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
+import type { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
-/** How a split span's calls ended: every answer, or the first failure that ends the span. */
-type SplitOutcome =
-  | Readonly<{ kind: "answered"; answers: PieceAnswer[]; callDurationsMs: number[] }>
-  | Readonly<{ kind: "failed"; reason: "timeout" | "throttled" | "error"; error?: unknown }>;
+/** Why a run ended without every answer. */
+type SplitFailureReason = "timeout" | "throttled" | "error" | "breaker_open" | "busy";
 
-/** What a split span's calls send of its batch. */
+/**
+ * How a text's split calls ended: every answer, or why not. `reason` is the failed piece's first
+ * failure and `retryOutcome` its last; `atDeadline`: the deadline ended it, waiting for `reason`.
+ */
+export type SplitOutcome =
+  | Readonly<{
+      kind: "answered";
+      answers: PieceAnswer[];
+      callDurationsMs: number[];
+      retried: boolean;
+    }>
+  | Readonly<{
+      kind: "failed";
+      reason: SplitFailureReason;
+      retried: boolean;
+      retryOutcome?: SplitFailureReason;
+      atDeadline?: true;
+      error?: unknown;
+    }>;
+
+/** What a run's calls send of its batch. */
 type SplitCallsInput = {
   texts: readonly string[];
   piiRedactionLevel: PIIRedactionLevel;
   entities?: readonly string[] | undefined;
+  /** An evaluator's threshold (ADR-213); a redaction span keeps the exchange's default. */
+  minThreshold?: number | undefined;
   projectId?: string | undefined;
 };
 
 /** Split slots a process has: the split row of the context table (ADR-207 decision 9). */
 const SPLIT_SLOTS = MODEL_CALL_RULES.split.slots ?? 0;
 
+/** Calls that may wait for a split slot at once: eight for each of 1,250 long texts. */
+const SPLIT_QUEUE = 10_000;
+
+/** A try the model did not answer. */
+type FailedCall = Readonly<{
+  kind: "failed";
+  reason: "timeout" | "throttled" | "error";
+  error: unknown;
+}>;
+
+/** A try that was not sent: the breaker is open, the slot queue is full, or the run is over. */
+type UnsentCall = Readonly<{ kind: "refused" | "full" | "over" }>;
+
+/** One try of a piece. */
+type CallOutcome =
+  | Readonly<{ kind: "answered"; answers: PieceAnswer[]; durationMs: number }>
+  | FailedCall
+  | UnsentCall;
+
+/** One text's or span's calls, as its workers share them. */
+type SplitRun = {
+  readonly input: SplitCallsInput;
+  readonly calls: readonly SplitCall[];
+  readonly rules: SplitRunRules;
+  readonly slots: ConcurrencyLimiter;
+  readonly isReadable: (answer: PieceAnswer) => boolean;
+  readonly answers: PieceAnswer[];
+  readonly callDurationsMs: number[];
+  next: number;
+  ended: boolean;
+  dispatched: boolean;
+  retried: boolean;
+  /** Workers the open breaker holds back now. */
+  heldByBreaker: number;
+  /** Aborts at the deadline: calls in flight stop, and their failure blames nothing. */
+  readonly deadline: AbortSignal;
+  /** Aborts once the run ended, so its waits stop; a call in flight is left to finish. */
+  readonly over: AbortController;
+  readonly end: (outcome: SplitOutcome) => void;
+};
+
 /**
- * A split span's calls to the one model endpoint (ADR-207) over the process's split slots: the
- * free slots taken at once, never waited for, and one budget for every call of the span.
+ * A long text's calls to the one model endpoint (ADR-207) over the process's split slots. Each
+ * call waits for a slot of its own, so long texts share the slots in turn, and a failed piece is
+ * tried again by itself. Redaction spans and evaluator checks differ only by their rules.
  */
 export class PiiRedactionSplitCallsService {
   static create(input: {
     model: PresidioRedactionService;
+    breakers: PiiRedactionModelBreakersService;
+    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
     slots?: ConcurrencyLimiter | undefined;
   }): PiiRedactionSplitCallsService {
     return new PiiRedactionSplitCallsService({
-      model: input.model,
-      slots: input.slots ?? new ConcurrencyLimiter({ maxConcurrent: SPLIT_SLOTS, maxQueued: 0 }),
+      ...input,
+      slots:
+        input.slots ??
+        new ConcurrencyLimiter({ maxConcurrent: SPLIT_SLOTS, maxQueued: SPLIT_QUEUE }),
     });
   }
 
   private readonly model: PresidioRedactionService;
-  /** Per process: the split calls in flight, the same slots for every span (decision 9). */
+  private readonly breakers: PiiRedactionModelBreakersService;
+  private readonly metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
+  /** Per process: the split calls in flight, the same slots for every text (decision 9). */
   private readonly slots: ConcurrencyLimiter;
+  /** A channel that cannot split (ADR-207 decision 8) takes an evaluator's calls one by one. */
+  private readonly oneAtATime = new ConcurrencyLimiter({
+    maxConcurrent: 1,
+    maxQueued: SPLIT_QUEUE,
+  });
 
-  private constructor(input: { model: PresidioRedactionService; slots: ConcurrencyLimiter }) {
+  private constructor(input: {
+    model: PresidioRedactionService;
+    breakers: PiiRedactionModelBreakersService;
+    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
+    slots: ConcurrencyLimiter;
+  }) {
     this.model = input.model;
+    this.breakers = input.breakers;
+    this.metrics = input.metrics;
     this.slots = input.slots;
   }
 
@@ -55,113 +141,248 @@ export class PiiRedactionSplitCallsService {
     return this.model.canSplit();
   }
 
-  /** How many split slots are free now. */
-  freeSlots(): number {
-    return this.slots.capacity() - this.slots.stats().inFlight;
-  }
-
   /**
-   * The span's calls over `slots` slots it takes now, each slot running calls one after another.
-   * Resolves at the first failure or the budget's end; calls still running finish on their own.
+   * Every call of one text or span. Resolves with all the answers, at the first piece that used
+   * up its tries, or as `deadline` aborts; a sibling call still running keeps its slot meanwhile.
    */
   run({
     input,
     calls,
-    slots,
-    onUnavailable,
+    deadline,
+    rules,
+    isReadable = () => true,
   }: {
     input: SplitCallsInput;
     calls: readonly SplitCall[];
-    slots: number;
-    onUnavailable: () => void;
+    deadline: AbortSignal;
+    rules: SplitRunRules;
+    /** Whether an answer can be used; one that cannot counts as the model refusing the piece. */
+    isReadable?: (answer: PieceAnswer) => boolean;
   }): Promise<SplitOutcome> {
-    const model = this.model;
-    const abort = new AbortController();
-    return new Promise<SplitOutcome>((resolve) => {
+    return new Promise((resolve) => {
+      const over = new AbortController();
+      const slots = this.canSplit() ? this.slots : this.oneAtATime;
       const run: SplitRun = {
+        input,
         calls,
-        next: 0,
+        rules,
+        slots,
+        isReadable,
         answers: [],
         callDurationsMs: [],
+        next: 0,
         ended: false,
-        onUnavailable,
-        answer: (splitCall) =>
-          model.answers({
-            pieces: splitCall.pieces,
-            textOf: (piece) => pieceTextOf({ texts: input.texts, piece }),
-            piiRedactionLevel: input.piiRedactionLevel,
-            entities: input.entities,
-            projectId: input.projectId,
-            signal: abort.signal,
-          }),
+        dispatched: false,
+        retried: false,
+        heldByBreaker: 0,
+        deadline,
+        over,
         end: (outcome) => {
           if (run.ended) return;
           run.ended = true;
-          clearTimeout(budget);
-          if (outcome.kind === "failed" && outcome.reason === "timeout") abort.abort();
+          deadline.removeEventListener("abort", onDeadline);
+          over.abort();
           resolve(outcome);
         },
       };
-      const budget = setTimeout(
-        () => run.end({ kind: "failed", reason: "timeout" }),
-        MODEL_CALL_RULES.split.budgetMs,
-      );
-      for (let slot = 0; slot < slots; slot++) {
-        void this.slots.run({ task: () => runSplitSlot(run) }).catch(() => void 0);
-      }
+      const onDeadline = () => run.end(outcomeAtDeadline(run));
+      if (deadline.aborted) return onDeadline();
+      deadline.addEventListener("abort", onDeadline, { once: true });
+      if (slots.stats().inFlight >= slots.capacity()) this.metrics.modelPressure("slot_wait");
+      const workers = Math.min(slots.capacity(), calls.length);
+      for (let worker = 0; worker < workers; worker++) void this.#work(run);
+      if (workers === 0) endIfAnswered(run);
     });
   }
-}
 
-/** One split span's calls as its slots share them. */
-type SplitRun = {
-  readonly calls: readonly SplitCall[];
-  next: number;
-  readonly answers: PieceAnswer[];
-  readonly callDurationsMs: number[];
-  ended: boolean;
-  readonly answer: (call: SplitCall) => Promise<PieceAnswer[]>;
-  readonly end: (outcome: SplitOutcome) => void;
-  /** A call timed out or was throttled, even after the span ended: the breaker must hear it. */
-  readonly onUnavailable: () => void;
-};
+  /** One worker: the run's next piece, each on a slot of its own, until none is left. */
+  async #work(run: SplitRun): Promise<void> {
+    while (!run.ended && run.next < run.calls.length) {
+      const splitCall = run.calls[run.next++];
+      if (splitCall) await this.#answerPiece({ run, splitCall });
+    }
+  }
 
-/** One slot: the span's next call until none is left, the span ended or a call failed. */
-async function runSplitSlot(run: SplitRun): Promise<void> {
-  while (!run.ended && run.next < run.calls.length) {
-    const splitCall = run.calls[run.next++];
-    if (!splitCall || !(await runSplitCall({ run, splitCall }))) return;
+  /** One piece until it is answered, its tries are used up or the run is over. */
+  async #answerPiece({ run, splitCall }: { run: SplitRun; splitCall: SplitCall }): Promise<void> {
+    const failures: FailedCall[] = [];
+    while (!run.ended) {
+      const outcome = await this.#onSlot({ run, splitCall, isRetry: failures.length > 0 });
+      if (run.ended || outcome.kind === "over") return;
+      if (outcome.kind === "answered") {
+        if (failures.length > 0) this.metrics.modelPressure("retry_succeeded");
+        run.answers.push(...outcome.answers);
+        run.callDurationsMs.push(outcome.durationMs);
+        return endIfAnswered(run);
+      }
+      if (outcome.kind === "failed") failures.push(outcome);
+      await this.#waitOrEnd({ run, outcome, failures });
+    }
+  }
+
+  /**
+   * What an unanswered try leads to: the wait before the next one, or the run's end. An open
+   * breaker ends an evaluator check; a redaction span waits for it, which is not a try.
+   */
+  async #waitOrEnd({
+    run,
+    outcome,
+    failures,
+  }: {
+    run: SplitRun;
+    outcome: FailedCall | UnsentCall;
+    failures: readonly FailedCall[];
+  }): Promise<void> {
+    if (outcome.kind === "failed") {
+      if (failures.length >= run.rules.triesPerPiece) return run.end(failedRun({ run, failures }));
+      if (outcome.reason === "throttled") await throttleWait({ run, failures: failures.length });
+      return;
+    }
+    if (outcome.kind === "refused" && run.rules.waitsForBreaker) {
+      run.heldByBreaker++;
+      await this.breakers.waitToAsk({ kind: "split", signal: run.over.signal });
+      run.heldByBreaker--;
+      return;
+    }
+    const stopped = outcome.kind === "full" ? "busy" : "breaker_open";
+    run.end(failedRun({ run, failures, stopped }));
+  }
+
+  /**
+   * One try on one slot, waited for in the queue unless the breaker is open or opens meanwhile.
+   * Settles as the call does; the slot stays taken after a call our abort rejected until the
+   * model's own deadline has passed, so no slot counts as free what the model may still run.
+   */
+  #onSlot({
+    run,
+    splitCall,
+    isRetry,
+  }: {
+    run: SplitRun;
+    splitCall: SplitCall;
+    isRetry: boolean;
+  }): Promise<CallOutcome> {
+    if (this.breakers.isRefusing("split")) return Promise.resolve({ kind: "refused" });
+    return new Promise((settle) => {
+      const queued = new AbortController();
+      const leave = () => queued.abort();
+      const stopListening = this.breakers.onOpen({ kind: "split", listener: leave });
+      run.over.signal.addEventListener("abort", leave, { once: true });
+      const left = () => {
+        stopListening();
+        run.over.signal.removeEventListener("abort", leave);
+      };
+      const task = async () => {
+        left();
+        // Monotonic, as the single call's: a wall-clock step never makes a duration or hold wrong.
+        const startedAt = performance.now();
+        const outcome = await this.#call({ run, splitCall, isRetry, startedAt });
+        settle(outcome);
+        const cut =
+          outcome.kind === "failed" && (outcome.reason === "timeout" || run.deadline.aborted);
+        const holdMs = startedAt + PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS - performance.now();
+        if (cut && holdMs > 0) await new Promise((wake) => setTimeout(wake, holdMs));
+      };
+      run.slots.run({ task, signal: queued.signal }).catch((error: unknown) => {
+        left();
+        if (error instanceof QueueFullError) return settle({ kind: "full" });
+        settle({ kind: run.ended ? "over" : "refused" });
+      });
+    });
+  }
+
+  /** The call itself, if the breaker admits it now; its end settles the breaker. */
+  async #call({
+    run,
+    splitCall,
+    isRetry,
+    startedAt,
+  }: {
+    run: SplitRun;
+    splitCall: SplitCall;
+    isRetry: boolean;
+    startedAt: number;
+  }): Promise<CallOutcome> {
+    if (run.ended) return { kind: "over" };
+    const admission = this.breakers.admit("split");
+    if (admission === "refused") return { kind: "refused" };
+    run.dispatched = true;
+    if (isRetry) {
+      run.retried = true;
+      this.metrics.modelPressure("retry");
+    }
+    try {
+      const answers = await this.model.answers({
+        ...run.input,
+        pieces: splitCall.pieces,
+        textOf: (piece) => pieceTextOf({ texts: run.input.texts, piece }),
+        signal: run.deadline,
+        oneAtATime: run.slots === this.oneAtATime,
+      });
+      this.breakers.settle({ kind: "split", admission, unavailable: false });
+      if (!answers.every(run.isReadable)) {
+        return { kind: "failed", reason: "error", error: new Error("unreadable model answer") };
+      }
+      return { kind: "answered", answers, durationMs: Math.round(performance.now() - startedAt) };
+    } catch (error) {
+      const reason = failureOutcomeOf(error);
+      // A call the run's own deadline cut says nothing about the model.
+      if (run.deadline.aborted) {
+        this.breakers.release({ kind: "split", admission });
+      } else {
+        this.breakers.settle({ kind: "split", admission, unavailable: reason !== "error" });
+      }
+      return { kind: "failed", reason, error };
+    }
   }
 }
 
-/**
- * One call; false when it failed. A call our abort rejected keeps its slot until the model's
- * own deadline has passed, so the slots never count as free what the model may still run.
- */
-async function runSplitCall({
+/** Ends the run once every call is answered: one answer per piece, or the call had thrown. */
+function endIfAnswered(run: SplitRun): void {
+  if (run.callDurationsMs.length < run.calls.length) return;
+  const { answers, callDurationsMs, retried } = run;
+  run.end({ kind: "answered", answers, callDurationsMs, retried });
+}
+
+/** A run whose piece is out of tries, or `stopped` before its next one. */
+function failedRun({
   run,
-  splitCall,
+  failures,
+  stopped,
 }: {
   run: SplitRun;
-  splitCall: SplitCall;
-}): Promise<boolean> {
-  // Monotonic, as the single call's: a wall-clock step never makes a duration or a hold wrong.
-  const startedAt = performance.now();
-  try {
-    // One answer per piece, or `answers` threw: a missing one fails the span, never stores raw.
-    const answered = await run.answer(splitCall);
-    run.callDurationsMs.push(Math.round(performance.now() - startedAt));
-    run.answers.push(...answered);
-    if (run.callDurationsMs.length === run.calls.length) {
-      run.end({ kind: "answered", answers: run.answers, callDurationsMs: run.callDurationsMs });
-    }
-    return true;
-  } catch (error) {
-    const reason = failureOutcomeOf(error);
-    if (reason !== "error") run.onUnavailable();
-    run.end({ kind: "failed", reason, error });
-    const holdMs = startedAt + PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS - performance.now();
-    if (reason === "timeout" && holdMs > 0) await new Promise((wake) => setTimeout(wake, holdMs));
-    return false;
-  }
+  failures: readonly FailedCall[];
+  stopped?: "busy" | "breaker_open";
+}): SplitOutcome {
+  const [first] = failures;
+  const last = stopped ?? failures.at(-1)?.reason;
+  return {
+    kind: "failed",
+    reason: first?.reason ?? stopped ?? "error",
+    retried: run.retried,
+    ...(failures.length > 0 && run.retried && last ? { retryOutcome: last } : {}),
+    ...(first ? { error: first.error } : {}),
+  };
+}
+
+/** What held a run back as its deadline passed: the breaker, the slots, or its own calls. */
+function outcomeAtDeadline(run: SplitRun): SplitOutcome {
+  const unsent = run.dispatched ? "timeout" : "busy";
+  const reason = run.heldByBreaker > 0 ? "breaker_open" : unsent;
+  return { kind: "failed", reason, retried: run.retried, atDeadline: true };
+}
+
+/** The wait before a throttled piece is sent again: doubling, jittered, over when the run is. */
+function throttleWait({ run, failures }: { run: SplitRun; failures: number }): Promise<void> {
+  const baseMs = run.rules.throttleWaitMs * 2 ** (failures - 1);
+  if (baseMs === 0 || run.ended) return Promise.resolve();
+  return new Promise((wake) => {
+    const done = () => {
+      clearTimeout(timer);
+      run.over.signal.removeEventListener("abort", done);
+      wake();
+    };
+    const timer = setTimeout(done, baseMs * (1 + Math.random()));
+    run.over.signal.addEventListener("abort", done, { once: true });
+  });
 }

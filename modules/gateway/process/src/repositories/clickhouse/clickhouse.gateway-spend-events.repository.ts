@@ -1,4 +1,4 @@
-import type { IdBoundOptions } from "@langwatch/clickhouse-client";
+import type { ClickHouseQueryClient, IdBoundOptions } from "@langwatch/clickhouse-client";
 import {
   type GatewaySpendDay,
   type GatewayUsageCount,
@@ -50,8 +50,15 @@ const usageRowsSchema = z.array(
   z.object({ Total: z.string(), SpendNanoUsd: z.string(), FirstMs: z.string() }),
 );
 const TABLE = "gateway_spend" as const;
+/** Project ids per daily statement: about 38 KB of parameter, under the field cap. */
+const DAILY_READ_CHUNK = 1_000;
+/** Request ids per erasure statement: ids may run long, and one parameter caps at 128 KiB. */
+const ERASURE_CHUNK = 500;
+/** A row version still holding what the caller sent about its end user. */
+const HOLDS_CALLER_DATA = "(EndUserId != '' OR Metadata != '' OR notEmpty(Labels))";
 const dailyKeyRowsSchema = z.array(
   z.object({
+    TenantId: z.string(),
     DayMs: z.string(),
     VirtualKeyId: z.string(),
     ProviderKey: z.string(),
@@ -184,13 +191,113 @@ const spendVirtualKeyRowsSchema = z.array(
 const utcDayStartMs = (day: string): number =>
   Temporal.Instant.from(`${day}T00:00:00.000Z`).epochMilliseconds;
 
+/** Each id once, in statement-sized groups. */
+function erasureChunks(ids: readonly string[]): string[][] {
+  const unique = [...new Set(ids)];
+  return Array.from({ length: Math.ceil(unique.length / ERASURE_CHUNK) }, (_, index) =>
+    unique.slice(index * ERASURE_CHUNK, (index + 1) * ERASURE_CHUNK),
+  );
+}
+
 export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRepository {
-  static create(resolveClient: GatewayClickHouseResolver): ClickHouseGatewaySpendEventsRepository {
-    return new ClickHouseGatewaySpendEventsRepository(resolveClient);
+  static create(
+    resolveClient: GatewayClickHouseResolver,
+    erasureClient?: ClickHouseQueryClient,
+  ): ClickHouseGatewaySpendEventsRepository {
+    return new ClickHouseGatewaySpendEventsRepository(resolveClient, erasureClient);
   }
 
-  constructor(private readonly resolveClient: GatewayClickHouseResolver) {
+  constructor(
+    private readonly resolveClient: GatewayClickHouseResolver,
+    /** The routed client a GDPR erasure mutates through; absent, an erasure throws. */
+    private readonly erasureClient?: ClickHouseQueryClient,
+  ) {
     super();
+  }
+
+  async findRequestIdsOfTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]> {
+    const { rows } = await this.erasure().query<{ gatewayRequestId: string }>({
+      tenantId,
+      table: TABLE,
+      kind: "read",
+      sql: `
+        SELECT DISTINCT GatewayRequestId AS gatewayRequestId
+        FROM ${TABLE}
+        WHERE TenantId = {tenantId:String}
+          AND TraceId IN {traceIds:Array(String)}
+          AND TraceId != ''
+      `,
+      params: { tenantId, traceIds: [...traceIds] },
+      // An erasure must reach a trace's rows however old they are.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return rows.map((row) => row.gatewayRequestId);
+  }
+
+  async findRequestIdsHoldingCallerData({
+    tenantId,
+    gatewayRequestIds,
+  }: {
+    tenantId: string;
+    gatewayRequestIds: readonly string[];
+  }): Promise<string[]> {
+    const holding: string[] = [];
+    for (const requestIds of erasureChunks(gatewayRequestIds)) {
+      const { rows } = await this.erasure().query<{ gatewayRequestId: string }>({
+        tenantId,
+        table: TABLE,
+        kind: "read",
+        // ID_BOUND_SKIP: an erasure must see every row, indexed or not.
+        sql: `
+          SELECT DISTINCT GatewayRequestId AS gatewayRequestId
+          FROM ${TABLE}
+          WHERE TenantId = {tenantId:String}
+            AND GatewayRequestId IN {requestIds:Array(String)}
+            AND ${HOLDS_CALLER_DATA}
+        `,
+        params: { tenantId, requestIds },
+        // Reads by the sort key; an erasure takes the rows however old they are.
+        SKIP_COLD_SCAN_CHECK: true,
+      });
+      holding.push(...rows.map((row) => row.gatewayRequestId));
+    }
+    return holding;
+  }
+
+  async clearCallerData({
+    tenantId,
+    gatewayRequestIds,
+  }: {
+    tenantId: string;
+    gatewayRequestIds: readonly string[];
+  }): Promise<void> {
+    const holding = await this.findRequestIdsHoldingCallerData({ tenantId, gatewayRequestIds });
+    for (const requestIds of erasureChunks(holding)) {
+      await this.erasure().command({
+        tenantId,
+        table: TABLE,
+        kind: "write",
+        sql:
+          `ALTER TABLE ${TABLE} UPDATE EndUserId = '', Metadata = '', Labels = [] ` +
+          "WHERE TenantId = {tenantId:String} " +
+          `AND GatewayRequestId IN {requestIds:Array(String)} AND ${HOLDS_CALLER_DATA}`,
+        params: { tenantId, requestIds },
+        settings: { mutations_sync: 2 },
+      });
+    }
+  }
+
+  private erasure(): ClickHouseQueryClient {
+    if (!this.erasureClient) {
+      throw new Error("The gateway spend repository was built without its routed client");
+    }
+    return this.erasureClient;
   }
 
   /**
@@ -1222,7 +1329,10 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
     };
   }
 
-  /** Per project, so each read routes to the tenant's server; FINAL for the latest status. */
+  /**
+   * One organisation's projects, one tenant-set statement per chunk of them, one chunk after
+   * another so a large organisation never floods the queue; FINAL for the latest status.
+   */
   async findDailyKeySpend({
     projectIds,
     since,
@@ -1232,36 +1342,41 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
     since: number;
     until: number;
   }): Promise<GatewayDailyKeySpend[]> {
-    const perProject = await Promise.all(
-      [...new Set(projectIds)].map(async (tenantId) => {
-        const client = await this.resolveClient(tenantId);
-        const result = await client.query({
-          query: `
-            SELECT toString(toUnixTimestamp(toStartOfDay(OccurredAt, 'UTC')) * 1000) AS DayMs,
-                   VirtualKeyId,
-                   ProviderKey,
-                   toString(count()) AS Requests,
-                   toString(countIf(Status = 'failed')) AS Failed,
-                   toString(sum(CostNanoUSD)) AS SpendNanoUsd
-            FROM ${TABLE} FINAL
-            WHERE TenantId = {tenantId:String}
-              AND OccurredAt >= fromUnixTimestamp64Milli({since:Int64})
-              AND OccurredAt < fromUnixTimestamp64Milli({until:Int64})
-            GROUP BY DayMs, VirtualKeyId, ProviderKey`,
-          query_params: { tenantId, since, until },
-          format: "JSONEachRow",
-        });
-        return dailyKeyRowsSchema.parse(await result.json()).map((row) => ({
-          projectId: tenantId,
+    const unique = [...new Set(projectIds)];
+    const days: GatewayDailyKeySpend[] = [];
+    for (let start = 0; start < unique.length; start += DAILY_READ_CHUNK) {
+      const tenantIds = unique.slice(start, start + DAILY_READ_CHUNK);
+      const client = await this.resolveClient(tenantIds[0]!);
+      const result = await client.query({
+        query: `
+          SELECT TenantId,
+                 toString(toUnixTimestamp(toStartOfDay(OccurredAt, 'UTC')) * 1000) AS DayMs,
+                 VirtualKeyId,
+                 ProviderKey,
+                 toString(count()) AS Requests,
+                 toString(countIf(Status = 'failed')) AS Failed,
+                 toString(sum(CostNanoUSD)) AS SpendNanoUsd
+          FROM ${TABLE} FINAL
+          WHERE TenantId IN ({tenantIds:Array(String)})
+            AND OccurredAt >= fromUnixTimestamp64Milli({since:Int64})
+            AND OccurredAt < fromUnixTimestamp64Milli({until:Int64})
+          GROUP BY TenantId, DayMs, VirtualKeyId, ProviderKey`,
+        query_params: { tenantIds, since, until },
+        format: "JSONEachRow",
+        tenantIds,
+      });
+      for (const row of dailyKeyRowsSchema.parse(await result.json())) {
+        days.push({
+          projectId: row.TenantId,
           day: Number(row.DayMs),
           virtualKeyId: row.VirtualKeyId,
           providerId: row.ProviderKey,
           requests: Number.parseInt(row.Requests, 10),
           failedRequests: Number.parseInt(row.Failed, 10),
           spendUsd: Number(row.SpendNanoUsd) / NANO_PER_USD,
-        }));
-      }),
-    );
-    return perProject.flat();
+        });
+      }
+    }
+    return days;
   }
 }

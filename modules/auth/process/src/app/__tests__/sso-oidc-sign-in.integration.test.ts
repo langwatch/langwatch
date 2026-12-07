@@ -99,6 +99,7 @@ async function composedBetterAuth(provider: ServedOidcProvider): Promise<BetterA
         microsoft: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
+      turnstileSiteKey: undefined,
       isSaas: false,
       signInProviders: NO_SIGN_IN_PROVIDERS,
       signUpMode: "open",
@@ -119,6 +120,8 @@ async function composedBetterAuth(provider: ServedOidcProvider): Promise<BetterA
       identity: identityFor(provider),
       organizations: createApiFixture<OrganizationApi>({
         checkSignUp: async () => ({ allowed: true, via: "open" }),
+        screenSignUp: async () => ({ outcome: "off" }),
+        linkSignUpScreening: async () => undefined,
       }),
       entitlements: createApiFixture<EntitlementApi>(),
       notifications: createApiFixture<NotificationService>(),
@@ -131,7 +134,7 @@ async function composedBetterAuth(provider: ServedOidcProvider): Promise<BetterA
         record: async () => ({ id: "audit", occurredAt: 0 }),
       }),
     },
-    channels: MemoryAuthChannels.create({
+    channels: await MemoryAuthChannels.create({
       bound: { notifications: createApiFixture<NotificationService>() },
     }),
     resources: { own: () => undefined } as never,

@@ -39,6 +39,14 @@ export interface CliDeviceDirectory {
     projectRef: string;
     organizationId: string;
   }): Promise<AuthDirectoryProject>;
+  /** Every organization the person holds an enabled seat in. */
+  listActiveOrganizationIds(userId: string): Promise<string[]>;
+  /** Whether the account waits on sign-up review, as a credential mint asks it: fail-closed. */
+  isHeldForReview(params: { userId: string }): Promise<boolean>;
+  /** An unarchived project in whichever organization holds it; null when there is none. */
+  findLiveProjectAnywhere(
+    projectId: string,
+  ): Promise<(AuthDirectoryProject & { organizationId: string }) | null>;
 }
 
 interface CliDeviceDirectoryServiceDeps {
@@ -47,7 +55,13 @@ interface CliDeviceDirectoryServiceDeps {
   users: Pick<UserApi, "findById">;
   organizations: Pick<
     OrganizationApi,
-    "findBySsoDomain" | "findProvisioningSummary" | "getSessionPolicy" | "isMember" | "getMember"
+    | "findBySsoDomain"
+    | "findProvisioningSummary"
+    | "getSessionPolicy"
+    | "isMember"
+    | "getMember"
+    | "organizationIdsForMember"
+    | "isUnderReview"
   >;
   projects: CliDeviceProjects;
 }
@@ -126,6 +140,24 @@ export class CliDeviceDirectoryService implements CliDeviceDirectory {
       throw new ProjectNotFoundError();
     }
     return bindable(project);
+  }
+
+  async listActiveOrganizationIds(userId: string): Promise<string[]> {
+    const person = await this.deps.users.findById({ id: userId });
+    if (person === null || person.deactivatedAt !== null) return [];
+    return this.deps.organizations.organizationIdsForMember({ userId, activeOnly: true });
+  }
+
+  isHeldForReview({ userId }: { userId: string }): Promise<boolean> {
+    return this.deps.organizations.isUnderReview({ userId, failClosed: true });
+  }
+
+  async findLiveProjectAnywhere(
+    projectId: string,
+  ): Promise<(AuthDirectoryProject & { organizationId: string }) | null> {
+    const project = await this.deps.projects.findWithTeam(projectId);
+    if (project === null) return null;
+    return { ...bindable(project), organizationId: project.team.organizationId };
   }
 
   async getLiveProjectByRef(params: {

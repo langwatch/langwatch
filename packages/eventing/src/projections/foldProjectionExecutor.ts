@@ -10,7 +10,7 @@ import {
   incrementEsFoldStoreMissProbeTotal,
   observeEsFoldBlindReapplyEvents,
 } from "../metrics.ts";
-import { FoldStateNotVisibleError } from "../services/errorHandling.ts";
+import { ConfigurationError, FoldStateNotVisibleError } from "../services/errorHandling.ts";
 import {
   type EventLogPageCursor,
   eventLogPageCursorAfter,
@@ -1013,6 +1013,49 @@ export class FoldProjectionExecutor {
       ),
     );
     return state;
+  }
+
+  /**
+   * Refolds one aggregate from the events its log still holds after an erasure (ADR-217 §13). The
+   * old state is deleted first, so no older row version or cache entry keeps erased content. With
+   * no events left, a store that cannot delete refuses by name.
+   */
+  async refoldRemaining<State, E extends Event>(
+    projection: FoldProjectionDefinition<State, E>,
+    context: ProjectionStoreContext,
+  ): Promise<{ refolded: number }> {
+    if (!projection.eventLoader) {
+      throw new ConfigurationError(
+        "FoldProjectionExecutor.refoldRemaining",
+        `Fold "${projection.name}" has no event loader, so it cannot refold an aggregate.`,
+      );
+    }
+    const history = await projection.eventLoader({
+      tenantId: String(context.tenantId),
+      aggregateId: context.aggregateId,
+    });
+    const consumes = projectionConsumes<E, Event>(projection);
+    const events = uniqueByAppliedToken(history.filter(consumes)).toSorted((a, b) =>
+      compareFoldEvents(projection, a, b),
+    );
+    if (events.length === 0 && !projection.store.delete) {
+      throw new ConfigurationError(
+        "FoldProjectionExecutor.refoldRemaining",
+        `Fold "${projection.name}" has no events left for ${context.aggregateId} and its store cannot delete.`,
+      );
+    }
+    await projection.store.delete?.(context.aggregateId, context);
+    if (events.length === 0) return { refolded: 0 };
+    let state = projection.init();
+    for (const event of events) state = projection.apply(state, event);
+    await projection.store.store(
+      state,
+      withAppliedEventIds(
+        context,
+        mergeAppliedEventIds({ previous: [], applied: events.map(appliedTokenOf) }),
+      ),
+    );
+    return { refolded: events.length };
   }
 
   /**

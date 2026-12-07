@@ -7,6 +7,7 @@
 import type { ReportUsageForMonthCommandData } from "@langwatch/enterprise-billing-contract";
 import type { Command } from "@langwatch/eventing";
 import { createTenantId } from "@langwatch/eventing";
+import { nowInstant } from "@langwatch/time";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BillingCheckpointRepository } from "../../repositories/billing-checkpoint.repository.ts";
@@ -14,6 +15,7 @@ import { MemoryBillingCheckpointRepository } from "../../repositories/memory/mem
 import { MemoryBillingStore } from "../../repositories/memory/memory.billing.store.ts";
 import type { PriceLine } from "../../rules/price-line.rules.ts";
 import { PiiRedactionSpendQueryService } from "../../services/pii-redaction-spend-query.service.ts";
+import { ReportUsageForMonthCommandHandler } from "../report-usage-for-month.commands.ts";
 
 /** What the PII redaction spend read answers: the month's total and the moment it was read from. */
 type PiiRedactionSpendTotal = Awaited<
@@ -125,9 +127,19 @@ let countedEventId: string | undefined;
 let instantEvalMeterProvisioned = true;
 /** Whether the catalogue maps the PII redaction meter in the mode under test. */
 let piiRedactionMeterProvisioned = true;
-/** Both currencies' prices on each usage meter, as the report asks for either. */
-const INSTANT_EVAL_PRICES = ["GROWTH_INSTANT_EVAL_USD", "GROWTH_INSTANT_EVAL_EUR"];
-const PII_REDACTION_PRICES = ["GROWTH_PII_REDACTION_USD", "GROWTH_PII_REDACTION_EUR"];
+/** Every interval and currency price on each usage meter, as the report asks for any. */
+const INSTANT_EVAL_PRICES = [
+  "GROWTH_INSTANT_EVAL_USD",
+  "GROWTH_INSTANT_EVAL_EUR",
+  "GROWTH_INSTANT_EVAL_USD_ANNUAL",
+  "GROWTH_INSTANT_EVAL_EUR_ANNUAL",
+];
+const PII_REDACTION_PRICES = [
+  "GROWTH_PII_REDACTION_USD",
+  "GROWTH_PII_REDACTION_EUR",
+  "GROWTH_PII_REDACTION_USD_ANNUAL",
+  "GROWTH_PII_REDACTION_EUR_ANNUAL",
+];
 /** The prices the customer's subscription has no line on; every other price it carries. */
 let missingPrices: string[] = [];
 /** A priced line that carries no read start, so the month keeps its other bounds. */
@@ -203,12 +215,12 @@ function usageBilledOrg({
   };
 }
 
+/** A pending total written moments ago, still inside Stripe's identifier memory. */
+const WRITTEN_JUST_NOW = { pendingSinceMs: nowInstant().epochMilliseconds };
+
 async function createHandler({
   billingCheckpoints = mockBillingCheckpoints as any,
 }: { billingCheckpoints?: BillingCheckpointRepository } = {}) {
-  const { ReportUsageForMonthCommandHandler } =
-    await import("../report-usage-for-month.commands.ts");
-
   return new ReportUsageForMonthCommandHandler({
     organizations: mockOrganizations as any,
     billingCheckpoints,
@@ -472,6 +484,7 @@ describe("ReportUsageForMonthCommand", () => {
         lastReportedTotal: 5000,
         pendingReportedTotal: 4500,
         consecutiveFailures: 0,
+        ...WRITTEN_JUST_NOW,
       });
       mockReportUsageDelta.mockResolvedValue([{ reported: true }]);
       const handler = await createHandler();
@@ -569,6 +582,7 @@ describe("ReportUsageForMonthCommand", () => {
         pendingReportedTotal: 150,
         consecutiveFailures: 1,
         lastCountedEventId: "01K2000000000000000000000B",
+        ...WRITTEN_JUST_NOW,
       });
       countedTotal = 150;
       countedEventId = "01K2000000000000000000000B";
@@ -627,6 +641,7 @@ describe("ReportUsageForMonthCommand", () => {
         billingMonth: "2026-02",
         lastReportedTotal: 100,
         pendingReportedTotal: 150,
+        pendingSinceMs: expect.any(Number),
       });
 
       // Phase 2: confirms checkpoint
@@ -641,6 +656,76 @@ describe("ReportUsageForMonthCommand", () => {
       expect(mockSelfDispatch).toHaveBeenCalledWith(
         expect.objectContaining({ organizationId: "org-1" }),
       );
+    });
+  });
+
+  describe("given a pending total awaiting its confirm", () => {
+    const HOUR_MS = 60 * 60 * 1000;
+    const pendingFrom = (pendingSinceMs: number | null) => ({
+      lastReportedTotal: 100,
+      pendingReportedTotal: 150,
+      consecutiveFailures: 0,
+      lastCountedEventId: null,
+      pendingSinceMs,
+    });
+
+    beforeEach(() => {
+      mockOrganizations.getOrganizationForBilling.mockResolvedValue(usageBilledOrg());
+      mockReportUsageDelta.mockResolvedValue([{ reported: true }]);
+    });
+
+    /** @scenario "A pending total first written less than 23 hours ago is sent again" */
+    it("replays one first written 22 hours ago under its identifier", async () => {
+      mockBillingCheckpoints.findCheckpoint.mockResolvedValue(
+        pendingFrom(nowInstant().epochMilliseconds - 22 * HOUR_MS),
+      );
+      const handler = await createHandler();
+
+      await handler.handle(makeCommand());
+
+      expect(mockReportUsageDelta).toHaveBeenCalledWith(
+        expect.objectContaining({
+          events: [
+            expect.objectContaining({ value: 50, identifier: "org-1:2026-02:from:100:to:150" }),
+          ],
+        }),
+      );
+    });
+
+    /** @scenario "A pending total first written more than 23 hours ago is held for an operator" */
+    it("holds one first written 30 hours ago, sends nothing and raises the alarm", async () => {
+      mockBillingCheckpoints.findCheckpoint.mockResolvedValue(
+        pendingFrom(nowInstant().epochMilliseconds - 30 * HOUR_MS),
+      );
+      const handler = await createHandler();
+
+      await handler.handle(makeCommand());
+
+      expect(mockReportUsageDelta).not.toHaveBeenCalled();
+      expect(mockBillingCheckpoints.confirm).not.toHaveBeenCalled();
+      expect(mockBillingCheckpoints.clearPendingAndIncrementFailures).not.toHaveBeenCalled();
+      expect(mockCaptureException).toHaveBeenCalledWith(
+        expect.any(Error),
+        expect.objectContaining({
+          handler: "reportUsageForMonth",
+          organizationId: "org-1",
+          billingMonth: "2026-02",
+          meter: "langwatch_billable_events",
+          targetTotal: 150,
+        }),
+      );
+      expect(mockSelfDispatch).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A pending total with no recorded start is held for an operator" */
+    it("holds one written before its start was recorded", async () => {
+      mockBillingCheckpoints.findCheckpoint.mockResolvedValue(pendingFrom(null));
+      const handler = await createHandler();
+
+      await handler.handle(makeCommand());
+
+      expect(mockReportUsageDelta).not.toHaveBeenCalled();
+      expect(mockCaptureException).toHaveBeenCalled();
     });
   });
 
@@ -770,7 +855,12 @@ describe("ReportUsageForMonthCommand", () => {
       mockBillingCheckpoints.findCheckpoint.mockImplementation(
         async ({ meter }: { meter: string }) =>
           meter === "langwatch_instant_eval_usd"
-            ? { lastReportedTotal: 0, pendingReportedTotal: 3_000, consecutiveFailures: 0 }
+            ? {
+                lastReportedTotal: 0,
+                pendingReportedTotal: 3_000,
+                consecutiveFailures: 0,
+                ...WRITTEN_JUST_NOW,
+              }
             : null,
       );
       const handler = await createHandler();
@@ -1527,6 +1617,7 @@ describe("ReportUsageForMonthCommand", () => {
         lastReportedTotal: 100,
         pendingReportedTotal: 200,
         consecutiveFailures: 0,
+        ...WRITTEN_JUST_NOW,
       });
       mockReportUsageDelta.mockResolvedValue([{ reported: true }]);
       mockBillingCheckpoints.confirm.mockResolvedValue(undefined);
@@ -1851,7 +1942,12 @@ describe("ReportUsageForMonthCommand: the PII redaction price", () => {
       mockBillingCheckpoints.findCheckpoint.mockImplementation(
         async ({ meter }: { meter: string }) =>
           meter === "langwatch_pii_redaction_usd"
-            ? { lastReportedTotal: 0, pendingReportedTotal: 5_000, consecutiveFailures: 0 }
+            ? {
+                lastReportedTotal: 0,
+                pendingReportedTotal: 5_000,
+                consecutiveFailures: 0,
+                ...WRITTEN_JUST_NOW,
+              }
             : null,
       );
       mockQueryPiiRedactionSpendTotal.mockResolvedValue({ outcome: "counted", total: 5_000 });
@@ -1929,6 +2025,7 @@ describe("ReportUsageForMonthCommand: the PII redaction price", () => {
         meter,
         lastReportedTotal: 0,
         pendingReportedTotal: 5_000,
+        pendingSinceMs: WRITTEN_JUST_NOW.pendingSinceMs,
       });
       mockOrganizations.getOrganizationForBilling.mockResolvedValue(usageBilledOrg());
       if (eligible instanceof Error) mockQueryPiiRedactionSpendTotal.mockRejectedValue(eligible);

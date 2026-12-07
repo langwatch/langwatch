@@ -1,7 +1,9 @@
 import { nanoid } from "nanoid";
 
 import { safeDiagnosticError } from "../failureDiagnostic.ts";
+import type { JsonValue } from "../json.ts";
 import type { ProcessRef } from "../processManager.types.ts";
+import { holdsValueAt } from "./persistedPath.ts";
 import type {
   AppendIntentsResult,
   CallerTransaction,
@@ -13,6 +15,7 @@ import type {
   OutboxMessageIdentity,
   OutboxMessageRecord,
   PersistedProcessInstance,
+  PersistedRewrite,
   ProcessCommit,
   ProcessStore,
   ProcessTransaction,
@@ -72,6 +75,27 @@ function isRequeueTarget(
   if (message.processKey !== target.processKey) return false;
   if (message.status !== "dead") return false;
   return !target.messageKeyPrefix || message.messageKey.startsWith(target.messageKeyPrefix);
+}
+
+/** Whether a rewrite selects the row: by its instance, or by a value its JSON holds. */
+function isSelectedForRewrite({
+  row,
+  persisted,
+  writtenAt,
+  selection,
+}: {
+  row: ProcessRef;
+  persisted: JsonValue;
+  writtenAt: number;
+  selection: PersistedRewrite;
+}): boolean {
+  if (row.processName !== selection.processName) return false;
+  if (row.projectId !== selection.projectId) return false;
+  const { rows } = selection;
+  if ("processKeys" in rows) return rows.processKeys.includes(row.processKey);
+  if (writtenAt < rows.writtenSince) return false;
+  const values = new Set(rows.values);
+  return rows.paths.some((path) => holdsValueAt({ value: persisted, path, values }));
 }
 
 /**
@@ -555,5 +579,49 @@ export class InMemoryProcessStore implements ProcessStore {
       requeued++;
     }
     return requeued;
+  }
+
+  async rewriteInstanceStates(params: PersistedRewrite): Promise<{ rewritten: number }> {
+    let rewritten = 0;
+    for (const [key, instance] of this.instances) {
+      const state = instance.state as JsonValue;
+      const selected = isSelectedForRewrite({
+        row: instance.ref,
+        persisted: state,
+        writtenAt: instance.updatedAt,
+        selection: params,
+      });
+      const replacement = selected ? params.rewrite(state) : state;
+      if (replacement === state) continue;
+      this.instances.set(key, {
+        ...instance,
+        state: replacement,
+        revision: instance.revision + 1,
+      });
+      rewritten += 1;
+    }
+    return { rewritten };
+  }
+
+  async rewriteOutboxPayloads(
+    params: PersistedRewrite & { now: number },
+  ): Promise<{ rewritten: number; leased: number }> {
+    let rewritten = 0;
+    let leased = 0;
+    for (const message of this.messages.values()) {
+      const selected = isSelectedForRewrite({
+        row: message,
+        persisted: message.payload,
+        writtenAt: message.createdAt,
+        selection: params,
+      });
+      if (!selected) continue;
+      if (message.leasedUntil > params.now) leased += 1;
+      const replacement = params.rewrite(message.payload);
+      if (replacement === message.payload) continue;
+      message.payload = replacement;
+      rewritten += 1;
+    }
+    return { rewritten, leased };
   }
 }

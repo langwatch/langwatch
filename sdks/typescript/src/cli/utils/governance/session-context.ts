@@ -4,6 +4,13 @@
  * Kept separate from its two callers (hook, codex harvest) for testability.
  */
 
+import {
+  SESSION_ATTRIBUTES_ATTR,
+  SESSION_ATTRIBUTES_FROM_PROMPT_ATTR,
+  type SessionAttributes,
+  serializeSessionAttributes,
+} from "./session-attributes";
+
 /** The event every session-context record carries, on the record and as an attribute. */
 export const SESSION_CONTEXT_EVENT_NAME = "langwatch.session_context";
 
@@ -30,6 +37,20 @@ const SESSION_TITLE_ATTR = "langwatch.session.title";
  * invented. The platform folds it onto the title, above derived titles.
  */
 const SESSION_NAME_ATTR = "langwatch.session.name";
+
+/**
+ * The attribute that marks a session a tool ran for its own job (a summary,
+ * a side question): the platform keeps its row and cost and leaves it out
+ * of the Sessions list.
+ */
+const SESSION_AUXILIARY_ATTR = "langwatch.session.auxiliary";
+
+/**
+ * The attribute carrying the placeholder claude made up for an unnamed
+ * session. It is never a name: the platform drops it from a row an older
+ * hook titled with it.
+ */
+const SESSION_PLACEHOLDER_NAME_ATTR = "langwatch.session.placeholder_name";
 
 /** The most of a prompt or a name that becomes a session's title. */
 const MAX_PROMPT_TITLE_CHARS = 120;
@@ -170,12 +191,27 @@ function identityFrom(host: string, rawPath: string): RepositoryIdentity | null 
  */
 export function sessionContextFingerprint(
   { repository, branch, worktree }: SessionContext,
-  titles?: { title?: string | null; name?: string | null },
+  titles?: {
+    title?: string | null;
+    name?: string | null;
+    parentSessionId?: string | null;
+    auxiliary?: boolean;
+    placeholderName?: string | null;
+  },
 ): string {
   const repo = repository ? `${repository.host}/${repository.owner}/${repository.name}` : "";
   // The titles are part of the identity on purpose: a renamed session must
-  // re-post, or the rename never reaches the platform.
-  return `${repo}@${branch ?? ""}#${worktree ?? ""}!${titles?.title ?? ""}~${titles?.name ?? ""}`;
+  // re-post, or the rename never reaches the platform. The lineage fields come
+  // after a NUL as a JSON tuple, only when present, so a plain session keeps
+  // the fingerprint it had and no name can collide with them.
+  const legacy = `${repo}@${branch ?? ""}#${worktree ?? ""}!${titles?.title ?? ""}~${titles?.name ?? ""}`;
+  const lineage = [
+    titles?.parentSessionId ?? null,
+    titles?.auxiliary === true,
+    titles?.placeholderName ?? null,
+  ] as const;
+  const hasLineage = lineage[0] !== null || lineage[1] || lineage[2] !== null;
+  return hasLineage ? `${legacy}\u0000${JSON.stringify(lineage)}` : legacy;
 }
 
 /**
@@ -226,6 +262,10 @@ export function buildSessionContextLogPayload({
   title,
   name,
   parentSessionId,
+  auxiliary,
+  placeholderName,
+  attributes: customAttributes,
+  attributesFromPrompt = false,
 }: {
   sessionId: string;
   agent: string;
@@ -239,6 +279,17 @@ export function buildSessionContextLogPayload({
   name?: string | null;
   /** The session that spawned this one, for an agent whose telemetry names no parent. */
   parentSessionId?: string | null;
+  /** A session a tool ran for its own job, left out of the Sessions list. */
+  auxiliary?: boolean;
+  /** Claude's made-up placeholder for an unnamed session, so the platform can drop it. */
+  placeholderName?: string | null;
+  /**
+   * The custom attributes in effect from this record on, replacing the set
+   * before it. `{}` clears; absent leaves the set as it was.
+   */
+  attributes?: SessionAttributes | null;
+  /** The prompt hook's set, for the turn its prompt started. */
+  attributesFromPrompt?: boolean;
 }): OtlpLogsPayload {
   const attributes: OtlpKeyValue[] = [
     attribute({ key: "event.name", value: SESSION_CONTEXT_EVENT_NAME }),
@@ -269,6 +320,23 @@ export function buildSessionContextLogPayload({
   }
   if (parentSessionId) {
     attributes.push(attribute({ key: "parent_session_id", value: parentSessionId }));
+  }
+  if (auxiliary) {
+    attributes.push(attribute({ key: SESSION_AUXILIARY_ATTR, value: "true" }));
+  }
+  if (placeholderName) {
+    attributes.push(attribute({ key: SESSION_PLACEHOLDER_NAME_ATTR, value: placeholderName }));
+  }
+  if (customAttributes) {
+    attributes.push(
+      attribute({
+        key: SESSION_ATTRIBUTES_ATTR,
+        value: serializeSessionAttributes(customAttributes),
+      }),
+    );
+    if (attributesFromPrompt) {
+      attributes.push(attribute({ key: SESSION_ATTRIBUTES_FROM_PROMPT_ATTR, value: "true" }));
+    }
   }
 
   return {

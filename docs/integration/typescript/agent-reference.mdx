@@ -132,7 +132,7 @@ Values arrive validated against the declaration. A value the declaration refuses
 
 ### `agent.scenario.setup()` and `agent.scenario.teardown()`
 
-The object `connectAgent` returns has a `scenario` property that declares the hooks LangWatch calls around a scenario run. See [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) for when they run and how they fail.
+The object `connectAgent` returns has a `scenario` property that declares the hooks LangWatch calls around a scenario run. See [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) for when they run and how they fail, and [Test data](/agent-testing/best-practices/test-data) for what to create in them.
 
 ```typescript
 agent.scenario.setup(async (run, params) => {
@@ -146,7 +146,7 @@ agent.scenario.teardown(async (run, state, params) => {
 
 | Argument | Type | Value |
 |---|---|---|
-| `run` | `ScenarioRun` | `scenarioRunId`, `scenarioName` and `batchRunId` of the run, each optional |
+| `run` | `ScenarioRun` | `scenarioRunId`, `scenarioName` and `batchRunId` of the run, each optional, and `fixtures` (`ScenarioFixtures`): the scenario's fixture parameters keyed by name, absent when it has none |
 | `state` | `Record<string, unknown> \| null` | Teardown only: the latest state |
 | `params` | typed from `parameters` | The run's values for the parameters declared in `connectAgent` |
 

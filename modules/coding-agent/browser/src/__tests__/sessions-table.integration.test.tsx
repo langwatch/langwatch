@@ -474,7 +474,7 @@ describe("the personal Sessions table", () => {
   });
 
   describe("given sessions last updated at different times", () => {
-    /** @scenario "A period keeps only rows whose last update falls inside it" */
+    /** @scenario "A period keeps the sessions that worked inside it" */
     it("lists only the sessions last updated inside the chosen period", async () => {
       pinSessions([
         sessionRow({
@@ -501,6 +501,137 @@ describe("the personal Sessions table", () => {
 
       expect(screen.getByText("Worked on this morning")).toBeInTheDocument();
       expect(screen.queryByText("Untouched for a month")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("given a past period and a session that worked all through it", () => {
+    /** @scenario "A period keeps the sessions that worked inside it" */
+    it("keeps the session still running today and drops the one that stopped before", async () => {
+      pinSessions([
+        sessionRow({
+          sessionId: "long",
+          title: "Open since last month",
+          startedAtMs: Date.now() - 40 * DAY_MS,
+          lastEventOccurredAtMs: Date.now() - 60 * 60 * 1000,
+        }),
+        sessionRow({
+          sessionId: "stopped",
+          title: "Stopped a month ago",
+          startedAtMs: Date.now() - 31 * DAY_MS,
+          lastEventOccurredAtMs: Date.now() - 30 * DAY_MS,
+        }),
+      ]);
+      const user = userEvent.setup();
+      renderTable();
+
+      await user.click(screen.getByRole("button", { name: /all time/i }));
+      fireEvent.change(await screen.findByLabelText("Start date"), {
+        target: { value: localInputValue(Date.now() - 20 * DAY_MS) },
+      });
+      fireEvent.change(screen.getByLabelText("End date"), {
+        target: { value: localInputValue(Date.now() - 10 * DAY_MS) },
+      });
+
+      expect(await screen.findByText("Open since last month")).toBeInTheDocument();
+      expect(screen.queryByText("Stopped a month ago")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("given a period the server finds no session active in", () => {
+    /** @scenario "A picked period with no sessions keeps the toolbar to change it back" */
+    it("says no session matches and offers to clear the period, keeping the picker", async () => {
+      queryImpls["codingAgents.sessionsList"] = (input) => ({
+        data: (input as { usageWindow?: unknown }).usageWindow
+          ? []
+          : [
+              sessionRow({
+                sessionId: "cold",
+                title: "Untouched for a month",
+                lastEventOccurredAtMs: Date.now() - 40 * DAY_MS,
+                startedAtMs: Date.now() - 41 * DAY_MS,
+              }),
+            ],
+        isLoading: false,
+        isError: false,
+        isFetched: true,
+      });
+      const user = userEvent.setup();
+      renderTable();
+
+      await user.click(screen.getByRole("button", { name: /all time/i }));
+      await user.click(await screen.findByText("Last 7 days"));
+
+      expect(await screen.findByText("No sessions match")).toBeInTheDocument();
+      expect(screen.queryByText("No sessions recorded yet")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /last 7 days/i })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Clear filters" }));
+
+      expect(await screen.findByText("Untouched for a month")).toBeInTheDocument();
+    });
+  });
+
+  describe("given a session listed with its lifetime totals", () => {
+    /** @scenario "Picking a period asks for that period's totals and says so" */
+    it("asks for the picked period's totals and says the Total covers that period", async () => {
+      const inputs: unknown[] = [];
+      queryImpls["codingAgents.sessionsList"] = (input) => {
+        inputs.push(input);
+        return {
+          data: [
+            sessionRow({
+              lastEventOccurredAtMs: Date.now() - 60 * 60 * 1000,
+              startedAtMs: Date.now() - 90 * DAY_MS,
+            }),
+          ],
+          isLoading: false,
+          isError: false,
+          isFetched: true,
+        };
+      };
+      const user = userEvent.setup();
+      renderTable();
+
+      expect(inputs.at(-1)).toEqual({ projectId: expect.any(String), usageWindow: undefined });
+
+      await user.click(screen.getByRole("button", { name: /all time/i }));
+      await user.click(await screen.findByText("Last 7 days"));
+
+      const asked = inputs.at(-1) as { usageWindow?: { fromMs: number; toMs: number } };
+      expect(asked.usageWindow?.toMs).toBeGreaterThan(asked.usageWindow?.fromMs ?? Infinity);
+      expect(asked.usageWindow!.toMs - asked.usageWindow!.fromMs).toBeGreaterThan(6 * DAY_MS);
+      expect(asked.usageWindow!.toMs - asked.usageWindow!.fromMs).toBeLessThan(8 * DAY_MS);
+
+      await user.hover(screen.getByText("Peak 156.8K"));
+      expect(
+        await screen.findByText(/model calls consumed in the selected period/i),
+      ).toBeInTheDocument();
+    });
+
+    /** @scenario "The previous period's totals are not shown while the picked one loads" */
+    it("hides the previous totals behind a placeholder until the picked period answers", async () => {
+      queryImpls["codingAgents.sessionsList"] = (input) => ({
+        data: [
+          sessionRow({
+            title: "Open since spring",
+            lastEventOccurredAtMs: Date.now() - 60 * 60 * 1000,
+            startedAtMs: Date.now() - 90 * DAY_MS,
+          }),
+        ],
+        isLoading: false,
+        isError: false,
+        isPlaceholderData: (input as { usageWindow?: unknown }).usageWindow !== undefined,
+      });
+      const user = userEvent.setup();
+      renderTable();
+      expect(screen.getByText("Peak 156.8K")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /all time/i }));
+      await user.click(await screen.findByText("Last 7 days"));
+
+      expect(screen.getByText("Open since spring")).toBeInTheDocument();
+      expect(screen.getAllByTestId("session-usage-pending")).toHaveLength(2);
+      expect(screen.queryByText("Peak 156.8K")).not.toBeInTheDocument();
     });
   });
 
@@ -1001,3 +1132,10 @@ describe("the group project's Sessions table", () => {
     expect(screen.queryAllByTestId("coding-agent-session-project")).toEqual([]);
   });
 });
+
+/** A moment as the `yyyy-MM-ddTHH:mm` text a datetime-local input holds. */
+function localInputValue(ms: number): string {
+  const date = new Date(ms);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}

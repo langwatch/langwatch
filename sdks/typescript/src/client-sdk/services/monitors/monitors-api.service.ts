@@ -55,6 +55,8 @@ export class MonitorsApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "MonitorsApiError";
@@ -102,6 +104,7 @@ export class MonitorsApiService {
         `HTTP ${response.status}: ${message}`,
         options?.method ?? "GET",
         parsed,
+        response.status,
       );
     }
 

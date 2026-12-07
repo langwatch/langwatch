@@ -36,9 +36,10 @@ import {
 } from "@langwatch/coding-agent-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { GovernanceRestApi } from "@langwatch/enterprise-governance-contract";
-import type { EventingCommands, RetentionPolicyResolver } from "@langwatch/eventing";
+import type { EventingCommands, OwnEventStore, RetentionPolicyResolver } from "@langwatch/eventing";
 import { GithubApi, GithubPullRequestNotMappedError } from "@langwatch/github-contract";
 import { ValidationError } from "@langwatch/handled-error";
+import { MetricApi } from "@langwatch/metric-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
@@ -58,6 +59,7 @@ import {
   buildCodingAgentProjectMilestonesPipeline,
   type CodingAgentProjectMilestonesDefinition,
 } from "../eventing/coding-agent-project-milestones.pipeline.ts";
+import type { CodingAgentTraceErasurePipeline } from "../eventing/coding-agent-trace-erasure.pipeline.ts";
 import type { CodingAgentRepositories } from "../repositories/coding-agent.repositories.ts";
 import {
   gatePullRequestSessionTitles,
@@ -83,6 +85,7 @@ import { CodingAgentScopePermissionsService } from "../services/coding-agent-sco
 import type { CodingAgentScopeCaller } from "../services/coding-agent-scope-permissions.service.ts";
 import { CodingAgentSessionFactsService } from "../services/coding-agent-session-facts.service.ts";
 import { CodingAgentSessionGroupsReadService } from "../services/coding-agent-session-groups-read.service.ts";
+import { CodingAgentTraceErasureService } from "../services/coding-agent-trace-erasure.service.ts";
 import { CodingAgentViewerVisibilityService } from "../services/coding-agent-viewer-visibility.service.ts";
 import type { CodingAgentViewerVisibilityReader } from "../services/coding-agent-viewer-visibility.service.ts";
 import {
@@ -137,6 +140,7 @@ type CodingAgentDependencies = {
   projects: typeof ProjectApi;
   github: typeof GithubApi;
   traces: typeof TraceApi;
+  metrics: typeof MetricApi;
   retention: typeof DataRetentionApi;
   authz: typeof AuthzApi;
   organizations: typeof OrganizationApi;
@@ -164,6 +168,8 @@ export class CodingAgentModule implements CodingAgentApi {
     github: GithubApi,
     /** Claude-call classification the session fold prices cache writes by; Sessions lens pages. */
     traces: TraceApi,
+    /** What a session's cumulative metrics added inside a picked period. */
+    metrics: MetricApi,
     /** Owns the platform default retention a session's rows are stamped with, read lazily. */
     retention: DataRetentionApi,
     /** Decides both project cuts of a cross-project read in one batched ask. */
@@ -191,6 +197,7 @@ export class CodingAgentModule implements CodingAgentApi {
       sessions: repositories.sessions,
       traceSessions: repositories.traceSessions,
       metricSeries: repositories.metricSeries,
+      cumulativeMetrics: dependencies.metrics,
       sessionEvents: repositories.sessionEvents,
       storedTraces: dependencies.traces,
       github: dependencies.github,
@@ -267,6 +274,7 @@ export class CodingAgentModule implements CodingAgentApi {
       commands,
       milestones,
       retention,
+      traceErasure: CodingAgentTraceErasureService.create({ rows: repositories.traceSessions }),
     });
   }
 
@@ -281,6 +289,7 @@ export class CodingAgentModule implements CodingAgentApi {
   readonly #commands: CodingAgentCommandDispatcherService;
   readonly #milestones: CodingAgentProjectMilestonesService;
   readonly #retention: RetentionPolicyResolver;
+  readonly #traceErasure: CodingAgentTraceErasureService;
 
   private constructor({
     codingAgents,
@@ -294,6 +303,7 @@ export class CodingAgentModule implements CodingAgentApi {
     commands,
     milestones,
     retention,
+    traceErasure,
   }: {
     codingAgents: CodingAgentSessionService;
     github: GithubApi;
@@ -306,6 +316,7 @@ export class CodingAgentModule implements CodingAgentApi {
     commands: CodingAgentCommandDispatcherService;
     milestones: CodingAgentProjectMilestonesService;
     retention: RetentionPolicyResolver;
+    traceErasure: CodingAgentTraceErasureService;
   }) {
     this.#codingAgents = codingAgents;
     this.#github = github;
@@ -318,10 +329,23 @@ export class CodingAgentModule implements CodingAgentApi {
     this.#commands = commands;
     this.#milestones = milestones;
     this.#retention = retention;
+    this.#traceErasure = traceErasure;
   }
 
-  /** The session pipeline this module registers, built once by {@link create}. */
-  eventingPipeline(): CodingAgentProcessingPipeline {
+  /** coding_agent_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): CodingAgentTraceErasurePipeline {
+    return this.#traceErasure.pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<CodingAgentTraceErasurePipeline>): void {
+    this.#traceErasure.connect(commands);
+  }
+
+  /** The session pipeline this module registers, built once by {@link create}, and its store. */
+  eventingPipeline({
+    eventStore,
+  }: { eventStore?: OwnEventStore } = {}): CodingAgentProcessingPipeline {
+    this.#traceErasure.bindSessionEvents(eventStore);
     return this.#processing;
   }
 

@@ -803,9 +803,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* SKIP_ENV_VALIDATION is no longer emitted: no process reads it, since config
      parses at each owner (ADR-132). app.features.skipEnvValidation is inert. */}}
 {{- if .Values.app.features.disableStrictPiiRedaction }}
-- name: OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED
+- name: OPS_PII_STRICT_REDACTION_DISABLED
   value: "1"
 {{- end }}
+
+{{/* Read by the app and workers to save and prepare Bedrock rows; the NLP
+     service and the gateway read the same variable, so all of them agree. */}}
+- name: BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
+  value: {{ ternary "true" "false" (eq (toString .Values.global.bedrockAmbientCredentials) "true") | quote }}
 
 - name: LANGWATCH_NLP_SERVICE
   value: {{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
@@ -2079,6 +2084,14 @@ here, once, by name, so both consuming templates agree.
 - name: TRUST_CLOUDFLARE_CLIENT_IP
   value: "true"
 {{- end }}
+{{- if eq (toString .Values.app.internalRoutesPrivateNetworkOnly) "false" }}
+- name: INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY
+  value: "false"
+{{- end }}
+{{- with .Values.app.internalRoutesExtraNetworks }}
+- name: INTERNAL_ROUTES_EXTRA_NETWORKS
+  value: {{ . | quote }}
+{{- end }}
 
 # Content-hashed asset base (ADR-086). Empty by default → assets are
 # served same-origin from the pod. Set to a commit-prefixed CDN base
@@ -2128,6 +2141,14 @@ here, once, by name, so both consuming templates agree.
     secretKeyRef:
       name: {{ include "langwatch.appSecretName" . }}
       key: {{ include "langwatch.gatewayJwtSecretKey" . }}
+{{- with ((.Values.gateway).secrets).internalSecretPreviousKey }}
+# Also accepted on the internal door while the internal secret rotates.
+- name: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" $ }}
+      key: {{ . }}
+{{- end }}
 {{- end }}
 
 {{- if (index .Values "langyagent").chartManaged }}
@@ -2141,6 +2162,14 @@ here, once, by name, so both consuming templates agree.
     secretKeyRef:
       name: {{ (index .Values "langyagent").secrets.existingSecretName | default (include "langwatch.appSecretName" .) }}
       key: {{ (index .Values "langyagent").secrets.internalSecretKey | default "LANGY_INTERNAL_SECRET" }}
+{{- with (index .Values "langyagent").secrets.internalSecretPreviousKey }}
+# Also accepted on Langy's internal routes while the secret rotates.
+- name: LANGY_INTERNAL_SECRET_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ (index $.Values "langyagent").secrets.existingSecretName | default (include "langwatch.appSecretName" $) }}
+      key: {{ . }}
+{{- end }}
 {{- include "langwatch.langyCallbackUrlEnv" . | nindent 0 }}
 {{- end }}
 {{- /* Strict PII analysis goes to this model; unset, it stays on Presidio.

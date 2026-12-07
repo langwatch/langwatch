@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -14,9 +15,16 @@ import (
 
 const (
 	hostedServicesPath = "/api/internal/gateway/connect"
+	// hostedModelsPath is the models door, a sibling of the connect door.
+	hostedModelsPath = "/api/internal/gateway/models"
+	// hostedRouteHeader names which path answered a LangWatch models call.
+	hostedRouteHeader = "X-Langwatch-Route"
 	// hostedServiceMaxResponseBytes bounds what one answer may carry back. A
 	// judgement is a few hundred bytes per question.
 	hostedServiceMaxResponseBytes = 4 << 20
+	// hostedModelsTimeout bounds a LangWatch models call, above the door's
+	// own 75 s limit, so the door answers (and names any charge) first.
+	hostedModelsTimeout = 90 * time.Second
 )
 
 // hostedServiceEnvelope is what the control plane receives: who the gateway
@@ -58,20 +66,99 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrInternal, nil, err)
 	}
 
-	path, err := url.JoinPath(hostedServicesPath, url.PathEscape(string(call.Operation)))
+	door := hostedServicesPath
+	if call.Operation.LangWatchModels() {
+		door = hostedModelsPath
+	}
+	path, err := url.JoinPath(door, url.PathEscape(string(call.Operation)))
 	if err != nil {
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrInternal, nil, err)
 	}
-	resp, err := c.signedPost(ctx, path, body)
+	resp, err := c.postHosted(ctx, call.Operation, signedRequest{path: path, body: body})
 	if err != nil {
-		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, nil, err)
+		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, unansweredMeta(call.Operation), err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	answer, _ := io.ReadAll(io.LimitReader(resp.Body, hostedServiceMaxResponseBytes))
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, hostedServiceMaxResponseBytes))
+	if err != nil {
+		// A cut-off answer is no answer: never relay part of one as the call's result.
+		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, unansweredMeta(call.Operation), err)
+	}
 
-	if resp.StatusCode >= http.StatusInternalServerError {
+	if resp.StatusCode >= http.StatusInternalServerError && !isChargedModelsRefusal(call.Operation, answer) &&
+		!isModelsDoorRefusal(call.Operation, resp.StatusCode, answer) {
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, nil,
 			fmt.Errorf("control plane returned %d for hosted service %s", resp.StatusCode, call.Operation))
 	}
-	return domain.HostedServiceResponse{StatusCode: resp.StatusCode, Body: answer}, nil
+	return domain.HostedServiceResponse{
+		StatusCode: resp.StatusCode,
+		Body:       answer,
+		Route:      resp.Header.Get(hostedRouteHeader),
+	}, nil
+}
+
+// postHosted posts a hosted call. A models call skips the pooled client's
+// 10 s limit, which a long text or a routed judgement can pass.
+func (c *Client) postHosted(ctx context.Context, op domain.HostedServiceOperation, sent signedRequest) (*http.Response, error) {
+	if !op.LangWatchModels() {
+		return c.signedPostVia(ctx, c.client, sent)
+	}
+	ctx, cancel := context.WithTimeout(ctx, hostedModelsTimeout)
+	resp, err := c.signedPostVia(ctx, c.pollClient, sent)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+	return resp, nil
+}
+
+// cancelOnClose releases a call's deadline once its answer is read.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b cancelOnClose) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
+}
+
+// unansweredMeta is the message of a models call with no answer: the door may
+// still have charged it, so the caller checks usage before retrying.
+func unansweredMeta(op domain.HostedServiceOperation) herr.M {
+	if !op.LangWatchModels() {
+		return nil
+	}
+	return herr.M{"message": "LangWatch models did not answer in time; the call may still have been charged, so check usage before retrying"}
+}
+
+// isChargedModelsRefusal reports a models door 5xx that names what the call
+// was charged: a refusal the caller must read, usage included, not an outage.
+func isChargedModelsRefusal(op domain.HostedServiceOperation, answer []byte) bool {
+	if !op.LangWatchModels() {
+		return false
+	}
+	var refusal struct {
+		Usage *struct {
+			CostUSD float64 `json:"cost_usd"`
+		} `json:"usage"`
+	}
+	return json.Unmarshal(answer, &refusal) == nil && refusal.Usage != nil && refusal.Usage.CostUSD > 0
+}
+
+// isModelsDoorRefusal reports a models door 503 that names its own code and
+// message: the caller reads LangWatch's reason instead of a bare outage.
+func isModelsDoorRefusal(op domain.HostedServiceOperation, status int, answer []byte) bool {
+	if !op.LangWatchModels() || status != http.StatusServiceUnavailable {
+		return false
+	}
+	var refusal struct {
+		Error *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(answer, &refusal) == nil && refusal.Error != nil &&
+		refusal.Error.Code != "" && refusal.Error.Message != ""
 }

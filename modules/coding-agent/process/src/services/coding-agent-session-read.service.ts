@@ -14,19 +14,20 @@ import {
   type CodingAgentUsageTotalsInput,
   codingAgentUsageTotalsSchema,
   MAX_CODING_AGENT_SESSION_EVENTS_PAGE_SIZE,
-  normalizeMetricName,
-  normalizeTokenType,
 } from "@langwatch/coding-agent-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { CodingAgentSessionEventRepository } from "../repositories/coding-agent-session-event.repository.ts";
 import type { CodingAgentSessionRepository } from "../repositories/coding-agent-session.repository.ts";
 import type { CodingAgentTraceSessionRepository } from "../repositories/coding-agent-trace-session.repository.ts";
+import type { SessionMetricSeriesRepository } from "../repositories/session-metric-series.repository.ts";
+import { byLastActivityDesc } from "../rules/coding-agent-session-activity.rules.ts";
 import {
-  type SessionMetricSeriesRepository,
-  type SessionMetricTotal,
-} from "../repositories/session-metric-series.repository.ts";
+  fillUsageFromMetrics,
+  rowsMissingUsage,
+} from "../rules/coding-agent-session-usage.rules.ts";
 import type { CodingAgentClock } from "./coding-agent-clock.service.ts";
+import type { CodingAgentSessionPeriodUsageService } from "./coding-agent-session-period-usage.service.ts";
 
 /** Which of a project's traces were stored: a mapped trace id can name a trace that never was. */
 export type CodingAgentStoredTraces = Pick<TraceApi, "findExistingTraceIds">;
@@ -43,6 +44,7 @@ export class CodingAgentSessionReadService {
     sessions: CodingAgentSessionRepository;
     traceSessions: CodingAgentTraceSessionRepository;
     metricSeries: SessionMetricSeriesRepository;
+    periodUsage: CodingAgentSessionPeriodUsageService;
     sessionEvents: CodingAgentSessionEventRepository;
     storedTraces: CodingAgentStoredTraces;
     clock: CodingAgentClock;
@@ -55,6 +57,7 @@ export class CodingAgentSessionReadService {
       sessions: CodingAgentSessionRepository;
       traceSessions: CodingAgentTraceSessionRepository;
       metricSeries: SessionMetricSeriesRepository;
+      periodUsage: CodingAgentSessionPeriodUsageService;
       sessionEvents: CodingAgentSessionEventRepository;
       storedTraces: CodingAgentStoredTraces;
       clock: CodingAgentClock;
@@ -132,7 +135,7 @@ export class CodingAgentSessionReadService {
       return null;
     }
 
-    const [overlaid] = await this.withMetricTotals(parsed.projectId, [row]);
+    const [overlaid] = await this.withMetricTotals({ projectId: parsed.projectId, rows: [row] });
 
     return overlaid ?? row;
   }
@@ -196,40 +199,48 @@ export class CodingAgentSessionReadService {
     return { traceId: newestStored.traceId, occurredAtMs: newestStored.occurredAtMs };
   }
 
-  async listRecent(input: CodingAgentRecentSessionsInput): Promise<CodingAgentSession[]> {
+  /** `shouldIncludeRemoved` is for sums and counts, which an archived trace does not change. */
+  async listRecent(
+    input: CodingAgentRecentSessionsInput & { shouldIncludeRemoved?: boolean },
+  ): Promise<CodingAgentSession[]> {
     const rows = await this.dependencies.sessions.findManyRecent({
       tenantId: input.projectId,
       userId: input.userId,
       fromMs: input.fromMs,
       toMs: input.toMs,
       limit: input.limit ?? 50,
+      shouldIncludeRemoved: input.shouldIncludeRemoved ?? false,
     });
 
-    return this.withMetricTotals(input.projectId, rows, input);
+    return this.withMetricTotals({ projectId: input.projectId, rows, range: input });
   }
 
   /**
-   * `listRecent` through a proof's fence (ADR-177): an aggregate's page spans its
-   * members, so the metric fill runs per tenant the rows came back under.
+   * The sessions active in the window, through a proof's fence (ADR-177), metrics filled per
+   * tenant. With a `usageWindow` the figures are what each session used inside it; without one,
+   * its whole life, summed from the same model calls so a wider window never shows less.
    */
   async listRecentFenced(input: {
     authorization: Authorization;
     fromMs: number;
     toMs: number;
     limit: number;
+    usageWindow?: { fromMs: number; toMs: number };
   }): Promise<CodingAgentSession[]> {
-    const rows = await this.dependencies.sessions.findManyRecentFenced(input);
-    const byTenant = new Map<string, CodingAgentSession[]>();
-    for (const row of rows) {
-      byTenant.set(row.tenantId, [...(byTenant.get(row.tenantId) ?? []), row]);
-    }
-    const filled = await Promise.all(
-      [...byTenant].map(([tenantId, tenantRows]) =>
-        this.withMetricTotals(tenantId, tenantRows, input),
-      ),
-    );
+    const { usageWindow, ...listInput } = input;
+    const rows = await this.dependencies.sessions.findManyRecentFenced(listInput);
+    const filled =
+      usageWindow === undefined
+        ? await this.dependencies.periodUsage.withLifetimeUsage({
+            rows: await this.withMetricTotalsPerTenant({
+              rows,
+              range: CodingAgentSessionReadService.lifetimeOf({ rows, toMs: input.toMs }),
+            }),
+            toMs: input.toMs,
+          })
+        : await this.dependencies.periodUsage.replaceWithPeriodUsage({ rows, period: usageWindow });
 
-    return filled.flat().toSorted((a, b) => b.startedAtMs - a.startedAtMs);
+    return filled.toSorted(byLastActivityDesc);
   }
 
   /** The usage report's figures (ADR-156, section 10). */
@@ -251,7 +262,11 @@ export class CodingAgentSessionReadService {
   }
 
   async getUsageTotals(input: CodingAgentUsageTotalsInput): Promise<CodingAgentUsageTotals> {
-    const rows = await this.listRecent({ ...input, limit: 1000 });
+    const rows = await this.listRecent({
+      ...input,
+      limit: 1000,
+      shouldIncludeRemoved: true,
+    });
 
     return codingAgentUsageTotalsSchema.parse(
       rows.reduce<CodingAgentUsageTotals>(
@@ -298,14 +313,37 @@ export class CodingAgentSessionReadService {
       : CodingAgentSessionReadService.readWindowAround(row.startedAtMs);
   }
 
-  private async withMetricTotals(
-    projectId: string,
-    rows: CodingAgentSession[],
-    range?: { fromMs: number; toMs: number },
-  ): Promise<CodingAgentSession[]> {
-    const needy = rows.filter(
-      (row) => row.costUsd === 0 || row.inputTokens + row.outputTokens === 0,
+  private async withMetricTotalsPerTenant({
+    rows,
+    range,
+  }: {
+    rows: CodingAgentSession[];
+    range?: { fromMs: number; toMs: number };
+  }): Promise<CodingAgentSession[]> {
+    const byTenant = new Map<string, CodingAgentSession[]>();
+    for (const row of rows) {
+      byTenant.set(row.tenantId, [...(byTenant.get(row.tenantId) ?? []), row]);
+    }
+    const filled = await Promise.all(
+      [...byTenant].map(([projectId, tenantRows]) =>
+        this.withMetricTotals({ projectId, rows: tenantRows, range }),
+      ),
     );
+
+    return filled.flat();
+  }
+
+  /** Overlays metric-series totals on zero fields; a failed read leaves the stored totals. */
+  private async withMetricTotals({
+    projectId,
+    rows,
+    range,
+  }: {
+    projectId: string;
+    rows: CodingAgentSession[];
+    range?: { fromMs: number; toMs: number };
+  }): Promise<CodingAgentSession[]> {
+    const needy = rowsMissingUsage(rows);
     if (needy.length === 0) {
       return rows;
     }
@@ -319,46 +357,29 @@ export class CodingAgentSessionReadService {
       (range?.toMs ??
         (startedAts.length > 0 ? Math.max(...startedAts) : this.dependencies.clock.nowMs())) +
       7 * 24 * 60 * 60 * 1000;
-    let totals: SessionMetricTotal[];
-    try {
-      totals = await this.dependencies.metricSeries.findTotalsBySessionIds({
+    const totals = await this.dependencies.metricSeries
+      .findTotalsBySessionIds({
         tenantId: projectId,
         sessionIds: needy.map((row) => row.sessionId),
         fromMs,
         toMs,
-      });
-    } catch {
-      return rows;
-    }
+      })
+      .catch(() => []);
 
-    if (totals.length === 0) {
-      return rows;
-    }
+    return fillUsageFromMetrics({ rows, totals });
+  }
 
-    const bySession = new Map<string, SessionMetricTotal[]>();
-    for (const total of totals) {
-      const sessionTotals = bySession.get(total.sessionId) ?? [];
-      sessionTotals.push(total);
-      bySession.set(total.sessionId, sessionTotals);
-    }
-
-    return rows.map((row) => {
-      const sessionTotals = bySession.get(row.sessionId);
-      if (sessionTotals === undefined) {
-        return row;
-      }
-
-      const filled = CodingAgentSessionReadService.foldTokenAndCostTotals(sessionTotals);
-
-      return {
-        ...row,
-        costUsd: row.costUsd || filled.costUsd,
-        inputTokens: row.inputTokens || filled.inputTokens,
-        outputTokens: row.outputTokens || filled.outputTokens,
-        cacheReadTokens: row.cacheReadTokens || filled.cacheReadTokens,
-        cacheCreationTokens: row.cacheCreationTokens || filled.cacheCreationTokens,
-      };
-    });
+  /** From the first listed session's start to `toMs`, so a session's recent metrics count. */
+  private static lifetimeOf({
+    rows,
+    toMs,
+  }: {
+    rows: CodingAgentSession[];
+    toMs: number;
+  }): { fromMs: number; toMs: number } | undefined {
+    const startedAts = rows.map((row) => row.startedAtMs).filter((ms) => ms > 0);
+    if (startedAts.length === 0) return undefined;
+    return { fromMs: Math.min(...startedAts), toMs };
   }
 
   private static readWindowAround(anchorMs: number): { fromMs: number; toMs: number } {
@@ -374,43 +395,5 @@ export class CodingAgentSessionReadService {
     }
 
     return Math.min(Math.max(Math.trunc(limit), 1), MAX_CODING_AGENT_SESSION_EVENTS_PAGE_SIZE);
-  }
-
-  private static foldTokenAndCostTotals(totals: SessionMetricTotal[]) {
-    const folded = {
-      costUsd: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      cacheReadTokens: 0,
-      cacheCreationTokens: 0,
-    };
-    for (const total of totals) {
-      const metric = normalizeMetricName(total.metricName);
-      if (metric === "cost_usage") {
-        folded.costUsd += total.total;
-        continue;
-      }
-
-      if (metric !== "token_usage") {
-        continue;
-      }
-
-      switch (normalizeTokenType(total.bucket)) {
-        case "input":
-          folded.inputTokens += total.total;
-          break;
-        case "output":
-          folded.outputTokens += total.total;
-          break;
-        case "cache_read":
-          folded.cacheReadTokens += total.total;
-          break;
-        case "cache_creation":
-          folded.cacheCreationTokens += total.total;
-          break;
-      }
-    }
-
-    return folded;
   }
 }

@@ -58,6 +58,7 @@ function response(
   | "hostLabel"
   | "lastSeenAt"
   | "parameters"
+  | "fixtureTypes"
   | "owner"
   | "status"
   | "instances"
@@ -82,6 +83,7 @@ function response(
     hostLabel: agent.hostLabel,
     lastSeenAt: agent.lastSeenAt,
     parameters: agent.parameters,
+    fixtureTypes: agent.fixtureTypes ?? [],
     owner: agent.owner,
     status: agent.status,
     instances: agent.instances,
