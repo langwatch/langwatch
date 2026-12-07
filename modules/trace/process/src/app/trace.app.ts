@@ -206,6 +206,8 @@ import {
   type TraceTopicClusteringCounts,
   type TraceTopicClusteringPage,
   type TraceTopicClusteringPageInput,
+  type TraceTopicLabelCounts,
+  type TraceTopicLabelCountsInput,
   type TraceServerConfig,
   traceConfig,
   DEFAULT_OTLP_TRACES_MAX_BODY_BYTES,
@@ -2897,6 +2899,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     input: TraceTopicClusteringPageInput,
   ): Promise<TraceTopicClusteringPage> {
     return this.#composed("topicClustering", "A topic clustering read").readPage(input);
+  }
+
+  async readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts> {
+    return this.#composed("topicClustering", "A topic label count").readLabelCounts(input);
   }
 
   #composed<K extends "scenarioRoleMetrics" | "topicClustering" | "topicAssignment">(
