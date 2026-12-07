@@ -59,8 +59,18 @@ jobs:
           set -euo pipefail
           branch="backport/sdk-2.x/pr-${PR_NUMBER}"
           if git ls-remote --exit-code --heads origin "${branch}" >/dev/null; then
-            echo "Copy branch ${branch} already exists; nothing to do."
-            echo "result=exists" >> "$GITHUB_OUTPUT"
+            # A re-run or a re-label. Open the pull request if an earlier run
+            # pushed the branch but did not get that far.
+            existing="$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${branch}" \
+              --base "${TARGET}" --state all --json number --jq '.[0].number // empty')"
+            if [ -n "${existing}" ]; then
+              echo "Copy branch ${branch} already has pull request #${existing}; nothing to do."
+              echo "result=exists" >> "$GITHUB_OUTPUT"
+            else
+              echo "Copy branch ${branch} exists without a pull request; opening one."
+              echo "result=copied" >> "$GITHUB_OUTPUT"
+              echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+            fi
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -71,6 +81,11 @@ jobs:
             git push -q origin "${branch}"
             echo "result=copied" >> "$GITHUB_OUTPUT"
             echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+          elif [ -z "$(git diff --name-only --diff-filter=U)" ] && git diff --cached --quiet; then
+            # Nothing left to apply: the fix is already on the 2.x branch.
+            git cherry-pick --abort
+            echo "::notice::#${PR_NUMBER} is already on ${TARGET}; nothing to copy."
+            echo "result=empty" >> "$GITHUB_OUTPUT"
           else
             git cherry-pick --abort
             echo "result=conflict" >> "$GITHUB_OUTPUT"
