@@ -119,9 +119,12 @@ type HeldCall = { release: () => void; throttle: () => void };
 export function fakePiiModel({
   planted,
   turns = [],
+  turnOf = () => "answer",
 }: {
   planted: readonly PlantedValue[];
   turns?: FakeTurn[];
+  /** How it meets a call `turns` does not script. */
+  turnOf?: ((texts: readonly string[]) => FakeTurn) | undefined;
 }) {
   const calls: string[][] = [];
   const held: HeldCall[] = [];
@@ -159,7 +162,7 @@ export function fakePiiModel({
     detect: (input: PiiDetectionRequest) => {
       if (input.texts.length === 0) return Promise.resolve({ kind: "detected", results: [] });
       calls.push([...input.texts]);
-      const turn = turns.shift() ?? "answer";
+      const turn = turns.shift() ?? turnOf(input.texts);
       inFlight++;
       maxInFlight = Math.max(maxInFlight, inFlight);
       let settled = false;

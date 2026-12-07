@@ -265,6 +265,17 @@ short of capacity, which a longer wait hides and more slots or pods fix.
 - Split on HTTP targets: needs per-pod slots the app can see, or the model's own split. Later.
 - The 4,000 comes from the issue, not a measurement; R3's benchmark confirms or moves it before the
   flag widens.
+- The load test of v7 (`pii-redaction-model.load.unit.test.ts`) runs the real services over a fake
+  model with a fake clock, at 2.5 ms a character, 2% of calls throttled and 0.5% never answered.
+  One process cleared 31 spans of 2,200,000 characters in 757 s, about 2,900 characters a second.
+  Spans arriving for an hour had no fallback up to 3,200 a second and some at 3,400; over about
+  2,900 the backlog grows, and the 15 minutes absorb it for a while. It says nothing about the real
+  Lambda's speed, throttling or cold starts; R3 does.
+- A cut depends only on the text before it, so a conversation sent again with more messages at its
+  end repeats its leading pieces exactly. Decision 14 holds whole texts, so it misses these. In a
+  made-up conversation growing to 200,000 characters, 89% (10,000 a turn) to 97% (1,500 a turn) of
+  the characters sent were in pieces already answered. Holding answers by piece would save those
+  calls where the turns reach one process within the ten minutes; real traffic is not measured.
 - Three tries suit throttles that come in bursts. If calls were throttled independently at a steady
   5%, one piece in 8,000 would use up its tries, about 3 in 100 spans of 1,000,000 characters.
 

@@ -666,6 +666,21 @@ Feature: Redacting personal data out of a span at ingestion
     And the split slots count that call as in flight until 60 seconds after it started
     And free it at 60 seconds
 
+  # Simulated: the real services under a fake clock over a fake model, not the real Lambda.
+
+  @unit
+  Scenario: Long spans of mixed sizes arriving together are all answered by the model
+    Given a model that takes 2.5 ms a character, throttles 2% of its calls and never answers 0.5%
+    When long spans of 10,000 to 1,000,000 characters arrive together on one process, beside a stream of short batches
+    Then the model answers every one within its 15 minutes and Presidio answers none
+    And spans arriving for an hour at 2,700 characters a second are all answered by the model
+
+  @unit
+  Scenario: A process given more long text than it can clear sends the rest to Presidio at the deadline
+    Given the same model
+    When long spans arrive for an hour at 5,000 characters a second on one process
+    Then the spans it cannot clear within their 15 minutes go to Presidio as timeout, each counted
+
   @unit
   Scenario: A spared text in a split span keeps its names and places but still masks an IBAN they overlap
     Given a split batch whose text is a model, provider or tool name, spared from name and place findings

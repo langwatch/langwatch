@@ -196,6 +196,8 @@ export function setup({
   split = true,
   splitFlag = true,
   slots,
+  singleTurnOf,
+  splitTurnOf,
 }: {
   planted?: readonly PlantedValue[];
   turns?: FakeTurn[];
@@ -204,10 +206,13 @@ export function setup({
   /** The organization's split flag (ADR-207 decision 9); `unreadable` when its read throws. */
   splitFlag?: boolean | "unreadable";
   slots?: ConcurrencyLimiter;
+  /** How the model meets each context's calls that `turns` does not script. */
+  singleTurnOf?: (texts: readonly string[]) => FakeTurn;
+  splitTurnOf?: (texts: readonly string[]) => FakeTurn;
 } = {}) {
   const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
-  const single = fakePiiModel({ planted });
-  const splitModel = fakePiiModel({ planted, turns });
+  const single = fakePiiModel({ planted, turnOf: singleTurnOf });
+  const splitModel = fakePiiModel({ planted, turns, turnOf: splitTurnOf });
   const seen = observations();
   const channel = modelChannel({ single, splitModel, split, seen });
   // Two slots keep the slot mechanics small to drive; the default count is the rules table's.
