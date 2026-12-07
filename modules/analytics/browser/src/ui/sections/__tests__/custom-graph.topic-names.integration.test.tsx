@@ -66,13 +66,6 @@ vi.mock("recharts", async () => {
   };
 });
 
-vi.mock("../../../behavior/use-filter-params.ts", () => ({
-  useFilterParams: () => ({
-    filterParams: { projectId: "proj-1", startDate: 0, endDate: 1, filters: {} },
-    queryOpts: { enabled: true },
-  }),
-}));
-
 import type * as rechartsModule from "recharts";
 
 import { AnalyticsTestHarness, StubAnalyticsHost } from "../../../testing.tsx";
@@ -107,9 +100,9 @@ function plottedGroups(): string[] {
   );
 }
 
-function renderGraph(input: CustomGraphInput) {
+function renderGraph(input: CustomGraphInput, host = new StubAnalyticsHost()) {
   return render(
-    <AnalyticsTestHarness host={new StubAnalyticsHost()}>
+    <AnalyticsTestHarness host={host}>
       <CustomGraph input={input} />
     </AnalyticsTestHarness>,
   );
@@ -133,6 +126,24 @@ describe("a chart grouped by topic", () => {
         projectId: "proj-1",
         filters: { "topics.topics": [], "topics.subtopics": [] },
       });
+    });
+  });
+
+  describe("given an aggregate project, where topics are not clustered", () => {
+    it("does not read the topic counts at all", () => {
+      const host = new StubAnalyticsHost({
+        project: {
+          id: "proj-1",
+          slug: "test-project",
+          name: "Test Project",
+          hasFirstMessage: true,
+          kind: "aggregate",
+        },
+      });
+
+      renderGraph(mostDiscussedTopics, host);
+
+      expect(reads.topicCountInputs).toEqual([]);
     });
   });
 
