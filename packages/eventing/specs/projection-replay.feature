@@ -65,7 +65,8 @@ Feature: Projection replay
     Then the lease is extended right before each store call and a lapsed lease is never revived
     And the batch stops before writing, its markers are cleared and later batches stop too
     And while the replay reads, its lease is renewed in the background so a long read keeps it
-    And a write already under way when the lease lapses may finish, being the replay's own data
+    And a store call that started under the lease must finish within the lease's 120 seconds
+    And one that stalls past them can land over live folds; ClickHouse fold tables keep the newest row by version
 
   @unit
   Scenario: A replay deferral goes back to the queue without spending an attempt

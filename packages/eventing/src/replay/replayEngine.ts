@@ -108,12 +108,12 @@ interface SelectedProjections {
   }[];
 }
 
-/** Index the selected fold + map projections every phase needs to consult. */
 /** The run's context, with the id its markers and lease carry. */
 interface ReplayRunContext extends ReplayContext {
   readonly runId: string;
 }
 
+/** Index the selected fold + map projections every phase needs to consult. */
 function collectSelectedProjections(config: ReplayConfig): SelectedProjections {
   const mapProjections = config.mapProjections ?? [];
   const allEventTypes = new Set<string>();
