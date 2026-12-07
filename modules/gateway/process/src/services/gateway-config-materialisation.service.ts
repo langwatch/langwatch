@@ -23,7 +23,6 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import type { GatewayBudgetSpendRepository } from "../repositories/gateway-budget-spend.repository.ts";
-import type { GatewayVirtualKeyRepository } from "../repositories/gateway-virtual-key.repository.ts";
 import { keyScopesReachProject } from "../rules/gateway-a2a-target.rules.ts";
 import {
   type GatewayConfigAssembly,
@@ -37,12 +36,14 @@ import {
   resolvePolicySideOfBundle,
   routingModeToWire,
   type GatewayConfigPayload,
-  type ProviderSlot,
 } from "../rules/gateway-config-wire.rules.ts";
-import { ownCredentialProviderRow } from "../rules/virtual-key-provider-credential.rules.ts";
 import type { GatewayA2aTargetService } from "./gateway-a2a-target.service.ts";
 import { GatewayConnectUpstreamService } from "./gateway-connect-upstream.service.ts";
 import { GatewayDispatchChainService } from "./gateway-dispatch-chain.service.ts";
+import {
+  type GatewayOwnCredentials,
+  GatewayOwnCredentialRoutingService,
+} from "./gateway-own-credential-routing.service.ts";
 import type { GatewayScopeResolutionService } from "./gateway-scope-resolution.service.ts";
 import type { GatewayTraceExportKeyService } from "./gateway-trace-export-key.service.ts";
 import type { GatewayService } from "./gateway.service.ts";
@@ -61,9 +62,6 @@ export type GatewayCustomKeys = Pick<
   ModelProviderApi,
   "getGatewayCustomKeys" | "getGatewayKeysEpoch"
 >;
-
-/** A key's own provider credential, opened for its bundle only. */
-export type GatewayOwnCredentials = Pick<GatewayVirtualKeyRepository, "findProviderCredentialKeys">;
 
 const NO_KEYS: GatewayModelProviderCredentials = { readCustomKeys: () => ({}) };
 const PLAIN_KEYS: GatewayModelProviderCredentials = {
@@ -86,7 +84,7 @@ export class GatewayConfigMaterialiserService {
   private readonly traceExportKeys: GatewayTraceExportKeyService | undefined;
   private readonly a2aTargets: GatewayA2aTargetService | undefined;
   private readonly dispatch: GatewayDispatchChainService;
-  private readonly ownCredentials: GatewayOwnCredentials | undefined;
+  private readonly ownCredentialRouting: GatewayOwnCredentialRoutingService;
 
   private constructor(
     /** Which providers a key reaches, and in which dispatch order. */
@@ -126,7 +124,10 @@ export class GatewayConfigMaterialiserService {
     this.connectUpstream = connectUpstream;
     this.traceExportKeys = traceExportKeys;
     this.a2aTargets = a2aTargets;
-    this.ownCredentials = ownCredentials;
+    this.ownCredentialRouting = GatewayOwnCredentialRoutingService.create({
+      ownCredentials,
+      assembly,
+    });
     this.dispatch = GatewayDispatchChainService.create({ scopeResolution, connectUpstream });
   }
 
@@ -241,7 +242,7 @@ export class GatewayConfigMaterialiserService {
     const spendByBudgetId = await this.loadCurrentSpend(vk, budgets);
     const config = parseVirtualKeyConfig(vk.config);
     const routing = vk.providerCredential
-      ? await this.ownCredentialRouting(vk)
+      ? await this.ownCredentialRouting.route(vk)
       : await this.scopeRouting(vk, config.providersAllowed);
     const { slots, exclusions } = routing;
     const policySides = resolvePolicySideOfBundle(vk, config, this.assembly);
@@ -311,38 +312,6 @@ export class GatewayConfigMaterialiserService {
     );
     const slots = await this.providerSlots({ organizationId: vk.organizationId, providers });
     return { slots, exclusions, providersAllowed, modelsAllowed: null };
-  }
-
-  /**
-   * Routing for a key that carries its own credential: that one slot and nothing else, never a
-   * scope provider or the hosted upstream. A seal that will not open dispatches to nothing.
-   */
-  private async ownCredentialRouting(vk: VirtualKeyWithScopes) {
-    const keys =
-      (await this.ownCredentials?.findProviderCredentialKeys({
-        id: vk.id,
-        organizationId: vk.organizationId,
-      })) ?? null;
-    const exclusions = {
-      routing_excluded_providers: [],
-      access_excluded_providers: [],
-      routing_policy_name: vk.routingPolicy?.name ?? null,
-    };
-    if (!keys) {
-      logger.warn(
-        { virtualKeyId: vk.id },
-        "a virtual key's own provider credential would not open; its bundle dispatches to nothing",
-      );
-      return { slots: [], exclusions, providersAllowed: null, modelsAllowed: null };
-    }
-    const slot = buildProviderSlot({
-      mp: ownCredentialProviderRow({ virtualKey: vk, keys }),
-      index: 0,
-      credentialReader: PLAIN_KEYS,
-      assembly: this.assembly,
-    });
-    const slots: ProviderSlot[] = [keys.models ? { ...slot, models: keys.models } : slot];
-    return { slots, exclusions, providersAllowed: null, modelsAllowed: keys.models };
   }
 
   /** The slices other Gateway services own: cache rules, guardrails, export token, A2A targets. */

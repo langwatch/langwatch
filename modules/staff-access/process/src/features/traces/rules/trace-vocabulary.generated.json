@@ -984,6 +984,7 @@
     "PromptTagValidationError",
     "PromptVersionConflictError",
     "ProofFileDowngradedError",
+    "ProviderCredentialCipherMissingError",
     "ProviderDeploymentNotFoundError",
     "ProviderEndpointRedirectedError",
     "ProviderEndpointRefusedError",

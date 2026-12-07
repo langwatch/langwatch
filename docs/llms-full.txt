@@ -16344,11 +16344,13 @@ Every kind also takes an optional `models` list, the models the key may call. A 
 The credential is write-only. LangWatch encrypts it at rest with the deployment's `CREDENTIALS_SECRET`, and no read, CLI output, audit entry or idempotent replay carries it back. Reads show only what is set:
 
 ```json
-"provider_credential": {
-  "kind": "anthropic",
-  "base_url": null,
-  "models": ["claude-sonnet-4-5"],
-  "updated_at": "2026-12-07T10:00:00.000Z"
+{
+  "provider_credential": {
+    "kind": "anthropic",
+    "base_url": null,
+    "models": ["claude-sonnet-4-5"],
+    "updated_at": "2026-12-07T10:00:00.000Z"
+  }
 }
 ```
 
