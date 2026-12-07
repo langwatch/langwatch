@@ -685,7 +685,9 @@ server's pack tests read the example manifests, so `@langwatch/server` declares 
 configs. It now reads the exclusions from `nx.json` and the dependency's manifest, so a test that
 reads one of those files, or lists such a directory, needs a `testReads` row.
 Two packages read SDK CLI sources without one and could replay a stale pass after a CLI edit:
-`@langwatch/langy-browser` and `@langwatch/api-key-process` now have theirs.
+`@langwatch/langy-browser` and `@langwatch/api-key-process` now have theirs. A full run of the
+suites found one more: `@langwatch/langy-browser` also reads the compiled skills, Markdown files
+that `production` leaves out.
 
 `nx show projects --affected` follows the dependency graph, so it still selects every dependant;
 they replay from the cache.

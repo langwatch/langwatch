@@ -118,6 +118,7 @@ export const reads = {
     "infra/docker/Dockerfile.langyagent",
     "sdks/typescript/src/cli/program.ts",
     "sdks/typescript/src/cli/utils/apiKey.ts",
+    "skills/_compiled/native/**/*",
   ],
   "@langwatch/api-key-process": ["sdks/typescript/src/cli/utils/loginScopeHint.ts"],
   "@langwatch/langy-contract": [
