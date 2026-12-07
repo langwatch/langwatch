@@ -35,6 +35,8 @@ export type PIICheckOptions = {
    * request's own level. Absent when no policy was resolved. Only strict reaches the model.
    */
   effectivePiiLevel?: PiiLevel;
+  /** Set when the tenant's policy could not be resolved, so the model can count the batch. */
+  levelUnresolved?: true | undefined;
   /** The record's trace and span, which the model's spend request id is derived from. */
   recordKey?: string;
 };
@@ -52,7 +54,7 @@ export type PiiAnalysisItem = { text: string; isNameExempt: boolean };
 /** The tenant's native-redaction context, or the analysis-service path when none applies. */
 type NativeContext =
   | { kind: "native"; policy: ResolvedDataPrivacy; level: PiiLevel }
-  | { kind: "analysis" };
+  | { kind: "analysis"; levelUnresolved?: true | undefined };
 
 /** The options for one analysis-service call, or the reason nothing is sent. */
 type RedactionOptions = { kind: "redact"; options: PIICheckOptions } | { kind: "skip_redaction" };
@@ -123,6 +125,7 @@ const batchClearPII = async ({
     exceptPatterns,
     projectId,
     effectivePiiLevel,
+    levelUnresolved,
     recordKey,
   } = options;
 
@@ -143,6 +146,7 @@ const batchClearPII = async ({
       entities,
       projectId,
       effectivePiiLevel,
+      levelUnresolved,
       spareNamesAndPlaces,
       recordKey,
     });
@@ -263,7 +267,7 @@ export class PiiRedactionPolicyService {
         "Data-privacy resolution failed; falling back to the analysis-service PII path",
       );
 
-      return { kind: "analysis" };
+      return { kind: "analysis", levelUnresolved: true };
     }
 
     const level = reconcilePiiLevel(resolved.pii.level, requestLevel);
@@ -361,12 +365,14 @@ export class PiiRedactionPolicyService {
     exceptPatterns,
     projectId,
     effectivePiiLevel,
+    levelUnresolved,
   }: {
     piiRedactionLevel: PIIRedactionLevel;
     entities?: readonly string[] | undefined;
     exceptPatterns?: readonly string[] | undefined;
     projectId?: string | undefined;
     effectivePiiLevel?: PiiLevel | undefined;
+    levelUnresolved?: true | undefined;
   }): Promise<RedactionOptions> {
     const disabled = this.deps.featureFlags
       ? await this.deps.featureFlags.isEnabled("ops_pii_strict_presidio_redaction_disabled", {
@@ -401,6 +407,7 @@ export class PiiRedactionPolicyService {
         ...(exceptPatterns && exceptPatterns.length > 0 ? { exceptPatterns } : {}),
         ...(projectId ? { projectId } : {}),
         ...(effectivePiiLevel ? { effectivePiiLevel } : {}),
+        ...(levelUnresolved ? { levelUnresolved } : {}),
       },
     };
   }

@@ -4,6 +4,7 @@ import {
   type PiiDetectionRequest,
 } from "@langwatch/evaluation-contract";
 
+import { httpStatusDetailOf, withErrorDetail } from "../../rules/pii-redaction-model.rules.ts";
 import {
   PII_DETECTION_PATH,
   presidioDetectionBody,
@@ -28,9 +29,15 @@ export class HttpPresidioChannel implements PresidioChannel {
       headers: { "Content-Type": "application/json" },
       body: presidioDetectionBody(input),
       signal: input.signal,
+    }).catch((error: unknown) => {
+      // Marked only: an abort at the time cap is still told apart by its class name.
+      throw error instanceof Error ? withErrorDetail({ error, detail: "network" }) : error;
     });
     if (!response.ok) {
-      throw new LangevalsPiiDetectionError(await response.text());
+      throw withErrorDetail({
+        error: new LangevalsPiiDetectionError(await response.text()),
+        detail: httpStatusDetailOf(response.status),
+      });
     }
 
     const answer: unknown = await response.json();

@@ -3,7 +3,7 @@
  * The PII redaction outcome tally: sums in memory, one write per flush, kept on a failed write.
  * Spec: modules/data-privacy/specs/pii-redaction-outcome-tally.feature
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MemoryPiiRedactionOutcomeRepository } from "../../repositories/memory/memory.pii-redaction-outcome.repository.ts";
 import {
@@ -11,7 +11,10 @@ import {
   type PiiRedactionOutcomeTally,
 } from "../../repositories/pii-redaction-outcome.repository.ts";
 import { PiiAnalysisMetricsOtelService } from "../pii-analysis-metrics-otel.service.ts";
-import { PiiRedactionOutcomeTallyService } from "../pii-redaction-outcome-tally.service.ts";
+import {
+  PII_REDACTION_OUTCOME_FLUSH_EVERY_MS,
+  PiiRedactionOutcomeTallyService,
+} from "../pii-redaction-outcome-tally.service.ts";
 
 const DAY = Date.UTC(2026, 11, 2);
 const NOON = DAY + 12 * 60 * 60 * 1000;
@@ -113,6 +116,72 @@ describe("given the PII redaction outcome tally", () => {
       await tally.flush();
 
       expect(repository.writes).toEqual([]);
+    });
+  });
+
+  describe("when a fallback carries a detail", () => {
+    /** @scenario "A fallback's detail is tallied as part of its reason" */
+    it("tallies it as the reason and the detail joined, one plain word", async () => {
+      const { tally, metrics } = setup();
+      metrics.modelFellBack("unplaceable", { organizationId: ACME, detail: "rebuild" });
+      metrics.modelFellBack("error", { organizationId: ACME, detail: "http_5xx", characters: 9 });
+
+      await tally.flush();
+
+      await expect(tally.findOutcomes({ since: DAY, until: DAY + 1 })).resolves.toEqual([
+        { day: DAY, organizationId: ACME, outcome: "error-http_5xx", batches: 1 },
+        { day: DAY, organizationId: ACME, outcome: "unplaceable-rebuild", batches: 1 },
+      ]);
+    });
+  });
+
+  describe("when the process closes data-privacy", () => {
+    /** @scenario "A process that stops cleanly writes its pending tally" */
+    it("writes the pending sums once, and nothing more after", async () => {
+      const { repository, tally, metrics } = setup();
+      metrics.modelFellBack("busy", { organizationId: ACME });
+
+      await tally.close();
+      await tally.close();
+
+      expect(repository.writes).toEqual([
+        [{ day: DAY, organizationId: ACME, outcome: "busy", batches: 1 }],
+      ]);
+    });
+
+    /** @scenario "A process that stops cleanly writes its pending tally" */
+    it("gives up on a write that hangs, with one warning, instead of holding up shutdown", async () => {
+      const repository = new RecordingOutcomeRepository();
+      repository.held = [];
+      const warnings: string[] = [];
+      const tally = PiiRedactionOutcomeTallyService.create({
+        repository,
+        now: () => NOON,
+        closeWithinMs: 10,
+        log: { warn: (_fields, message) => warnings.push(message) },
+      });
+      tally.record({ organizationId: ACME, outcome: "busy" });
+
+      await tally.close();
+
+      expect(repository.writes).toHaveLength(1);
+      expect(warnings).toEqual(["PII redaction outcome tally not written before close; abandoned"]);
+    });
+
+    /** @scenario "A process that stops cleanly writes its pending tally" */
+    it("starts no flush timer for a count made after close", async () => {
+      vi.useFakeTimers();
+      try {
+        const { repository, tally, metrics } = setup();
+        await tally.close();
+        metrics.modelFellBack("busy", { organizationId: ACME });
+
+        await vi.advanceTimersByTimeAsync(PII_REDACTION_OUTCOME_FLUSH_EVERY_MS * 2);
+
+        expect(repository.writes).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

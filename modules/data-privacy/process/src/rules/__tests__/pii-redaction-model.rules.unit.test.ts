@@ -1,8 +1,12 @@
-import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import {
+  PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
+  PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS,
+} from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { describe, expect, it } from "vitest";
 
 import {
   batchCharactersOf,
+  batchSizeOf,
   MODEL_CALL_RULES,
   piiRedactionModelTargetOf,
 } from "../pii-redaction-model.rules.ts";
@@ -70,5 +74,31 @@ describe("MODEL_CALL_RULES", () => {
       single: { budgetMs: 50_000, slots: null },
       split: { budgetMs: 50_000, slots: 6 },
     });
+  });
+});
+
+describe("batchSizeOf", () => {
+  /** @scenario "A fallback says which refusal it was and how large its batch was" */
+  it("draws its 8k and 32k edges at the model's batch and split limits", () => {
+    // The labels name the limits: a change to either constant must rename the labels too.
+    expect(PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS).toBe(8_000);
+    expect(PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS).toBe(32_000);
+    const edges = [
+      PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
+      PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS + 1,
+      PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS,
+      PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS + 1,
+      110_000,
+      110_001,
+    ];
+
+    expect(edges.map((characters) => batchSizeOf(characters))).toEqual([
+      "8k_or_less",
+      "8k_to_32k",
+      "8k_to_32k",
+      "32k_to_110k",
+      "32k_to_110k",
+      "over_110k",
+    ]);
   });
 });

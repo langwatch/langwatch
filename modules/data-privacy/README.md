@@ -84,8 +84,24 @@ organization.
   fallback reason) and `durationMs`; an error adds its class name only. It never holds a text, a
   finding's value or an error message. Fallbacks are also counted by `reason` on
   `pii_redaction_model_fallbacks` (`too_long`, `timeout`, `throttled`, `error`, `breaker_open`,
-  `busy`, `unplaceable`,
-  and `routing_error` when the flag or the project could not be read). A model call counts on
+  `busy`, `unplaceable`, `not_licensed`, `not_accepted`; `routing_error` when a routing flag,
+  the split flag, the plan, the free list, the acceptance or the project could not be read;
+  `bad_answer` when the model's clearing holds a different number of texts than were sent, its
+  spend already recorded; `level_unresolved` when a project with the model flag on had a policy
+  that could not be resolved, so its batch stayed on Presidio; that count is made on the side
+  and never delays the batch). Each fallback also carries
+  `size` (`8k_or_less`, `8k_to_32k`, `32k_to_110k`, `over_110k`, from the characters on its
+  usage line) and, for `error` and `unplaceable`, a `detail`, also on the usage line:
+  `function_error`, `http_4xx`, `http_5xx`, `result_error` (the model's own result said error),
+  `malformed` (an answer the exchange could not read), `network` (the invoke or request never
+  reached the service; an AWS service exception such as access denied counts by its status as
+  `http_4xx` or `http_5xx`) or `other`; and `pre_json`, `pre_space` (a cut piece refused before any call),
+  `schema`, `offsets`, `rebuild` (an answer that cannot be placed) or `no_masked`. The per-day
+  tally (`PiiRedactionDailyOutcome`, read by the staff function `pii.redaction_fallbacks`)
+  stores the detail joined to the reason, as `unplaceable-rebuild`, for every fallback whose
+  organization is known, `routing_error` included; the size stays on the counter. The tally
+  flushes once a minute and when data-privacy closes, waiting at most 5 s for that last write.
+  A model call counts on
   `pii_checks` under `method="pii_redaction_model"`, and its duration and outcome go on
   `evaluation_duration_milliseconds` and `evaluation_status_counter` under
   `evaluator_type="pii_redaction_model"`, never under Presidio's `presidio/pii_detection`.
@@ -108,7 +124,7 @@ organization.
   batch to Presidio as `unplaceable`; so do a busy process (`busy`), a call that fails and a
   span over its 50 s budget (the usual reasons). Split calls have their own cool-down, and the
   batch is billed once on its characters. Over 32,000 characters, a model reached over HTTP, or
-  the flag off, stays `too_long`.
+  the flag off, stays `too_long`; a split flag that cannot be read is `routing_error`.
 - **Repeated long texts.** A process keeps the model's clearing of each text of 2,000 characters
   or more for ten minutes, so a system prompt sent on every call is analysed once per process
   (ADR-207 decision 14). The span is still billed on all its characters, its usage line counts the

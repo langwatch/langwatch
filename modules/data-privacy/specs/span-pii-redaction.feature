@@ -274,7 +274,10 @@ Feature: Redacting personal data out of a span at ingestion
     And the model answers it when the resolved policy is essential, which the STRICT request raises to strict
     And Presidio answers it when the resolved policy is custom, even with every analysis-service entity selected
     And Presidio answers it when the project's policy could not be loaded
-    And in both of those cases the model is not called and the flag is not read
+    And in both of those cases the model is not called
+    And for a custom policy the flag is not read and nothing is counted
+    And a policy that could not be loaded is counted with the reason level_unresolved, only when the project has the model flag on
+    And that count never delays the batch, never logs and never takes the once-a-minute usage line
 
   @unit
   Scenario: An organization not allowlisted keeps the Presidio path
@@ -582,7 +585,7 @@ Feature: Redacting personal data out of a span at ingestion
     And a strict batch of 8,001 characters arrives
     Then Presidio answers it as today, with the outcome too_long
     When the flag cannot be read
-    Then Presidio answers it as too_long, with one warning, and nothing is priced
+    Then Presidio answers it as routing_error, with one warning, and nothing is priced
     When the model is reached as a Lambda function and the flag is on
     Then the batch is split
 
@@ -611,5 +614,23 @@ Feature: Redacting personal data out of a span at ingestion
     And the outcome is ok, or the fallback reason such as timeout or error
     And the line holds no text, no finding value and no error message
     And each fallback is counted by reason, as is a routing that cannot be decided
+    And a routing that cannot be decided is tallied for its organization when the organization was read
     And a model call is counted, timed and its outcome recorded under its own labels, never Presidio's
     And an organization not allowlisted leaves no line
+
+  @unit
+  Scenario: A fallback says which refusal it was and how large its batch was
+    Given an organization allowlisted for the PII redaction model
+    When a routed batch falls back to Presidio
+    Then the fallback counter labels it with one of four batch sizes: up to 8,000 characters, to 32,000, to 110,000, or more
+    And an error is labelled function_error, http_4xx, http_5xx, result_error, malformed, network or other, on the counter and its usage line
+    And an unplaceable split span is labelled pre_json, pre_space, schema, offsets, rebuild or no_masked, on the counter and its usage line
+    And the label never holds an error message or a text
+
+  @unit
+  Scenario: A model answer with the wrong number of texts is counted
+    Given an organization allowlisted for the PII redaction model
+    When the model's clearing holds a different number of texts than were sent
+    Then Presidio answers the batch
+    And it is counted with the reason bad_answer, with a warning that holds counts only
+    And its spend, already recorded when the model answered, stays as it was

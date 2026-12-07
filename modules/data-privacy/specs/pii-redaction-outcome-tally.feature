@@ -3,7 +3,9 @@ Feature: PII redaction model outcomes are tallied per day and organization
   earlier answer ("held"), or as a fallback to Presidio with its reason. data-privacy tallies
   those outcomes per UTC day, organization and outcome in its own table, so staff can read how
   often the model fell back without the metrics backend. Counts only: never a text or a finding.
-  Each process sums its outcomes in memory and adds them to the table in one write per flush.
+  Each process sums its outcomes in memory and adds them to the table in one write per flush,
+  and once more when it stops cleanly. An error or unplaceable fallback is tallied with its
+  detail joined to the reason ("error-http_5xx", "unplaceable-rebuild").
 
   @unit
   Scenario: Each routed batch is tallied per day, organization and outcome
@@ -29,6 +31,21 @@ Feature: PII redaction model outcomes are tallied per day and organization
     Given one write of ACME's tally is in flight and a newer flush starts another
     When data-privacy reads the outcomes
     Then it reads only after the newer write lands, with the counts of both
+
+  @unit
+  Scenario: A fallback's detail is tallied as part of its reason
+    Given an ACME batch falls back as "unplaceable" because a piece did not rebuild
+    When the tally flushes
+    Then ACME's row for the day holds 1 "unplaceable-rebuild"
+
+  @unit
+  Scenario: A process that stops cleanly writes its pending tally
+    Given ACME's batches are tallied and the next flush is not due yet
+    When the process closes data-privacy
+    Then one write adds the pending counts
+    And closing again writes nothing more
+    And a write that hangs is given up after 5 seconds with one warning
+    And a count made after closing starts no flush timer
 
   @unit
   Scenario: A fallback with no organization is counted only in the metrics

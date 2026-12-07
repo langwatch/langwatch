@@ -7,6 +7,7 @@ import {
   PII_ANALYSIS_TEXT_BUDGET,
   presidioEntitiesFor,
 } from "../rules/pii-analysis.rules.ts";
+import { withErrorDetail } from "../rules/pii-redaction-model.rules.ts";
 import type {
   PiiAnalysisMethod,
   PiiAnalysisMetricsOtelService,
@@ -92,9 +93,16 @@ export class PresidioRedactionService {
     let findings = 0;
     const cleared = truncated.map((entry, i) => {
       const result = outcome.results[i];
-      if (!result) throw new Error(`Presidio returned no result for text ${i}`);
+      if (!result) {
+        throw withErrorDetail({
+          error: new Error(`Presidio returned no result for text ${i}`),
+          detail: "malformed",
+        });
+      }
       this.deps.metrics.analysisFinished(result.status, this.deps.method);
-      if (result.status === "error") throw new Error(result.details);
+      if (result.status === "error") {
+        throw withErrorDetail({ error: new Error(result.details), detail: "result_error" });
+      }
       if (result.status !== "processed") return null;
       findings += findingsIn(result.raw_response);
       const clearing = clearingOfAnswer({
@@ -136,9 +144,16 @@ export class PresidioRedactionService {
     if (outcome.kind === "not_configured") throw new Error("the model is not configured");
     return input.pieces.map((piece, i) => {
       const result = outcome.results[i];
-      if (!result) throw new Error(`the model returned no result for split text ${i}`);
+      if (!result) {
+        throw withErrorDetail({
+          error: new Error(`the model returned no result for split text ${i}`),
+          detail: "malformed",
+        });
+      }
       this.deps.metrics.analysisFinished(result.status, this.deps.method);
-      if (result.status === "error") throw new Error(result.details);
+      if (result.status === "error") {
+        throw withErrorDetail({ error: new Error(result.details), detail: "result_error" });
+      }
       const response =
         result.status === "processed" && typeof result.raw_response === "object"
           ? (result.raw_response ?? {})

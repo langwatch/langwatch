@@ -196,6 +196,7 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(fallbacks).toEqual(["unplaceable"]);
     expect(usage.at(-1)).toMatchObject({
       outcome: "unplaceable",
+      detail: "pre_json",
       durationMs: 0,
       calls: planSpanCalls([text]).length,
     });
@@ -223,6 +224,7 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(usage).toEqual([
       expect.objectContaining({
         outcome: "unplaceable",
+        detail: "rebuild",
         calls: planSpanCalls([text]).length,
         durationMs: expect.any(Number),
       }),
@@ -326,8 +328,8 @@ describe("PiiRedactionModelService, where splitting is on (ADR-207 v3)", () => {
   });
 
   /** @scenario "Splitting is on only where the model is a Lambda function and the organization's split flag is on" */
-  it("sends 8,001 characters to Presidio as too_long, with one warning, when the flag cannot be read", async () => {
-    const { clear, presidio, single, splitModel, usage, priced, warnings } = setup({
+  it("sends 8,001 characters to Presidio as routing_error, with one warning, when the flag cannot be read", async () => {
+    const { clear, presidio, single, splitModel, usage, priced, warnings, fallbacks } = setup({
       splitFlag: "unreadable",
     });
     presidio.answerWith(presidioAnswer(1));
@@ -336,7 +338,8 @@ describe("PiiRedactionModelService, where splitting is on (ADR-207 v3)", () => {
     expect(single.calls).toHaveLength(0);
     expect(splitModel.calls).toHaveLength(0);
     expect(priced).toEqual([]);
-    expect(usage.map((line) => line.outcome)).toEqual(["too_long"]);
+    expect(fallbacks).toEqual(["routing_error"]);
+    expect(usage.map((line) => line.outcome)).toEqual(["routing_error"]);
     expect(warnings).toEqual(["PII redaction model split flag could not be read; not splitting"]);
   });
 

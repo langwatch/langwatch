@@ -211,16 +211,13 @@ export function pieceTextOf({
 
 /**
  * Whether the model's offsets for this cut piece index its raw characters (decision 5): no
- * backslash it could unfold, as it only does for a piece that reads as JSON, nothing at either
- * end it would trim.
+ * backslash it could unfold, as it only does for a piece that reads as JSON (`pre_json`),
+ * nothing at either end it would trim (`pre_space`).
  */
-export function isPlaceablePiece(piece: string): boolean {
-  return (
-    piece.length > 0 &&
-    !(piece.includes("\\") && mayReadAsJson(piece)) &&
-    !isPythonSpace(piece[0]) &&
-    !isPythonSpace(piece.at(-1))
-  );
+export function piecePlacementOf(piece: string): "placeable" | "pre_json" | "pre_space" {
+  if (piece.includes("\\") && mayReadAsJson(piece)) return "pre_json";
+  const trimmed = piece.length === 0 || isPythonSpace(piece[0]) || isPythonSpace(piece.at(-1));
+  return trimmed ? "pre_space" : "placeable";
 }
 
 /**
@@ -236,7 +233,22 @@ function mayReadAsJson(piece: string): boolean {
   }
 }
 
-/** Each text cleared from every piece's answer, or `unplaceable` when any piece cannot be. */
+/**
+ * Why a split span went to Presidio: a piece refused before the call (`pre_*`), findings that do
+ * not parse, fall outside the piece or do not rebuild its masked text, or no masked text at all.
+ */
+export type UnplaceableDetail =
+  | "pre_json"
+  | "pre_space"
+  | "schema"
+  | "offsets"
+  | "rebuild"
+  | "no_masked";
+
+/** A split span the answers cannot place, and why. */
+export type Unplaceable = Readonly<{ unplaceable: UnplaceableDetail }>;
+
+/** Each text cleared from every piece's answer, or why a piece cannot be placed. */
 export function clearSplitSpan({
   texts,
   answers,
@@ -245,7 +257,7 @@ export function clearSplitSpan({
   texts: readonly string[];
   answers: readonly PieceAnswer[];
   spareNamesAndPlaces?: readonly boolean[] | undefined;
-}): (string | null)[] | "unplaceable" {
+}): (string | null)[] | Unplaceable {
   const found = texts.map((): PresidioFinding[] => []);
   const whole = new Map<number, PieceAnswer>();
   for (const answer of answers) {
@@ -255,10 +267,10 @@ export function clearSplitSpan({
       continue;
     }
     const placed = placedFindings({ text: texts[piece.text] ?? "", answer });
-    if (placed === "unplaceable") return placed;
+    if (!Array.isArray(placed)) return placed;
     found[piece.text]?.push(...placed);
   }
-  if (lacksMaskedText({ texts, whole })) return "unplaceable";
+  if (lacksMaskedText({ texts, whole })) return { unplaceable: "no_masked" };
   return texts.map((text, index) => {
     const spared = spareNamesAndPlaces?.[index] ?? false;
     const wholeAnswer = whole.get(index);
@@ -331,14 +343,16 @@ function placedFindings({
 }: {
   text: string;
   answer: PieceAnswer;
-}): PresidioFinding[] | "unplaceable" {
+}): PresidioFinding[] | Unplaceable {
   const pieceText = text.slice(answer.piece.start, answer.piece.end);
+  const placement = piecePlacementOf(pieceText);
+  if (placement !== "placeable") return { unplaceable: placement };
   const parsed = presidioFindingsSchema.safeParse(answer.findings);
-  if (!isPlaceablePiece(pieceText) || !parsed.success) return "unplaceable";
+  if (!parsed.success) return { unplaceable: "schema" };
   // Checked in code points first: the converter clamps an offset past the piece's end.
   const codePoints = Array.from(pieceText).length;
   if (parsed.data.some((f) => f.start < 0 || f.end > codePoints || f.start >= f.end)) {
-    return "unplaceable";
+    return { unplaceable: "offsets" };
   }
   const toCodeUnit = codepointToCodeUnitConverter(pieceText);
   const findings = parsed.data.map((finding) => ({
@@ -347,7 +361,7 @@ function placedFindings({
     end: toCodeUnit(finding.end),
   }));
   const rebuilt = masked({ text: pieceText, findings, marker: (entity) => `<${entity}>` });
-  if (rebuilt !== answer.anonymized) return "unplaceable";
+  if (rebuilt !== answer.anonymized) return { unplaceable: "rebuild" };
   return findings.map((finding) => ({
     ...finding,
     start: finding.start + answer.piece.start,

@@ -28,10 +28,8 @@ import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.se
 import { GoogleDlpRedactionService } from "../google-dlp-redaction.service.ts";
 import type { PiiRedactionModelFallbackReason } from "../pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService } from "../pii-analysis.service.ts";
-import {
-  type PiiRedactionModelUsage,
-  PiiRedactionModelService,
-} from "../pii-redaction-model.service.ts";
+import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
+import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 import { type FakeTurn, fakePiiModel, type PlantedValue } from "./pii-redaction-split.fixture.ts";

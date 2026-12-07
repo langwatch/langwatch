@@ -5,6 +5,8 @@ import {
   type HistogramHandle,
 } from "@langwatch/observability/metrics";
 
+import { batchSizeOf, type ModelErrorDetail } from "../rules/pii-redaction-model.rules.ts";
+import type { UnplaceableDetail } from "../rules/pii-redaction-split.rules.ts";
 import type { PiiRedactionOutcomeTallyService } from "./pii-redaction-outcome-tally.service.ts";
 
 /** How a Presidio batch ended, as the counter labels it. */
@@ -46,7 +48,22 @@ export type PiiRedactionModelFallbackReason =
   | "busy"
   | "unplaceable"
   /** Cloud, priced, and no organization admin accepted the model's price yet. */
-  | "not_accepted";
+  | "not_accepted"
+  /** The model answered a different number of texts than it was sent. */
+  | "bad_answer"
+  /** A routed project whose policy could not be resolved, so its level was not known. */
+  | "level_unresolved";
+
+/** Which `error` or `unplaceable` it was, beside the reason. */
+export type PiiRedactionModelFallbackDetail = ModelErrorDetail | UnplaceableDetail;
+
+/** What a fallback is counted with besides its reason; the organization also tallies it. */
+type FallbackScope = Readonly<{
+  organizationId?: string | undefined;
+  detail?: PiiRedactionModelFallbackDetail | undefined;
+  /** The batch's characters, counted as one of four sizes. */
+  characters?: number | undefined;
+}>;
 
 /** External PII analysis counts and durations, pushed over OTLP. */
 export class PiiAnalysisMetricsOtelService {
@@ -103,10 +120,20 @@ export class PiiAnalysisMetricsOtelService {
     this.series.status.inc({ evaluator_type: EVALUATOR_TYPE_BY_METHOD[method], status: outcome });
   }
 
-  /** With its organization, a fallback is also tallied for staff to read per day. */
-  modelFellBack(reason: PiiRedactionModelFallbackReason, scope?: { organizationId: string }): void {
-    this.series.modelFallbacks.inc({ reason });
-    if (scope) this.outcomes?.record({ organizationId: scope.organizationId, outcome: reason });
+  /**
+   * With its organization, a fallback is also tallied for staff to read per day, its detail
+   * joined to the reason (`unplaceable-rebuild`) so the staff function reads it as one word.
+   */
+  modelFellBack(reason: PiiRedactionModelFallbackReason, scope: FallbackScope = {}): void {
+    const { organizationId, detail, characters } = scope;
+    this.series.modelFallbacks.inc({
+      reason,
+      ...(detail ? { detail } : {}),
+      ...(characters === undefined ? {} : { size: batchSizeOf(characters) }),
+    });
+    if (organizationId) {
+      this.outcomes?.record({ organizationId, outcome: detail ? `${reason}-${detail}` : reason });
+    }
   }
 
   /** A span that held none adds nothing, so every cleared span may report its count. */

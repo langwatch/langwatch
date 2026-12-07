@@ -195,6 +195,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     dependencies,
     config,
     secrets,
+    resources,
   }: DataPrivacySetup): Promise<DataPrivacyModule> {
     const googleCredentials = await secrets.into(
       DataPrivacyModule.secrets.googleApplicationCredentials,
@@ -203,6 +204,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
           build(credential),
     );
     const outcomes = PiiRedactionOutcomeTallyService.create({ repository: repositories.outcomes });
+    resources.own("PII redaction outcome tally", () => outcomes.close());
     const metrics = PiiAnalysisMetricsOtelService.create({ outcomes });
     const presidio = PresidioRedactionService.create({
       presidio: channels.presidio,
