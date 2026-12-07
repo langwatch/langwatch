@@ -28,6 +28,8 @@ import {
   type GatewayConfigAssembly,
   type GatewayModelProviderCredentials,
   budgetToWire,
+  confineToLangwatchModels,
+  langwatchModelsVersionParts,
   buildProviderSlot,
   cacheRuleToWire,
   toExpiresAtWire,
@@ -180,10 +182,9 @@ export class GatewayConfigMaterialiserService {
     const a2a = this.a2aTargets
       ? await this.a2aTargets.bundleFingerprint(this.a2aScopeOf(vk, traceProject))
       : "";
-    const keysEpoch = this.modelProviders.getGatewayKeysEpoch({
-      organizationId: vk.organizationId,
-    });
-    return [token, ...keyIds, ...(a2a ? [a2a] : []), ...(keysEpoch ? [keysEpoch] : [])].join(".");
+    const epoch = this.modelProviders.getGatewayKeysEpoch({ organizationId: vk.organizationId });
+    const parts = [token, ...keyIds, ...(a2a ? [a2a] : []), ...(epoch ? [epoch] : [])];
+    return [...parts, ...langwatchModelsVersionParts({ vkId: vk.id })].join(".");
   }
 
   /** The key's trace project as materialise resolves it; versionToken reads the same one. */
@@ -249,7 +250,7 @@ export class GatewayConfigMaterialiserService {
     const policySides = resolvePolicySideOfBundle(vk, config, this.assembly);
     const { bundle, otlpToken, a2aTargets } = await this.persistedSlices(vk, traceProject, config);
 
-    return {
+    const payload: GatewayConfigPayload = {
       revision: vk.revision.toString(),
       vk_id: vk.id,
       status: vk.status === "ACTIVE" ? "active" : "revoked",
@@ -301,6 +302,7 @@ export class GatewayConfigMaterialiserService {
       vk_tags: config.metadata?.tags ?? [],
       expires_at: toExpiresAtWire(vk.expiresAt),
     };
+    return confineToLangwatchModels({ vkId: vk.id, payload });
   }
 
   /** Routing over the key's scope graph: the providers it reaches, then the hosted upstream. */

@@ -4884,6 +4884,16 @@ const presentations = {
     describe: () =>
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
   },
+  model_call_incomplete: {
+    title: "The model could not finish this call",
+    describe: () =>
+      "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
+  pii_price_not_accepted: {
+    title: "PII Redaction 1 isn't switched on yet",
+    describe: () =>
+      "An organization admin must accept its price in the Data privacy settings before PII calls run. Nothing was charged.",
+  },
 
   // ---- data retention ----
   data_retention_not_on_plan: {
@@ -6413,6 +6423,10 @@ const presentations = {
     title: "That model isn't allowed",
     describe: () => "Pick a different model, or ask an admin to allow it.",
   },
+  operation_unsupported: {
+    title: "That model isn't answered here",
+    describe: () => "Call this model on the route it supports, or pick a different model.",
+  },
   no_provider_configured: {
     title: "No model provider configured",
     describe: () => "Add a provider in settings to continue.",
@@ -7520,7 +7534,8 @@ const presentations = {
   },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",
-    describe: () => "Nothing was judged and nothing was charged. Try again in a moment.",
+    describe: () =>
+      "Try again in a moment. A LangWatch models call that timed out may still have been charged, so check its usage first.",
   },
   secret_already_revealed: {
     title: "This key was shown once and cannot be shown again",

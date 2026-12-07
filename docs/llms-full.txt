@@ -13680,6 +13680,7 @@ The gateway adds its own resources to that model. Provider credentials, the audi
 | `gatewaySpend` | Spend events and spend summaries under `/api/gateway/v1/spend-events*`, `/api/gateway/v1/spend-summaries` and `/api/gateway/v1/end-users/:id/spend`. Organization tier only. | `view`, `manage` |
 | `webhookEndpoints` | Webhook endpoints, their secrets and delivery logs. Organization tier only. | `view`, `manage` |
 | `auditLog` | The audit log under Settings. | `view` |
+| `models` | Calling LangWatch's own models (`/v1/systemone`, `/v1/pii/detect`, `/v1/pii/redact`) with a LangWatch API key. Preview, off unless LangWatch turned it on for your organization. | `call` |
 
 `gatewaySpend` and `webhookEndpoints` come only from an organization role binding. A team or project binding never grants them.
 
@@ -13709,6 +13710,7 @@ Team roles apply on the teams and projects the binding names. Organization roles
 | `gatewayA2aTargets:manage` | | | yes | |
 | `gatewayUsage:view` | yes | yes | yes | |
 | `auditLog:view` | | | yes | |
+| `models:call` | | yes | yes | |
 | `gatewaySpend:view`, `manage` | | | | yes |
 | `webhookEndpoints:view`, `manage` | | | | yes |
 
@@ -81010,7 +81012,7 @@ spec:
   source:
     repoURL: https://langwatch.github.io/langwatch
     chart: langwatch
-    targetRevision: 3.31.0 # x-release-please-version
+    targetRevision: 3.32.0 # x-release-please-version
     helm:
       releaseName: langwatch
       values: |
@@ -81065,7 +81067,7 @@ spec:
   sources:
     - repoURL: https://langwatch.github.io/langwatch
       chart: langwatch
-      targetRevision: 3.31.0 # x-release-please-version
+      targetRevision: 3.32.0 # x-release-please-version
       helm:
         releaseName: langwatch
         valueFiles:
@@ -81480,7 +81482,7 @@ For air-gapped or private environments, mirror the images to your own registry:
 ```bash
 # The release you are mirroring. Every tag below follows it, so set it once.
 # Pick the version from https://github.com/langwatch/langwatch/releases
-VERSION=3.31.0 # x-release-please-version
+VERSION=3.32.0 # x-release-please-version
 REGISTRY=registry.example.com
 
 for image in langwatch langwatch_nlp langevals; do
@@ -81496,13 +81498,13 @@ Then configure the Helm chart, giving every tag the version you mirrored:
 images:
   app:
     repository: registry.example.com/langwatch/langwatch
-    tag: "3.31.0" # x-release-please-version
+    tag: "3.32.0" # x-release-please-version
   langwatch_nlp:
     repository: registry.example.com/langwatch/langwatch_nlp
-    tag: "3.31.0" # x-release-please-version
+    tag: "3.32.0" # x-release-please-version
   langevals:
     repository: registry.example.com/langwatch/langevals
-    tag: "3.31.0" # x-release-please-version
+    tag: "3.32.0" # x-release-please-version
 ```
 
 Mirror and override the bundled services the same way: `gateway.image.repository`, `langyagent.image.repository`, `clickhouse.image.repository`, `postgresql.image.repository`, `redis.image.repository`, `prometheus.server.image.repository`, `cronjobs.image.repository` and `app.storedObjects.localFilesystem.serializeUpgradesImage` (the image the stored-objects upgrade hooks run).
@@ -86534,7 +86536,7 @@ helm search repo langwatch/langwatch --versions
 # x-release-please-start-version
 helm upgrade langwatch langwatch/langwatch \
   --namespace langwatch \
-  --version 3.31.0 \
+  --version 3.32.0 \
   -f values-production.yaml
 # x-release-please-end
 ```

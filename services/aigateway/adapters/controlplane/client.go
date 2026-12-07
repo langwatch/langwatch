@@ -119,6 +119,14 @@ func forbiddenKeyRefusal(ctx context.Context, respBody []byte) error {
 		return herr.New(ctx, domain.ErrKeyDisabled, herr.M{
 			"message": domain.KeyDisabledMessage,
 		})
+	case "permission_denied":
+		return herr.New(ctx, domain.ErrPermissionDenied, herr.M{
+			"message": "this key does not hold the permission the call needs",
+		})
+	case "project_required":
+		return herr.New(ctx, domain.ErrProjectRequired, herr.M{
+			"message": "this API key reaches more than one project; use a key bound to one project",
+		})
 	case "virtual_key_expired":
 		return herr.New(ctx, domain.ErrKeyExpired, herr.M{
 			"message": domain.KeyExpiredMessage,
@@ -489,6 +497,9 @@ type Claims struct {
 	// nothing else, so an absent claim stays nil and a license entitled to
 	// nothing decodes to an empty non-nil slice.
 	ConnectServices []string
+	// LangWatchModelsOnly is the langwatch_models_only claim: the key reaches
+	// LangWatch's own models and nothing else.
+	LangWatchModelsOnly bool
 }
 
 func extractClaims(m map[string]any) *Claims {
@@ -517,6 +528,9 @@ func extractClaims(m map[string]any) *Claims {
 	if v, ok := m["connect_services"].([]any); ok {
 		c.ConnectServices = connectServicesClaim(v)
 	}
+	if v, ok := m["langwatch_models_only"].(bool); ok {
+		c.LangWatchModelsOnly = v
+	}
 	return c
 }
 
@@ -541,6 +555,8 @@ func claimsToBundle(c *Claims) *domain.Bundle {
 		OrganizationID:  c.OrganizationID,
 		ExpiresAt:       time.Unix(c.ExpiresAt, 0),
 		ConnectServices: c.ConnectServices,
+
+		LangWatchModelsOnly: c.LangWatchModelsOnly,
 	}
 	// A zero claim stays the zero time rather than becoming 1970, which every
 	// clock comparison would read as an expired key.
@@ -609,6 +625,19 @@ func (c *Client) RefreshCodexToken(ctx context.Context, providerRowID string) (s
 
 // signedPost is a helper for POST requests to the control plane.
 func (c *Client) signedPost(ctx context.Context, path string, body []byte) (*http.Response, error) {
+	return c.signedPostVia(ctx, c.client, signedRequest{path: path, body: body})
+}
+
+// signedRequest is one signed POST: where it goes and what it carries.
+type signedRequest struct {
+	path string
+	body []byte
+}
+
+// signedPostVia is signedPost on a chosen client: the pooled one, or the
+// one bounded only by ctx.
+func (c *Client) signedPostVia(ctx context.Context, client *http.Client, sent signedRequest) (*http.Response, error) {
+	path, body := sent.path, sent.body
 	endpoint, _ := url.JoinPath(c.baseURL, path)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -617,5 +646,5 @@ func (c *Client) signedPost(ctx context.Context, path string, body []byte) (*htt
 	req.Header.Set("Content-Type", "application/json")
 	c.setCommonHeaders(req)
 	c.sign(req, body)
-	return c.client.Do(req)
+	return client.Do(req)
 }
