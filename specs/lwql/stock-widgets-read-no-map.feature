@@ -159,9 +159,10 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
   @integration
   Scenario: up-loops counts a trace that both loops and retries once in the share
     Given the same seed, where some traces both loop and retry and one loops on two days
+    And an application trace rooted before the week that loops in it, and one with no trace row that loops
     When up-loops repeated runs over the seeded week under each source list
-    Then it counts each trace that looped or retried once, fewer than daily's looped and retried summed
-    And never more than the period's traces
+    Then it counts once each trace that looped or retried and is among the period's traces, fewer than daily's looped and retried summed
+    And it leaves out the trace rooted before the week and the one with no trace row, so never more than the period's traces
 
   @integration
   Scenario: up-loops peaks well below the gathered form (before ADR-009) at a scaled cap

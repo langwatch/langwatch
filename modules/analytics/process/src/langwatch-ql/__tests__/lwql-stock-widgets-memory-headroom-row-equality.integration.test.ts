@@ -37,14 +37,14 @@ const sqlOf = stockQueryForms({
 });
 
 /**
- * The week's repeated traces once each, and daily summed. Application: app1-5, 7, 8 (not app6): 7;
- * daily counts app1-4 and app8 as a loop and a retry, app7 on days 2 and 5: 8 + 5 = 13. Langy:
- * langy1 loops and retries, langy2 retries: 2 traces, 3 summed. Both lists: 9 and 16.
+ * Repeated traces in the week's traffic, and daily summed. Application: app1-5, 7, 8: 7; early and
+ * orphan loop but are not traffic. Daily: app1-4, app8 loop and retry, app7 twice, app5, early and
+ * orphan once: 10 + 2 + 3 = 15. Langy: langy1 loops and retries, langy2 retries: 2, 3. Both: 9, 18.
  */
 const REPEATED_IN_WEEK = [
-  { list: ["application"], traces: 7, summed: 13 },
+  { list: ["application"], traces: 7, summed: 15 },
   { list: ["langy"], traces: 2, summed: 3 },
-  { list: ["application", "langy"], traces: 9, summed: 16 },
+  { list: ["application", "langy"], traces: 9, summed: 18 },
 ];
 
 /** Main left a tie at rank 3 to chance; both forms are compared with it broken by name. */
@@ -92,6 +92,8 @@ type TraceSeed = {
   day: number;
   /** Seconds from `day` to the first call; the calls follow a minute apart. */
   from?: number;
+  /** Spans only, as a trace whose trace_metrics row never landed. */
+  withoutTraceRow?: true;
   calls: Call[];
 };
 
@@ -114,8 +116,9 @@ const retry = ({
 ];
 
 /**
- * The seeded week: search repeats in 6 traces, chat 5, lookup 3, fetch 2, write and browse 1: no
+ * The seeded week: search repeats in 8 traces, chat 5, lookup 3, fetch 2, write and browse 1: no
  * tie at rank 3. app7's search loop spans midnight; app8 retries and loops chat, counted once.
+ * early is rooted, its trace row too, before the week; orphan has no trace row: neither is traffic.
  */
 const TRACES: TraceSeed[] = [
   {
@@ -203,6 +206,20 @@ const TRACES: TraceSeed[] = [
       { name: "chat", type: "llm", cost: 0.5, parent: "p2" },
       ...loop({ name: "chat", input: "c", costs: [0.125, 0.125, 0.125] }),
     ],
+  },
+  {
+    trace: "early",
+    origin: "application",
+    day: 0,
+    from: 1800,
+    calls: loop({ name: "search", input: "q", costs: [0.25, 0.25, 0.25] }),
+  },
+  {
+    trace: "orphan",
+    origin: "application",
+    day: 6.25,
+    withoutTraceRow: true,
+    calls: loop({ name: "search", input: "q", costs: [0.25, 0.25, 0.25] }),
   },
   {
     trace: "langy1",
@@ -316,6 +333,12 @@ const SPANS = spansOf(TRACES);
 const ORIGINS = new Map(
   TRACES.map((seed) => [`${seed.tenant ?? TENANT}/${seed.trace}`, seed.origin]),
 );
+const WITHOUT_TRACE_ROW = new Set(
+  TRACES.filter((seed) => seed.withoutTraceRow).map(
+    (seed) => `${seed.tenant ?? TENANT}/${seed.trace}`,
+  ),
+);
+const hasTraceRow = (root: SpanSeed) => !WITHOUT_TRACE_ROW.has(`${root.tenant}/${root.trace}`);
 
 function storedSpanRow(seed: SpanSeed): Record<string, unknown> {
   const { call } = seed;
@@ -467,7 +490,7 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
 
     const roots = SPANS.filter((seed) => seed.parent === null);
     const inserts: [string, Record<string, unknown>[]][] = [
-      ["trace_analytics", roots.map(traceAnalyticsRow)],
+      ["trace_analytics", roots.filter(hasTraceRow).map(traceAnalyticsRow)],
       ["stored_spans", SPANS.map(storedSpanRow)],
       ["span_analytics", SPANS.map(spanAnalyticsRow)],
     ];
@@ -530,7 +553,9 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
       );
       expect(Number(repeated?.traces), "distinct repeated traces").toBe(traces);
       expect(dailySum, "daily's looped and retried, summed").toBe(summed);
-      expect(Number(repeated?.traces)).toBeLessThanOrEqual(Number(totals?.traces));
+      expect(Number(repeated?.traces), "within the period's traffic").toBeLessThanOrEqual(
+        Number(totals?.traces),
+      );
     },
   );
 

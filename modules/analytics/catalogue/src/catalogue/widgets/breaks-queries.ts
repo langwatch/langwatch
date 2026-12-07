@@ -8,7 +8,9 @@ import { unfoldedRows } from "../../templates/model/lwql-gathered.ts";
 import {
   bucketOf,
   END,
+  firstRowOfEachTrace,
   firstTraceMetricsRow,
+  IN_PERIOD_FIRST_ROWS,
   inPeriod,
   MIDPOINT,
   START,
@@ -196,15 +198,27 @@ GROUP BY step
 ORDER BY traces DESC, step ASC
 LIMIT 3`;
 
+// The traffic as TRAFFIC_AND_SPEND_SQL counts it, by key: traces whose first row is in the period.
+const TRAFFIC_KEYS = `SELECT traffic_key AS trace_key, 2 AS tag
+    FROM (${firstRowOfEachTrace({
+      columns: { traffic_key: "sipHash128(TraceId)" },
+      ...IN_PERIOD_FIRST_ROWS,
+    })})`;
+
 /**
- * The period's traces that looped or retried, each once: summing daily counts a trace once per
- * kind and bucket. One group a trace, then a count, so the grouping can spill (ADR-009).
+ * The period's repeated traces that are also in its traffic, each once, so the share never passes
+ * all requests. One group a trace over both sides, then a count, so it can spill (ADR-009).
  */
-export const REPEATED_TRACES_SQL = `SELECT count() AS traces
+export const REPEATED_TRACES_SQL = `SELECT countIf(repeated AND in_traffic) AS traces
 FROM (
-  SELECT 1 AS repeated
-  FROM (${REPEATS})
-  GROUP BY sipHash128(TraceId)
+  SELECT max(tag = 1) AS repeated, max(tag = 2) AS in_traffic
+  FROM (
+    SELECT sipHash128(TraceId) AS trace_key, 1 AS tag
+    FROM (${REPEATS})
+    UNION ALL
+    ${TRAFFIC_KEYS}
+  )
+  GROUP BY trace_key
 )`;
 
 export const TRAFFIC_AND_SPEND_SQL = `SELECT uniqExact(TraceId) AS traces, sum(TotalCost) AS cost

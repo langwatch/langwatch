@@ -116,9 +116,23 @@ describe("given the Where my agent breaks widgets", () => {
     const { code } = buildOf("up-loops");
     const repeated = flatSqlOf({ id: "up-loops", query: "repeated" });
     const daily = flatSqlOf({ id: "up-loops", query: "daily" });
-    // The same loops and retries as the bars, each trace one group, then counted (ADR-009).
-    expect(repeated).toMatch(/^SELECT count\(\) AS traces FROM \( SELECT 1 AS repeated FROM \(/);
-    expect(repeated).toMatch(/\) GROUP BY sipHash128\(TraceId\) \)$/);
+    // The same loops and retries as the bars and the period's traffic, each trace one group, then
+    // the traces on both sides counted (ADR-009): the share never passes all requests.
+    expect(repeated).toMatch(/^SELECT countIf\(repeated AND in_traffic\) AS traces FROM \( /);
+    expect(repeated).toContain(
+      "SELECT max(tag = 1) AS repeated, max(tag = 2) AS in_traffic FROM ( " +
+        "SELECT sipHash128(TraceId) AS trace_key, 1 AS tag FROM (SELECT TraceId",
+    );
+    expect(repeated).toMatch(/\) GROUP BY trace_key \)$/);
+    expect(repeated).toContain(
+      "UNION ALL SELECT traffic_key AS trace_key, 2 AS tag FROM (SELECT min(OccurredAt) AS at,",
+    );
+    expect(repeated).toContain(
+      "HAVING at >= {dashboard_context_period_start:DateTime} " +
+        "AND at < {dashboard_context_period_end:DateTime}",
+    );
+    // The traffic is grouped by trace, never an IN over every trace (analytics ADR-004 decision 9).
+    expect(repeated).not.toContain("(TraceId, OccurredAt) IN");
     expect(repeated).toContain("HAVING count() >= 3");
     expect(repeated).toContain("max(StartTime) > minIf(StartTime, StatusCode = 2)");
     expect(repeated).not.toMatch(/uniq\w*\(/);
@@ -126,7 +140,7 @@ describe("given the Where my agent breaks widgets", () => {
     expect(repeated).not.toContain("bucket");
     const streamed = repeated.slice(
       repeated.indexOf("FROM (SELECT TraceId"),
-      repeated.lastIndexOf(" GROUP BY"),
+      repeated.indexOf(" UNION ALL SELECT traffic_key"),
     );
     expect(streamed).toContain("UNION ALL");
     expect(daily).toContain(streamed);

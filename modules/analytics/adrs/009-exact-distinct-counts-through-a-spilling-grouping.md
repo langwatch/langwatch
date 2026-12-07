@@ -41,10 +41,15 @@ not apply.
      `traces DESC, step ASC`. One row per step and trace, so a trace that repeats a step in several
      retry groups, or both loops and retries it, counts once; the hash keeps the key 16 bytes, not two
      strings. The name breaks a tie at rank 3, which the gathered form left to chance.
-   - `repeated` groups by `sipHash128(TraceId)` and counts the groups: the card's share, each trace
-     once over the period. Summing `daily` counted a trace once per kind and bucket, so a trace that
-     both loops and retries counted twice. It streams the same repeats as `daily`, so its peak is of
-     the same order; the headroom test does not measure it, as it has no gathered form to compare.
+   - `repeated` counts the repeat traces that are also in the period's traffic, each once: the
+     card's share over `totals`. It unions the repeats' trace keys (tag 1) with the traffic's (tag 2:
+     each trace whose first `trace_metrics` row is in the period, found by `firstRowOfEachTrace`, not
+     an `IN`), groups by `sipHash128(TraceId)` and counts the groups holding both tags. A trace rooted
+     before the period, or with no `trace_metrics` row, can repeat in it but is not traffic, so the
+     share never passes all requests. Summing `daily` counted a trace once per kind and bucket, so a
+     trace that both loops and retries counted twice. It streams the same repeats as `daily`, so its
+     peak is of the same order; the headroom test does not measure it, as it has no gathered form to
+     compare.
 3. **The candidate loop calls stay gathered, on purpose** (ADR-004 decision 8): the grouping that finds
    loops then never runs while `spans` is read. Measured below, it fits; streaming it, or gathering
    128-bit keys in place of strings, is the next step only if production shows it dominates.
@@ -85,7 +90,8 @@ same rows, against the gathered form's SQL frozen in `stock-widget-queries.memor
 
 - One more subquery level for each count, within the validator's `maxSubqueryDepth` of 8
   (`rules/langwatch-ql-policy.rules.ts`), which `stock-widget-validation.unit.test.ts` applies to
-  every stock query.
+  every stock query. `repeated` takes one more for its union with the traffic: counted by hand, its
+  deepest path, a loop candidate's sources lookup, is at the ceiling.
 - A grouping that spills (not reached in the runs above) trades memory for disk and time; the 60 s cap
   still bounds it.
 - The production numbers (before and after, on the reference projects) are tasks#1187's evidence, not
