@@ -227,6 +227,11 @@ export abstract class GatewayVirtualKeyRepository {
     input: { id: string; organizationId: string; revokedById: string },
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord>;
+  /** Deletes the key's own provider credential and leaves every other column as it is. */
+  abstract clearProviderCredential(
+    input: { id: string; organizationId: string },
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayVirtualKeyRecord>;
   abstract setDisabled(
     input: SetGatewayVirtualKeyDisabledInput,
     transaction?: GatewayPersistenceTransaction,
