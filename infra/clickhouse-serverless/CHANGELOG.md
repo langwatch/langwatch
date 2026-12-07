@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless-image@v0.6.0...clickhouse-serverless-image@v0.6.0) (2026-12-07)
+
+
+### Miscellaneous
+
+* **clickhouse-serverless-image:** Synchronize clickhouse-serverless versions
+
 ## [0.6.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless-image@v0.5.1...clickhouse-serverless-image@v0.6.0) (2026-12-07)
 
 
