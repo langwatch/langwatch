@@ -6,7 +6,9 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { PrismaSignUpReviewRepository } from "../../repositories/prisma/prisma.sign-up-review.repository.ts";
 import { screeningWorld, type ScreeningWorld } from "./support/sign-up-screening-world.ts";
+import { unreachableDatabase } from "./support/unreachable-database.ts";
 
 describe("SignUpScreeningService in enforce mode", () => {
   let w: ScreeningWorld;
@@ -195,18 +197,17 @@ describe("SignUpScreeningService in enforce mode", () => {
     /** @scenario "A company refusal never switches off a paying organization's member, an accepted account, or anybody in watch" */
     it("checks nothing when whether staff accepted the founder cannot be read", async () => {
       await w.acceptedAt();
-      w.reviews.find = async () => {
-        throw new Error("review store unreachable");
-      };
+      const reviewStore = PrismaSignUpReviewRepository.create(unreachableDatabase());
 
-      await w.screening({ mode: "enforce", modelMode: "enforce" }).screenCompany({
+      await w.screening({ mode: "enforce", modelMode: "enforce", reviewStore }).screenCompany({
         userId: "user_sam",
         companyName: "Northwind Traders",
       });
 
+      expect(w.modelAsked()).toBe(0);
       expect(w.companyAttempt()).toBeUndefined();
       expect(w.refusals()).toEqual([]);
       expect(w.reported).toHaveLength(1);
-    });
+    }, 15_000);
   });
 });

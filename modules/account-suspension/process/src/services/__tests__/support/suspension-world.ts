@@ -246,7 +246,10 @@ export class SuspensionWorld {
         const user = this.users.get(id);
         return user ? profileOf(user) : null;
       },
-      isOperator: async ({ userId }) => this.operators.has(userId),
+      isOperator: async ({ userId }) => {
+        this.#fail("isOperator");
+        return this.operators.has(userId);
+      },
       setSuspensionHold: async ({ id, held, suspensionId, from }) => {
         const user = this.users.get(id);
         if (!user) throw new UserNotFoundError(id);
