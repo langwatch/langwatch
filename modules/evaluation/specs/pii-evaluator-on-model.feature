@@ -174,6 +174,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And a cool-down a later failure opened is not cut short
 
     @unit
+    Scenario: A probe the model answers after the caller's deadline closes the breaker
+      Given the breaker's cool-down has passed and a short check is the one call that tries the model
+      When the model answers it after the check's own deadline
+      Then the check fails as a timeout, is not billed and is not retried
+      And the breaker closes, as it does for a long check, and the next calls go to the model
+
+    @unit
     Scenario: A retry its caller's deadline ends keeps the cool-down its own timeout opened
       Given a check's call timed out, which opened the breaker, and its retry is running
       When the check's own deadline ends the retry
@@ -301,6 +308,19 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the PII evaluator checks the text
       Then both findings are answered, and a repeat from a piece's overlap is answered once
       And the masked text replaces those characters once
+
+    @unit
+    Scenario: A name found in one piece of a long check is a finding wherever else it stands
+      Given the model finds "Ana Silva" in one piece of a long text and nothing on a bare "Ana" in another
+      When the PII evaluator checks the text
+      Then the bare "Ana" is answered as a person too, with a likelihood of 1, and is masked
+      And a name the other piece found itself is answered once, with its own likelihood
+
+    @unit
+    Scenario: A name whose place cannot be trusted is not looked for in the rest of a long check
+      Given a piece of a long text that names a person at offsets that cannot be trusted
+      When the PII evaluator checks the text
+      Then the person is answered over the whole piece and no other finding is added for that name
 
     @unit
     Scenario: A long text whose offsets cannot be trusted has findings and no masked text

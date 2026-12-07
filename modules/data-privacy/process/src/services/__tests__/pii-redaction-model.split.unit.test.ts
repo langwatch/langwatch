@@ -295,8 +295,31 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
         answers,
         spareNamesAndPlaces: [true],
       }),
-    ).toEqual([singleCallClearing.kind === "redacted" ? singleCallClearing.text : ""]);
+    ).toMatchObject({
+      texts: [singleCallClearing.kind === "redacted" ? singleCallClearing.text : ""],
+    });
     expect(singleCallClearing.kind).toBe("redacted");
+  });
+
+  /** @scenario "A name found in one piece is masked in every other piece of its text" */
+  it("masks a bare first name 12,000 characters after the full name, in that text only", async () => {
+    const person = formatPiiMarker("PERSON");
+    const before = filler(12_000, 100_000);
+    const after = filler(3_000, 200_000);
+    const planted = [{ value: "Ana Silva", entity: "PERSON", score: 0.9 }];
+    const { clear, presidioCalls, usage } = setup({ planted });
+
+    const cleared = await clear([
+      `Ana Silva ${before} "msg\\nAna asked about Silva's refund" Banana ana ${after}`,
+      `Ana ${filler(9_000)}`,
+    ]);
+
+    expect(cleared).toEqual([
+      `${person} ${before} "msg\\n${person} asked about ${person}'s refund" Banana ana ${after}`,
+      null,
+    ]);
+    expect(usage).toEqual([expect.objectContaining({ outcome: "ok", findings: 3 })]);
+    expect(presidioCalls()).toHaveLength(0);
   });
 
   /** @scenario "A split span's usage line counts its calls" */
