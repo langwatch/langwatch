@@ -67,6 +67,7 @@ Feature: Projection replay
     And while the replay reads, its lease is renewed in the background so a long read keeps it
     And a store call that started under the lease must finish within the lease's 120 seconds
     And one that stalls past them can land over live folds; ClickHouse fold tables keep the newest row by version
+    And the fold cache keeps a live fold's row that landed meanwhile, never the replay's older state
 
   @unit
   Scenario: A replay deferral goes back to the queue without spending an attempt

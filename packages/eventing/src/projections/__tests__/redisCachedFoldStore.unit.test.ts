@@ -110,7 +110,8 @@ function createRedis() {
   return {
     values,
     get: vi.fn(async (key: string) => values.get(key)?.value ?? null),
-    set: vi.fn(async (key: string, value: string, _mode: string, ttlSeconds: number) => {
+    set: vi.fn(async (key: string, value: string, _mode: string, ttlSeconds: number, nx?: "NX") => {
+      if (nx === "NX" && values.has(key)) return null;
       values.set(key, { value, ttlSeconds });
       return "OK";
     }),
@@ -595,6 +596,30 @@ describe("RedisCachedFoldStore", () => {
 
         expect(inner.calls.store).toEqual([{ count: 5, UpdatedAt: 200 }]);
         expect(redisErrorCount("del")).toBe(errorsBefore + 1);
+      });
+    });
+
+    describe("when a live fold lands while the durable write is stalled past the lease", () => {
+      /** @scenario "A replay whose lease lapsed never starts another write" */
+      it("keeps the live fold's cached row, never the replay's older state", async () => {
+        const redis = createRedis();
+        let liveFoldLands = async () => {};
+        const stalling: FoldProjectionStore<TestState> = {
+          get: async () => ({ kind: "empty" }),
+          store: async (state) => {
+            if (state.count === 9) await liveFoldLands();
+          },
+        };
+        const { store } = createStoreOver(redis, { store: stalling });
+        liveFoldLands = async () =>
+          void (await store.store({ count: 10, UpdatedAt: 400 }, CONTEXT));
+
+        await store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT);
+
+        expect((await store.getWithApplied("agg-1", CONTEXT)).state).toEqual({
+          count: 10,
+          UpdatedAt: 400,
+        });
       });
     });
 
