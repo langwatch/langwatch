@@ -31,6 +31,15 @@ describe("live JSON values", () => {
     expect(screen.getByText("null")).toBeTruthy();
     expect(screen.queryByTitle("Changed since previous snapshot")).toBeNull();
   });
+  it("cuts strings over 200 characters short unless told not to", () => {
+    const long = "a".repeat(250);
+    const { unmount } = renderWithDesignSystem(<JsonValuePreview data={long} />);
+    expect(screen.getByText(`"${"a".repeat(200)}..."`)).toBeTruthy();
+    unmount();
+
+    renderWithDesignSystem(<JsonValuePreview data={long} truncateStrings={false} />);
+    expect(screen.getByText(`"${long}"`)).toBeTruthy();
+  });
 });
 
 describe("foldable JSON values", () => {
@@ -73,5 +82,45 @@ describe("foldable JSON values", () => {
 
     expect(screen.queryByText('"project"')).toBeNull();
     expect(screen.getByText("{…}")).toBeTruthy();
+  });
+
+  it("folds a dotted key, its look-alike path and an empty key independently", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(
+      <JsonValuePreview data={{ "a.b": { x: 1 }, a: { b: { y: 2 } }, "": { z: 3 } }} foldable />,
+    );
+
+    await user.click(screen.getByRole("button", { name: 'Fold ["a.b"]' }));
+    await user.click(screen.getByRole("button", { name: 'Fold [""]' }));
+
+    expect(screen.queryByText('"x"')).toBeNull();
+    expect(screen.queryByText('"z"')).toBeNull();
+    expect(screen.getByText('"y"')).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Fold a.b" }).getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+  });
+
+  it("keeps focus on the root toggle as it folds and unfolds", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(<JsonValuePreview data={data} foldable />);
+    screen.getByRole("button", { name: "Fold value" }).focus();
+
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Unfold value" }));
+
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Fold value" }));
+  });
+
+  it("marks a folded root that holds a changed field", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(
+      <JsonValuePreview previousData={{ pending: 12 }} data={{ pending: 8 }} foldable />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Fold value" }));
+
+    expect(screen.getByTitle("Changed since previous snapshot").textContent).toBe("{…}");
   });
 });

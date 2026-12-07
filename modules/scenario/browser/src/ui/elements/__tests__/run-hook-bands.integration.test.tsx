@@ -65,6 +65,16 @@ describe("<SetupBand/>", () => {
     });
   });
 
+  describe("given a setup whose state holds a 250-character string", () => {
+    /** @scenario "A long string in the state shows in full" */
+    it("shows the whole string", () => {
+      const prompt = "a".repeat(250);
+      renderSetup({ status: "ok", durationMs: 400, state: { prompt } });
+
+      expect(screen.getByTestId("hook-setup-state")).toHaveTextContent(`"prompt": "${prompt}"`);
+    });
+  });
+
   describe("given a setup whose state holds entities", () => {
     /** @scenario "Setup lists what it created, linking in a new tab" */
     it("lists one row per entity and links only the one with a url, in a new tab", () => {

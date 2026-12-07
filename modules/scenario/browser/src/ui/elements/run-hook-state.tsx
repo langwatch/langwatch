@@ -50,7 +50,7 @@ export function HookStateBlock({
         paddingLeft={2}
         paddingRight={9}
       >
-        <JsonValuePreview data={value} foldable maxHeight="320px" />
+        <JsonValuePreview data={value} foldable truncateStrings={false} maxHeight="320px" />
         <CopyButton
           value={JSON.stringify(value, null, 2)}
           label={label}

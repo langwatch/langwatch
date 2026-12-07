@@ -209,6 +209,12 @@ Feature: Scenario run hooks: setup and teardown
       And copying puts the state on the clipboard as JSON indented by two spaces
 
     @integration
+    Scenario: A long string in the state shows in full
+      Given a setup that returns a state holding a 250-character string
+      When the run is opened
+      Then "State at start" shows all 250 characters of it
+
+    @integration
     Scenario: Teardown's returned object shows as JSON you can fold and copy
       Given a teardown that returns { "archivedProjects": ["project_1"], "errors": [] }
       When the run is opened
