@@ -41,14 +41,15 @@ Feature: Projection replay
     When a live event arrives that is at or before the replay cutoff
     Then the live handler defers it while the replay is writing its aggregate
     And once the replay has written the aggregate the event is skipped, the replay having produced its record
+    And a replay that finishes between the marker reads and the lease read still gets the event skipped
     And if the replay fails instead, the event is processed live
 
   @unit
   Scenario: A killed replay stops holding live folds back once its lease lapses
     Given a replay recorded cutoff markers for a batch and was then killed
     When its lease on the projection lapses
-    Then live events of the batch's aggregates are processed live, not deferred
-    And the step's next run replays those aggregates again
+    Then live events of the batch's unfinished aggregates are processed live, not deferred
+    And the step's next run replays those unfinished aggregates again
 
   @unit
   Scenario: A later replay never revives a dead run's cutoffs
@@ -58,12 +59,13 @@ Feature: Projection replay
     And the dead run's cutoffs stop deferring once its lease lapsed, whatever the other run does
 
   @unit
-  Scenario: A replay whose lease lapsed never writes again
+  Scenario: A replay whose lease lapsed never starts another write
     Given a running replay whose lease lapsed, even if only for a while
-    When the replay reaches a write
+    When the replay reaches a write that has not started
     Then the lease is extended right before the write and a lapsed lease is never revived
     And the batch stops before writing, its markers are cleared and later batches stop too
     And while the replay reads, its lease is renewed in the background so a long read keeps it
+    And a write already under way when the lease lapses may finish, being the replay's own data
 
   @unit
   Scenario: A replay deferral goes back to the queue without spending an attempt

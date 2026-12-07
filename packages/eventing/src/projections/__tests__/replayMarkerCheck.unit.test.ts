@@ -103,6 +103,7 @@ describe("RedisReplayMarkerChecker", () => {
       cutoff: null as string | null,
       done: null as string | null,
       lease: "1" as string | null,
+      doneAfterPipeline: null as string | null,
     };
     const hget = vi.fn<(key: string, field: string) => void>();
     const get = vi.fn<(key: string) => void>();
@@ -125,6 +126,7 @@ describe("RedisReplayMarkerChecker", () => {
     const redis = {
       pipeline: () => pipelineObj,
       get: async (key: string) => {
+        if (key.startsWith("projection-replay:done:")) return markers.doneAfterPipeline;
         leaseReads.push(key);
         return markers.lease;
       },
@@ -134,9 +136,11 @@ describe("RedisReplayMarkerChecker", () => {
       cutoff?: string | null;
       done?: string | null;
       lease?: string | null;
+      doneAfterPipeline?: string | null;
     }) => {
       markers.cutoff = opts.cutoff ?? null;
       markers.done = opts.done ?? null;
+      markers.doneAfterPipeline = opts.doneAfterPipeline ?? null;
       markers.lease = opts.lease === undefined ? "1" : opts.lease;
     };
     return { checker, hget, get, setMarkers, leaseReads };
@@ -271,6 +275,20 @@ describe("RedisReplayMarkerChecker", () => {
         await expect(
           checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
         ).resolves.toBe("process");
+      });
+
+      /** @scenario "Live events at or before the cutoff are skipped during replay" */
+      it("skips a covered event when the run finished after the marker reads", async () => {
+        const { checker, setMarkers } = createChecker();
+        setMarkers({
+          cutoff: "run-1|1700000001000:evt-010",
+          lease: null,
+          doneAfterPipeline: "1700000001000:evt-010",
+        });
+
+        await expect(
+          checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
+        ).resolves.toBe("skip");
       });
 
       it("processes a pending marker's event live too", async () => {

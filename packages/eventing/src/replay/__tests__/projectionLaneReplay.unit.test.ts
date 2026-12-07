@@ -529,7 +529,7 @@ describe("projectionLaneReplayer", () => {
       expect(leaseIn(store)).toBeUndefined();
     });
 
-    /** @scenario "A replay whose lease lapsed never writes again" */
+    /** @scenario "A replay whose lease lapsed never starts another write" */
     it("stops before writing once its lease lapsed, and clears the batch's markers", async () => {
       const { store, log, readModel, replayer } = setUp();
       whileStreaming({ log, during: async () => void store.strings.delete(leaseIn(store)!) });
@@ -542,7 +542,7 @@ describe("projectionLaneReplayer", () => {
       expect(store.hashes.get(`${CUTOFF_KEY_PREFIX}${LANE}`)?.size ?? 0).toBe(0);
     });
 
-    /** @scenario "A replay whose lease lapsed never writes again" */
+    /** @scenario "A replay whose lease lapsed never starts another write" */
     it("still refuses to write when a lease that lapsed is set again before the write", async () => {
       vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
       const { store, log, readModel, replayer } = setUp();
@@ -562,7 +562,7 @@ describe("projectionLaneReplayer", () => {
       expect(readModel.size).toBe(0);
     });
 
-    /** @scenario "A replay whose lease lapsed never writes again" */
+    /** @scenario "A replay whose lease lapsed never starts another write" */
     it("renews its lease in the background while a long read runs, then writes", async () => {
       vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
       const { store, log, readModel, replayer } = setUp();

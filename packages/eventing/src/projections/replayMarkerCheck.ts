@@ -63,8 +63,12 @@ export class RedisReplayMarkerChecker implements ReplayMarkerChecker {
       .exec();
 
     const marked = (results?.[0]?.[1] ?? null) as string | null;
-    const done = (results?.[1]?.[1] ?? null) as string | null;
     const cutoff = marked === null ? null : await this.heldCutoff({ projectionName, marked });
+    // A lease gone since the pipeline may mean the run just finished: read its done marker again.
+    const done =
+      marked !== null && cutoff === null
+        ? await this.redis.get(doneMarkerKey(projectionName, aggregateKey))
+        : ((results?.[1]?.[1] ?? null) as string | null);
 
     // Active replay for this aggregate takes precedence over a stale done marker.
     if (cutoff) {

@@ -257,7 +257,7 @@ describe("replayMarkers", () => {
       }
     });
 
-    /** @scenario "A replay whose lease lapsed never writes again" */
+    /** @scenario "A replay whose lease lapsed never starts another write" */
     it("extends a lease still held and never revives one that lapsed", async () => {
       const redis = memoryRedisDouble({ store: memoryRedisStore() });
       const lease = { redis, projectionNames: ["traceSummary"], runId: "run-1" };
