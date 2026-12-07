@@ -38,8 +38,16 @@ Feature: Projection replay
   Scenario: Live events at or before the cutoff are skipped during replay
     Given a replay of the "spanStorage" projection is in progress
     When a live event arrives that is at or before the replay cutoff
-    Then the live handler does not write a record for that event
-    And the replay produces the record for that event instead
+    Then the live handler defers it while the replay is writing its aggregate
+    And once the replay has written the aggregate the event is skipped, the replay having produced its record
+    And if the replay fails instead, the event is processed live
+
+  @unit
+  Scenario: A replay deferral goes back to the queue without spending an attempt
+    Given a replay of a projection is writing an aggregate
+    When a live job for that aggregate is deferred by the replay markers
+    Then the job is handed back to the queue rather than failed
+    And waiting out the replay does not use up the job's retries
 
   Scenario: Live events after the cutoff are deferred until the replay completes
     Given a replay of the "spanStorage" projection is in progress

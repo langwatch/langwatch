@@ -576,11 +576,30 @@ describe("RedisCachedFoldStore", () => {
 
         expect(inner.calls.store.at(-1)).toEqual({ count: 9, UpdatedAt: 300 });
         expect(redisErrorCount("set")).toBe(errorsBefore + 1);
+        // The pre-replay entry was dropped first, so a live fold reads the durable row.
+        expect(redis.values.has(CACHE_KEY)).toBe(false);
+      });
+    });
+
+    describe("when the old entry cannot be dropped", () => {
+      it("fails before the durable write, leaving the row and entry as they were", async () => {
+        const redis = createRedis();
+        const { store, inner } = createStore(redis);
+        await store.store({ count: 5, UpdatedAt: 200 }, CONTEXT);
+        redis.del.mockRejectedValueOnce(new Error("READONLY"));
+        const errorsBefore = redisErrorCount("del");
+
+        await expect(
+          store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT),
+        ).rejects.toThrow("could not be dropped before a replay write");
+
+        expect(inner.calls.store).toEqual([{ count: 5, UpdatedAt: 200 }]);
+        expect(redisErrorCount("del")).toBe(errorsBefore + 1);
       });
     });
 
     describe("when the durable write fails", () => {
-      it("throws and leaves the cached entry", async () => {
+      it("throws with the old entry already dropped", async () => {
         const redis = createRedis();
         const failing: FoldProjectionStore<TestState> = {
           get: async () => ({ kind: "empty" }),
@@ -595,7 +614,7 @@ describe("RedisCachedFoldStore", () => {
           store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT),
         ).rejects.toThrow("clickhouse down");
 
-        expect(redis.values.get(CACHE_KEY)?.value).toContain('"count":5');
+        expect(redis.values.has(CACHE_KEY)).toBe(false);
       });
     });
   });

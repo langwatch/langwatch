@@ -98,9 +98,9 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
   }
 
   /**
-   * The durable store a replay writes directly (§9); each write then caches the rebuilt row and
-   * applied set, or fails so the replay retries. Safe while replay markers hold the aggregate's
-   * live folds back, so each cache key must name one aggregate (none today spans several).
+   * The durable store a replay writes directly (§9): drop the entry, write the row, cache it with
+   * its applied set; any step that fails fails the write, never leaving the old entry. Safe while
+   * replay markers hold the aggregate's live folds back, so a key names one aggregate.
    */
   replayTier(): FoldProjectionStore<State> {
     const inner = this.inner;
@@ -109,6 +109,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
       get: (aggregateId, context) => inner.get(aggregateId, context),
       ...(inner.getWithApplied ? { getWithApplied: inner.getWithApplied.bind(inner) } : {}),
       store: async (state, context) => {
+        await this.evict([context]);
         const persisted = (await inner.store(state, context)) ?? state;
         await this.refill([{ state: persisted, context }]);
         return persisted;
@@ -116,6 +117,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
       ...(storeBatch
         ? {
             storeBatch: async (entries) => {
+              await this.evict(entries.map(({ context }) => context));
               await storeBatch.call(inner, entries);
               await this.refill(entries);
             },
@@ -323,6 +325,20 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
         "Fold cache write failed after the durable write — reads fall through to the durable store",
       );
     }
+  }
+
+  /** Drops each aggregate's entry before a replay writes it; one it cannot drop fails the write. */
+  private async evict(contexts: readonly ProjectionStoreContext[]): Promise<void> {
+    const keys = contexts.map((context) =>
+      this.redisKey(context.key ?? context.aggregateId, context),
+    );
+    const results = await Promise.allSettled(keys.map((key) => this.redis.del(key)));
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure === undefined) return;
+    incrementEsFoldCacheRedisError(this.keyPrefix, "del");
+    throw new Error(
+      `Fold cache entries could not be dropped before a replay write (${keys.length}): ${String(failure.reason)}`,
+    );
   }
 
   /** Caches each replayed aggregate's rebuilt row; one it cannot write fails the replay write. */
