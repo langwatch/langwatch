@@ -9,7 +9,10 @@ import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createGatewayTestPrismaConnection } from "../../../app/__tests__/gateway-prisma.fixture.ts";
-import { PrismaGatewayVirtualKeyRepository } from "../prisma.virtual-key.repository.ts";
+import {
+  PrismaGatewayVirtualKeyRepository,
+  ProviderCredentialCipherMissingError,
+} from "../prisma.virtual-key.repository.ts";
 
 const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 const connection = databaseUrl ? createGatewayTestPrismaConnection(databaseUrl) : null;
@@ -177,5 +180,29 @@ describe.skipIf(!databaseUrl)("a virtual key's own provider credential in Postgr
     expect(cleared.hasProviderCredential).toBe(false);
     expect(isNull).toBe(true);
     expect(openedAfterClear).toBeNull();
+  });
+  it("refuses to write a credential when no cipher is wired, and stores no key", async () => {
+    const unsealedKeyId = `vk-vkcred-nocipher-${ns}`;
+
+    const write = PrismaGatewayVirtualKeyRepository.create(prisma).create({
+      id: unsealedKeyId,
+      organizationId: ORG,
+      name: "no cipher",
+      hashedSecret: `hash-${unsealedKeyId}`,
+      displayPrefix: "vk-lw-nocipher",
+      config: {},
+      createdById: USER_ID,
+      scopes: [{ scopeType: "ORGANIZATION", scopeId: ORG }],
+      providerCredential: {
+        kind: "anthropic",
+        provider: "anthropic",
+        baseUrl: null,
+        models: null,
+        customKeys: { ANTHROPIC_API_KEY: SECRET },
+      },
+    });
+
+    await expect(write).rejects.toBeInstanceOf(ProviderCredentialCipherMissingError);
+    expect(await prisma.virtualKey.findUnique({ where: { id: unsealedKeyId } })).toBeNull();
   });
 });
