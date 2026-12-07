@@ -10,6 +10,7 @@ import {
   type PresidioFinding,
   presidioFindingsSchema,
 } from "./pii-analysis.rules.ts";
+import { type PlacedPiece, withNamesAcrossPieces } from "./pii-names-across-pieces.rules.ts";
 import { batchCharactersOf } from "./pii-redaction-model.rules.ts";
 import { isPythonSpace } from "./python-whitespace.rules.ts";
 
@@ -244,6 +245,9 @@ export type UnplaceableDetail =
 /** A split span the answers cannot place, and why. */
 export type Unplaceable = Readonly<{ unplaceable: UnplaceableDetail }>;
 
+/** A split span's texts, cleared or left as they were, and how many ranges that masked. */
+type ClearedSpan = Readonly<{ texts: (string | null)[]; findings: number }>;
+
 /** Each text cleared from every piece's answer, or why a piece cannot be placed. */
 export function clearSplitSpan({
   texts,
@@ -253,8 +257,8 @@ export function clearSplitSpan({
   texts: readonly string[];
   answers: readonly PieceAnswer[];
   spareNamesAndPlaces?: readonly boolean[] | undefined;
-}): (string | null)[] | Unplaceable {
-  const found = texts.map((): PresidioFinding[] => []);
+}): ClearedSpan | Unplaceable {
+  const cut = texts.map((): PlacedPiece[] => []);
   const whole = new Map<number, PieceAnswer>();
   for (const answer of answers) {
     const { piece } = answer;
@@ -264,25 +268,67 @@ export function clearSplitSpan({
     }
     const placed = placedFindings({ text: texts[piece.text] ?? "", answer });
     if (!Array.isArray(placed)) return placed;
-    found[piece.text]?.push(...placed);
+    cut[piece.text]?.push({ start: piece.start, end: piece.end, findings: placed });
   }
   if (lacksMaskedText({ texts, whole })) return { unplaceable: "no_masked" };
-  return texts.map((text, index) => {
+  const cleared = texts.map((text, index) => {
     const spared = spareNamesAndPlaces?.[index] ?? false;
-    const wholeAnswer = whole.get(index);
-    if (wholeAnswer) {
-      const clearing = clearingOfAnswer({
-        input: text,
-        rawResponse: { results: wholeAnswer.findings, anonymized: wholeAnswer.anonymized },
-        spareNamesAndPlaces: spared,
-      });
-      return clearing.kind === "redacted" ? clearing.text : null;
-    }
-    const kept = (found[index] ?? []).filter(
-      (finding) => !spared || !NAME_AND_PLACE_ENTITIES.has(finding.entity_type),
-    );
-    return kept.length === 0 ? null : masked({ text, findings: kept, marker: formatPiiMarker });
+    const answer = whole.get(index);
+    return answer
+      ? clearWholeText({ text, answer, spared })
+      : clearCutText({ text, pieces: cut[index] ?? [], spared });
   });
+  return {
+    texts: cleared.map(({ text }) => text),
+    findings: cleared.reduce((total, { findings }) => total + findings, 0),
+  };
+}
+
+type ClearedText = Readonly<{ text: string | null; findings: number }>;
+
+/** A text sent whole keeps the model's own masked text, its name rule included (decision 4). */
+function clearWholeText({
+  text,
+  answer,
+  spared,
+}: {
+  text: string;
+  answer: PieceAnswer;
+  spared: boolean;
+}): ClearedText {
+  const clearing = clearingOfAnswer({
+    input: text,
+    rawResponse: { results: answer.findings, anonymized: answer.anonymized },
+    spareNamesAndPlaces: spared,
+  });
+  const parsed = presidioFindingsSchema.safeParse(answer.findings);
+  return {
+    text: clearing.kind === "redacted" ? clearing.text : null,
+    findings: parsed.success ? mergeOverlapping(parsed.data).length : 0,
+  };
+}
+
+/** A cut text masked once from all its pieces: names spread across them, unless it is spared. */
+function clearCutText({
+  text,
+  pieces,
+  spared,
+}: {
+  text: string;
+  pieces: readonly PlacedPiece[];
+  spared: boolean;
+}): ClearedText {
+  const findings = spared
+    ? pieces
+        .flatMap((piece) => piece.findings)
+        .filter((finding) => !NAME_AND_PLACE_ENTITIES.has(finding.entity_type))
+    : withNamesAcrossPieces({ text, pieces });
+  const ranges = mergeOverlapping(findings);
+  if (ranges.length === 0) return { text: null, findings: 0 };
+  return {
+    text: maskRanges({ text, ranges, marker: formatPiiMarker }),
+    findings: ranges.length,
+  };
 }
 
 /** The model masks every text it processes; only a blank one comes back without it, or empty. */
@@ -300,20 +346,6 @@ function lacksMaskedText({
   );
 }
 
-/** How many masked ranges a cleared split span holds, for its usage line. */
-export function splitFindingsCount({
-  texts,
-  answers,
-}: {
-  texts: readonly string[];
-  answers: readonly PieceAnswer[];
-}): number {
-  return shiftedFindings({ texts, answers }).reduce(
-    (total, findings) => total + mergeOverlapping(findings).length,
-    0,
-  );
-}
-
 /** An evaluator text's findings in its code points, and its masked text where there is one. */
 type EvaluationAnswer = Readonly<{
   findings: PresidioFinding[];
@@ -322,8 +354,8 @@ type EvaluationAnswer = Readonly<{
 
 /**
  * A long evaluator text's findings from its pieces' answers (ADR-213), the overlap's repeats
- * merged per entity. No finding is dropped: one that cannot be placed covers its piece, unmerged,
- * so it hides no other, and there is then no masked text.
+ * merged per entity and a placed name found wherever it stands. No finding is dropped: one that
+ * cannot be placed covers its piece, unmerged, and there is then no masked text.
  */
 export function splitEvaluationOf({
   text,
@@ -333,7 +365,14 @@ export function splitEvaluationOf({
   answers: readonly PieceAnswer[];
 }): EvaluationAnswer {
   const pieces = answers.map((answer) => evaluationFindingsOf({ text, answer }));
-  const placed = pieces.flatMap((piece) => piece.placed);
+  const placed = withNamesAcrossPieces({
+    text,
+    pieces: answers.map(({ piece: { start, end } }, index) => ({
+      start,
+      end,
+      findings: pieces[index]?.placed ?? [],
+    })),
+  });
   const unplaced = pieces.flatMap((piece) => piece.unplaced);
   return {
     findings: inCodePoints({ text, findings: [...mergedPerEntity(placed), ...unplaced] }),
@@ -398,35 +437,6 @@ function inCodePoints({
   }));
 }
 
-/** Each text's findings from its pieces' answers, shifted into the text's UTF-16 offsets. */
-function shiftedFindings({
-  texts,
-  answers,
-}: {
-  texts: readonly string[];
-  answers: readonly PieceAnswer[];
-}): PresidioFinding[][] {
-  const found = texts.map((): PresidioFinding[] => []);
-  for (const answer of answers) {
-    const parsed = presidioFindingsSchema.safeParse(answer.findings);
-    if (!parsed.success) continue;
-    const { piece } = answer;
-    // A cut piece's code points become the text's code units, as when it was masked.
-    const toCodeUnit = piece.whole
-      ? (offset: number) => offset
-      : codepointToCodeUnitConverter((texts[piece.text] ?? "").slice(piece.start, piece.end));
-    const shift = piece.whole ? 0 : piece.start;
-    found[piece.text]?.push(
-      ...parsed.data.map((finding) => ({
-        ...finding,
-        start: toCodeUnit(finding.start) + shift,
-        end: toCodeUnit(finding.end) + shift,
-      })),
-    );
-  }
-  return found;
-}
-
 /**
  * One cut piece's findings in the full text's UTF-16 offsets, once the piece passes both guards:
  * placeable, and its findings rebuild the model's own masked piece exactly.
@@ -472,9 +482,22 @@ function masked({
   findings: readonly PresidioFinding[];
   marker: (entity: string) => string;
 }): string {
+  return maskRanges({ text, ranges: mergeOverlapping(findings), marker });
+}
+
+/** `text` with each range, in order and apart from the others, replaced by its marker. */
+function maskRanges({
+  text,
+  ranges,
+  marker,
+}: {
+  text: string;
+  ranges: readonly PresidioFinding[];
+  marker: (entity: string) => string;
+}): string {
   let out = "";
   let cursor = 0;
-  for (const { entity_type, start, end } of mergeOverlapping(findings)) {
+  for (const { entity_type, start, end } of ranges) {
     out += text.substring(cursor, start) + marker(entity_type);
     cursor = end;
   }

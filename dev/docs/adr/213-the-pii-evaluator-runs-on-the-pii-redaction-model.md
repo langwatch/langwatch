@@ -54,7 +54,8 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    the next call may try the model at once. An answer that arrives after the deadline still fails
    the check as `timeout`, unbilled and not retried, but it settles the breaker as an answer does. The same deadline covers reading the
    organization's plan, so a caller who stops during it is answered at once. Every character is billed. The pieces' findings are shifted
-   into the text's offsets, in code points, and merged where the overlap repeats them. A piece's
+   into the text's offsets, in code points, and merged where the overlap repeats them, and a name one
+   piece found is a finding wherever else it stands in the text (ADR-207 decision 7). A piece's
    offsets are used under the guards a redaction span has (ADR-207 decision 5). Where they fail,
    each finding of the piece is kept and covers the whole piece, so a check never passes because a
    finding could not be placed, and the answer has no masked text. A single call's offsets have the

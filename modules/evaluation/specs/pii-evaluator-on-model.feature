@@ -310,6 +310,19 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And the masked text replaces those characters once
 
     @unit
+    Scenario: A name found in one piece of a long check is a finding wherever else it stands
+      Given the model finds "Ana Silva" in one piece of a long text and nothing on a bare "Ana" in another
+      When the PII evaluator checks the text
+      Then the bare "Ana" is answered as a person too, with a likelihood of 1, and is masked
+      And a name the other piece found itself is answered once, with its own likelihood
+
+    @unit
+    Scenario: A name whose place cannot be trusted is not looked for in the rest of a long check
+      Given a piece of a long text that names a person at offsets that cannot be trusted
+      When the PII evaluator checks the text
+      Then the person is answered over the whole piece and no other finding is added for that name
+
+    @unit
     Scenario: A long text whose offsets cannot be trusted has findings and no masked text
       Given a piece of a long text the model may have unfolded as JSON before it looked
       Or a piece whose findings lie outside it or do not rebuild the model's own masked piece

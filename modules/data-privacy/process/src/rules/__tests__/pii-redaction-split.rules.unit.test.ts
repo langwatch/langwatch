@@ -10,7 +10,6 @@ import {
   piecePlacementOf,
   planSpan,
   type SplitCall,
-  splitFindingsCount,
   singleEvaluationOf,
   splitEvaluationOf,
 } from "../pii-redaction-split.rules.ts";
@@ -23,6 +22,12 @@ function splitCalls(texts: readonly string[]): readonly SplitCall[] {
   const plan = planSpan({ texts, splitting: true });
   if (plan.kind !== "split") throw new Error(`expected a split plan, got ${plan.kind}`);
   return plan.calls;
+}
+
+/** The cleared texts alone, or why the span cannot be placed. */
+function clearedTextsOf(input: Parameters<typeof clearSplitSpan>[0]) {
+  const cleared = clearSplitSpan(input);
+  return "unplaceable" in cleared ? cleared : cleared.texts;
 }
 
 describe("planSpan", () => {
@@ -228,7 +233,7 @@ describe("piecePlacementOf", () => {
       },
     ];
 
-    expect(clearSplitSpan({ texts: ["hello Maria"], answers })).toEqual({ unplaceable: "schema" });
+    expect(clearedTextsOf({ texts: ["hello Maria"], answers })).toEqual({ unplaceable: "schema" });
   });
 
   /** @scenario "A long escaped JSON message list splits and every piece is placed" */
@@ -253,30 +258,58 @@ describe("piecePlacementOf", () => {
   });
 });
 
-describe("splitFindingsCount", () => {
+describe("the findings a cleared span counts", () => {
+  const person = (start: number, end: number) => ({
+    entity_type: "PERSON",
+    start,
+    end,
+    score: 0.9,
+  });
+
   /** @scenario "A split span's usage line counts its calls" */
   it("counts a name two pieces both found once, after an emoji earlier in the text", () => {
-    const text = `${"😀".repeat(300)}${"x".repeat(3_250)}Alice${"y".repeat(5_000)}`;
-    const finding = (start: number) => ({
-      entity_type: "PERSON",
-      start,
-      end: start + 5,
-      score: 0.9,
-    });
+    const text = `${"😀".repeat(3)}${"x".repeat(20)}Alice${"y".repeat(50)}`;
     const answers: PieceAnswer[] = [
       {
-        piece: { text: 0, start: 0, end: 3_900, whole: false },
-        findings: [finding(3_550)],
-        anonymized: "",
+        piece: { text: 0, start: 0, end: 40, whole: false },
+        findings: [person(23, 28)],
+        anonymized: `${"😀".repeat(3)}${"x".repeat(20)}<PERSON>${"y".repeat(9)}`,
       },
       {
-        piece: { text: 0, start: 3_800, end: text.length, whole: false },
-        findings: [finding(50)],
-        anonymized: "",
+        piece: { text: 0, start: 20, end: text.length, whole: false },
+        findings: [person(6, 11)],
+        anonymized: `${"x".repeat(6)}<PERSON>${"y".repeat(50)}`,
       },
     ];
 
-    expect(splitFindingsCount({ texts: [text], answers })).toBe(1);
+    expect(clearSplitSpan({ texts: [text], answers })).toMatchObject({ findings: 1 });
+  });
+
+  /** @scenario "A name added across pieces counts in the usage line, and a spared text counts none" */
+  it("counts a name added in another piece, and no name of a spared text", () => {
+    const text = "Ana Silva wrote. Ana left.";
+    const answers: PieceAnswer[] = [
+      {
+        piece: { text: 0, start: 0, end: 16, whole: false },
+        findings: [person(0, 9)],
+        anonymized: "<PERSON> wrote.",
+      },
+      {
+        piece: { text: 0, start: 17, end: text.length, whole: false },
+        findings: [],
+        anonymized: "Ana left.",
+      },
+    ];
+    const mark = formatPiiMarker("PERSON");
+
+    expect(clearSplitSpan({ texts: [text], answers })).toEqual({
+      texts: [`${mark} wrote. ${mark} left.`],
+      findings: 2,
+    });
+    expect(clearSplitSpan({ texts: [text], answers, spareNamesAndPlaces: [true] })).toEqual({
+      texts: [null],
+      findings: 0,
+    });
   });
 });
 
@@ -305,7 +338,7 @@ describe("clearSplitSpan", () => {
         },
       ];
 
-      expect(clearSplitSpan({ texts: [text], answers })).toEqual([
+      expect(clearedTextsOf({ texts: [text], answers })).toEqual([
         `hello ${formatPiiMarker(label)} there`,
       ]);
     },
@@ -323,7 +356,7 @@ describe("clearSplitSpan", () => {
       },
     ];
 
-    expect(clearSplitSpan({ texts: [text], answers })).toEqual([
+    expect(clearedTextsOf({ texts: [text], answers })).toEqual([
       `x","content":"Hi\\n${PERSON} lives here\\tok"},{"role":"user`,
     ]);
   });
@@ -342,10 +375,10 @@ describe("clearSplitSpan", () => {
       { ...answers[0]!, findings: [{ entity_type: "PERSON", start: 6, end: 11, score: 0.9 }] },
     ];
 
-    expect(clearSplitSpan({ texts: ["hello Maria now x"], answers })).toEqual({
+    expect(clearedTextsOf({ texts: ["hello Maria now x"], answers })).toEqual({
       unplaceable: "rebuild",
     });
-    expect(clearSplitSpan({ texts: ["hello Maria now x"], answers: honest })).toEqual([
+    expect(clearedTextsOf({ texts: ["hello Maria now x"], answers: honest })).toEqual([
       `hello ${PERSON} now x`,
     ]);
   });
@@ -361,7 +394,7 @@ describe("clearSplitSpan", () => {
       },
     ];
 
-    expect(clearSplitSpan({ texts: [text], answers })).toEqual([`hi 😀 ${PERSON} ok`]);
+    expect(clearedTextsOf({ texts: [text], answers })).toEqual([`hi 😀 ${PERSON} ok`]);
   });
 
   /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio" */
@@ -375,7 +408,7 @@ describe("clearSplitSpan", () => {
       },
     ];
 
-    expect(clearSplitSpan({ texts: [text], answers })).toEqual({ unplaceable: "offsets" });
+    expect(clearedTextsOf({ texts: [text], answers })).toEqual({ unplaceable: "offsets" });
   });
 
   /** @scenario "A spared text in a split span keeps its names and places but still masks an IBAN they overlap" */
@@ -392,7 +425,7 @@ describe("clearSplitSpan", () => {
       },
     ];
 
-    expect(clearSplitSpan({ texts: [text], answers, spareNamesAndPlaces: [true] })).toEqual([
+    expect(clearedTextsOf({ texts: [text], answers, spareNamesAndPlaces: [true] })).toEqual([
       `pay Anna ${IBAN} now`,
     ]);
   });
@@ -411,18 +444,18 @@ describe("clearSplitSpan", () => {
     const found = [{ entity_type: "PERSON", start: 6, end: 11, score: 0.9 }];
 
     expect(
-      clearSplitSpan({ texts: ["hello Maria"], answers: [answer("hello Maria", found)] }),
+      clearedTextsOf({ texts: ["hello Maria"], answers: [answer("hello Maria", found)] }),
     ).toEqual({ unplaceable: "no_masked" });
     expect(
-      clearSplitSpan({ texts: ["hello Maria"], answers: [answer("hello Maria", undefined)] }),
+      clearedTextsOf({ texts: ["hello Maria"], answers: [answer("hello Maria", undefined)] }),
     ).toEqual({ unplaceable: "no_masked" });
     expect(
-      clearSplitSpan({ texts: ["hello Maria"], answers: [answer("hello Maria", found, "")] }),
+      clearedTextsOf({ texts: ["hello Maria"], answers: [answer("hello Maria", found, "")] }),
     ).toEqual({ unplaceable: "no_masked" });
-    expect(clearSplitSpan({ texts: ["  \n"], answers: [answer("  \n", undefined)] })).toEqual([
+    expect(clearedTextsOf({ texts: ["  \n"], answers: [answer("  \n", undefined)] })).toEqual([
       null,
     ]);
-    expect(clearSplitSpan({ texts: ["  \n"], answers: [answer("  \n", [], "")] })).toEqual([null]);
+    expect(clearedTextsOf({ texts: ["  \n"], answers: [answer("  \n", [], "")] })).toEqual([null]);
   });
 
   /** @scenario "A whole text in a split call keeps the model's own masked text" */
@@ -436,7 +469,7 @@ describe("clearSplitSpan", () => {
       },
     ];
 
-    expect(clearSplitSpan({ texts: [json], answers })).toEqual([`{"note":"line\\n${PERSON}"}`]);
+    expect(clearedTextsOf({ texts: [json], answers })).toEqual([`{"note":"line\\n${PERSON}"}`]);
   });
 });
 
@@ -479,6 +512,57 @@ describe("splitEvaluationOf", () => {
       });
 
       expect(answer).toEqual({ findings: [email(6), person], anonymized });
+    });
+  });
+
+  describe("when a name one piece found stands in another piece", () => {
+    const text = "😀 Ana Silva wrote. Then Ana left.";
+    const found = { entity_type: "PERSON", score: 0.6, start: 2, end: 11 };
+    const later = (anonymized: string): PieceAnswer => ({
+      piece: { text: 0, start: 20, end: text.length, whole: false },
+      findings: anonymized.includes("<") ? [{ ...found, start: 5, end: 8 }] : [],
+      anonymized,
+    });
+    const first: PieceAnswer = {
+      piece: { text: 0, start: 0, end: 19, whole: false },
+      // As the model answers a name of two words: the name, and each word its rule adds.
+      findings: [found, { ...found, score: 1, end: 5 }, { ...found, score: 1, start: 6 }],
+      anonymized: "😀 <PERSON> wrote.",
+    };
+
+    /** @scenario "A name found in one piece of a long check is a finding wherever else it stands" */
+    it("answers it as a person with the score the model gives a name its rule adds", () => {
+      expect(splitEvaluationOf({ text, answers: [first, later("Then Ana left.")] })).toEqual({
+        findings: [
+          { ...found, score: 1 },
+          { entity_type: "PERSON", score: 1, start: 24, end: 27 },
+        ],
+        anonymized: "😀 <PERSON> wrote. Then <PERSON> left.",
+      });
+    });
+
+    /** @scenario "A name found in one piece of a long check is a finding wherever else it stands" */
+    it("keeps the finding and the score of a name the other piece found itself", () => {
+      expect(splitEvaluationOf({ text, answers: [first, later("Then <PERSON> left.")] })).toEqual({
+        findings: [
+          { ...found, score: 1 },
+          { ...found, start: 24, end: 27 },
+        ],
+        anonymized: "😀 <PERSON> wrote. Then <PERSON> left.",
+      });
+    });
+
+    /** @scenario "A name whose place cannot be trusted is not looked for in the rest of a long check" */
+    it("looks for no name of a piece whose offsets cannot be trusted", () => {
+      const untrusted = { ...first, anonymized: "😀 Ana Silva wrote." };
+
+      const answer = splitEvaluationOf({ text, answers: [untrusted, later("Then Ana left.")] });
+
+      const overPiece = { ...found, start: 0, end: 18 };
+      expect(answer).toEqual({
+        findings: [overPiece, { ...overPiece, score: 1 }, { ...overPiece, score: 1 }],
+        anonymized: undefined,
+      });
     });
   });
 

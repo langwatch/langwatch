@@ -2,13 +2,13 @@
 
 **Date:** 2026-11-25
 
-**Status:** Accepted (v7: a split span has no upper length)
+**Status:** Accepted (v8: names are masked across the pieces of a text)
 
 > One line: a Strict span batch of **more than 8,000 characters** is cut by data-privacy into
 > **pieces of about 4,000** that the model answers in **parallel calls, 8 at a time per
 > process**, spans taking turns call by call; a failed piece is **retried on its own**; findings
-> are placed back **only on pieces the model cannot have reshaped**, merged by widest union (the
-> model's own name rule across pieces follows, decision 7), and the span is **billed once**;
+> are placed back **only on pieces the model cannot have reshaped**, merged by widest union,
+> a name found in one piece being **masked in every other piece of its text**, and the span is **billed once**;
 > any doubt, or 15 minutes without an answer, sends the **whole span to Presidio**.
 
 ## Context
@@ -69,12 +69,43 @@ and 12) so a split span stays one priced fact.
 6. **Merge.** Per text: shift each piece's findings by its start; drop PERSON and LOCATION for a
    spared text **before** merging; merge overlapping findings into the widest range, labelled by
    the higher score (the existing `mergeOverlapping`); mask once with `formatPiiMarker`.
-7. **The model's name rule, across the pieces of one text** (R2, its own PR on top). A copy of
-   `namerule.go`, cased and uncased, held to it by a parity fixture taken from its own tests. Per
-   text, as the model applies it to one entry: a whole text already gets the model's own rule,
-   and a name found in a placed piece is masked in the other pieces of that text. Rejected: a
-   new guard of 5+ letters (leaves "Ana" raw where the unsplit call masks it); across texts
-   (beyond what one unsplit call does, and an unplaceable whole text gives no names to spread).
+7. **The model's name rule, across the pieces of one text (v8).** `pii-name-rule.rules.ts` is a
+   copy of `namerule.go`, cased and uncased, held to it by the cases of the model's own tests.
+   `pii-names-across-pieces.rules.ts` applies it per text, as the model applies it to one entry: a
+   whole text already has the model's own rule, a spared text gets no name, and only findings of
+   placed pieces are used as names. It serves redaction and evaluator checks (ADR-213) alike.
+   - **What a piece's answer already has.** The model runs the rule last, over every finding of the
+     entry, and then drops a finding inside another of the same entity with at least its score. So
+     each answer holds the rule's work inside its piece. Two things are left: a name of one piece
+     standing in another, and "Last, First" where the cut kept one half from the piece that found
+     the other.
+   - **What is added.** PERSON at score 1, which is how the model reports a name its rule adds; a
+     range a piece already reports as a person keeps its own score. All findings are then put in
+     the model's order (start, end, entity) and merged as in decision 6, so a name on another
+     finding's characters is masked and labelled as the model's own masked text does it.
+   - **Escapes.** Names are searched in the text as the model reads a cut piece: `\n`, `\t`, `\r`
+     and their longer forms are the character they stand for (`domain/escapes.go`), so a name right
+     after an escaped line break is found.
+   - **Cost.** One pass over the text however many names there are. 1,000,000 characters with 5,000
+     distinct names took about 0.1 s in all on a busy 12-core box, of which the search was 20 ms;
+     one `indexOf` pass per name took 2 to 5 s.
+
+   Where it differs from one unsplit call that found the same names:
+   - **"Great, Ana" can spread "Great".** The model answers it as one finding and drops the one
+     inside it, so the answer does not say which half was found. Both are searched, unless the word
+     also stands unmasked in that piece, which shows it was not found as a name. The doubt masks
+     more, never less.
+   - **A name the model found inside a longer name** with at least its score is not in the answer,
+     so it is spread only by the words of the longer one.
+   - **A cut inside a word without spaces.** A part of an uncased name is not searched when the next
+     piece found the name whole, and a cut through the other half of "Last, First" leaves the rest
+     of that word unmasked unless the next piece finds it.
+   - **Entities the model was not asked for** stop "Last, First" in an unsplit call. They are not in
+     the answer, so at a cut they do not stop it here.
+
+   Rejected: a new guard of 5+ letters (leaves "Ana" raw where the unsplit call masks it); across
+   texts (beyond what one unsplit call does, and an unplaceable whole text gives no names to spread).
+
 8. **Only where the channel can split.** The one setting `PII_REDACTION_MODEL_ENDPOINT` is
    resolved once, as today, into a Lambda channel (an ARN) or an HTTP channel (a URL)
    (`http.data-privacy.channels.ts:66`). "Can split" is a type, not a flag: the Lambda channel
@@ -203,32 +234,32 @@ short of capacity, which a longer wait hides and more slots or pods fix.
 
 ## Invariants
 
-| invariant                         | meaning                                                                                                                                                                                                     | how, and its test                                                                                                        |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| never raw                         | no text is stored with a finding the model reported left unmasked                                                                                                                                           | all-or-nothing fallback; seam fixture asserts zero unmasked tokens                                                       |
-| offsets index the raw piece       | a mask lands on the characters the model found                                                                                                                                                              | decision 5 guard; fixtures: JSON lines, `NaN` JSON, U+0085 edge, emoji before a name                                     |
-| no worse than today               | a span under 8,000 and a span that falls back get exactly today's result                                                                                                                                    | single-call result unchanged (its event only gains the context header); existing tests stay green                        |
-| no caller waits for ever          | a redaction span reaches Presidio within 15 minutes, its waits included; an evaluator check ends at its caller's deadline and never waits for the breaker                                                   | span deadline; fake-clock unit tests                                                                                     |
-| a long span starves none          | a span's next call queues behind every call already waiting                                                                                                                                                 | slots taken per call; fake-clock unit test and the load test                                                             |
-| HTTP targets unchanged            | self-hosted and Kubernetes keep today's 8,000 cap                                                                                                                                                           | target check; unit test on an HTTP target                                                                                |
-| billed once                       | one spend record per span, its characters counted once, overlap never                                                                                                                                       | ADR-201 rev; 20,000-char span bills 20,000                                                                               |
-| short spans unharmed by long ones | a split call's throttle never opens the single-call breaker                                                                                                                                                 | split-only breaker; unit test                                                                                            |
-| matches the unsplit call          | **not met yet.** Until decision 7's PR lands, a bare later "Ana" in another piece of a text where "Ana Silva" was found stays unmasked unless that piece's own answer reports it; the unsplit call masks it | decision 7's PR, with a parity fixture from `namerule.go` tests; the split flag stays on one organization until it lands |
+| invariant                         | meaning                                                                                                                                                   | how, and its test                                                                                                  |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| never raw                         | no text is stored with a finding the model reported left unmasked                                                                                         | all-or-nothing fallback; seam fixture asserts zero unmasked tokens                                                 |
+| offsets index the raw piece       | a mask lands on the characters the model found                                                                                                            | decision 5 guard; fixtures: JSON lines, `NaN` JSON, U+0085 edge, emoji before a name                               |
+| no worse than today               | a span under 8,000 and a span that falls back get exactly today's result                                                                                  | single-call result unchanged (its event only gains the context header); existing tests stay green                  |
+| no caller waits for ever          | a redaction span reaches Presidio within 15 minutes, its waits included; an evaluator check ends at its caller's deadline and never waits for the breaker | span deadline; fake-clock unit tests                                                                               |
+| a long span starves none          | a span's next call queues behind every call already waiting                                                                                               | slots taken per call; fake-clock unit test and the load test                                                       |
+| HTTP targets unchanged            | self-hosted and Kubernetes keep today's 8,000 cap                                                                                                         | target check; unit test on an HTTP target                                                                          |
+| billed once                       | one spend record per span, its characters counted once, overlap never                                                                                     | ADR-201 rev; 20,000-char span bills 20,000                                                                         |
+| short spans unharmed by long ones | a split call's throttle never opens the single-call breaker                                                                                               | split-only breaker; unit test                                                                                      |
+| matches the unsplit call          | a name found in one piece is masked wherever one unsplit call would mask it in that text, but for the differences decision 7 lists                        | decision 7; the cases of the model's own name rule tests, and unit tests of each listed difference that has a rule |
 
 ## Assumptions
 
-| assumption                                                                                           | what breaks if false                                                                                                            |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| a 4,000-character call takes about 9 to 10 s warm (interpolated from 2,000 and 20,000)               | an estimate: an aarch64 dev box measured 18.5 s; if Cloud is that slow, a process clears half as many characters in a deadline  |
-| at most 25 pods call the model at once on Cloud                                                      | the reserve of 300 is shared thinner; throttles rise (R3's load test)                                                           |
-| a cut of escaped JSON rarely reads as JSON on its own (v4: every long text sampled was escaped JSON) | such pieces send the span to Presidio; counted as `unplaceable`                                                                 |
-| the model's prep and name rule stay as read on 2026-11-25                                            | the guard keeps offsets safe (it falls back), but parity of the name rule drifts; the parity fixture catches it on the next run |
+| assumption                                                                                           | what breaks if false                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a 4,000-character call takes about 9 to 10 s warm (interpolated from 2,000 and 20,000)               | an estimate: an aarch64 dev box measured 18.5 s; if Cloud is that slow, a process clears half as many characters in a deadline                                                                                       |
+| at most 25 pods call the model at once on Cloud                                                      | the reserve of 300 is shared thinner; throttles rise (R3's load test)                                                                                                                                                |
+| a cut of escaped JSON rarely reads as JSON on its own (v4: every long text sampled was escaped JSON) | such pieces send the span to Presidio; counted as `unplaceable`                                                                                                                                                      |
+| the model's prep stays as read on 2026-11-25 and its name rule and escapes as read on 2026-12-07     | the guard keeps offsets safe (it falls back), but the copy of the name rule drifts without a failing test here: its cases are copied, so a change to `namerule.go` or `escapes.go` must bring its cases to this copy |
 
 ## Gates
 
 | path                                         | reversible?                            | blast radius                            | gate                                                                                                                                                                                                                                                                              |
 | -------------------------------------------- | -------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| masking of split spans (decisions 3-7, 10)   | no: a missed mask stores customer text | large                                   | human review of the PR, plus the seam fixture and the guard fixtures in CI; ships behind the existing model flag, so one org first                                                                                                                                                |
+| masking of split spans (decisions 3-7, 10)   | no: a missed mask stores customer text | large                                   | human review of the PR, plus the seam fixture, the guard fixtures and the name rule cases in CI; ships behind the existing model flag, so one org first                                                                                                                           |
 | billing of split spans (ADR-201 rev)         | no: money                              | large                                   | human review; unit test of the fact; the Cloud price ADR stays as is                                                                                                                                                                                                              |
 | concurrency, budget, breaker (8, 9, 11)      | yes                                    | large (every Strict org on a pod)       | automated: unit tests with a fake clock; R3 load test on the dev Lambda before the flag widens                                                                                                                                                                                    |
 | shared reserve of 300 (decision 9 trade-off) | yes                                    | large (short spans of every Strict org) | R3 load test on the Cloud dev Lambda, before the split flag leaves one organisation. Pass: short-span p95 unchanged with split on, and long spans of mixed sizes answered with no fallback at the expected rate. The 9.5 s per piece is an estimate; the last one was off by half |
@@ -333,6 +364,8 @@ short of capacity, which a longer wait hides and more slots or pods fix.
   waits for its probe (decision 11). `PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS` and the estimate of
   how many slots a span needs are gone. Captain: the owner, who asked that the model handle every
   span without a fallback.
+- v8, 2026-12-07: decision 7 built. A name found in one piece of a cut text is masked in all of it,
+  for redaction and evaluator checks. The load test on the Cloud Lambda (R3) is still open.
 
 ## References
 
