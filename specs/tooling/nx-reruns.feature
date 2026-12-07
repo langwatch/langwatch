@@ -165,8 +165,8 @@ Feature: test:affected and lint:changed rerun only what an edit can change
     But any other change to the SDK's source or manifest changes it, except one to its CLI
     And the generated REST types compile to no JavaScript
 
-  Scenario: A test that reads an SDK file outside its key declares it
-    Given a test that reads a dependency's file from disk, which that dependency leaves out of its dependants' test keys
+  Scenario: A test that reads a file outside its key declares it
+    Given a test that reads a dependency's file or lists its directory, which nx.json or that dependency leaves out of its dependants' test keys
     When the CI check compares the recorded reads with the key
     Then it fails with the row to add, until the reading package declares the file
 

@@ -681,8 +681,9 @@ of its files.
 The SDK and the architecture enforcer, which reads `sdks/**`, still move on every SDK edit. The
 server's pack tests read the example manifests, so `@langwatch/server` declares them.
 
-`check-test-reads.ts` counted every file of a dependency as hashed. It now reads the exclusions
-from the dependency's manifest, so a test that reads one of those files needs a `testReads` row.
+`check-test-reads.ts` counted every file of a dependency as hashed, except tests and vitest
+configs. It now reads the exclusions from `nx.json` and the dependency's manifest, so a test that
+reads one of those files, or lists such a directory, needs a `testReads` row.
 Two packages read SDK CLI sources without one and could replay a stale pass after a CLI edit:
 `@langwatch/langy-browser` and `@langwatch/api-key-process` now have theirs.
 
