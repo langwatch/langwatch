@@ -67,7 +67,10 @@ jobs:
 
       - name: Publish to npm
         working-directory: ./sdks/typescript
-        run: pnpm publish --provenance --access public --no-git-checks
+        # release/typescript-sdk-2.x ships fixes for apps on OpenTelemetry JS 2.x.
+        # Publishing under the v2 tag keeps `latest` on 3.x: `npm install langwatch`
+        # still gets 3.x, `npm install langwatch@v2` gets the newest 2.x.
+        run: pnpm publish --provenance --access public --no-git-checks --tag v2
 
       - name: Get version from tag or manifest
         id: get_version
