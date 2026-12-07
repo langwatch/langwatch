@@ -3,7 +3,7 @@
  * Spec: specs/langy/langy-navigation-persistence.feature, specs/langy/langy-mount-scope.feature
  *       specs/langy/langy-worker-prewarm.feature
  */
-import { Dialog } from "@langwatch/design-system/dialog";
+import { COMPANION_DIALOG_MIN_ROOM_PX, Dialog } from "@langwatch/design-system/dialog";
 import { useDrawerEndInset } from "@langwatch/design-system/drawer";
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
@@ -541,6 +541,33 @@ describe("ProjectLangyLayout", () => {
 
       companion.unmount();
       expect(screen.getByTestId("drawer-end-inset").textContent).toBe("412");
+    });
+
+    /** @scenario "A companion dialog beside the widest dock keeps its minimum room" */
+    it("caps the yield at the widest dock so a companion dialog keeps its room", async () => {
+      function InsetProbe() {
+        return <output data-testid="drawer-end-inset">{useDrawerEndInset()}</output>;
+      }
+      render(<InsetProbe />);
+      renderAt("/demo/traces");
+      act(() => {
+        useLangyStore.setState({ panelMode: "sidebar" });
+      });
+      await openLangy();
+      // Far past the edge: the dock clamps to the widest it allows, the viewport less 24px.
+      act(() => {
+        useLangyStore.getState().setPanelWidth({ placement: "sidebar", width: 5_000 });
+      });
+      expect(useLangyStore.getState().dockWidthPx).toBe(window.innerWidth - 24);
+
+      renderWithDesignSystem(
+        <Dialog open companion onClose={() => undefined} title="Traffic">
+          chart
+        </Dialog>,
+      );
+      const inset = Number(screen.getByTestId("drawer-end-inset").textContent);
+      expect(window.innerWidth - inset).toBeGreaterThanOrEqual(COMPANION_DIALOG_MIN_ROOM_PX);
+      expect(inset).toBe(window.innerWidth - COMPANION_DIALOG_MIN_ROOM_PX);
     });
 
     /** @scenario "Dragging the free edge resizes the panel" */

@@ -2,28 +2,37 @@
  * @vitest-environment jsdom
  */
 import "@testing-library/jest-dom/vitest";
-import { Dialog } from "@langwatch/design-system/dialog";
+import { defineSlice } from "@langwatch/browser-host/global-store";
+import { COMPANION_DIALOG_MIN_ROOM_PX, Dialog } from "@langwatch/design-system/dialog";
 import { setDrawerEndInset, useDrawerEndInset } from "@langwatch/design-system/drawer";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { LANGY_DOCK_WIDTH_PX, langyShellDockInset } from "@langwatch/langy-contract";
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  LANGY_ABSENT_SURFACE,
+  LANGY_DOCK_WIDTH_PX,
+  LANGY_STORE_SLICE,
+  type LangySliceSurface,
+  langyShellDockInset,
+} from "@langwatch/langy-contract";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { langyDockRoom } from "../langy-dock-room.tsx";
 
 const WIDENED_PX = 570;
-const state = vi.hoisted(() => ({
-  isOpen: true,
-  panelMode: "sidebar",
-  dockShifted: true,
-  dockWidthPx: 570,
-  claimDockShell: () => {},
-  releaseDockShell: () => {},
-}));
+const WIDE_VIEWPORT_PX = 1_440;
+const JSDOM_VIEWPORT_PX = 1_024;
 
-vi.mock("../behavior/langy/langy.store.ts", () => ({
-  useLangyStore: (select: (store: typeof state) => unknown) => select(state),
-}));
+// Stands in for Langy, the owner of the slice, which the shell only reads: the real global
+// store, read through the shell's real `useLangyStore`. Langy's package exports no store.
+const langySlice = defineSlice<LangySliceSurface>({
+  name: LANGY_STORE_SLICE,
+  create: () => ({ ...LANGY_ABSENT_SURFACE }),
+});
+
+/** What Langy publishes while it is open in the dock at `dockWidthPx`, with no drawer open. */
+function dockLangy({ dockWidthPx }: { dockWidthPx: number }) {
+  langySlice.setState({ isOpen: true, panelMode: "sidebar", dockShifted: true, dockWidthPx });
+}
 
 function DrawerProbe() {
   return <span data-testid="drawer-inset">{useDrawerEndInset()}</span>;
@@ -47,10 +56,16 @@ function ShellWith({ companionDialog }: { companionDialog: boolean }) {
 }
 
 describe("given the docked Langy panel was widened", () => {
+  beforeEach(() => {
+    window.innerWidth = WIDE_VIEWPORT_PX;
+    dockLangy({ dockWidthPx: WIDENED_PX });
+  });
+
   afterEach(() => {
-    state.dockShifted = true;
-    setDrawerEndInset(0);
     cleanup();
+    langySlice.setState(LANGY_ABSENT_SURFACE, true);
+    setDrawerEndInset(0);
+    window.innerWidth = JSDOM_VIEWPORT_PX;
   });
 
   /** @scenario "A drawer opening beside a widened dock keeps the default gap" */
@@ -88,9 +103,28 @@ describe("given the docked Langy panel was widened", () => {
   /** @scenario "A drawer open with a companion dialog keeps the default gap" */
   it("a drawer open with a companion dialog keeps the default inset the panel drops to", () => {
     // An open drawer releases the dock's reservation: the panel rides beside it at default width.
-    state.dockShifted = false;
+    langySlice.setState({ dockShifted: false });
     renderWithDesignSystem(<ShellWith companionDialog />);
 
     expect(readDrawerInset()).toBe(langyShellDockInset(LANGY_DOCK_WIDTH_PX) + 8);
+  });
+
+  /** @scenario "A companion dialog beside the widest dock keeps its minimum room" */
+  it("caps a companion dialog's inset at the widest dock, following the window", () => {
+    // The widest dock Langy allows: the viewport less its 24px edge gutter.
+    window.innerWidth = JSDOM_VIEWPORT_PX;
+    dockLangy({ dockWidthPx: JSDOM_VIEWPORT_PX - 24 });
+    renderWithDesignSystem(<ShellWith companionDialog />);
+
+    expect(window.innerWidth - readDrawerInset()).toBeGreaterThanOrEqual(
+      COMPANION_DIALOG_MIN_ROOM_PX,
+    );
+    expect(readDrawerInset()).toBe(JSDOM_VIEWPORT_PX - COMPANION_DIALOG_MIN_ROOM_PX);
+
+    act(() => {
+      window.innerWidth = WIDE_VIEWPORT_PX;
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(readDrawerInset()).toBe(WIDE_VIEWPORT_PX - COMPANION_DIALOG_MIN_ROOM_PX);
   });
 });

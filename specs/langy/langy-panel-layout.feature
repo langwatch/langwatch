@@ -155,6 +155,16 @@ Feature: Langy panel layout modes
     Then the panel drops to its default width beside the drawer
     And the drawer and the dialog both yield only the default dock width
 
+  # Regression: yielding the whole width of a near-full-screen dock left the dialog no room at all.
+  @regression @integration
+  Scenario: A companion dialog beside the widest dock keeps its minimum room
+    Given I widened the docked Langy panel as far as it goes, to the viewport less 24px
+    When a companion dialog opens
+    Then the dialog keeps at least the narrowest dialog width and its margins (480px) of the window
+    And the panel overlaps the dialog only by what that minimum room needs
+    When I widen the window
+    Then the dialog's room follows the window until it clears the whole panel
+
   @integration
   Scenario: The docked companion keeps its own Minimise
     Given the Langy panel is riding beside an open drawer as the docked companion

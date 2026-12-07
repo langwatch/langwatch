@@ -163,3 +163,9 @@ close it. It centres in the room a docked panel leaves, and while one is open
 (z-index 1600 over the dialog's 1500). It is not counted as an open modal, so a drawer opened
 over it stays non-modal. Size `fit` takes its content's width up to that room.
 Defaults keep every existing consumer unchanged.
+
+The room is the panel's live width, not its default, since a companion dialog does not shrink
+the panel as a drawer does. A panel writer passes that inset through `useCompanionDialogEndInset`,
+which caps it so the dialog keeps `COMPANION_DIALOG_MIN_ROOM_PX` (the `sm` width and its 2rem
+margin) as the window resizes. Beside a near-full-width panel the dialog then overlaps it by the
+least that room allows, rather than collapsing to nothing.
