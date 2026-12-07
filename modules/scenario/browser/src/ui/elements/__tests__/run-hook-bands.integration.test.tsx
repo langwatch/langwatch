@@ -78,11 +78,11 @@ describe("<SetupBand/>", () => {
       });
 
       const list = screen.getByRole("list", { name: "Created" });
-      expect(within(list).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
-        "projectLangy test",
-        "tracestrace_1",
-        "tracestrace_2",
-      ]);
+      expect(
+        within(list)
+          .getAllByRole("listitem")
+          .map((row) => row.textContent),
+      ).toEqual(["projectLangy test", "tracestrace_1", "tracestrace_2"]);
       const links = within(list).getAllByRole("link");
       expect(links).toHaveLength(1);
       expect(links[0]).toHaveTextContent("Langy test");
@@ -149,7 +149,9 @@ describe("<TeardownBand/>", () => {
       const summary = screen.getByTestId("hook-teardown-summary");
       expect(summary).toHaveTextContent("keptTraces 2");
       const block = screen.getByTestId("hook-teardown-returned");
-      expect(summary.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(
+        summary.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     });
   });
 

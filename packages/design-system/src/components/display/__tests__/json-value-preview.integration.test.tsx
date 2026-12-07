@@ -43,9 +43,9 @@ describe("foldable JSON values", () => {
 
   it("gives every object and array with children a fold toggle", () => {
     renderWithDesignSystem(<JsonValuePreview data={data} foldable />);
-    expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(
-      ["Fold value", "Fold project", "Fold traces"],
-    );
+    expect(
+      screen.getAllByRole("button").map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Fold value", "Fold project", "Fold traces"]);
   });
 
   it("hides an object's children when it is folded and shows them again when unfolded", async () => {
