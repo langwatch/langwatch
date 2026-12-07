@@ -71,7 +71,9 @@ function ms(raw) {
 export const DATES = `const utc = (value) => new Date(String(value).replace(" ", "T") + "Z");
 function bucketLabel(value) {
   const daily = LW.dashboardContext.granularitySeconds >= 86400;
-  const parts = daily ? { month: "short", day: "numeric" } : { day: "numeric", hour: "numeric" };
+  const parts = daily
+    ? { month: "short", day: "numeric" }
+    : { month: "short", day: "numeric", hour: "numeric" };
   return LW.formatTime(value, parts);
 }
 // The bucket's start as an ISO instant, which a click hands Langy beside the label.

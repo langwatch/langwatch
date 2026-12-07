@@ -75,6 +75,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Given the "up-loops" card, whose sum is 0 and some of whose repeats have no cost
     Then it shows "$0.00, some requests not priced"
     And never "Not priced" or "$0.00+"
+    And with no spend to divide by, its label reads "Cost of the repeats", with no share of spend
 
   @unit
   Scenario: AC215d Partial cost: a sum above 0 with some requests not priced
@@ -2902,6 +2903,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Then the frame sends the value's kind, such as day, model or topic, its label and its raw value
     And a click on a point in time sends only the series under the pointer and the bucket's start
       as an ISO instant
+    And an hour's label names its month, day and hour, such as "Dec 7, 2 AM", and a day's "Dec 7"
     And the host drops a bucket that is no instant and cuts every text to length
 
   @unit

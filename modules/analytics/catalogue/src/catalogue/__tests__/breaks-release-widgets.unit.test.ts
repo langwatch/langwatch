@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { TABLE_ROWS } from "../../templates/model/template-widget.ts";
 import { NUMBERS } from "../../templates/model/widget-code-parts.ts";
 import { CATALOGUE_WIDGET_BUILDS } from "../index.ts";
+import { REPEAT_COST_LABEL } from "../widgets/breaks-widgets-code.ts";
 
 function buildOf(id: string) {
   const build = CATALOGUE_WIDGET_BUILDS[id];
@@ -167,6 +168,19 @@ describe("given the Where my agent breaks widgets", () => {
     expect(figure).toBe("$0.00, some requests not priced");
     expect(figure).not.toBe("Not priced");
     expect(figure).not.toContain("$0.00+");
+  });
+
+  /** @scenario "AC215c Partial cost: the loops card cannot count priced spans" */
+  it("drops the share of spend from the repeats' label when there is no spend to divide by", () => {
+    expect(buildOf("up-loops").code).toContain("label={repeatCostLabel(repeatCost, spend)}");
+    // oxlint-disable-next-line no-implied-eval
+    const repeatCostLabel = new Function(
+      `${NUMBERS}\n${REPEAT_COST_LABEL}\nreturn repeatCostLabel;`,
+    )() as (cost: unknown, spend: unknown) => string;
+
+    expect(repeatCostLabel(0, 0)).toBe("Cost of the repeats");
+    expect(repeatCostLabel(1.5, null)).toBe("Cost of the repeats");
+    expect(repeatCostLabel(1, 4)).toBe("Cost of the repeats: 25.0% of spend");
   });
 
   /** @scenario "AC63 Where my agent breaks: tool error rate says how many tool errors the agent recovered" */

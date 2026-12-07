@@ -267,6 +267,12 @@ export const TOOL_ERROR_RATE_CODE = widgetCode({
   );`,
 });
 
+/** The repeats' cost label; it gives their share of spend only when spend is known. */
+export const REPEAT_COST_LABEL = `const repeatCostLabel = (cost, spend) => {
+  const share = ratio(cost, spend);
+  return "Cost of the repeats" + (known(share) ? ": " + pct(share) + " of spend" : "");
+};`;
+
 export const LOOPS_AND_RETRIES_CODE = widgetCode({
   summary: "Traces that repeat a tool call or retry a failed step, per bucket, and their cost.",
   subtitle:
@@ -274,7 +280,7 @@ export const LOOPS_AND_RETRIES_CODE = widgetCode({
     "retried after a failure. Cap retries on the step that loops most.",
   source: "spans",
   recharts: SERIES_CHART_IMPORTS,
-  parts: [NUMBERS, DATES, CHART_STYLE, STAT, BUCKETS, GAP_BRIDGE, SERIES_CHART],
+  parts: [NUMBERS, DATES, CHART_STYLE, STAT, BUCKETS, GAP_BRIDGE, SERIES_CHART, REPEAT_COST_LABEL],
   queries: ["daily", "steps", "repeated", "totals"],
   body: `  const traffic = num(totals.data[0]?.traces);
   if (!traffic) return <Panel><CallToAction /></Panel>;
@@ -306,8 +312,8 @@ export const LOOPS_AND_RETRIES_CODE = widgetCode({
         marginBottom: 8 }}>
         <Stat label={"Went in circles or retried: " + pct(repeatedTraces / traffic) +
           " of requests"} value={count(repeatedTraces)} />
-        <Stat label={"Cost of the repeats: " + pct(ratio(repeatCost, spend)) +
-          " of spend"} value={costText({ sum: repeatCost, priced: true, unpriced })} />
+        <Stat label={repeatCostLabel(repeatCost, spend)}
+          value={costText({ sum: repeatCost, priced: true, unpriced })} />
         <div style={{ minWidth: 0, fontSize: 11 }}>
           <div style={{ fontSize: 10, color: C.faint }}>Most repeated steps</div>
           {steps.data.map((row) => (
