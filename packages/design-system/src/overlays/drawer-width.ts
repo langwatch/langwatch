@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react";
 
 import { clampWidth } from "../components/layout/resize-handle.tsx";
+import { useDrawerEndInset } from "./drawer-inset.ts";
 
 /** The narrowest a resized drawer gets. */
 export const DRAWER_MIN_WIDTH_PX = 360;
@@ -15,9 +16,16 @@ const FLOAT_MARGINS_PX = 16;
 const KEY_PREFIX = "drawer-width:";
 
 /** Web Storage's shape, so the shell can pass the reader's own store. */
-export type DrawerWidthStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+export type DrawerWidthStorage = Pick<Storage, "getItem" | "setItem" | "removeItem"> & {
+  /**
+   * Calls `listener` when the store starts answering for someone else (a sign-in, a sign-out),
+   * so one reader's drags are not served to the next. Returns the unsubscribe.
+   */
+  subscribe?: (listener: () => void) => () => void;
+};
 
 let storage: DrawerWidthStorage | undefined;
+let unsubscribeStorage: (() => void) | undefined;
 /** This tab's widths, so a drag works before, or without, a store to remember it in. */
 const tabWidths = new Map<string, number | null>();
 const listeners = new Set<() => void>();
@@ -26,12 +34,18 @@ function notify() {
   for (const listener of listeners) listener();
 }
 
-/** Called by the UI shell; a new store starts from what it remembers. */
-export function setDrawerWidthStorage(port: DrawerWidthStorage | undefined): void {
-  if (port === storage) return;
-  storage = port;
+function forgetTabWidths() {
   tabWidths.clear();
   notify();
+}
+
+/** Called by the UI shell; a new store, or a new reader behind it, starts from its own widths. */
+export function setDrawerWidthStorage(port: DrawerWidthStorage | undefined): void {
+  if (port === storage) return;
+  unsubscribeStorage?.();
+  storage = port;
+  unsubscribeStorage = port?.subscribe?.(forgetTabWidths);
+  forgetTabWidths();
 }
 
 function subscribeToWidths(listener: () => void) {
@@ -124,6 +138,14 @@ export function useDrawerWidth({
       if (widthKey) writeWidth({ widthKey, width: null });
     },
   };
+}
+
+/**
+ * The width the drawer under `widthKey` was resized to, inside today's bounds, or null while it
+ * keeps its default; for content that lays itself out to the drawer rather than the window.
+ */
+export function useRememberedDrawerWidth(widthKey: string): number | null {
+  return useDrawerWidth({ widthKey, inset: useDrawerEndInset() }).width;
 }
 
 /** The content's width props for a remembered width; a phone sheet still fills the screen. */

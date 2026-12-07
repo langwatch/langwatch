@@ -24,6 +24,24 @@ describe("live JSON values", () => {
       screen.getByText("true").closest('[title="Changed since previous snapshot"]'),
     ).toBeNull();
   });
+  it("does not re-read the value when its parent re-renders with the same value", () => {
+    let reads = 0;
+    const data = {
+      get pending() {
+        reads += 1;
+        return 8;
+      },
+    };
+    const previousData = { pending: 12 };
+    const { rerender } = renderWithDesignSystem(
+      <JsonValuePreview data={data} previousData={previousData} foldable />,
+    );
+    const readsOnFirstRender = reads;
+
+    rerender(<JsonValuePreview data={data} previousData={previousData} foldable />);
+
+    expect(reads).toBe(readsOnFirstRender);
+  });
   it("renders a first snapshot and empty containers without inventing changes", () => {
     renderWithDesignSystem(<JsonValuePreview data={{ object: {}, array: [], value: null }} />);
     expect(screen.getByText("{}")).toBeTruthy();

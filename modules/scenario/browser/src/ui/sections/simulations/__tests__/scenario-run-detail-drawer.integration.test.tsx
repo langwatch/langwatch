@@ -4,6 +4,7 @@
  *   specs/scenarios/scenario-version-on-runs.feature,
  *   specs/features/agent-testing/case-version-history.feature
  */
+import { setDrawerWidthStorage } from "@langwatch/design-system/drawer";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { ScenarioRunStatus, Verdict } from "@langwatch/scenario-contract";
 import { act, cleanup, screen, within } from "@testing-library/react";
@@ -289,6 +290,23 @@ describe("the wide run detail drawer", () => {
     const text = stacked.textContent ?? "";
     expect(text.indexOf("I want my money back")).toBeGreaterThanOrEqual(0);
     expect(text.indexOf("I want my money back")).toBeLessThan(text.indexOf("Verdict:"));
+  });
+
+  /** @scenario "Narrowing the drawer moves the results back under the conversation" */
+  it("stacks the results when the drawer was resized narrower than the layout needs", () => {
+    setDrawerWidthStorage({
+      getItem: (key) => (key === "drawer-width:agent-testing-run" ? "360" : null),
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    });
+    try {
+      renderWide();
+
+      expect(screen.getByTestId("wide-drawer-stacked")).toBeInTheDocument();
+      expect(screen.queryByTestId("wide-drawer-side-by-side")).not.toBeInTheDocument();
+    } finally {
+      setDrawerWidthStorage(undefined);
+    }
   });
 
   /** @scenario "The messages carry no heading and no line beside the results" */

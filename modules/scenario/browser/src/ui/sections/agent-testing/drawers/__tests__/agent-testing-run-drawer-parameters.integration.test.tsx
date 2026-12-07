@@ -224,6 +224,7 @@ describe("<AgentTestingRunDrawer/> parameters", () => {
 
       const json = await screen.findByTestId("run-parameter-json-users");
       expect(json).toHaveTextContent('"role": "ADMIN"');
+      expect(within(json).getByRole("button", { name: "Fold value" })).toBeInTheDocument();
       expect(within(json).getByRole("button", { name: "Copy users" })).toBeInTheDocument();
     });
   });
@@ -232,7 +233,7 @@ describe("<AgentTestingRunDrawer/> parameters", () => {
     const note = `${"a".repeat(200)}Z said "hi"`;
 
     /** @scenario "A fixture reads as one line of JSON that opens into the whole value" */
-    it("opens into every character, escaped as JSON", async () => {
+    it("opens into every character, cutting no string short", async () => {
       const user = userEvent.setup();
       mocks.runState = buildRunState({ parameters: { users: [{ note }] } });
       renderDrawer();
@@ -240,7 +241,7 @@ describe("<AgentTestingRunDrawer/> parameters", () => {
       await user.click(screen.getByRole("button", { name: "users as JSON" }));
 
       const json = await screen.findByTestId("run-parameter-json-users");
-      expect(json).toHaveTextContent(`"note": ${JSON.stringify(note)}`);
+      expect(json).toHaveTextContent(`"note": "${note}"`);
     });
   });
 });

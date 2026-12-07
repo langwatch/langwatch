@@ -4,14 +4,13 @@
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
-import { CopyButton } from "@langwatch/design-system/copy-button";
 import { FieldInfoTooltip } from "@langwatch/design-system/field-info-tooltip";
-import { JsonValuePreview } from "@langwatch/design-system/json-value-preview";
 import { Box, chakra, HStack, Icon, Text, VStack } from "@langwatch/design-system/primitives";
 import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { CreatedEntity } from "../../model/run-hooks.ts";
+import { JsonCopyBox } from "./json-copy-box.tsx";
 
 function BandLabel({ children, info }: { children: ReactNode; info?: string }) {
   return (
@@ -39,29 +38,12 @@ export function HookStateBlock({
   return (
     <Box>
       <BandLabel info={info}>{label}</BandLabel>
-      <Box
-        data-testid={testId}
-        position="relative"
-        borderWidth="1px"
-        borderColor="border.muted"
-        background="bg.panel"
-        borderRadius="md"
-        paddingY={2}
-        paddingLeft={2}
-        paddingRight={9}
-      >
-        <JsonValuePreview data={value} foldable truncateStrings={false} maxHeight="320px" />
-        <CopyButton
-          value={JSON.stringify(value, null, 2)}
-          label={label}
-          aria-label={`Copy ${label.toLowerCase()}`}
-          size="2xs"
-          color="fg.subtle"
-          position="absolute"
-          top={1.5}
-          right={1.5}
-        />
-      </Box>
+      <JsonCopyBox
+        value={value}
+        label={label}
+        copyLabel={`Copy ${label.toLowerCase()}`}
+        testId={testId}
+      />
     </Box>
   );
 }

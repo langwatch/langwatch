@@ -56,6 +56,12 @@ Feature: Resizable drawers
     Then the drawer widens for this tab
 
   @integration
+  Scenario: A new reader opens drawers at their own widths, not the last reader's
+    Given one reader resized a drawer in this tab
+    When another reader signs in in the same tab
+    Then the drawer reads the width the new reader remembered, or its default
+
+  @integration
   Scenario: A drawer built from parts opts in on its content
     Given a drawer whose content part is resizable
     When the reader drags its left edge to the left

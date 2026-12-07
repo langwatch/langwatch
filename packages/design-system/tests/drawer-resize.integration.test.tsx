@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** @see packages/design-system/specs/drawer-resize.feature */
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Drawer, setDrawerWidthStorage } from "../src/components/overlays/drawer.tsx";
@@ -152,6 +152,37 @@ describe("Drawer resizable", () => {
       fireEvent.keyDown(handle, { key: "ArrowLeft" });
 
       expect(handle.getAttribute("aria-valuenow")).toBe(String(DEFAULT_WIDTH + 16));
+    });
+  });
+
+  describe("given the store starts answering for another reader", () => {
+    /** @scenario "A new reader opens drawers at their own widths, not the last reader's" */
+    it("drops the widths this tab dragged and reads the new reader's", () => {
+      const stores = {
+        ada: new Map<string, string>(),
+        bob: new Map([["drawer-width:run", "640"]]),
+      };
+      let reader: keyof typeof stores = "ada";
+      const readerChanged = new Set<() => void>();
+      setDrawerWidthStorage({
+        getItem: (key) => stores[reader].get(key) ?? null,
+        setItem: (key, value) => void stores[reader].set(key, value),
+        removeItem: (key) => void stores[reader].delete(key),
+        subscribe: (listener) => {
+          readerChanged.add(listener);
+          return () => readerChanged.delete(listener);
+        },
+      });
+      const handle = renderResizable();
+      drag(handle, { from: 500, to: 300 });
+      expect(handle.getAttribute("aria-valuenow")).toBe("872");
+
+      act(() => {
+        reader = "bob";
+        for (const listener of readerChanged) listener();
+      });
+
+      expect(handle.getAttribute("aria-valuenow")).toBe("640");
     });
   });
 

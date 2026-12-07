@@ -48,7 +48,7 @@ Feature: Parameters in the run drawers
       When its run drawer opens
       Then the "users" row is marked "Fixture" and shows its JSON on one line, closed
       When the reader opens the "users" row
-      Then the whole value shows as JSON with a button to copy it
+      Then the whole value shows as foldable JSON, every string in full, with a button to copy it
 
     @integration
     Scenario: A secret reads as its name and a mask marked as a secret

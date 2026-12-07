@@ -1,6 +1,6 @@
 import { Box, chakra, Text } from "@chakra-ui/react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 export interface JsonValuePreviewProps {
   data: unknown;
@@ -312,17 +312,22 @@ export function JsonValuePreview({
   truncateStrings = true,
 }: JsonValuePreviewProps) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
-  const toggle = (path: string) =>
-    setFolded((current) => {
-      const next = new Set(current);
-      if (!next.delete(path)) next.add(path);
-      return next;
-    });
 
-  const changedPaths =
-    previousData === undefined ? new Set<string>() : findChangedPaths(previousData, data);
-  const folding = foldable ? { folded, toggle } : undefined;
-  const rendered = renderValue(data, "", { changedPaths, indent: 0, truncateStrings, folding });
+  // A live preview re-renders with its parent; only a new value or fold re-walks the tree.
+  const changedPaths = useMemo(
+    () => (previousData === undefined ? new Set<string>() : findChangedPaths(previousData, data)),
+    [data, previousData],
+  );
+  const rendered = useMemo(() => {
+    const toggle = (path: string) =>
+      setFolded((current) => {
+        const next = new Set(current);
+        if (!next.delete(path)) next.add(path);
+        return next;
+      });
+    const folding = foldable ? { folded, toggle } : undefined;
+    return renderValue(data, "", { changedPaths, indent: 0, truncateStrings, folding });
+  }, [data, changedPaths, truncateStrings, foldable, folded]);
 
   return (
     <Box

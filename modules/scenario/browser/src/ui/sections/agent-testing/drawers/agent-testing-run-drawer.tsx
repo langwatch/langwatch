@@ -14,6 +14,7 @@ import { RunDrawerContent } from "./run-drawer-content.tsx";
 import { RunDrawerHeaderBand } from "./run-drawer-header-band.tsx";
 import { RunDrawerLoadingBody } from "./run-drawer-loading-body.tsx";
 import {
+  RUN_DRAWER_WIDTH_KEY,
   type RunDrawerState,
   useRunDrawerState,
   useRunDrawerStop,
@@ -109,7 +110,7 @@ export function AgentTestingRunDrawer({ open }: { open?: boolean }) {
       onClose={closeDrawer}
       size="wide"
       resizable
-      widthKey="agent-testing-run"
+      widthKey={RUN_DRAWER_WIDTH_KEY}
       title="Run details"
       chrome="content"
       headerContent={<RunDrawerHeader state={state} stop={stop} />}

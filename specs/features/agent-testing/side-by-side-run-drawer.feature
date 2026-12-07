@@ -6,7 +6,7 @@ Feature: The wide run detail drawer
   Background: one drawer, two layouts.
     Agent Testing opens the same run detail drawer the current product uses,
     with a wider variant. In the wide variant the conversation and the results
-    sit side by side when the width allows. When it does not, the results stay
+    sit side by side when the drawer's own width allows. When it does not, the results stay
     stacked under the conversation, exactly as they are today.
 
     The results read as a labelled "Verdict:" line, then the criteria split
@@ -46,6 +46,12 @@ Feature: The wide run detail drawer
     When the window is made narrower than the layout needs
     Then the results move under the conversation
     And no content is lost
+
+  @integration
+  Scenario: Narrowing the drawer moves the results back under the conversation
+    Given a wide screen and a run drawer resized narrower than the layout needs
+    When a finished run is opened in the drawer
+    Then the results read under the conversation
 
   @integration
   Scenario: Both parts scroll on their own in the side-by-side layout

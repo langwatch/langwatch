@@ -6,6 +6,7 @@
 
 import { useDrawerParams } from "@langwatch/browser-host/drawer";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
+import { useRememberedDrawerWidth } from "@langwatch/design-system/drawer";
 import { scenarioClient } from "@langwatch/scenario-client";
 import { isTerminalStatus, ScenarioRunStatus } from "@langwatch/scenario-contract";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -33,22 +34,29 @@ export const WIDE_DRAWER_WIDTH = 950;
 
 export const WIDE_DRAWER_MAX_WIDTH = `${WIDE_DRAWER_WIDTH}px`;
 
-/** How wide the window must be before the results sit beside the conversation. */
+/** How wide the drawer must be before the results sit beside the conversation. */
 export const SIDE_BY_SIDE_MIN_WIDTH = WIDE_DRAWER_WIDTH;
 
-/** True when the window gives the side-by-side layout enough room. */
+/** The key the run drawer's resized width is remembered under. */
+export const RUN_DRAWER_WIDTH_KEY = "agent-testing-run";
+
+/**
+ * True when the drawer gives the side-by-side layout enough room: the width the reader resized
+ * it to, or, at its default width, the window it opens in.
+ */
 export function useSideBySideLayout(): boolean {
-  const [isSideBySide, setIsSideBySide] = useState(
+  const [isWindowWide, setIsWindowWide] = useState(
     () => typeof window !== "undefined" && window.innerWidth >= SIDE_BY_SIDE_MIN_WIDTH,
   );
+  const resizedWidth = useRememberedDrawerWidth(RUN_DRAWER_WIDTH_KEY);
 
   useEffect(() => {
-    const onResize = () => setIsSideBySide(window.innerWidth >= SIDE_BY_SIDE_MIN_WIDTH);
+    const onResize = () => setIsWindowWide(window.innerWidth >= SIDE_BY_SIDE_MIN_WIDTH);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  return isSideBySide;
+  return resizedWidth === null ? isWindowWide : resizedWidth >= SIDE_BY_SIDE_MIN_WIDTH;
 }
 
 /** True once the judge has said something about this run. */

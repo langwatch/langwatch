@@ -27,6 +27,7 @@ describe("overlay public exports", () => {
         "setDrawerWidthStorage",
         "useDrawerEndInset",
         "useOverlayPortalTarget",
+        "useRememberedDrawerWidth",
         "useReserveDrawerFocus",
       ]);
     });
