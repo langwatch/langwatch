@@ -435,6 +435,16 @@ export class ApiRestCredentialsService {
     if (!key.ok) return new ProjectInvalidCredentialsError();
     // A staff key's calls are trailed only behind the staff gate, which this refusal never reaches.
     if (key.resolved.isStaffAccessKey) return new ProjectRequiredError({ projects: [] });
+    // A key bound only to projects that no longer resolve has no project left to name (#10332).
+    if (
+      await this.#boundOnlyToUnresolvableProjects({
+        token: credentials.token,
+        apiKeyId: key.resolved.apiKeyId,
+        organizationId: key.resolved.organizationId,
+      })
+    ) {
+      return new ProjectInvalidCredentialsError();
+    }
 
     return new ProjectRequiredError({
       projects: await this.findReachableProjects({
@@ -443,6 +453,32 @@ export class ApiRestCredentialsService {
         permissions,
       }),
     });
+  }
+
+  /**
+   * Whether every binding of the key is a project binding that no longer resolves, as an archived
+   * project's does. Such a key reaches nothing, so it is an invalid credential (401), not a key
+   * that forgot to name its project (400). A key with a team or organization binding never is.
+   */
+  async #boundOnlyToUnresolvableProjects(input: {
+    token: string;
+    apiKeyId: string;
+    organizationId: string;
+  }): Promise<boolean> {
+    const grants = await this.authz.listApiKeyBindings({
+      organizationId: input.organizationId,
+      apiKeyIds: [input.apiKeyId],
+    });
+    if (grants.length === 0 || grants.some(({ scopeType }) => scopeType !== "PROJECT")) {
+      return false;
+    }
+    const resolved = await Promise.all(
+      grants.map(({ scopeId }) =>
+        this.apiKeys.findResolvedToken({ token: input.token, projectId: scopeId }),
+      ),
+    );
+
+    return resolved.every((credential) => credential === null);
   }
 
   /** The key's projects that hold every asked permission, among the organization's first fifty. */
