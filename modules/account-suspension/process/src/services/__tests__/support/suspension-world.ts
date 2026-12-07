@@ -297,6 +297,7 @@ export class SuspensionWorld {
         })),
       organizationIdsForMember: async ({ userId }) => {
         this.#fail("standing");
+        await this.#before("standing");
         return this.memberships
           .filter((row) => row.userId === userId)
           .map((row) => row.organizationId);

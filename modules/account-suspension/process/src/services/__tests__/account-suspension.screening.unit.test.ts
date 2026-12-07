@@ -242,4 +242,26 @@ describe("AccountSuspensionService.suspendForRefusedCompany", () => {
       expect(row?.needsHuman.map((org) => org.organizationId)).toEqual(["org_sam"]);
     });
   });
+
+  describe("given Kim joins mid-run and is disabled again before the run's last read", () => {
+    /** @scenario "A company refusal leaves a founder who shares an organization with other people under review, not switched off" */
+    it("keeps naming the organization that stopped the run", async () => {
+      const world = samsWorld();
+      const kimLeaves = async () => {
+        world.membershipOf("org_sam", KIM).disabledAt = world.now();
+      };
+      world.before.set("deactivate", async () => {
+        world.addUser(KIM);
+        world.memberships.push({ organizationId: "org_sam", userId: KIM, disabledAt: null });
+        world.before.set("standing", async () => {
+          world.before.set("standing", kimLeaves);
+        });
+      });
+
+      await world.service().suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" });
+
+      const [row] = await world.repository.findNewest({ userId: SAM });
+      expect(row?.needsHuman.map((org) => org.organizationId)).toEqual(["org_sam"]);
+    });
+  });
 });

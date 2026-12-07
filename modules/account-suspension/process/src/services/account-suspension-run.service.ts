@@ -30,6 +30,7 @@ import type {
   AccountSuspensionRow,
 } from "../repositories/account-suspension.repository.ts";
 import {
+  keptShared,
   ledgerActorOf,
   screeningStops,
   soleOnly,
@@ -363,7 +364,7 @@ export class AccountSuspensionRunService {
     }
   }
 
-  /** A screening's run reads the standing once more, so a join in its last step reaches staff. */
+  /** A screening's run reads once more after its steps, so a join in the last one reaches staff. */
   private async standingAfter({
     row,
     userId,
@@ -375,7 +376,8 @@ export class AccountSuspensionRunService {
   }): Promise<Standing & { unknown: boolean }> {
     if (!soleOnly({ row })) return standing;
     const after = await this.standingOf({ row, userId });
-    return after.unknown ? standing : after;
+    if (after.unknown) return standing;
+    return { ...after, shared: keptShared({ after: after.shared, earlier: standing.shared }) };
   }
 
   /**

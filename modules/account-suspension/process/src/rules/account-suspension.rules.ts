@@ -61,6 +61,18 @@ export function screeningStops({
   return standing.unknown || standing.shared.length > 0;
 }
 
+/** The shared organizations a last read sees, and those found shared earlier it no longer sees. */
+export function keptShared<T extends { organizationId: string }>({
+  after,
+  earlier,
+}: {
+  after: readonly T[];
+  earlier: readonly T[];
+}): T[] {
+  const seen = new Set(after.map((org) => org.organizationId));
+  return [...after, ...earlier.filter((org) => !seen.has(org.organizationId))];
+}
+
 /** The newest suspension id stands for "none" when the person was never suspended. */
 export const NO_SUSPENSION_BASIS = "none";
 
