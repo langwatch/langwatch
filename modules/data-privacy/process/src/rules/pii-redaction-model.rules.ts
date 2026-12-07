@@ -1,3 +1,9 @@
+import {
+  PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
+  PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS,
+} from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { LangevalsPiiDetectionError } from "@langwatch/evaluation-contract";
+
 /** The per-organization switch that routes strict PII analysis to the model. */
 export const PII_REDACTION_MODEL_FLAG = "release_pii_redaction_model_enabled";
 
@@ -84,6 +90,76 @@ export function failureOutcomeOf(error: unknown): "timeout" | "throttled" | "err
   if (isTimeout(error)) return "timeout";
   if (isThrottled(error)) return "throttled";
   return "error";
+}
+
+/**
+ * Which refusal an `error` fallback was, for its counter label, usage line and tally; never the
+ * message. `malformed`: an answer the exchange could not read; `other`: nothing marked it.
+ */
+export type ModelErrorDetail =
+  | "function_error"
+  | "http_4xx"
+  | "http_5xx"
+  | "result_error"
+  | "malformed"
+  | "network"
+  | "other";
+
+/** Errors a channel or the analysis service marked with the refusal they were. */
+const ERROR_DETAILS = new WeakMap<Error, ModelErrorDetail>();
+
+/** The error, marked with the refusal it was; its class and message stay as thrown. */
+export function withErrorDetail<E extends Error>({
+  error,
+  detail,
+}: {
+  error: E;
+  detail: ModelErrorDetail;
+}): E {
+  ERROR_DETAILS.set(error, detail);
+  return error;
+}
+
+/** The refusal an error was marked with; `malformed` for an unmarked exchange error. */
+export function errorDetailOf(error: unknown): ModelErrorDetail {
+  if (!(error instanceof Error)) return "other";
+  const marked = ERROR_DETAILS.get(error);
+  if (marked) return marked;
+  return error instanceof LangevalsPiiDetectionError ? "malformed" : "other";
+}
+
+/** A non-2xx answer's status as its refusal; a 1xx or 3xx, which no route answers, is malformed. */
+export function httpStatusDetailOf(status: number): ModelErrorDetail {
+  if (status >= 500) return "http_5xx";
+  return status >= 400 ? "http_4xx" : "malformed";
+}
+
+/**
+ * A rejected invoke: an AWS service exception (access denied, not found, payload too large)
+ * carries the status it was answered with; one without a status never reached the service.
+ */
+export function invokeFailureDetailOf(error: unknown): ModelErrorDetail {
+  const metadata = error instanceof Error && "$metadata" in error ? error.$metadata : undefined;
+  const status =
+    typeof metadata === "object" && metadata !== null && "httpStatusCode" in metadata
+      ? metadata.httpStatusCode
+      : undefined;
+  return typeof status === "number" ? httpStatusDetailOf(status) : "network";
+}
+
+/**
+ * Characters past which a batch counts as the largest size on the fallback counter. Not a
+ * routing limit: a line well above the 32,000 split limit, so outsized batches stand apart.
+ */
+const LARGEST_BATCH_CHARACTERS = 110_000;
+
+/** A batch's size as the fallback counter labels it: four values, so the series stay few. */
+export type ModelBatchSize = "8k_or_less" | "8k_to_32k" | "32k_to_110k" | "over_110k";
+
+export function batchSizeOf(characters: number): ModelBatchSize {
+  if (characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) return "8k_or_less";
+  if (characters <= PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS) return "8k_to_32k";
+  return characters <= LARGEST_BATCH_CHARACTERS ? "32k_to_110k" : "over_110k";
 }
 
 /** An abort at the time cap: the Lambda SDK and fetch both name it AbortError. */

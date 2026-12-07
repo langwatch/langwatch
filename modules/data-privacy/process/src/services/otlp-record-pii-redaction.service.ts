@@ -148,7 +148,10 @@ export class OtlpRecordPiiRedactionService {
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
-      await this.lambdaRedactLog(log, piiRedactionLevel, { projectId: tenantId });
+      await this.lambdaRedactLog(log, piiRedactionLevel, {
+        projectId: tenantId,
+        levelUnresolved: native.levelUnresolved,
+      });
 
       return;
     }
@@ -179,6 +182,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns?: readonly string[];
       projectId?: string | undefined;
       effectivePiiLevel?: PiiLevel | undefined;
+      levelUnresolved?: true | undefined;
     },
   ): Promise<void> {
     const redaction = await this.policy.resolveRedactionOptions({
@@ -187,6 +191,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns: lambda?.exceptPatterns,
       projectId: lambda?.projectId,
       effectivePiiLevel: lambda?.effectivePiiLevel,
+      levelUnresolved: lambda?.levelUnresolved,
     });
     if (redaction.kind === "skip_redaction") {
       return;
@@ -232,7 +237,10 @@ export class OtlpRecordPiiRedactionService {
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
-      await this.lambdaRedactMetricAttributes(metric, piiRedactionLevel, { projectId: tenantId });
+      await this.lambdaRedactMetricAttributes(metric, piiRedactionLevel, {
+        projectId: tenantId,
+        levelUnresolved: native.levelUnresolved,
+      });
 
       return;
     }
@@ -277,6 +285,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns?: readonly string[];
       projectId?: string | undefined;
       effectivePiiLevel?: PiiLevel | undefined;
+      levelUnresolved?: true | undefined;
     },
   ): Promise<void> {
     const redaction = await this.policy.resolveRedactionOptions({
@@ -285,6 +294,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns: lambda?.exceptPatterns,
       projectId: lambda?.projectId,
       effectivePiiLevel: lambda?.effectivePiiLevel,
+      levelUnresolved: lambda?.levelUnresolved,
     });
     if (redaction.kind === "skip_redaction") {
       return;

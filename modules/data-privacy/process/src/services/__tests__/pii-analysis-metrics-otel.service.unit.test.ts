@@ -108,6 +108,24 @@ describe("given the PII analysis metrics pushed over OTLP", () => {
     expect(metrics.valueOf("pii_redaction_model_fallbacks", { reason: "error" })).toBe(1);
   });
 
+  /** @scenario "A fallback says which refusal it was and how large its batch was" */
+  it("labels a fallback with its detail and its batch's size", () => {
+    const adapter = PiiAnalysisMetricsOtelService.create();
+
+    adapter.modelFellBack("error", { detail: "http_5xx", characters: 8_000 });
+    adapter.modelFellBack("unplaceable", { detail: "rebuild", characters: 8_001 });
+    adapter.modelFellBack("too_long", { characters: 32_001 });
+    adapter.modelFellBack("too_long", { characters: 110_001 });
+
+    const fallbacks = "pii_redaction_model_fallbacks";
+    expect(
+      metrics.valueOf(fallbacks, { reason: "error", detail: "http_5xx", size: "8k_or_less" }),
+    ).toBe(1);
+    expect(metrics.valueOf(fallbacks, { detail: "rebuild", size: "8k_to_32k" })).toBe(1);
+    expect(metrics.valueOf(fallbacks, { reason: "too_long", size: "32k_to_110k" })).toBe(1);
+    expect(metrics.valueOf(fallbacks, { reason: "too_long", size: "over_110k" })).toBe(1);
+  });
+
   /** @scenario "A long text sent again is cleared from the first answer, not sent to the model again" */
   it("counts every text cleared from an earlier model answer", () => {
     const adapter = PiiAnalysisMetricsOtelService.create();

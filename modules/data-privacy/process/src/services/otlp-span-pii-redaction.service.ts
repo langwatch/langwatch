@@ -157,6 +157,7 @@ export class OtlpSpanPiiRedactionService {
         resource,
         piiRedactionLevel,
         projectId: tenantId,
+        levelUnresolved: native.levelUnresolved,
       });
 
       return;
@@ -228,11 +229,13 @@ export class OtlpSpanPiiRedactionService {
     piiRedactionLevel,
     lambda,
     projectId,
+    levelUnresolved,
   }: {
     span: OtlpSpan;
     resource: OtlpResource | null;
     piiRedactionLevel: PIIRedactionLevel;
     projectId?: string | undefined;
+    levelUnresolved?: true | undefined;
     lambda?: {
       entities?: readonly string[];
       exceptPatterns?: readonly string[];
@@ -245,6 +248,7 @@ export class OtlpSpanPiiRedactionService {
       exceptPatterns: lambda?.exceptPatterns,
       projectId: projectId,
       effectivePiiLevel: lambda?.effectivePiiLevel,
+      levelUnresolved,
     });
     // No options means the analysis pass was skipped (disabled, or the service
     // is not configured outside production) — report that it did not run so the

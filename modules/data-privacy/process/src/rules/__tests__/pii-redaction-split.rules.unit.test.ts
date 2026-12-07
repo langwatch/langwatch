@@ -6,9 +6,9 @@ import {
   clearSplitSpan,
   fitsSpanBudget,
   isAnsweredAsAlone,
-  isPlaceablePiece,
   PII_REDACTION_MODEL_PIECE_CHARACTERS,
   type PieceAnswer,
+  piecePlacementOf,
   planSpan,
   type SplitCall,
   splitFindingsCount,
@@ -158,7 +158,7 @@ describe("planSpan", () => {
     const pieces = splitCalls([text]).flatMap((call) => call.pieces);
 
     for (const piece of pieces) {
-      expect(isPlaceablePiece(text.slice(piece.start, piece.end))).toBe(true);
+      expect(piecePlacementOf(text.slice(piece.start, piece.end))).toBe("placeable");
     }
     // The next piece starts on the emoji's high surrogate, never on its low one or the space.
     expect(pieces[1]?.start).toBe(3_698);
@@ -181,7 +181,7 @@ describe("planSpan", () => {
     const pieces = splitCalls([text]).flatMap((call) => call.pieces);
 
     for (const piece of pieces) {
-      expect(isPlaceablePiece(text.slice(piece.start, piece.end))).toBe(true);
+      expect(piecePlacementOf(text.slice(piece.start, piece.end))).toBe("placeable");
     }
   });
 
@@ -208,16 +208,37 @@ describe("fitsSpanBudget", () => {
   });
 });
 
-describe("isPlaceablePiece", () => {
+describe("piecePlacementOf", () => {
   /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
   it("refuses a piece with a backslash that reads as JSON, or a trimmed edge, and accepts an emoji", () => {
-    expect(isPlaceablePiece('{"log":"a\\nb","payee":"x"}')).toBe(false);
-    expect(isPlaceablePiece('"Maria\\nlives here"')).toBe(false);
-    expect(isPlaceablePiece('{"v":NaN,"log":"a\\nb"}')).toBe(false);
-    expect(isPlaceablePiece('[-Infinity,"a\\tb"]')).toBe(false);
-    expect(isPlaceablePiece("\u0085Maria")).toBe(false);
-    expect(isPlaceablePiece("Maria ")).toBe(false);
-    expect(isPlaceablePiece("call 😀 Maria now")).toBe(true);
+    expect(piecePlacementOf('{"log":"a\\nb","payee":"x"}')).not.toBe("placeable");
+    expect(piecePlacementOf('"Maria\\nlives here"')).not.toBe("placeable");
+    expect(piecePlacementOf('{"v":NaN,"log":"a\\nb"}')).not.toBe("placeable");
+    expect(piecePlacementOf('[-Infinity,"a\\tb"]')).not.toBe("placeable");
+    expect(piecePlacementOf("\u0085Maria")).not.toBe("placeable");
+    expect(piecePlacementOf("Maria ")).not.toBe("placeable");
+    expect(piecePlacementOf("call 😀 Maria now")).toBe("placeable");
+  });
+
+  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  it("names why a piece is refused: JSON it could unfold, or an edge it would trim", () => {
+    expect(piecePlacementOf('"Maria\\nlives here"')).toBe("pre_json");
+    expect(piecePlacementOf("Maria ")).toBe("pre_space");
+    expect(piecePlacementOf("")).toBe("pre_space");
+    expect(piecePlacementOf("call 😀 Maria now")).toBe("placeable");
+  });
+
+  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio" */
+  it("names findings that do not parse as schema", () => {
+    const answers: PieceAnswer[] = [
+      {
+        piece: { text: 0, start: 0, end: 11, whole: false },
+        findings: [{ entity_type: "PERSON" }],
+        anonymized: "hello <PERSON>",
+      },
+    ];
+
+    expect(clearSplitSpan({ texts: ["hello Maria"], answers })).toEqual({ unplaceable: "schema" });
   });
 
   /** @scenario "A long escaped JSON message list splits and every piece is placed" */
@@ -237,7 +258,7 @@ describe("isPlaceablePiece", () => {
     const pieces = plan.kind === "split" ? plan.calls.flatMap((call) => call.pieces) : [];
     expect(pieces.length).toBeGreaterThan(4);
     for (const piece of pieces) {
-      expect(isPlaceablePiece(text.slice(piece.start, piece.end))).toBe(true);
+      expect(piecePlacementOf(text.slice(piece.start, piece.end))).toBe("placeable");
     }
   });
 });
@@ -331,7 +352,9 @@ describe("clearSplitSpan", () => {
       { ...answers[0]!, findings: [{ entity_type: "PERSON", start: 6, end: 11, score: 0.9 }] },
     ];
 
-    expect(clearSplitSpan({ texts: ["hello Maria now x"], answers })).toBe("unplaceable");
+    expect(clearSplitSpan({ texts: ["hello Maria now x"], answers })).toEqual({
+      unplaceable: "rebuild",
+    });
     expect(clearSplitSpan({ texts: ["hello Maria now x"], answers: honest })).toEqual([
       `hello ${PERSON} now x`,
     ]);
@@ -362,7 +385,7 @@ describe("clearSplitSpan", () => {
       },
     ];
 
-    expect(clearSplitSpan({ texts: [text], answers })).toBe("unplaceable");
+    expect(clearSplitSpan({ texts: [text], answers })).toEqual({ unplaceable: "offsets" });
   });
 
   /** @scenario "A spared text in a split span keeps its names and places but still masks an IBAN they overlap" */
@@ -399,13 +422,13 @@ describe("clearSplitSpan", () => {
 
     expect(
       clearSplitSpan({ texts: ["hello Maria"], answers: [answer("hello Maria", found)] }),
-    ).toBe("unplaceable");
+    ).toEqual({ unplaceable: "no_masked" });
     expect(
       clearSplitSpan({ texts: ["hello Maria"], answers: [answer("hello Maria", undefined)] }),
-    ).toBe("unplaceable");
+    ).toEqual({ unplaceable: "no_masked" });
     expect(
       clearSplitSpan({ texts: ["hello Maria"], answers: [answer("hello Maria", found, "")] }),
-    ).toBe("unplaceable");
+    ).toEqual({ unplaceable: "no_masked" });
     expect(clearSplitSpan({ texts: ["  \n"], answers: [answer("  \n", undefined)] })).toEqual([
       null,
     ]);

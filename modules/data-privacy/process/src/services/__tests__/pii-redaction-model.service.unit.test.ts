@@ -39,14 +39,13 @@ import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.se
 import { GoogleDlpRedactionService } from "../google-dlp-redaction.service.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
 import type {
+  PiiModelMetrics,
   PiiRedactionModelFallbackReason,
   PiiRedactionModelPressure,
 } from "../pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService } from "../pii-analysis.service.ts";
-import {
-  type PiiRedactionModelUsage,
-  PiiRedactionModelService,
-} from "../pii-redaction-model.service.ts";
+import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
+import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { PiiRedactionPolicyService } from "../pii-redaction-policy.service.ts";
 import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
@@ -169,6 +168,7 @@ function setup({
   modelConfigured = true,
   allowlisted = true,
   flagFails = false,
+  flagHangs = false,
   free = false,
   freeFails = false,
   accepted = true,
@@ -184,6 +184,8 @@ function setup({
   modelConfigured?: boolean;
   allowlisted?: boolean;
   flagFails?: boolean;
+  /** The model flag's read never answers. */
+  flagHangs?: boolean;
   /** On the free list: the model at a price of zero, with no acceptance needed. */
   free?: boolean;
   freeFails?: boolean;
@@ -214,6 +216,7 @@ function setup({
         return freeList.free;
       }
       if (flagFails) throw new Error("flag store unreachable");
+      if (flagHangs) return new Promise<boolean>(() => void 0);
       return allowlisted;
     },
   });
@@ -261,6 +264,7 @@ function setup({
 
   const fallbacks: PiiRedactionModelFallbackReason[] = [];
   const pressure: PiiRedactionModelPressure[] = [];
+  const fallbackScopes: Parameters<PiiModelMetrics["modelFellBack"]>[1][] = [];
   const held: number[] = [];
   const clearedBatches: string[] = [];
   const usage: { level: "info" | "warn"; fields: PiiRedactionModelUsage; message: string }[] = [];
@@ -292,7 +296,10 @@ function setup({
       entitlements,
       spend,
       metrics: {
-        modelFellBack: (reason) => fallbacks.push(reason),
+        modelFellBack: (reason, scope) => {
+          fallbacks.push(reason);
+          fallbackScopes.push(scope);
+        },
         modelRepeatsHeld: (texts) => held.push(texts),
         evaluationFailed: () => {},
         modelPressure: (kind) => pressure.push(kind),
@@ -334,6 +341,7 @@ function setup({
     failNextScopeRead,
     sent,
     fallbacks,
+    fallbackScopes,
     held,
     clearedBatches,
     usage,
@@ -651,7 +659,19 @@ describe("PiiRedactionModelService", () => {
           await vi.advanceTimersByTimeAsync(59_999);
           await analysis.clearPresidio(strictBatch());
           expect(outcomes()).toEqual([["info", "not_accepted"]]);
-          expect(usage[0]?.fields).toMatchObject({ organizationId: ORGANIZATION_ID, findings: 0 });
+          expect(usage[0]).toEqual({
+            level: "info",
+            message: "PII redaction model call",
+            fields: {
+              organizationId: ORGANIZATION_ID,
+              projectId: PROJECT_ID,
+              texts: 1,
+              characters: 8,
+              findings: 0,
+              outcome: "not_accepted",
+              durationMs: 0,
+            },
+          });
 
           await vi.advanceTimersByTimeAsync(1);
           await analysis.clearPresidio(strictBatch());
@@ -916,7 +936,7 @@ describe("PiiRedactionModelService", () => {
 
     /** @scenario "Each PII redaction model call leaves one usage log line" */
     it("logs a refusal as an error with its class name only, and counts it", async () => {
-      const { analysis, presidio, fallbacks, usage } = setup({
+      const { analysis, presidio, fallbacks, fallbackScopes, usage } = setup({
         model: scriptedModel([{ kind: "refuse" }, { kind: "refuse" }]).channel,
       });
       presidio.answerWith(anonymized("call <PERSON>"));
@@ -924,16 +944,70 @@ describe("PiiRedactionModelService", () => {
       await analysis.clearPresidio(strictBatch());
 
       expect(fallbacks).toEqual(["error"]);
+      expect(fallbackScopes).toEqual([
+        { organizationId: ORGANIZATION_ID, detail: "malformed", characters: 8 },
+      ]);
       expect(usage).toHaveLength(1);
       expect(usage[0]!.level).toBe("warn");
       expect(usage[0]!.fields).toMatchObject({
         outcome: "error",
         errorName: "LangevalsPiiDetectionError",
+        detail: "malformed",
         findings: 0,
         texts: 1,
         characters: 8,
         retried: true,
       });
+      expect(JSON.stringify(usage[0])).not.toContain("Ana");
+    });
+
+    /** @scenario "A model answer with the wrong number of texts is counted" */
+    it("counts a clearing of the wrong length as bad_answer and keeps its spend", async () => {
+      const { analysis, presidio, fallbacks, fallbackScopes, priced, usage } = setup();
+      // The model's clearing, the first of the batch, comes back one text short.
+      const short = vi
+        .spyOn(PresidioRedactionService.prototype, "clearCounting")
+        .mockResolvedValueOnce({ cleared: [], findings: 0 });
+      presidio.answerWith(anonymized("call <PERSON>"));
+
+      try {
+        await expect(analysis.clearPresidio(strictBatch())).resolves.toEqual(["call [PERSON]"]);
+      } finally {
+        short.mockRestore();
+      }
+
+      expect(fallbacks).toEqual(["bad_answer"]);
+      expect(fallbackScopes).toEqual([{ organizationId: ORGANIZATION_ID, characters: 8 }]);
+      expect(priced).toHaveLength(1);
+      // The call's own line says ok; the batch's line after it says it fell back.
+      expect(usage.map((line) => [line.level, line.fields.outcome])).toEqual([
+        ["info", "ok"],
+        ["warn", "bad_answer"],
+      ]);
+    });
+
+    /** @scenario "Each PII redaction model call leaves one usage log line" */
+    it("names a refusal the model reported in its result as result_error", async () => {
+      const { analysis, presidio, memoryModel, fallbackScopes, usage } = setup();
+      memoryModel.answerWith({
+        kind: "detected",
+        results: [
+          {
+            status: "error",
+            error_type: "ValueError",
+            details: "the model failed on Ana",
+            traceback: [],
+          },
+        ],
+      });
+      presidio.answerWith(anonymized("call <PERSON>"));
+
+      await analysis.clearPresidio(strictBatch());
+
+      expect(fallbackScopes).toEqual([
+        { organizationId: ORGANIZATION_ID, detail: "result_error", characters: 8 },
+      ]);
+      expect(usage[0]!.fields).toMatchObject({ outcome: "error", detail: "result_error" });
       expect(JSON.stringify(usage[0])).not.toContain("Ana");
     });
 
@@ -970,14 +1044,26 @@ describe("PiiRedactionModelService", () => {
       });
     });
 
-    it("counts a routing that cannot be decided as a fallback", async () => {
-      const { analysis, presidio, fallbacks, usage } = setup({ flagFails: true });
+    it("counts a routing that cannot be decided as a fallback, tallied for its organization", async () => {
+      const { analysis, presidio, fallbacks, fallbackScopes, usage } = setup({ flagFails: true });
       presidio.answerWith(anonymized("call <PERSON>"));
 
       await analysis.clearPresidio(strictBatch());
 
       expect(fallbacks).toEqual(["routing_error"]);
+      expect(fallbackScopes).toEqual([{ organizationId: ORGANIZATION_ID, characters: 8 }]);
       expect(usage).toHaveLength(0);
+    });
+
+    it("counts a routing whose project cannot be read with no organization to tally", async () => {
+      const { analysis, presidio, fallbacks, fallbackScopes, failNextScopeRead } = setup();
+      presidio.answerWith(anonymized("call <PERSON>"));
+      failNextScopeRead();
+
+      await analysis.clearPresidio(strictBatch());
+
+      expect(fallbacks).toEqual(["routing_error"]);
+      expect(fallbackScopes).toEqual([{ organizationId: undefined, characters: 8 }]);
     });
   });
 
@@ -1064,8 +1150,8 @@ describe("PiiRedactionModelService", () => {
     });
 
     /** @scenario "Only a batch whose effective PII level is strict reaches the PII redaction model" */
-    it("sends the batch to Presidio when the policy cannot be loaded", async () => {
-      const { analysis, presidio, memoryModel, flagReads, sent } = setup();
+    it("sends the batch to Presidio when the policy cannot be loaded, counted as level_unresolved", async () => {
+      const { analysis, presidio, memoryModel, sent, fallbacks, fallbackScopes } = setup();
       presidio.answerWith(anonymized("call <PERSON>"));
 
       const redacted = await redactSpanUnder({
@@ -1076,7 +1162,68 @@ describe("PiiRedactionModelService", () => {
       expect(redacted).toBe("call [PERSON]");
       expect(sent(presidio)).toHaveLength(1);
       expect(sent(memoryModel)).toHaveLength(0);
+      await vi.waitFor(() => expect(fallbacks).toEqual(["level_unresolved"]));
+      expect(fallbackScopes[0]).toMatchObject({ organizationId: ORGANIZATION_ID });
+    });
+
+    it("sends the batch to Presidio without waiting for the level_unresolved count", async () => {
+      const { analysis, presidio, sent, fallbacks } = setup({ flagHangs: true });
+      presidio.answerWith(anonymized("call <PERSON>"));
+
+      const redacted = await redactSpanUnder({
+        analysis,
+        resolve: () => Promise.reject(new Error("database unreachable")),
+      });
+
+      expect(redacted).toBe("call [PERSON]");
+      expect(sent(presidio)).toHaveLength(1);
+      expect(fallbacks).toEqual([]);
+    });
+
+    it("leaves the once-a-minute usage line to the next routed batch", async () => {
+      const { analysis, presidio, usage, fallbacks, acceptanceReads } = setup({ accepted: false });
+      presidio.answerWith(anonymized("call <PERSON>"));
+      presidio.answerWith(anonymized("call <PERSON>"));
+
+      await redactSpanUnder({
+        analysis,
+        resolve: () => Promise.reject(new Error("database unreachable")),
+      });
+      await vi.waitFor(() => expect(fallbacks).toEqual(["level_unresolved"]));
+      await redactSpanUnder({ analysis, resolve: async () => policyAt({ level: "strict" }) });
+
+      expect(acceptanceReads).toEqual([ORGANIZATION_ID]);
+      expect(usage.map((line) => line.fields.outcome)).toEqual(["not_accepted"]);
+    });
+
+    it("does not count an unresolved policy of a project the model is not routed for", async () => {
+      const { analysis, presidio, memoryModel, sent, fallbacks, flagReads } = setup({
+        allowlisted: false,
+      });
+      presidio.answerWith(anonymized("call <PERSON>"));
+
+      await redactSpanUnder({
+        analysis,
+        resolve: () => Promise.reject(new Error("database unreachable")),
+      });
+      await vi.waitFor(() => expect(flagReads).toHaveLength(1));
+      await new Promise((settle) => setTimeout(settle, 0));
+
+      expect(sent(memoryModel)).toHaveLength(0);
+      expect(fallbacks).toEqual([]);
+    });
+
+    it("does not count a custom policy's batch, nor read the flag for it", async () => {
+      const { analysis, presidio, flagReads, fallbacks } = setup();
+      presidio.answerWith(anonymized("call <PERSON>"));
+
+      await redactSpanUnder({
+        analysis,
+        resolve: async () => policyAt({ level: "custom", entities: [...STRICT_ONLY_PII_ENTITIES] }),
+      });
+
       expect(flagReads).toHaveLength(0);
+      expect(fallbacks).toEqual([]);
     });
 
     it("sends a strict policy's log record to the model too", async () => {

@@ -89,6 +89,7 @@ export class PiiAnalysisService {
     entities?: readonly string[] | undefined;
     projectId?: string | undefined;
     effectivePiiLevel?: PiiLevel | undefined;
+    levelUnresolved?: true | undefined;
     spareNamesAndPlaces?: readonly boolean[] | undefined;
     recordKey?: string | undefined;
   }): Promise<(string | null)[]> {

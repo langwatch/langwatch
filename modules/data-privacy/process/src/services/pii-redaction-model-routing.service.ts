@@ -13,7 +13,6 @@ import {
   PII_REDACTION_MODEL_FREE_FLAG,
 } from "../rules/pii-redaction-model.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
-import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 import { ProjectLookupCacheService } from "./project-lookup-cache.service.ts";
 
@@ -34,7 +33,9 @@ type PiiRedactionModelRouting =
   | Readonly<{ kind: "model"; organizationId: string; priced: boolean }>
   | Readonly<{ kind: "presidio" }>
   | (Refused & Readonly<{ kind: "not_licensed" }>)
-  | (Refused & Readonly<{ kind: "not_accepted" }>);
+  | (Refused & Readonly<{ kind: "not_accepted" }>)
+  /** A read failed: Presidio, counted by the caller, tallied when the organization was read. */
+  | Readonly<{ kind: "routing_error"; organizationId: string | undefined }>;
 
 /** Where an evaluator or guardrail check goes (ADR-213). */
 export type EvaluationRouting =
@@ -52,7 +53,6 @@ type RoutingDependencies = {
   /** Self-hosted, the model comes with the Enterprise license; Cloud prices it. */
   selfHosted: boolean;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
-  metrics: Pick<PiiAnalysisMetricsOtelService, "modelFellBack">;
   now: () => number;
 };
 
@@ -90,10 +90,11 @@ export class PiiRedactionModelRoutingService {
    * self-hosted, or the free list and the acceptance on Cloud.
    */
   async routingOf({ projectId }: { projectId: string }): Promise<PiiRedactionModelRouting> {
+    let organizationId: string | undefined;
     try {
       if (!(await this.deps.model.isConfigured())) return { kind: "presidio" };
 
-      const organizationId = await this.#organizationOf({ projectId });
+      organizationId = await this.#organizationOf({ projectId });
       const routed = await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FLAG, {
         kind: "project",
         projectId,
@@ -107,13 +108,32 @@ export class PiiRedactionModelRoutingService {
         ? { kind: "model", organizationId, priced: false }
         : { kind: "not_licensed", organizationId, firstInAMinute };
     } catch (error) {
-      this.deps.metrics.modelFellBack("routing_error");
       logger.warn(
         { projectId, reason: failureName(error) },
         "PII redaction model routing could not be decided; using Presidio",
       );
-      return { kind: "presidio" };
+      return { kind: "routing_error", organizationId };
     }
+  }
+
+  /**
+   * Whether the project's organization has the model flag on, for counting only: never logs and
+   * never reads the licence, free list or acceptance, so no once-a-minute usage line is taken.
+   * A failed read throws to the caller.
+   */
+  async flagOf({
+    projectId,
+  }: {
+    projectId: string;
+  }): Promise<Readonly<{ kind: "on"; organizationId: string }> | Readonly<{ kind: "off" }>> {
+    if (!(await this.deps.model.isConfigured())) return { kind: "off" };
+    const organizationId = await this.#organizationOf({ projectId });
+    const routed = await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FLAG, {
+      kind: "project",
+      projectId,
+      organizationId,
+    });
+    return routed ? { kind: "on", organizationId } : { kind: "off" };
   }
 
   /**
