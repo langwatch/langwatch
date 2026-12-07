@@ -49,13 +49,13 @@ catalog:
   '@opentelemetry/api': ~1.10.0
   '@opentelemetry/context-async-hooks': 3.1.1
   '@opentelemetry/core': 3.1.1
-  '@opentelemetry/exporter-logs-otlp-http': 0.301.1
-  '@opentelemetry/exporter-logs-otlp-proto': 0.301.1
-  '@opentelemetry/exporter-metrics-otlp-http': 0.301.1
-  '@opentelemetry/exporter-trace-otlp-http': 0.301.1
-  '@opentelemetry/exporter-trace-otlp-proto': 0.301.1
-  '@opentelemetry/instrumentation': 0.301.1
-  '@opentelemetry/otlp-exporter-base': 0.301.1
+  '@opentelemetry/exporter-logs-otlp-http': 0.301.2
+  '@opentelemetry/exporter-logs-otlp-proto': 0.301.2
+  '@opentelemetry/exporter-metrics-otlp-http': 0.301.2
+  '@opentelemetry/exporter-trace-otlp-http': 0.301.2
+  '@opentelemetry/exporter-trace-otlp-proto': 0.301.2
+  '@opentelemetry/instrumentation': 0.301.2
+  '@opentelemetry/otlp-exporter-base': 0.301.2
   # Ingestion decodes with this release's generated protobuf root and request types,
   # which later releases no longer ship.
   '@opentelemetry/otlp-transformer': 0.55.0
@@ -63,7 +63,7 @@ catalog:
   '@opentelemetry/sdk-logs': 3.1.1
   '@opentelemetry/sdk-metrics': 3.1.1
   '@opentelemetry/sdk-trace': 3.1.1
-  '@opentelemetry/semantic-conventions': ^1.41.1
+  '@opentelemetry/semantic-conventions': ^1.45.0
   '@paper-design/shaders': ^0.0.76
   '@paper-design/shaders-react': ^0.0.76
   '@playwright/test': ^1.63.0
