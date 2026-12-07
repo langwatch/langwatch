@@ -4,6 +4,7 @@
  * content card, and the content row keeps the dock's room while it is open.
  */
 
+import { useCompanionDialogOpen } from "@langwatch/design-system/dialog";
 import { setDrawerEndInset } from "@langwatch/design-system/drawer";
 import { LANGY_DOCK_WIDTH_PX, langyShellDockInset } from "@langwatch/langy-contract";
 import { useLayoutEffect, type ReactNode } from "react";
@@ -21,12 +22,14 @@ function LangyDockRoom({ render }: { render: (inset: number) => ReactNode }) {
     return releaseDockShell;
   }, [claimDockShell, releaseDockShell]);
   const dockedOpen = useLangyStore((store) => store.isOpen && store.panelMode === "sidebar");
-  // A drawer opens beside the docked panel, which drops to its default width there,
-  // so the drawer yields that width plus its own margin, never the widened one.
+  const companionDialogOpen = useCompanionDialogOpen();
+  // A drawer drops the docked panel to its default width; a companion dialog leaves it at the
+  // live width (dockShifted is false while a drawer is open), so each yields what the panel holds.
+  const yieldedWidthPx = companionDialogOpen && dockShifted ? dockWidthPx : LANGY_DOCK_WIDTH_PX;
   useLayoutEffect(() => {
-    setDrawerEndInset(dockedOpen ? langyShellDockInset(LANGY_DOCK_WIDTH_PX) + 8 : 0);
+    setDrawerEndInset(dockedOpen ? langyShellDockInset(yieldedWidthPx) + 8 : 0);
     return () => setDrawerEndInset(0);
-  }, [dockedOpen]);
+  }, [dockedOpen, yieldedWidthPx]);
   return render(dockShifted ? dockInset : 0);
 }
 

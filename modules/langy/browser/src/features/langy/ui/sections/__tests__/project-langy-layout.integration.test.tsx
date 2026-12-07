@@ -3,8 +3,10 @@
  * Spec: specs/langy/langy-navigation-persistence.feature, specs/langy/langy-mount-scope.feature
  *       specs/langy/langy-worker-prewarm.feature
  */
+import { Dialog } from "@langwatch/design-system/dialog";
 import { useDrawerEndInset } from "@langwatch/design-system/drawer";
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
@@ -511,6 +513,34 @@ describe("ProjectLangyLayout", () => {
         useLangyStore.getState().closePanel();
       });
       expect(screen.getByTestId("drawer-end-inset").textContent).toBe("0");
+    });
+
+    /** @scenario "A companion dialog beside a widened dock clears the live width" */
+    it("yields the widened dock to a companion dialog without the app shell", async () => {
+      function InsetProbe() {
+        return <output data-testid="drawer-end-inset">{useDrawerEndInset()}</output>;
+      }
+      render(<InsetProbe />);
+      renderAt("/demo/traces");
+      act(() => {
+        useLangyStore.setState({ panelMode: "sidebar" });
+      });
+      await openLangy();
+      act(() => {
+        useLangyStore.getState().setPanelWidth({ placement: "sidebar", width: 480 });
+      });
+      // A drawer would drop the panel to its default width, so without a dialog it stays 392 + 20.
+      expect(screen.getByTestId("drawer-end-inset").textContent).toBe("412");
+
+      const companion = renderWithDesignSystem(
+        <Dialog open companion onClose={() => undefined} title="Traffic">
+          chart
+        </Dialog>,
+      );
+      expect(screen.getByTestId("drawer-end-inset").textContent).toBe("500");
+
+      companion.unmount();
+      expect(screen.getByTestId("drawer-end-inset").textContent).toBe("412");
     });
 
     /** @scenario "Dragging the free edge resizes the panel" */

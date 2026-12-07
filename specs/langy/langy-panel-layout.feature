@@ -137,6 +137,24 @@ Feature: Langy panel layout modes
     Then the panel drops to its default width beside the drawer
     And the gap between them stays the default 12px strip rather than growing with the dock width
 
+  # Regression: a widget's enlarged view ran under a widened dock and its chart was cut off.
+  @regression @integration
+  Scenario: A companion dialog beside a widened dock clears the live width
+    Given I widened the docked Langy panel beyond its default width
+    When a companion dialog opens, such as a dashboard widget's enlarged view
+    Then the panel keeps its widened width beside the dialog
+    And the dialog centres in the room left of the widened panel, sized to fit there
+    When the dialog closes
+    Then a drawer opened next still yields only the default dock width
+
+  @regression @integration
+  Scenario: A drawer open with a companion dialog keeps the default gap
+    Given I widened the docked Langy panel beyond its default width
+    And a companion dialog is open
+    When a right-anchored drawer opens
+    Then the panel drops to its default width beside the drawer
+    And the drawer and the dialog both yield only the default dock width
+
   @integration
   Scenario: The docked companion keeps its own Minimise
     Given the Langy panel is riding beside an open drawer as the docked companion
