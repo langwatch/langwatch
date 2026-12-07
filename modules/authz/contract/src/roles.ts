@@ -104,6 +104,8 @@ const MEMBER_ADDITIONS: readonly AuthzPermission[] = [
   // Agent cache — a member runs agents, and an agent writes its own run state.
   "agentCache:view",
   "agentCache:manage",
+  // LangWatch's own models through the gateway: a member's key may run them, a viewer's never.
+  "models:call",
   "virtualKeys:create",
   "virtualKeys:update",
   "virtualKeys:rotate",

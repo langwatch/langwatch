@@ -76,6 +76,8 @@ async function gatewayAppStub({ virtualKeyId = "vk_1" }: { virtualKeyId?: string
       oneTimeReveals: peer("oneTimeReveals"),
       apiKeys: peer("apiKeys"),
       licensing: peer("licensing"),
+      instantEvalJudge: peer("instantEvalJudge"),
+      dataPrivacy: peer("dataPrivacy"),
     },
     repositories,
     config: {

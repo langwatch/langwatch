@@ -194,6 +194,8 @@ export async function mounted() {
           id === "api_key_1" ? ({ id, userId: null, lineageUserId: "user_alice" } as ApiKey) : null,
       }),
       licensing: createApiFixture({}),
+      instantEvalJudge: createApiFixture({}),
+      dataPrivacy: createApiFixture({}),
     },
     repositories,
     config: {

@@ -18063,7 +18063,8 @@
                                           "opsBanDomain:create",
                                           "opsFeatureFlag:update",
                                           "traces:delete",
-                                          "opsPlusDomain:manage"
+                                          "opsPlusDomain:manage",
+                                          "models:call"
                                         ]
                                       }
                                     ]
@@ -18302,7 +18303,8 @@
                                     "opsBanDomain:create",
                                     "opsFeatureFlag:update",
                                     "traces:delete",
-                                    "opsPlusDomain:manage"
+                                    "opsPlusDomain:manage",
+                                    "models:call"
                                   ]
                                 }
                               ]
@@ -18941,7 +18943,8 @@
                                                   "opsBanDomain:create",
                                                   "opsFeatureFlag:update",
                                                   "traces:delete",
-                                                  "opsPlusDomain:manage"
+                                                  "opsPlusDomain:manage",
+                                                  "models:call"
                                                 ]
                                               }
                                             ]
@@ -19180,7 +19183,8 @@
                                             "opsBanDomain:create",
                                             "opsFeatureFlag:update",
                                             "traces:delete",
-                                            "opsPlusDomain:manage"
+                                            "opsPlusDomain:manage",
+                                            "models:call"
                                           ]
                                         }
                                       ]
@@ -19640,7 +19644,8 @@
                                         "opsBanDomain:create",
                                         "opsFeatureFlag:update",
                                         "traces:delete",
-                                        "opsPlusDomain:manage"
+                                        "opsPlusDomain:manage",
+                                        "models:call"
                                       ]
                                     }
                                   ]

@@ -1,6 +1,6 @@
 [project]
 name = "langevals"
-version = "3.1.1"
+version = "3.2.0"
 description = "A platform to evaluate LLM outputs using various evaluators."
 authors = [{ name = "Rogerio Chaves", email = "rogerio@langwatch.ai" }]
 license = { text = "MIT" }
@@ -67,11 +67,11 @@ packages = ["langevals"]
 
 [tool.uv]
 exclude-newer = "7 days"
-# Emergency exceptions: lxml 6.2.0 (GHSA-23P9-V872-36P9, published 2026-11-27); sqlalchemy 2.0.59
-# (GHSA-R8F3-R58R-X62G, published 2026-12-04T21:49Z), temporary, remove after 2026-12-11.
-# litellm 1.112.2 (GHSA-MR5R-2FFJ-28WP, published 2026-12-04T22:26Z) is admitted only up to a
-# fixed date so no newer litellm slips in; temporary, remove after 2026-12-11.
-exclude-newer-package = { lxml = false, litellm = "2026-12-05T00:00:00Z", sqlalchemy = false }
+# Emergency exceptions: sqlalchemy 2.0.59 (GHSA-R8F3-R58R-X62G, published 2026-12-04T21:49Z),
+# temporary, remove after 2026-12-11. litellm 1.112.2 (GHSA-MR5R-2FFJ-28WP, published
+# 2026-12-04T22:26Z) is admitted only up to a fixed date so no newer litellm slips in;
+# temporary, remove after 2026-12-11.
+exclude-newer-package = { litellm = "2026-12-05T00:00:00Z", sqlalchemy = false }
 # uv 0.9.25+ supports the exclude-newer-package emergency exceptions (dev/docs/best_practices/dependency-age-gates.md).
 required-version = ">=0.9.25"
 override-dependencies = [

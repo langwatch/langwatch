@@ -52,7 +52,8 @@ export function ownOrganizationOf(userId: string): string {
 }
 
 type People = Readonly<{
-  operators: readonly string[];
+  /** Whether the person holds the platform-operator grant, as authz answers now. */
+  isOperator: (userId: string) => Promise<boolean>;
   withoutEmail: ReadonlySet<string>;
   suspension: SuspensionPeerState;
 }>;
@@ -138,7 +139,7 @@ function usersOver(people: People): UserApi {
       const race = people.suspension.beforeOperatorCheck;
       people.suspension.beforeOperatorCheck = null;
       await race?.();
-      return people.operators.includes(userId);
+      return people.isOperator(userId);
     },
     setSuspensionHold: async () => undefined,
     reactivate: async ({ id }) => {

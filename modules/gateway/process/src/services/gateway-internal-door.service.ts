@@ -32,6 +32,7 @@ import type { z } from "zod";
 import { answer, readJson, refuse } from "../rules/gateway-internal-door.rules.ts";
 import { GatewayAuthDecisionService } from "./gateway-auth-decision.service.ts";
 import { GatewayInternalKeyResolutionService } from "./gateway-internal-key-resolution.service.ts";
+import type { LangwatchModelsKeyService } from "./langwatch-models-door-key.service.ts";
 
 const logger = createLogger("langwatch:gateway-internal");
 
@@ -64,18 +65,20 @@ function credentialExpiryOf(body: { credential_expires_at?: number | undefined }
 
 /** The internal control plane's door: each route's logic over the internal protocol. */
 export class GatewayInternalDoorService {
-  static create({ protocol }: { protocol: GatewayInternalProtocol }): GatewayInternalDoorService {
-    return new GatewayInternalDoorService(protocol, GatewayAuthDecisionService.create({ logger }));
+  static create(input: {
+    protocol: GatewayInternalProtocol;
+    /** Absent, a LangWatch API key is refused as an unknown virtual key. */
+    langwatchModels?: LangwatchModelsKeyService | undefined;
+  }): GatewayInternalDoorService {
+    const authDecisions = GatewayAuthDecisionService.create({ logger });
+    const keys = GatewayInternalKeyResolutionService.create({ ...input, authDecisions });
+    return new GatewayInternalDoorService(input.protocol, keys);
   }
-
-  private readonly keys: GatewayInternalKeyResolutionService;
 
   private constructor(
     private readonly protocol: GatewayInternalProtocol,
-    authDecisions: GatewayAuthDecisionService,
-  ) {
-    this.keys = GatewayInternalKeyResolutionService.create({ protocol, authDecisions });
-  }
+    private readonly keys: GatewayInternalKeyResolutionService,
+  ) {}
 
   /** §4.1: a raw virtual key or license token, resolved to a signed JWT and its revision. */
   answerResolveKey(input: {

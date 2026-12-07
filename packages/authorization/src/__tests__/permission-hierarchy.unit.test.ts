@@ -285,7 +285,7 @@ describe("the append-only registry", () => {
     expect(findPermissionIndex(SPAN_BRAID_PERMISSION)).toBe(INDICES_BEFORE_BRAIDS.length + 1);
   });
 
-  it("appends the A2A target permissions, then the ops permissions and traces:delete in order, after spans:braided, moving no earlier index", () => {
+  it("appends the A2A target permissions, then the ops permissions, traces:delete and models:call in order, after spans:braided, moving no earlier index", () => {
     expect(ALL_PERMISSIONS.slice(INDICES_BEFORE_BRAIDS.length + 2)).toEqual([
       "gatewayA2aTargets:view",
       "gatewayA2aTargets:manage",
@@ -296,6 +296,7 @@ describe("the append-only registry", () => {
       "opsFeatureFlag:update",
       "traces:delete",
       "opsPlusDomain:manage",
+      "models:call",
     ]);
   });
 

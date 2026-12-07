@@ -19,7 +19,6 @@ exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
 litellm = "2026-12-05T00:00:00Z"
-lxml = false
 sqlalchemy = false
 
 [manifest]

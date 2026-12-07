@@ -13,6 +13,8 @@ import {
 } from "@langwatch/gateway-contract";
 
 import {
+  isLangwatchModelsKeyId,
+  NO_PROVIDER_EXCLUSIONS,
   providerExclusions,
   providerExclusionWire,
   type ProviderExclusionWire,
@@ -58,6 +60,7 @@ export class GatewayDispatchChainService {
       routing_policy_name: string | null;
     };
   }> {
+    if (isLangwatchModelsKeyId(vk.id)) return { providers: [], exclusions: NO_PROVIDER_EXCLUSIONS };
     const providers = allowed
       ? eligibleProviders.filter((mp) => allowed.includes(mp.id))
       : eligibleProviders;
