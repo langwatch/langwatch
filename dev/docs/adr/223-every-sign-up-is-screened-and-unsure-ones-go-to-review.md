@@ -231,7 +231,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | company-name series hold           | yes (config)      | new companies    | unit tests on the rule and the hold; store contract on memory and Postgres; watch data |
 | attempt store + sweep              | no (deletes data) | personal data    | sweep tested on a fixed clock; ships with its spec                                     |
 | refuse-after-review (switch-off)   | yes (unsuspend)   | one account      | ADR-209's passkey approval, unchanged                                                  |
-| company refusal switch-off (v20)   | partly (lift)     | one account      | owner flips `enforce`; only while the review waits, once per screening (v20)           |
+| company refusal switch-off (v20)   | partly (lift)     | one account      | owner flips `enforce`; review waits, once per screening, sole organizations only (v21) |
 
 ## Schema
 
@@ -522,3 +522,9 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   asks no passkey approval: a lift restores the account, but keys ADR-209 revoked stay revoked, so
   a wrong refusal costs the founder their keys. A failed read of whether staff accepted the
   founder stops the company check. Amends decisions 4 and 7.
+- v21 (2026-12-07, captain: Sergio Cardenas): the company switch-off runs only where every
+  organization the founder belongs to is theirs alone (ADR-209's own standing). A founder who
+  shares an organization with other people is not suspended: that membership, the keys attributed
+  to them there and the account are left alone, and the founder stays under review, held at the
+  gated doors with the refused company, for staff to decide. A screening's suspension, rerun or
+  not, never disables a shared membership nor revokes a key attributed in one. Amends v20.

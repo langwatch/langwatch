@@ -89,6 +89,11 @@ const ORGANIZATION_STEPS: ReadonlySet<AccountSuspensionStep> = new Set([
 
 type Run = { counts: AccountSuspensionCounts; failedSteps: AccountSuspensionStep[] };
 
+/** The sign-up screening's suspension never reaches an organization others share (ADR-223 v21). */
+function soleOnly(actor: AccountSuspensionActor): boolean {
+  return actor.kind === "screening";
+}
+
 export class AccountSuspensionRunService {
   private readonly standing: AccountSuspensionStandingService;
   private readonly lifts: AccountSuspensionLiftService;
@@ -158,8 +163,12 @@ export class AccountSuspensionRunService {
   }): (readonly [AccountSuspensionStep, () => Promise<Partial<AccountSuspensionCounts>>])[] {
     const userId = user.id;
     const ownIds = standing.own.map((org) => org.organizationId);
-    const everyId = [...ownIds, ...standing.shared.map((org) => org.organizationId)];
+    const sharedIds = soleOnly(actor) ? [] : standing.shared.map((org) => org.organizationId);
+    const everyId = [...ownIds, ...sharedIds];
     const projectIds = standing.own.flatMap((org) => org.projectIds);
+    const memberships = standing.enabledMemberships.filter(
+      (organizationId) => !soleOnly(actor) || ownIds.includes(organizationId),
+    );
     const ledgerActor = ledgerActorOf(actor);
     const actorUserId = ledgerActor.id;
     return [
@@ -214,7 +223,10 @@ export class AccountSuspensionRunService {
             .deactivated,
         }),
       ],
-      ["memberships", () => this.disableMemberships({ row, userId, standing, run })],
+      [
+        "memberships",
+        () => this.disableMemberships({ row, userId, organizationIds: memberships, run }),
+      ],
     ];
   }
 
@@ -261,15 +273,14 @@ export class AccountSuspensionRunService {
   private async disableMemberships({
     row,
     userId,
-    standing,
+    organizationIds,
     run,
   }: {
     row: AccountSuspensionRow;
     userId: string;
-    standing: Standing;
+    organizationIds: readonly string[];
     run: Run;
   }): Promise<Partial<AccountSuspensionCounts>> {
-    const organizationIds = standing.enabledMemberships;
     await this.deps.suspensions.recordPrior({
       id: row.id,
       disabledOrganizationIds: organizationIds,

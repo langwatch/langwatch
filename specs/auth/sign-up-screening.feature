@@ -1084,7 +1084,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # review instead. A decision model with no answer leaves the score's bands to decide, so an
   # outage never refuses anybody the score allows. watch and off refuse nobody, so switching
   # back to watch stops new refusals; accounts already switched off stay off until staff lift
-  # them. A company refused in enforce switches its founder off through ADR-209's suspension.
+  # them. A company refused in enforce switches its founder off through ADR-209's suspension
+  # only where every organization they belong to is theirs alone; a founder who shares one
+  # with other people stays under review for staff instead (ADR-223 v21).
 
   @unit
   Scenario: In enforce mode a refused sign-up sees that sign-ups are closed
@@ -1185,6 +1187,15 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the account is retired as the system's sign-up screening, not as any operator
     And a redelivered fact suspends nobody twice, even after a lift or an operator's own suspension
     And while an earlier lift is still restoring the account, the delivery is retried
+
+  @unit
+  Scenario: A company refusal leaves a founder who shares an organization with other people under review, not switched off
+    Given the screening refused a company "user_sam" created, in enforce, while Sam's review waits
+    And Sam is also an enabled member of a team organization other people share, with a virtual key attributed to Sam there
+    When account-suspension receives the refusal
+    Then Sam is not suspended: the account, the team membership and the key attributed there are left alone
+    And Sam stays under review, held at the gated doors with the refused company, for staff to decide
+    And a suspension the screening started never disables a shared membership or revokes a key attributed there, even when rerun after Sam joined one
 
   @unit
   Scenario: The #new-signups card says a sign-up was refused in enforce and would be refused in watch

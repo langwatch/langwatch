@@ -3,7 +3,7 @@
  * founder through the one operation, with the screening as the actor.
  * Spec: modules/account-suspension/specs/account-suspension.feature
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { SuspensionWorld } from "./support/suspension-world.ts";
 
@@ -11,6 +11,17 @@ const SAM = "user_sam";
 const SCREENING_ACTOR = "system:sign-up-screening";
 
 const OLIVIA = "user_olivia";
+const KIM = "user_kim";
+const THREE_MINUTES = 3 * 60 * 1000;
+
+/** Sam also an enabled member of Kim's team organization, with a virtual key attributed there. */
+function joinKimsTeam(world: SuspensionWorld): SuspensionWorld {
+  world
+    .addUser(KIM)
+    .addOrganization("org_team", { members: [KIM, SAM], projects: ["project_team"] });
+  world.virtualKeys.push({ organizationId: "org_team", revoked: false, principalUserId: SAM });
+  return world;
+}
 
 /** Sam alone in his organization, his sign-up review still waiting on staff. */
 function samsWorld(): SuspensionWorld {
@@ -100,9 +111,9 @@ describe("AccountSuspensionService.suspendForRefusedCompany", () => {
     });
 
     /** @scenario "The sign-up screening switches an account off through the same operation" */
-    it("throws when a step fails unexpectedly, so the delivery is retried", async () => {
+    it("throws when an owner fails unexpectedly, so the delivery is retried", async () => {
       const world = samsWorld();
-      vi.spyOn(world.repository, "createOpen").mockRejectedValue(new Error("the store is down"));
+      world.failing.add("isOperator");
 
       await expect(
         world.service().suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" }),
@@ -129,6 +140,39 @@ describe("AccountSuspensionService.suspendForRefusedCompany", () => {
 
       expect(await world.repository.findNewest({ userId: SAM })).toEqual([]);
       expect(world.users.get(SAM)?.deactivatedAt).toBeNull();
+    });
+  });
+
+  describe("given Sam also shares a team organization with other people", () => {
+    /** @scenario "A company refusal leaves a founder who shares an organization with other people under review, not switched off" */
+    it("suspends nobody and leaves the team membership and the key attributed there alone", async () => {
+      const world = joinKimsTeam(samsWorld());
+
+      await world.service().suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" });
+
+      expect(await world.repository.findNewest({ userId: SAM })).toEqual([]);
+      expect(world.users.get(SAM)?.deactivatedAt).toBeNull();
+      expect(world.membershipOf("org_team", SAM).disabledAt).toBeNull();
+      expect(world.virtualKeys.every((key) => !key.revoked)).toBe(true);
+      expect(world.waitingOnReview.has(SAM)).toBe(true);
+    });
+  });
+
+  describe("given the screening's suspension of Sam failed part way and Sam joined a team since", () => {
+    /** @scenario "A company refusal leaves a founder who shares an organization with other people under review, not switched off" */
+    it("reruns it without disabling the team membership or revoking the key attributed there", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      world.failing.add("attributedVirtualKeys");
+      await service.suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" });
+      world.failing.delete("attributedVirtualKeys");
+      joinKimsTeam(world);
+      world.tick(THREE_MINUTES);
+
+      expect(await service.retryStuck()).toEqual({ retried: 1, failed: 0 });
+
+      expect(world.membershipOf("org_team", SAM).disabledAt).toBeNull();
+      expect(world.virtualKeys.every((key) => !key.revoked)).toBe(true);
     });
   });
 });
