@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.0](https://github.com/langwatch/langwatch/compare/skills@v1.6.0...skills@v1.7.0) (2026-12-07)
+
+
+### Features
+
+* **evaluation:** run the PII evaluator and guardrail on the LangWatch PII model (re-land [#10239](https://github.com/langwatch/langwatch/issues/10239)) ([#10326](https://github.com/langwatch/langwatch/issues/10326)) ([d3a8b71](https://github.com/langwatch/langwatch/commit/d3a8b71a8480e48e0f98b6f8251a00252744c324))
+* **lwql:** a slow query answers with a SLOW_QUERY note on every surface ([#10365](https://github.com/langwatch/langwatch/issues/10365)) ([2d8f224](https://github.com/langwatch/langwatch/commit/2d8f224392af50195c544d066e25f7077a96d742))
+
 ## [1.6.0](https://github.com/langwatch/langwatch/compare/skills@v1.5.0...skills@v1.6.0) (2026-12-06)
 
 

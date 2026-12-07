@@ -34,7 +34,6 @@ import {
   pieceTextOf,
   planSpan,
   type SplitCall,
-  splitFindingsCount,
 } from "../rules/pii-redaction-split.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelMetrics } from "./pii-analysis-metrics-otel.service.ts";
@@ -422,12 +421,11 @@ export class PiiRedactionModelService {
       answers: result.answers,
       spareNamesAndPlaces: input.spareNamesAndPlaces,
     });
-    if (!Array.isArray(cleared)) {
+    if ("unplaceable" in cleared) {
       return fallBack("unplaceable", { line, durationMs, detail: cleared.unplaceable });
     }
-    const findings = splitFindingsCount({ texts: input.texts, answers: result.answers });
     this.log.info(
-      { ...line, findings, outcome: "ok", durationMs },
+      { ...line, findings: cleared.findings, outcome: "ok", durationMs },
       PII_REDACTION_MODEL_USAGE_MESSAGE,
     );
     await this.spend.record({
@@ -438,7 +436,7 @@ export class PiiRedactionModelService {
       callDurationsMs: result.callDurationsMs,
       priced,
     });
-    return cleared;
+    return cleared.texts;
   }
 
   /** A fallback counted and logged in the one place, then the null that sends it to Presidio. */

@@ -65,7 +65,7 @@ export class PiiEvaluationAttemptsService {
     private readonly splitCalls: PiiRedactionSplitCallsService,
   ) {}
 
-  /** One try of a single-call check; a stop by the caller's deadline blames nothing. */
+  /** One try of a single-call check; a call the caller's deadline cuts blames nothing. */
   async single({
     input,
     deadline,
@@ -82,8 +82,8 @@ export class PiiEvaluationAttemptsService {
         projectId: input.projectId,
         signal: deadline,
       });
-      // An answer the caller no longer waits for is not one, and is not billed.
-      if (deadline.aborted) return { kind: "failed", reason: "timeout", verdict: "unblamed" };
+      // An answer the caller no longer waits for is not billed, but it shows the model is up.
+      if (deadline.aborted) return { kind: "failed", reason: "timeout", verdict: "late" };
       assertPiiModelFindings(answer.findings);
       return {
         kind: "answered",

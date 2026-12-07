@@ -39,6 +39,9 @@ const connectedAgentConfigSchemaDefinition = z.object({
   sticky: z.boolean().optional(),
   /** The scenario hooks the SDK declared; absent means none (ADR-180). */
   hooks: agentHooksSchema.optional(),
+  /** The input schema the SDK registered, as sent; absent from an SDK that sends none. */
+  inputSchema: z.record(z.string(), z.unknown()).optional(),
+  inputSchemaHash: z.string().optional(),
   sdk: z.object({
     name: z.string(),
     version: z.string(),
