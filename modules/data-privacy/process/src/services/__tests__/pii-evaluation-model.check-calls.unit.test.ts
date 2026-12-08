@@ -160,14 +160,19 @@ describe("given the breakers of checks and of trace redaction", () => {
       const process = setup({ splitTurnOf: () => "throttle" });
       process.presidio.answerWith(presidioAnswer(1));
       const clearing = process.clear([filler(40_000)]);
-      await vi.advanceTimersByTimeAsync(60_000);
-      const sent = process.splitModel.calls.length;
-      await vi.advanceTimersByTimeAsync(10_000);
-      // No call in 10 s: the split breaker is open.
-      expect(process.splitModel.calls).toHaveLength(sent);
-      expect(sent).toBeGreaterThanOrEqual(MODEL_CALL_RULES.split.failuresToOpen);
+      // Two pieces at a time, so the eighth throttle comes after 7 to 14 s of jittered waits.
+      const { failuresToOpen, coolDownMs } = MODEL_CALL_RULES.split;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(process.splitModel.calls).toHaveLength(failuresToOpen);
+      // No call in 40 s, longer than any wait for a full model: the split breaker is open.
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(process.splitModel.calls).toHaveLength(failuresToOpen);
 
       expect((await process.evaluate(text)).kind).toBe("answered");
+
+      // The cool-down ends and one call asks the model again.
+      await vi.advanceTimersByTimeAsync(coolDownMs / 2);
+      expect(process.splitModel.calls).toHaveLength(failuresToOpen + 1);
       await vi.advanceTimersByTimeAsync(20 * 60_000);
       await clearing;
     });
