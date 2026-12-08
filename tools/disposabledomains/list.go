@@ -25,6 +25,13 @@ const MinimumMergedDomains = 50_000
 // list dropped them as false positives. They never reach the vendored copy.
 var PermanentDomains = []string{"21cn.com", "99.com", "hola.org", "sify.com"}
 
+// realMailHost matches a mail server at a provider people and companies pay, or a company's
+// mail filter: a domain whose mail lands there is a real organisation's, not a throwaway inbox.
+var realMailHost = regexp.MustCompile(`(^|\.)(google\.com|googlemail\.com|outlook\.com|hotmail\.com|mx\.microsoft|zoho\.(com|eu|in|jp|sa|com\.au|com\.cn)|zohocloud\.ca|zohomail\.com|zohocorp\.com|mimecast\.(com|co\.za)|mimecast-offshore\.com|pphosted\.com|ppe-hosted\.com|barracudanetworks\.com|messagelabs\.com|iphmx\.com|emailsrvr\.com|messagingengine\.com|protonmail\.ch|mail\.icloud\.com|larksuite\.com|yahoodns\.net)\.?$`)
+
+// saysThrowaway keeps a domain listed whatever its mail server: throwaway services use paid hosts too.
+var saysThrowaway = regexp.MustCompile(`spam|trash|temp|fake|junk|minute|yop|burner|throwaway|disposable|anonymous`)
+
 var domainShape = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$`)
 
 // Source names one upstream list a generated copy was read from.
@@ -41,7 +48,26 @@ type Record struct {
 	Excluded []string `json:"excluded"`
 	// PublicSuffixes are upstream entries left out for being on the Public Suffix List.
 	PublicSuffixes []string `json:"publicSuffixes"`
-	Domains        int      `json:"domains"`
+	// LeftOpen are entries only the larger list carries that LeaveOpen let out, at this refresh
+	// or, when a lookup failed, at the last one.
+	LeftOpen []string `json:"leftOpen"`
+	Domains  int      `json:"domains"`
+}
+
+// LeaveOpen reports whether an entry only the larger list carries stays out of the vendored
+// copy: when a provider people pay receives its mail (mx). A name that says throwaway stays listed.
+func LeaveOpen(domain string, mx []string) bool {
+	if saysThrowaway.MatchString(domain) {
+		return false
+	}
+	return slices.ContainsFunc(mx, func(host string) bool {
+		return realMailHost.MatchString(strings.ToLower(host))
+	})
+}
+
+// SaysThrowaway reports whether a domain's name says it is throwaway, so its mail need not be asked.
+func SaysThrowaway(domain string) bool {
+	return saysThrowaway.MatchString(domain)
 }
 
 // Merge returns the union of parsed lists, sorted and deduplicated, without PermanentDomains.

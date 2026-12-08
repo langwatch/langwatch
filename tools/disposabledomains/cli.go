@@ -48,18 +48,20 @@ var Lists = []List{
 
 var commitShape = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// Upstream is where the lists are read from; tests point it at a local server.
+// Upstream is where the lists are read from; tests point it at a local server and fake MailServers.
 type Upstream struct {
-	API    string
-	Raw    string
-	Client *http.Client
+	API         string
+	Raw         string
+	Client      *http.Client
+	MailServers MailServers
 }
 
 // GitHub is the real upstream.
 var GitHub = Upstream{
-	API:    "https://api.github.com",
-	Raw:    "https://raw.githubusercontent.com",
-	Client: &http.Client{Timeout: 60 * time.Second},
+	API:         "https://api.github.com",
+	Raw:         "https://raw.githubusercontent.com",
+	Client:      &http.Client{Timeout: 60 * time.Second},
+	MailServers: PublicMailServers,
 }
 
 // Run refreshes the list from GitHub. It returns the process exit code: 0 when
@@ -86,6 +88,7 @@ func (upstream Upstream) Run(args []string, stdout, stderr io.Writer) int {
 	for _, source := range record.Sources {
 		fmt.Fprintf(stdout, "Read %d domains from %s@%s\n", source.Domains, source.Repository, source.Commit)
 	}
+	fmt.Fprintf(stdout, "Left open %d domains whose mail a paid provider receives\n", len(record.LeftOpen))
 	fmt.Fprintf(stdout, "Wrote %d domains\n", record.Domains)
 	return 0
 }
@@ -105,17 +108,28 @@ func refresh(upstream Upstream, root string, commits []string) (Record, error) {
 		sources = append(sources, source)
 		lists = append(lists, domains)
 	}
-	domains, suffixes := DropPublicSuffixes(Merge(lists...))
+	merged, suffixes := DropPublicSuffixes(Merge(lists...))
+	sourcePath := filepath.Join(root, rulesDir, sourceOut)
+	curated := slices.Clone(lists[0])
+	slices.Sort(curated)
+	candidates := without(merged, curated)
+	open, failed := leftOpen(upstream.MailServers, candidates, previousLeftOpen(sourcePath))
+	if failed > len(candidates)/10 {
+		return Record{}, fmt.Errorf("%d mail lookups failed; refusing to decide from so few answers", failed)
+	}
+	open = withoutListedParent(open, merged)
+	domains := without(merged, open)
 	record := Record{
 		Sources:        sources,
 		Excluded:       slices.Clone(PermanentDomains),
 		PublicSuffixes: suffixes,
+		LeftOpen:       open,
 		Domains:        len(domains),
 	}
 	if err := writeJSON(filepath.Join(root, rulesDir, listOut), domains); err != nil {
 		return Record{}, err
 	}
-	return record, writeJSON(filepath.Join(root, rulesDir, sourceOut), record)
+	return record, writeJSON(sourcePath, record)
 }
 
 func (upstream Upstream) read(list List, commit string) ([]string, Source, error) {

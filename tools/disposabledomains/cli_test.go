@@ -2,7 +2,9 @@ package disposabledomains_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -20,8 +22,15 @@ const (
 	mergedPinned = "49bf6169f5696adff804cd7a3684cc160b2939aa"
 )
 
-// fakeUpstream serves each list's branch head and the list at that sha only.
+// fakeUpstream serves each list's branch head and the list at that sha only; no domain has mail.
 func fakeUpstream(t *testing.T) disposabledomains.Upstream {
+	t.Helper()
+	return fakeUpstreamWith(t, "", nil)
+}
+
+// fakeUpstreamWith adds extra lines to the larger list and answers mail lookups from mail:
+// a listed domain gets its servers, an error value fails its lookup, any other has no mail.
+func fakeUpstreamWith(t *testing.T, extra string, mail map[string]any) disposabledomains.Upstream {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -32,13 +41,22 @@ func fakeUpstream(t *testing.T) disposabledomains.Upstream {
 		case "/repos/disposable/disposable-email-domains/commits/master":
 			fmt.Fprintln(w, mergedPinned)
 		case "/disposable/disposable-email-domains/" + mergedPinned + "/domains.txt":
-			fmt.Fprint(w, "Shared.example\nthepiratebay.cloud\n99.com\n"+generated("m", disposabledomains.MinimumMergedDomains))
+			fmt.Fprint(w, "Shared.example\nthepiratebay.cloud\n99.com\n"+extra+generated("m", disposabledomains.MinimumMergedDomains))
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(server.Close)
-	return disposabledomains.Upstream{API: server.URL, Raw: server.URL, Client: server.Client()}
+	lookup := func(_ context.Context, domain string) ([]string, error) {
+		switch answer := mail[domain].(type) {
+		case []string:
+			return answer, nil
+		case error:
+			return nil, answer
+		}
+		return nil, disposabledomains.ErrNoMail
+	}
+	return disposabledomains.Upstream{API: server.URL, Raw: server.URL, Client: server.Client(), MailServers: lookup}
 }
 
 func generated(prefix string, count int) string {
@@ -128,5 +146,108 @@ func TestRunWritesNothingWhenTheMergedListCannotBeRead(t *testing.T) {
 	}
 	if _, err := os.Stat(rulesPath(root, "disposable-email-domains.generated.json")); !os.IsNotExist(err) {
 		t.Fatalf("a list was written after a failed read: %v", err)
+	}
+}
+
+func readJSON(t *testing.T, root, file string, into any) {
+	t.Helper()
+	raw, err := os.ReadFile(rulesPath(root, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, into); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func runWith(t *testing.T, upstream disposabledomains.Upstream, root string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	if code := upstream.Run([]string{"-root", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+}
+
+func TestRunLeavesOutALargerListDomainWhoseMailAPaidProviderReceives(t *testing.T) {
+	root := repoRoot(t)
+	google := []string{"aspmx.l.google.com."}
+	runWith(t, fakeUpstreamWith(t, "gym.example\nmytemp-gym.example\nschool.edu.pl\nown-mail.example\n", map[string]any{
+		"gym.example":        []string{"gym-example.mail.protection.outlook.com."},
+		"mytemp-gym.example": google,
+		"shared.example":     google,
+		"own-mail.example":   []string{"mx.own-mail.example."},
+	}), root)
+	var domains []string
+	readJSON(t, root, "disposable-email-domains.generated.json", &domains)
+	if slices.Contains(domains, "gym.example") {
+		t.Fatal("gym.example is still listed")
+	}
+	for _, kept := range []string{"mytemp-gym.example", "shared.example", "own-mail.example", "school.edu.pl", "thepiratebay.cloud"} {
+		if !slices.Contains(domains, kept) {
+			t.Fatalf("%s was left out", kept)
+		}
+	}
+	var record disposabledomains.Record
+	readJSON(t, root, "disposable-email-domains.source.json", &record)
+	if !slices.Equal(record.LeftOpen, []string{"gym.example"}) || record.Domains != len(domains) {
+		t.Fatalf("record leaves open %v for %d domains, want gym.example for %d", record.LeftOpen, record.Domains, len(domains))
+	}
+}
+
+func TestRunKeepsTheLastDecisionOnlyWhenALookupFails(t *testing.T) {
+	root := repoRoot(t)
+	previous := disposabledomains.Record{LeftOpen: []string{"flaky.example", "sold.example"}}
+	rendered, err := disposabledomains.RenderJSON(previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rulesPath(root, "disposable-email-domains.source.json"), rendered, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	timeout := errors.New("i/o timeout")
+	runWith(t, fakeUpstreamWith(t, "flaky.example\nsold.example\nnew-flaky.example\n", map[string]any{
+		"flaky.example":     timeout,
+		"new-flaky.example": timeout,
+		"sold.example":      []string{"mx.throwaway-host.example."},
+	}), root)
+	var domains []string
+	readJSON(t, root, "disposable-email-domains.generated.json", &domains)
+	if slices.Contains(domains, "flaky.example") {
+		t.Fatal("a failed lookup undid the last decision to leave flaky.example open")
+	}
+	for _, kept := range []string{"sold.example", "new-flaky.example"} {
+		if !slices.Contains(domains, kept) {
+			t.Fatalf("%s was left out", kept)
+		}
+	}
+}
+
+func TestRunWritesNothingWhenTooManyMailLookupsFail(t *testing.T) {
+	root := repoRoot(t)
+	failing := fakeUpstream(t)
+	failing.MailServers = func(context.Context, string) ([]string, error) { return nil, errors.New("i/o timeout") }
+	var stdout, stderr bytes.Buffer
+	if code := failing.Run([]string{"-root", root}, &stdout, &stderr); code != 2 {
+		t.Fatalf("exit %d, want 2", code)
+	}
+	for _, file := range []string{"disposable-email-domains.generated.json", "disposable-email-domains.source.json"} {
+		if _, err := os.Stat(rulesPath(root, file)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s was written", file)
+		}
+	}
+}
+
+func TestRunKeepsListedADomainWhoseParentStaysListed(t *testing.T) {
+	root := repoRoot(t)
+	paid := []string{"aspmx.l.google.com."}
+	runWith(t, fakeUpstreamWith(t, "alumni.thepiratebay.cloud\nschool.example\nalumni.school.example\n", map[string]any{
+		"alumni.thepiratebay.cloud": paid,
+		"school.example":            paid,
+		"alumni.school.example":     paid,
+	}), root)
+	var record disposabledomains.Record
+	readJSON(t, root, "disposable-email-domains.source.json", &record)
+	if !slices.Equal(record.LeftOpen, []string{"alumni.school.example", "school.example"}) {
+		t.Fatalf("left open %v, want only the school and its alumni domain", record.LeftOpen)
 	}
 }

@@ -60,3 +60,31 @@ func TestRenderJSONMatchesTheCheckedInShape(t *testing.T) {
 		t.Fatalf("got %q", rendered)
 	}
 }
+
+func TestLeaveOpenWhenAPaidProviderReceivesTheMailUnlessTheNameSaysThrowaway(t *testing.T) {
+	cases := []struct {
+		domain string
+		mx     []string
+		want   bool
+	}{
+		{"acme.com", []string{"acme-com.mail.protection.outlook.com."}, true},
+		{"acme.io", []string{"ASPMX.L.GOOGLE.COM."}, true},
+		{"acme.eu", []string{"mx.zoho.eu."}, true},
+		{"acme.ca", []string{"mx.zohocloud.ca."}, true},
+		{"mytemp-mail.com", []string{"mx.zoho.in."}, false},
+		{"minutemail.co", []string{"aspmx.l.google.com."}, false},
+		{"spambox.pl", []string{"mx.zoho.eu."}, false},
+		{"mailinator.com", []string{"mail.mailinator.com."}, false},
+		{"gmail.edu.pl", nil, false},
+		{"no-mail.example", nil, false},
+		{"lookalike.example", []string{"mx.google.com.evil.example."}, false},
+		{"lookalike.example", []string{"mx.zoho.evil.example."}, false},
+		{"lookalike.example", []string{"zoho.attacker.net."}, false},
+		{"lookalike.example", []string{"mimecast.attacker.org."}, false},
+	}
+	for _, c := range cases {
+		if got := disposabledomains.LeaveOpen(c.domain, c.mx); got != c.want {
+			t.Errorf("LeaveOpen(%q, %v) = %v, want %v", c.domain, c.mx, got, c.want)
+		}
+	}
+}
