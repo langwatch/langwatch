@@ -202,9 +202,9 @@ function pieceEndFrom({
 const NUDGES = 8;
 
 /**
- * Where the piece after [start, end) starts: `nextStart`, or for a span's cut inside a run, the
- * later of the run's start and `longRunRepeat` back, or up to `NUDGES` past it, the first whose
- * piece is placeable (ADR-207 v13). Never later than `overlapping` (`nextStart`); else that.
+ * Where the piece after [start, end) starts: for a span's cut inside a run, the later of the run's
+ * start and `longRunRepeat` back, or up to `NUDGES` past it, the first whose piece is placeable;
+ * else `overlapping` (`nextStart`), a defensive guard a hard cut does not reach (ADR-207 v13).
  */
 function startAfterCut({
   text,

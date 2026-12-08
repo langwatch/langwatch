@@ -57,9 +57,11 @@ and 12) so a split span stays one priced fact.
    In a span, a cut inside a run of non-whitespace characters (v13) starts the next piece at the
    later of the run's start and 500 characters before the cut, never later than where the
    200-character overlap would start, so any whitespace-free value of up to 500 across the cut
-   is whole in one piece. Two exceptions: where that piece would be one the model could reshape
-   (decision 5), it starts at the first of up to 8 characters later whose piece is placeable
-   (repeating 492 to 499), and where none is, at the 200-character start, as before. The next
+   is whole in one piece. Where that piece would be one the model could reshape (decision 5), it
+   starts at the first of up to 8 characters later whose piece is placeable (repeating 498 to
+   500). Where none is, it starts at the 200-character start, as before: a defensive guard, not
+   a leak window, since a hard cut lies in a run of 1,700 or more non-whitespace characters and
+   two starts in a row cannot both slice to JSON with a backslash. The next
    cut at whitespace is measured from where the 200-character overlap would have started the
    piece, so the repeat does not make it cut short. An evaluator check keeps 200 everywhere
    (ADR-213): its caller waits on every extra call, and it stores nothing.
@@ -550,8 +552,8 @@ through the outage and 5 minutes after it, 8 seeds each:
   and the placement guards and the widest-range merge are unchanged: a wider overlap only
   repeats findings the merge already joins. A piece from that start can be a whole JSON value
   the model would unfold, which would send the span to Presidio where the 200-character start
-  did not; such a start moves up to 8 characters on (repeating 492 to 499), then falls back to
-  the 200-character start, where a value over 200 is again not guaranteed whole. Cost, at hard
+  did not; such a start moves up to 8 characters on (repeating 498 to 500). The fallback to the
+  200-character start after that is a defensive guard that a hard cut does not reach. Cost, at hard
   cuts only: a piece moves 3,500 instead of 3,800. 1,000,000 characters with no whitespace take
   286 pieces instead of 264 (+8%); about 200,000 characters of one-line records take 61 instead
   of 54 for records of 3,800 (+13%), 60 instead of 56 for 3,999, and 57 as before for 5,300; a

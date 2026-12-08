@@ -209,7 +209,7 @@ const PIECE = PII_REDACTION_MODEL_PIECE_CHARACTERS;
 const RUN_START = 1_500;
 /** A run that fits a piece and holds the first cut. */
 const RUN = 3_900;
-/** Characters a span repeats at a cut inside a run longer than a piece (ADR-207 v13). */
+/** Characters a span repeats at every hard cut, inside a run (ADR-207 v13). */
 const LONG_RUN_REPEAT = 500;
 
 /** `run` after prose, from `RUN_START`, then `tail`: no whitespace near the first cut. */

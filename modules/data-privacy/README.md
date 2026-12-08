@@ -122,7 +122,7 @@ organization.
   token, base64, minified JSON) repeats 500: the next piece starts at the later of the run's
   start and 500 characters back, so any whitespace-free value of up to 500 across the cut is seen
   whole by one piece (ADR-207 v13). Where that piece would be one the model could reshape, it
-  starts up to 8 characters later, and where none of those is placeable, 200 back as before.
+  starts up to 8 characters later; 200 back, as before, stays only as a defensive guard.
   Such text takes up to about 14% more calls. Split calls go to the same endpoint as single
   calls, each naming its context; what differs by context sits in one table,
   `MODEL_CALL_RULES`. A process runs eight split calls at once. Every call waits for a slot of
