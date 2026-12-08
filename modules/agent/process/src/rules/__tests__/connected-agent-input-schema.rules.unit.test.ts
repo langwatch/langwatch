@@ -107,6 +107,7 @@ describe("assertStorableInputSchema", () => {
   });
 
   describe("given an input schema nested past the depth cap", () => {
+    /** @scenario "Register refuses an input schema nested more than 64 levels deep" */
     it.each([
       { how: "10,000 levels deep", depth: 10_000 },
       { how: "one level over the cap", depth: INPUT_SCHEMA_MAX_DEPTH + 1 },

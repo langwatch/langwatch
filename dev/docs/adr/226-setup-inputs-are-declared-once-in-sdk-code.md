@@ -96,7 +96,7 @@ The hook record gains `input`; state stays capped by `STATE_MAX_BYTES` (`connect
 - **Drift.** A schema change can break saved scenarios (see refusal, above).
 - **Hosted code security.** Installing or importing code runs it: sandbox it (as ADR-033), fence egress (ADR-195), pin versions, vault-only secrets.
 - **Inbound calls.** Hosted setup reaches customer systems: they allow LangWatch's egress addresses and store credentials with us.
-- **Schema blow-up.** pydantic and zod emit schema-level `$defs`/`$ref` (not value links). Inlining multiplies shared entities and never ends on recursive ones, so the platform never inlines. Register refuses recursion through JSON Pointer refs (`#` or `#/...`); plain-name anchors (`$anchor` with `$ref: "#name"`) are not resolved or followed. pydantic and zod emit `#/$defs/...` pointers, not anchors. Register also refuses schemas over 64 KiB with `parameters_invalid`.
+- **Schema blow-up.** pydantic and zod emit schema-level `$defs`/`$ref` (not value links). Inlining multiplies shared entities and never ends on recursive ones, so the platform never inlines. Register refuses recursion through JSON Pointer refs (`#` or `#/...`); plain-name anchors (`$anchor` with `$ref: "#name"`) are not resolved or followed. pydantic and zod emit `#/$defs/...` pointers, not anchors. Register also refuses schemas over 64 KiB, or nested more than 64 levels deep (the root is level 1; a schema field costs about 2 levels), with `parameters_invalid`.
 
 ## Open questions
 

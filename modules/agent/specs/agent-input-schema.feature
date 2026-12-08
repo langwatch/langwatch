@@ -67,6 +67,12 @@ Feature: An agent's setup inputs read as one input schema
     And no agent row is written
 
   @unit
+  Scenario: Register refuses an input schema nested more than 64 levels deep
+    Given an input schema that nests more than 64 levels deep
+    When it is checked for register
+    Then it is refused as "parameters_invalid", before it is serialized
+
+  @unit
   Scenario: Register refuses an input schema that refers to itself
     Given an input schema whose "$defs" entity refers back to itself, directly or through another
     When it is checked for register
