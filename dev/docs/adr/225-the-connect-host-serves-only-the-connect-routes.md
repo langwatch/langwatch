@@ -44,10 +44,10 @@
    connect host on the deployment that serves it. Self-hosted installs leave it unset and only
    the dot-segment refusal applies. `LANGWATCH_CONNECT_LICENSE_ENDPOINT` stays the install's
    outbound address; it is not this deployment's own name.
-5. Each refusal logs one warning with the reason, host, method and the path's first segment
-   only, masked unless it reads as a route word (`/share/…`, `/api/…`). A refused path is chosen
-   by whoever sent it and may carry a token (`/share/<token>`); the logged `cf-ray` finds the full
-   request at the edge.
+5. Each refusal logs one warning with the reason, status, host, method, user agent and `cf-ray`,
+   and no path. A refused path is chosen by whoever sent it, and any segment may carry a token
+   (`/share/<token>`, or one a dot segment folds into place); masking by shape still lets a
+   lowercase id through. The `cf-ray` finds the full request at the edge.
 
 ## Consequences
 

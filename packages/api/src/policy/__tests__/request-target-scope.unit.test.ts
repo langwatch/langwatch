@@ -213,14 +213,13 @@ describe("RequestTargetScope", () => {
             status: 404,
             method: "POST",
             host: CONNECT,
-            path: "/api/…",
           }),
           message: "request target refused: outside_connect_routes",
         },
       ]);
     });
 
-    it("logs an absolute-form target's path without its authority", () => {
+    it("logs an absolute-form target without its authority", () => {
       answering.refuses({
         request: {
           method: "GET",
@@ -230,31 +229,27 @@ describe("RequestTargetScope", () => {
         response: recorder.response,
       });
 
-      expect(logger.lines[0]?.context.path).toBe("/api/…");
       expect(logger.lines[0]?.context.host).toBe(CONNECT);
       expect(JSON.stringify(logger.lines)).not.toContain("pass");
     });
 
-    it("logs only a refused path's first segment, so a token later in the path never reaches the log", () => {
-      const opaque = "FAKE_SHARE_LINK_ID";
-      for (const url of [`/share/${opaque}`, `/v1/../share/${opaque}`]) {
+    it("logs no path, so a token anywhere in a refused path never reaches the log", () => {
+      const opaque = "fake-share-link-id";
+      for (const url of [
+        `/share/${opaque}`,
+        `/${opaque}`,
+        `/v1/../share/${opaque}`,
+        `http://connect.example.test/a/../${opaque}`,
+      ]) {
         answering.refuses({
           request: { method: "GET", url, headers: { host: CONNECT } },
           response: recorder.response,
         });
       }
 
-      expect(logger.lines.map((line) => line.context.path)).toEqual(["/share/…", "/v1/…"]);
+      expect(logger.lines).toHaveLength(4);
+      for (const line of logger.lines) expect(line.context).not.toHaveProperty("path");
       expect(JSON.stringify(logger.lines)).not.toContain(opaque);
-    });
-
-    it("masks a first segment that is not a route word", () => {
-      answering.refuses({
-        request: { method: "GET", url: "/FAKE_SHARE_LINK_ID", headers: { host: CONNECT } },
-        response: recorder.response,
-      });
-
-      expect(logger.lines[0]?.context.path).toBe("/:segment");
     });
 
     it("logs no host when the Host header does not parse, and refuses it", () => {

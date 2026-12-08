@@ -29,7 +29,6 @@ type ScopedResponse = Readonly<{
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const STATUS_LINES = { 400: "400 Bad Request", 404: "404 Not Found" } as const;
-const ROUTE_WORD = /^[a-z][a-z0-9-]{0,23}$/;
 
 export class RequestTargetScope {
   /** `connectHost` undefined scopes no host; the dot-segment refusal holds either way. */
@@ -88,6 +87,7 @@ export class RequestTargetScope {
     return true;
   }
 
+  /** Logs no path: whoever sent it chose it, and any segment may be a token (ADR-225, point 5). */
   #refusalFor(request: ScopedRequest): RequestTargetRefusal | null {
     const target = request.url ?? "/";
     const host = request.headers.host;
@@ -99,7 +99,6 @@ export class RequestTargetScope {
         status: refusal.status,
         method: request.method,
         host: hostnameOf(host) ?? null,
-        path: loggedPath(readTarget(target).path ?? target),
         userAgent: request.headers["user-agent"] ?? null,
         cfRay: request.headers["cf-ray"] ?? null,
       },
@@ -107,16 +106,6 @@ export class RequestTargetScope {
     );
     return refusal;
   }
-}
-
-/**
- * Only the first segment, and only when it reads as a route word: anything later may be a token
- * (`/share/<token>`). The `cfRay` field finds the full request at the edge.
- */
-function loggedPath(path: string): string {
-  const [, first = "", rest] = /^\/?([^/\\]*)(.*)$/s.exec(path) ?? [];
-  const shown = first === "" || ROUTE_WORD.test(first) ? first : ":segment";
-  return `/${shown}${rest ? "/…" : ""}`;
 }
 
 type ReadTarget = Readonly<{
