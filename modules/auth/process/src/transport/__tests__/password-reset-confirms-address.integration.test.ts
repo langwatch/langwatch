@@ -32,7 +32,7 @@ const BASE_URL = "https://app.langwatch.test";
 const OLD_PASSWORD = "the-old-password-1";
 const NEW_PASSWORD = "the-new-password-2";
 
-type Fault = "none" | "sessions" | "adoption";
+type Fault = "none" | "sessions" | "adoption" | "second-ending";
 
 /** A stranger's account on the holder's address: a password, passkey, GitHub link and session. */
 async function holder({
@@ -101,10 +101,13 @@ async function holder({
       return userModule.users.markEmailConfirmed(input);
     },
   });
+  let endings = 0;
   const auth = createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({
     revokeAllBrowserSessions: async (input) => {
       asked.push("revokeAllBrowserSessions");
+      endings += 1;
       if (fault === "sessions") throw new Error("the session store is unavailable");
+      if (fault === "second-ending" && endings === 2) throw new Error("the session store blinked");
       return sessions.revokeAllBrowserSessions(input);
     },
   });
@@ -121,6 +124,9 @@ async function holder({
       identityCalls += 1;
       if (identityCalls <= identityFailures) throw new Error("identity's store is unavailable");
       return { retired, complete };
+    },
+    verifyProvedAddressAfterAdoption: async () => {
+      asked.push("verifyProvedAddressAfterAdoption");
     },
   };
 
@@ -216,6 +222,7 @@ describe("an account whose address is unconfirmed", () => {
         "adoptByPasswordReset",
         "retireWaysInAfterAdoption",
         "revokeAllBrowserSessions",
+        "verifyProvedAddressAfterAdoption",
         "markEmailConfirmed",
       ]);
     });
@@ -233,6 +240,7 @@ describe("an account whose address is unconfirmed", () => {
           "adoptByPasswordReset",
           "retireWaysInAfterAdoption",
           "revokeAllBrowserSessions",
+          "verifyProvedAddressAfterAdoption",
           "markEmailConfirmed",
         ],
       });
@@ -240,7 +248,6 @@ describe("an account whose address is unconfirmed", () => {
         {
           userId: account.userId,
           keep: { kind: "password" },
-          provedAddress: account.email,
           removedAccountIds: [account.githubAccountId],
         },
       ]);
@@ -260,7 +267,7 @@ describe("an account whose address is unconfirmed", () => {
         failed: (failed as Response).status === 200,
         confirmedMeanwhile,
         retried: (retried as Response).status,
-        asked: account.asked.slice(-4),
+        asked: account.asked.slice(-5),
         retirements: account.retirements.length,
         after: (await account.standing()).confirmed,
       }).toEqual({
@@ -271,6 +278,7 @@ describe("an account whose address is unconfirmed", () => {
           "adoptByPasswordReset",
           "retireWaysInAfterAdoption",
           "revokeAllBrowserSessions",
+          "verifyProvedAddressAfterAdoption",
           "markEmailConfirmed",
         ],
         retirements: 2,
@@ -288,7 +296,39 @@ describe("an account whose address is unconfirmed", () => {
         succeeded: (reset as Response).status === 200,
         confirmed: (await account.standing()).confirmed,
         confirmedAsked: account.asked.includes("markEmailConfirmed"),
-      }).toEqual({ succeeded: false, confirmed: false, confirmedAsked: false });
+        verifyAsked: account.asked.includes("verifyProvedAddressAfterAdoption"),
+      }).toEqual({ succeeded: false, confirmed: false, confirmedAsked: false, verifyAsked: false });
+    });
+  });
+
+  describe("when ending the sessions after the adoption fails", () => {
+    /** @scenario "A proof whose second session ending fails ends the sessions on its retry" */
+    it("fails the reset unconfirmed, and the retry ends the sessions again after the adoption before it confirms", async () => {
+      const account = await holder({ fault: "second-ending" });
+
+      const failed = await account.completeReset();
+      const confirmedMeanwhile = (await account.standing()).confirmed;
+      const before = account.asked.length;
+      const retried = await account.completeReset("the-third-password-3");
+
+      expect({
+        failed: (failed as Response).status === 200,
+        confirmedMeanwhile,
+        retried: (retried as Response).status,
+        asked: account.asked.slice(before),
+      }).toEqual({
+        failed: false,
+        confirmedMeanwhile: false,
+        retried: 200,
+        asked: [
+          "revokeAllBrowserSessions",
+          "adoptByPasswordReset",
+          "retireWaysInAfterAdoption",
+          "revokeAllBrowserSessions",
+          "verifyProvedAddressAfterAdoption",
+          "markEmailConfirmed",
+        ],
+      });
     });
   });
 

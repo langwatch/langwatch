@@ -67,11 +67,10 @@ export interface AdoptionKeepSchema extends Named<typeof adoptionKeepSchemaDefin
 export const adoptionKeepSchema: AdoptionKeepSchema = adoptionKeepSchemaDefinition;
 export type AdoptionKeep = z.infer<typeof adoptionKeepSchema>;
 
-/** A retirement after a proof's adoption: whose, the way the proof keeps, the address it proved. */
+/** A retirement after a proof's adoption: whose, the way the proof keeps, what it removed. */
 const retireWaysInAfterAdoptionInputSchemaDefinition = z.object({
   userId: z.string().min(1),
   keep: adoptionKeepSchema,
-  provedAddress: z.string().min(1),
   removedAccountIds: z.array(z.string()).readonly().optional(),
 });
 export interface RetireWaysInAfterAdoptionInputSchema extends Named<
@@ -81,9 +80,21 @@ export const retireWaysInAfterAdoptionInputSchema: RetireWaysInAfterAdoptionInpu
   retireWaysInAfterAdoptionInputSchemaDefinition;
 export type RetireWaysInAfterAdoptionInput = z.infer<typeof retireWaysInAfterAdoptionInputSchema>;
 
+/** The last step of an adoption: whose address, and the address the proof proved. */
+const verifyProvedAddressInputSchemaDefinition = z.object({
+  userId: z.string().min(1),
+  provedAddress: z.string().min(1),
+});
+export interface VerifyProvedAddressInputSchema extends Named<
+  typeof verifyProvedAddressInputSchemaDefinition
+> {}
+export const verifyProvedAddressInputSchema: VerifyProvedAddressInputSchema =
+  verifyProvedAddressInputSchemaDefinition;
+export type VerifyProvedAddressInput = z.infer<typeof verifyProvedAddressInputSchema>;
+
 /**
  * What it did: how many ways in it detached, and whether none the adoption removed is left live.
- * Only a complete retirement verifies the proved address; the caller confirms only then.
+ * Only after a complete retirement does the caller verify the address and confirm the account.
  */
 const adoptionRetirementSchemaDefinition = z.object({
   retired: z.number().int().nonnegative(),

@@ -78,6 +78,7 @@ export function betterAuthTransportFor(
       createAccountIdentifier: async () => ({ pinned: false }),
       beforeAccountDelete: async () => undefined,
       retireWaysInAfterAdoption: async () => ({ retired: 0, complete: true }),
+      verifyProvedAddressAfterAdoption: async () => undefined,
     } as never,
     invites: {
       applyPendingInvite: async () => ({ applied: false }),

@@ -80,7 +80,12 @@ describe("given an unconfirmed account holding a password, a passkey, other link
       const { id, service, standing } = await preRegisteredAccount({ emailVerified: false });
 
       await expect(
-        service.adoptByFederatedSignIn({ userId: id, email: EMAIL, vouchedBy: VOUCHED_BY }),
+        service.adoptByFederatedSignIn({
+          userId: id,
+          email: EMAIL,
+          vouchedBy: VOUCHED_BY,
+          vouchingLinkWritten: false,
+        }),
       ).resolves.toEqual({
         outcome: "adopted",
         droppedWaysIn: 5,
@@ -112,6 +117,7 @@ describe("given an unconfirmed account holding a password, a passkey, other link
           userId: id,
           email: "someone-else@acme.com",
           vouchedBy: VOUCHED_BY,
+          vouchingLinkWritten: false,
         }),
       ).resolves.toEqual({ outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] });
 
@@ -129,7 +135,12 @@ describe("given a confirmed account holding a password, a passkey, other links a
       const before = await standing();
 
       await expect(
-        service.adoptByFederatedSignIn({ userId: id, email: EMAIL, vouchedBy: VOUCHED_BY }),
+        service.adoptByFederatedSignIn({
+          userId: id,
+          email: EMAIL,
+          vouchedBy: VOUCHED_BY,
+          vouchingLinkWritten: false,
+        }),
       ).resolves.toEqual({ outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] });
 
       expect(await standing()).toEqual(before);
@@ -146,7 +157,12 @@ describe("given accounts a single sign-on vouches for", () => {
       const confirmed = await preRegisteredAccount({ emailVerified: true });
       const before = await unconfirmed.standing();
       const count = ({ id, service }: typeof unconfirmed, email = EMAIL) =>
-        service.countFederatedAdoptionDrops({ userId: id, email, vouchedBy: VOUCHED_BY });
+        service.countFederatedAdoptionDrops({
+          userId: id,
+          email,
+          vouchedBy: VOUCHED_BY,
+          vouchingLinkWritten: false,
+        });
 
       expect({
         unconfirmed: await count(unconfirmed),
@@ -177,7 +193,7 @@ describe("given an unconfirmed account holding only the vouching link and an aut
       });
       database.writeTwoFactor({ id: "totp-before-the-proof", userId: id });
       const service = UserEmailConfirmationService.create({ repository: users });
-      const proof = { userId: id, email: EMAIL, vouchedBy: VOUCHED_BY };
+      const proof = { userId: id, email: EMAIL, vouchedBy: VOUCHED_BY, vouchingLinkWritten: true };
 
       const counted = await service.countFederatedAdoptionDrops(proof);
       const adoption = await service.adoptByFederatedSignIn(proof);
@@ -187,6 +203,52 @@ describe("given an unconfirmed account holding only the vouching link and an aut
         adoption: { outcome: "adopted", droppedWaysIn: 1, removedAccountIds: expect.any(Array) },
         authenticatorApps: 0,
       });
+    });
+  });
+});
+
+describe("given two single sign-on arrivals for one unconfirmed account, each through its own link", () => {
+  describe("when the first adopts it and the second, whose link the first removed, asks next", () => {
+    /** @scenario "A competing arrival whose vouching link another adoption removed deletes nothing" */
+    it("refuses the second with link_gone, so the first arrival's link stays", async () => {
+      const { id, service, standing } = await preRegisteredAccount({ emailVerified: false });
+      const other = { provider: CONNECTION, providerAccountId: "stranger" };
+
+      const first = await service.adoptByFederatedSignIn({
+        userId: id,
+        email: EMAIL,
+        vouchedBy: VOUCHED_BY,
+        vouchingLinkWritten: true,
+      });
+      const second = await service.adoptByFederatedSignIn({
+        userId: id,
+        email: EMAIL,
+        vouchedBy: other,
+        vouchingLinkWritten: true,
+      });
+
+      expect({
+        first: first.outcome,
+        second,
+        links: (await standing()).links,
+      }).toEqual({
+        first: "adopted",
+        second: { outcome: "link_gone", droppedWaysIn: 0, removedAccountIds: [] },
+        links: [`${CONNECTION}:owner-at-the-idp`],
+      });
+    });
+
+    it("still adopts before the link is written when the sign-in says it is not written yet", async () => {
+      const { id, service } = await preRegisteredAccount({ emailVerified: false });
+
+      const adoption = await service.adoptByFederatedSignIn({
+        userId: id,
+        email: EMAIL,
+        vouchedBy: { provider: CONNECTION, providerAccountId: "not-written-yet" },
+        vouchingLinkWritten: false,
+      });
+
+      expect(adoption.outcome).toBe("adopted");
     });
   });
 });

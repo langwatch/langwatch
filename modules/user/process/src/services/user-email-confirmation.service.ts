@@ -55,6 +55,7 @@ export class UserEmailConfirmationService {
       id: parsed.userId,
       email: parsed.email,
       vouchedBy: parsed.vouchedBy,
+      vouchingLinkWritten: parsed.vouchingLinkWritten,
     });
   }
 

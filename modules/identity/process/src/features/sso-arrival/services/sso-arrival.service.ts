@@ -40,7 +40,7 @@ interface SsoArrivalServiceDeps {
     "adoptByFederatedSignIn" | "countFederatedAdoptionDrops" | "markEmailConfirmed"
   >;
   /** identity's half of that adoption: the ways in it removed, retired from identity's tables. */
-  waysIn: Pick<IdentityProofAdoptionService, "retireWaysIn">;
+  waysIn: Pick<IdentityProofAdoptionService, "retireWaysIn" | "verifyProvedAddress">;
   /** auth's sessions, through identity's bound channel: ended around an adoption that drops. */
   sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
   /** Where a connection that ASKS raises its request. Absent, an arrival on
@@ -248,9 +248,9 @@ export class SsoArrivalService {
   }
 
   /**
-   * ADR-220 decision 6: the directory is the proof, of the address the provider asserted in THIS
-   * sign-in only. Sessions end, the adoption and identity's retirement run, sessions end again,
-   * and the address is confirmed last. False admits nobody and leaves it unconfirmed.
+   * ADR-220 decision 6 (v14): the directory proves the address the provider asserted in THIS
+   * sign-in, through a link the account still holds. Sessions end, adoption and retirement run,
+   * sessions end again, identity verifies and user confirms. False admits nobody, unconfirmed.
    */
   private async confirmAddress({
     user,
@@ -268,6 +268,7 @@ export class SsoArrivalService {
       userId: user.id,
       email: user.email,
       vouchedBy: { provider: account.providerId, providerAccountId: account.accountId },
+      vouchingLinkWritten: true,
     };
     try {
       if ((await this.deps.addresses.countFederatedAdoptionDrops(proof)) > 0) {
@@ -275,10 +276,10 @@ export class SsoArrivalService {
       }
       const adoption = await this.deps.addresses.adoptByFederatedSignIn(proof);
       if (adoption.outcome === "already_confirmed") return true;
-      if (adoption.outcome === "not_held") {
+      if (adoption.outcome !== "adopted") {
         logger.warn(
           { userId: user.id, outcome: adoption.outcome },
-          "a single sign-on arrival named an address its account no longer holds, so it was not admitted",
+          "a single sign-on arrival's account no longer holds its address or its link, so it was not admitted",
         );
         return false;
       }
@@ -289,12 +290,10 @@ export class SsoArrivalService {
           providerId: account.providerId,
           providerAccountId: account.accountId,
         },
-        provedAddress: user.email,
         removedAccountIds: adoption.removedAccountIds,
       });
-      if (adoption.droppedWaysIn > 0 || retirement.retired > 0) {
-        await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
-      }
+      // Before this sign-in's session exists: the library creates it after the link hook.
+      await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
       if (!retirement.complete) {
         logger.warn(
           { userId: user.id },
@@ -302,6 +301,7 @@ export class SsoArrivalService {
         );
         return false;
       }
+      await this.deps.waysIn.verifyProvedAddress({ userId: user.id, provedAddress: user.email });
       const confirmed = await this.deps.addresses.markEmailConfirmed({
         userId: user.id,
         email: user.email,
@@ -310,7 +310,7 @@ export class SsoArrivalService {
     } catch (error) {
       logger.error(
         { error, userId: user.id },
-        "an arrival on a proved domain could not adopt, retire or confirm it, so it was not admitted; the next one retries",
+        "an arrival on a proved domain could not adopt, retire, end sessions or confirm, so it was not admitted; the next one retries",
       );
       return false;
     }

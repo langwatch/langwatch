@@ -50,29 +50,35 @@
    (`adoptByFederatedSignIn`) keeps only the link that vouched, matched by provider and account
    id. Every other password, passkey and provider link goes, and so does any two-step enrolment.
    For a person identity has taken on, Better Auth reads the ways in from identity's tables, so
-   the caller then asks `IdentityApi.retireWaysInAfterAdoption` with the way the proof keeps and
-   the address it proved: identity detaches every live identifier whose `Account` row is gone (or
-   that the adoption reports removed) but the kept one, drops their carried secrets, and only
-   then verifies the proved address. A detach the strand guard refuses (on an SSO link not yet
-   written, the stranger's last verified way) is left, and the answer says the retirement is
-   incomplete. Sessions end again when the adoption or identity removed a way in, and the caller
-   confirms the address (`UserApi.markEmailConfirmed`) only after a complete retirement. A
-   failure anywhere leaves the account unconfirmed, so gated doors refuse it and the next proof
-   runs the adoption and the retirement again from state alone: an unconfirmed account is adopted
-   again, removing any `Account` row identity's fold re-created. No record of removed ids is kept.
-   An already confirmed account is neither adopted nor retired. An incomplete retirement fails a
-   reset and admits nobody on an arrival; on an SSO link it lets the library write the link,
-   unconfirmed, and the arrival that follows finishes it with the link as the way back. An SSO
-   arrival confirms only the address the provider asserted in that very sign-in (compared
-   normalised); a returning sign-in whose account holds another address (changed since, which
-   clears its confirmation) is admitted, confirms nothing and removes nothing. Sessions end
-   before the adoption commits too: a reset; an SSO link the domain proof vouches for, before the
-   link is written; an SSO arrival, which first asks user what the adoption would remove
-   (`countFederatedAdoptionDrops`), so a newcomer keeps the session its sign-in minted. A failed
-   first ending or adoption fails the reset, refuses the link or admits nobody. An arrival for an
-   account that holds another address admits nobody. A session minted from a password or passkey an
-   adoption removed between the session guard's check and the insert is deleted and refused, and
-   so is one minted from a password a reset replaced after the sign-in checked it.
+   the caller then asks `IdentityApi.retireWaysInAfterAdoption` with the way the proof keeps:
+   identity detaches every live identifier with an account but the kept one, whatever the
+   `Account` rows say, and drops their carried secrets (v14). A detach the strand guard refuses
+   (on an SSO link not yet written, the stranger's last verified way) is left. The retirement is
+   incomplete while a removed way may still be live: a refused detach, a detach the projection
+   does not show yet, or an id the adoption removed that holds no identifier yet. The adoption's
+   sessions then end again, whatever it dropped, so a retry after a failed second ending still
+   ends them. Only after a complete retirement does the caller take the last step: identity
+   verifies the proved address (`verifyProvedAddressAfterAdoption`), then user confirms it
+   (`UserApi.markEmailConfirmed`). A failure anywhere leaves the account unconfirmed, so gated
+   doors refuse it and the next proof runs the adoption and the retirement again from state
+   alone: an unconfirmed account is adopted again, removing any `Account` row identity's fold
+   re-created. No record of removed ids is kept. An already confirmed account is neither adopted
+   nor retired. An incomplete retirement fails a reset and admits nobody on an arrival; on an SSO
+   link it lets the library write the link, unconfirmed, and the arrival that follows finishes it
+   with the link as the way back. An SSO arrival confirms only the address the provider asserted
+   in that very sign-in (compared normalised); a returning sign-in whose account holds another
+   address (changed since, which clears its confirmation) is admitted, confirms nothing and
+   removes nothing. An arrival adopts only through a link the account still holds: when a
+   competing arrival's adoption already removed it, user deletes nothing (`link_gone`) and the
+   arrival admits nobody. Sessions end before the adoption commits too: a reset; an SSO link the
+   domain proof vouches for, before the link is written; an SSO arrival that would remove a way
+   in (`countFederatedAdoptionDrops`). An arrival runs in the library's link hook, before the
+   sign-in's own session is created, so its second ending never ends that session. A failed
+   ending or adoption fails the reset, refuses the link or admits nobody. An arrival whose
+   account stops holding the asserted address after the check admits nobody. A session minted
+   from a password or passkey an adoption removed between the session guard's check and the
+   insert is deleted and refused, and so is one minted from a password a reset replaced after
+   the sign-in checked it.
    Whoever made the account before the proof keeps no password, passkey or provider link. A
    confirmed account keeps all.
 7. **A way out for someone already signed in:** a mailed link that confirms in place. It does
@@ -191,6 +197,12 @@ None. `User.emailVerified` already exists.
 
 ## Revisions
 
+- v14 (2026-12-08): decision 6, from review: verifying the proved address is its own last step
+  (`verifyProvedAddressAfterAdoption`), after the second session ending; the retirement no longer
+  verifies. It retires every live linked identifier but the kept one whatever the `Account` rows
+  say, only on an unconfirmed account, and is incomplete on a detach the projection does not show
+  or a removed id with no identifier. The second ending is unconditional once the adoption ran.
+  An arrival whose vouching link a competing adoption removed deletes nothing (`link_gone`).
 - v13 (2026-12-08): decision 6: the address is confirmed last. The adoption removes and confirms
   nothing; identity retires, then verifies the proved address; the caller confirms only after a
   complete retirement. A failed or interrupted retirement leaves the account unconfirmed and the

@@ -44,6 +44,7 @@ import {
   type IdentityCeremoniesApi,
   type AdoptionRetirement,
   type RetireWaysInAfterAdoptionInput,
+  type VerifyProvedAddressInput,
 } from "@langwatch/identity-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 /**
@@ -1135,6 +1136,10 @@ export class IdentityModule
 
   retireWaysInAfterAdoption(input: RetireWaysInAfterAdoptionInput): Promise<AdoptionRetirement> {
     return this.#parts.proofAdoption.retireWaysIn(input);
+  }
+
+  verifyProvedAddressAfterAdoption(input: VerifyProvedAddressInput): Promise<void> {
+    return this.#parts.proofAdoption.verifyProvedAddress(input);
   }
 
   moveLegacyMicrosoftAccountKey(input: {

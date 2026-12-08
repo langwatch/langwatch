@@ -121,11 +121,12 @@ export interface UserRepository {
    *  unconfirmed; confirms nothing. */
   adoptByPasswordReset(input: { id: string; email: string }): Promise<ProofAdoption>;
   /** Drops every account but `vouchedBy`, every passkey and two-step enrolment, only while
-   *  unconfirmed; confirms nothing. */
+   *  unconfirmed; confirms nothing. `link_gone` when the written vouching link is absent. */
   adoptByFederatedSignIn(input: {
     id: string;
     email: string;
     vouchedBy: FederatedProof;
+    vouchingLinkWritten: boolean;
   }): Promise<ProofAdoption>;
   /** What `adoptByFederatedSignIn` would delete now (accounts, passkeys, two-step); reads only. */
   countFederatedAdoptionDrops(input: {

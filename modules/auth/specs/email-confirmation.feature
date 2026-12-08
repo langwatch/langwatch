@@ -105,7 +105,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Given an unconfirmed account on an address of an organization's verified domain, holding a password and a live session
       When the owner of the address signs in through the organization's SSO connection
       Then the session is ended before the account is adopted, and so before it is admitted to the organization
-      And a newcomer whose account this sign-in created keeps the session it was given
+      And for a newcomer whose account this sign-in created, any earlier session ends before the sign-in's own is written
 
     # EC-24
     @unit
@@ -179,7 +179,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Given an unconfirmed account identity has taken on, whose password and provider link identity serves
       When a password reset on its address completes
       Then identity is asked, after the adoption, to retire every way in but the password the reset set
-      And the account's sessions end again, as identity retired a way in
+      And the account's sessions end again, whatever the adoption removed
 
     # EC-33. The address is confirmed last: a retirement that stops leaves it unconfirmed, so the
     # next proof runs the adoption and the retirement again from the account as it stands.
@@ -190,7 +190,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       When the owner signs in through the connection
       Then identity is asked, after the adoption and before the link is written, to retire every way in but that link
       And the address is confirmed only after identity answers that it retired them all
-      And the account's sessions end again, as identity retired a way in
+      And the account's sessions end again, whatever the adoption removed
 
     # EC-34. No durable record of what the adoption removed: the account stays unconfirmed until the
     # retirement finishes, and an unconfirmed account is adopted again by every proof (ADR-220 v13).
@@ -209,6 +209,25 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       When the owner of the address signs in through the organization's SSO connection
       Then identity retires every way in but the link this sign-in wrote, then the sessions end, then the account is admitted
       And when identity cannot retire them the account is not admitted and its address stays unconfirmed
+
+    # EC-37. Ending the sessions again only when the run dropped something let a retry, which drops
+    # nothing more, skip the ending a failed first run never finished (ADR-220 v14).
+    @unit
+    Scenario: A proof whose second session ending fails ends the sessions on its retry
+      Given an unconfirmed account a reset, an SSO link or an SSO arrival adopted
+      When ending its sessions after the adoption fails
+      Then nothing is confirmed and the reset fails, the sign-in is refused or the arrival admits nobody
+      And the next proof ends the account's sessions after its adoption, though it removes nothing more, before confirming
+
+    # EC-38. Two arrivals through two links of one unconfirmed account would each keep its own link
+    # and delete the other's, leaving the account with neither (ADR-220 v14).
+    @unit @integration
+    Scenario: A competing arrival whose vouching link another adoption removed deletes nothing
+      Given an unconfirmed account holding two single sign-on links on an organization's verified domain
+      When an arrival through the first adopts it, removing the second
+      And an arrival through the second link then asks to adopt it
+      Then the second adoption deletes nothing and answers that its link is gone
+      And the second arrival admits nobody, and the first arrival's link stays
 
     # EC-36. Changing the address clears its confirmation; a sign-in through the link written for the
     # old address proves the old one, so only the address the provider asserted in this sign-in counts.

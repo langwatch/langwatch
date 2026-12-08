@@ -8,6 +8,7 @@ import type {
   AdoptionRetirement,
   EmailIdentifierAdded,
   RetireWaysInAfterAdoptionInput,
+  VerifyProvedAddressInput,
   MethodsLastUsed,
 } from "./account-identifiers.ts";
 import type {
@@ -802,11 +803,13 @@ export interface IdentityApi {
   /** Gives up a way in, demoting a primary first; the detach guard decides. */
   removeIdentifier(input: { userId: string; identifierId: string }): Promise<void>;
   /**
-   * After a proof adopted the account (ADR-220 decision 6): retires each way in identity still
-   * serves whose `Account` row is gone, but `keep`, then verifies the proved address. One whose
-   * detach would strand the person stays, and the answer is incomplete; idempotent.
+   * After a proof adopted an unconfirmed account (ADR-220 decision 6): retires every live linked
+   * way in but `keep`. Incomplete while one stays live (a stranding detach, an unobserved fold, a
+   * removed account not projected yet); idempotent; a confirmed account is left alone.
    */
   retireWaysInAfterAdoption(input: RetireWaysInAfterAdoptionInput): Promise<AdoptionRetirement>;
+  /** The adoption's last step, beside user's confirmation: verifies the proved address. */
+  verifyProvedAddressAfterAdoption(input: VerifyProvedAddressInput): Promise<void>;
   /**
    * Moves a pre-3.17 Azure AD account onto the key better-auth 1.7 looks it up by, from the
    * Microsoft id token claims of a sign-in; throws where the move fails, so the sign-in stops.

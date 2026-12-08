@@ -251,6 +251,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
           id: userId,
           email: `SSO@${RUN}.test`,
           vouchedBy: { provider: CONNECTION, providerAccountId: "sso-owner" },
+          vouchingLinkWritten: true,
         }),
       ).resolves.toEqual({
         outcome: "adopted",
@@ -273,6 +274,34 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
     });
   });
 
+  describe("when two single sign-on arrivals compete for one account, each through its own link", () => {
+    /** @scenario "A competing arrival whose vouching link another adoption removed deletes nothing" */
+    it("refuses the second with link_gone, so the first arrival's link stays", async () => {
+      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const userId = await seedAccount({ label: "race", emailVerified: false, signedIn: true });
+      const email = `race@${RUN}.test`;
+
+      const first = await users.adoptByFederatedSignIn({
+        id: userId,
+        email,
+        vouchedBy: { provider: CONNECTION, providerAccountId: "race-owner" },
+        vouchingLinkWritten: true,
+      });
+      const second = await users.adoptByFederatedSignIn({
+        id: userId,
+        email,
+        vouchedBy: { provider: CONNECTION, providerAccountId: "race-other" },
+        vouchingLinkWritten: true,
+      });
+
+      expect({ first: first.outcome, second, links: (await standing(userId)).links }).toEqual({
+        first: "adopted",
+        second: { outcome: "link_gone", droppedWaysIn: 0, removedAccountIds: [] },
+        links: [`${CONNECTION}:race-owner`],
+      });
+    });
+  });
+
   describe("when a single sign-on meets a confirmed account, or one holding another address", () => {
     /** @scenario "A single sign-on leaves a confirmed account's sign-in methods alone" */
     it("names why and changes nothing", async () => {
@@ -291,10 +320,16 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
           id: confirmed,
           email: `sso-confirmed@${RUN}.test`,
           vouchedBy,
+          vouchingLinkWritten: true,
         }),
       ).resolves.toEqual({ outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] });
       await expect(
-        users.adoptByFederatedSignIn({ id: moved, email: `elsewhere@${RUN}.test`, vouchedBy }),
+        users.adoptByFederatedSignIn({
+          id: moved,
+          email: `elsewhere@${RUN}.test`,
+          vouchedBy,
+          vouchingLinkWritten: true,
+        }),
       ).resolves.toEqual({ outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] });
 
       await expect(standing(confirmed)).resolves.toEqual(before.confirmed);
@@ -344,7 +379,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
       await client.account.create({ data: { userId: id, ...vouchedBy } });
       await client.twoFactor.create({ data: { userId: id, secret: "totp", backupCodes: "codes" } });
       const users = PrismaUserRepository.create({ prisma: client });
-      const proof = { id, email: `totp-only@${RUN}.test`, vouchedBy };
+      const proof = { id, email: `totp-only@${RUN}.test`, vouchedBy, vouchingLinkWritten: true };
 
       const counted = await users.countFederatedAdoptionDrops(proof);
       const adoption = await users.adoptByFederatedSignIn(proof);

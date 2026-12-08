@@ -58,7 +58,9 @@ const untouched = () => ({
     "UserApi",
   ),
   sessions: createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({}, "AuthApi"),
-  identity: createApiFixture<Pick<IdentityApi, "retireWaysInAfterAdoption">>({}, "IdentityApi"),
+  identity: createApiFixture<
+    Pick<IdentityApi, "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption">
+  >({}, "IdentityApi"),
 });
 
 /**
@@ -92,15 +94,21 @@ async function preRegisteredAccount({
     sessions: memory.db.Session.filter((session) => session.userId === userId).length,
   });
   const retirements: { keep: AdoptionKeep; standing: Awaited<ReturnType<typeof standing>> }[] = [];
-  const identity = createApiFixture<Pick<IdentityApi, "retireWaysInAfterAdoption">>({
+  const verified: Awaited<ReturnType<typeof standing>>[] = [];
+  const identity = createApiFixture<
+    Pick<IdentityApi, "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption">
+  >({
     retireWaysInAfterAdoption: async (input) => {
       retirements.push({ keep: input.keep, standing: await standing() });
       // A session a way identity still served opened after the first ending.
       seedLiveSession({ memory, userId: input.userId });
       return retired();
     },
+    verifyProvedAddressAfterAdoption: async () => {
+      verified.push(await standing());
+    },
   });
-  return { userId, users: userModule.users, sessions, identity, retirements, standing };
+  return { userId, users: userModule.users, sessions, identity, retirements, verified, standing };
 }
 
 const linkConfirming = (userId: string) =>
@@ -214,14 +222,51 @@ describe("given identity decides whether an assertion may become a session", () 
       identity: account.identity,
     });
 
-    expect({ retirements: account.retirements, after: await account.standing() }).toEqual({
+    expect({
+      retirements: account.retirements,
+      verified: account.verified,
+      after: await account.standing(),
+    }).toEqual({
       retirements: [
         {
           keep: { kind: "link", providerId: "connection_1", providerAccountId: "subject-1" },
           standing: { confirmed: false, links: [], passkeys: 0, sessions: 0 },
         },
       ],
+      // identity verifies last: after the second ending, before user confirms.
+      verified: [{ confirmed: false, links: [], passkeys: 0, sessions: 0 }],
       after: { confirmed: true, links: [], passkeys: 0, sessions: 0 },
+    });
+  });
+
+  /** @scenario "A proof whose second session ending fails ends the sessions on its retry" */
+  it("ends the sessions again on the retry when the first run's second ending failed", async () => {
+    const account = await preRegisteredAccount({ email: "person@acme.test" });
+    let endings = 0;
+    const sessions = createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({
+      revokeAllBrowserSessions: async (input) => {
+        endings += 1;
+        if (endings === 2) throw new Error("the session store blinked");
+        return account.sessions.revokeAllBrowserSessions(input);
+      },
+    });
+    const signIn = () =>
+      resolveSsoUser({
+        assertions: linkConfirming(account.userId),
+        input: assertionOf("person@acme.test"),
+        users: account.users,
+        sessions,
+        identity: account.identity,
+      });
+
+    await expect(signIn()).rejects.toThrow("the session store blinked");
+    await signIn();
+
+    expect(await account.standing()).toEqual({
+      confirmed: true,
+      links: [],
+      passkeys: 0,
+      sessions: 0,
     });
   });
 
@@ -281,7 +326,12 @@ describe("given identity decides whether an assertion may become a session", () 
       }),
     ).resolves.toEqual({ action: "link", userId: account.userId, profile: "preserve" });
 
-    expect((await account.standing()).confirmed).toBe(false);
+    expect({ confirmed: (await account.standing()).confirmed, verified: account.verified }).toEqual(
+      {
+        confirmed: false,
+        verified: [],
+      },
+    );
   });
 
   it("asks with the subject the provider asserted, not the address alone", async () => {

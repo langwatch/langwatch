@@ -660,12 +660,14 @@ export class PrismaUserRepository
     id,
     email,
     vouchedBy,
+    vouchingLinkWritten,
   }: {
     id: string;
     email: string;
     vouchedBy: FederatedProof;
+    vouchingLinkWritten: boolean;
   }): Promise<ProofAdoption> {
-    return this.#adoptByProof({ id, email, kept: vouchedBy });
+    return this.#adoptByProof({ id, email, kept: vouchedBy, keptMustExist: vouchingLinkWritten });
   }
 
   async countFederatedAdoptionDrops({
@@ -696,10 +698,12 @@ export class PrismaUserRepository
     id,
     email,
     kept,
+    keptMustExist = false,
   }: {
     id: string;
     email: string;
     kept: { provider: string; providerAccountId?: string };
+    keptMustExist?: boolean;
   }): Promise<ProofAdoption> {
     return this.serializableTransaction<ProofAdoption>(async (transaction) => {
       const row = await transaction.user.findFirst({
@@ -709,6 +713,12 @@ export class PrismaUserRepository
       if (!row) return { outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] };
       if (row.emailVerified)
         return { outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] };
+      // A competing adoption removed the link this sign-in came through: it deletes nothing.
+      if (
+        keptMustExist &&
+        (await transaction.account.count({ where: { userId: id, ...kept } })) === 0
+      )
+        return { outcome: "link_gone", droppedWaysIn: 0, removedAccountIds: [] };
 
       const removed = await transaction.account.findMany({
         where: { userId: id, NOT: kept },

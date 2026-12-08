@@ -56,6 +56,7 @@ import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   type AdoptionRetirement,
   type RetireWaysInAfterAdoptionInput,
+  type VerifyProvedAddressInput,
   type EmailIdentifierAdded,
   IdentityApi,
   organizationConnectionsOf,
@@ -1673,13 +1674,19 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
 /** Identity ceremonies over identity's `*Api`: a user delete erases, an account write attaches. */
 class IdentityBetterAuthCeremonies extends BetterAuthIdentityCeremonies {
   static create(
-    identity: Pick<IdentityApi, "ceremonies" | "retireWaysInAfterAdoption">,
+    identity: Pick<
+      IdentityApi,
+      "ceremonies" | "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+    >,
   ): IdentityBetterAuthCeremonies {
     return new IdentityBetterAuthCeremonies(identity);
   }
 
   private constructor(
-    private readonly identity: Pick<IdentityApi, "ceremonies" | "retireWaysInAfterAdoption">,
+    private readonly identity: Pick<
+      IdentityApi,
+      "ceremonies" | "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+    >,
   ) {
     super();
   }
@@ -1698,6 +1705,10 @@ class IdentityBetterAuthCeremonies extends BetterAuthIdentityCeremonies {
 
   retireWaysInAfterAdoption(input: RetireWaysInAfterAdoptionInput): Promise<AdoptionRetirement> {
     return this.identity.retireWaysInAfterAdoption(input);
+  }
+
+  verifyProvedAddressAfterAdoption(input: VerifyProvedAddressInput): Promise<void> {
+    return this.identity.verifyProvedAddressAfterAdoption(input);
   }
 }
 

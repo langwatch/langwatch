@@ -91,7 +91,12 @@ async function passwordSignIn({
   /** The owner's arrival, in order: sessions ended, user's adoption, sessions ended, confirmed. */
   const adoption = async () => {
     await sessions.revokeAllBrowserSessions({ userId });
-    const adopted = await userModule.users.adoptByFederatedSignIn({ userId, email, vouchedBy });
+    const adopted = await userModule.users.adoptByFederatedSignIn({
+      userId,
+      email,
+      vouchedBy,
+      vouchingLinkWritten: true,
+    });
     if (adopted.droppedWaysIn > 0) await sessions.revokeAllBrowserSessions({ userId });
     await userModule.users.markEmailConfirmed({ userId, email });
     return adopted;
@@ -226,7 +231,12 @@ async function passkeySignIn({ adoptionLands }: { adoptionLands: boolean }) {
               // user's adoption commits here: the passkey row goes; no session exists to end yet.
               if (adoptionLands) {
                 adoptions.push(
-                  await userModule.users.adoptByFederatedSignIn({ userId, email, vouchedBy }),
+                  await userModule.users.adoptByFederatedSignIn({
+                    userId,
+                    email,
+                    vouchedBy,
+                    vouchingLinkWritten: true,
+                  }),
                 );
                 await userModule.users.markEmailConfirmed({ userId, email });
               }

@@ -76,6 +76,9 @@ class StubIdentity implements BetterAuthIdentityCeremonies {
   retireWaysInAfterAdoption(): Promise<AdoptionRetirement> {
     return Promise.reject(new Error("unused"));
   }
+  verifyProvedAddressAfterAdoption(): Promise<void> {
+    return Promise.reject(new Error("unused"));
+  }
 }
 
 const deployment: BetterAuthDeploymentConfiguration = {

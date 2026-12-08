@@ -267,7 +267,6 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
     const beforeLink = await service.retireWaysIn({
       userId,
       keep: KEEP_LINK,
-      provedAddress: email,
     });
     const confirmedBeforeLink = await confirmed(userId);
     await holdWayIn({ userId, email, name: "sso", ...VOUCHING });
@@ -276,11 +275,13 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
     const afterLink = await service.retireWaysIn({
       userId,
       keep: KEEP_LINK,
-      provedAddress: email,
       removedAccountIds: removed,
     });
     const servedAfter = await served(userId);
-    const again = await service.retireWaysIn({ userId, keep: KEEP_LINK, provedAddress: email });
+    const confirmedBeforeVerify = await confirmed(userId);
+    // The arrival's last step, once its second ending held: verifying confirms the address.
+    await service.verifyProvedAddress({ userId, provedAddress: email });
+    const again = await service.retireWaysIn({ userId, keep: KEEP_LINK });
 
     expect({
       beforeLink,
@@ -288,6 +289,7 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
       removed,
       afterLink,
       servedAfter,
+      confirmedBeforeVerify,
       confirmedAfter: await confirmed(userId),
       again,
       servedAgain: await served(userId),
@@ -297,6 +299,7 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
       removed: [`${userId}-github`],
       afterLink: { retired: 1, complete: true },
       servedAfter: [{ providerId: VOUCHING.provider, password: null }],
+      confirmedBeforeVerify: false,
       confirmedAfter: true,
       again: { retired: 0, complete: true },
       servedAgain: servedAfter,
@@ -305,7 +308,7 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
 
   /** @scenario "On Postgres identity's read serves no pre-proof password or link after an adoption" */
   it("serves only the password a reset set once the reset adopted the account", async () => {
-    const { userId, email } = await takenOnPerson({ confirmed: false });
+    const { userId } = await takenOnPerson({ confirmed: false });
     const credentialId = `${userId}-password`;
     // The reset's own write, through identity's branch: the carried secret and its mirror.
     await prisma.accountCredential.update({
@@ -318,7 +321,6 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
     const retirement = await service.retireWaysIn({
       userId,
       keep: KEEP_PASSWORD,
-      provedAddress: email,
     });
 
     expect({ retirement, served: await served(userId) }).toEqual({
@@ -329,12 +331,11 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
 
   /** @scenario "On Postgres identity's read serves no pre-proof password or link after an adoption" */
   it("leaves a confirmed person's password and link served as they were", async () => {
-    const { userId, email } = await takenOnPerson({ confirmed: true });
+    const { userId } = await takenOnPerson({ confirmed: true });
 
     const retirement = await service.retireWaysIn({
       userId,
       keep: KEEP_PASSWORD,
-      provedAddress: email,
     });
 
     expect({ retirement, served: await served(userId) }).toEqual({
@@ -365,14 +366,16 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
     const retirement = await service.retireWaysIn({
       userId,
       keep: KEEP_PASSWORD,
-      provedAddress: email,
       removedAccountIds: removed,
     });
+    const confirmedAfterRetirement = await confirmed(userId);
+    await service.verifyProvedAddress({ userId, provedAddress: email });
 
     expect({
       afterInterruption,
       removed,
       retirement,
+      confirmedAfterRetirement,
       ran,
       githubRow: await prisma.account.count({ where: { id: githubAccount } }),
       served: (await served(userId)).map((way) => way.providerId),
@@ -381,6 +384,7 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
       afterInterruption: { confirmed: false, githubRow: true },
       removed: [githubAccount],
       retirement: { retired: 1, complete: true },
+      confirmedAfterRetirement: false,
       ran: [
         { command: "detachIdentifier", confirmedBefore: false },
         { command: "verifyIdentifier", confirmedBefore: false },

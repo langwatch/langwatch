@@ -425,14 +425,17 @@ export class MemoryUserRepository implements UserRepository {
     id,
     email,
     vouchedBy,
+    vouchingLinkWritten,
   }: {
     id: string;
     email: string;
     vouchedBy: FederatedProof;
+    vouchingLinkWritten: boolean;
   }): Promise<ProofAdoption> {
     return this.#adoptByProof({
       id,
       email,
+      keptMustExist: vouchingLinkWritten,
       keeps: (account) =>
         account.provider === vouchedBy.provider &&
         account.providerAccountId === vouchedBy.providerAccountId,
@@ -466,10 +469,12 @@ export class MemoryUserRepository implements UserRepository {
     id,
     email,
     keeps,
+    keptMustExist = false,
   }: {
     id: string;
     email: string;
     keeps: (account: { provider: string; providerAccountId: string }) => boolean;
+    keptMustExist?: boolean;
   }): ProofAdoption {
     const [row] = this.#database.usersById([id]);
     if (!row || row.email?.toLowerCase() !== email.toLowerCase()) {
@@ -477,6 +482,8 @@ export class MemoryUserRepository implements UserRepository {
     }
     if (row.emailVerified)
       return { outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] };
+    if (keptMustExist && !this.#database.accountsOf(id).some(keeps))
+      return { outcome: "link_gone", droppedWaysIn: 0, removedAccountIds: [] };
 
     const dropped = this.#database.accountsOf(id).filter((account) => !keeps(account));
     for (const account of dropped) this.#database.deleteAccount(account.id);

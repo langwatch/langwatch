@@ -80,6 +80,8 @@ function connection(over: Partial<SsoConnectionState> = {}): SsoConnectionState 
 function usersHoldingTheArrival(): UsersOverMemory {
   const users = usersOverMemory();
   users.signInMethods.signUpWrittenByBetterAuth(USER);
+  // The link the sign-in wrote before its hook ran the arrival.
+  signsInThroughConnection({ users, userId: USER.id });
   return users;
 }
 
@@ -98,6 +100,7 @@ function serviceOver({
   users = usersHoldingTheArrival(),
   sessions = browserSessionsOverMemory(),
   retired = async () => ({ retired: 0, complete: true }),
+  failingEnding,
 }: {
   row: SsoConnectionState | null;
   member?: boolean;
@@ -116,6 +119,8 @@ function serviceOver({
   sessions?: BrowserSessionsOverMemory;
   /** What identity's retirement of the adopted ways in answers, or throws. */
   retired?: () => Promise<AdoptionRetirement>;
+  /** Which ending of the sessions, counted from one, fails once. */
+  failingEnding?: number;
 }) {
   let pending = pendingAdmission;
   /** What the arrival did to the organization, in order. */
@@ -187,6 +192,23 @@ function serviceOver({
     return retired();
   });
 
+  /** At each verification of the proved address: the sessions still live, and the confirmation. */
+  const atVerify: { live: string[]; confirmed?: boolean }[] = [];
+  const verifyProvedAddress = vi.fn(async ({ userId }: { userId: string }) => {
+    atVerify.push({
+      live: sessions.liveSessionIds({ userId }),
+      confirmed: (await users.users.findById({ id: userId }))?.emailVerified,
+    });
+  });
+  let endings = 0;
+  const endSessions = {
+    revokeAllBrowserSessions: async (input: { userId: string }) => {
+      endings += 1;
+      if (endings === failingEnding) throw new Error("the session store blinked");
+      return sessions.sessions.revokeAllBrowserSessions(input);
+    },
+  };
+
   const connections = new OneConnectionReads(getConnection);
   const authz = createApiFixture<AuthzApi>({
     attachBindings,
@@ -211,8 +233,8 @@ function serviceOver({
       signups: { announceJoin: announceSignup },
       adoption: { adopt },
       addresses: users.users,
-      waysIn: { retireWaysIn },
-      sessions: sessions.sessions,
+      waysIn: { retireWaysIn, verifyProvedAddress },
+      sessions: endSessions,
     }),
     users,
     sessions,
@@ -235,6 +257,8 @@ function serviceOver({
     adopt,
     retireWaysIn,
     atRetirement,
+    verifyProvedAddress,
+    atVerify,
   };
 }
 
@@ -713,7 +737,14 @@ describe("given the queue will not take the request behind an arrival", () => {
 
     await admit(routine);
 
-    expect(log.info).toHaveBeenCalledTimes(1);
+    // The adoption's own session ending logs too; the queue's refusal is logged once, as routine.
+    const notQueued = log.info.mock.calls.filter(
+      ([, message]) => message === "an arrival through a single sign-on connection was not queued",
+    );
+    expect({ notQueued: notQueued.length, errors: log.error.mock.calls.length }).toEqual({
+      notQueued: 1,
+      errors: 0,
+    });
 
     log.info.mockClear();
     log.error.mockClear();
@@ -962,7 +993,10 @@ describe("given a process that composed nowhere for a join request to be raised"
       },
       adoption: { adopt },
       addresses: usersHoldingTheArrival().users,
-      waysIn: { retireWaysIn: async () => ({ retired: 0, complete: true }) },
+      waysIn: {
+        retireWaysIn: async () => ({ retired: 0, complete: true }),
+        verifyProvedAddress: async () => undefined,
+      },
       sessions: browserSessionsOverMemory().sessions,
     });
 
@@ -1334,7 +1368,7 @@ describe("given an unconfirmed account somebody made on the address and stayed s
 describe("given a newcomer whose account this sign-in created", () => {
   describe("when the arrival confirms the address", () => {
     /** @scenario "An SSO sign-in that adopts an account ends its sessions before the organization admits it" */
-    it("keeps the session this sign-in gave them, as no way in was dropped", async () => {
+    it("ends any session the account held, before the library creates this sign-in's own", async () => {
       const users = usersOverMemory();
       const person = {
         ...USER,
@@ -1342,7 +1376,8 @@ describe("given a newcomer whose account this sign-in created", () => {
       };
       signsInThroughConnection({ users, userId: person.id });
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
-      const ownSession = parts.sessions.seedLiveSession({ userId: person.id });
+      // The library creates the sign-in's session after the link hook that runs the arrival.
+      parts.sessions.seedLiveSession({ userId: person.id });
 
       await parts.service.admit({
         user: person,
@@ -1356,7 +1391,7 @@ describe("given a newcomer whose account this sign-in created", () => {
         events: parts.events,
         live: parts.sessions.liveSessionIds({ userId: person.id }),
         confirmed: (await users.users.findById({ id: person.id }))?.emailVerified,
-      }).toEqual({ events: ["createMembership"], live: [ownSession], confirmed: true });
+      }).toEqual({ events: ["createMembership"], live: [], confirmed: true });
     });
   });
 });
@@ -1367,7 +1402,8 @@ describe("given an unconfirmed account identity has taken on, which a stranger m
 
   describe("when the owner of the address signs in through the connection on its verified domain", () => {
     /** @scenario "An SSO arrival that adopts an account identity has taken on retires its ways in before admitting it" */
-    it("asks identity to retire every way in but this sign-in's link, then confirms and admits the account", async () => {
+    /** @scenario "The proved address is verified only as the adoption's last step" */
+    it("asks identity to retire every way in but this sign-in's link, verifies last, confirms and admits", async () => {
       const { users, account } = await strangersAccountLinked();
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
 
@@ -1379,6 +1415,9 @@ describe("given an unconfirmed account identity has taken on, which a stranger m
           eventsBefore: at.eventsBefore,
           confirmed: at.confirmed,
         })),
+        verified: parts.verifyProvedAddress.mock.calls,
+        // identity verifies after the second ending, before user confirms.
+        atVerify: parts.atVerify,
         events: parts.events,
         confirmed: (await users.users.findById({ id: account.id }))?.emailVerified,
       }).toEqual({
@@ -1389,12 +1428,68 @@ describe("given an unconfirmed account identity has taken on, which a stranger m
             providerId: VOUCHING.providerId,
             providerAccountId: VOUCHING.accountId,
           },
-          provedAddress: account.email,
           removedAccountIds: [expect.any(String)],
         },
         atRetirement: [{ eventsBefore: 0, confirmed: false }],
+        verified: [[{ userId: account.id, provedAddress: account.email }]],
+        atVerify: [{ live: [], confirmed: false }],
         events: ["createMembership"],
         confirmed: true,
+      });
+    });
+  });
+
+  describe("when the second ending of the sessions fails and the owner signs in again", () => {
+    /** @scenario "A proof whose second session ending fails ends the sessions on its retry" */
+    it("ends the sessions on the retry, though it drops nothing more, before confirming", async () => {
+      const { users, account } = await strangersAccountLinked();
+      const parts = serviceOver({
+        row: connection({ arrivalPolicy: "admit" }),
+        users,
+        failingEnding: 2,
+      });
+      await arriveAs(parts, account);
+      const afterFirst = (await users.users.findById({ id: account.id }))?.emailVerified;
+      // A session a way identity still served opened between the two arrivals.
+      parts.sessions.seedLiveSession({ userId: account.id });
+
+      await arriveAs(parts, account);
+
+      expect({
+        afterFirst,
+        liveAtMembership: parts.liveAtMembership,
+        confirmed: (await users.users.findById({ id: account.id }))?.emailVerified,
+      }).toEqual({ afterFirst: false, liveAtMembership: [[]], confirmed: true });
+    });
+  });
+
+  describe("when a competing arrival through another link of the account adopted it first", () => {
+    /** @scenario "A competing arrival whose vouching link another adoption removed deletes nothing" */
+    it("admits nobody through the removed link and leaves the first arrival's link in place", async () => {
+      const { users, account } = await strangersAccountLinked();
+      const other = users.signInMethods.linkProvider({
+        userId: account.id,
+        provider: CONNECTION_ID,
+        providerAccountId: "someone-else-at-the-idp",
+      });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await arriveAs(parts, account);
+      await parts.service.admit({
+        ...arrivalOf(account),
+        account: { providerId: other.provider, accountId: other.providerAccountId },
+        domain: "acme.com",
+      });
+
+      const links = await users.users.listLinkedAccounts({ userId: account.id });
+      expect({
+        events: parts.events,
+        links: links.map((link) => `${link.provider}:${link.providerAccountId}`),
+        retirements: parts.retireWaysIn.mock.calls.length,
+      }).toEqual({
+        events: ["createMembership"],
+        links: [`${VOUCHING.providerId}:${VOUCHING.accountId}`],
+        retirements: 1,
       });
     });
   });

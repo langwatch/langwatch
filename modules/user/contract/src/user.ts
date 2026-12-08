@@ -247,7 +247,11 @@ export const emailConfirmationOutcomeSchema = z.enum([
 ]);
 export type EmailConfirmationOutcome = z.infer<typeof emailConfirmationOutcomeSchema>;
 
-/** A single sign-on's proof: the link that vouched, by provider and the provider's account id. */
+/**
+ * A single sign-on's proof: the link that vouched, by provider and the provider's account id.
+ * `vouchingLinkWritten`: the sign-in wrote that link already, so its absence means a competing
+ * adoption removed it and this one deletes nothing (`link_gone`, ADR-220 v14).
+ */
 const adoptByFederatedSignInInputSchemaDefinition = z
   .object({
     userId: z.string().min(1),
@@ -255,6 +259,7 @@ const adoptByFederatedSignInInputSchemaDefinition = z
     vouchedBy: z
       .object({ provider: z.string().min(1), providerAccountId: z.string().min(1) })
       .strict(),
+    vouchingLinkWritten: z.boolean(),
   })
   .strict();
 export interface AdoptByFederatedSignInInputSchema extends Named<
@@ -269,7 +274,12 @@ export type AdoptByFederatedSignInInput = z.infer<typeof adoptByFederatedSignInI
  * unconfirmed, for the caller to confirm last (ADR-220 v13). `droppedWaysIn` counts the
  * passwords, passkeys, links and two-step enrolments it removed, as `countFederatedAdoptionDrops`.
  */
-export const proofAdoptionOutcomeSchema = z.enum(["adopted", "already_confirmed", "not_held"]);
+export const proofAdoptionOutcomeSchema = z.enum([
+  "adopted",
+  "already_confirmed",
+  "not_held",
+  "link_gone",
+]);
 const proofAdoptionSchemaDefinition = z.object({
   outcome: proofAdoptionOutcomeSchema,
   droppedWaysIn: z.number().int().nonnegative(),

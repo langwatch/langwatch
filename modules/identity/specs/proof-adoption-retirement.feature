@@ -1,8 +1,8 @@
 # ADR-220 decision 6, identity's half: a proof that confirms an unconfirmed account adopts it in
 # user's tables, but Better Auth reads the ways into an account identity has taken on from
 # identity's tables. Identity retires there what the adoption removed, keeping what the proof
-# vouches for, and verifies the proved address only once nothing removed is left: the account is
-# confirmed last (ADR-220 v13). Spec of IdentityApi.retireWaysInAfterAdoption.
+# vouches for. Verifying the proved address confirms the account, so it is the adoption's separate
+# last step (ADR-220 v14). Spec of IdentityApi.retireWaysInAfterAdoption and its last step.
 @identity
 Feature: Identity retires the ways in a proof's adoption removed
   As the owner of an address somebody else registered and signed in to
@@ -15,8 +15,33 @@ Feature: Identity retires the ways in a proof's adoption removed
     And a password reset's adoption removed both links from the account rows, leaving the address unconfirmed
     When identity retires the ways in the adoption removed, keeping the password
     Then both links are detached and their carried secrets are gone
-    And the password still signs in, its secret untouched
-    And the proved address is verified only after both links are detached, and the retirement answers finished
+    And the password still signs in, its secret untouched, and the retirement answers finished
+    And the proved address is not verified by the retirement
+
+  @unit
+  Scenario: A retirement retires every live link but the kept one, whatever the account rows say
+    Given an unconfirmed person identity has taken on, whose provider link's account row a delayed projection re-created
+    When identity retires the ways in a proof's adoption removed, with no removed account ids
+    Then the provider link is detached all the same
+
+  @unit
+  Scenario: A retirement is unfinished while a removed account may still gain a live identifier
+    Given an unconfirmed person identity has taken on, and an account the adoption removed that identity has no identifier for yet
+    When identity retires the ways in the adoption removed
+    Then the retirement answers unfinished, so the account stays unconfirmed for the next proof
+    And for a person identity has not taken on, whose rows user removed, it answers finished
+
+  @unit
+  Scenario: A retirement is unfinished until the projection shows every detach
+    Given an unconfirmed person identity has taken on, holding a provider link the adoption removed
+    When identity detaches it and its projection has not shown the detach by the time the wait gives up
+    Then the retirement answers unfinished
+
+  @unit
+  Scenario: The proved address is verified only as the adoption's last step
+    Given an unconfirmed person identity has taken on, whose address identity holds unverified
+    When the adoption's last step asks identity to verify the proved address
+    Then the address is verified, case aside, and an address the account does not hold is not
 
   @unit
   Scenario: A way in only the link not yet written could replace stays until the link is written
@@ -24,12 +49,12 @@ Feature: Identity retires the ways in a proof's adoption removed
     And a single sign-on's adoption removed the password from the account rows before its link is written
     When identity retires the ways in the adoption removed, keeping the link not yet written
     Then the password and its secret stay, the address is not verified and the retirement answers unfinished
-    And once the link is written, retiring again detaches the password and only then verifies the address
+    And once the link is written, retiring again detaches the password, and only the last step verifies the address
 
   @unit
   Scenario: A confirmed account's ways in are left as they were
-    Given a confirmed person identity has taken on, whose account rows match identity's
-    When identity is asked to retire the ways in a proof's adoption removed
+    Given a confirmed person identity has taken on
+    When identity is asked to retire the ways in a proof's adoption removed, whatever the account rows say
     Then nothing is detached and no secret is dropped
 
   @unit
@@ -40,9 +65,9 @@ Feature: Identity retires the ways in a proof's adoption removed
 
   @unit
   Scenario: A proved address another person holds stops only its own verification
-    Given a reset's adoption removed a person's provider link, and another person holds the proved address
-    When identity retires the ways in the adoption removed
-    Then the link is detached, the address stays unverified and the retirement answers finished
+    Given another person holds the address a proof proved
+    When the adoption's last step asks identity to verify it
+    Then the address stays unverified and nothing is refused
 
   @integration
   Scenario: On Postgres identity's read serves no pre-proof password or link after an adoption
@@ -57,4 +82,4 @@ Feature: Identity retires the ways in a proof's adoption removed
     And a proof's adoption removed their provider link from the account rows and the retirement stopped before detaching it
     When identity's fold re-creates the link's account row and the next proof adopts and retires again
     Then the account's address stayed unconfirmed until then
-    And the link is detached, its account row is gone and only then is the address confirmed
+    And the link is detached and its account row is gone before the last step confirms the address

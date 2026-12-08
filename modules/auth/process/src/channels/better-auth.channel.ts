@@ -1,6 +1,7 @@
 import type {
   AdoptionRetirement,
   RetireWaysInAfterAdoptionInput,
+  VerifyProvedAddressInput,
   SignInMethodPolicy,
 } from "@langwatch/identity-contract";
 import type { OrganizationUserRole } from "@langwatch/organization-contract";
@@ -52,6 +53,9 @@ export abstract class BetterAuthIdentityCeremonies {
   abstract retireWaysInAfterAdoption(
     input: RetireWaysInAfterAdoptionInput,
   ): Promise<AdoptionRetirement>;
+
+  /** The adoption's last identity step, once nothing removed is left live: verify the address. */
+  abstract verifyProvedAddressAfterAdoption(input: VerifyProvedAddressInput): Promise<void>;
 }
 
 /** The `Account` fields a ceremony reads. Structural on purpose. */
