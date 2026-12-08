@@ -87,8 +87,8 @@ export class BoardService {
 
   /**
    * A new board at Project, homed in LLM Ops unless named; in a personal project an Only me
-   * Coding agents board, its owner the author when no one is named. A member's own My dashboard
-   * starts starred, at Only me (AC160b, AC170). Project outside LLM Ops is refused before a write.
+   * Coding agents board, authored by its owner when no one is named and Only me is kept. A member's
+   * own My dashboard starts starred, at Only me (AC160b, AC170). Refusals come before any write.
    */
   async createBoard(input: {
     projectId: string;
@@ -101,27 +101,33 @@ export class BoardService {
     const parsed = dashboardCreateInputSchema.parse(fields);
     const personal = await this.#access.findPersonalOwner({ projectId: parsed.projectId });
     const isPersonalProject = personal !== undefined;
-    // A key that names nobody makes the board its owner's: no one else is in the project.
-    const createdById = named ?? personal?.ownerUserId ?? void 0;
     const homeProduct = homeProductIn({
       homeProduct: dashboardHomeProductSchema.parse(home ?? DEFAULT_DASHBOARD_HOME_PRODUCT),
       isPersonalProject,
     });
-    const fallback = newDashboardScope({ name: parsed.name, createdById, isPersonalProject });
+    const fallback = newDashboardScope({
+      name: parsed.name,
+      createdById: named,
+      isPersonalProject,
+    });
     const scope = asked ?? fallback;
     if (!homeAllowsScope({ homeProduct, scope })) {
       throw new DashboardHomeNeedsOrgScopeError(homeProduct);
     }
+    // Only the default Only me board of a key naming nobody is its owner's; a wider one is refused.
+    const owner = scope === fallback ? (personal?.ownerUserId ?? void 0) : void 0;
+    const createdById = named ?? owner;
     // Checked before the write, so a refused scope leaves no board behind.
     const { organizationId } =
       scope === fallback
         ? { organizationId: null }
         : await this.#access.getScopeStamp({ projectId: parsed.projectId, createdById, scope });
 
+    // Only the member acting makes a board their My dashboard, never the owner a key stands for.
     const myDashboardOfUserId = await this.#newMyDashboardOwner({
       projectId: parsed.projectId,
       name: parsed.name,
-      createdById,
+      createdById: named,
     });
     const board = await this.#repository.createBoard({
       id: generate(DASHBOARD_KSUID_RESOURCE).toString(),
@@ -134,10 +140,10 @@ export class BoardService {
       myDashboardOfUserId,
     });
     // Stored as an ordinary star, so unstarring it later removes it for good.
-    if (createdById !== undefined && parsed.name === MY_DASHBOARD_NAME) {
+    if (named !== undefined && parsed.name === MY_DASHBOARD_NAME) {
       await this.#repository.addStar({
         projectId: parsed.projectId,
-        userId: createdById,
+        userId: named,
         star: { kind: "board", dashboardId: board.id },
       });
     }

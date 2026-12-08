@@ -289,6 +289,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
             scope={
               <BoardScopeControl
                 scope={board.scope}
+                homeProduct={board.homeProduct}
                 lock={access.scopeLock}
                 names={names}
                 onPick={pickScope}

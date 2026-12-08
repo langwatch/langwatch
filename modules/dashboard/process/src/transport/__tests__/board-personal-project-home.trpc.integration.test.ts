@@ -5,7 +5,11 @@
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  */
 import { createTrpcRuntime, TrpcRootDefinition } from "@langwatch/api/trpc";
-import type { DashboardHomeProduct, DashboardScope } from "@langwatch/dashboard-contract";
+import {
+  MY_DASHBOARD_NAME,
+  type DashboardHomeProduct,
+  type DashboardScope,
+} from "@langwatch/dashboard-contract";
 import { trpcTestMembers } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
@@ -76,7 +80,9 @@ function world() {
   };
   const storedInPersonal = () =>
     repositories.boards.findBoardsInProjects({ projectIds: [PERSONAL] });
-  return { app, me, storedBefore, stored, storedInPersonal };
+  const starredByMe = () =>
+    repositories.boards.findStarredDashboardIds({ projectId: PERSONAL, userId: ME });
+  return { app, me, storedBefore, stored, storedInPersonal, starredByMe };
 }
 
 async function codeOf(answer: Promise<unknown>): Promise<string | undefined> {
@@ -127,6 +133,32 @@ describe("a board stored in my personal project", () => {
       expect([mine.scope, mine.createdById]).toEqual(["PRIVATE", ME]);
       expect([byKey.scope, byKey.createdById, byKey.homeProduct]).toEqual(["PRIVATE", ME, "me"]);
       expect(inShop.scope).toBe("PROJECT");
+    });
+
+    // A key's create reaches the application directly: the tRPC door always names a member.
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("refuses a key that names nobody a wider scope, making nothing", async () => {
+      const { app, storedInPersonal } = world();
+
+      const refused = await app
+        .createBoard({ projectId: PERSONAL, name: "Shared", scope: "ORGANIZATION" })
+        .then(
+          () => expect.fail("the create was answered"),
+          (error: { code?: string }) => error.code,
+        );
+
+      expect(refused).toBe("dashboard_scope_author_only");
+      expect(await storedInPersonal()).toEqual([]);
+    });
+
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("never makes a key's My dashboard the owner's My dashboard, nor stars it", async () => {
+      const { app, starredByMe } = world();
+
+      const byKey = await app.createBoard({ projectId: PERSONAL, name: MY_DASHBOARD_NAME });
+
+      expect([byKey.createdById, byKey.myDashboardOfUserId ?? null]).toEqual([ME, null]);
+      expect(await starredByMe()).toEqual([]);
     });
   });
 

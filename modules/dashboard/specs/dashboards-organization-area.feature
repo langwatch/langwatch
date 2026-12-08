@@ -177,6 +177,8 @@ Feature: Organization-wide Dashboards area
     And it says the board lives in Coding agents, and at Only me names no project it is stored in
     When a board is made there with no scope named, by me or by a project key that names nobody
     Then it is Only me, and I, the project's owner, am its author
+    And a key that names nobody is refused any other scope with "dashboard_scope_author_only"
+    And a key's board named "My dashboard" is neither marked my My dashboard nor starred for me
     # Evidence: haven browser screenshots of the dialog, light and dark, and the quoted tRPC answer
 
   @integration
@@ -823,11 +825,12 @@ Feature: Organization-wide Dashboards area
     # Evidence: the quoted tRPC refusal
 
   # Next PR: home products (ADR-002, decision 8).
-  @integration @unimplemented
+  @integration
   Scenario: A board homed outside LLM Ops offers no Project scope
     Given my Organization board homed in Gateway
     When I open its scope control or its sidebar menu's "Scope"
     Then it offers Organization and Only me, and no Project
+    And an older Project board in my personal project still reads "Project" but offers no Project
     # Evidence: screenshots of both menus
 
   @integration

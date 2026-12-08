@@ -146,7 +146,7 @@ deleteBoard(input: { projectId: string; dashboardId: string; viewer?: DashboardV
 
 #### `moveBoard`
 
-Rehomes a board in the project that owns it, the owner unchanged. A Project board leaving LLM Ops becomes Only me; anyone but its author is refused (ADR-002, decision 8). Answers the board as the organization's library lists it for this member.
+Rehomes a board in its own project. A Project board leaving LLM Ops becomes Only me, its author's call (ADR-002, decision 8); a personal project's never leaves Coding agents (`dashboard_personal_project_home`). Answers it as the library lists it for this member.
 
 ```typescript
 moveBoard(input: { projectId: string; dashboardId: string; homeProduct: DashboardHomeProduct; viewer: DashboardViewer; }): Promise<OrganizationBoard>;
@@ -1255,7 +1255,7 @@ interface Input {
 type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:65
 
 // boards.create
-// Input: inline, ../contract/src/board.trpc.ts:79
+// Input: inline, ../contract/src/board.trpc.ts:80
 interface Input {
   projectId: string;
   name: string;
@@ -1264,7 +1264,7 @@ interface Input {
 type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:65
 
 // boards.createAtScope
-// Input: inline, ../contract/src/board.trpc.ts:94
+// Input: inline, ../contract/src/board.trpc.ts:95
 interface Input {
   projectId: string;
   name: string;
@@ -1274,7 +1274,7 @@ interface Input {
 type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:65
 
 // boards.update
-// Input: inline, ../contract/src/board.trpc.ts:106
+// Input: inline, ../contract/src/board.trpc.ts:107
 interface Input {
   projectId: string;
   dashboardId: string;
@@ -1284,7 +1284,7 @@ interface Input {
 type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:65
 
 // boards.move
-// Input: inline, ../contract/src/board.trpc.ts:120
+// Input: inline, ../contract/src/board.trpc.ts:121
 interface Input {
   projectId: string;
   dashboardId: string;
@@ -1297,7 +1297,7 @@ type Input = z.infer<typeof boardRefSchema>; // ../contract/src/board.trpc.ts:31
 type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:65
 
 // boards.setScope
-// Input: inline, ../contract/src/board.trpc.ts:130
+// Input: inline, ../contract/src/board.trpc.ts:131
 interface Input {
   projectId: string;
   dashboardId: string;
@@ -1333,10 +1333,10 @@ interface Output {
 interface Input {
   projectId: string;
 }
-// Output: starredDashboardSchema.array() (inline, ../contract/src/board.trpc.ts:146)
+// Output: starredDashboardSchema.array() (inline, ../contract/src/board.trpc.ts:147)
 
 // boards.star
-// Input: inline, ../contract/src/board.trpc.ts:150
+// Input: inline, ../contract/src/board.trpc.ts:151
 interface Input {
   projectId: string;
   star:
@@ -1352,7 +1352,7 @@ interface Input {
 type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:129
 
 // boards.unstar
-// Input: inline, ../contract/src/board.trpc.ts:154
+// Input: inline, ../contract/src/board.trpc.ts:155
 interface Input {
   projectId: string;
   star:
@@ -1368,11 +1368,11 @@ interface Input {
 type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:129
 
 // boards.reorderStars
-// Input: z.object({ ...projectScopeSchema.shape, stars: z.array(dashboardStarSchema) }) (inline, ../contract/src/board.trpc.ts:159)
+// Input: z.object({ ...projectScopeSchema.shape, stars: z.array(dashboardStarSchema) }) (inline, ../contract/src/board.trpc.ts:160)
 type Output = z.infer<typeof dashboardReorderResponseSchema>; // ../contract/src/dashboard.responses.ts:129
 
 // boards.sidebarOrder
-// Input: inline, ../contract/src/board.trpc.ts:165
+// Input: inline, ../contract/src/board.trpc.ts:166
 interface Input {
   organizationId: string;
   homeProduct: "llm-ops" | "me" | "gateway" | "governance";
@@ -1383,7 +1383,7 @@ interface Output {
 }
 
 // boards.reorderSidebar
-// Input: inline, ../contract/src/board.trpc.ts:172
+// Input: inline, ../contract/src/board.trpc.ts:173
 interface Input {
   organizationId: string;
   homeProduct: "llm-ops" | "me" | "gateway" | "governance";

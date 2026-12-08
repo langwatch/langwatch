@@ -136,7 +136,14 @@ function BoardRow({
         isRenaming,
         // My dashboard cannot be deleted, and keeps its name only until it is marked theirs.
         ...(access.scopeLock === "none"
-          ? { scope: { value: board.scope, names, onPick: (to) => onScope({ board, names, to }) } }
+          ? {
+              scope: {
+                value: board.scope,
+                homeProduct: board.homeProduct,
+                names,
+                onPick: (to) => onScope({ board, names, to }),
+              },
+            }
           : {}),
         ...(access.canEdit
           ? {

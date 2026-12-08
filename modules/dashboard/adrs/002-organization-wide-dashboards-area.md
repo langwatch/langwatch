@@ -175,11 +175,14 @@ DEFAULT 'llm-ops'`, added by migration
    home, scope and author, with no backfill, and the column default stays
    `llm-ops`. This read-time rule was chosen over a backfill because a
    backfill of a `PROJECT` board would need its author's call (above) and a
-   cross-module read of the project table. New boards there are stored homed
-   in Coding agents and start at Only me; one made by a key that names nobody
-   is authored by the project's owner. Project scope is refused there
-   (`dashboard_home_needs_org_scope`), and so is a move out of Coding agents
-   (`dashboard_personal_project_home`).
+   cross-module read of the project table. A board already at `PROJECT` scope
+   there keeps that scope on read, with no backfill; only a scope change or a
+   create refuses `PROJECT`. New boards there are stored homed in Coding
+   agents and start at Only me; the default Only me board of a key that names
+   nobody is authored by the project's owner, though it never becomes their My
+   dashboard, and such a key is refused any other scope. Project scope is
+   refused there (`dashboard_home_needs_org_scope`), and so is a move out of
+   Coding agents (`dashboard_personal_project_home`).
 
 9. **"All projects" at the organization level (new; D1).** On an org-level page
    a widget whose query stores no projects reads `projects: "all"`, at most 100
