@@ -155,7 +155,10 @@ export class BoardService {
     input: BoardRef & { name?: string; description?: string | null },
   ): Promise<Board> {
     const ref = boardRef(input);
-    await this.#access.getWritable({ ...ref, viewer: input.viewer });
+    // Homed before the write, so a committed write is never reported as failed.
+    const { homeProduct } = await this.#access.homedOne(
+      await this.#access.getWritable({ ...ref, viewer: input.viewer }),
+    );
     const details = dashboardDetailsUpdateSchema.parse({
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.description === undefined ? {} : { description: input.description }),
@@ -169,14 +172,17 @@ export class BoardService {
         ...(details.description === "" ? { description: null } : {}),
       },
     });
-    return this.#access.homedOne(updated);
+    return { ...updated, homeProduct };
   }
 
   /** The board, its widgets, every star on it and its stale legacy copy (AC199b). */
   async deleteBoard(input: BoardRef): Promise<Board> {
     const ref = boardRef(input);
-    await this.#access.getWritable({ ...ref, viewer: input.viewer });
-    return this.#access.homedOne(await this.#repository.deleteBoard(ref));
+    // Homed before the write, so a committed delete is never reported as failed.
+    const { homeProduct } = await this.#access.homedOne(
+      await this.#access.getWritable({ ...ref, viewer: input.viewer }),
+    );
+    return { ...(await this.#repository.deleteBoard(ref)), homeProduct };
   }
 
   /**

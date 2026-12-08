@@ -11,6 +11,7 @@ import {
   isMyDashboardOf,
 } from "@langwatch/dashboard-contract";
 
+import type { ProjectWorkspace } from "../../../model/analytics-personal-project.ts";
 import { organizationBoardPath, untitledBoardName } from "./boards.ts";
 
 /** What the library's header says it is. */
@@ -207,17 +208,20 @@ const VIEW_ONLY_MOVE_REFUSAL = "You can view this dashboard but not change it.";
 export const PERSONAL_PROJECT_MOVE_REFUSAL =
   "Dashboards in a personal workspace always live in Coding agents.";
 
+/** Why Move waits: whether the owning project is a personal one has not been read yet. */
+export const UNKNOWN_WORKSPACE_MOVE_REFUSAL = "Checking where this dashboard can move.";
+
 /**
- * A board's menu, in the library and the product sidebars alike, from the member's grants in
- * the project that owns it. My dashboard shows Delete disabled; a board that opens nowhere
- * cannot be copied; one the member cannot edit, or kept in a personal project, shows Move disabled.
+ * A board's menu, in the library and the product sidebars alike, from the member's grants in the
+ * project that owns it. My dashboard shows Delete disabled; a board that opens nowhere cannot be
+ * copied; Move is disabled where the member cannot edit, or the project is personal or not known.
  */
 export function boardMenuActions({
   board,
   userId,
   mayEditInOwner,
   mayDeleteInOwner,
-  isInPersonalProject = false,
+  ownerWorkspace,
   on,
 }: {
   board: LibraryBoard;
@@ -227,7 +231,8 @@ export function boardMenuActions({
   /** `analytics:delete` in the project that owns the board. */
   mayDeleteInOwner: boolean;
   /** Whether the project that owns the board is a personal one. */
-  isInPersonalProject?: boolean;
+  /** Whose workspace owns the board; Move waits while it is unknown. */
+  ownerWorkspace: ProjectWorkspace;
   on: BoardMenuHandlers;
 }): BoardMenuActions {
   const duplicate = board.openProject !== null ? on.duplicate : void 0;
@@ -235,7 +240,7 @@ export function boardMenuActions({
   const remove = isOwnMyDashboard({ board, userId }) ? {} : { onDelete: on.delete };
   return {
     ...(mayRenameBoard({ board, userId, mayEditInOwner }) ? { onRename: on.rename } : {}),
-    move: moveOf({ mayEditInOwner, isInPersonalProject, onMove: on.move }),
+    move: moveOf({ mayEditInOwner, ownerWorkspace, onMove: on.move }),
     ...(duplicate ? { onDuplicate: duplicate, duplicateLabel } : {}),
     ...(mayDeleteInOwner ? { remove } : {}),
   };
@@ -243,15 +248,16 @@ export function boardMenuActions({
 
 function moveOf({
   mayEditInOwner,
-  isInPersonalProject,
+  ownerWorkspace,
   onMove,
 }: {
   mayEditInOwner: boolean;
-  isInPersonalProject: boolean;
+  ownerWorkspace: ProjectWorkspace;
   onMove: () => void;
 }): BoardMenuMove {
   if (!mayEditInOwner) return { refusal: VIEW_ONLY_MOVE_REFUSAL };
-  if (isInPersonalProject) return { refusal: PERSONAL_PROJECT_MOVE_REFUSAL };
+  if (ownerWorkspace === "personal") return { refusal: PERSONAL_PROJECT_MOVE_REFUSAL };
+  if (ownerWorkspace === "unknown") return { refusal: UNKNOWN_WORKSPACE_MOVE_REFUSAL };
   return { onMove };
 }
 

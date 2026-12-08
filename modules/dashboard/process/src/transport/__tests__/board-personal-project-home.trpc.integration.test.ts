@@ -27,6 +27,11 @@ const ACME = "organization-acme";
 const SHOP = "project-shop";
 const PERSONAL = "project-personal";
 const ME = "member-me";
+const WIDGET = {
+  name: "Usage",
+  code: "export default () => null;",
+  queries: [{ name: "usage", sql: "SELECT 1" }],
+};
 const EDITOR = ["organization:view", "analytics:view", "analytics:create", "analytics:update"];
 
 /** Shop and my personal project in Acme, where I may create and edit. */
@@ -152,6 +157,38 @@ describe("a board stored in my personal project", () => {
     });
 
     /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("lets a key that names nobody open the board it made and add a widget to it", async () => {
+      const { app } = world();
+      const byKey = await app.createBoard({ projectId: PERSONAL, name: "By key" });
+      const onBoard = { projectId: PERSONAL, dashboardId: byKey.id };
+
+      const opened = await app.getBoard(onBoard);
+      const widget = await app.createDashboardWidget({ ...WIDGET, ...onBoard });
+
+      expect([opened.id, opened.scope]).toEqual([byKey.id, "PRIVATE"]);
+      expect(widget.dashboardId).toBe(byKey.id);
+    });
+
+    // The owner stands in for a key only in a personal project: a team's Only me stays hidden.
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("keeps a member's Only me board in a team project hidden from a key there", async () => {
+      const { app } = world();
+      const mine = await app.createBoard({
+        projectId: SHOP,
+        name: "Mine",
+        createdById: ME,
+        scope: "PRIVATE",
+      });
+
+      const refused = await app.getBoard({ projectId: SHOP, dashboardId: mine.id }).then(
+        () => expect.fail("the board was answered"),
+        (error: { code?: string }) => error.code,
+      );
+
+      expect(refused).toBe("dashboard_not_found");
+    });
+
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
     it("never makes a key's My dashboard the owner's My dashboard, nor stars it", async () => {
       const { app, starredByMe } = world();
 
@@ -238,6 +275,26 @@ describe("a board stored in my personal project", () => {
 
       expect(refused).toBe("dashboard_home_needs_org_scope");
       expect((await stored(mine.id))?.scope).toBe("PRIVATE");
+    });
+
+    /** @scenario "The server refuses Project scope for a board in a personal project" */
+    it("refuses Project even of a board stored at Project, yet keeps a scope it has", async () => {
+      const { me, storedBefore, stored } = world();
+      const legacy = await storedBefore({ name: "Legacy", scope: "PROJECT" });
+      const mine = await storedBefore({ name: "Mine", scope: "PRIVATE" });
+
+      const refused = await codeOf(
+        me.setScope({ projectId: PERSONAL, dashboardId: legacy.id, scope: "PROJECT" }),
+      );
+      const kept = await me.setScope({
+        projectId: PERSONAL,
+        dashboardId: mine.id,
+        scope: "PRIVATE",
+      });
+
+      expect(refused).toBe("dashboard_home_needs_org_scope");
+      expect((await stored(legacy.id))?.scope).toBe("PROJECT");
+      expect(kept.scope).toBe("PRIVATE");
     });
   });
 

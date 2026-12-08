@@ -13,6 +13,7 @@ import {
   type LibraryBoard,
   libraryBoardPath,
   PERSONAL_PROJECT_MOVE_REFUSAL,
+  UNKNOWN_WORKSPACE_MOVE_REFUSAL,
 } from "../model/organization-library.ts";
 
 const SHOP = { id: "proj-shop", slug: "shop-abc123", name: "Shop" };
@@ -45,6 +46,7 @@ const menuOf = (subject: LibraryBoard) =>
     userId: ME,
     mayEditInOwner: true,
     mayDeleteInOwner: true,
+    ownerWorkspace: "team",
     on: handlers,
   });
 
@@ -84,7 +86,7 @@ describe("boardMenuActions", () => {
         userId: ME,
         mayEditInOwner: true,
         mayDeleteInOwner: true,
-        isInPersonalProject: true,
+        ownerWorkspace: "personal",
         on: handlers,
       });
 
@@ -95,6 +97,24 @@ describe("boardMenuActions", () => {
         handlers.duplicate,
         handlers.delete,
       ]);
+    });
+  });
+
+  describe("given a board whose project is not yet known personal or team", () => {
+    /** @scenario "A board in my personal project cannot move out of Coding agents" */
+    it("shows Move disabled until it is known, and a team project's board then moves", () => {
+      const menuIn = (ownerWorkspace: "unknown" | "team") =>
+        boardMenuActions({
+          board: board(),
+          userId: ME,
+          mayEditInOwner: true,
+          mayDeleteInOwner: true,
+          ownerWorkspace,
+          on: handlers,
+        });
+
+      expect(menuIn("unknown").move).toEqual({ refusal: UNKNOWN_WORKSPACE_MOVE_REFUSAL });
+      expect(menuIn("team").move).toEqual({ onMove: handlers.move });
     });
   });
 

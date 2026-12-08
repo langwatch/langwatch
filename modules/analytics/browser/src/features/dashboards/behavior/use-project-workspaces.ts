@@ -1,0 +1,23 @@
+/**
+ * Whose workspace each project sits in: a personal one, whose boards always live in Coding
+ * agents, or a team's. The project in view says when it is personal; any other is read from the
+ * organization's scope graph, and is "unknown" until that graph answers.
+ */
+
+import { analyticsApi } from "../../../behavior/analytics-api.ts";
+import { useAnalyticsHost } from "../../../model/analytics-host.ts";
+import {
+  type ProjectWorkspace,
+  projectWorkspace,
+} from "../../../model/analytics-personal-project.ts";
+
+export function useProjectWorkspaces({ enabled = true }: { enabled?: boolean } = {}): (
+  projectId: string | undefined,
+) => ProjectWorkspace {
+  const inView = useAnalyticsHost().project();
+  const scopeGraph = analyticsApi.organization.getScopeGraph.useQuery({}, { enabled });
+  return (projectId) => {
+    if (projectId !== void 0 && projectId === inView?.id && inView.isPersonal) return "personal";
+    return projectWorkspace({ graph: scopeGraph.data, projectId });
+  };
+}

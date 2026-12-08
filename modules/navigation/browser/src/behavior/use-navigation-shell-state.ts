@@ -16,7 +16,7 @@ import {
 } from "../model/dashboards-sidebar-hint.ts";
 import { showsDevelopmentIndicator, useNavigationHost } from "../model/navigation-host.ts";
 import type { OpenBoard } from "../model/open-board.ts";
-import { type ProductId, productFromPathname } from "../model/products.ts";
+import { isPathUnder, type ProductId, productFromPathname } from "../model/products.ts";
 import {
   projectNavItemAt,
   toProjectRoutePattern,
@@ -120,6 +120,9 @@ export function useNavigationShellState({
     isPersonalScope,
     isOrgScope,
     isOnOwnPersonalProject: !!team?.isPersonal && team.ownerUserId === user?.id,
+    // Only at the project's own address, as the admin's "Viewing as" banner reads it.
+    isOnPersonalProject:
+      !!team?.isPersonal && !!project && isPathUnder({ pathname, base: `/${project.slug}` }),
     organizationRole: host.organizationRole(),
     sidebarHint,
     boardHomeProduct: boardHome && reachableProducts.includes(boardHome) ? boardHome : null,

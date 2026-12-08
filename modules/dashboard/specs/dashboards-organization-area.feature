@@ -179,6 +179,7 @@ Feature: Organization-wide Dashboards area
     Then it is Only me, and I, the project's owner, am its author
     And a key that names nobody is refused any other scope with "dashboard_scope_author_only"
     And a key's board named "My dashboard" is neither marked my My dashboard nor starred for me
+    And that key opens the board and adds widgets to it, reading as me, the project's owner
     # Evidence: haven browser screenshots of the dialog, light and dark, and the quoted tRPC answer
 
   @integration
@@ -200,7 +201,7 @@ Feature: Organization-wide Dashboards area
   Scenario: The server refuses Project scope for a board in a personal project
     When "boards.createAtScope" names Project in my personal project, whatever home it names
     Then it is refused with "dashboard_home_needs_org_scope" and no board is made
-    When "boards.setScope" asks Project of a board in my personal project
+    When "boards.setScope" asks Project of a board in my personal project, even one stored at Project
     Then it is refused with "dashboard_home_needs_org_scope", and the board keeps its scope
     # Evidence: the quoted tRPC refusals
 

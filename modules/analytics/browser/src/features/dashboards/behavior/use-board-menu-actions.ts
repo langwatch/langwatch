@@ -10,7 +10,7 @@ import {
   type BoardMenuHandlers,
   type LibraryBoard,
 } from "../model/organization-library.ts";
-import { usePersonalProjects } from "./use-personal-projects.ts";
+import { useProjectWorkspaces } from "./use-project-workspaces.ts";
 
 export function useBoardMenuActions({
   board,
@@ -20,7 +20,7 @@ export function useBoardMenuActions({
   on: BoardMenuHandlers;
 }): BoardMenuActions {
   const host = useAnalyticsHost();
-  const isPersonal = usePersonalProjects();
+  const workspaceOf = useProjectWorkspaces();
   const owningProjectId = board.project?.id;
   const mayInOwner = (permission: string) =>
     owningProjectId !== void 0 && host.hasPermissionIn({ projectId: owningProjectId, permission });
@@ -29,7 +29,7 @@ export function useBoardMenuActions({
     userId: host.userId(),
     mayEditInOwner: mayInOwner("analytics:update"),
     mayDeleteInOwner: mayInOwner("analytics:delete"),
-    isInPersonalProject: isPersonal(owningProjectId),
+    ownerWorkspace: workspaceOf(owningProjectId),
     on,
   });
 }

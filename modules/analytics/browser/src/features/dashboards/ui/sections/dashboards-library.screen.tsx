@@ -48,8 +48,9 @@ export default function DashboardsLibraryScreen() {
   const [pendingDelete, setPendingDelete] = useState<LibraryBoard | undefined>();
   const [pendingMove, setPendingMove] = useState<LibraryBoard | undefined>();
   const { storeProject } = library;
-  // The store project is one where the member may create, so having one is the permission.
-  const mayCreate = storeProject !== void 0;
+  // The store project is one where the member may create, so having one is the permission;
+  // creation waits until it is known personal or team, as that may still change the pick.
+  const mayCreate = storeProject !== void 0 && library.isStoreClassified;
   const createDialog = useLibraryCreateDialog({ mayCreate });
 
   if (readHandledError(library.loadError)?.code === "dashboards_not_enabled") {
@@ -301,8 +302,8 @@ function LibraryDialogs({
     <>
       {isNewDialogOpen && storeProject && (
         <NewDashboardDialog
-          // Fresh defaults should the store turn out personal after the dialog opened.
-          key={String(library.isPersonalStore)}
+          // Fresh defaults, and project, should the store project change after it opened.
+          key={`${storeProject.id}:${String(library.isPersonalStore)}`}
           {...(library.isPersonalStore ? { product: PERSONAL_PROJECT_HOME_PRODUCT } : {})}
           takenNamesIn={(product) => namesInProduct({ boards: library.boards, product })}
           projectName={storeProject.name}

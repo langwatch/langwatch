@@ -93,15 +93,17 @@ export class DashboardAccessService {
   async listBoards(
     input: BoardReading,
   ): Promise<{ home: BoardSummaryRecord[]; guests: BoardSummaryRecord[] }> {
+    const { viewer } = await this.#readerOf(input);
     const place = await this.placeOf(input);
     const boards = await this.#repository.findBoards(await this.#reachOf(place));
-    return dashboardsListedFor({ boards, viewer: input.viewer, place });
+    return dashboardsListedFor({ boards, viewer, place });
   }
 
   /** The board when the reader may open it here: at home, or as the organization's guest. */
   async findReadable(
-    input: BoardReading & { dashboardId: string },
+    asked: BoardReading & { dashboardId: string },
   ): Promise<ReadableBoard | undefined> {
+    const input = await this.#readerOf(asked);
     const atHome = await this.#findAtHome(input);
     if (atHome !== "elsewhere") return atHome;
 
@@ -168,11 +170,10 @@ export class DashboardAccessService {
 
   /** The project's own boards the reader may not see: another member's Only me boards. */
   async findHiddenBoardIds(input: BoardReading): Promise<ReadonlySet<string>> {
+    const { viewer } = await this.#readerOf(input);
     const boards = await this.#repository.findBoards({ projectId: input.projectId });
     const place = { projectId: input.projectId, organizationId: void 0 };
-    const hidden = boards.filter(
-      (board) => dashboardStanding({ board, viewer: input.viewer, place }) === "none",
-    );
+    const hidden = boards.filter((board) => dashboardStanding({ board, viewer, place }) === "none");
     return new Set(hidden.map((board) => board.id));
   }
 
@@ -250,6 +251,18 @@ export class DashboardAccessService {
       projectId: place.projectId,
       organization: { organizationId: place.organizationId, liveProjectIds },
     };
+  }
+
+  /**
+   * Who a read is made for. A key that names nobody, in a personal project, reads as the project's
+   * owner: the one member there, whose space the key belongs to. Scope changes still ask for the
+   * author by name, so such a key never widens a board. Every other reader is as asked.
+   */
+  async #readerOf<Input extends BoardReading>(input: Input): Promise<Input> {
+    if (input.viewer !== void 0) return input;
+    const personal = await this.findPersonalOwner({ projectId: input.projectId });
+    const ownerUserId = personal?.ownerUserId;
+    return ownerUserId ? { ...input, viewer: { userId: ownerUserId } } : input;
   }
 
   /** Read without asking the project peer: most reads and every write are of an own board. */

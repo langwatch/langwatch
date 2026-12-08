@@ -18,6 +18,15 @@ import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helper
 const SHOP = { id: "proj-shop", slug: "shop-abc123", name: "Shop" };
 /** The project the stub host has in view. */
 const IN_VIEW = { id: "proj-1", slug: "test-project", name: "Test Project" };
+/** Whose workspace each project sits in; creation and Move wait for it. */
+const SCOPE_GRAPH = [
+  {
+    teams: [
+      { isPersonal: false, projects: [{ id: SHOP.id }, { id: IN_VIEW.id }] },
+      { isPersonal: true, projects: [{ id: "proj-personal" }] },
+    ],
+  },
+];
 
 const board = ({
   id,
@@ -61,6 +70,7 @@ function render({
     if (call.path === "boards.listInOrganization") return Promise.resolve(listed);
     if (call.path === "boards.listStarred") return Promise.resolve([]);
     if (call.path === "boards.storeProjects") return Promise.resolve(storeProjects);
+    if (call.path === "organization.getScopeGraph") return Promise.resolve(SCOPE_GRAPH);
     if (call.path === "boards.update") return Promise.resolve({});
     if (call.path === "boards.getAll") return Promise.resolve([]);
     if (call.path === "boards.sidebarOrder") {

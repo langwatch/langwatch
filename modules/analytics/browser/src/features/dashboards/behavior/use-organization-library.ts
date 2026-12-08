@@ -28,6 +28,7 @@ export function useOrganizationLibrary() {
     storeProjects: store.storeProjects,
     teamStoreProjects: store.teamStoreProjects,
     isPersonalStore: store.isPersonalStore,
+    isStoreClassified: store.isClassified,
     mayShare: store.mayShare,
     boards: (list.data ?? []).map(libraryBoardOf),
     namesInStore,

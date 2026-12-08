@@ -1,19 +1,21 @@
 /**
- * The store project (ADR-002, decision 3): where a board made outside a project view is kept.
- * The server names the projects with Dashboards on where the member may create; the project in
- * view wins among them, else the first team project by name, else the member's personal one.
+ * The store project (ADR-002, decision 3): where a board made outside a project view is kept,
+ * among the projects with Dashboards on where the member may create: the one in view, else the
+ * first team project by name, else their personal one. `isClassified`: the pick is final.
  */
 
 import type { DashboardProject } from "@langwatch/dashboard-contract";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
-import { usePersonalProjects } from "./use-personal-projects.ts";
+import { useProjectWorkspaces } from "./use-project-workspaces.ts";
 
 export type StoreProject = {
   storeProject: DashboardProject | undefined;
   /** Whether the store project is a personal one, whose every board is Only me or Organization. */
   isPersonalStore: boolean;
+  /** Whether every store project is known personal or team, so the pick no longer changes. */
+  isClassified: boolean;
   /** Every project the member may create a board in; the store project is one of them. */
   storeProjects: readonly DashboardProject[];
   /** The store projects a Project board may be kept in: every one but a personal project. */
@@ -44,13 +46,14 @@ export function useStoreProject({ enabled = true }: { enabled?: boolean } = {}):
   const isPending = (read: { data?: unknown; isError: boolean }) =>
     read.data === void 0 && !read.isError;
   const isLoading = asks && (isPending(candidates) || isPending(listed));
-  const isPersonalId = usePersonalProjects({ enabled: asks });
-  const isPersonal = ({ id }: DashboardProject) => isPersonalId(id);
+  const workspaceOf = useProjectWorkspaces({ enabled: asks });
+  const isPersonal = ({ id }: DashboardProject) => workspaceOf(id) === "personal";
   const projects = candidates.data ?? [];
   const teamStoreProjects = projects.filter((project) => !isPersonal(project));
   const read = {
     storeProjects: projects,
     teamStoreProjects,
+    isClassified: projects.every(({ id }) => workspaceOf(id) !== "unknown"),
     isLoading,
     error: candidates.error,
     retry: () => void candidates.refetch(),

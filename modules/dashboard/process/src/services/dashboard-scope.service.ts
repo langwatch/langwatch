@@ -63,14 +63,17 @@ export class DashboardScopeService {
     return new DashboardScopeService(options);
   }
 
-  /** A personal project's board is a Coding agents one, so it is never set to Project. */
+  /**
+   * A personal project's board is a Coding agents one, so it is never set to Project, not even
+   * the Project it was stored at before that rule. A scope it already has is kept with no write.
+   */
   async setScope(input: BoardAsk & { scope: DashboardScope }): Promise<Board> {
     const scope = dashboardScopeSchema.parse(input.scope);
     const board = await this.#access.homedOne(await this.#authored(input));
-    if (board.scope === scope) return board;
     if (!homeAllowsScope({ homeProduct: board.homeProduct, scope })) {
       throw new DashboardHomeNeedsOrgScopeError(board.homeProduct);
     }
+    if (board.scope === scope) return board;
 
     const updated = await this.#repository.updateBoard({
       projectId: board.projectId,

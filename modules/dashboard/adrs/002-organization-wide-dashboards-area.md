@@ -180,7 +180,9 @@ DEFAULT 'llm-ops'`, added by migration
    create refuses `PROJECT`. New boards there are stored homed in Coding
    agents and start at Only me; the default Only me board of a key that names
    nobody is authored by the project's owner, though it never becomes their My
-   dashboard, and such a key is refused any other scope. Project scope is
+   dashboard, and such a key is refused any other scope. Such a key reads and
+   writes boards and widgets there as the project's owner, the one member of
+   that space, but never changes a board's scope. Project scope is
    refused there (`dashboard_home_needs_org_scope`), and so is a move out of
    Coding agents (`dashboard_personal_project_home`).
 

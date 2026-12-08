@@ -10,6 +10,7 @@ function resolve(
     isPersonalScope = false,
     isOrgScope = false,
     isOnOwnPersonalProject = false,
+    isOnPersonalProject = false,
     organizationRole = "MEMBER",
     sidebarHint = null,
     boardHomeProduct = null,
@@ -18,6 +19,7 @@ function resolve(
     isPersonalScope?: boolean;
     isOrgScope?: boolean;
     isOnOwnPersonalProject?: boolean;
+    isOnPersonalProject?: boolean;
     organizationRole?: string;
     sidebarHint?: "llm-ops" | "dashboards" | null;
     boardHomeProduct?: "llm-ops" | "me" | "gateway" | null;
@@ -29,6 +31,7 @@ function resolve(
     isPersonalScope,
     isOrgScope,
     isOnOwnPersonalProject,
+    isOnPersonalProject,
     organizationRole,
     sidebarHint,
     boardHomeProduct,
@@ -95,21 +98,18 @@ describe("resolveShellRoute", () => {
       ).toBe("me");
     });
 
+    // The server answers a personal project's board as Coding agents; the address remaps nothing.
     /** @scenario "The product switcher reads Coding agents for every board in my personal project" */
-    it("draws Coding agents, never LLM Ops, for an LLM Ops board open in my personal project", () => {
-      const open = (
-        boardHomeProduct: "llm-ops" | "me" | "gateway",
-        isOnOwnPersonalProject = true,
-      ) =>
+    it("draws the server's home, so another project's LLM Ops board stays LLM Ops", () => {
+      const open = (boardHomeProduct: "llm-ops" | "me" | "gateway") =>
         resolve("/personal-mia-abc123/dashboards/board-1", {
-          isOnOwnPersonalProject,
+          isOnOwnPersonalProject: true,
           hasOrganizationLibrary: true,
           sidebarHint: "llm-ops",
           boardHomeProduct,
         }).activeProductId;
 
-      expect([open("llm-ops"), open("me"), open("gateway")]).toEqual(["me", "me", "gateway"]);
-      expect(open("llm-ops", false)).toBe("llm-ops");
+      expect([open("me"), open("llm-ops"), open("gateway")]).toEqual(["me", "llm-ops", "gateway"]);
     });
   });
 
@@ -137,6 +137,25 @@ describe("resolveShellRoute", () => {
       expect(resolve("/gateway/budgets", { sidebarHint: "llm-ops" }).activeProductId).toBe(
         "gateway",
       );
+    });
+  });
+
+  describe("given an admin opens a colleague's personal project", () => {
+    const colleagues = (pathname: string) =>
+      resolve(pathname, { isOnPersonalProject: true, organizationRole: "ADMIN" });
+
+    /** @scenario A colleague's personal project opened by an admin draws Coding agents */
+    it("draws Coding agents, never LLM Ops, yet is no personal-scope route of the admin's", () => {
+      const route = colleagues("/personal-jane-abc123/messages");
+
+      expect(route.activeProductId).toBe("me");
+      expect(route.isPersonalScopeRoute).toBe(false);
+    });
+
+    /** @scenario A colleague's personal project opened by an admin draws Coding agents */
+    it("leaves settings and organization-wide pages to their own chrome", () => {
+      expect(colleagues("/settings/members").activeProductId).toBeNull();
+      expect(colleagues("/gateway/virtual-keys").activeProductId).toBe("gateway");
     });
   });
 

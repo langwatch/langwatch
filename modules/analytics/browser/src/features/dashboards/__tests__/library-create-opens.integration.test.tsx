@@ -28,6 +28,8 @@ vi.mock(import("@langwatch/design-system/color-mode"), async (importOriginal) =>
 
 const IN_VIEW = { id: "proj-1", slug: "test-project", name: "Test Project" };
 const UNAVAILABLE = "This dashboard was deleted or isn't shared with you.";
+/** The project in view sits in a team's workspace; creation waits until the graph says so. */
+const SCOPE_GRAPH = [{ teams: [{ isPersonal: false, projects: [{ id: IN_VIEW.id }] }] }];
 
 type Query = Readonly<Record<string, string | undefined>>;
 
@@ -146,6 +148,8 @@ function server({
     switch (call.path) {
       case "boards.storeProjects":
         return Promise.resolve([IN_VIEW]);
+      case "organization.getScopeGraph":
+        return Promise.resolve(SCOPE_GRAPH);
       case "boards.listInOrganization":
       case "boards.listStarred":
       case "dashboardWidgets.list":

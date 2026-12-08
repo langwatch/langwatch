@@ -5,7 +5,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import { isPersonalProject, type AnalyticsScopeGraph } from "../analytics-personal-project.ts";
+import {
+  isPersonalProject,
+  projectWorkspace,
+  type AnalyticsScopeGraph,
+} from "../analytics-personal-project.ts";
 
 const GRAPH: AnalyticsScopeGraph = [
   {
@@ -30,5 +34,21 @@ describe("isPersonalProject", () => {
     { given: "no project in scope", graph: GRAPH, projectId: undefined },
   ])("is false for $given", ({ graph, projectId }) => {
     expect(isPersonalProject({ graph, projectId })).toBe(false);
+  });
+});
+
+describe("projectWorkspace", () => {
+  /** @scenario "A board in my personal project cannot move out of Coding agents" */
+  it.each([
+    { given: "a personal workspace's project", projectId: "project-mine", is: "personal" },
+    { given: "a team's project", projectId: "project-team", is: "team" },
+    { given: "a project the graph does not name", projectId: "project-other", is: "unknown" },
+  ])("is $is for $given", ({ projectId, is }) => {
+    expect(projectWorkspace({ graph: GRAPH, projectId })).toBe(is);
+  });
+
+  /** @scenario "A board in my personal project cannot move out of Coding agents" */
+  it("is unknown until the graph arrives", () => {
+    expect(projectWorkspace({ graph: undefined, projectId: "project-mine" })).toBe("unknown");
   });
 });

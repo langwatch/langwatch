@@ -61,9 +61,11 @@ export function ProductDashboardsSection({ product }: ProductDashboardsProps) {
     <VStack as="section" aria-label={LABEL} align="stretch" gap={0.5} width="full">
       <HStack minHeight="28px" paddingX={2} paddingTop={2.5} paddingBottom={0.5} gap={1}>
         <SidebarSectionLabel label={LABEL} />
-        {store.storeProject && hasSharingChoice({ product: madeIn, mayShare: store.mayShare }) && (
-          <NewDashboardButton onCreate={() => setIsNewDialogOpen(true)} />
-        )}
+        {store.storeProject &&
+          store.isClassified &&
+          hasSharingChoice({ product: madeIn, mayShare: store.mayShare }) && (
+            <NewDashboardButton onCreate={() => setIsNewDialogOpen(true)} />
+          )}
       </HStack>
       {isDraftOpen && (
         <RowList label="New dashboard">
@@ -339,8 +341,8 @@ function ProductNewDashboard({
   const madeIn = madeInProduct({ product, store });
   return (
     <NewDashboardDialog
-      // Fresh defaults should the store turn out personal after the dialog opened.
-      key={madeIn}
+      // Fresh defaults, and project, should the store project change after it opened.
+      key={`${madeIn}:${store.storeProject.id}`}
       product={madeIn}
       takenNamesIn={(home) => namesInProduct({ boards: allBoards, product: home })}
       projectName={store.storeProject.name}
