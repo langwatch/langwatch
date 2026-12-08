@@ -106,6 +106,9 @@ describe("given a single call that timed out being retried as its breaker's prob
     it("closes the breaker", () => {
       const breakers = PiiRedactionModelBreakersService.create({ now: () => 0 });
       const failed = { kind: "single", admission: { kind: "call" }, unavailable: true } as const;
+      for (let call = 1; call < MODEL_CALL_RULES.single.failuresToOpen; call++) {
+        breakers.settle(failed);
+      }
       const retry = breakers.settleForRetry(failed);
       if (retry === "refused") throw new Error("expected a retry");
 
@@ -147,6 +150,43 @@ describe("given an evaluator check whose caller waits", () => {
       expect(retried).toBe(false);
       expect(breakers.admit("single")).toMatchObject({ kind: "probe" });
       expect(breakers.admit("single")).toBe("refused");
+    });
+  });
+});
+
+describe("given a closed single-call breaker", () => {
+  const timedOut = { kind: "single", admission: { kind: "call" }, unavailable: true } as const;
+
+  describe("when one or two single calls in a row time out and the next one answers", () => {
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
+    it("stays closed, retries neither and counts from zero again", () => {
+      const breakers = PiiRedactionModelBreakersService.create({ now: () => 0 });
+
+      expect(breakers.settleForRetry(timedOut)).toBe("refused");
+      breakers.settle(timedOut);
+      breakers.settle({ ...timedOut, unavailable: false });
+      breakers.settle(timedOut);
+      expect(breakers.settleForRetry(timedOut)).toBe("refused");
+
+      expect(breakers.admit("single")).toEqual({ kind: "call" });
+    });
+  });
+
+  describe("when three single calls in a row time out", () => {
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
+    it("opens on the third, whose retry is the cool-down's probe, for one minute", () => {
+      let clock = 0;
+      const breakers = PiiRedactionModelBreakersService.create({ now: () => clock });
+
+      breakers.settle(timedOut);
+      breakers.settle(timedOut);
+      expect(breakers.settleForRetry(timedOut)).toMatchObject({ kind: "probe" });
+      expect(breakers.admit("single")).toBe("refused");
+
+      clock += MODEL_CALL_RULES.single.coolDownMs - 1;
+      expect(breakers.admit("single")).toBe("refused");
+      clock += 1;
+      expect(breakers.admit("single")).toMatchObject({ kind: "probe" });
     });
   });
 });
@@ -301,6 +341,9 @@ describe("given the one call that tries the model again after a cool-down", () =
     /** @scenario "A retry its caller's deadline ends keeps the cool-down its own timeout opened" */
     it("keeps the cool-down the timeout opened", async () => {
       breakers.settle({ kind: "single", admission: probeOf(), unavailable: false });
+      for (let call = 1; call < MODEL_CALL_RULES.single.failuresToOpen; call++) {
+        breakers.settle({ kind: "single", admission: { kind: "call" }, unavailable: true });
+      }
       const verdicts = ["unavailable", "unblamed"] as const;
       let attempts = 0;
 

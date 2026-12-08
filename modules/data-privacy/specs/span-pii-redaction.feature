@@ -419,7 +419,7 @@ Feature: Redacting personal data out of a span at ingestion
     When the model has not answered after 50 seconds
     Then the model invoke is aborted, not just left running in the background
     And the batch is sent to Presidio, which gets its own full 60 second timeout
-    And with its one retry, a batch of 8,000 characters or less that is not throttled and that neither answers reaches Google DLP after 160 seconds at most
+    And a batch of 8,000 characters or less that is not throttled and that neither answers reaches Google DLP after 110 seconds, or 160 when its timeout opened the breaker and was retried
     And a throttled one adds up to two minutes of waits and the time of each refused call
 
   @unit
@@ -432,8 +432,9 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: A model call that fails is tried once more before the batch goes to Presidio
     Given an organization allowlisted for the PII redaction model
-    When the one call of a batch of 8,000 characters or less times out or is refused
+    When the one call of a batch of 8,000 characters or less is refused, or is the third timeout in a row
     Then the model is tried once more with a fresh 50 second budget
+    But a timeout before the third in a row is not tried again, so the batch goes to Presidio as timeout
     And a batch the retry answers is priced once and its usage line records retried
     And the retry is the breaker's probe when the failure opened it, so its answer closes the breaker again
     And when the retry fails too, the batch is counted and logged by the first failure's reason
@@ -443,7 +444,7 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: Calls that fail together while the breaker is open are not retried
     Given many single calls of short batches in flight in this process
     When they all time out
-    Then only the call whose failure opened the breaker is tried once more, as its probe
+    Then only the call whose timeout, the third in a row, opened the breaker is tried once more, as its probe
     And every other call goes to Presidio with its own failure's reason, without a retry
 
   # ADR-207 v9: a throttle says the model is full right now, not that it is down. It comes back at
@@ -481,7 +482,7 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: A failure after a throttle gets the one retry any batch gets
     Given the call of a short batch was throttled
-    When it is sent again and times out or is refused
+    When it is sent again and is refused, or times out for the third time in a row
     Then it is tried once more
     And when that try times out or is refused too, the batch goes to Presidio with the reason throttled and the last failure as retryOutcome
 
@@ -493,7 +494,7 @@ Feature: Redacting personal data out of a span at ingestion
 
   @unit
   Scenario: A throttle on the try after a cool-down neither closes the breaker nor starts a cool-down
-    Given the two minute cool-down has passed and one short batch tries the model
+    Given the one minute cool-down has passed and one short batch tries the model
     When that try is throttled
     Then the next short batch tries the model alone, without a new cool-down
     And while that one runs, every other goes to Presidio with the reason breaker_open
@@ -501,11 +502,11 @@ Feature: Redacting personal data out of a span at ingestion
 
   @unit
   Scenario: A throttle on the retry after a timeout keeps the cool-down as the timeout opened it
-    Given a short batch timed out, which opened the breaker, and its retry is throttled
+    Given a short batch timed out, the third timeout in a row, which opened the breaker, and its retry is throttled
     When the batch has waited and is sent again as the same probe
     Then every other short batch goes to Presidio with the reason breaker_open until then
     And its answer closes the breaker
-    But when it is never answered, another batch tries the model two minutes after the timeout
+    But when it is never answered, another batch tries the model a minute after the timeout
 
   @unit
   Scenario: Long and short batches that need more calls than the model runs at once
@@ -531,17 +532,19 @@ Feature: Redacting personal data out of a span at ingestion
     Given an organization allowlisted for the PII redaction model
     When a batch goes to Presidio as too_long or unplaceable, or a short one as breaker_open
     Then the model is not tried again for it
-    And the try after a two minute cool-down is not retried when it times out or is refused
+    And the try after a one minute cool-down is not retried when it times out or is refused
 
   @unit
-  Scenario: A model that times out is skipped for two minutes
+  Scenario: A model that times out three times in a row is skipped for a minute
     Given an organization allowlisted for the PII redaction model
-    When a model call in this process times out, and so does its retry
-    Then for the next two minutes every routed batch of 8,000 characters or less goes straight to Presidio without calling the model
+    When model calls in this process time out three times in a row, with no answer between them
+    Then for the next minute every routed batch of 8,000 characters or less goes straight to Presidio without calling the model
     And each such batch logs its usage line and is counted with the reason breaker_open
-    And after two minutes one batch tries the model while the others still go to Presidio
+    And a timeout before the third goes to Presidio as timeout without a retry and does not skip the model
+    And an answer after one or two timeouts starts the count again
+    And after a minute one batch tries the model while the others still go to Presidio
     And when that try answers, every batch goes to the model again
-    And when that try times out too, the model is skipped for another two minutes
+    And when that try times out too, the model is skipped for another minute
     And a throttle, a refusal or a bad answer does not skip the model
     And a batch that set off before the timeout and answers late does not end the cool-down
 

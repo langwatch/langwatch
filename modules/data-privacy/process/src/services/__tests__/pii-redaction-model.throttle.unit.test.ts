@@ -48,6 +48,21 @@ function processOver(turns: FakeTurn[], rest: () => FakeTurn = () => "answer") {
   return { ...process, clearShort: () => process.clear(["call Ana"]) };
 }
 
+/**
+ * Two batches whose one try times out, neither retried: the next timeout opens the breaker. The
+ * clock of sends starts again after them.
+ */
+async function timeOutTwice(process: ReturnType<typeof processOver>) {
+  for (const timedOut of [process.clearShort(), process.clearShort()]) {
+    await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_TIMEOUT_MS);
+    await timedOut;
+  }
+  sentAt = [];
+}
+
+/** What a hold turn needs first to be retried: the two timeouts before the one that opens it. */
+const primedFor = (turn: "fail" | "hold"): FakeTurn[] => (turn === "hold" ? ["hold", "hold"] : []);
+
 /** The time between one send and the next. */
 const waitsBetween = () => sentAt.slice(1).map((at, index) => at - (sentAt[index] ?? 0));
 
@@ -173,14 +188,16 @@ describe("given a short batch and a full model", () => {
   describe("when the send after the throttle fails for another reason", () => {
     /** @scenario "A failure after a throttle gets the one retry any batch gets" */
     it.each(["fail", "hold"] as const)("is tried once more after a %s turn", async (turn) => {
-      const process = processOver(["throttle", turn]);
+      const primed = primedFor(turn);
+      const process = processOver([...primed, "throttle", turn]);
+      if (primed.length > 0) await timeOutTwice(process);
 
       const cleared = process.clearShort();
       await vi.advanceTimersByTimeAsync(1_000 + PII_REDACTION_MODEL_TIMEOUT_MS);
 
       await expect(cleared).resolves.toEqual(MASKED);
       expect(sentAt).toHaveLength(3);
-      expect(process.fallbacks).toEqual([]);
+      expect(process.fallbacks).toEqual(primed.map(() => "timeout"));
     });
 
     /** @scenario "A failure after a throttle gets the one retry any batch gets" */
@@ -190,15 +207,17 @@ describe("given a short batch and a full model", () => {
     ] as const)(
       "goes to Presidio after two $turn turns, as throttled",
       async ({ turn, retryOutcome }) => {
-        const process = processOver(["throttle", turn, "throttle", turn], () => "answer");
+        const primed = primedFor(turn);
+        const process = processOver([...primed, "throttle", turn, "throttle", turn]);
+        if (primed.length > 0) await timeOutTwice(process);
 
         const cleared = process.clearShort();
         await vi.advanceTimersByTimeAsync(PAST_EVERY_WAIT_MS);
 
         await expect(cleared).resolves.toEqual([PRESIDIO_MASK]);
         expect(sentAt).toHaveLength(4);
-        expect(process.fallbacks).toEqual(["throttled"]);
-        expect(process.usage[0]).toMatchObject({ retried: true, retryOutcome });
+        expect(process.fallbacks).toEqual([...primed.map(() => "timeout"), "throttled"]);
+        expect(process.usage[primed.length]).toMatchObject({ retried: true, retryOutcome });
       },
     );
   });
@@ -206,7 +225,8 @@ describe("given a short batch and a full model", () => {
   describe("when another batch times out and opens the breaker during its wait", () => {
     /** @scenario "A throttled short batch that finds the breaker open after its wait goes to Presidio" */
     it("is not sent again and goes to Presidio as throttled", async () => {
-      const process = processOver(["hold", "throttle", "hold"]);
+      const process = processOver(["hold", "hold", "hold", "throttle", "hold"]);
+      await timeOutTwice(process);
       const timingOut = process.clearShort();
       await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_TIMEOUT_MS - 500);
       const throttled = process.clearShort();
@@ -214,23 +234,24 @@ describe("given a short batch and a full model", () => {
 
       await expect(throttled).resolves.toEqual([PRESIDIO_MASK]);
       expect(sentAt).toHaveLength(3);
-      expect(process.fallbacks).toEqual(["throttled"]);
-      expect(process.usage[0]).not.toHaveProperty("retried");
+      expect(process.fallbacks).toEqual(["timeout", "timeout", "throttled"]);
+      expect(process.usage[2]).not.toHaveProperty("retried");
 
       await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_TIMEOUT_MS);
       await timingOut;
-      expect(process.fallbacks).toEqual(["throttled", "timeout"]);
+      expect(process.fallbacks).toEqual(["timeout", "timeout", "throttled", "timeout"]);
     });
   });
 });
 
 describe("given a model skipped after a timeout", () => {
-  /** One batch that timed out on both tries, and its cool-down passed. */
+  /** Three timeouts in a row opened the breaker, its probe timed out too; its cool-down passed. */
   const afterCoolDown = async (turns: FakeTurn[]) => {
-    const process = processOver(["hold", "hold", ...turns]);
-    const timedOut = process.clearShort();
+    const process = processOver(["hold", "hold", "hold", "hold", ...turns]);
+    await timeOutTwice(process);
+    const opening = process.clearShort();
     await vi.advanceTimersByTimeAsync(2 * PII_REDACTION_MODEL_TIMEOUT_MS);
-    await timedOut;
+    await opening;
     await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs);
     sentAt = [];
     return process;
@@ -248,7 +269,7 @@ describe("given a model skipped after a timeout", () => {
       await expect(process.clearShort()).resolves.toEqual([PRESIDIO_MASK]);
 
       expect(sentAt).toHaveLength(2);
-      expect(process.fallbacks).toEqual(["timeout", "breaker_open"]);
+      expect(process.fallbacks).toEqual(["timeout", "timeout", "timeout", "breaker_open"]);
       await vi.advanceTimersByTimeAsync(800);
       await expect(next).resolves.toEqual(MASKED);
       await expect(throttled).resolves.toEqual(MASKED);
@@ -266,16 +287,17 @@ describe("given a model skipped after a timeout", () => {
       expect(waitsBetween()).toEqual([1_000, 2_000, 4_000]);
       const together = [process.clearShort(), process.clearShort()];
       await expect(Promise.all(together)).resolves.toEqual([MASKED, MASKED]);
-      expect(process.fallbacks).toEqual(["timeout"]);
+      expect(process.fallbacks).toEqual(["timeout", "timeout", "timeout"]);
     });
   });
 });
 
-describe("given a short batch whose timeout opened the breaker", () => {
+describe("given a short batch whose timeout, the third in a row, opened the breaker", () => {
   describe("when its retry is throttled and then answered", () => {
     /** @scenario "A throttle on the retry after a timeout keeps the cool-down as the timeout opened it" */
     it("stays the one try, and its answer closes the breaker", async () => {
-      const process = processOver(["hold", "throttle", "throttle"]);
+      const process = processOver(["hold", "hold", "hold", "throttle", "throttle"]);
+      await timeOutTwice(process);
 
       const timedOut = process.clearShort();
       await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_TIMEOUT_MS + 2_000);
@@ -285,29 +307,42 @@ describe("given a short batch whose timeout opened the breaker", () => {
 
       await expect(timedOut).resolves.toEqual(MASKED);
       await expect(process.clearShort()).resolves.toEqual(MASKED);
-      expect(process.fallbacks).toEqual(["breaker_open"]);
+      expect(process.fallbacks).toEqual(["timeout", "timeout", "breaker_open"]);
     });
   });
 
   describe("when its retry is throttled for as long as it waits", () => {
     /** @scenario "A throttle on the retry after a timeout keeps the cool-down as the timeout opened it" */
-    it("does not extend the cool-down, which ends two minutes after the timeout", async () => {
+    it("does not extend the cool-down, which ends a minute after the timeout", async () => {
       jitter = 0.5;
-      let full = true;
-      const process = processOver(["hold"], () => (full ? "throttle" : "answer"));
+      const process = processOver(["hold", "hold", "hold"], () => "throttle");
+      await timeOutTwice(process);
 
       const timedOut = process.clearShort();
       await vi.advanceTimersByTimeAsync(
         PII_REDACTION_MODEL_TIMEOUT_MS + MODEL_CALL_RULES.single.coolDownMs - 1,
       );
       await expect(process.clearShort()).resolves.toEqual([PRESIDIO_MASK]);
+      const sends = sentAt.length;
       await vi.advanceTimersByTimeAsync(1);
-      await expect(timedOut).resolves.toEqual([PRESIDIO_MASK]);
-      full = false;
 
-      await expect(process.clearShort()).resolves.toEqual(MASKED);
-      expect(process.fallbacks).toEqual(["breaker_open", "timeout"]);
-      expect(process.usage.at(-2)).toMatchObject({ outcome: "timeout", retryOutcome: "throttled" });
+      // The cool-down is over while the retry still waits: the next batch tries the model.
+      const next = process.clearShort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sentAt).toHaveLength(sends + 1);
+      await vi.advanceTimersByTimeAsync(PAST_EVERY_WAIT_MS);
+      await expect(timedOut).resolves.toEqual([PRESIDIO_MASK]);
+      await expect(next).resolves.toEqual([PRESIDIO_MASK]);
+      expect(process.fallbacks).toEqual([
+        "timeout",
+        "timeout",
+        "breaker_open",
+        "timeout",
+        "throttled",
+      ]);
+      expect(process.usage).toContainEqual(
+        expect.objectContaining({ outcome: "timeout", retryOutcome: "throttled" }),
+      );
     });
   });
 });

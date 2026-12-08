@@ -358,6 +358,21 @@ const strictBatch = (
   projectId,
 });
 
+/** Clears `batches` short batches one after another, each given both tries' time caps. */
+async function clearOneByOne({
+  analysis,
+  batches,
+}: {
+  analysis: PiiAnalysisService;
+  batches: number;
+}): Promise<void> {
+  for (let batch = 0; batch < batches; batch++) {
+    const cleared = analysis.clearPresidio(strictBatch());
+    await vi.advanceTimersByTimeAsync(2 * PII_REDACTION_MODEL_TIMEOUT_MS);
+    await expect(cleared).resolves.toEqual(["call [PERSON]"]);
+  }
+}
+
 /** A resolved policy at the given PII level, capturing every category. */
 function policyAt({
   level,
@@ -1002,20 +1017,15 @@ describe("PiiRedactionModelService", () => {
         presidio.answerWith(anonymized("call <PERSON>"));
 
         const cleared = analysis.clearPresidio(strictBatch());
-        await vi.advanceTimersByTimeAsync(2 * PII_REDACTION_MODEL_TIMEOUT_MS);
+        await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_TIMEOUT_MS);
         await cleared;
 
         expect(fallbacks).toEqual(["timeout"]);
         expect(usage).toHaveLength(1);
         expect(usage[0]!.level).toBe("warn");
-        expect(usage[0]!.fields).toMatchObject({
-          outcome: "timeout",
-          errorName: "AbortError",
-          retried: true,
-        });
-        expect(usage[0]!.fields.durationMs).toBeGreaterThanOrEqual(
-          2 * PII_REDACTION_MODEL_TIMEOUT_MS,
-        );
+        expect(usage[0]!.fields).toMatchObject({ outcome: "timeout", errorName: "AbortError" });
+        expect(usage[0]!.fields).not.toHaveProperty("retried");
+        expect(usage[0]!.fields.durationMs).toBeGreaterThanOrEqual(PII_REDACTION_MODEL_TIMEOUT_MS);
       });
     });
 
@@ -1274,11 +1284,16 @@ describe("PiiRedactionModelService", () => {
       });
       presidio.answerWith(anonymized("call <PERSON>"));
       presidio.answerWith(anonymized("call <PERSON>"));
+      presidio.answerWith(anonymized("call <PERSON>"));
+      presidio.answerWith(anonymized("call <PERSON>"));
 
+      // The third timeout in a row opens the breaker; its retry, the probe, times out too.
+      await analysis.clearPresidio(strictBatch());
+      await analysis.clearPresidio(strictBatch());
       await analysis.clearPresidio(strictBatch());
       await analysis.clearPresidio(strictBatch());
 
-      expect(fallbacks).toEqual(["timeout", "breaker_open"]);
+      expect(fallbacks).toEqual(["timeout", "timeout", "timeout", "breaker_open"]);
       expect(priced).toEqual([]);
     });
 
@@ -1419,18 +1434,14 @@ describe("PiiRedactionModelService", () => {
 
         await vi.advanceTimersByTimeAsync(1);
         expect(lambda.signals[0]!.aborted).toBe(true);
-        // Tried once more with a fresh 50 s (ADR-207 v6), then Presidio.
-        expect(lambda.signals).toHaveLength(2);
-        expect(sent(presidio)).toHaveLength(0);
-
-        await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_TIMEOUT_MS);
-        expect(lambda.signals[1]!.aborted).toBe(true);
+        // A timeout that leaves the breaker closed is not tried again (ADR-207 v11).
         await expect(cleared).resolves.toEqual(["call [PERSON]"]);
+        expect(lambda.signals).toHaveLength(1);
         expect(sent(presidio)).toHaveLength(1);
       });
 
       /** @scenario "A slow model call is aborted at 50 seconds" */
-      it("gives Presidio its own full timeout, so DLP is reached after 160 seconds at most", async () => {
+      it("gives Presidio its own full timeout, so DLP is reached after 110 seconds", async () => {
         vi.useFakeTimers();
         expect(PII_REDACTION_MODEL_TIMEOUT_MS).toBe(50_000);
         expect(DATA_PRIVACY_PRESIDIO_TIMEOUT_MS).toBe(60_000);
@@ -1457,8 +1468,9 @@ describe("PiiRedactionModelService", () => {
           mainMethod: "presidio",
           projectId: PROJECT_ID,
         });
-        await vi.advanceTimersByTimeAsync(2 * PII_REDACTION_MODEL_TIMEOUT_MS);
-        expect(lambda.signals[1]!.aborted).toBe(true);
+        await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_TIMEOUT_MS);
+        expect(lambda.signals).toHaveLength(1);
+        expect(lambda.signals[0]!.aborted).toBe(true);
         expect(slowPresidio.signals).toHaveLength(1);
 
         await vi.advanceTimersByTimeAsync(DATA_PRIVACY_PRESIDIO_TIMEOUT_MS - 1);
@@ -1671,33 +1683,52 @@ describe("PiiRedactionModelService", () => {
       return { ...context, model };
     }
 
-    /** One batch that waits out the time cap on each try (two, or one for a probe). */
+    /** One batch that waits out the time cap per try, two when its timeout opens the breaker. */
     async function timeOut(analysis: PiiAnalysisService, tries = 2) {
       const cleared = analysis.clearPresidio(strictBatch());
       await vi.advanceTimersByTimeAsync(tries * PII_REDACTION_MODEL_TIMEOUT_MS);
       await expect(cleared).resolves.toEqual(["call [PERSON]"]);
     }
 
-    /** @scenario "A model that times out is skipped for two minutes" */
+    /** The four model turns of `openBreaker`: every one of them times out. */
+    const OPENING_TIMEOUTS: ModelTurn[] = Array.from({ length: 4 }, () => ({ kind: "hang" }));
+
+    /** Two batches whose one try times out: not retried, so the next timeout opens the breaker. */
+    async function timeOutTwice(analysis: PiiAnalysisService) {
+      await timeOut(analysis, 1);
+      await timeOut(analysis, 1);
+    }
+
+    /**
+     * Opens the single-call breaker: two batches time out on their one try, the third timeout in a
+     * row opens it, and that batch's retry, the cool-down's probe, times out too.
+     */
+    async function openBreaker(analysis: PiiAnalysisService) {
+      await timeOutTwice(analysis);
+      await timeOut(analysis);
+    }
+
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
     it("sends the next batches to Presidio without calling the model", async () => {
       const { analysis, model, presidio, sent, fallbacks, usage } = setupWith([
-        { kind: "hang" },
-        { kind: "hang" },
+        ...OPENING_TIMEOUTS,
       ]);
 
-      await timeOut(analysis);
+      await openBreaker(analysis);
       await expect(analysis.clearPresidio(strictBatch())).resolves.toEqual(["call [PERSON]"]);
       await expect(analysis.clearPresidio(strictBatch())).resolves.toEqual(["call [PERSON]"]);
 
-      expect(model.batches).toHaveLength(2);
-      expect(sent(presidio)).toHaveLength(3);
-      expect(fallbacks).toEqual(["timeout", "breaker_open", "breaker_open"]);
+      expect(model.batches).toHaveLength(4);
+      expect(sent(presidio)).toHaveLength(5);
+      expect(fallbacks).toEqual(["timeout", "timeout", "timeout", "breaker_open", "breaker_open"]);
       expect(usage.map((line) => line.fields.outcome)).toEqual([
+        "timeout",
+        "timeout",
         "timeout",
         "breaker_open",
         "breaker_open",
       ]);
-      expect(usage[1]).toEqual({
+      expect(usage[3]).toEqual({
         level: "info",
         message: "PII redaction model call",
         fields: {
@@ -1713,34 +1744,64 @@ describe("PiiRedactionModelService", () => {
       expect(JSON.stringify(usage)).not.toContain("Ana");
     });
 
-    /** @scenario "A model that times out is skipped for two minutes" */
-    it("keeps skipping the model until the cool-down has passed", async () => {
-      expect(MODEL_CALL_RULES.single.coolDownMs).toBe(120_000);
-      const { analysis, model } = setupWith([
-        { kind: "hang" },
-        { kind: "hang" },
-        { kind: "answer" },
-      ]);
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
+    it.each([
+      {
+        timeouts: 1,
+        // A batch that times out, one that is answered, then two that time out.
+        turns: [{ kind: "hang" }, { kind: "answer" }, { kind: "hang" }, { kind: "hang" }],
+        batches: 5,
+        fallbacks: ["timeout", "timeout", "timeout"],
+      },
+      {
+        timeouts: 2,
+        // Two batches that time out, one that is answered, then two that time out.
+        turns: [
+          { kind: "hang" },
+          { kind: "hang" },
+          { kind: "answer" },
+          { kind: "hang" },
+          { kind: "hang" },
+        ],
+        batches: 6,
+        fallbacks: ["timeout", "timeout", "timeout", "timeout"],
+      },
+    ] as { timeouts: number; turns: ModelTurn[]; batches: number; fallbacks: string[] }[])(
+      "keeps calling the model after $timeouts timeouts and an answer, which counts from zero again",
+      async ({ turns, batches, fallbacks: expected }) => {
+        const { analysis, model, fallbacks } = setupWith(turns);
+        const sentTurns = turns.length;
 
-      await timeOut(analysis);
+        await clearOneByOne({ analysis, batches });
+
+        expect(model.batches).toHaveLength(sentTurns + 1);
+        expect(fallbacks).toEqual(expected);
+      },
+    );
+
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
+    it("keeps skipping the model until the cool-down has passed", async () => {
+      expect(MODEL_CALL_RULES.single.coolDownMs).toBe(60_000);
+      const { analysis, model } = setupWith([...OPENING_TIMEOUTS, { kind: "answer" }]);
+
+      await openBreaker(analysis);
       await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs - 1);
       await analysis.clearPresidio(strictBatch());
-      expect(model.batches).toHaveLength(2);
+      expect(model.batches).toHaveLength(4);
 
       await vi.advanceTimersByTimeAsync(1);
       await analysis.clearPresidio(strictBatch());
-      expect(model.batches).toHaveLength(3);
+      expect(model.batches).toHaveLength(5);
     });
 
-    /** @scenario "A model that times out is skipped for two minutes" */
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
     it("lets one batch try the model after the cool-down while the others skip it", async () => {
       const { analysis, model, fallbacks } = setupWith([
-        { kind: "hang" },
-        { kind: "hang" },
+        ...OPENING_TIMEOUTS,
         { kind: "answer", afterMs: 1_000 },
       ]);
 
-      await timeOut(analysis);
+      await openBreaker(analysis);
       await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs);
       const batches = [
         analysis.clearPresidio(strictBatch()),
@@ -1754,74 +1815,69 @@ describe("PiiRedactionModelService", () => {
         ["call [PERSON]"],
       ]);
 
-      expect(model.batches).toHaveLength(3);
-      expect(fallbacks).toEqual(["timeout", "breaker_open", "breaker_open"]);
+      expect(model.batches).toHaveLength(5);
+      expect(fallbacks).toEqual(["timeout", "timeout", "timeout", "breaker_open", "breaker_open"]);
     });
 
-    /** @scenario "A model that times out is skipped for two minutes" */
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
     it("sends every batch to the model again once the try succeeds", async () => {
-      const { analysis, model, fallbacks } = setupWith([{ kind: "hang" }, { kind: "hang" }]);
+      const { analysis, model, fallbacks } = setupWith([...OPENING_TIMEOUTS]);
 
-      await timeOut(analysis);
+      await openBreaker(analysis);
       await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs);
       await analysis.clearPresidio(strictBatch());
       await analysis.clearPresidio(strictBatch());
       await analysis.clearPresidio(strictBatch());
 
-      expect(model.batches).toHaveLength(5);
-      expect(fallbacks).toEqual(["timeout"]);
+      expect(model.batches).toHaveLength(7);
+      expect(fallbacks).toEqual(["timeout", "timeout", "timeout"]);
     });
 
-    /** @scenario "A model that times out is skipped for two minutes" */
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
     /** @scenario "A batch that is too long, unplaceable or met by an open breaker is not retried" */
     it("skips the model for another cool-down when the try times out too", async () => {
-      const { analysis, model, fallbacks } = setupWith([
-        { kind: "hang" },
-        { kind: "hang" },
-        { kind: "hang" },
-      ]);
+      const { analysis, model, fallbacks } = setupWith([...OPENING_TIMEOUTS, { kind: "hang" }]);
 
-      await timeOut(analysis);
+      await openBreaker(analysis);
       await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs);
       // The try after a cool-down is a probe: it is never retried.
       await timeOut(analysis, 1);
       await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs - 1);
       await analysis.clearPresidio(strictBatch());
-      expect(model.batches).toHaveLength(3);
+      expect(model.batches).toHaveLength(5);
 
       await vi.advanceTimersByTimeAsync(1);
       await analysis.clearPresidio(strictBatch());
-      expect(model.batches).toHaveLength(4);
-      expect(fallbacks).toEqual(["timeout", "timeout", "breaker_open"]);
+      expect(model.batches).toHaveLength(6);
+      expect(fallbacks).toEqual(["timeout", "timeout", "timeout", "timeout", "breaker_open"]);
     });
 
     it("tries the model again a cool-down after a try that never settles", async () => {
-      const { analysis, model } = setupWith([
-        { kind: "hang" },
-        { kind: "hang" },
-        { kind: "stall" },
-      ]);
+      const { analysis, model } = setupWith([...OPENING_TIMEOUTS, { kind: "stall" }]);
 
-      await timeOut(analysis);
+      await openBreaker(analysis);
       await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs);
       void analysis.clearPresidio(strictBatch());
       await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs - 1);
       await analysis.clearPresidio(strictBatch());
-      expect(model.batches).toHaveLength(3);
+      expect(model.batches).toHaveLength(5);
 
       await vi.advanceTimersByTimeAsync(1);
       await analysis.clearPresidio(strictBatch());
-      expect(model.batches).toHaveLength(4);
+      expect(model.batches).toHaveLength(6);
     });
 
-    /** @scenario "A model that times out is skipped for two minutes" */
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
     it("keeps skipping when a batch sent before the timeout answers late", async () => {
       const { analysis, model, fallbacks } = setupWith([
+        { kind: "hang" },
+        { kind: "hang" },
         { kind: "hang" },
         { kind: "answer", afterMs: 45_000 },
         { kind: "hang" },
       ]);
 
+      await timeOutTwice(analysis);
       const timedOut = analysis.clearPresidio(strictBatch());
       await vi.advanceTimersByTimeAsync(20_000);
       const late = analysis.clearPresidio(strictBatch());
@@ -1831,11 +1887,11 @@ describe("PiiRedactionModelService", () => {
       await timedOut;
       await analysis.clearPresidio(strictBatch());
 
-      expect(model.batches).toHaveLength(3);
-      expect(fallbacks).toEqual(["timeout", "breaker_open"]);
+      expect(model.batches).toHaveLength(5);
+      expect(fallbacks).toEqual(["timeout", "timeout", "timeout", "breaker_open"]);
     });
 
-    /** @scenario "A model that times out is skipped for two minutes" */
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
     it("still calls the model after a throttle, which is not a timeout", async () => {
       const { analysis, model, fallbacks } = setupWith([{ kind: "throttle" }]);
 
@@ -1848,7 +1904,7 @@ describe("PiiRedactionModelService", () => {
       expect(fallbacks).toEqual([]);
     });
 
-    /** @scenario "A model that times out is skipped for two minutes" */
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
     it("still calls the model after a refusal, which is not a timeout", async () => {
       const { analysis, model, fallbacks } = setupWith([{ kind: "refuse" }, { kind: "refuse" }]);
 
@@ -1859,45 +1915,48 @@ describe("PiiRedactionModelService", () => {
       expect(fallbacks).toEqual(["error"]);
     });
 
-    /** @scenario "A model that times out is skipped for two minutes" */
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
     it("closes after a try the model refuses, since it answered in time", async () => {
-      const { analysis, model, fallbacks } = setupWith([
-        { kind: "hang" },
-        { kind: "hang" },
-        { kind: "refuse" },
-      ]);
+      const { analysis, model, fallbacks } = setupWith([...OPENING_TIMEOUTS, { kind: "refuse" }]);
 
-      await timeOut(analysis);
+      await openBreaker(analysis);
       await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs);
       await analysis.clearPresidio(strictBatch());
       await analysis.clearPresidio(strictBatch());
 
-      expect(model.batches).toHaveLength(4);
-      expect(fallbacks).toEqual(["timeout", "error"]);
+      expect(model.batches).toHaveLength(6);
+      expect(fallbacks).toEqual(["timeout", "timeout", "timeout", "error"]);
     });
 
     /** @scenario "A model call that fails is tried once more before the batch goes to Presidio" */
     it.each([
+      // Only the third timeout in a row is retried, as the probe of the cool-down it opened.
       {
-        cause: "timeout",
+        cause: "third timeout in a row",
         first: { kind: "hang" } as ModelTurn,
         waitMs: PII_REDACTION_MODEL_TIMEOUT_MS,
+        before: 2,
       },
-      { cause: "refusal", first: { kind: "refuse" } as ModelTurn, waitMs: 0 },
+      { cause: "refusal", first: { kind: "refuse" } as ModelTurn, waitMs: 0, before: 0 },
     ])(
       "answers from the retry after a $cause, priced once and logged as retried",
-      async ({ first, waitMs }) => {
-        const { analysis, model, fallbacks, usage, priced, pressure } = setupWith([first]);
+      async ({ first, waitMs, before }) => {
+        const earlier: ModelTurn[] = Array.from({ length: before }, () => ({ kind: "hang" }));
+        const { analysis, model, fallbacks, usage, priced, pressure } = setupWith([
+          ...earlier,
+          first,
+        ]);
+        if (before > 0) await timeOutTwice(analysis);
 
         const cleared = analysis.clearPresidio(strictBatch());
         await vi.advanceTimersByTimeAsync(waitMs);
         await expect(cleared).resolves.toEqual(["call [PERSON]"]);
         await analysis.clearPresidio(strictBatch());
 
-        expect(model.batches).toHaveLength(3);
-        expect(fallbacks).toEqual([]);
-        expect(usage[0]!.fields).toMatchObject({ outcome: "ok", retried: true });
-        expect(usage[1]!.fields).not.toHaveProperty("retried");
+        expect(model.batches).toHaveLength(before + 3);
+        expect(fallbacks).toEqual(earlier.map(() => "timeout"));
+        expect(usage[before]!.fields).toMatchObject({ outcome: "ok", retried: true });
+        expect(usage[before + 1]!.fields).not.toHaveProperty("retried");
         expect(priced).toHaveLength(2);
         expect(pressure).toEqual(["retry", "retry_succeeded"]);
       },
@@ -1905,12 +1964,18 @@ describe("PiiRedactionModelService", () => {
 
     /** @scenario "A model call that fails is tried once more before the batch goes to Presidio" */
     it("counts a batch whose retry fails too by its first failure, logging the retry's apart", async () => {
-      const { analysis, fallbacks, usage } = setupWith([{ kind: "hang" }, { kind: "refuse" }]);
+      const { analysis, fallbacks, usage } = setupWith([
+        { kind: "hang" },
+        { kind: "hang" },
+        { kind: "hang" },
+        { kind: "refuse" },
+      ]);
 
+      await timeOutTwice(analysis);
       await timeOut(analysis, 1);
 
-      expect(fallbacks).toEqual(["timeout"]);
-      expect(usage[0]!.fields).toMatchObject({
+      expect(fallbacks).toEqual(["timeout", "timeout", "timeout"]);
+      expect(usage[2]!.fields).toMatchObject({
         outcome: "timeout",
         errorName: "AbortError",
         retried: true,
@@ -1920,9 +1985,9 @@ describe("PiiRedactionModelService", () => {
 
     /** @scenario "A batch that is too long, unplaceable or met by an open breaker is not retried" */
     it("logs a long batch as too_long, not breaker_open, while the model is skipped", async () => {
-      const { analysis, fallbacks } = setupWith([{ kind: "hang" }, { kind: "hang" }]);
+      const { analysis, fallbacks } = setupWith([...OPENING_TIMEOUTS]);
 
-      await timeOut(analysis);
+      await openBreaker(analysis);
       await analysis.clearPresidio({
         texts: ["a".repeat(8_001)],
         piiRedactionLevel: "STRICT",
@@ -1930,7 +1995,7 @@ describe("PiiRedactionModelService", () => {
         projectId: PROJECT_ID,
       });
 
-      expect(fallbacks).toEqual(["timeout", "too_long"]);
+      expect(fallbacks).toEqual(["timeout", "timeout", "timeout", "too_long"]);
     });
   });
 });
