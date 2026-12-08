@@ -358,6 +358,11 @@ function longToken(length: number): string {
 
 describe("PiiRedactionModelService, a whitespace-free value across a hard cut (ADR-207 v13)", () => {
   const CUT = PII_REDACTION_MODEL_PIECE_CHARACTERS;
+  /** Where `inRun` starts its run: under half a piece in, so the first cut is a hard one. */
+  const RUN_START = 1_500;
+
+  /** `run` after prose from `RUN_START`, then more prose: no whitespace near the first cut. */
+  const inRun = (run: string) => `${filler(RUN_START - 1)} ${run} ${filler(6_000, 50_000)}`;
 
   /**
    * Where a value of `length` starts so it crosses the first cut: its edges and the cut's
@@ -390,14 +395,26 @@ describe("PiiRedactionModelService, a whitespace-free value across a hard cut (A
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
   it.each([150, 201, 262, 1_000, 2_000])(
-    "masks a %i-character value inside minified text across the first cut",
+    "masks a %i-character value in a minified run that fits a piece, across the first cut",
     async (length) => {
       const value = longToken(length);
-      for (const at of offsetsAcross(length)) {
-        await expectMasked({ text: `${"x".repeat(at)}${value}${"y".repeat(12_000 - at)}`, value });
+      for (const at of offsetsAcross(length).filter(
+        (at) => at >= RUN_START && at + length <= RUN_START + 3_900,
+      )) {
+        const before = at - RUN_START;
+        const run = `${"x".repeat(before)}${value}${"y".repeat(3_900 - before - length)}`;
+        await expectMasked({ text: inRun(run), value });
       }
     },
   );
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("masks a 200-character value in a run longer than a piece, as before", async () => {
+    const value = longToken(200);
+    for (const at of offsetsAcross(200)) {
+      await expectMasked({ text: `${"x".repeat(at)}${value}${"y".repeat(12_000 - at)}`, value });
+    }
+  });
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
   it.each([2_100, 4_000])(
@@ -415,8 +432,9 @@ describe("PiiRedactionModelService, a whitespace-free value across a hard cut (A
     // 5 + 28 x 9 + 5 code units: the slice ends after "Okon", on a whole character.
     const value = `Jos\u00e9:${"\u{1F600}Okonkwo".repeat(40)}`.slice(0, 262);
     for (const at of offsetsAcross(value.length)) {
-      const pad = "\u{1F642}".repeat(Math.floor(at / 2)) + "z".repeat(at % 2);
-      await expectMasked({ text: `${pad}${value}${"\u{1F642}".repeat(6_000)}`, value });
+      const before = at - RUN_START;
+      const pad = "\u{1F642}".repeat(Math.floor(before / 2)) + "z".repeat(before % 2);
+      await expectMasked({ text: inRun(`${pad}${value}${"\u{1F642}".repeat(400)}`), value });
     }
   });
 
@@ -424,10 +442,13 @@ describe("PiiRedactionModelService, a whitespace-free value across a hard cut (A
   it("masks a 262-character value in escaped JSON with no spaces across the cut", async () => {
     const value = `\\"where\\":\\"${longToken(262 - 14)}\\"`;
     const record = (k: number) => `\\"field_${k}\\":\\"value_${k}\\",`;
-    const padding = Array.from({ length: 1_000 }, (_, k) => record(k)).join("");
+    const padding = Array.from({ length: 300 }, (_, k) => record(k)).join("");
     for (const at of offsetsAcross(value.length)) {
-      const text = `{"note":"${padding.slice(0, at - 9)}${value}${padding.slice(0, 10_000)}"}`;
-      await expectMasked({ text, value });
+      const head = padding.slice(0, at - RUN_START - 9);
+      await expectMasked({
+        text: inRun(`{"note":"${head}${value}${padding.slice(0, 1_000)}"}`),
+        value,
+      });
     }
   });
 });

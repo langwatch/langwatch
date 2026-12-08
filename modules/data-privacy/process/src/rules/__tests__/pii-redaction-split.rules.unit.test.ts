@@ -205,7 +205,15 @@ describe("planSpan", () => {
 });
 
 const PIECE = PII_REDACTION_MODEL_PIECE_CHARACTERS;
-const HALF_PIECE = PIECE / 2;
+/** Where `inRun` starts its run: under half a piece in, so the first cut is a hard one. */
+const RUN_START = 1_500;
+/** A run that fits a piece and holds the first cut. */
+const RUN = 3_900;
+
+/** `run` after prose, from `RUN_START`, then `tail`: no whitespace near the first cut. */
+function inRun(run: string, tail = ` ${filler(6_000, 50_000)}`): string {
+  return `${filler(RUN_START - 1)} ${run}${tail}`;
+}
 const LOCATION = formatPiiMarker("LOCATION");
 
 const cutPiecesOf = (text: string) => splitCalls([text]).flatMap((call) => call.pieces);
@@ -276,33 +284,19 @@ function isHeldWhole({
 
 describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13)", () => {
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
-  it.each([150, 201, 262, 1_000, 2_000])(
-    "masks a %i-character value in minified text at every offset across the first two cuts",
+  it.each([150, 201, 262, 1_000, 2_000, 2_100])(
+    "masks a %i-character value in a run that fits a piece, at every offset across the cut",
     (length) => {
       const value = longToken(length);
-      for (const cut of [PIECE, PIECE + HALF_PIECE]) {
-        for (let at = cut - length - 2; at <= cut + 2; at++) {
-          const text = `${"x".repeat(at)}${value}${"y".repeat(9_000 - at)}`;
-          expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
-        }
+      const first = Math.max(RUN_START, PIECE - length - 2);
+      for (let at = first; at <= Math.min(PIECE + 2, RUN_START + RUN - length); at++) {
+        const before = at - RUN_START;
+        const text = inRun(`${"x".repeat(before)}${value}${"y".repeat(RUN - before - length)}`);
+        expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
       }
     },
     30_000,
   );
-
-  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
-  it("holds every whitespace-free window of half a piece whole in one piece, in a run of any length", () => {
-    for (const run of [2_100, 4_000, 4_001, 9_000, 20_000]) {
-      const text = `${filler(1_500)} ${"q".repeat(run)} ${filler(6_000, 9_000)}`;
-      const pieces = cutPiecesOf(text);
-      const runStart = 1_501;
-      for (let at = runStart; at + HALF_PIECE <= runStart + run; at++) {
-        const holds = isHeldWhole({ pieces, from: at, to: at + HALF_PIECE });
-        expect({ run, at, holds }).toEqual({ run, at, holds: true });
-      }
-      expectSendable(text);
-    }
-  });
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
   it.each([150, 201, 262, 1_000, 2_100, 4_000])(
@@ -321,8 +315,9 @@ describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13
   it("masks a value of emoji across a cut of emoji at every offset, cutting no emoji in half", () => {
     const value = `Jos\u00e9:${"\u{1F600}Okonkwo".repeat(40)}`.slice(0, 262);
     for (let at = PIECE - value.length - 4; at <= PIECE + 4; at++) {
-      const pad = "\u{1F642}".repeat(Math.floor(at / 2)) + "z".repeat(at % 2);
-      const text = `${pad}${value}${"\u{1F642}".repeat(6_000)}`;
+      const before = at - RUN_START;
+      const pad = "\u{1F642}".repeat(Math.floor(before / 2)) + "z".repeat(before % 2);
+      const text = inRun(`${pad}${value}${"\u{1F642}".repeat(400)}`);
       expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
       expectSendable(text);
     }
@@ -332,10 +327,28 @@ describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13
   it("masks a value in escaped JSON with no spaces at every offset across the cut", () => {
     const value = `\\"where\\":\\"${longToken(262 - 14)}\\"`;
     const record = (k: number) => `\\"field_${k}\\":\\"value_${k}\\",`;
-    const padding = Array.from({ length: 1_000 }, (_, k) => record(k)).join("");
+    const padding = Array.from({ length: 300 }, (_, k) => record(k)).join("");
     for (let at = PIECE - value.length - 2; at <= PIECE + 2; at++) {
-      const text = `{"note":"${padding.slice(0, at - 9)}${value}${padding.slice(0, 10_000)}"}`;
+      const head = padding.slice(0, at - RUN_START - 9);
+      const text = inRun(`{"note":"${head}${value}${padding.slice(0, 1_000)}"}`);
       expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
+    }
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("repeats 200 characters inside a run longer than a piece, as for any long blob", () => {
+    for (const run of [4_001, 9_000, 20_000]) {
+      const text = inRun("q".repeat(run));
+      const pieces = cutPiecesOf(text);
+      const insideRun = pieces
+        .slice(1)
+        .filter((piece, i) => pieces[i]!.end < RUN_START + run && piece.start > RUN_START);
+      for (const piece of insideRun) {
+        const before = pieces[pieces.indexOf(piece) - 1]!;
+        expect(before.end - piece.start).toBe(200);
+      }
+      expect(insideRun.length).toBeGreaterThan(0);
+      expectSendable(text);
     }
   });
 
@@ -374,29 +387,32 @@ describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13
   });
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
-  it("starts a few characters on where the half-piece start would make the piece a JSON string", () => {
-    // From 2,000, the half-piece start, to the text's end is one JSON string literal (pre_json),
-    // and the token starts before 3,800, where the 200-character overlap would start.
+  it("starts a few characters on where the run's start would make the piece a JSON string", () => {
+    // From the run's start to the text's end is one JSON string literal (pre_json), and the
+    // token starts before 3,800, where the 200-character overlap would start.
     const unit = String.raw`\"k\":\"v\",`;
     const value = longToken(262);
-    const text = `${"x".repeat(2_000)}"${unit.repeat(145)}${value}${unit.repeat(80)}"`;
+    const text = inRun(`"${unit.repeat(187)}${value}${unit.repeat(20)}"`, "");
     const texts = [text, "y ".repeat(2_500)];
     const pieces = splitCalls(texts).flatMap((call) => call.pieces);
     const answers: PieceAnswer[] = pieces.map((piece) =>
       answerOf({ text: texts[piece.text]!, value, piece }),
     );
 
-    expect(piecePlacementOf(text.slice(2_000))).toBe("pre_json");
+    expect(piecePlacementOf(text.slice(RUN_START))).toBe("pre_json");
     expect(text.indexOf(value)).toBeLessThan(PIECE - 200);
+    expect(text.indexOf(value) + value.length).toBeGreaterThan(PIECE);
     expect(clearedTextsOf({ texts, answers })).toEqual([text.replace(value, LOCATION), null]);
   });
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
-  it("ends a 1,000,000-character text with no whitespace in pieces that move half a piece at least", () => {
+  it("cuts a 1,000,000-character text with no whitespace into as many pieces as before", () => {
     const text = "x".repeat(1_000_000);
     const pieces = cutPiecesOf(text);
+    // Before v13: pieces of 4,000 starting 3,800 apart.
+    const before = Math.ceil((text.length - PIECE) / (PIECE - 200)) + 1;
 
-    expect(pieces.length).toBeLessThanOrEqual(Math.ceil(text.length / (HALF_PIECE - 1)));
+    expect(pieces.length).toBe(before);
     expectSendable(text);
   });
 

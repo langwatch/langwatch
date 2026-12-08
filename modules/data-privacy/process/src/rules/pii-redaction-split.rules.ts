@@ -28,14 +28,14 @@ type PieceSize = Readonly<{
   overlap: number;
   /**
    * How far before a cut at whitespace the next piece may start, to start on a whole word. A cut
-   * inside a run looks back further, to the run's start or `runRepeat` (ADR-207 v13).
+   * inside a run that fits a piece may look back further, to the run's start (ADR-207 v13).
    */
   lookBack: number;
   /**
-   * Characters a piece repeats after a cut inside a run, so a token across it is seen whole; none
-   * for an evaluator check, whose caller waits on every extra call and stores nothing.
+   * Whether a cut inside a run that fits a piece repeats the whole run; not for an evaluator
+   * check, whose caller waits on every extra call and stores nothing.
    */
-  runRepeat?: number;
+  repeatsRun?: boolean;
 }>;
 
 /** A redaction span's pieces (ADR-207 decision 3). */
@@ -43,7 +43,7 @@ const SPAN_PIECES: PieceSize = {
   characters: PII_REDACTION_MODEL_PIECE_CHARACTERS,
   overlap: 200,
   lookBack: 1_000,
-  runRepeat: PII_REDACTION_MODEL_PIECE_CHARACTERS / 2,
+  repeatsRun: true,
 };
 
 /** An evaluator check's pieces where its model takes one call at a time: a span's, as on main. */
@@ -151,9 +151,9 @@ export function planEvaluationText({
 }
 
 /**
- * A long text cut at whitespace, its pieces overlapping by `overlap` or more (by half a piece at a
- * cut inside a long run), but for a long run of spaces; none starts or ends on a character the
- * model trims (ADR-207 decision 3).
+ * A long text cut at whitespace, its pieces overlapping by `overlap` or more (a span's by the whole
+ * run at a cut inside a run that fits a piece), but for a long run of spaces; none starts or ends
+ * on a character the model trims (ADR-207 decision 3).
  */
 function cutText({
   text,
@@ -200,9 +200,9 @@ function pieceEndFrom({
 const NUDGES = 8;
 
 /**
- * Where the piece after [start, end) starts: `nextStart`, or for a span's cut inside a run, the
- * run's start where it fits a piece, else `runRepeat` back, or up to `NUDGES` past either, the
- * first whose piece is placeable (ADR-207 v13). Never later than `nextStart`; else `nextStart`.
+ * Where the piece after [start, end) starts: `nextStart`, or for a span's cut inside a run that
+ * fits a piece, the run's start or up to `NUDGES` past it, the first whose piece is placeable
+ * (ADR-207 v13). A longer run keeps `nextStart`, so a long blob costs no more calls.
  */
 function startAfterCut({
   text,
@@ -218,9 +218,8 @@ function startAfterCut({
   size: PieceSize;
 }): number {
   const overlapping = nextStart({ text, start, end, size });
-  const { runRepeat } = size;
   if (
-    runRepeat === undefined ||
+    size.repeatsRun !== true ||
     end >= text.length ||
     isPythonSpace(text[end]) ||
     isPythonSpace(text[end - 1])
@@ -238,24 +237,17 @@ function startAfterCut({
   ) {
     runEnd++;
   }
-  const wholeRun = runStart > start && runEnd - runStart <= size.characters;
-  const repeated = Math.max(runStart, offLowSurrogate({ text, at: end - runRepeat }));
-  const bases = new Set([...(wholeRun ? [runStart] : []), repeated]);
-  // A piece from a base can be a whole JSON value the model would unfold (pre_json); a start a
-  // few characters on is not, and still holds a token of nearly `runRepeat`.
-  const candidates = [...bases].flatMap((base) =>
-    Array.from({ length: NUDGES + 1 }, (_, step) => base + step),
+  if (runStart <= start || runEnd - runStart > size.characters) return overlapping;
+  // A piece from the run's start can be a whole JSON value the model would unfold (pre_json); a
+  // start a few characters on is not, and still holds all of the run but those characters.
+  const candidates = Array.from({ length: NUDGES + 1 }, (_, step) => runStart + step);
+  const starts = candidates.filter(
+    (from) =>
+      from <= overlapping &&
+      !isPythonSpace(text[from]) &&
+      offLowSurrogate({ text, at: from }) === from,
   );
-  const starts = new Set<number>(
-    candidates.filter(
-      (from) =>
-        from > start &&
-        from <= overlapping &&
-        !isPythonSpace(text[from]) &&
-        offLowSurrogate({ text, at: from }) === from,
-    ),
-  );
-  return [...starts].find((from) => isPlaceableFrom({ text, from, last, size })) ?? overlapping;
+  return starts.find((from) => isPlaceableFrom({ text, from, last, size })) ?? overlapping;
 }
 
 /** Whether the piece that would start at `from` is one the model cannot reshape. */
