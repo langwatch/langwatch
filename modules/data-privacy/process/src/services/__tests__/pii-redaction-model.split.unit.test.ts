@@ -356,7 +356,7 @@ function longToken(length: number): string {
   return token.slice(0, length);
 }
 
-describe("PiiRedactionModelService, a whitespace-free value across a hard cut (ADR-207 v11)", () => {
+describe("PiiRedactionModelService, a whitespace-free value across a hard cut (ADR-207 v13)", () => {
   const CUT = PII_REDACTION_MODEL_PIECE_CHARACTERS;
 
   /**

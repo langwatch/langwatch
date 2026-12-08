@@ -8,6 +8,7 @@ import {
   PII_REDACTION_MODEL_PIECE_CHARACTERS,
   type PieceAnswer,
   piecePlacementOf,
+  pieceTextOf,
   planSpan,
   type SplitCall,
   singleEvaluationOf,
@@ -273,7 +274,7 @@ function isHeldWhole({
   return pieces.some((piece) => piece.start <= from && piece.end >= to);
 }
 
-describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v11)", () => {
+describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13)", () => {
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
   it.each([150, 201, 262, 1_000, 2_000])(
     "masks a %i-character value in minified text at every offset across the first two cuts",
@@ -335,6 +336,40 @@ describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v11
     for (let at = PIECE - value.length - 2; at <= PIECE + 2; at++) {
       const text = `{"note":"${padding.slice(0, at - 9)}${value}${padding.slice(0, 10_000)}"}`;
       expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
+    }
+  });
+
+  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  it("starts no piece on a whole JSON value with backslashes, where the 200 overlap was placeable", () => {
+    const json = JSON.stringify({
+      path: `C:\\Users\\${"x".repeat(800)}`,
+      email: "john.doe@example.com",
+      note: "a".repeat(2_500),
+    });
+    const texts = [`${filler(1_079)} ${json}`, "y ".repeat(2_500)];
+    const pieces = splitCalls(texts).flatMap((call) => call.pieces);
+
+    for (const piece of pieces) {
+      expect(piecePlacementOf(pieceTextOf({ texts, piece }))).toBe("placeable");
+    }
+    const at = texts[0]!.indexOf("john.doe@example.com");
+    expect(isHeldWhole({ pieces, from: at, to: at + 20 })).toBe(true);
+  });
+
+  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  it("keeps every piece placeable for a JSON value with backslashes at every offset of a cut", () => {
+    for (const length of [262, 2_100, 3_500]) {
+      const json = JSON.stringify({ path: `C:\\${"b".repeat(length - 13)}` });
+      for (let at = PIECE - length - 50; at <= PIECE + 2; at += 3) {
+        // The value ends its text, or more text follows; a second text keeps the batch split.
+        for (const tail of ["", ` ${filler(6_000, 50_000)}`]) {
+          const texts = [`${filler(at - 1)} ${json}${tail}`, "y ".repeat(2_500)];
+          for (const piece of splitCalls(texts).flatMap((call) => call.pieces)) {
+            const placement = piecePlacementOf(pieceTextOf({ texts, piece }));
+            expect({ length, at, placement }).toEqual({ length, at, placement: "placeable" });
+          }
+        }
+      }
     }
   });
 

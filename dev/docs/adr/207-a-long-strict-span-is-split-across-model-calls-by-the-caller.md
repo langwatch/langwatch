@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-25
 
-**Status:** Accepted (v11: a cut inside a whitespace-free run repeats the run, or half a piece)
+**Status:** Accepted (v13: a cut inside a whitespace-free run repeats the run, or half a piece)
 
 > One line: a Strict span batch of **more than 8,000 characters** is cut by data-privacy into
 > **pieces of about 4,000** that the model answers in **parallel calls, 8 at a time per
@@ -54,9 +54,12 @@ and 12) so a split span stays one priced fact.
 3. **Pieces.** A text over 4,000 characters is cut at whitespace into pieces of at most 4,000
    with 200 characters of overlap; a piece never starts or ends on a Python whitespace
    character. Texts of 4,000 or less are packed whole into calls of at most 4,000 characters.
-   A cut inside a run of non-whitespace characters (v11) starts the next piece at the run's start
-   where the run fits a piece, else half a piece before the cut, never later than the 200
-   characters: a whitespace-free value of up to half a piece across the cut is whole in one piece.
+   A cut inside a run of non-whitespace characters (v13) starts the next piece at the run's start
+   where the run fits a piece, else half a piece before the cut (2,000 for a span, 500 for a
+   check), never later than where the 200-character overlap would start: a whitespace-free value
+   of up to half a piece across the cut is whole in one piece. Where that next piece would be one
+   the model could reshape (decision 5) and the piece from the half-piece start is not, it starts
+   there; else at the 200-character start, as before.
 4. **A whole text keeps today's handling.** For a text sent whole in a split call, the model's
    own masked text is used, as in a single call, so JSON texts and spared texts behave as today.
 5. **A piece is placed by offsets only when the model cannot have reshaped it.** The piece has
@@ -374,7 +377,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 | `SINGLE_CALL_RULES`                        | redaction: 1 s throttle wait doubling to 15 s before jitter, 2 minutes in all; evaluation: 250 ms doubling to 4 s before jitter, until the caller's deadline                                                                                                                                                                                                                                             | what differs between the two callers of single calls        |
 | `PII_REDACTION_MODEL_PIECE_CHARACTERS`     | 4,000                                                                                                                                                                                                                                                                                                                                                                                                    | most characters in one split call of a span                 |
 | `PII_EVALUATION_PIECE_CHARACTERS`          | 1,000                                                                                                                                                                                                                                                                                                                                                                                                    | most characters in one call of an evaluator check (ADR-213) |
-| piece overlap                              | 200                                                                                                                                                                                                                                                                                                                                                                                                      | repeated after a cut; half a piece inside a run (v11)       |
+| piece overlap                              | 200                                                                                                                                                                                                                                                                                                                                                                                                      | repeated after a cut; half a piece inside a run (v13)       |
 | aborted call slot hold                     | 60,000 ms from start                                                                                                                                                                                                                                                                                                                                                                                     | the model's 55 s deadline + 5 s stop grace                  |
 | `MODEL_CALL_RULES`                         | `single`: 50 s a call, unlimited, 1 timeout opens its breaker for 2 minutes; `split`: 50 s a call, 8 slots per process, queued, 8 timeouts or throttles in a row open its breaker for 1 minute; `check`: as `split`, with 40 slots, and throttles do not count                                                                                                                                           | the time, slots and breaker of each context, in one table   |
 
@@ -533,7 +536,7 @@ through the outage and 5 minutes after it, 8 seeds each:
   context of their own, `check`, and are 1,000 characters long (decisions 9 and 11, ADR-213). A throttled
   check waits for room until its caller's deadline, and throttles do not open the checks' breaker
   (decisions 11 and 15). Redaction is unchanged.
-- v11, 2026-12-08: a load test planted a 262-character whitespace-free address (a long token,
+- v13, 2026-12-08: a load test planted a 262-character whitespace-free address (a long token,
   as in base64 or minified JSON) across a cut. With no whitespace near the cut the cut is hard,
   the next piece repeated only 200 characters, and no piece held the value whole: the model found
   it in neither and it was stored unmasked. A cut inside a run of non-whitespace characters now
@@ -542,7 +545,10 @@ through the outage and 5 minutes after it, 8 seeds each:
   200 (decision 3). Any whitespace-free value of up to half a piece across a cut is whole in one
   piece; a whole run of up to a piece is too. Pieces stay within the cap, each starts and ends
   later than the one before, so planning ends, and the placement guards and the widest-range
-  merge are unchanged: a wider overlap only repeats findings the merge already joins. A run
+  merge are unchanged: a wider overlap only repeats findings the merge already joins. A piece
+  from a run's start can be a whole JSON value the model would unfold, which would send the span
+  to Presidio where the 200-character start, inside the value, did not; such a start falls back
+  to the half-piece start, then to the 200-character one. A run
   longer than a piece stays split on the model rather than going to Presidio: its values of up
   to half a piece are covered, Presidio would mask less of everything else in the span (the
   reason for this ADR), and a single value over 2,000 characters with no whitespace is not a

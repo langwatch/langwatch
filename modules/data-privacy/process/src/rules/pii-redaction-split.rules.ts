@@ -26,8 +26,13 @@ type PieceSize = Readonly<{
   characters: number;
   /** Characters a piece repeats after a cut at whitespace, so a name across it is seen whole. */
   overlap: number;
-  /** How far before a cut the next piece may start, to start on a whole word. */
+  /**
+   * How far before a cut at whitespace the next piece may start, to start on a whole word. A cut
+   * inside a run looks back further, to the run's start or `runRepeat` (ADR-207 v13).
+   */
   lookBack: number;
+  /** Characters a piece repeats after a cut inside a run, so a token across it is seen whole. */
+  runRepeat: number;
 }>;
 
 /** A redaction span's pieces (ADR-207 decision 3). */
@@ -35,6 +40,7 @@ const SPAN_PIECES: PieceSize = {
   characters: PII_REDACTION_MODEL_PIECE_CHARACTERS,
   overlap: 200,
   lookBack: 1_000,
+  runRepeat: PII_REDACTION_MODEL_PIECE_CHARACTERS / 2,
 };
 
 /** An evaluator check's pieces (ADR-213 decision 4). */
@@ -42,6 +48,7 @@ const CHECK_PIECES: PieceSize = {
   characters: PII_EVALUATION_PIECE_CHARACTERS,
   overlap: 200,
   lookBack: 500,
+  runRepeat: PII_EVALUATION_PIECE_CHARACTERS / 2,
 };
 
 /** A slice of one text, `[start, end)` in UTF-16; `whole` when it is the entire text. */
@@ -160,25 +167,42 @@ function cutText({
     }
     end = cutBefore({ text, start, size });
     pieces.push({ text: index, start, end, whole: false });
-    start = startAfterCut({ text, start, end, size });
+    start = startAfterCut({ text, start, end, last, size });
   }
   return pieces;
 }
 
+/** Where the piece from `start` ends, `last` being where the text's last piece ends. */
+function pieceEndFrom({
+  text,
+  start,
+  last,
+  size,
+}: {
+  text: string;
+  start: number;
+  last: number;
+  size: PieceSize;
+}): number {
+  return last - start <= size.characters ? last : cutBefore({ text, start, size });
+}
+
 /**
  * Where the piece after [start, end) starts: `nextStart`, or for a cut inside a run with no
- * whitespace, the run's start where it fits a piece, else half a piece back, so a token across
- * the cut is whole in one piece (ADR-207 v11). Never later than `nextStart`.
+ * whitespace, the run's start where it fits a piece, else `runRepeat` back, so a token across the
+ * cut is whole in one piece. Never later than `nextStart`, nor unplaceable (ADR-207 v13).
  */
 function startAfterCut({
   text,
   start,
   end,
+  last,
   size,
 }: {
   text: string;
   start: number;
   end: number;
+  last: number;
   size: PieceSize;
 }): number {
   const overlapping = nextStart({ text, start, end, size });
@@ -197,12 +221,28 @@ function startAfterCut({
     runEnd++;
   }
   const wholeRun = runStart > start && runEnd - runStart <= size.characters;
-  const halfPiece = Math.max(
-    runStart,
-    offLowSurrogate({ text, at: end - Math.floor(size.characters / 2) }),
-  );
-  const repeating = Math.min(overlapping, wholeRun ? runStart : halfPiece);
-  return repeating > start ? repeating : overlapping;
+  const repeated = Math.max(runStart, offLowSurrogate({ text, at: end - size.runRepeat }));
+  const candidates = [...(wholeRun ? [runStart] : []), repeated]
+    .map((candidate) => Math.min(overlapping, candidate))
+    .filter((candidate) => candidate > start);
+  // A piece from the run's start can be a whole JSON value the model would unfold (pre_json).
+  return candidates.find((from) => isPlaceableFrom({ text, from, last, size })) ?? overlapping;
+}
+
+/** Whether the piece that would start at `from` is one the model cannot reshape. */
+function isPlaceableFrom({
+  text,
+  from,
+  last,
+  size,
+}: {
+  text: string;
+  from: number;
+  last: number;
+  size: PieceSize;
+}): boolean {
+  const to = pieceEndFrom({ text, start: from, last, size });
+  return piecePlacementOf(text.slice(from, to)) === "placeable";
 }
 
 /**

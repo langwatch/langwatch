@@ -602,7 +602,7 @@ Feature: Redacting personal data out of a span at ingestion
     Then the masked text equals the text with each planted value replaced by its marker, and every other character unchanged
     And a name found short in one piece and whole in the next is masked over the widest range, labelled by the higher-scoring finding
 
-  # ADR-207 v11: a cut inside a run with no whitespace repeats the run, or half a piece of it, so
+  # ADR-207 v13: a cut inside a run with no whitespace repeats the run, or half a piece of it, so
   # a long token, base64 or minified JSON value across the cut is seen whole by one piece.
 
   @unit
