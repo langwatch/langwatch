@@ -51,6 +51,10 @@ export interface RegisterAgent {
   timeoutMs?: number;
   sticky?: boolean;
   hooks?: AgentHooks;
+  /** The agent's setup inputs as one JSON Schema object (ADR-226). */
+  inputSchema?: JsonSchemaObject;
+  /** A hint that `inputSchema` changed; the platform never checks it. */
+  inputSchemaHash?: string;
 }
 
 export interface RegisterFrame {
