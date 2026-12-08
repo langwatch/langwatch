@@ -4,7 +4,7 @@ import {
   SubscriptionStatus,
   TIERED_PLAN_TYPES,
 } from "@langwatch/enterprise-billing-contract";
-import { skipTenantCheck } from "@langwatch/prisma-client";
+import { withRowLock } from "@langwatch/prisma-client";
 import type {
   PrismaClient,
   PlanTypes as PrismaPlanTypes,
@@ -99,7 +99,7 @@ function subscriptionRecordOf(row: SubscriptionRow): BillingSubscriptionRecord {
  */
 type BillingSubscriptionDatabase = Pick<
   PrismaClient,
-  "organization" | "subscription" | "$transaction" | "$executeRaw"
+  "organization" | "subscription" | "$transaction"
 >;
 
 export class PrismaBillingSubscriptionRepository extends BillingSubscriptionRepository {
@@ -389,19 +389,23 @@ export class PrismaBillingSubscriptionRepository extends BillingSubscriptionRepo
   }
 
   async cancelPendingCheckout({ id }: { id: string }): Promise<BillingSubscriptionRecord[]> {
-    // As SQL, so a cancel parked on an activation's row lock re-checks the status.
-    const count = await this.prisma.$executeRaw`
-      ${skipTenantCheck({
-        // Addressed by primary key; the subscription names its organization.
-        SKIP_TENANT_CHECK: true,
-      })}
-      UPDATE "Subscription"
-         SET "status" = 'CANCELLED', "endDate" = ${toDate(nowInstant())}, "updatedAt" = now()
-       WHERE "id" = ${id} AND "status" = 'PENDING'
-    `;
-    if (count === 0) return [];
-    const row = await this.prisma.subscription.findUnique({ where: { id } });
-    return row ? [subscriptionRecordOf(row)] : [];
+    return withRowLock({
+      prisma: this.prisma,
+      table: "Subscription",
+      key: { column: "id", value: id },
+      work: async (tx) => {
+        const { count } = await tx.subscription.updateMany({
+          where: { id, status: SubscriptionStatus.PENDING as PrismaSubscriptionStatus },
+          data: {
+            status: SubscriptionStatus.CANCELLED as PrismaSubscriptionStatus,
+            endDate: toDate(nowInstant()),
+          },
+        });
+        if (count === 0) return [];
+        const row = await tx.subscription.findUnique({ where: { id } });
+        return row ? [subscriptionRecordOf(row)] : [];
+      },
+    });
   }
 
   async adoptCheckout({

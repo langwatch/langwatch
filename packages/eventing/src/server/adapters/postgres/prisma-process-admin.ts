@@ -634,18 +634,21 @@ export class PrismaProcessAdmin {
     // The lapsed check lives in the WHERE, not just in the read above: a
     // delivery that renews or completes between the read and this write must
     // win the race.
-    const updated = await this.prisma.$executeRaw`
-      UPDATE "ProcessManagerOutbox"
-         SET "leasedUntil" = NULL,
-             "leaseToken" = NULL,
-             "nextAttemptAt" = ${now},
-             "updatedAt" = ${now}
-       WHERE "id" = ${params.messageId}
-         AND "projectId" = ${params.ref.projectId}
-         AND "status" = 'pending'
-         AND "leasedUntil" < ${now}
-    `;
-    if (updated === 0) return { kind: "not_lapsed" };
+    const updated = await this.prisma.processManagerOutbox.updateMany({
+      where: {
+        id: params.messageId,
+        projectId: params.ref.projectId,
+        status: "pending",
+        leasedUntil: { lt: now },
+      },
+      data: {
+        leasedUntil: null,
+        leaseToken: null,
+        nextAttemptAt: now,
+        updatedAt: now,
+      },
+    });
+    if (updated.count === 0) return { kind: "not_lapsed" };
     return { kind: "released", messageKey: message.messageKey };
   }
 }

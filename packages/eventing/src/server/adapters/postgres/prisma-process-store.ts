@@ -768,21 +768,22 @@ export class PrismaProcessStore implements ProcessStore {
     leaseToken: string;
     now: number;
   }): Promise<{ applied: boolean }> {
-    // The decrement hands back the attempt the lease charged: the
-    // delivery never started, so it must not burn retirement budget.
-    const updated = await this.#prisma.$executeRaw`
-      UPDATE "ProcessManagerOutbox"
-         SET "attempts" = "attempts" - 1,
-             "leasedUntil" = NULL,
-             "leaseToken" = NULL,
-             "updatedAt" = ${asDate(params.now)}
-       WHERE "processName" = ${params.identity.processName}
-         AND "projectId" = ${params.identity.projectId}
-         AND "messageKey" = ${params.identity.messageKey}
-         AND "leaseToken" = ${params.leaseToken}
-         AND "status" = 'pending'
-    `;
-    return { applied: updated === 1 };
+    const result = await this.#prisma.processManagerOutbox.updateMany({
+      where: {
+        ...params.identity,
+        leaseToken: params.leaseToken,
+        status: "pending",
+      },
+      data: {
+        // The decrement hands back the attempt the lease charged: the
+        // delivery never started, so it must not burn retirement budget.
+        attempts: { decrement: 1 },
+        leasedUntil: null,
+        leaseToken: null,
+        updatedAt: asDate(params.now),
+      },
+    });
+    return { applied: result.count === 1 };
   }
 
   async findProcessKeys(params: {
@@ -903,16 +904,15 @@ export class PrismaProcessStore implements ProcessStore {
     wakeAt: number;
     claimedUntil: number;
   }): Promise<{ applied: boolean }> {
-    const updated = await this.#prisma.$executeRaw`
-      UPDATE "ProcessManagerInstance"
-         SET "nextWakeAt" = ${asDate(params.wakeAt)}
-       WHERE "processName" = ${params.ref.processName}
-         AND "projectId" = ${params.ref.projectId}
-         AND "processKey" = ${params.ref.processKey}
-         AND "revision" = ${params.revision}
-         AND "nextWakeAt" = ${asDate(params.claimedUntil)}
-    `;
-    return { applied: updated === 1 };
+    const result = await this.#prisma.processManagerInstance.updateMany({
+      where: {
+        ...refWhere(params.ref),
+        revision: params.revision,
+        nextWakeAt: asDate(params.claimedUntil),
+      },
+      data: { nextWakeAt: asDate(params.wakeAt) },
+    });
+    return { applied: result.count === 1 };
   }
 
   async requeueDeadMessages(params: {

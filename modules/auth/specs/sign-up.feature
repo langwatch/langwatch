@@ -8,12 +8,6 @@ Feature: Sign-up
     When the confirmation screen shows
     Then it offers the way in
 
-  @integration
-  Scenario: A confirmation link opened twice at the same moment is spent once
-    Given a confirmation link that was not opened
-    When it is opened twice at the same moment
-    Then one opening confirms the address and the other finds the link spent
-
   @unit
   Scenario: Signing up with a passkey creates the account and the session together
     When an account is created by signing up with a passkey

@@ -54,7 +54,6 @@ describe.skipIf(!databaseUrl)("given accounts created one after another", () => 
           passkey: tx.passkey,
           userErasure: tx.userErasure,
           $queryRaw: tx.$queryRaw.bind(tx),
-          $executeRaw: tx.$executeRaw.bind(tx),
           $transaction: connection.client.$transaction.bind(connection.client),
         };
         const users = PrismaUserRepository.create({ prisma: database });

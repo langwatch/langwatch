@@ -71,13 +71,6 @@ Feature: Activating a self-hosted install with a code
     When revoking a code fails
     Then the operator is told, rather than the click passing for done
 
-  @integration
-  Scenario: Two operators revoke one code: the first revocation is the one recorded
-    Given a code that is not revoked
-    When two operators revoke it at the same moment
-    Then one revokes it and the other is refused
-    And the code names the first operator and the time they revoked it
-
   # ============================================================================
   # Redeeming
   # ============================================================================

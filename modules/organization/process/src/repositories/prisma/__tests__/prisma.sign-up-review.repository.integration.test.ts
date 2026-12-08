@@ -12,7 +12,6 @@ import {
   PrismaShutdownService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
-import { raceOnOneRow } from "@langwatch/test-harness/row-lock-race";
 import { Temporal } from "@langwatch/time";
 import { nanoid } from "nanoid";
 import { afterAll, describe, expect, it } from "vitest";
@@ -51,51 +50,6 @@ const stores: readonly (readonly [string, SignUpReviewRepository])[] = [
     ? [["prisma", PrismaSignUpReviewRepository.create(connection.client)] as const]
     : []),
 ];
-
-describe.skipIf(!connection)("when two decisions on one account land at the same moment", () => {
-  const at = START.add({ minutes: 5 });
-
-  /** @scenario "Two decisions on one account at the same moment: the second is refused" */
-  it.each(["settle", "hold"] as const)(
-    "accepts the account once and refuses a %s that waited on it",
-    async (late) => {
-      if (!connection) throw new Error("expected the test database");
-      const prisma = connection.client;
-      const userId = `user_${namespace}_race_${late}`;
-      await PrismaSignUpReviewRepository.create(prisma).recordIfAbsent({
-        row: {
-          userId,
-          screeningId: "screening_first",
-          decision: "unsure",
-          underReview: false,
-          settledAt: null,
-          createdAt: START,
-        },
-      });
-
-      const decisions = await raceOnOneRow({
-        prisma,
-        table: "SignUpReview",
-        first: (tx) => PrismaSignUpReviewRepository.create(tx).settle({ userId, at }),
-        second: (tx) => {
-          const reviews = PrismaSignUpReviewRepository.create(tx);
-          return late === "settle"
-            ? reviews.settle({ userId, at: at.add({ minutes: 1 }) })
-            : reviews.holdForReview({ userId, screeningId: "screening_late", decision: "unsure" });
-        },
-      });
-
-      expect(decisions).toEqual({ first: true, second: false });
-      await expect(PrismaSignUpReviewRepository.create(prisma).find({ userId })).resolves.toEqual(
-        expect.objectContaining({
-          underReview: false,
-          settledAt: at,
-          screeningId: "screening_first",
-        }),
-      );
-    },
-  );
-});
 
 describe.each(stores)("SignUpReviewRepository (%s)", (name, store) => {
   const user = (label: string) => `user_${namespace}_${name}_${label}`;

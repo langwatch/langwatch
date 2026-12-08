@@ -1,18 +1,18 @@
 import { signUpScreeningDecisionSchema } from "@langwatch/organization-contract";
-import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
+import { PrismaRepository } from "@langwatch/prisma-client";
 import type { PrismaClient, SignUpReview } from "@langwatch/prisma-client/generated";
 import { fromDate, toDate } from "@langwatch/time";
 
 import type { SignUpReviewRepository, SignUpReviewRow } from "../sign-up-review.repository.ts";
 
-type PrismaSignUpReviewDatabase = Pick<PrismaClient, "signUpReview" | "$executeRaw">;
+type PrismaSignUpReviewDatabase = Pick<PrismaClient, "signUpReview">;
 
 export class PrismaSignUpReviewRepository
   extends PrismaRepository.for("SignUpReview")
   implements SignUpReviewRepository
 {
-  private constructor(private readonly database: PrismaSignUpReviewDatabase) {
-    super(database);
+  private constructor(prisma: PrismaSignUpReviewDatabase) {
+    super(prisma);
   }
 
   static create(prisma: PrismaSignUpReviewDatabase): PrismaSignUpReviewRepository {
@@ -57,15 +57,10 @@ export class PrismaSignUpReviewRepository
     screeningId,
     decision,
   }: Pick<SignUpReviewRow, "userId" | "screeningId" | "decision">): Promise<boolean> {
-    const count = await this.database.$executeRaw`
-      ${skipTenantCheck({
-        // Addressed by its user, the primary key; the table has no tenant column.
-        SKIP_TENANT_CHECK: true,
-      })}
-      UPDATE "SignUpReview"
-         SET "underReview" = true, "screeningId" = ${screeningId}, "decision" = ${decision}
-       WHERE "userId" = ${userId} AND "underReview" = false AND "settledAt" IS NULL
-    `;
+    const { count } = await this.prisma.signUpReview.updateMany({
+      where: { userId, underReview: false, settledAt: null },
+      data: { underReview: true, screeningId, decision },
+    });
     return count > 0;
   }
 
@@ -77,15 +72,10 @@ export class PrismaSignUpReviewRepository
     userId: string;
     at: SignUpReviewRow["createdAt"];
   }): Promise<boolean> {
-    const count = await this.database.$executeRaw`
-      ${skipTenantCheck({
-        // Addressed by its user, the primary key; the table has no tenant column.
-        SKIP_TENANT_CHECK: true,
-      })}
-      UPDATE "SignUpReview"
-         SET "underReview" = false, "settledAt" = ${toDate(at)}
-       WHERE "userId" = ${userId} AND "settledAt" IS NULL
-    `;
+    const { count } = await this.prisma.signUpReview.updateMany({
+      where: { userId, settledAt: null },
+      data: { underReview: false, settledAt: toDate(at) },
+    });
     return count > 0;
   }
 

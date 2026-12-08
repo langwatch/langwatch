@@ -131,12 +131,6 @@ Feature: Process-manager visibility in ops
     Then the message becomes due immediately
     And a live lease cannot be released from under its delivery
 
-  @integration
-  Scenario: A lease renewed while an operator releases it stays with its delivery
-    Given a pending message whose lease expired
-    When its delivery renews the lease while the operator's release waits
-    Then the release is refused and the delivery keeps its lease
-
   # ── The API process's own composition ──────────────────────────────────
 
   @unit

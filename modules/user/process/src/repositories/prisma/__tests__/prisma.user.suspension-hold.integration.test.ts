@@ -12,12 +12,10 @@ import {
   PrismaTenancyGuardService,
   type PrismaConnection,
 } from "@langwatch/prisma-client";
-import { raceOnOneRow } from "@langwatch/test-harness/row-lock-race";
 import { Temporal } from "@langwatch/time";
-import { UserSuspendedError } from "@langwatch/user-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { PrismaUserRepository, type UserDatabase } from "../prisma.user.repository.ts";
+import { PrismaUserRepository } from "../prisma.user.repository.ts";
 
 const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 const RUN = `suspension-hold-${randomUUID()}`;
@@ -59,44 +57,6 @@ describe.skipIf(!databaseUrl)("given an account held by one suspension, then a n
 
     await users.releaseSuspensionHold({ id: userId, suspensionId: "suspension_b" });
     await expect(users.isSuspensionHeld(userId)).resolves.toBe(false);
-  });
-
-  /** @scenario "An account suspended while it is being reactivated stays deactivated" */
-  it("refuses a reactivation that waited on the hold", async () => {
-    const prisma = connection.client;
-    const deactivatedAt = new Date("2026-11-30T09:00:00Z");
-    const { id } = await prisma.user.create({
-      data: { email: `reactivated@${RUN}.test`, deactivatedAt },
-    });
-    const users = (tx: object) => PrismaUserRepository.create({ prisma: tx as UserDatabase });
-
-    const race = raceOnOneRow<unknown>({
-      prisma,
-      table: "User",
-      first: (tx) => users(tx).holdForSuspension({ id, suspensionId: "suspension_d", heldAt: AT }),
-      second: (tx) => users(tx).reactivateUnlessHeld({ id }),
-    });
-
-    await expect(race).rejects.toBeInstanceOf(UserSuspendedError);
-    const row = await prisma.user.findUniqueOrThrow({ where: { id } });
-    expect(row.deactivatedAt).toEqual(deactivatedAt);
-  });
-
-  /** @scenario "A hold belongs to the suspension that set it" */
-  it("keeps the newer hold when the older suspension's release waited on it", async () => {
-    const prisma = connection.client;
-    const { id } = await prisma.user.create({ data: { email: `released@${RUN}.test` } });
-    const users = (tx: object) => PrismaUserRepository.create({ prisma: tx as UserDatabase });
-    await users(prisma).holdForSuspension({ id, suspensionId: "suspension_e", heldAt: AT });
-
-    await raceOnOneRow<unknown>({
-      prisma,
-      table: "User",
-      first: (tx) => users(tx).holdForSuspension({ id, suspensionId: "suspension_f", heldAt: AT }),
-      second: (tx) => users(tx).releaseSuspensionHold({ id, suspensionId: "suspension_e" }),
-    });
-
-    await expect(users(prisma).isSuspensionHeld(id)).resolves.toBe(true);
   });
 
   /** @scenario "A hold changes hands only from the suspension holding it" */

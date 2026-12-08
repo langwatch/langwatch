@@ -11,7 +11,6 @@ import {
   PrismaConnectionService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
-import type { Prisma } from "@langwatch/prisma-client/generated";
 import { raceOnOneRow } from "@langwatch/test-harness/row-lock-race";
 import { type Instant, Temporal } from "@langwatch/time";
 import { afterAll, describe, expect, it } from "vitest";
@@ -197,19 +196,23 @@ describe.skipIf(!DB_URL)("PrismaSeatEventSubscriptionRepository seat line repair
   /** @scenario "Two seat changes at the same moment: one takes the seat line" */
   it("refuses a claim that waited on another claim's row", async () => {
     const id = await seed("claim-race");
-    const claim = (tx: Prisma.TransactionClient) =>
-      PrismaSeatEventSubscriptionRepository.create(tx).claimSeatLine({ id, leaseMs: 60_000 });
+    const until = new Date(Temporal.Now.instant().add({ minutes: 1 }).epochMilliseconds);
 
-    const claims = await raceOnOneRow({
+    const { second } = await raceOnOneRow<unknown>({
       prisma,
       table: "Subscription",
-      first: claim,
-      second: claim,
+      first: (tx) =>
+        tx.subscription.update({
+          where: { id },
+          data: { seatLineLeaseToken: "first", seatLineLeaseUntil: until },
+        }),
+      second: () => subscriptions.claimSeatLine({ id, leaseMs: 60_000 }),
     });
 
-    expect(claims).toEqual({
-      first: { claimed: true, token: expect.any(String) },
-      second: { claimed: false },
+    expect(second).toEqual({ claimed: false });
+    await expect(prisma.subscription.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({
+      seatLineLeaseToken: "first",
+      seatLineLeaseUntil: until,
     });
   });
 
@@ -230,12 +233,11 @@ describe.skipIf(!DB_URL)("PrismaSeatEventSubscriptionRepository seat line repair
         table: "Subscription",
         first: (tx) =>
           tx.subscription.update({ where: { id }, data: { seatLineLeaseToken: "newer" } }),
-        second: (tx) => {
-          const stale = PrismaSeatEventSubscriptionRepository.create(tx);
-          if (step === "renew") return stale.renewSeatLine(held);
-          if (step === "begin") return stale.beginSeatLineWrite({ ...held, quantity: 9 });
-          if (step === "finish") return stale.finishSeatLineWrite({ ...held, opened });
-          return stale.releaseSeatLine(held);
+        second: () => {
+          if (step === "renew") return subscriptions.renewSeatLine(held);
+          if (step === "begin") return subscriptions.beginSeatLineWrite({ ...held, quantity: 9 });
+          if (step === "finish") return subscriptions.finishSeatLineWrite({ ...held, opened });
+          return subscriptions.releaseSeatLine(held);
         },
       });
 
@@ -270,12 +272,7 @@ describe.skipIf(!DB_URL)("PrismaSeatEventSubscriptionRepository seat line repair
           where: { id },
           data: newer ? pendingSince(newerSince, 9) : { maxMembers: 4 },
         }),
-      second: (tx) =>
-        PrismaSeatEventSubscriptionRepository.create(tx).settleSeatLineWrite({
-          id,
-          since,
-          accepted: 4,
-        }),
+      second: () => subscriptions.settleSeatLineWrite({ id, since, accepted: 4 }),
     });
 
     expect(await subscriptions.findSeatLineWrite({ id })).toEqual(

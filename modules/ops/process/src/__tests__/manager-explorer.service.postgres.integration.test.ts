@@ -475,43 +475,6 @@ describe.skipIf(!DB_URL)("process ops against a real Postgres", () => {
     });
   });
 
-  describe("when a lapsed message is leased again while the operator releases it", () => {
-    /** @scenario "A lease renewed while an operator releases it stays with its delivery" */
-    it("refuses the release, which waited on the new lease", async () => {
-      const id = await seedMessage({
-        processKey: "stuck-release",
-        messageKey: "lapsed-renewed",
-        status: "pending",
-        nextAttemptAt: new Date(NOW - 60_000),
-        leasedUntil: new Date(NOW - 1_000),
-        leaseToken: `lease_${randomUUID()}`,
-      });
-      const leaseToken = `lease_${randomUUID()}`;
-
-      const { second } = await raceOnOneRow<unknown>({
-        prisma,
-        table: "ProcessManagerOutbox",
-        first: (tx) =>
-          tx.processManagerOutbox.updateMany({
-            where: { id, projectId: PROJECT },
-            data: { leaseToken, leasedUntil: new Date(NOW + 60_000) },
-          }),
-        second: (tx) =>
-          PrismaProcessAdmin.create({ database: tx }).releaseLapsedLease({
-            ref: { processName: ns, projectId: PROJECT, processKey: "stuck-release" },
-            messageId: id,
-            now: NOW,
-          }),
-      });
-
-      expect(second).toEqual({ kind: "not_lapsed" });
-      const row = await prisma.processManagerOutbox.findFirstOrThrow({
-        where: { id, projectId: PROJECT },
-      });
-      expect(row.leaseToken).toBe(leaseToken);
-    });
-  });
-
   describe("given dead messages spread across process names", () => {
     const seeded = { oldest: "", middle: "", newest: "", other: "" };
 

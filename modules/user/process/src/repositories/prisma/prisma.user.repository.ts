@@ -81,10 +81,10 @@ function storedPreferenceMap(value: Prisma.JsonValue): Prisma.JsonObject {
   return value;
 }
 
-/** The four models, the transaction runner, and the raw statements Prisma cannot express. */
+/** The four models, the transaction runner, and the raw read of the database's clock. */
 export type UserDatabase = Pick<
   PrismaClient,
-  "user" | "account" | "passkey" | "userErasure" | "$transaction" | "$queryRaw" | "$executeRaw"
+  "user" | "account" | "passkey" | "userErasure" | "$transaction" | "$queryRaw"
 >;
 
 const userProfileSelect = {
@@ -818,10 +818,7 @@ export class PrismaUserRepository
     );
   }
 
-  /**
-   * One statement, like the release and the reactivation below: each re-checks the hold once it
-   * has the row lock, so a release racing a new hold never clears it.
-   */
+  /** Takes over an existing hold first, so a release racing it never finds the old owner. */
   async holdForSuspension(input: {
     id: string;
     suspensionId: string;
@@ -829,55 +826,37 @@ export class PrismaUserRepository
     from?: string;
   }): Promise<void> {
     if (input.from !== undefined) {
-      await this.#database.$executeRaw`
-        ${skipTenantCheck({
-          // A user is addressed by primary key and belongs to no one tenant.
-          SKIP_TENANT_CHECK: true,
-        })}
-        UPDATE "User"
-           SET "suspensionHeldBy" = ${input.suspensionId}, "updatedAt" = now()
-         WHERE "id" = ${input.id}
-           AND "suspensionHeldAt" IS NOT NULL
-           AND "suspensionHeldBy" = ${input.from}
-      `;
+      await this.prisma.user.updateMany({
+        where: { id: input.id, suspensionHeldAt: { not: null }, suspensionHeldBy: input.from },
+        data: { suspensionHeldBy: input.suspensionId },
+      });
       return;
     }
-    await this.#database.$executeRaw`
-      ${skipTenantCheck({
-        // A user is addressed by primary key and belongs to no one tenant.
-        SKIP_TENANT_CHECK: true,
-      })}
-      UPDATE "User"
-         SET "suspensionHeldAt" = COALESCE("suspensionHeldAt", ${toDate(input.heldAt)}::timestamp),
-             "suspensionHeldBy" = ${input.suspensionId},
-             "updatedAt" = now()
-       WHERE "id" = ${input.id}
-    `;
+    await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: { not: null } },
+      data: { suspensionHeldBy: input.suspensionId },
+    });
+    await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: null },
+      data: { suspensionHeldAt: toDate(input.heldAt), suspensionHeldBy: input.suspensionId },
+    });
   }
 
   async releaseSuspensionHold(input: { id: string; suspensionId: string }): Promise<void> {
-    await this.#database.$executeRaw`
-      ${skipTenantCheck({
-        // A user is addressed by primary key and belongs to no one tenant.
-        SKIP_TENANT_CHECK: true,
-      })}
-      UPDATE "User"
-         SET "suspensionHeldAt" = NULL, "suspensionHeldBy" = NULL, "updatedAt" = now()
-       WHERE "id" = ${input.id}
-         AND ("suspensionHeldBy" = ${input.suspensionId} OR "suspensionHeldBy" IS NULL)
-    `;
+    await this.prisma.user.updateMany({
+      where: {
+        id: input.id,
+        OR: [{ suspensionHeldBy: input.suspensionId }, { suspensionHeldBy: null }],
+      },
+      data: { suspensionHeldAt: null, suspensionHeldBy: null },
+    });
   }
 
   async reactivateUnlessHeld(input: { id: string }): Promise<UserProfile> {
-    const count = await this.#database.$executeRaw`
-      ${skipTenantCheck({
-        // A user is addressed by primary key and belongs to no one tenant.
-        SKIP_TENANT_CHECK: true,
-      })}
-      UPDATE "User"
-         SET "deactivatedAt" = NULL, "updatedAt" = now()
-       WHERE "id" = ${input.id} AND "suspensionHeldAt" IS NULL
-    `;
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: null },
+      data: { deactivatedAt: null },
+    });
     const row = await this.prisma.user.findUnique({
       where: { id: input.id },
       select: userProfileSelect,

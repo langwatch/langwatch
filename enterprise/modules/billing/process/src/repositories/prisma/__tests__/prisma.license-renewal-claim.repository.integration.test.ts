@@ -146,13 +146,12 @@ describe.skipIf(!DB_URL)("PrismaLicenseRenewalClaimRepository", () => {
               where: { stripeInvoiceId: invoiceId },
               data: { claimToken: "newer" },
             }),
-          second: (tx) => {
-            const holder = PrismaLicenseRenewalClaimRepository.create(tx);
+          second: () => {
             const held = { stripeInvoiceId: invoiceId, token };
-            if (step === "issue") return holder.recordIssued({ ...held, issued });
+            if (step === "issue") return claims.recordIssued({ ...held, issued });
             if (step === "deliver")
-              return holder.markDelivered({ ...held, licenseId: "lic-stale", deliveredAt: now });
-            return holder.release(held);
+              return claims.markDelivered({ ...held, licenseId: "lic-stale", deliveredAt: now });
+            return claims.release(held);
           },
         });
 
