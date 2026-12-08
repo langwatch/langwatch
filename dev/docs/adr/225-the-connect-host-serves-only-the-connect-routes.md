@@ -47,7 +47,9 @@
 5. Each refusal logs one warning with the reason, status, host, method, user agent and `cf-ray`,
    and no path. A refused path is chosen by whoever sent it, and any segment may carry a token
    (`/share/<token>`, or one a dot segment folds into place); masking by shape still lets a
-   lowercase id through. The `cf-ray` finds the full request at the edge.
+   lowercase id through. When the request came through the edge, its `cf-ray` finds the full
+   request in the edge logs; a request sent straight to the origin carries none, and its path is
+   not recorded.
 
 ## Consequences
 
