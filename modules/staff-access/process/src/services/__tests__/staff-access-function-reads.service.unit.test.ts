@@ -24,7 +24,17 @@ import { inFlightCounter } from "./support/in-flight.ts";
 const AT = Temporal.Instant.from("2026-11-02T10:00:00Z");
 
 /** An organization of `count` projects, each with one evaluator that ran in the range. */
-function evaluatorErrorsOver({ count }: { count: number }) {
+function evaluatorErrorsOver({
+  count,
+  typeOf = () => "langevals/llm_boolean",
+  idOf = () => "monitor_1",
+  monitorIds = [],
+}: {
+  count: number;
+  typeOf?: (index: number) => string;
+  idOf?: (index: number) => string;
+  monitorIds?: readonly string[];
+}) {
   const projectIds = Array.from(
     { length: count },
     (_, index) => `project_${String(index).padStart(4, "0")}`,
@@ -41,10 +51,10 @@ function evaluatorErrorsOver({ count }: { count: number }) {
     traces: createApiFixture({}),
     evaluations: createApiFixture<Pick<EvaluationApi, "countEvaluatorOutcomes">>({
       countEvaluatorOutcomes: async (input) =>
-        input.projectIds.map((projectId) => ({
+        input.projectIds.map((projectId, index) => ({
           projectId,
-          evaluatorId: "monitor_1",
-          evaluatorType: "langevals/llm_boolean",
+          evaluatorId: idOf(index),
+          evaluatorType: typeOf(index),
           runs: 3,
           errors: 1,
           skipped: 0,
@@ -53,9 +63,12 @@ function evaluatorErrorsOver({ count }: { count: number }) {
         })),
     }),
     monitors: createApiFixture<Pick<MonitorApi, "getAllByIds">>({
-      getAllByIds: ({ projectId }) => {
+      getAllByIds: ({ projectId, monitorIds: asked }) => {
         monitorReadsFor.add(projectId);
-        return track([]);
+        const found = asked
+          .filter((id) => monitorIds.includes(id))
+          .map((id) => ({ id, projectId, enabled: true, createdById: null, autoPausedAt: null }));
+        return track(found as never);
       },
     }),
     apiKeys: createApiFixture({}),
@@ -144,5 +157,68 @@ describe("org.evaluator_errors", () => {
       expect(counter.most).toBeGreaterThan(1);
       expect(counter.most).toBeLessThanOrEqual(8);
     });
+  });
+});
+
+describe("org.evaluator_errors stored types and ids", () => {
+  const ANSWERS: readonly (readonly [stored: string, answered: string])[] = [
+    ["langevals/llm_boolean", "langevals/llm_boolean"],
+    ["custom", "custom"],
+    ["workflow", "workflow"],
+    ["code/evaluator_000000DSAmM5ZgQZkV7EmFkSm3CUb", "code"],
+    ["custom/workflow_000000DSAmM5ZgQZkV7EmFkSm3CUc", "workflow"],
+    ["custom/project_phoenix_layoffs_q3", "workflow"],
+    ["project_phoenix_layoffs_q3", "other"],
+    ["Escalate if Jane Doe (jane.doe@acme.test) complains about invoice 4471", "other"],
+    ["jane.doe@acme.test", "other"],
+    ["constructor", "other"],
+    ["", "other"],
+  ];
+
+  /** @scenario "org.evaluator_errors answers a stored evaluator type only from the product's own set" */
+  it("answers a built-in, custom or workflow type as stored, a code check as code, else other", async () => {
+    const { reads } = evaluatorErrorsOver({
+      count: ANSWERS.length,
+      typeOf: (index) => ANSWERS[index]?.[0] ?? "",
+    });
+
+    const answered = await reads.run({
+      name: "org.evaluator_errors",
+      input: { since: "2026-10-30T10:00:00Z", limit: 200 },
+      organizationId: "org_acme",
+      at: AT,
+      call: { requestId: "request_1", eventId: "event_1" },
+    });
+
+    expect(answered.items.map((item) => item.evaluatorType)).toEqual(
+      ANSWERS.map(([, plain]) => plain),
+    );
+  });
+
+  /** @scenario "org.evaluator_errors answers an evaluator id only when it is one of the project's monitors" */
+  it("keeps a monitor's id and masks any other id with a stable digest", async () => {
+    const ids = ["monitor_000000DSAtamlpGLMSzSXIFumsPIo", "customeval_jane_doe_complaints"];
+    const { reads } = evaluatorErrorsOver({
+      count: 2,
+      idOf: (index) => ids[index] ?? "",
+      monitorIds: [ids[0] ?? ""],
+    });
+    const call = () =>
+      reads.run({
+        name: "org.evaluator_errors",
+        input: { since: "2026-10-30T10:00:00Z", limit: 200 },
+        organizationId: "org_acme",
+        at: AT,
+        call: { requestId: "request_1", eventId: "event_1" },
+      });
+
+    const first = await call();
+    const second = await call();
+
+    const answeredIds = first.items.map((item) => item.evaluatorId);
+    expect(answeredIds[0]).toBe("monitor_000000DSAtamlpGLMSzSXIFumsPIo");
+    expect(answeredIds[1]).toMatch(/^other:[0-9a-f]{16}$/);
+    expect(JSON.stringify(first)).not.toContain("jane");
+    expect(second.items.map((item) => item.evaluatorId)).toEqual(answeredIds);
   });
 });

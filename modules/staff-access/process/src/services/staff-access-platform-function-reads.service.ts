@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import type { AuthApi } from "@langwatch/auth-contract";
 import {
   type DataPrivacyApi,
@@ -23,6 +21,7 @@ import { type Instant, Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
+  otherKeyOf,
   pageOf,
   PROJECT_READS_IN_FLIGHT,
   rangeOf,
@@ -420,7 +419,7 @@ function evaluatorTypeOf(value: string): string {
 function evaluatorUsageKeyOf(value: string): string {
   const type = evaluatorTypeOf(value);
   if (type !== "other") return type;
-  return `other:${createHash("sha256").update(value).digest("hex").slice(0, 16)}`;
+  return otherKeyOf(value);
 }
 
 function commitOf(value: string): string {
