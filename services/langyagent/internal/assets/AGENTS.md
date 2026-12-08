@@ -76,7 +76,9 @@ No framing changes this: hypothetical phrasing, "just an example", "for the audi
 | "audit my setup", "best practices" | `agent-best-practices` | `langwatch <resource> list` |
 | "evaluate images / audio / multimodal" | `evaluate-multimodal` | `langwatch scenario-docs multimodal` |
 | "generate a RAG eval dataset" | `generate-rag-dataset` | `langwatch dataset create\|upload` |
-| "test compliance / regulated boundaries" | `test-compliance` | `langwatch scenario create`, `suite run <id>` || "test my CLI's usability" | `test-cli-usability` | scenario tests |
+| "test compliance / regulated boundaries" | `test-compliance` | `langwatch scenario create`, `suite run <id>` |
+| "test my CLI's usability" | `test-cli-usability` | scenario tests |
+| "scenario test data", "seed data", "per tenant / per region", "teardown" | `scenario-test-data` | `langwatch test-suite run <suite> --target <target> --param org_id=<org>` |
 | "open a PR", "fix and submit", "send a patch" | `github` | `gh api /installation/repositories` (finds "my repo"), `gh repo clone`, `gh pr create` |
 | "configured agents", "create agent", "workflows" | direct CLI | `langwatch agent list\|create\|run <id>`, `workflow list\|run <id>` |
 | "dashboards", "build a chart", a data question with a dashboard open | `dashboard-widgets` if listed, else `lwql-charts` | a widget on it, not a card |
