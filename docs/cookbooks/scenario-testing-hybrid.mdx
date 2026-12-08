@@ -14,7 +14,7 @@ The running example is the same: Anna, a gold customer with a delivered order of
 ## Before you start
 
 <Note>
-  `run.fixtures` needs the `langwatch` SDK release after 2.5.0 (TypeScript) and after 2.0.1 (Python). On an older SDK, setup receives no fixtures. Until that release ships, these examples do not run on a published version.
+  `run.fixtures` needs the `langwatch` SDK 2.6.0 or later (TypeScript) and 2.1.0 or later (Python). On an older SDK, setup receives no fixtures.
 </Note>
 
 `SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The fixtures module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in `FACTORIES`.

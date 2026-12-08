@@ -66,9 +66,9 @@ The rules above hold everywhere. Where the code runs depends on your path.
 | Your setup | Create the data with | Runs in | Read more |
 |---|---|---|---|
 | Scenarios in pytest or vitest | A pytest fixture, or `beforeEach` and `afterEach` | Your test process | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
-| Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks (`langwatch` SDK release after 2.5.0 / 2.0.1) | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
+| Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks (`langwatch` SDK 2.6.0 or later in TypeScript, 2.1.0 or later in Python) | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
 | Scenarios in the platform, agent behind an API | The setup and teardown blocks of a Scenario Connector | LangWatch's code runner, so your API must be reachable from it | [Scenario Connector](/agent-testing/scenario-connector) |
 
-A Scenario Connector and setup hooks read their fixtures from the scenario's parameters: `input["params"]` in a block, with the defaults of the connector's fixture types filled in, and `run.fixtures` in a hook (`langwatch` SDK release after 2.5.0 / 2.0.1), as the scenario set it, so the hook applies its own defaults. Test code keeps its fixtures, and its factories, in the test files.
+A Scenario Connector and setup hooks read their fixtures from the scenario's parameters: `input["params"]` in a block, with the defaults of the connector's fixture types filled in, and `run.fixtures` in a hook (`langwatch` SDK 2.6.0 or later in TypeScript, 2.1.0 or later in Python), as the scenario set it, so the hook applies its own defaults. Test code keeps its fixtures, and its factories, in the test files.
 
 Next: [Parameters and suites](/agent-testing/best-practices/parameters-and-suites), for what varies from run to run.

@@ -31,7 +31,7 @@ Each run records the values it used, so every result shows which plan it tested.
 ## When to use parameters
 
 - **Plans and tiers.** One cancellation scenario, run for `free` and run for `enterprise`.
-- **Fixtures for a Scenario Connector.** A parameter named for an entity type, such as `customers` or `orders`, holds the test data setup creates: one object, or a list of them, linked with `{"$ref": "customers[0].id"}`. Add one in the scenario editor with **+ Fixture**. The scenario carries its own fixtures, so a different world is a different scenario. See [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
+- **Fixtures for setup.** A parameter named for an entity type, such as `customers` or `orders`, holds the test data setup creates: one object, or a list of them, linked with `{"$ref": "customers[0].id"}`. Add one in the scenario editor with **+ Fixture**. The scenario carries its own fixtures, so a different world is a different scenario, and one generic setup creates them for every scenario: a [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)'s setup block reads them in `input["params"]`, and [setup hooks](/agent-testing/setup-and-teardown-hooks) in `run.fixtures`.
 - **Regions, tenants and languages.** The same conversation against `eu-central` and `us-east`, or against two tenants of your product.
 - **Values your agent's API needs.** An HTTP target puts `{{ params.NAME }}` in its URL or request body, so your endpoint receives the value on every request.
 
@@ -41,7 +41,7 @@ Each run records the values it used, so every result shows which plan it tested.
 
 ## Declare the parameters on the scenario
 
-Open the scenario and click **Parameters**, next to **Labels** at the bottom of the editor. Add one row per parameter: a name, an optional description, and an optional default value.
+Open the scenario and choose **+ add** beside **Parameters**, next to **Labels** in the editor's footer. Add one row per parameter: a name, an optional description, and an optional default value.
 
 <img
   src="/images/agent-testing/scenario-parameters-form.png"

@@ -18,7 +18,7 @@ A run goes in this order: setup, then the turns, then teardown.
 </Note>
 
 <Note>
-  `run.fixtures` needs the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python). On an older SDK the hooks run, but `run` has no `fixtures`: setup receives none, and TypeScript that reads `run.fixtures` does not type-check. Until that release ships, the examples on this page do not run on a published version.
+  `run.fixtures` needs the `langwatch` SDK 2.6.0 or later (TypeScript) or 2.1.0 or later (Python). On an older SDK the hooks run, but `run` has no `fixtures`: setup receives none, and TypeScript that reads `run.fixtures` does not type-check.
 </Note>
 
 For what to create and how to remove it safely, see [Test data](/agent-testing/best-practices/test-data). For the whole flow with a platform scenario, see the [hybrid cookbook](/cookbooks/scenario-testing-hybrid).
@@ -94,6 +94,10 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
 The fixtures for this example sit on the scenario as two parameters, `customers` and `orders`. Add them in the scenario editor with **+ Fixture** and **Other name**, or paste them in **View as JSON**: see the [hybrid cookbook](/cookbooks/scenario-testing-hybrid#3-write-the-scenario-its-fixtures-and-the-suite-in-the-platform), which also has the REST call for a script. LangWatch checks every `$ref` before the run starts, and the order the scenario declares them in is the order setup creates them in.
 
 A connected agent cannot declare fixture types yet, so LangWatch fills in no schema defaults for it: `run.fixtures` holds each fixture as the scenario set it, and your setup applies its own defaults. Saving the scenario still checks a fixture against a connector of the project that declares the same name, if there is one.
+
+### Recommended: one generic setup
+
+Write one setup for the agent, not one per scenario. It reads whatever values the scenario sets, keeps them, applies your defaults to the fields the scenario left out, generates the rest (such as a unique email), creates the records, and returns them as the state. A new scenario is then new values, not new code. The run shows the state under **State at start**, the judge reads it on every turn, and teardown deletes what it names. The example above is such a setup. Keep it fast: seed slow data once, ahead of time, and have setup pick from it.
 
 The hook arguments:
 

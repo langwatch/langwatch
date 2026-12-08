@@ -181,6 +181,10 @@ Saving a scenario runs the same check against every connector of the project tha
 
 LangWatch checks every `$ref` when the run starts, before anything is scheduled, and refuses the run with a 422 `scenario_parameter_fixture_invalid` when one does not point at an earlier entity. It does not resolve them: it passes the fixtures to every block with only the defaults added, because only setup learns the real ids. The [in-the-app cookbook](/cookbooks/scenario-testing-in-the-app) has setup, call and teardown blocks that do this, in full.
 
+### Recommended: one generic setup
+
+One connector serves every scenario that calls the same API. Its setup block creates whatever the scenario sets, for any fixture type the connector declares: the scenario's values kept, the defaults already filled in, and the fields still absent generated. A new scenario is then new values, not a new connector or a new block. Teardown deletes what the state names.
+
 ## How do run parameters work in a Scenario Connector
 
 The connector editor has a run-parameters list. Every block receives the values of a run as `input["params"]`: the fixtures, and any plain values the scenario or the run sets. See [Run parameters](/agent-testing/run-parameters).
