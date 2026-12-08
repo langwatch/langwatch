@@ -57,15 +57,17 @@ function mount({
   width?: number;
 }) {
   const onPlacementsCommit = vi.fn<(placements: ChartGridPlacement[]) => void>();
-  const view = renderWithDesignSystem(
+  const grid = (gridWidth: number) => (
     <ChartGrid
       placements={placements}
       onPlacementsCommit={onPlacementsCommit}
-      width={width}
+      width={gridWidth}
       renderCard={({ graphId }) => <Card id={graphId} withIframe={withIframe} />}
-    />,
+    />
   );
-  return { ...view, onPlacementsCommit };
+  const view = renderWithDesignSystem(grid(width));
+  const setWidth = (next: number) => view.rerender(grid(next));
+  return { ...view, onPlacementsCommit, setWidth };
 }
 
 const gridItemOf = (element: HTMLElement): HTMLElement => {
@@ -90,11 +92,14 @@ function drag({
   dx,
   dy,
   steps = 1,
+  beforeRelease,
 }: {
   target: HTMLElement;
   dx: number;
   dy: number;
   steps?: number;
+  /** Runs with the pointer still held, as when the window is resized mid-gesture. */
+  beforeRelease?: () => void;
 }) {
   const start = { clientX: 400, clientY: 300 };
   fireEvent.mouseDown(target, { ...start, button: 0 });
@@ -104,6 +109,7 @@ function drag({
       clientY: start.clientY + (dy * step) / steps,
     });
   }
+  beforeRelease?.();
   fireEvent.mouseUp(document, {
     clientX: start.clientX + dx,
     clientY: start.clientY + dy,
@@ -477,6 +483,46 @@ describe("chart-grid", () => {
         expect(below.style.transform).toBe(`translate(0px,${3 * (ROW_PX + GAP_PX)}px)`);
 
         expect(resizeHandleOf(gridItemOf(getByTestId("card-left")))).toBeInstanceOf(HTMLElement);
+      });
+    });
+
+    describe("when a gesture starts wide and the grid narrows before release", () => {
+      /** @scenario "A narrow grid shows one column and saves nothing" */
+      it("saves no placement, so the stacked column never overwrites the desktop layout", () => {
+        const { getByTestId, onPlacementsCommit, setWidth } = mount({
+          placements: sideBySide,
+          width: GRID_WIDTH_PX,
+        });
+
+        drag({
+          target: getByTestId("handle-left"),
+          dx: 0,
+          dy: 6 * (ROW_PX + GAP_PX),
+          steps: 8,
+          beforeRelease: () => setWidth(390),
+        });
+        drag({
+          target: resizeHandleOf(gridItemOf(getByTestId("card-right"))),
+          dx: 0,
+          dy: 200,
+          beforeRelease: () => setWidth(390),
+        });
+
+        expect(onPlacementsCommit).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when a gesture starts and ends wide", () => {
+      /** @scenario "A wide grid renders exactly as before" */
+      it("saves the new placement", () => {
+        const { getByTestId, onPlacementsCommit } = mount({
+          placements: sideBySide,
+          width: GRID_WIDTH_PX,
+        });
+
+        drag({ target: getByTestId("handle-left"), dx: 0, dy: 6 * (ROW_PX + GAP_PX), steps: 8 });
+
+        expect(onPlacementsCommit).toHaveBeenCalledTimes(1);
       });
     });
   });

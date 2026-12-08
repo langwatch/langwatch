@@ -114,11 +114,13 @@ export function ChartGrid({
 
   const commit = useCallback(
     (layout: Layout) => {
+      // A gesture begun wide can end after the grid stacks; stacking is display-only.
+      if (stacked) return;
       const next = layout.map(fromLayoutItem);
       if (samePlacements({ a: next, b: placements })) return;
       onPlacementsCommit?.(next);
     },
-    [onPlacementsCommit, placements],
+    [onPlacementsCommit, placements, stacked],
   );
 
   const shown = reflowSingleColumnStack(placements);
