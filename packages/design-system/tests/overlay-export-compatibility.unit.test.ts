@@ -42,6 +42,7 @@ describe("overlay public exports", () => {
   describe("when the dialog subpath is imported", () => {
     it("still exposes every runtime name it did before the split", () => {
       expect(Object.keys(dialogFacade).toSorted()).toEqual([
+        "COMPANION_DIALOG_MIN_ROOM_PX",
         "DIALOG_COMPANION_ATTR",
         "Dialog",
         "DialogActionTrigger",
@@ -55,6 +56,7 @@ describe("overlay public exports", () => {
         "DialogTitle",
         "DialogTrigger",
         "RawDialog",
+        "useCompanionDialogEndInset",
         "useCompanionDialogOpen",
         "useOverlayPortalTarget",
       ]);
