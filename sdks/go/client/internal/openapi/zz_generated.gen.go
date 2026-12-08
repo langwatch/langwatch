@@ -51874,10 +51874,12 @@ type RegisterConnectedAgentInstanceJSONBody struct {
 			Setup    bool `json:"setup"`
 			Teardown bool `json:"teardown"`
 		} `json:"hooks,omitempty"`
-		Name       string                  `json:"name"`
-		Parameters *map[string]interface{} `json:"parameters,omitempty"`
-		Sticky     *bool                   `json:"sticky,omitempty"`
-		TimeoutMs  *int                    `json:"timeoutMs,omitempty"`
+		InputSchema     *map[string]interface{} `json:"inputSchema,omitempty"`
+		InputSchemaHash *string                 `json:"inputSchemaHash,omitempty"`
+		Name            string                  `json:"name"`
+		Parameters      *map[string]interface{} `json:"parameters,omitempty"`
+		Sticky          *bool                   `json:"sticky,omitempty"`
+		TimeoutMs       *int                    `json:"timeoutMs,omitempty"`
 	} `json:"agents"`
 	Instance struct {
 		Hostname        string    `json:"hostname"`
