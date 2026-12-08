@@ -229,6 +229,7 @@ export class PiiEvaluationModelService {
       );
       return held;
     }
+    if (deadline.aborted) return this.#evaluationFailed({ call, reason: "timeout" });
     const admission = this.breakers.admit("single");
     if (admission === "refused") return this.#evaluationFailed({ call, reason: "breaker_open" });
     const startedAt = performance.now();

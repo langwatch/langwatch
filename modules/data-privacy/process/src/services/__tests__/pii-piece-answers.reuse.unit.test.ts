@@ -243,6 +243,24 @@ describe.each([
   });
 });
 
+describe("given a short check with no kept answer", () => {
+  describe("when its deadline passes while Redis is read", () => {
+    /** @scenario "A check past its deadline while reading earlier answers fails unbilled" */
+    it("fails as a timeout before any breaker or call", async () => {
+      const repository = new LateReadPieceAnswerRepository();
+      const process = setup({ pieceAnswers: repository });
+      const deadline = new AbortController();
+      repository.onRead = () => deadline.abort();
+
+      const late = await process.evaluate(filler(600), { signal: deadline.signal });
+
+      expect(late).toMatchObject({ kind: "failed", reason: "timeout" });
+      expect(process.single.calls).toHaveLength(0);
+      expect(process.priced).toHaveLength(0);
+    });
+  });
+});
+
 describe("given Redis does not answer", () => {
   const text = filler(8_000);
 
