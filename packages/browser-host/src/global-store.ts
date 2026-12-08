@@ -75,7 +75,7 @@ function hydrate<S>({
 }: {
   key: string;
   initial: S;
-  revive?: (saved: Partial<S>) => Partial<S>;
+  revive?: (saved: unknown) => Partial<S>;
 }): S {
   const raw = readerUiStorage.getItem(key);
   if (!raw) return initial;
@@ -84,7 +84,7 @@ function hydrate<S>({
     const saved =
       typeof parsed === "object" && parsed !== null && "state" in parsed ? parsed.state : null;
     if (typeof saved !== "object" || saved === null) return initial;
-    return { ...initial, ...(revive ? revive(saved as Partial<S>) : saved) };
+    return { ...initial, ...(revive ? revive(saved) : saved) };
   } catch {
     return initial;
   }
@@ -106,7 +106,7 @@ export function defineSlice<S extends object>({
     key?: string;
     partialize: (state: S) => Partial<S>;
     /** Cleans what storage held, once, as it is read back; a bad value never reaches the slice. */
-    revive?: (saved: Partial<S>) => Partial<S>;
+    revive?: (saved: unknown) => Partial<S>;
   };
 }): Slice<S> {
   if (!SLICE_NAME.test(name)) {

@@ -24,7 +24,7 @@ import {
 import { type LangyPeekPhase, resolvePeekTranslate } from "../../../../model/langy-peek-dock.ts";
 
 /** The viewport's width, kept current across resizes. */
-export function useViewportWidth(): number {
+function useViewportWidth(): number {
   const [width, setWidth] = useState(() => (typeof window === "undefined" ? 0 : window.innerWidth));
   useEffect(() => {
     const measure = () => setWidth(window.innerWidth);

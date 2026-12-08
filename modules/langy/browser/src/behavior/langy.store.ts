@@ -1161,7 +1161,11 @@ export const useLangyStore = defineSlice<LangyState>({
   // open state, its layout, developer mode and WHICH CONVERSATION was open.
   persist: {
     // Stored widths are cleaned here, once, so renders can trust them.
-    revive: (saved) => ({ ...saved, panelWidths: parseStoredPanelWidths(saved.panelWidths) }),
+    revive: (saved) => {
+      const record = typeof saved === "object" && saved !== null ? saved : {};
+      const panelWidths = "panelWidths" in record ? record.panelWidths : undefined;
+      return { ...record, panelWidths: parseStoredPanelWidths(panelWidths) };
+    },
     partialize: (state) => ({
       isOpen: state.savedOpenBeforeLink ?? state.isOpen,
       devMode: state.devMode,

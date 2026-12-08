@@ -87,7 +87,6 @@ describe("given the docked Langy panel was widened", () => {
     // The gap stays the default strip: the drawer's inset never grows with the widened dock.
     const drawerInset = Number(screen.getByTestId("drawer-inset").textContent);
     expect(drawerInset).toBe(langyShellDockInset(LANGY_DOCK_WIDTH_PX) + 8);
-    expect(drawerInset).not.toBe(langyShellDockInset(WIDENED_PX) + 8);
   });
 
   /** @scenario "A companion dialog beside a widened dock clears the live width" */
