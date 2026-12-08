@@ -63,6 +63,18 @@ Feature: The PII model's answer for a piece it already checked is reused
     When a check runs
     Then the model is called for every piece and the check is answered
 
+  @unit
+  Scenario: A check past its deadline while reading earlier answers fails unbilled
+    Given every piece of a check has a kept answer
+    When the check's deadline passes while those answers are read
+    Then the check fails as a timeout and nothing is billed
+
+  @unit
+  Scenario: Reuse is skipped while Redis is not connected
+    Given the Redis connection is not ready, or too many of its reads and writes are in flight
+    When a check runs
+    Then no answer is read or written, and the model is called
+
   @integration
   Scenario: Answers are shared across processes through Redis and expire
     Given one process kept a piece's answer in Redis

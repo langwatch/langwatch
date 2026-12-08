@@ -16,12 +16,14 @@ const PREFIX = "data-privacy:pii-piece-answer:";
 describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
   let redis: RedisConnection;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     redis = new RedisConnectionService().connect({
       url: redisUrl,
       clusterEndpoints: undefined,
       dbIndex: undefined,
     })!;
+    // The repository skips its commands until the connection is ready.
+    await redis.ping();
   });
 
   afterAll(async () => {

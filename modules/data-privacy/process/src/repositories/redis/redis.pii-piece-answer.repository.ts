@@ -1,17 +1,25 @@
-import type { RedisConnection } from "@langwatch/redis-client";
-
 import { type KeptPieceAnswer, PiiPieceAnswerRepository } from "../pii-piece-answer.repository.ts";
 
 const KEY_PREFIX = "data-privacy:pii-piece-answer:";
 
-/** Only what the answers call. */
-export type PiiPieceAnswerRedis = Pick<RedisConnection, "get" | "set">;
+/** Commands of this repository in flight at once, per process; beyond it reads and writes skip. */
+export const PII_PIECE_ANSWER_MAX_IN_FLIGHT = 1_000;
+
+/** Only what the answers call of a `RedisConnection`. */
+export interface PiiPieceAnswerRedis {
+  readonly status: string;
+  get(key: string): Promise<unknown>;
+  set(key: string, value: string, unit: "PX", ms: number): Promise<unknown>;
+}
 
 /**
- * The answers every process shares over the deployment's own connection. One command per key,
- * so a cluster spreads them over its slots; every write carries its expiry.
+ * The answers every process shares over the deployment's own connection, one command per key so
+ * a cluster spreads them. While the connection is not ready, or too many commands are in flight,
+ * nothing is read or written: the shared client would queue them until Redis came back.
  */
 export class RedisPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
+  #inFlight = 0;
+
   private constructor(private readonly redis: PiiPieceAnswerRedis) {
     super();
   }
@@ -21,7 +29,9 @@ export class RedisPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
   }
 
   async findValues({ keys }: { keys: readonly string[] }): Promise<KeptPieceAnswer[]> {
-    const values = await Promise.all(keys.map((key) => this.redis.get(`${KEY_PREFIX}${key}`)));
+    const values = await this.#commands(
+      keys.map((key) => () => this.redis.get(`${KEY_PREFIX}${key}`)),
+    );
     return keys.flatMap((key, index) => {
       const value = values[index];
       return typeof value === "string" ? [{ key, value }] : [];
@@ -36,10 +46,25 @@ export class RedisPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
     ttlMs: number;
   }): Promise<void> {
     const expiresInMs = Math.max(1, Math.floor(ttlMs));
-    await Promise.all(
-      entries.map(({ key, value }) =>
-        this.redis.set(`${KEY_PREFIX}${key}`, value, "PX", expiresInMs),
+    await this.#commands(
+      entries.map(
+        ({ key, value }) =>
+          () =>
+            this.redis.set(`${KEY_PREFIX}${key}`, value, "PX", expiresInMs),
       ),
     );
+  }
+
+  /** Runs every command, or none when the connection is not ready or the cap would be passed. */
+  async #commands<T>(commands: readonly (() => Promise<T>)[]): Promise<T[]> {
+    if (commands.length === 0) return [];
+    if (this.redis.status !== "ready") return [];
+    if (this.#inFlight + commands.length > PII_PIECE_ANSWER_MAX_IN_FLIGHT) return [];
+    this.#inFlight += commands.length;
+    try {
+      return await Promise.all(commands.map((command) => command()));
+    } finally {
+      this.#inFlight -= commands.length;
+    }
   }
 }

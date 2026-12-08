@@ -207,6 +207,42 @@ describe("given a check whose piece fails twice", () => {
   });
 });
 
+/** Kept answers whose read outlasts the check's deadline. */
+class LateReadPieceAnswerRepository extends PiiPieceAnswerRepository {
+  readonly kept = MemoryPiiPieceAnswerRepository.create();
+  onRead: () => void = () => undefined;
+  async findValues(input: { keys: readonly string[] }): Promise<KeptPieceAnswer[]> {
+    this.onRead();
+    return this.kept.findValues(input);
+  }
+  setValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<void> {
+    return this.kept.setValues(input);
+  }
+}
+
+describe.each([
+  ["of 8,000 characters", filler(8_000)],
+  ["of 600 characters", filler(600)],
+])("given every piece of a check %s has a kept answer", (_size, text) => {
+  describe("when its deadline passes while those answers are read", () => {
+    /** @scenario "A check past its deadline while reading earlier answers fails unbilled" */
+    it("fails as a timeout and bills nothing", async () => {
+      const repository = new LateReadPieceAnswerRepository();
+      const process = setup({ pieceAnswers: repository });
+      await process.evaluate(text);
+      await settled();
+      const pricedBefore = process.priced.length;
+      const deadline = new AbortController();
+      repository.onRead = () => deadline.abort();
+
+      const late = await process.evaluate(text, { signal: deadline.signal });
+
+      expect(late).toMatchObject({ kind: "failed", reason: "timeout" });
+      expect(process.priced).toHaveLength(pricedBefore);
+    });
+  });
+});
+
 describe("given Redis does not answer", () => {
   const text = filler(8_000);
 

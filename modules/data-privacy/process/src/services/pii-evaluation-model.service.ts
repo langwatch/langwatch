@@ -182,6 +182,8 @@ export class PiiEvaluationModelService {
         ? await this.#evaluateSplit({ input, call, calls: plan.calls, deadline })
         : await this.#evaluateSingle({ input, call, deadline });
     if (answered.kind === "failed") return answered;
+    // Earlier answers read past the deadline are late too: a timeout, unbilled.
+    if (deadline.aborted) return this.#evaluationFailed({ call, reason: "timeout" });
 
     await this.spend.record({
       organizationId: routing.organizationId,
