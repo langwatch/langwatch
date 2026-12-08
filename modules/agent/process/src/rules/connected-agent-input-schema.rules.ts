@@ -1,10 +1,15 @@
 /**
- * What register accepts as an agent's input schema (ADR-226, "Schema blow-up"): at most 64 KiB
- * and no `$ref` cycle, since the platform never inlines and a recursive schema never ends.
+ * What register accepts as an agent's input schema (ADR-226, "Schema blow-up"): at most 64 KiB,
+ * 64 levels deep and no `$ref` cycle, since the platform never inlines and a recursive schema
+ * never ends.
  * @see modules/agent/specs/agent-input-schema.feature
  */
 
-import { AgentParameterInvalidError, INPUT_SCHEMA_MAX_BYTES } from "@langwatch/agent-contract";
+import {
+  AgentParameterInvalidError,
+  INPUT_SCHEMA_MAX_BYTES,
+  INPUT_SCHEMA_MAX_DEPTH,
+} from "@langwatch/agent-contract";
 
 const REFERENCE_KEYWORDS = new Set(["$ref", "$dynamicRef", "$recursiveRef"]);
 /** Keywords holding values, not schemas: a `$ref` in them is a value link setup resolves. */
@@ -21,9 +26,16 @@ const NAME_MAP_KEYWORDS = new Set([
 /** A schema reference: the JSON Pointer it sits at, and the one it points to. */
 type SchemaReference = { at: string[]; target: string[] };
 
-/** Refuses an input schema over the size cap or with a `$ref` cycle. */
+/** Refuses an input schema over the depth or size cap, or with a `$ref` cycle. */
 export function assertStorableInputSchema(schema: Record<string, unknown> | undefined): void {
   if (schema === undefined) return;
+  // Before stringifying: JSON.stringify recurses, so a deep enough schema overflows the stack.
+  if (nestsDeeperThan({ value: schema, limit: INPUT_SCHEMA_MAX_DEPTH })) {
+    throw new AgentParameterInvalidError({
+      name: null,
+      reason: `the input schema nests more than ${INPUT_SCHEMA_MAX_DEPTH} levels deep`,
+    });
+  }
   const bytes = Buffer.byteLength(JSON.stringify(schema), "utf8");
   if (bytes > INPUT_SCHEMA_MAX_BYTES) {
     throw new AgentParameterInvalidError({
@@ -40,18 +52,29 @@ export function assertStorableInputSchema(schema: Record<string, unknown> | unde
   }
 }
 
+/** Whether a JSON value nests past `limit`, the root counted as one. Iterative on purpose. */
+function nestsDeeperThan({ value, limit }: { value: unknown; limit: number }): boolean {
+  const pending: { node: unknown; depth: number }[] = [{ node: value, depth: 1 }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node, depth } = next;
+    if (typeof node !== "object" || node === null) continue;
+    if (depth > limit) return true;
+    for (const child of Object.values(node)) pending.push({ node: child, depth: depth + 1 });
+  }
+  return false;
+}
+
 /**
  * Where a `$ref` cycle closes, if one does. Following a reference walks its target, which reaches
  * every reference inside that target, so the schema recurses exactly when that graph has a cycle.
  */
-export function referenceCycleOf(
-  schema: unknown,
-): { kind: "cycle"; at: string } | { kind: "acyclic" } {
+function referenceCycleOf(schema: unknown): { kind: "cycle"; at: string } | { kind: "acyclic" } {
   const references = schemaReferences(schema);
+  const under = referencesUnder(references);
   const visited: Visited = new Map();
   for (const start of references.keys()) {
     if (visited.has(start)) continue;
-    const walk = cycleFrom({ start, references, visited });
+    const walk = cycleFrom({ start, references, under, visited });
     if (walk.kind === "cycle") {
       return { kind: "cycle", at: pointerText(references[walk.closing]?.target ?? []) };
     }
@@ -65,14 +88,19 @@ type Visited = Map<number, "open" | "closed">;
 function cycleFrom({
   start,
   references,
+  under,
   visited,
 }: {
   start: number;
   references: SchemaReference[];
+  under: ReferencesUnder;
   visited: Visited;
 }): { kind: "cycle"; closing: number } | { kind: "acyclic" } {
+  const following = (index: number): number[] => [
+    ...(under.get(pointerKey(references[index]?.target ?? [])) ?? []),
+  ];
   visited.set(start, "open");
-  const stack = [{ index: start, pending: following({ references, index: start }) }];
+  const stack = [{ index: start, pending: following(start) }];
   for (let top = stack.at(-1); top !== undefined; top = stack.at(-1)) {
     const next = top.pending.pop();
     if (next === undefined) {
@@ -84,23 +112,26 @@ function cycleFrom({
     if (seen === "open") return { kind: "cycle", closing: next };
     if (seen === "closed") continue;
     visited.set(next, "open");
-    stack.push({ index: next, pending: following({ references, index: next }) });
+    stack.push({ index: next, pending: following(next) });
   }
   return { kind: "acyclic" };
 }
 
-/** The references a reference's target holds: those its expansion walks next. */
-function following({
-  references,
-  index,
-}: {
-  references: SchemaReference[];
-  index: number;
-}): number[] {
-  const target = references[index]?.target ?? [];
-  return references.flatMap(({ at }, next) =>
-    startsWith({ path: at, prefix: target }) ? [next] : [],
-  );
+/** Each path's references at or below it, in index order, keyed by `pointerKey`. */
+type ReferencesUnder = Map<string, number[]>;
+
+/** Indexes every reference under each prefix of its path once, so following one is a lookup. */
+function referencesUnder(references: SchemaReference[]): ReferencesUnder {
+  const under: ReferencesUnder = new Map();
+  references.forEach(({ at }, index) => {
+    for (let length = 0; length <= at.length; length++) {
+      const key = pointerKey(at.slice(0, length));
+      const bucket = under.get(key);
+      if (bucket === undefined) under.set(key, [index]);
+      else bucket.push(index);
+    }
+  });
+  return under;
 }
 
 /**
@@ -153,8 +184,13 @@ function decodeSegment(segment: string): string {
   }
 }
 
-function startsWith({ path, prefix }: { path: string[]; prefix: string[] }): boolean {
-  return prefix.length <= path.length && prefix.every((segment, index) => path[index] === segment);
+/** Segments as an escaped JSON Pointer, so a segment holding `/` cannot pose as two. */
+function pointerKey(segments: string[]): string {
+  return segments.map((segment) => `/${escapeSegment(segment)}`).join("");
+}
+
+function escapeSegment(segment: string): string {
+  return segment.replaceAll("~", "~0").replaceAll("/", "~1");
 }
 
 function pointerText(segments: string[]): string {

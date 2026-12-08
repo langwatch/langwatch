@@ -22,6 +22,13 @@ export const STATE_MAX_BYTES = SESSION_MAX_BYTES;
 /** An agent's registered input schema, serialized, in bytes (ADR-226, "Schema blow-up"). */
 export const INPUT_SCHEMA_MAX_BYTES = 64 * 1024;
 
+/**
+ * How deep an input schema's JSON nests, the root counted as one. A schema level costs about two
+ * (`properties`, then the name), so 64 fits a 31-deep inlined zod model; pydantic hoists its
+ * models to `$defs`, so stays shallow.
+ */
+export const INPUT_SCHEMA_MAX_DEPTH = 64;
+
 /** Every cap that derives from the envelope cap, resolved together. */
 export interface RelayPayloadCaps {
   /** The relay request body and the call envelope, in bytes. */

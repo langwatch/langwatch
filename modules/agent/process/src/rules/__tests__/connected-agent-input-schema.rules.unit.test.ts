@@ -1,7 +1,7 @@
 /**
  * @see modules/agent/specs/agent-input-schema.feature
  */
-import { AgentParameterInvalidError } from "@langwatch/agent-contract";
+import { AgentParameterInvalidError, INPUT_SCHEMA_MAX_DEPTH } from "@langwatch/agent-contract";
 import { describe, expect, it } from "vitest";
 
 import { assertStorableInputSchema } from "../connected-agent-input-schema.rules.ts";
@@ -106,9 +106,47 @@ describe("assertStorableInputSchema", () => {
     });
   });
 
+  describe("given an input schema nested past the depth cap", () => {
+    it.each([
+      { how: "10,000 levels deep", depth: 10_000 },
+      { how: "one level over the cap", depth: INPUT_SCHEMA_MAX_DEPTH + 1 },
+    ])("refuses a schema $how instead of overflowing the stack", ({ depth }) => {
+      const schema = nestedArrays(depth);
+
+      expect(() => assertStorableInputSchema(schema)).toThrow(AgentParameterInvalidError);
+      expect(() => assertStorableInputSchema(schema)).toThrow(
+        `nests more than ${INPUT_SCHEMA_MAX_DEPTH} levels`,
+      );
+    });
+  });
+
+  describe("given a nested object model just under the depth cap", () => {
+    it("accepts it", () => {
+      const schema = nestedModel(Math.floor((INPUT_SCHEMA_MAX_DEPTH - 1) / 2));
+
+      expect(() => assertStorableInputSchema(schema)).not.toThrow();
+    });
+  });
+
   describe("given no input schema", () => {
     it("accepts it", () => {
       expect(() => assertStorableInputSchema(undefined)).not.toThrow();
     });
   });
 });
+
+/** `{"a":[[[…]]]}` whose JSON nests `depth` levels, the root counted as one. */
+function nestedArrays(depth: number): Record<string, unknown> {
+  let inner: unknown[] = [];
+  for (let level = 2; level < depth; level++) inner = [inner];
+  return { a: inner };
+}
+
+/** An object model `levels` deep, as zod inlines it: each level is `properties` then a name. */
+function nestedModel(levels: number): Record<string, unknown> {
+  let inner: Record<string, unknown> = { type: "string" };
+  for (let level = 0; level < levels; level++) {
+    inner = { type: "object", properties: { child: inner }, required: ["child"] };
+  }
+  return inner;
+}
