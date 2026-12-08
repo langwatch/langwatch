@@ -79303,13 +79303,22 @@ If your outbound calls leave through a proxy, have the proxy refuse private, loo
 - **Docker Compose**: the app, the workers and `langwatch_nlp` all read `.env`, so one line covers every container. Generate a value with `openssl rand -hex 32`. The NLP service is not published on a host port, so only the compose network reaches it.
 - **Helm chart**: the chart generates the value into the app Secret and points the app, the workers and the NLP Deployment at the same key, so a default install needs no change. If you supply the app Secret yourself, add a `LANGWATCH_NLP_INTERNAL_SECRET` key to it (or rename the key with `langwatch_nlp.secrets.internalSecretKey`) and roll the three Deployments.
 
-To rotate `LANGWATCH_NLP_INTERNAL_SECRET` without refused requests, wait for the rollouts after each step:
+### Rotate the NLP secret
 
-1. Set `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS` on the NLP service to the new value and restart it. It now accepts both values.
-2. Swap the two values: `LANGWATCH_NLP_INTERNAL_SECRET` gets the new value and `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS` the old one. Restart the app, the workers and the NLP service.
-3. Remove `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS` and restart the NLP service. It now refuses the old value.
+Before you start, every NLP service container must run a version that reads `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS`. An older version ignores it and refuses the new value in step 2. The old and the new value must each have at least 32 characters, because the NLP service does not start with a shorter previous value.
 
-With the Helm chart, put the second value under its own key of the app Secret and name that key in `langwatch_nlp.secrets.internalSecretPreviousKey`. Pods read a Secret only at start, so restart the Deployments after you change it.
+Then do these steps. Wait for the rollouts to end after each one.
+
+1. Set `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS` to the new value and roll the NLP service. It now accepts both values.
+2. Swap the two values in one change: `LANGWATCH_NLP_INTERNAL_SECRET` gets the new value and `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS` the old one. Roll the app, the workers and the NLP service.
+3. Remove `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS` and roll the NLP service. It now refuses the old value.
+
+How to roll depends on the deployment:
+
+- **Docker Compose**: change `.env` and run `docker compose up -d`. It recreates the containers with the new values. `docker compose restart` keeps the old ones.
+- **Helm chart**: for step 1, add the second value to the app Secret under its own key, set `langwatch_nlp.secrets.internalSecretPreviousKey` to that key and run `helm upgrade`. For step 2, change both keys in one Secret update and run `kubectl rollout restart` on the three Deployments, because pods read a Secret only at start. For step 3, clear `internalSecretPreviousKey` and run `helm upgrade`, then delete the key from the Secret. A pod that still names a deleted key does not start.
+
+If the current value has fewer than 32 characters, you cannot use it as the previous value. Skip these steps: set the new value as `LANGWATCH_NLP_INTERNAL_SECRET` and roll the app, the workers and the NLP service together. The NLP service refuses some requests until the rollouts end, so do it at a quiet time.
 
 ## Object Storage (S3)
 
