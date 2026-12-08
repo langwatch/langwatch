@@ -187,6 +187,7 @@ describe("org.evaluator_errors stored types and ids", () => {
       input: { since: "2026-10-30T10:00:00Z", limit: 200 },
       organizationId: "org_acme",
       at: AT,
+      call: { requestId: "request_1", eventId: "event_1" },
     });
 
     expect(answered.items.map((item) => item.evaluatorType)).toEqual(
@@ -208,6 +209,7 @@ describe("org.evaluator_errors stored types and ids", () => {
         input: { since: "2026-10-30T10:00:00Z", limit: 200 },
         organizationId: "org_acme",
         at: AT,
+        call: { requestId: "request_1", eventId: "event_1" },
       });
 
     const first = await call();
