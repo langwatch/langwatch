@@ -33,10 +33,13 @@
    changing after 16 linear passes is refused too. Browsers, the SDKs and the CLI normalise before
    sending, so no real client sends one.
 3. **The connect host reaches only `/api/connect/v1/*`.** A request whose `Host` header, or
-   absolute-form target, names the connect host gets 404 with an empty body unless its raw path
+   absolute-form target, names the connect host gets 404 with an empty body unless its path
    starts with that prefix. The host is read as the URL parser reads it (escapes, userinfo, port
-   and case folded away), without a final dot. While a connect host is set, a host that does not
-   parse is refused the same way, since no route could serve it.
+   and case folded away), without a final dot. An absolute-form target's host and path both come
+   from the URL parser, as the Node adapter routes it, never from a pattern of our own: an empty
+   authority (`http:///api/...`) would otherwise read one way here and another in the router.
+   While a connect host is set, a host or target that does not parse is refused the same way,
+   since no route could serve it.
 4. **Configured, never hard-coded.** `LANGWATCH_CONNECT_PUBLIC_URL` (owner `http`) names the
    connect host on the deployment that serves it. Self-hosted installs leave it unset and only
    the dot-segment refusal applies. `LANGWATCH_CONNECT_LICENSE_ENDPOINT` stays the install's

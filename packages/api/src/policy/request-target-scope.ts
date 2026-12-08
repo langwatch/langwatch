@@ -27,7 +27,7 @@ type ScopedResponse = Readonly<{
   end(): unknown;
 }>;
 
-const ABSOLUTE_FORM = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)/i;
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const STATUS_LINES = { 400: "400 Bad Request", 404: "404 Not Found" } as const;
 const LOGGED_PATH_LENGTH = 512;
 
@@ -55,15 +55,16 @@ export class RequestTargetScope {
     target: string;
     host: string | undefined;
   }): RequestTargetRefusal | null {
-    const absolute = ABSOLUTE_FORM.exec(target);
-    const path = pathOf(target);
-    if (path !== undefined && hasDotSegment(path)) return { status: 400, reason: "dot_segment" };
+    const read = readTarget(target);
+    if (read.raw !== undefined && hasDotSegment(read.raw)) {
+      return { status: 400, reason: "dot_segment" };
+    }
 
     if (this.connectHost === undefined) return null;
-    const hosts = [hostnameOf(host), hostnameOf(absolute?.[1])];
+    const hosts = [hostnameOf(host), read.host];
     // A host the URL parser refuses reaches no route either; scoping it fails closed.
     if (!hosts.includes(this.connectHost) && !hosts.includes(null)) return null;
-    if (path?.startsWith(CONNECT_ROUTE_PREFIX)) return null;
+    if (read.path?.startsWith(CONNECT_ROUTE_PREFIX)) return null;
     return { status: 404, reason: "outside_connect_routes" };
   }
 
@@ -98,7 +99,7 @@ export class RequestTargetScope {
         status: refusal.status,
         method: request.method,
         host: hostnameOf(host) ?? null,
-        path: (pathOf(target) ?? target.slice(0, 1)).slice(0, LOGGED_PATH_LENGTH),
+        path: (readTarget(target).path ?? target.slice(0, 1)).slice(0, LOGGED_PATH_LENGTH),
         userAgent: request.headers["user-agent"] ?? null,
         cfRay: request.headers["cf-ray"] ?? null,
       },
@@ -108,12 +109,28 @@ export class RequestTargetScope {
   }
 }
 
-/** The path alone, never the authority (it may carry userinfo), query or fragment. */
-function pathOf(target: string): string | undefined {
-  const absolute = ABSOLUTE_FORM.exec(target);
-  if (absolute) return absolute[2] || "/";
-  if (!target.startsWith("/")) return undefined;
-  return target.split(/[?#]/, 1)[0];
+type ReadTarget = Readonly<{
+  /** Everything before the query, as sent: what the dot-segment check reads. */
+  raw: string | undefined;
+  host: string | null | undefined;
+  /** The routed path, never the authority (it may carry userinfo), query or fragment. */
+  path: string | undefined;
+}>;
+
+/** An absolute form is read by the URL parser, as the Node adapter routes it (ADR-225). */
+function readTarget(target: string): ReadTarget {
+  const scheme = SCHEME.exec(target);
+  if (scheme === null) {
+    const path = target.startsWith("/") ? target.split(/[?#]/, 1)[0] : undefined;
+    return { raw: path, host: undefined, path };
+  }
+  const raw = target.slice(scheme[0].length).split(/[?#]/, 1)[0];
+  try {
+    const url = new URL(target);
+    return { raw, host: canonicalHost(url), path: url.pathname };
+  } catch {
+    return { raw, host: null, path: undefined };
+  }
 }
 
 /**
@@ -153,8 +170,12 @@ function fullyDecoded(path: string): string | undefined {
 function hostnameOf(authority: string | undefined): string | null | undefined {
   if (!authority) return undefined;
   try {
-    return new URL(`http://${authority.trim()}`).hostname.replace(/\.+$/, "") || null;
+    return canonicalHost(new URL(`http://${authority.trim()}`));
   } catch {
     return null;
   }
+}
+
+function canonicalHost(url: URL): string | null {
+  return url.hostname.replace(/\.+$/, "") || null;
 }

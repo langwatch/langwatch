@@ -174,6 +174,19 @@ describe("the API process's request target scope", () => {
       expect(answer).toEqual({ status: 404, body: "" });
       expect(scoped.ran).toEqual([]);
     });
+
+    it("answers 404 when an absolute-form target with an empty authority names the connect host", async () => {
+      scoped.ran.length = 0;
+
+      const answer = await send({
+        server: scoped.server,
+        target: `http:///${CONNECT}/api/auth/session`,
+        host: "app.example.test",
+      });
+
+      expect(answer).toEqual({ status: 404, body: "" });
+      expect(scoped.ran).toEqual([]);
+    });
   });
 
   describe("when a connect route arrives on the connect host", () => {

@@ -55,6 +55,8 @@ Feature: The connect host serves only the connect routes
         | http://app.example.test/api/auth/session       | connect.example.test     |
         | http://connect.example.test/api/auth/me        | app.example.test         |
         | http://%63onnect.example.test/api/auth/session | app.example.test         |
+        | http:///api/connect/v1/license/sync            | connect.example.test     |
+        | http:///connect.example.test/api/auth/session  | app.example.test         |
 
   Rule: Every other host is unaffected
 

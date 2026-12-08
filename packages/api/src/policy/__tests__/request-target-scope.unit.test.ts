@@ -37,6 +37,10 @@ describe("RequestTargetScope", () => {
       ["http://connect.example.test/api/auth/me", "app.example.test"],
       ["http://%63onnect.example.test/api/auth/session", "app.example.test"],
       ["http://user@CONNECT.example.test:80/api/auth/session", "app.example.test"],
+      ["http:///api/connect/v1/license/sync", CONNECT],
+      ["http:///connect.example.test/api/auth/session", "app.example.test"],
+      ["http:////connect.example.test/api/auth/session", "app.example.test"],
+      ["http://[::1/api/connect/v1/license/sync", CONNECT],
       ["/api/auth/session", "%63onnect.example.test"],
       ["/api/auth/session", "connect.example.test:bad"],
       ["*", CONNECT],
@@ -52,6 +56,7 @@ describe("RequestTargetScope", () => {
       "/api/connect/v1/license/activate",
       "/api/connect/v1/upgrade-diagnostics",
       "/api/connect/v1/stats?x=1",
+      "http://connect.example.test/api/connect/v1/license/sync",
     ])("lets %s through", (target) => {
       expect(scope.refusalOf({ target, host: CONNECT })).toBeNull();
     });
