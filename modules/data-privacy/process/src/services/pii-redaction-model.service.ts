@@ -96,7 +96,6 @@ export class PiiRedactionModelService {
     entitlements: Pick<EntitlementApi, "getActivePlan">;
     spend: PiiRedactionSpendService;
     metrics: PiiModelMetrics;
-    /** Earlier answers of pieces, reused instead of a call (ADR-213 v3); none when absent. */
     pieceAnswers?: PiiPieceAnswersService | undefined;
     log?: UsageLogger;
     now?: () => number;
@@ -162,16 +161,11 @@ export class PiiRedactionModelService {
       metrics: input.metrics,
     });
     this.evaluation = PiiEvaluationModelService.create({
-      model: input.model,
+      ...input,
       splitCalls: this.splitCalls,
       routing: this.routing,
       breakers: this.breakers,
       retry: this.retry,
-      spend: input.spend,
-      metrics: input.metrics,
-      log: input.log,
-      selfHosted: input.selfHosted,
-      pieceAnswers: input.pieceAnswers,
     });
     this.usage = PiiRedactionModelUsageService.create({
       metrics: input.metrics,
@@ -418,11 +412,7 @@ export class PiiRedactionModelService {
         this.splitCalls.run({ input, calls, deadline, rules: SPLIT_RUN_RULES.redaction }),
     });
     const durationMs = elapsedSince(startedAt);
-    const line = {
-      ...spanCall,
-      ...splitRetryFieldsOf(result),
-      ...(result.kind === "answered" && result.held ? { heldCalls: result.held } : {}),
-    };
+    const line = { ...spanCall, ...splitRetryFieldsOf(result) };
     if (result.kind === "failed") {
       const { reason, error } = result;
       const detail = reason === "error" ? errorDetailOf(error) : undefined;

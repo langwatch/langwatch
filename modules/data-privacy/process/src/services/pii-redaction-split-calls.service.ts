@@ -216,12 +216,8 @@ export class PiiRedactionSplitCallsService {
     if (outcome.kind === "failed") return outcome;
     const answered = outcome.answers.map((answer) => ({ text: textOf(answer.piece), answer }));
     void pieceAnswers.remember({ scope, answered });
-    const held = input.calls.length - sent.length;
-    return {
-      ...outcome,
-      answers: [...heldAnswers, ...outcome.answers],
-      ...(held > 0 ? { held } : {}),
-    };
+    const held = input.calls.length - sent.length || undefined;
+    return { ...outcome, answers: [...heldAnswers, ...outcome.answers], held };
   }
 
   /**

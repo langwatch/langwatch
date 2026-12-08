@@ -277,7 +277,6 @@ export class PiiEvaluationModelService {
       ...call,
       calls: calls.length,
       ...splitRetryFieldsOf(result),
-      ...(result.kind === "answered" && result.held ? { heldCalls: result.held } : {}),
     };
     if (result.kind === "failed") {
       const errorName = result.error === undefined ? undefined : failureName(result.error);
