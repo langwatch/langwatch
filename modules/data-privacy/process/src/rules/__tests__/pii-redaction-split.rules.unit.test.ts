@@ -286,8 +286,8 @@ function isHeldWhole({
 
 describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13)", () => {
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
-  it.each([150, 201, 262, 1_000, 2_000, 2_100])(
-    "masks a %i-character value in a run that fits a piece, at every offset across the cut",
+  it.each([150, 201, 262, 500])(
+    "masks a %i-character value in a run of a few thousand, at every offset across the cut",
     (length) => {
       const value = longToken(length);
       const first = Math.max(RUN_START, PIECE - length - 2);
@@ -301,7 +301,7 @@ describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13
   );
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
-  it.each([150, 201, 262, 1_000, 2_100, 4_000])(
+  it.each([150, 201, 262, 500])(
     "holds a %i-character token standing alone whole, wherever its run meets a cut",
     (length) => {
       const value = longToken(length);
@@ -389,19 +389,20 @@ describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13
   });
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
-  it("starts a few characters on where the run's start would make the piece a JSON string", () => {
-    // From the run's start to the text's end is one JSON string literal (pre_json), and the
-    // token starts before 3,800, where the 200-character overlap would start.
+  it("starts a few characters on where 500 back would make the piece a JSON string", () => {
+    // From 3,500, 500 before the cut, to the text's end is one JSON string literal (pre_json),
+    // and the token starts before 3,800, where the 200-character overlap would start.
     const unit = String.raw`\"k\":\"v\",`;
     const value = longToken(262);
-    const text = inRun(`"${unit.repeat(187)}${value}${unit.repeat(20)}"`, "");
+    const repeatFrom = PIECE - LONG_RUN_REPEAT;
+    const text = `${"x".repeat(repeatFrom)}"${unit.repeat(21)}${value}${unit.repeat(20)}"`;
     const texts = [text, "y ".repeat(2_500)];
     const pieces = splitCalls(texts).flatMap((call) => call.pieces);
     const answers: PieceAnswer[] = pieces.map((piece) =>
       answerOf({ text: texts[piece.text]!, value, piece }),
     );
 
-    expect(piecePlacementOf(text.slice(RUN_START))).toBe("pre_json");
+    expect(piecePlacementOf(text.slice(repeatFrom))).toBe("pre_json");
     expect(text.indexOf(value)).toBeLessThan(PIECE - 200);
     expect(text.indexOf(value) + value.length).toBeGreaterThan(PIECE);
     expect(clearedTextsOf({ texts, answers })).toEqual([text.replace(value, LOCATION), null]);
@@ -449,6 +450,26 @@ describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13
     expect(/\s/.test(text)).toBe(false);
     expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
   });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it.each([
+    // Runs of whitespace-free records, one per line, about 200,000 characters; the counts before
+    // v13 are what main's planner (32e4e2056d) gave for the same texts.
+    { run: 3_800, before: 54, now: 61 },
+    { run: 3_999, before: 56, now: 60 },
+    { run: 5_300, before: 57, now: 57 },
+  ])(
+    "cuts records of $run characters into $now pieces, $before before v13",
+    ({ run, before, now }) => {
+      const text = Array.from({ length: Math.ceil(200_000 / (run + 1)) }, () =>
+        "x".repeat(run),
+      ).join("\n");
+
+      expect(cutPiecesOf(text).length).toBe(now);
+      expect(now / before).toBeLessThan(1.15);
+      expectSendable(text);
+    },
+  );
 
   /** @scenario "A name, an address or an IBAN across a cut is masked whole and nothing found is left unmasked" */
   it("repeats no less than 200 characters at any cut, at whitespace or inside a run", () => {

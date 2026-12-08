@@ -33,8 +33,8 @@ function expectSendable(text: string): void {
 }
 
 /** The characters each piece repeats from the one before it. */
-const overlapsOf = (text: string) => {
-  const pieces = piecesOf(text);
+const overlapsOf = (text: string, options: { splitting?: boolean } = {}) => {
+  const pieces = piecesOf(text, options);
   return pieces.slice(1).map((piece, i) => (pieces[i]?.end ?? 0) - piece.start);
 };
 
@@ -180,6 +180,15 @@ describe("planEvaluationText", () => {
   });
 
   describe("when the model's channel cannot split", () => {
+    /** @scenario "A model endpoint that takes one request at a time gets long pieces" */
+    it("repeats exactly 200 characters at each cut of a text with no spaces, as before v13", () => {
+      const text = "x".repeat(20_000);
+
+      expect(overlapsOf(text, { splitting: false })).toEqual(
+        overlapsOf(text, { splitting: false }).map(() => OVERLAP),
+      );
+    });
+
     /** @scenario "A model endpoint that takes one request at a time gets long pieces" */
     it("plans one call up to 8,000 characters, then pieces of 4,000", () => {
       const kindOf = (length: number) =>
