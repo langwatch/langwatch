@@ -36,6 +36,8 @@ type PieceSize = Readonly<{
    * check, whose caller waits on every extra call and stores nothing.
    */
   repeatsRun?: boolean;
+  /** Characters repeated at a cut inside a longer run, where `repeatsRun` holds. */
+  longRunRepeat?: number;
 }>;
 
 /** A redaction span's pieces (ADR-207 decision 3). */
@@ -44,6 +46,7 @@ const SPAN_PIECES: PieceSize = {
   overlap: 200,
   lookBack: 1_000,
   repeatsRun: true,
+  longRunRepeat: 500,
 };
 
 /** An evaluator check's pieces where its model takes one call at a time: a span's, as on main. */
@@ -152,8 +155,8 @@ export function planEvaluationText({
 
 /**
  * A long text cut at whitespace, its pieces overlapping by `overlap` or more (a span's by the whole
- * run at a cut inside a run that fits a piece), but for a long run of spaces; none starts or ends
- * on a character the model trims (ADR-207 decision 3).
+ * run, or `longRunRepeat` of a longer one, at a cut inside a run), but for a long run of spaces;
+ * none starts or ends on a character the model trims (ADR-207 decision 3).
  */
 function cutText({
   text,
@@ -200,9 +203,9 @@ function pieceEndFrom({
 const NUDGES = 8;
 
 /**
- * Where the piece after [start, end) starts: `nextStart`, or for a span's cut inside a run that
- * fits a piece, the run's start or up to `NUDGES` past it, the first whose piece is placeable
- * (ADR-207 v13). A longer run keeps `nextStart`, so a long blob costs no more calls.
+ * Where the piece after [start, end) starts: `nextStart`, or for a span's cut inside a run, its
+ * start where it fits a piece, else `longRunRepeat` back, or up to `NUDGES` past that, the first
+ * whose piece is placeable (ADR-207 v13).
  */
 function startAfterCut({
   text,
@@ -237,10 +240,13 @@ function startAfterCut({
   ) {
     runEnd++;
   }
-  if (runStart <= start || runEnd - runStart > size.characters) return overlapping;
-  // A piece from the run's start can be a whole JSON value the model would unfold (pre_json); a
-  // start a few characters on is not, and still holds all of the run but those characters.
-  const candidates = Array.from({ length: NUDGES + 1 }, (_, step) => runStart + step);
+  const fits = runStart > start && runEnd - runStart <= size.characters;
+  const base = fits
+    ? runStart
+    : offLowSurrogate({ text, at: end - (size.longRunRepeat ?? size.overlap) });
+  // A piece from the base can be a whole JSON value the model would unfold (pre_json); a start a
+  // few characters on is not, and still repeats all but those characters.
+  const candidates = Array.from({ length: NUDGES + 1 }, (_, step) => base + step);
   const starts = candidates.filter(
     (from) =>
       from <= overlapping &&

@@ -209,6 +209,8 @@ const PIECE = PII_REDACTION_MODEL_PIECE_CHARACTERS;
 const RUN_START = 1_500;
 /** A run that fits a piece and holds the first cut. */
 const RUN = 3_900;
+/** Characters a span repeats at a cut inside a run longer than a piece (ADR-207 v13). */
+const LONG_RUN_REPEAT = 500;
 
 /** `run` after prose, from `RUN_START`, then `tail`: no whitespace near the first cut. */
 function inRun(run: string, tail = ` ${filler(6_000, 50_000)}`): string {
@@ -336,7 +338,7 @@ describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13
   });
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
-  it("repeats 200 characters inside a run longer than a piece, as for any long blob", () => {
+  it("repeats 500 characters inside a run longer than a piece", () => {
     for (const run of [4_001, 9_000, 20_000]) {
       const text = inRun("q".repeat(run));
       const pieces = cutPiecesOf(text);
@@ -345,7 +347,7 @@ describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13
         .filter((piece, i) => pieces[i]!.end < RUN_START + run && piece.start > RUN_START);
       for (const piece of insideRun) {
         const before = pieces[pieces.indexOf(piece) - 1]!;
-        expect(before.end - piece.start).toBe(200);
+        expect(before.end - piece.start).toBe(LONG_RUN_REPEAT);
       }
       expect(insideRun.length).toBeGreaterThan(0);
       expectSendable(text);
@@ -406,14 +408,46 @@ describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13
   });
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
-  it("cuts a 1,000,000-character text with no whitespace into as many pieces as before", () => {
+  it("cuts a 1,000,000-character text with no whitespace into 286 pieces, 264 before v13", () => {
     const text = "x".repeat(1_000_000);
     const pieces = cutPiecesOf(text);
-    // Before v13: pieces of 4,000 starting 3,800 apart.
-    const before = Math.ceil((text.length - PIECE) / (PIECE - 200)) + 1;
+    // Pieces of 4,000 starting 3,500 apart; before v13 3,800 apart, about 8% fewer.
+    const piecesApart = (apart: number) => Math.ceil((text.length - PIECE) / apart) + 1;
 
-    expect(pieces.length).toBe(before);
+    expect(pieces.length).toBe(piecesApart(PIECE - LONG_RUN_REPEAT));
+    expect([piecesApart(PIECE - LONG_RUN_REPEAT), piecesApart(PIECE - 200)]).toEqual([286, 264]);
     expectSendable(text);
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it.each([150, 262, 500])(
+    "masks a %i-character value in minified text far longer than a piece, at every offset of a cut",
+    (length) => {
+      const value = longToken(length);
+      for (let at = PIECE - length - 2; at <= PIECE + 2; at++) {
+        const text = `${"x".repeat(at)}${value}${"y".repeat(10_000 - at)}`;
+        expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
+      }
+    },
+    30_000,
+  );
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("masks a 262-character address across a cut of a 14,000-character minified tool output", () => {
+    // The load test's case: fields before and after, no whitespace anywhere.
+    const value = `addr:${Array.from({ length: 19 }, (_, k) => `Kade${k}straat`).join("/")}`.slice(
+      0,
+      262,
+    );
+    const fill = (length: number, from: number) => {
+      let fields = "";
+      for (let k = from; fields.length < length; k++) fields += `"field_${k}":"value_${k}",`;
+      return fields.slice(0, length);
+    };
+    const text = `{${fill(3_750, 0)}"where":"${value}",${fill(10_000, 10_000)}}`;
+
+    expect(/\s/.test(text)).toBe(false);
+    expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
   });
 
   /** @scenario "A name, an address or an IBAN across a cut is masked whole and nothing found is left unmasked" */

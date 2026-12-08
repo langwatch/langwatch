@@ -409,9 +409,9 @@ describe("PiiRedactionModelService, a whitespace-free value across a hard cut (A
   );
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
-  it("masks a 200-character value in a run longer than a piece, as before", async () => {
-    const value = longToken(200);
-    for (const at of offsetsAcross(200)) {
+  it.each([262, 500])("masks a %i-character value in a run longer than a piece", async (length) => {
+    const value = longToken(length);
+    for (const at of offsetsAcross(length)) {
       await expectMasked({ text: `${"x".repeat(at)}${value}${"y".repeat(12_000 - at)}`, value });
     }
   });

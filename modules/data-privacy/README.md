@@ -119,12 +119,13 @@ organization.
   and the organization has `release_pii_redaction_model_split_enabled`, a batch over 8,000
   characters is cut, whatever its length, into pieces of about 4,000 that overlap by 200, and the
   answers are merged by widest range (ADR-207). A cut inside a run with no whitespace (a long
-  token, base64, minified JSON) that fits a piece repeats the whole run: the next piece starts at
-  the run's start, or up to 8 characters later where that piece would be one the model could
-  reshape, else 200 back as before. So any whitespace-free run of up to 4,000 characters is seen
-  whole by one piece (ADR-207 v13); a longer run keeps the 200 overlap and costs the calls it
-  did. Split calls go to the same endpoint as single calls, each naming its context; what
-  differs by context sits in one table, `MODEL_CALL_RULES`. A process runs eight split calls at
+  token, base64, minified JSON) repeats more: the next piece starts at the run's start where the
+  run fits a piece, else 500 characters back, or up to 8 characters later where that piece would
+  be one the model could reshape, else 200 back as before. So any whitespace-free run of up to
+  4,000 characters, and any whitespace-free value of up to 500 in a longer run, is seen whole by
+  one piece (ADR-207 v13), for about 9% more calls on long whitespace-free text. Split calls go
+  to the same endpoint as single calls, each naming its context; what differs by context sits in
+  one table, `MODEL_CALL_RULES`. A process runs eight split calls at
   once. Every call waits for a slot of its own, so long batches take turns and a short one is
   not held back by a long one. A piece that times out or is refused is sent again by itself,
   three tries in all; a throttle uses up none of them (below). A batch has 15 minutes
