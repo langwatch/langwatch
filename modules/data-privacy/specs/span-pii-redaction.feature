@@ -419,7 +419,8 @@ Feature: Redacting personal data out of a span at ingestion
     When the model has not answered after 50 seconds
     Then the model invoke is aborted, not just left running in the background
     And the batch is sent to Presidio, which gets its own full 60 second timeout
-    And with its one retry, a batch of 8,000 characters or less that neither answers reaches Google DLP after 160 seconds at most, plus the two minutes a throttled one may wait
+    And with its one retry, a batch of 8,000 characters or less that is not throttled and that neither answers reaches Google DLP after 160 seconds at most
+    And a throttled one adds up to two minutes of waits and the time of each refused call
 
   @unit
   Scenario: Each Presidio request of a batch gets its own 60 seconds
