@@ -66,7 +66,16 @@ func mailServersAt(ctx context.Context, address, domain string) ([]string, error
 type decision struct {
 	domain string
 	open   bool
+	looked bool
 	failed bool
+}
+
+// lookups is what a refresh's mail lookups decided: the domains left open, sorted, how many
+// lookups ran (a name that says throwaway needs none) and how many of them failed.
+type lookups struct {
+	open   []string
+	looked int
+	failed int
 }
 
 // decide applies LeaveOpen to a fresh lookup; a failed lookup keeps the last refresh's decision.
@@ -77,14 +86,14 @@ func decide(lookup MailServers, domain string, previous []string) decision {
 	mx, err := lookup(context.Background(), domain)
 	if err != nil && !errors.Is(err, ErrNoMail) {
 		_, open := slices.BinarySearch(previous, domain)
-		return decision{domain: domain, open: open, failed: true}
+		return decision{domain: domain, open: open, looked: true, failed: true}
 	}
-	return decision{domain: domain, open: LeaveOpen(domain, mx)}
+	return decision{domain: domain, open: LeaveOpen(domain, mx), looked: true}
 }
 
 // leftOpen decides each candidate (an entry the curated list does not carry) in parallel and
-// returns the ones left open, sorted, with how many lookups failed.
-func leftOpen(lookup MailServers, candidates, previous []string) ([]string, int) {
+// returns what the lookups decided.
+func leftOpen(lookup MailServers, candidates, previous []string) lookups {
 	jobs := make(chan string)
 	answers := make(chan decision)
 	var workers sync.WaitGroup
@@ -106,20 +115,22 @@ func leftOpen(lookup MailServers, candidates, previous []string) ([]string, int)
 	return tally(answers)
 }
 
-// tally collects the answers: the domains left open, sorted, and how many lookups failed.
-func tally(answers <-chan decision) ([]string, int) {
-	var open []string
-	failed := 0
+// tally collects the answers.
+func tally(answers <-chan decision) lookups {
+	var result lookups
 	for answer := range answers {
 		if answer.open {
-			open = append(open, answer.domain)
+			result.open = append(result.open, answer.domain)
+		}
+		if answer.looked {
+			result.looked++
 		}
 		if answer.failed {
-			failed++
+			result.failed++
 		}
 	}
-	slices.Sort(open)
-	return open, failed
+	slices.Sort(result.open)
+	return result
 }
 
 // previousLeftOpen reads the last refresh's record; none yet, or unreadable, means nothing was left open.

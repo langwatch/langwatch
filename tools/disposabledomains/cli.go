@@ -113,11 +113,12 @@ func refresh(upstream Upstream, root string, commits []string) (Record, error) {
 	curated := slices.Clone(lists[0])
 	slices.Sort(curated)
 	candidates := without(merged, curated)
-	open, failed := leftOpen(upstream.MailServers, candidates, previousLeftOpen(sourcePath))
-	if failed > len(candidates)/10 {
-		return Record{}, fmt.Errorf("%d mail lookups failed; refusing to decide from so few answers", failed)
+	decided := leftOpen(upstream.MailServers, candidates, previousLeftOpen(sourcePath))
+	// More than a tenth of the lookups that ran failed: too few answers to decide from.
+	if decided.failed*10 > decided.looked {
+		return Record{}, fmt.Errorf("%d of %d mail lookups failed; refusing to decide from so few answers", decided.failed, decided.looked)
 	}
-	open = withoutListedParent(open, merged)
+	open := withoutListedParent(decided.open, merged)
 	domains := without(merged, open)
 	record := Record{
 		Sources:        sources,

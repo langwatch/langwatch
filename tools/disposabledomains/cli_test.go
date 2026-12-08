@@ -237,6 +237,26 @@ func TestRunWritesNothingWhenTooManyMailLookupsFail(t *testing.T) {
 	}
 }
 
+func TestRunCountsOnlyPerformedLookupsTowardsTheFailureLimit(t *testing.T) {
+	root := repoRoot(t)
+	upstream := fakeUpstreamWith(t, generated("temp", disposabledomains.MinimumMergedDomains), nil)
+	// A fifth of the performed lookups fail; the skipped throwaway names would hide it as a tenth.
+	failing := map[string]bool{}
+	for i := range disposabledomains.MinimumMergedDomains / 5 {
+		failing[fmt.Sprintf("m%d.example", i)] = true
+	}
+	upstream.MailServers = func(_ context.Context, domain string) ([]string, error) {
+		if failing[domain] {
+			return nil, errors.New("i/o timeout")
+		}
+		return nil, disposabledomains.ErrNoMail
+	}
+	var stdout, stderr bytes.Buffer
+	if code := upstream.Run([]string{"-root", root}, &stdout, &stderr); code != 2 {
+		t.Fatalf("exit %d, want 2: %s", code, stderr.String())
+	}
+}
+
 func TestRunKeepsListedADomainWhoseParentStaysListed(t *testing.T) {
 	root := repoRoot(t)
 	paid := []string{"aspmx.l.google.com."}
