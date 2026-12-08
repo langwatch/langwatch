@@ -76,18 +76,21 @@ describe("given an unconfirmed account holding a password, a passkey, other link
     /** @scenario "A single sign-on adopts an unconfirmed account, keeping only the link that vouched" */
     /** @scenario "Adopting an account by a proof removes the two-step verification enrolled before it" */
     /** @scenario "Confirming an address by any proof ends the sign-up's wait for its mailed link" */
-    it("confirms it and keeps only the vouching link, dropping every other way in and the authenticator app", async () => {
+    it("keeps only the vouching link, dropping every other way in and the authenticator app, and leaves the address unconfirmed", async () => {
       const { id, service, standing } = await preRegisteredAccount({ emailVerified: false });
 
       await expect(
         service.adoptByFederatedSignIn({ userId: id, email: EMAIL, vouchedBy: VOUCHED_BY }),
       ).resolves.toEqual({
-        outcome: "confirmed",
+        outcome: "adopted",
         droppedWaysIn: 5,
         removedAccountIds: expect.any(Array),
       });
+      const afterAdoption = await standing();
+      await service.markEmailConfirmed({ userId: id, email: EMAIL });
 
-      expect(await standing()).toEqual({
+      expect({ confirmedByAdoption: afterAdoption.confirmed, ...(await standing()) }).toEqual({
+        confirmedByAdoption: false,
         confirmed: true,
         signUpWaiting: false,
         links: [`${CONNECTION}:owner-at-the-idp`],
@@ -181,7 +184,7 @@ describe("given an unconfirmed account holding only the vouching link and an aut
 
       expect({ counted, adoption, authenticatorApps: database.twoFactorCount(id) }).toEqual({
         counted: 1,
-        adoption: { outcome: "confirmed", droppedWaysIn: 1, removedAccountIds: expect.any(Array) },
+        adoption: { outcome: "adopted", droppedWaysIn: 1, removedAccountIds: expect.any(Array) },
         authenticatorApps: 0,
       });
     });

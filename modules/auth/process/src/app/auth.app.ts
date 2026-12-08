@@ -54,7 +54,8 @@ import {
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
-  type AdoptionKeep,
+  type AdoptionRetirement,
+  type RetireWaysInAfterAdoptionInput,
   type EmailIdentifierAdded,
   IdentityApi,
   organizationConnectionsOf,
@@ -1695,11 +1696,7 @@ class IdentityBetterAuthCeremonies extends BetterAuthIdentityCeremonies {
     return this.identity.ceremonies().beforeAccountDelete(account);
   }
 
-  retireWaysInAfterAdoption(input: {
-    userId: string;
-    keep: AdoptionKeep;
-    removedAccountIds?: readonly string[];
-  }): Promise<number> {
+  retireWaysInAfterAdoption(input: RetireWaysInAfterAdoptionInput): Promise<AdoptionRetirement> {
     return this.identity.retireWaysInAfterAdoption(input);
   }
 }

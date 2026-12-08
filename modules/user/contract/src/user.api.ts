@@ -124,14 +124,14 @@ export interface UserApi {
   markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
   /**
    * A completed password reset proves the address: an unconfirmed account drops every link,
-   * passkey and two-step enrolment but the password the reset set, then is confirmed, in one
-   * transaction. A confirmed account keeps them all (ADR-220 decision 6).
+   * passkey and two-step enrolment but the password the reset set, in one transaction, and stays
+   * unconfirmed for the caller to confirm last. A confirmed account keeps them all (ADR-220, 6).
    */
   adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption>;
   /**
    * A single sign-on that vouches for the address proves it: an unconfirmed account drops every
-   * way in and two-step enrolment but `vouchedBy`, then is confirmed, in one transaction. A
-   * confirmed account keeps them all (ADR-220 decision 6).
+   * way in and two-step enrolment but `vouchedBy`, in one transaction, and stays unconfirmed for
+   * the caller to confirm last. A confirmed account keeps them all (ADR-220 decision 6).
    */
   adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption>;
   /**

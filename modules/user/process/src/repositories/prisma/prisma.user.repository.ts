@@ -691,7 +691,7 @@ export class PrismaUserRepository
     return accounts + passkeys + twoFactors;
   }
 
-  /** Drops every account but `kept`, every passkey and two-step enrolment, then confirms. */
+  /** Drops every account but `kept`, every passkey and two-step enrolment; the caller confirms. */
   async #adoptByProof({
     id,
     email,
@@ -719,17 +719,12 @@ export class PrismaUserRepository
       const twoFactors = await transaction.twoFactor.deleteMany({ where: { userId: id } });
       await transaction.user.update({
         where: { id },
-        data: {
-          emailVerified: true,
-          signupConfirmationPending: false,
-          passkeySignupClaimHash: null,
-          twoFactorEnabled: false,
-        },
+        data: { passkeySignupClaimHash: null, twoFactorEnabled: false },
       });
 
       const droppedWaysIn = accounts.count + passkeys.count + twoFactors.count;
       return {
-        outcome: "confirmed",
+        outcome: "adopted",
         droppedWaysIn,
         removedAccountIds: removed.map((account) => account.id),
       };

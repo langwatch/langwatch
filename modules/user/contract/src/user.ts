@@ -265,11 +265,13 @@ export const adoptByFederatedSignInInputSchema: AdoptByFederatedSignInInputSchem
 export type AdoptByFederatedSignInInput = z.infer<typeof adoptByFederatedSignInInputSchema>;
 
 /**
- * What an adoption by a proof did. `droppedWaysIn` counts the passwords, passkeys, provider links
- * and two-step enrolments it removed, as `countFederatedAdoptionDrops` counts them beforehand.
+ * What an adoption by a proof did. `adopted`: the ways in went and the address is still
+ * unconfirmed, for the caller to confirm last (ADR-220 v13). `droppedWaysIn` counts the
+ * passwords, passkeys, links and two-step enrolments it removed, as `countFederatedAdoptionDrops`.
  */
+export const proofAdoptionOutcomeSchema = z.enum(["adopted", "already_confirmed", "not_held"]);
 const proofAdoptionSchemaDefinition = z.object({
-  outcome: emailConfirmationOutcomeSchema,
+  outcome: proofAdoptionOutcomeSchema,
   droppedWaysIn: z.number().int().nonnegative(),
   removedAccountIds: z.array(z.string()),
 });

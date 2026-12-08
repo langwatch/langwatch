@@ -673,6 +673,7 @@ const admitArrival = async ({
   email,
   account,
   domain,
+  assertedEmail,
 }: {
   collaborators: BetterAuthHookCollaborators;
   repo: BetterAuthHooksRepository;
@@ -680,6 +681,8 @@ const admitArrival = async ({
   email: string;
   account: { providerId: string; accountId: string };
   domain: string;
+  /** What the provider asserted in this sign-in; the stored address may have moved since. */
+  assertedEmail: string | null;
 }): Promise<SsoMigrationAccountLinkDecision> => {
   const migration = await decideMigrationLink({ collaborators, repo, account, userId: user.id });
   if (migration.kind === "reject") return migration;
@@ -696,6 +699,7 @@ const admitArrival = async ({
     connectionId,
     domain,
     account: { providerId: account.providerId, accountId: account.accountId },
+    assertedEmail,
   });
   return migration;
 };
@@ -730,10 +734,13 @@ const decideMigrationLink = async ({
 export const afterAccountCreate = async ({
   repo,
   account,
+  assertedEmail,
   collaborators,
 }: {
   repo: BetterAuthHooksRepository;
   account: { userId: string; providerId: string; accountId: string };
+  /** The address the provider asserted in this sign-in, null when it asserted none. */
+  assertedEmail: string | null;
   collaborators: BetterAuthHookCollaborators;
 }): Promise<void> => {
   try {
@@ -748,7 +755,15 @@ export const afterAccountCreate = async ({
     const domain = extractEmailDomain(email);
     if (!domain) return;
 
-    const migration = await admitArrival({ collaborators, repo, user, email, account, domain });
+    const migration = await admitArrival({
+      collaborators,
+      repo,
+      user,
+      email,
+      account,
+      domain,
+      assertedEmail,
+    });
     // A pair's own callback is settled by the decision above: the legacy
     // `ssoDomain` branch below would reconcile away the other side's account.
     if (migration.kind !== "not_migrating") return;
@@ -783,11 +798,14 @@ export const afterAccountCreate = async ({
 export const afterAccountUpdate = async ({
   repo,
   account,
+  assertedEmail,
   collaborators,
   findGoverningConnections,
 }: {
   repo: BetterAuthHooksRepository;
   account: { userId: string; providerId: string; accountId: string };
+  /** The address the provider asserted in this sign-in, null when it asserted none. */
+  assertedEmail: string | null;
   collaborators: BetterAuthHookCollaborators;
   findGoverningConnections: FindGoverningConnections;
 }): Promise<void> => {
@@ -813,7 +831,15 @@ export const afterAccountUpdate = async ({
     // ASKED ON EVERY SIGN-IN. A returning member creates no account row, so
     // this is the only hook a connection that went live after they first
     // signed in ever gets to admit them through.
-    const migration = await admitArrival({ collaborators, repo, user, email, account, domain });
+    const migration = await admitArrival({
+      collaborators,
+      repo,
+      user,
+      email,
+      account,
+      domain,
+      assertedEmail,
+    });
     if (migration.kind !== "not_migrating") return;
     if (!user.pendingSsoSetup) return;
 
@@ -1006,6 +1032,7 @@ export type SessionMintClaims = Readonly<{
     | "recordVerifiedCallbackToken"
     | "recordAuthenticatedCallbackAccount"
     | "findSsoAccountIssuers"
+    | "findSsoAssertedEmails"
   >;
 }>;
 

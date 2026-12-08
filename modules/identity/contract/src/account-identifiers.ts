@@ -66,3 +66,32 @@ const adoptionKeepSchemaDefinition = z.discriminatedUnion("kind", [
 export interface AdoptionKeepSchema extends Named<typeof adoptionKeepSchemaDefinition> {}
 export const adoptionKeepSchema: AdoptionKeepSchema = adoptionKeepSchemaDefinition;
 export type AdoptionKeep = z.infer<typeof adoptionKeepSchema>;
+
+/** A retirement after a proof's adoption: whose, the way the proof keeps, the address it proved. */
+const retireWaysInAfterAdoptionInputSchemaDefinition = z.object({
+  userId: z.string().min(1),
+  keep: adoptionKeepSchema,
+  provedAddress: z.string().min(1),
+  removedAccountIds: z.array(z.string()).readonly().optional(),
+});
+export interface RetireWaysInAfterAdoptionInputSchema extends Named<
+  typeof retireWaysInAfterAdoptionInputSchemaDefinition
+> {}
+export const retireWaysInAfterAdoptionInputSchema: RetireWaysInAfterAdoptionInputSchema =
+  retireWaysInAfterAdoptionInputSchemaDefinition;
+export type RetireWaysInAfterAdoptionInput = z.infer<typeof retireWaysInAfterAdoptionInputSchema>;
+
+/**
+ * What it did: how many ways in it detached, and whether none the adoption removed is left live.
+ * Only a complete retirement verifies the proved address; the caller confirms only then.
+ */
+const adoptionRetirementSchemaDefinition = z.object({
+  retired: z.number().int().nonnegative(),
+  complete: z.boolean(),
+});
+export interface AdoptionRetirementSchema extends Named<
+  typeof adoptionRetirementSchemaDefinition
+> {}
+export const adoptionRetirementSchema: AdoptionRetirementSchema =
+  adoptionRetirementSchemaDefinition;
+export type AdoptionRetirement = z.infer<typeof adoptionRetirementSchema>;

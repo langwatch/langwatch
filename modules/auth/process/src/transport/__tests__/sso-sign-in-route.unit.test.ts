@@ -1,6 +1,7 @@
 import type { AuthApi } from "@langwatch/auth-contract";
 import {
   type AdoptionKeep,
+  type AdoptionRetirement,
   type IdentityApi,
   SsoSignInRefusedError,
   type SsoAssertionApi,
@@ -52,7 +53,10 @@ const assertionOf = (email: string) =>
 
 /** Nobody to adopt and no session to end: a resolution that confirms nothing asks neither. */
 const untouched = () => ({
-  users: createApiFixture<Pick<UserApi, "adoptByFederatedSignIn">>({}, "UserApi"),
+  users: createApiFixture<Pick<UserApi, "adoptByFederatedSignIn" | "markEmailConfirmed">>(
+    {},
+    "UserApi",
+  ),
   sessions: createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({}, "AuthApi"),
   identity: createApiFixture<Pick<IdentityApi, "retireWaysInAfterAdoption">>({}, "IdentityApi"),
 });
@@ -63,11 +67,11 @@ const untouched = () => ({
  */
 async function preRegisteredAccount({
   email,
-  retired = async () => 0,
+  retired = async () => ({ retired: 0, complete: true }),
 }: {
   email: string;
   /** identity's retirement of the adopted ways in: its answer, or a throw. */
-  retired?: () => Promise<number>;
+  retired?: () => Promise<AdoptionRetirement>;
 }) {
   const userModule = usersOverMemory();
   const { id: userId } = await userModule.users.registerCredentialAccount({
@@ -195,11 +199,11 @@ describe("given identity decides whether an assertion may become a session", () 
     });
   });
 
-  /** @scenario "An SSO link that adopts an account identity has taken on asks identity to retire what the adoption removed" */
-  it("asks identity after the adoption, before the link is written, then ends the sessions again", async () => {
+  /** @scenario "An SSO link that adopts an account identity has taken on confirms the address only once identity retired what the adoption removed" */
+  it("asks identity after the adoption, before the link is written, ends the sessions again and only then confirms", async () => {
     const account = await preRegisteredAccount({
       email: "person@acme.test",
-      retired: async () => 1,
+      retired: async () => ({ retired: 1, complete: true }),
     });
 
     await resolveSsoUser({
@@ -214,22 +218,22 @@ describe("given identity decides whether an assertion may become a session", () 
       retirements: [
         {
           keep: { kind: "link", providerId: "connection_1", providerAccountId: "subject-1" },
-          standing: { confirmed: true, links: [], passkeys: 0, sessions: 0 },
+          standing: { confirmed: false, links: [], passkeys: 0, sessions: 0 },
         },
       ],
       after: { confirmed: true, links: [], passkeys: 0, sessions: 0 },
     });
   });
 
-  /** @scenario "A proof whose ways in identity cannot retire fails, and its retry asks identity again" */
-  it("refuses the sign-in when identity cannot retire them, and the retry asks identity again", async () => {
+  /** @scenario "A proof whose ways in identity cannot retire leaves the account unconfirmed, and its retry finishes them" */
+  it("refuses the sign-in and leaves the address unconfirmed when identity fails, and the retry finishes it", async () => {
     let calls = 0;
     const account = await preRegisteredAccount({
       email: "person@acme.test",
       retired: async () => {
         calls += 1;
-        if (calls === 1) throw new Error("identity refused to strand the person");
-        return 0;
+        if (calls === 1) throw new Error("identity's store is unavailable");
+        return { retired: 1, complete: true };
       },
     });
     const signIn = () =>
@@ -241,18 +245,43 @@ describe("given identity decides whether an assertion may become a session", () 
         identity: account.identity,
       });
 
-    await expect(signIn()).rejects.toThrow("identity refused to strand the person");
-    const confirmedMeanwhile = (await account.standing()).confirmed;
+    await expect(signIn()).rejects.toThrow("identity's store is unavailable");
+    const meanwhile = await account.standing();
 
     await expect(signIn()).resolves.toEqual({
       action: "link",
       userId: account.userId,
       profile: "preserve",
     });
-    expect({ confirmedMeanwhile, asked: account.retirements.length }).toEqual({
-      confirmedMeanwhile: true,
+    expect({
+      confirmedMeanwhile: meanwhile.confirmed,
+      asked: account.retirements.length,
+      after: await account.standing(),
+    }).toEqual({
+      confirmedMeanwhile: false,
       asked: 2,
+      after: { confirmed: true, links: [], passkeys: 0, sessions: 0 },
     });
+  });
+
+  /** @scenario "A proof whose ways in identity cannot retire leaves the account unconfirmed, and its retry finishes them" */
+  it("lets the link be written but confirms nothing while identity leaves a way in only that link could replace", async () => {
+    const account = await preRegisteredAccount({
+      email: "person@acme.test",
+      retired: async () => ({ retired: 0, complete: false }),
+    });
+
+    await expect(
+      resolveSsoUser({
+        assertions: linkConfirming(account.userId),
+        input: assertionOf("person@acme.test"),
+        users: account.users,
+        sessions: account.sessions,
+        identity: account.identity,
+      }),
+    ).resolves.toEqual({ action: "link", userId: account.userId, profile: "preserve" });
+
+    expect((await account.standing()).confirmed).toBe(false);
   });
 
   it("asks with the subject the provider asserted, not the address alone", async () => {

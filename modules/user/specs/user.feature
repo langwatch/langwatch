@@ -325,13 +325,15 @@ Feature: Canonical user lifecycle
 
   # A completed password reset proves the mailbox too (ADR-220 decision 6). It set the password
   # just now, so that stays; being signed into does not refuse it, as a stranger may have been.
+  # The caller confirms the address last, once identity retired the same ways in (ADR-220 v13).
   @integration
   Scenario: A completed password reset adopts an unconfirmed account, keeping only the password it set
     Given an account awaiting confirmation that has been signed into
     And it holds a password, another linked sign-in method and a passkey
     When a completed password reset adopts it
-    Then in one transaction the address is confirmed and the linked method and the passkey are gone
+    Then in one transaction the linked method and the passkey are gone, and the address stays unconfirmed
     And the password and its organization membership are kept
+    And confirming the address afterwards confirms it
 
   @integration
   Scenario: A completed password reset leaves a confirmed account's sign-in methods alone
@@ -347,7 +349,7 @@ Feature: Canonical user lifecycle
     Given an account awaiting confirmation that has been signed into
     And it holds a password, a social link, two subjects on one connection and a passkey
     When a single sign-on through one of those subjects adopts it
-    Then in one transaction the address is confirmed and every other way in is gone
+    Then in one transaction every other way in is gone, and the address stays unconfirmed
     And the vouching link, unchanged, and its organization membership are kept
 
   # Two-step enrolment is open to an unconfirmed account; one left behind would lock the owner of
@@ -385,7 +387,7 @@ Feature: Canonical user lifecycle
   @integration
   Scenario: Confirming an address by any proof ends the sign-up's wait for its mailed link
     Given an account whose sign-up still waits for its mailed confirmation link
-    When an address proof, a completed password reset or a single sign-on confirms it
+    When an address proof confirms it, or a completed password reset or a single sign-on adopts it and then confirms it
     Then the sign-up no longer waits, on the memory backend as on Postgres
 
   Rule: Every backend the feature stores accounts in answers the same way

@@ -223,6 +223,7 @@ describe("afterUserCreate", () => {
       await afterAccountCreate({
         repo,
         account: { userId: "user_2", providerId: "conn_okta", accountId: "okta|new" },
+        assertedEmail: null,
         collaborators: collaborators({ announcements, admit }),
       });
 
@@ -232,6 +233,7 @@ describe("afterUserCreate", () => {
         connectionId: "conn_okta",
         domain: "acme.com",
         account: { providerId: "conn_okta", accountId: "okta|new" },
+        assertedEmail: null,
       });
     });
 

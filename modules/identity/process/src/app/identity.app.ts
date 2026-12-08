@@ -42,7 +42,8 @@ import {
   type VerifiedEmailsResolution,
   type IdentityStorageAdapterInput,
   type IdentityCeremoniesApi,
-  type AdoptionKeep,
+  type AdoptionRetirement,
+  type RetireWaysInAfterAdoptionInput,
 } from "@langwatch/identity-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 /**
@@ -1132,11 +1133,7 @@ export class IdentityModule
     return this.#parts.accountIdentifiers.removeIdentifier(input);
   }
 
-  retireWaysInAfterAdoption(input: {
-    userId: string;
-    keep: AdoptionKeep;
-    removedAccountIds?: readonly string[];
-  }): Promise<number> {
+  retireWaysInAfterAdoption(input: RetireWaysInAfterAdoptionInput): Promise<AdoptionRetirement> {
     return this.#parts.proofAdoption.retireWaysIn(input);
   }
 

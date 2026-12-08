@@ -2,10 +2,12 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   accountLivenessKey,
   type AdoptionKeep,
+  type AdoptionRetirement,
   type IdentifierFact,
   IdentityCommandRefusedError,
   isLiveIdentifierState,
   normalizeIdentifierValue,
+  type RetireWaysInAfterAdoptionInput,
 } from "@langwatch/identity-contract";
 
 import type {
@@ -20,6 +22,9 @@ import {
 import type { IdentityAdoptionWrites } from "../rules/identity-writes.rules.ts";
 import type { IdentitySecretCarryService } from "./identity-secret-carry.service.ts";
 
+/** The detach guard's refusal to leave a person with no verified way back. */
+const STRANDS_USER = "identity_detach_strands_user";
+
 /** The backfill's actor and command ids: this is its clean-up, so a later pass dedupes on them. */
 const IDENTITY_BACKFILL_ACTOR = { type: "system" as const, id: "system:identity-backfill" };
 
@@ -33,8 +38,8 @@ interface IdentityProofAdoptionDeps {
 
 /**
  * ADR-220 decision 6, identity's half: after a proof adopted an account, the backfill's clean-up
- * for that one person, run at once and failing closed. The proved address is established first,
- * so retiring the pre-proof ways in never leaves the person without a way back.
+ * for that one person, run at once. The proved address is verified LAST, once every removed way
+ * in is gone, since verifying it confirms the account (ADR-220 v13).
  */
 export class IdentityProofAdoptionService {
   static create(deps: IdentityProofAdoptionDeps): IdentityProofAdoptionService {
@@ -43,21 +48,18 @@ export class IdentityProofAdoptionService {
 
   private constructor(private readonly deps: IdentityProofAdoptionDeps) {}
 
-  /** Answers how many ways in it detached; a guard's refusal is thrown, never swallowed. */
+  /** A way in only the not-yet-written link could replace stays, and the answer is unfinished. */
   async retireWaysIn({
     userId,
     keep,
+    provedAddress,
     removedAccountIds = [],
-  }: {
-    userId: string;
-    keep: AdoptionKeep;
-    removedAccountIds?: readonly string[];
-  }): Promise<number> {
+  }: RetireWaysInAfterAdoptionInput): Promise<AdoptionRetirement> {
     const user = await this.deps.reads.getUser({ userId }).catch((error: unknown) => {
       if (HandledError.isHandled(error) && error.code === "user_not_found") return null;
       throw error;
     });
-    if (!user) return 0;
+    if (!user) return { retired: 0, complete: true };
 
     const liveAccountIds = new Set(
       (await this.deps.reads.findAccountRows({ userId })).map((account) => account.id),
@@ -71,10 +73,35 @@ export class IdentityProofAdoptionService {
           !liveAccountIds.has(accountLivenessKey(head.accountId))) &&
         !isKept({ head, keep }),
     );
-    const retiring = gone.filter((head) => isLiveIdentifierState(head.state));
 
-    if (retiring.length > 0) await this.establishProvedAddress({ user, held });
-    for (const head of retiring) {
+    const stranded = new Set<string>();
+    let retired = 0;
+    for (const head of gone.filter((candidate) => isLiveIdentifierState(candidate.state))) {
+      if (await this.detach({ userId, head })) retired += 1;
+      else stranded.add(accountLivenessKey(head.accountId));
+    }
+    // Level-triggered, as the backfill's: a retry drops what an interrupted run detached.
+    await this.deps.secrets.dropCredentials({
+      userId,
+      accountIds: [...new Set(gone.map((head) => accountLivenessKey(head.accountId)))].filter(
+        (accountId) => !stranded.has(accountId),
+      ),
+    });
+    if (stranded.size > 0) return { retired, complete: false };
+
+    await this.establishProvedAddress({ user, held, provedAddress });
+    return { retired, complete: true };
+  }
+
+  /** False when the detach guard refuses to strand the person; any other refusal is thrown. */
+  private async detach({
+    userId,
+    head,
+  }: {
+    userId: string;
+    head: IdentifierFact & { accountId: string };
+  }): Promise<boolean> {
+    try {
       await this.deps.identity.detachIdentifier({
         tenantId: userId,
         userId,
@@ -86,28 +113,28 @@ export class IdentityProofAdoptionService {
         occurredAtMs: this.deps.now(),
         actor: IDENTITY_BACKFILL_ACTOR,
       });
+      return true;
+    } catch (error) {
+      if (HandledError.isHandled(error) && error.code === STRANDS_USER) return false;
+      throw error;
     }
-    // Level-triggered, as the backfill's: a retry drops what an interrupted run detached.
-    await this.deps.secrets.dropCredentials({
-      userId,
-      accountIds: [...new Set(gone.map((head) => accountLivenessKey(head.accountId)))],
-    });
-    return retiring.length;
   }
 
   /**
-   * The backfill's establishment: `User.emailVerified`, which the adoption just set, verifies the
-   * address. A refusal (another person holds it) is tolerated; the detach guard then decides.
+   * The backfill's establishment, on the proof's word: the account still holds the address the
+   * proof proved. A refusal (another person holds it) is tolerated; the address stays unverified.
    */
   private async establishProvedAddress({
     user,
     held,
+    provedAddress,
   }: {
     user: BackfillUserRow;
     held: IdentifierFact[];
+    provedAddress: string;
   }): Promise<void> {
-    if (!user.emailVerified || !user.email) return;
-    const address = normalizeIdentifierValue(user.email);
+    const address = normalizeIdentifierValue(provedAddress);
+    if (!user.email || normalizeIdentifierValue(user.email) !== address) return;
     const unproven = held.find(
       (head) =>
         head.provider === "email" &&

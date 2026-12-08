@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 
 import type { AuthApi } from "@langwatch/auth-contract";
 import {
-  type AdoptionKeep,
+  type RetireWaysInAfterAdoptionInput,
   NO_SESSION_CLAIMS,
   type SsoMigrationCallbackApi,
 } from "@langwatch/identity-contract";
@@ -40,11 +40,14 @@ async function holder({
   fault = "none",
   retired = 0,
   identityFailures = 0,
+  complete = true,
 }: {
   addressConfirmed?: boolean;
   fault?: Fault;
   /** How many ways in identity answers it retired. */
   retired?: number;
+  /** Whether identity answers that none the adoption removed is left live. */
+  complete?: boolean;
   /** How many of identity's first retirements fail. */
   identityFailures?: number;
 } = {}) {
@@ -87,11 +90,15 @@ async function holder({
 
   // Pass-throughs to the real operations, noting the order auth asks them in.
   const asked: string[] = [];
-  const users = createApiFixture<Pick<UserApi, "adoptByPasswordReset">>({
+  const users = createApiFixture<Pick<UserApi, "adoptByPasswordReset" | "markEmailConfirmed">>({
     adoptByPasswordReset: async (input) => {
       asked.push("adoptByPasswordReset");
       if (fault === "adoption") throw new Error("the user store is unavailable");
       return userModule.users.adoptByPasswordReset(input);
+    },
+    markEmailConfirmed: async (input) => {
+      asked.push("markEmailConfirmed");
+      return userModule.users.markEmailConfirmed(input);
     },
   });
   const auth = createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({
@@ -103,21 +110,17 @@ async function holder({
   });
 
   let identityCalls = 0;
-  const retirements: { userId: string; keep: AdoptionKeep }[] = [];
+  const retirements: RetireWaysInAfterAdoptionInput[] = [];
   const identity = {
     beforeUserDelete: async () => undefined,
     createAccountIdentifier: async () => ({ pinned: false as const }),
     beforeAccountDelete: async () => undefined,
-    retireWaysInAfterAdoption: async (input: {
-      userId: string;
-      keep: AdoptionKeep;
-      removedAccountIds?: readonly string[];
-    }) => {
+    retireWaysInAfterAdoption: async (input: RetireWaysInAfterAdoptionInput) => {
       asked.push("retireWaysInAfterAdoption");
       retirements.push(input);
       identityCalls += 1;
-      if (identityCalls <= identityFailures) throw new Error("identity refused to strand them");
-      return retired;
+      if (identityCalls <= identityFailures) throw new Error("identity's store is unavailable");
+      return { retired, complete };
     },
   };
 
@@ -213,6 +216,7 @@ describe("an account whose address is unconfirmed", () => {
         "adoptByPasswordReset",
         "retireWaysInAfterAdoption",
         "revokeAllBrowserSessions",
+        "markEmailConfirmed",
       ]);
     });
 
@@ -229,12 +233,14 @@ describe("an account whose address is unconfirmed", () => {
           "adoptByPasswordReset",
           "retireWaysInAfterAdoption",
           "revokeAllBrowserSessions",
+          "markEmailConfirmed",
         ],
       });
       expect(account.retirements).toEqual([
         {
           userId: account.userId,
           keep: { kind: "password" },
+          provedAddress: account.email,
           removedAccountIds: [account.githubAccountId],
         },
       ]);
@@ -242,8 +248,8 @@ describe("an account whose address is unconfirmed", () => {
   });
 
   describe("when identity cannot retire the ways in the adoption removed", () => {
-    /** @scenario "A proof whose ways in identity cannot retire fails, and its retry asks identity again" */
-    it("fails the reset, and the next reset asks identity again though the address is now confirmed", async () => {
+    /** @scenario "A proof whose ways in identity cannot retire leaves the account unconfirmed, and its retry finishes them" */
+    it("fails the reset with the address unconfirmed, and the next reset adopts it again, asks identity again and confirms", async () => {
       const account = await holder({ retired: 1, identityFailures: 1 });
 
       const failed = await account.completeReset();
@@ -254,15 +260,35 @@ describe("an account whose address is unconfirmed", () => {
         failed: (failed as Response).status === 200,
         confirmedMeanwhile,
         retried: (retried as Response).status,
-        asked: account.asked.slice(-3),
+        asked: account.asked.slice(-4),
         retirements: account.retirements.length,
+        after: (await account.standing()).confirmed,
       }).toEqual({
         failed: false,
-        confirmedMeanwhile: true,
+        confirmedMeanwhile: false,
         retried: 200,
-        asked: ["adoptByPasswordReset", "retireWaysInAfterAdoption", "revokeAllBrowserSessions"],
+        asked: [
+          "adoptByPasswordReset",
+          "retireWaysInAfterAdoption",
+          "revokeAllBrowserSessions",
+          "markEmailConfirmed",
+        ],
         retirements: 2,
+        after: true,
       });
+    });
+
+    /** @scenario "A proof whose ways in identity cannot retire leaves the account unconfirmed, and its retry finishes them" */
+    it("fails the reset with the address unconfirmed when identity leaves a way in live", async () => {
+      const account = await holder({ complete: false });
+
+      const reset = await account.completeReset();
+
+      expect({
+        succeeded: (reset as Response).status === 200,
+        confirmed: (await account.standing()).confirmed,
+        confirmedAsked: account.asked.includes("markEmailConfirmed"),
+      }).toEqual({ succeeded: false, confirmed: false, confirmedAsked: false });
     });
   });
 
@@ -328,7 +354,7 @@ describe("an account whose address is unconfirmed", () => {
 describe("an account whose address is already confirmed", () => {
   describe("when the person completes a reset", () => {
     /** @scenario "A completed password reset of a confirmed account keeps every way in" */
-    it("ends its sessions and keeps the passkey and the GitHub link, as user answers already_confirmed", async () => {
+    it("ends its sessions and keeps the passkey and the GitHub link, asking identity nothing, as user answers already_confirmed", async () => {
       const account = await holder({ addressConfirmed: true });
 
       const reset = await account.completeReset();
@@ -340,11 +366,7 @@ describe("an account whose address is already confirmed", () => {
         passkeys: 1,
         strangersSession: false,
       });
-      expect(account.asked).toEqual([
-        "revokeAllBrowserSessions",
-        "adoptByPasswordReset",
-        "retireWaysInAfterAdoption",
-      ]);
+      expect(account.asked).toEqual(["revokeAllBrowserSessions", "adoptByPasswordReset"]);
     });
   });
 });

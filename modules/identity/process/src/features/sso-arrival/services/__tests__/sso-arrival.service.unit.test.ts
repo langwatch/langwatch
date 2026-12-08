@@ -4,8 +4,9 @@ import {
 } from "@langwatch/auth-process/testing";
 import type { AuthzApi, AuthzPendingAdmission } from "@langwatch/authz-contract";
 import {
-  type AdoptionKeep,
+  type AdoptionRetirement,
   emptySsoConnection,
+  type RetireWaysInAfterAdoptionInput,
   type SsoConnectionState,
   type SsoDomainVerification,
   SsoConnectionNotFoundError,
@@ -96,7 +97,7 @@ function serviceOver({
   held = false,
   users = usersHoldingTheArrival(),
   sessions = browserSessionsOverMemory(),
-  retired = async () => 0,
+  retired = async () => ({ retired: 0, complete: true }),
 }: {
   row: SsoConnectionState | null;
   member?: boolean;
@@ -114,7 +115,7 @@ function serviceOver({
   /** auth's real session revocation over memory, reached through identity's bound channel. */
   sessions?: BrowserSessionsOverMemory;
   /** What identity's retirement of the adopted ways in answers, or throws. */
-  retired?: () => Promise<number>;
+  retired?: () => Promise<AdoptionRetirement>;
 }) {
   let pending = pendingAdmission;
   /** What the arrival did to the organization, in order. */
@@ -176,9 +177,13 @@ function serviceOver({
   const startNurturing = vi.fn();
   const adopt = vi.fn<() => Promise<void>>().mockResolvedValue();
   /** At each retirement: the sessions still live, and how much the arrival had done before. */
-  const atRetirement: { live: string[]; eventsBefore: number }[] = [];
-  const retireWaysIn = vi.fn(async ({ userId }: { userId: string; keep: AdoptionKeep }) => {
-    atRetirement.push({ live: sessions.liveSessionIds({ userId }), eventsBefore: events.length });
+  const atRetirement: { live: string[]; eventsBefore: number; confirmed?: boolean }[] = [];
+  const retireWaysIn = vi.fn(async ({ userId }: RetireWaysInAfterAdoptionInput) => {
+    atRetirement.push({
+      live: sessions.liveSessionIds({ userId }),
+      eventsBefore: events.length,
+      confirmed: (await users.users.findById({ id: userId }))?.emailVerified,
+    });
     return retired();
   });
 
@@ -233,8 +238,16 @@ function serviceOver({
   };
 }
 
+/** An arrival whose provider asserted the address the account holds, as a first sign-in does. */
+const arrivalOf = (user: { id: string; email: string; name: string }) => ({
+  user,
+  assertedEmail: user.email,
+  connectionId: CONNECTION_ID,
+  account: VOUCHING,
+});
+
 const admit = (parts: ReturnType<typeof serviceOver>, domain = "acme.com"): Promise<void> =>
-  parts.service.admit({ user: USER, connectionId: CONNECTION_ID, account: VOUCHING, domain });
+  parts.service.admit({ ...arrivalOf(USER), domain });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -373,6 +386,7 @@ describe("given an account that is not a connection at all", () => {
 
     await parts.service.admit({
       user: USER,
+      assertedEmail: USER.email,
       connectionId: "google",
       account: { providerId: "google", accountId: "ana" },
       domain: "acme.com",
@@ -391,6 +405,7 @@ describe("given an arrival this connection was never going to admit", () => {
 
       await parts.service.admit({
         user: USER,
+        assertedEmail: USER.email,
         connectionId: "google",
         account: { providerId: "google", accountId: "ana" },
         domain: "acme.com",
@@ -947,12 +962,13 @@ describe("given a process that composed nowhere for a join request to be raised"
       },
       adoption: { adopt },
       addresses: usersHoldingTheArrival().users,
-      waysIn: { retireWaysIn: async () => 0 },
+      waysIn: { retireWaysIn: async () => ({ retired: 0, complete: true }) },
       sessions: browserSessionsOverMemory().sessions,
     });
 
     await service.admit({
       user: USER,
+      assertedEmail: USER.email,
       connectionId: CONNECTION_ID,
       account: VOUCHING,
       domain: "acme.com",
@@ -1016,6 +1032,7 @@ describe("given a person signing in through a connection for the first time", ()
 
       await parts.service.admit({
         user: person,
+        assertedEmail: person.email,
         connectionId: CONNECTION_ID,
         account: VOUCHING,
         domain: "acme.com",
@@ -1023,6 +1040,7 @@ describe("given a person signing in through a connection for the first time", ()
       const first = await standingOf({ users, userId: person.id });
       await parts.service.admit({
         user: person,
+        assertedEmail: person.email,
         connectionId: CONNECTION_ID,
         account: VOUCHING,
         domain: "acme.com",
@@ -1041,6 +1059,7 @@ describe("given a person signing in through a connection for the first time", ()
       // user refuses an address it cannot parse: the adoption throws, so nobody is admitted.
       await parts.service.admit({
         user: { ...USER, email: "not an address" },
+        assertedEmail: "not an address",
         connectionId: CONNECTION_ID,
         account: VOUCHING,
         domain: "acme.com",
@@ -1062,6 +1081,7 @@ describe("given a person signing in through a connection for the first time", ()
 
       await parts.service.admit({
         user: { ...USER, id },
+        assertedEmail: USER.email,
         connectionId: CONNECTION_ID,
         account: VOUCHING,
         domain: "acme.com",
@@ -1084,6 +1104,7 @@ describe("given a person signing in through a connection for the first time", ()
 
       await parts.service.admit({
         user: { ...USER, id, email: elsewhere },
+        assertedEmail: elsewhere,
         connectionId: CONNECTION_ID,
         account: VOUCHING,
         domain: "elsewhere.test",
@@ -1105,6 +1126,7 @@ describe("given a person signing in through a connection for the first time", ()
 
       await parts.service.admit({
         user: person,
+        assertedEmail: person.email,
         connectionId: CONNECTION_ID,
         account: VOUCHING,
         domain: "acme.com",
@@ -1126,6 +1148,7 @@ describe("given an unconfirmed account somebody made on the address with a passw
 
       await parts.service.admit({
         user: account,
+        assertedEmail: account.email,
         connectionId: CONNECTION_ID,
         account: VOUCHING,
         domain: "acme.com",
@@ -1151,6 +1174,7 @@ describe("given a confirmed account holding a password and a passkey", () => {
 
       await parts.service.admit({
         user: account,
+        assertedEmail: account.email,
         connectionId: CONNECTION_ID,
         account: VOUCHING,
         domain: "acme.com",
@@ -1183,6 +1207,7 @@ describe("given an unconfirmed account somebody made on the address and stayed s
 
       await parts.service.admit({
         user: account,
+        assertedEmail: account.email,
         connectionId: CONNECTION_ID,
         account: VOUCHING,
         domain: "acme.com",
@@ -1206,6 +1231,7 @@ describe("given an unconfirmed account somebody made on the address and stayed s
 
       await parts.service.admit({
         user: account,
+        assertedEmail: account.email,
         connectionId: CONNECTION_ID,
         account: VOUCHING,
         domain: "acme.com",
@@ -1231,6 +1257,7 @@ describe("given an unconfirmed account somebody made on the address and stayed s
       const arrive = () =>
         parts.service.admit({
           user: account,
+          assertedEmail: account.email,
           connectionId: CONNECTION_ID,
           account: VOUCHING,
           domain: "acme.com",
@@ -1268,6 +1295,7 @@ describe("given an unconfirmed account somebody made on the address and stayed s
 
       await parts.service.admit({
         user: account,
+        assertedEmail: account.email,
         connectionId: CONNECTION_ID,
         account: VOUCHING,
         domain: "acme.com",
@@ -1291,6 +1319,7 @@ describe("given an unconfirmed account somebody made on the address and stayed s
 
       await parts.service.admit({
         user: account,
+        assertedEmail: account.email,
         connectionId: CONNECTION_ID,
         account: { providerId: written.provider, accountId: written.providerAccountId },
         domain: "acme.com",
@@ -1317,6 +1346,7 @@ describe("given a newcomer whose account this sign-in created", () => {
 
       await parts.service.admit({
         user: person,
+        assertedEmail: person.email,
         connectionId: CONNECTION_ID,
         account: VOUCHING,
         domain: "acme.com",
@@ -1333,16 +1363,11 @@ describe("given a newcomer whose account this sign-in created", () => {
 
 describe("given an unconfirmed account identity has taken on, which a stranger made and stayed signed in to", () => {
   const arriveAs = (parts: ReturnType<typeof serviceOver>, user: typeof USER) =>
-    parts.service.admit({
-      user,
-      connectionId: CONNECTION_ID,
-      account: VOUCHING,
-      domain: "acme.com",
-    });
+    parts.service.admit({ ...arrivalOf(user), domain: "acme.com" });
 
   describe("when the owner of the address signs in through the connection on its verified domain", () => {
     /** @scenario "An SSO arrival that adopts an account identity has taken on retires its ways in before admitting it" */
-    it("asks identity to retire every way in but this sign-in's link, then admits the account", async () => {
+    it("asks identity to retire every way in but this sign-in's link, then confirms and admits the account", async () => {
       const { users, account } = await strangersAccountLinked();
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
 
@@ -1350,8 +1375,12 @@ describe("given an unconfirmed account identity has taken on, which a stranger m
 
       expect({
         asked: parts.retireWaysIn.mock.calls[0]?.[0],
-        eventsBeforeRetirement: parts.atRetirement.map((at) => at.eventsBefore),
+        atRetirement: parts.atRetirement.map((at) => ({
+          eventsBefore: at.eventsBefore,
+          confirmed: at.confirmed,
+        })),
         events: parts.events,
+        confirmed: (await users.users.findById({ id: account.id }))?.emailVerified,
       }).toEqual({
         asked: {
           userId: account.id,
@@ -1360,62 +1389,147 @@ describe("given an unconfirmed account identity has taken on, which a stranger m
             providerId: VOUCHING.providerId,
             providerAccountId: VOUCHING.accountId,
           },
+          provedAddress: account.email,
           removedAccountIds: [expect.any(String)],
         },
-        eventsBeforeRetirement: [0],
+        atRetirement: [{ eventsBefore: 0, confirmed: false }],
         events: ["createMembership"],
-      });
-    });
-
-    /** @scenario "An SSO arrival that adopts an account identity has taken on retires its ways in before admitting it" */
-    /** @scenario "A proof whose ways in identity cannot retire fails, and its retry asks identity again" */
-    it("asks again on the next arrival and ends the sessions when identity retired a way in", async () => {
-      const { users, account } = await strangersAccountLinked();
-      // The earlier arrival's adoption committed; identity's retirement after it failed.
-      await users.users.adoptByFederatedSignIn({
-        userId: account.id,
-        email: account.email,
-        vouchedBy: { provider: VOUCHING.providerId, providerAccountId: VOUCHING.accountId },
-      });
-      const parts = serviceOver({
-        row: connection({ arrivalPolicy: "admit" }),
-        users,
-        retired: async () => 1,
-      });
-      const strangersSession = parts.sessions.seedLiveSession({ userId: account.id });
-
-      await arriveAs(parts, account);
-
-      expect({
-        liveAtRetirement: parts.atRetirement.map((at) => at.live),
-        liveAtMembership: parts.liveAtMembership,
-        events: parts.events,
-      }).toEqual({
-        liveAtRetirement: [[strangersSession]],
-        liveAtMembership: [[]],
-        events: ["createMembership"],
+        confirmed: true,
       });
     });
   });
 
   describe("when identity cannot retire the ways in the adoption removed", () => {
     /** @scenario "An SSO arrival that adopts an account identity has taken on retires its ways in before admitting it" */
-    it("admits nobody", async () => {
+    /** @scenario "A proof whose ways in identity cannot retire leaves the account unconfirmed, and its retry finishes them" */
+    it("admits nobody and leaves the address unconfirmed, whether identity throws or answers unfinished", async () => {
+      const outcomes = [];
+      for (const retired of [
+        async (): Promise<AdoptionRetirement> => {
+          throw new Error("identity's store is unavailable");
+        },
+        async () => ({ retired: 0, complete: false }),
+      ]) {
+        const { users, account } = await strangersAccountLinked();
+        const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users, retired });
+        await arriveAs(parts, account);
+        outcomes.push({
+          events: parts.events,
+          confirmed: (await users.users.findById({ id: account.id }))?.emailVerified,
+        });
+      }
+
+      expect(outcomes).toEqual([
+        { events: [], confirmed: false },
+        { events: [], confirmed: false },
+      ]);
+    });
+
+    /** @scenario "A proof whose ways in identity cannot retire leaves the account unconfirmed, and its retry finishes them" */
+    it("lets the next arrival adopt it again, ask identity again and only then confirm and admit it", async () => {
       const { users, account } = await strangersAccountLinked();
+      let calls = 0;
       const parts = serviceOver({
         row: connection({ arrivalPolicy: "admit" }),
         users,
         retired: async () => {
-          throw new Error("identity refused to strand the person");
+          calls += 1;
+          if (calls === 1) throw new Error("the retirement stopped part way");
+          return { retired: 1, complete: true };
         },
       });
+      await arriveAs(parts, account);
+      const afterFirst = (await users.users.findById({ id: account.id }))?.emailVerified;
+      // Identity's fold re-created the row of the password it still served.
+      users.signInMethods.linkProvider({ userId: account.id, provider: "credential" });
+      parts.sessions.seedLiveSession({ userId: account.id });
 
       await arriveAs(parts, account);
 
-      expect({ asked: parts.retireWaysIn.mock.calls.length, events: parts.events }).toEqual({
-        asked: 1,
-        events: [],
+      expect({
+        afterFirst,
+        removedOnRetry: parts.retireWaysIn.mock.calls[1]?.[0].removedAccountIds?.length,
+        liveAtRetirement: parts.atRetirement.map((at) => at.live),
+        liveAfter: parts.sessions.liveSessionIds({ userId: account.id }),
+        liveAtMembership: parts.liveAtMembership,
+        events: parts.events,
+        standing: await standingOf({ users, userId: account.id }),
+      }).toEqual({
+        afterFirst: false,
+        removedOnRetry: 1,
+        liveAtRetirement: [[], []],
+        liveAfter: [],
+        liveAtMembership: [[]],
+        events: ["createMembership"],
+        standing: { confirmed: true, methods: ["sso"], passkeys: 0 },
       });
+    });
+  });
+});
+
+describe("given a person who changed their address to another on the connection's verified domain", () => {
+  /** A person signed up through the link for one address, then moved the account to another. */
+  async function movedAccount() {
+    const users = usersOverMemory();
+    const account = await accountHoldingPasswordAndPasskey({ users, addressConfirmed: true });
+    signsInThroughConnection({ users, userId: account.id });
+    await users.users.updateEmail({ id: account.id, email: "bea@acme.com" });
+    return { users, account: { ...account, email: "bea@acme.com" } };
+  }
+
+  describe("when they sign in again through the link and the provider asserts the first address", () => {
+    /** @scenario "An SSO sign-in confirms only the address its provider asserted in that sign-in" */
+    it("admits them as before, but confirms nothing and removes no sign-in method", async () => {
+      const { users, account } = await movedAccount();
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({
+        ...arrivalOf(account),
+        assertedEmail: USER.email,
+        domain: "acme.com",
+      });
+
+      const row = await users.users.findById({ id: account.id });
+      const links = await users.users.listLinkedAccounts({ userId: account.id });
+      expect({
+        events: parts.events,
+        confirmed: row?.emailVerified,
+        links: links.map((link) => link.provider).toSorted(),
+        passkeys: users.signInMethods.passkeyCount({ userId: account.id }),
+        retirements: parts.retireWaysIn.mock.calls.length,
+      }).toEqual({
+        events: ["createMembership"],
+        confirmed: false,
+        links: ["credential", VOUCHING.providerId].toSorted(),
+        passkeys: 1,
+        retirements: 0,
+      });
+    });
+
+    /** @scenario "An SSO sign-in confirms only the address its provider asserted in that sign-in" */
+    it("confirms nothing when the sign-in carried no assertion at all", async () => {
+      const { users, account } = await movedAccount();
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({ ...arrivalOf(account), assertedEmail: null, domain: "acme.com" });
+
+      expect((await users.users.findById({ id: account.id }))?.emailVerified).toBe(false);
+    });
+  });
+
+  describe("when the provider asserts the account's own address, in another case", () => {
+    /** @scenario "An SSO sign-in confirms only the address its provider asserted in that sign-in" */
+    it("confirms it", async () => {
+      const { users, account } = await movedAccount();
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({
+        ...arrivalOf(account),
+        assertedEmail: " Bea@ACME.com ",
+        domain: "acme.com",
+      });
+
+      expect((await users.users.findById({ id: account.id }))?.emailVerified).toBe(true);
     });
   });
 });

@@ -181,24 +181,26 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Then identity is asked, after the adoption, to retire every way in but the password the reset set
       And the account's sessions end again, as identity retired a way in
 
-    # EC-33
+    # EC-33. The address is confirmed last: a retirement that stops leaves it unconfirmed, so the
+    # next proof runs the adoption and the retirement again from the account as it stands.
     @unit
-    Scenario: An SSO link that adopts an account identity has taken on asks identity to retire what the adoption removed
+    Scenario: An SSO link that adopts an account identity has taken on confirms the address only once identity retired what the adoption removed
       Given an unconfirmed account identity has taken on, whose password identity serves
       And the connection's verified domain vouches for its address
       When the owner signs in through the connection
       Then identity is asked, after the adoption and before the link is written, to retire every way in but that link
+      And the address is confirmed only after identity answers that it retired them all
       And the account's sessions end again, as identity retired a way in
 
-    # EC-34. The proof fails and its retry asks again. The adoption has committed, so until then the
-    # account is confirmed and gated doors admit it (ADR-220, consequences).
+    # EC-34. No durable record of what the adoption removed: the account stays unconfirmed until the
+    # retirement finishes, and an unconfirmed account is adopted again by every proof (ADR-220 v13).
     @unit
-    Scenario: A proof whose ways in identity cannot retire fails, and its retry asks identity again
+    Scenario: A proof whose ways in identity cannot retire leaves the account unconfirmed, and its retry finishes them
       Given an unconfirmed account identity has taken on
-      When the owner's reset or SSO link adopts it and identity cannot retire the ways in it removed
-      Then the reset fails or the sign-in is refused
-      And the account is confirmed and gated doors admit it until a later proof retires them
-      And the next proof asks identity to retire them again, though the account is now confirmed
+      When the owner's reset, SSO link or SSO arrival adopts it and identity cannot retire the ways in it removed
+      Then the reset fails, the sign-in is refused or the arrival admits nobody
+      And the account's address is unconfirmed, so gated doors refuse it
+      And the next proof adopts it and asks identity again, and only then confirms the address
 
     # EC-35
     @unit
@@ -206,7 +208,18 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Given an unconfirmed account identity has taken on, holding a password and a live session
       When the owner of the address signs in through the organization's SSO connection
       Then identity retires every way in but the link this sign-in wrote, then the sessions end, then the account is admitted
-      And when identity cannot retire them the account is not admitted
+      And when identity cannot retire them the account is not admitted and its address stays unconfirmed
+
+    # EC-36. Changing the address clears its confirmation; a sign-in through the link written for the
+    # old address proves the old one, so only the address the provider asserted in this sign-in counts.
+    @unit
+    Scenario: An SSO sign-in confirms only the address its provider asserted in that sign-in
+      Given a person whose single sign-on link on an organization's verified domain was written for one address
+      And they changed their account's address to another address on that domain, which left it unconfirmed
+      When they sign in again through that link and the provider asserts the first address
+      Then they are admitted as before
+      And the account's address is unconfirmed and no sign-in method is removed
+      And a sign-in whose provider asserts the account's own address, in any case, confirms it
 
     # EC-07
     @unit

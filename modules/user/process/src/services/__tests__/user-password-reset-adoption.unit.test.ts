@@ -1,7 +1,8 @@
 /**
  * @vitest-environment node
  * A completed password reset over the memory twins: on an unconfirmed account every sign-in
- * method set before the proof goes but the password the reset set (ADR-220 decision 6).
+ * method set before the proof goes but the password the reset set; the caller confirms last
+ * (ADR-220 decision 6, v13).
  * @see modules/user/specs/user.feature
  */
 import { InMemoryProcessStore } from "@langwatch/eventing";
@@ -62,18 +63,22 @@ describe("given an unconfirmed account holding a password, a social sign-in and 
     /** @scenario "A completed password reset adopts an unconfirmed account, keeping only the password it set" */
     /** @scenario "Adopting an account by a proof removes the two-step verification enrolled before it" */
     /** @scenario "Confirming an address by any proof ends the sign-up's wait for its mailed link" */
-    it("confirms it, drops the social sign-in, the passkey and the authenticator app, and keeps the password", async () => {
+    it("drops the social sign-in, the passkey and the authenticator app, keeps the password, and leaves the address for the caller to confirm last", async () => {
       const { id, users, database, service, methods } = await preRegisteredAccount({
         emailVerified: false,
       });
 
       await expect(service.adoptByPasswordReset({ userId: id, email: EMAIL })).resolves.toEqual({
-        outcome: "confirmed",
+        outcome: "adopted",
         droppedWaysIn: 3,
-        removedAccountIds: expect.any(Array),
+        removedAccountIds: ["account-github"],
       });
+      const confirmedByAdoption = (await users.findById(id))?.emailVerified;
+      const confirmation = await service.markEmailConfirmed({ userId: id, email: EMAIL });
 
       expect({
+        confirmedByAdoption,
+        confirmation,
         confirmed: (await users.findById(id))?.emailVerified,
         signUpWaiting: database.usersById([id])[0]?.signupConfirmationPending,
         methods: await methods(),
@@ -82,6 +87,8 @@ describe("given an unconfirmed account holding a password, a social sign-in and 
         authenticatorApps: database.twoFactorCount(id),
         password: await users.hasPassword(id),
       }).toEqual({
+        confirmedByAdoption: false,
+        confirmation: "confirmed",
         confirmed: true,
         signUpWaiting: false,
         methods: ["credential"],
@@ -90,6 +97,30 @@ describe("given an unconfirmed account holding a password, a social sign-in and 
         authenticatorApps: 0,
         password: true,
       });
+    });
+
+    it("adopts it again while it stays unconfirmed, removing a row re-created since", async () => {
+      const { id, database, service, methods } = await preRegisteredAccount({
+        emailVerified: false,
+      });
+      await service.adoptByPasswordReset({ userId: id, email: EMAIL });
+      // Identity's fold re-creates the row of a way in it still serves.
+      database.writeAccount({
+        id: "account-github",
+        userId: id,
+        type: "oauth",
+        provider: "github",
+        issuer: "https://github.com",
+        providerAccountId: "stranger-on-github",
+        password: null,
+      });
+
+      await expect(service.adoptByPasswordReset({ userId: id, email: EMAIL })).resolves.toEqual({
+        outcome: "adopted",
+        droppedWaysIn: 1,
+        removedAccountIds: ["account-github"],
+      });
+      expect(await methods()).toEqual(["credential"]);
     });
   });
 

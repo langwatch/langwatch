@@ -33,7 +33,7 @@ const BASE_URL = "https://app.langwatch.test";
 const PASSWORD = "a-password-set-before-the-proof";
 const NEW_PASSWORD = "the-password-the-owner-reset-to";
 /** What user's real adoption answers when it removes one way in and confirms the address. */
-const ADOPTED = { outcome: "confirmed", droppedWaysIn: 1, removedAccountIds: expect.any(Array) };
+const ADOPTED = { outcome: "adopted", droppedWaysIn: 1, removedAccountIds: expect.any(Array) };
 
 type StoredRows = Record<string, unknown>[];
 
@@ -88,11 +88,12 @@ async function passwordSignIn({
   const resets: unknown[] = [];
   const adoptions: unknown[] = [];
 
-  /** The owner's arrival, in its order: sessions ended, user's real adoption, sessions ended. */
+  /** The owner's arrival, in order: sessions ended, user's adoption, sessions ended, confirmed. */
   const adoption = async () => {
     await sessions.revokeAllBrowserSessions({ userId });
     const adopted = await userModule.users.adoptByFederatedSignIn({ userId, email, vouchedBy });
     if (adopted.droppedWaysIn > 0) await sessions.revokeAllBrowserSessions({ userId });
+    await userModule.users.markEmailConfirmed({ userId, email });
     return adopted;
   };
   const transport = betterAuthTransportFor(
@@ -227,6 +228,7 @@ async function passkeySignIn({ adoptionLands }: { adoptionLands: boolean }) {
                 adoptions.push(
                   await userModule.users.adoptByFederatedSignIn({ userId, email, vouchedBy }),
                 );
+                await userModule.users.markEmailConfirmed({ userId, email });
               }
               const session = await ctx.context.internalAdapter.createSession(passkey.userId);
               return ctx.json({ session });

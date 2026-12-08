@@ -4,6 +4,7 @@ import { type AuthzApi, AuthzGrantNotConfirmedError } from "@langwatch/authz-con
 import { HandledError } from "@langwatch/handled-error";
 import {
   looksLikeSsoConnectionId,
+  normalizeIdentifierValue,
   type SsoArrivalAdmission,
   type SsoArrivalPolicy,
   type SsoArrivingUser,
@@ -34,7 +35,10 @@ interface SsoArrivalServiceDeps {
   authz: AuthzApi;
   adoption: SsoArrivalIdentityAdoption;
   /** user's adoption: a connection on a domain its organization proved vouches for the address. */
-  addresses: Pick<UserApi, "adoptByFederatedSignIn" | "countFederatedAdoptionDrops">;
+  addresses: Pick<
+    UserApi,
+    "adoptByFederatedSignIn" | "countFederatedAdoptionDrops" | "markEmailConfirmed"
+  >;
   /** identity's half of that adoption: the ways in it removed, retired from identity's tables. */
   waysIn: Pick<IdentityProofAdoptionService, "retireWaysIn">;
   /** auth's sessions, through identity's bound channel: ended around an adoption that drops. */
@@ -62,12 +66,18 @@ export class SsoArrivalService {
 
   private constructor(private readonly deps: SsoArrivalServiceDeps) {}
 
-  async admit({ user, connectionId, domain, account }: SsoArrivalAdmission): Promise<void> {
+  async admit({
+    user,
+    connectionId,
+    domain,
+    account,
+    assertedEmail,
+  }: SsoArrivalAdmission): Promise<void> {
     try {
       const decision = await this.arrivalDecisionFor({ connectionId, domain });
       if (!decision) return;
       const { organizationId } = decision;
-      if (!(await this.confirmAddress({ user, account }))) return;
+      if (!(await this.confirmAddress({ user, account, assertedEmail }))) return;
 
       if (await this.deps.memberships.isMember({ organizationId, userId: user.id })) {
         // A retry resumes the grant the stored seat is worth: a Lite Member's is a Viewer.
@@ -238,14 +248,22 @@ export class SsoArrivalService {
   }
 
   /**
-   * ADR-220 decision 6: the directory is the proof. Sessions end BEFORE an adoption that would
-   * drop a way in, and again once identity retired what it removed; a newcomer's stays. False
-   * admits nobody: a failure, or an address the account no longer holds.
+   * ADR-220 decision 6: the directory is the proof, of the address the provider asserted in THIS
+   * sign-in only. Sessions end, the adoption and identity's retirement run, sessions end again,
+   * and the address is confirmed last. False admits nobody and leaves it unconfirmed.
    */
   private async confirmAddress({
     user,
     account,
-  }: Pick<SsoArrivalAdmission, "user" | "account">): Promise<boolean> {
+    assertedEmail,
+  }: Pick<SsoArrivalAdmission, "user" | "account" | "assertedEmail">): Promise<boolean> {
+    if (!assertedEmail || !sameAddress(assertedEmail, user.email)) {
+      logger.info(
+        { userId: user.id },
+        "a single sign-on arrival did not assert the address the account holds, so it confirms nothing",
+      );
+      return true;
+    }
     const proof = {
       userId: user.id,
       email: user.email,
@@ -256,31 +274,43 @@ export class SsoArrivalService {
         await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
       }
       const adoption = await this.deps.addresses.adoptByFederatedSignIn(proof);
-      if (adoption.outcome !== "confirmed" && adoption.outcome !== "already_confirmed") {
+      if (adoption.outcome === "already_confirmed") return true;
+      if (adoption.outcome === "not_held") {
         logger.warn(
           { userId: user.id, outcome: adoption.outcome },
           "a single sign-on arrival named an address its account no longer holds, so it was not admitted",
         );
         return false;
       }
-      // Asked after every adoption that holds the address, so a retry finishes a failed one.
-      const retired = await this.deps.waysIn.retireWaysIn({
+      const retirement = await this.deps.waysIn.retireWaysIn({
         userId: user.id,
         keep: {
           kind: "link",
           providerId: account.providerId,
           providerAccountId: account.accountId,
         },
+        provedAddress: user.email,
         removedAccountIds: adoption.removedAccountIds,
       });
-      if (adoption.droppedWaysIn > 0 || retired > 0) {
+      if (adoption.droppedWaysIn > 0 || retirement.retired > 0) {
         await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
       }
-      return true;
+      if (!retirement.complete) {
+        logger.warn(
+          { userId: user.id },
+          "identity left a way in it could not retire, so the arrival confirmed nothing and was not admitted; the next one retries",
+        );
+        return false;
+      }
+      const confirmed = await this.deps.addresses.markEmailConfirmed({
+        userId: user.id,
+        email: user.email,
+      });
+      return confirmed !== "not_held";
     } catch (error) {
       logger.error(
         { error, userId: user.id },
-        "an arrival on a proved domain could not end the sessions, adopt it or retire what it removed, so it was not admitted; the next one retries",
+        "an arrival on a proved domain could not adopt, retire or confirm it, so it was not admitted; the next one retries",
       );
       return false;
     }
@@ -429,4 +459,9 @@ export class SsoArrivalService {
       organizationName: org.name,
     });
   }
+}
+
+/** One address in two spellings: case and surrounding space aside, as identity folds them. */
+function sameAddress(left: string, right: string): boolean {
+  return normalizeIdentifierValue(left) === normalizeIdentifierValue(right);
 }

@@ -117,11 +117,11 @@ export interface UserRepository {
   adoptUnconfirmed(input: { id: string }): Promise<AdoptUnconfirmedAccountOutcome>;
   /** Confirms the address only while the row holds `email`, case aside; touches no other row. */
   markEmailConfirmed(input: { id: string; email: string }): Promise<EmailConfirmationOutcome>;
-  /** Drops every link, passkey and two-step enrolment but the credential, then confirms, only
-   *  while unconfirmed. */
+  /** Drops every link, passkey and two-step enrolment but the credential, only while
+   *  unconfirmed; confirms nothing. */
   adoptByPasswordReset(input: { id: string; email: string }): Promise<ProofAdoption>;
-  /** Drops every account but `vouchedBy`, every passkey and two-step enrolment, then confirms,
-   *  only while unconfirmed. */
+  /** Drops every account but `vouchedBy`, every passkey and two-step enrolment, only while
+   *  unconfirmed; confirms nothing. */
   adoptByFederatedSignIn(input: {
     id: string;
     email: string;

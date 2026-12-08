@@ -196,7 +196,7 @@ markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOut
 
 #### `adoptByPasswordReset`
 
-A completed password reset proves the address: an unconfirmed account drops every link, passkey and two-step enrolment but the password the reset set, then is confirmed, in one transaction. A confirmed account keeps them all (ADR-220 decision 6).
+A completed password reset proves the address: an unconfirmed account drops every link, passkey and two-step enrolment but the password the reset set, in one transaction, and stays unconfirmed for the caller to confirm last. A confirmed account keeps them all (ADR-220, 6).
 
 ```typescript
 adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption>;
@@ -204,7 +204,7 @@ adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption>;
 
 #### `adoptByFederatedSignIn`
 
-A single sign-on that vouches for the address proves it: an unconfirmed account drops every way in and two-step enrolment but `vouchedBy`, then is confirmed, in one transaction. A confirmed account keeps them all (ADR-220 decision 6).
+A single sign-on that vouches for the address proves it: an unconfirmed account drops every way in and two-step enrolment but `vouchedBy`, in one transaction, and stays unconfirmed for the caller to confirm last. A confirmed account keeps them all (ADR-220 decision 6).
 
 ```typescript
 adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption>;
@@ -571,7 +571,7 @@ Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:3
 ```typescript
 // user.getAvatarUrl
 type Input = z.infer<typeof userAvatarRestParamsSchema>; // ../contract/src/user-rest.schemas.ts:32
-// Output: userAvatarUrlSchema, ../contract/src/user.ts:488
+// Output: userAvatarUrlSchema, ../contract/src/user.ts:490
 interface Output {
   url: string;
 }
@@ -579,7 +579,7 @@ interface Output {
 // user.getTraceExplorerTourPreference
 // Input: userApiEmptyInputSchema, ../contract/src/user.schemas.ts:18
 type Input = Record<string, unknown>;
-// Output: userTourPreferenceSchema, ../contract/src/user.ts:361
+// Output: userTourPreferenceSchema, ../contract/src/user.ts:363
 interface Output {
   dismissed: boolean;
   dismissedAt: unknown | null;
@@ -587,14 +587,14 @@ interface Output {
 
 // user.dismissTraceExplorerTour
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:361
+type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:363
 
 // user.getNotificationPreference
 // Input: userApiNotificationTopicInputSchema, ../contract/src/user.schemas.ts:28
 interface Input {
   topic: "langy" | "staff-access";
 }
-// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:386
+// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:388
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined" | null;
@@ -606,7 +606,7 @@ interface Input {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
 }
-// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:404
+// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:406
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
@@ -625,14 +625,14 @@ type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.sc
 
 // user.getSsoStatus
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSsoStatusSchema, ../contract/src/user.ts:348
+// Output: userSsoStatusSchema, ../contract/src/user.ts:350
 interface Output {
   pendingSsoSetup: boolean;
 }
 
 // user.getAccountInfo
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userAccountInfoSchema, ../contract/src/user.ts:333
+// Output: userAccountInfoSchema, ../contract/src/user.ts:335
 interface Output {
   createdAt: unknown;
 }
@@ -648,7 +648,7 @@ type Output = {
 
 // user.secureAccountNudge
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:616
+// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:618
 interface Output {
   offer: boolean;
   passkey: boolean;
@@ -693,7 +693,7 @@ interface Input {
   organizationId: string;
   imageDataUrl: string;
 }
-// Output: userAvatarResultSchema, ../contract/src/user.ts:482
+// Output: userAvatarResultSchema, ../contract/src/user.ts:484
 interface Output {
   image: string;
 }

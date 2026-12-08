@@ -5,8 +5,9 @@ import type { z } from "zod";
 
 import type {
   AccountIdentifier,
-  AdoptionKeep,
+  AdoptionRetirement,
   EmailIdentifierAdded,
+  RetireWaysInAfterAdoptionInput,
   MethodsLastUsed,
 } from "./account-identifiers.ts";
 import type {
@@ -627,14 +628,16 @@ export interface SsoArrivalApi {
 }
 
 /**
- * One arrival a connection admits: who arrived, through which connection and domain, and the
- * account row the sign-in wrote, by its own provider, which is the link the proof keeps.
+ * One arrival a connection admits: who arrived, through which connection and domain, the account
+ * row the sign-in wrote (the link the proof keeps), and the address the provider asserted in this
+ * very sign-in, null when the request carried none. Only that address is ever confirmed.
  */
 export type SsoArrivalAdmission = {
   user: SsoArrivingUser;
   connectionId: string;
   domain: string;
   account: Readonly<{ providerId: string; accountId: string }>;
+  assertedEmail: string | null;
 };
 
 /** A member a matching domain admitted, and whether the policy did it with nobody approving. */
@@ -800,14 +803,10 @@ export interface IdentityApi {
   removeIdentifier(input: { userId: string; identifierId: string }): Promise<void>;
   /**
    * After a proof adopted the account (ADR-220 decision 6): retires each way in identity still
-   * serves whose `Account` row is gone, but `keep`, establishing the proved address first so the
-   * person keeps a way back. Throws rather than leave one live; idempotent. Answers how many went.
+   * serves whose `Account` row is gone, but `keep`, then verifies the proved address. One whose
+   * detach would strand the person stays, and the answer is incomplete; idempotent.
    */
-  retireWaysInAfterAdoption(input: {
-    userId: string;
-    keep: AdoptionKeep;
-    removedAccountIds?: readonly string[];
-  }): Promise<number>;
+  retireWaysInAfterAdoption(input: RetireWaysInAfterAdoptionInput): Promise<AdoptionRetirement>;
   /**
    * Moves a pre-3.17 Azure AD account onto the key better-auth 1.7 looks it up by, from the
    * Microsoft id token claims of a sign-in; throws where the move fails, so the sign-in stops.

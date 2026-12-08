@@ -3,11 +3,13 @@
  * proof's adoption removed from the account rows is retired from identity's tables, which Better
  * Auth reads for a person identity has taken on. Spec: proof-adoption-retirement.feature
  */
-import type {
-  AdoptionKeep,
-  IdentifierFact,
-  IdentityCommand,
-  IdentityFactInput,
+import {
+  type AdoptionKeep,
+  DETACH_IDENTIFIER_COMMAND_TYPE,
+  type IdentifierFact,
+  type IdentityCommand,
+  type IdentityFactInput,
+  VERIFY_IDENTIFIER_COMMAND_TYPE,
 } from "@langwatch/identity-contract";
 import { describe, expect, it } from "vitest";
 
@@ -71,31 +73,29 @@ const accountRowOf = (head: IdentifierFact): BackfillAccountRow => ({
   createdAtMs: T0,
 });
 
-/** Folds each command into the heads the guards read, noting how many verified ways remain. */
+/** Folds each command into the heads the guards read, noting each command's type in order. */
 class FoldingLedger implements IdentityLedger {
-  readonly verifiedAfterEachCommit: number[] = [];
+  readonly commands: string[] = [];
 
   constructor(private readonly heads: InMemoryHeads) {}
 
   async commit({ command, facts }: { command: IdentityCommand; facts: IdentityFactInput[] }) {
     const { userId, occurredAtMs } = command.data;
     this.heads.fold(userId, facts, occurredAtMs);
-    const identifiers = Object.values((await this.heads.findHeads({ userId })).identifiers);
-    this.verifiedAfterEachCommit.push(
-      identifiers.filter((head) => head.state === "VERIFIED" || head.state === "PRIMARY").length,
-    );
+    this.commands.push(command.type);
     return facts.map((stated) => ({ ...stated, occurredAt: occurredAtMs }));
   }
 }
 
 /**
- * A person identity has taken on, as the adoption left them: `User` confirmed, `Account` holding
- * only `kept`, identity's heads and carried secrets still holding everything set before the proof.
+ * A person identity has taken on, as the adoption left them: `User` still unconfirmed (it is
+ * confirmed last), `Account` holding only `kept`, identity's heads and carried secrets still
+ * holding everything set before the proof.
  */
 async function adoptedPerson({
   held,
   kept,
-  confirmed = true,
+  confirmed = false,
   addressHeldByAnother = false,
 }: {
   held: IdentifierFact[];
@@ -169,22 +169,41 @@ async function adoptedPerson({
       .map((pair) => pair.accountId)
       .toSorted(),
   });
-  return { service, ledger, standing };
+  /** The link the sign-in writes after the arrival's first retirement, as identity attaches it. */
+  const writeLink = (link: IdentifierFact) => {
+    const current = heads.heads.get(USER);
+    heads.heads.set(USER, {
+      userId: USER,
+      identifiers: { ...current?.identifiers, [link.identifierId]: link },
+    });
+    store.accounts.set(USER, [...(store.accounts.get(USER) ?? []), accountRowOf(link)]);
+  };
+  return { service, ledger, standing, writeLink };
 }
+
+const PROVED = "Sam@Acme.com";
 
 describe("given an unconfirmed person identity has taken on, adopted by a proof", () => {
   describe("when a password reset's adoption removed two provider links", () => {
     /** @scenario "A reset's adoption leaves identity serving only the password it set" */
-    it("detaches both links and drops their secrets, keeping the password", async () => {
+    it("detaches both links and drops their secrets, then verifies the address, keeping the password", async () => {
       const person = await adoptedPerson({
         held: [ownAddress, password, google, github],
         kept: [password],
       });
 
-      const retired = await person.service.retireWaysIn({ userId: USER, keep: KEEP_PASSWORD });
+      const retirement = await person.service.retireWaysIn({
+        userId: USER,
+        keep: KEEP_PASSWORD,
+        provedAddress: PROVED,
+      });
 
-      expect({ retired, standing: await person.standing() }).toEqual({
-        retired: 2,
+      expect({
+        retirement,
+        standing: await person.standing(),
+        commands: person.ledger.commands,
+      }).toEqual({
+        retirement: { retired: 2, complete: true },
         standing: {
           identifiers: {
             idf_own: "VERIFIED",
@@ -194,6 +213,11 @@ describe("given an unconfirmed person identity has taken on, adopted by a proof"
           },
           secrets: ["acc_password"],
         },
+        commands: [
+          DETACH_IDENTIFIER_COMMAND_TYPE,
+          DETACH_IDENTIFIER_COMMAND_TYPE,
+          VERIFY_IDENTIFIER_COMMAND_TYPE,
+        ],
       });
     });
 
@@ -204,14 +228,15 @@ describe("given an unconfirmed person identity has taken on, adopted by a proof"
         kept: [password, google],
       });
 
-      const retired = await person.service.retireWaysIn({
+      const retirement = await person.service.retireWaysIn({
         userId: USER,
         keep: KEEP_PASSWORD,
+        provedAddress: PROVED,
         removedAccountIds: ["acc_google"],
       });
 
-      expect({ retired, standing: (await person.standing()).identifiers.idf_google }).toEqual({
-        retired: 1,
+      expect({ retirement, standing: (await person.standing()).identifiers.idf_google }).toEqual({
+        retirement: { retired: 1, complete: true },
         standing: "DETACHED",
       });
     });
@@ -219,41 +244,85 @@ describe("given an unconfirmed person identity has taken on, adopted by a proof"
     it("keeps the password the reset set though its account row is not projected yet", async () => {
       const person = await adoptedPerson({ held: [ownAddress, password, google], kept: [] });
 
-      await person.service.retireWaysIn({ userId: USER, keep: KEEP_PASSWORD });
+      await person.service.retireWaysIn({
+        userId: USER,
+        keep: KEEP_PASSWORD,
+        provedAddress: PROVED,
+      });
 
       expect(await person.standing()).toEqual({
         identifiers: { idf_own: "VERIFIED", idf_password: "VERIFIED", idf_google: "DETACHED" },
         secrets: ["acc_password"],
       });
     });
+
+    it("verifies no address the account does not hold", async () => {
+      const person = await adoptedPerson({
+        held: [ownAddress, password, google],
+        kept: [password],
+      });
+
+      const retirement = await person.service.retireWaysIn({
+        userId: USER,
+        keep: KEEP_PASSWORD,
+        provedAddress: "someone-else@acme.com",
+      });
+
+      expect({ retirement, own: (await person.standing()).identifiers.idf_own }).toEqual({
+        retirement: { retired: 1, complete: true },
+        own: "ATTACHED",
+      });
+    });
   });
 
   describe("when a single sign-on's adoption removed the only verified way in before its link is written", () => {
-    /** @scenario "An SSO link's adoption retires the password before the link is written, never stranding the person" */
-    it("verifies the proved address first, then detaches the password and drops its secret", async () => {
+    /** @scenario "A way in only the link not yet written could replace stays until the link is written" */
+    it("leaves the password and its secret, verifies nothing and answers unfinished", async () => {
       const person = await adoptedPerson({ held: [ownAddress, password], kept: [] });
 
-      const retired = await person.service.retireWaysIn({ userId: USER, keep: KEEP_LINK });
+      const retirement = await person.service.retireWaysIn({
+        userId: USER,
+        keep: KEEP_LINK,
+        provedAddress: PROVED,
+      });
 
       expect({
-        retired,
+        retirement,
         standing: await person.standing(),
-        verifiedAfterEachCommit: person.ledger.verifiedAfterEachCommit,
+        commands: person.ledger.commands,
       }).toEqual({
-        retired: 1,
-        standing: { identifiers: { idf_own: "VERIFIED", idf_password: "DETACHED" }, secrets: [] },
-        verifiedAfterEachCommit: [2, 1],
+        retirement: { retired: 0, complete: false },
+        standing: {
+          identifiers: { idf_own: "ATTACHED", idf_password: "VERIFIED" },
+          secrets: ["acc_password"],
+        },
+        commands: [],
       });
     });
 
-    it("keeps the link the sign-in wrote though its account row is not projected yet", async () => {
-      const person = await adoptedPerson({ held: [ownAddress, password, vouchingLink], kept: [] });
+    /** @scenario "A way in only the link not yet written could replace stays until the link is written" */
+    it("detaches the password once the link is written, and only then verifies the address", async () => {
+      const person = await adoptedPerson({ held: [ownAddress, password], kept: [] });
+      await person.service.retireWaysIn({ userId: USER, keep: KEEP_LINK, provedAddress: PROVED });
+      person.writeLink(vouchingLink);
 
-      await person.service.retireWaysIn({ userId: USER, keep: KEEP_LINK });
+      const retirement = await person.service.retireWaysIn({
+        userId: USER,
+        keep: KEEP_LINK,
+        provedAddress: PROVED,
+      });
 
-      expect(await person.standing()).toEqual({
-        identifiers: { idf_own: "VERIFIED", idf_password: "DETACHED", idf_sso: "VERIFIED" },
-        secrets: ["acc_sso"],
+      expect({
+        retirement,
+        standing: await person.standing(),
+        commands: person.ledger.commands,
+      }).toEqual({
+        retirement: { retired: 1, complete: true },
+        standing: {
+          identifiers: { idf_own: "VERIFIED", idf_password: "DETACHED", idf_sso: "VERIFIED" },
+          secrets: [],
+        },
+        commands: [DETACH_IDENTIFIER_COMMAND_TYPE, VERIFY_IDENTIFIER_COMMAND_TYPE],
       });
     });
   });
@@ -263,36 +332,43 @@ describe("given an unconfirmed person identity has taken on, adopted by a proof"
     it("detaches nothing more the second time and leaves the person as the first run did", async () => {
       const person = await adoptedPerson({
         held: [ownAddress, password, google],
-        kept: [],
+        kept: [password],
       });
-      await person.service.retireWaysIn({ userId: USER, keep: KEEP_LINK });
+      const retire = () =>
+        person.service.retireWaysIn({ userId: USER, keep: KEEP_PASSWORD, provedAddress: PROVED });
+      await retire();
       const afterFirst = await person.standing();
 
-      const second = await person.service.retireWaysIn({ userId: USER, keep: KEEP_LINK });
+      const second = await retire();
 
       expect({ second, standing: await person.standing() }).toEqual({
-        second: 0,
+        second: { retired: 0, complete: true },
         standing: afterFirst,
       });
     });
   });
 
-  describe("when the proved address cannot be established because another person holds it", () => {
-    /** @scenario "Identity refuses rather than strand a person, and leaves the pre-proof way untouched" */
-    it("throws the detach guard's refusal and leaves the password and its secret as they were", async () => {
+  describe("when another person holds the proved address", () => {
+    /** @scenario "A proved address another person holds stops only its own verification" */
+    it("detaches the link, leaves the address unverified and answers finished", async () => {
       const person = await adoptedPerson({
-        held: [ownAddress, password],
-        kept: [],
+        held: [ownAddress, password, google],
+        kept: [password],
         addressHeldByAnother: true,
       });
 
-      await expect(
-        person.service.retireWaysIn({ userId: USER, keep: KEEP_LINK }),
-      ).rejects.toMatchObject({ code: "identity_detach_strands_user" });
+      const retirement = await person.service.retireWaysIn({
+        userId: USER,
+        keep: KEEP_PASSWORD,
+        provedAddress: PROVED,
+      });
 
-      expect(await person.standing()).toEqual({
-        identifiers: { idf_own: "ATTACHED", idf_password: "VERIFIED" },
-        secrets: ["acc_password"],
+      expect({ retirement, standing: await person.standing() }).toEqual({
+        retirement: { retired: 1, complete: true },
+        standing: {
+          identifiers: { idf_own: "ATTACHED", idf_password: "VERIFIED", idf_google: "DETACHED" },
+          secrets: ["acc_password"],
+        },
       });
     });
   });
@@ -305,21 +381,26 @@ describe("given a confirmed person identity has taken on, whose account rows mat
     const person = await adoptedPerson({
       held: [confirmedAddress, password, google],
       kept: [password, google],
+      confirmed: true,
     });
 
-    const retired = await person.service.retireWaysIn({ userId: USER, keep: KEEP_PASSWORD });
+    const retirement = await person.service.retireWaysIn({
+      userId: USER,
+      keep: KEEP_PASSWORD,
+      provedAddress: PROVED,
+    });
 
     expect({
-      retired,
+      retirement,
       standing: await person.standing(),
-      commits: person.ledger.verifiedAfterEachCommit,
+      commands: person.ledger.commands,
     }).toEqual({
-      retired: 0,
+      retirement: { retired: 0, complete: true },
       standing: {
         identifiers: { idf_own: "VERIFIED", idf_password: "VERIFIED", idf_google: "VERIFIED" },
         secrets: ["acc_google", "acc_password"],
       },
-      commits: [],
+      commands: [],
     });
   });
 });

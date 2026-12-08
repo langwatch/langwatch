@@ -91,12 +91,12 @@ class StubRepository implements UserRepository {
   adoptUnconfirmed = vi.fn(async () => "adopted" as const);
   markEmailConfirmed = vi.fn(async () => "confirmed" as const);
   adoptByPasswordReset = vi.fn(async () => ({
-    outcome: "confirmed" as const,
+    outcome: "adopted" as const,
     droppedWaysIn: 0,
     removedAccountIds: [],
   }));
   adoptByFederatedSignIn = vi.fn(async () => ({
-    outcome: "confirmed" as const,
+    outcome: "adopted" as const,
     droppedWaysIn: 0,
     removedAccountIds: [],
   }));

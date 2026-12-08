@@ -177,7 +177,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
   describe("when a completed password reset adopts one awaiting confirmation that was signed into", () => {
     /** @scenario "A completed password reset adopts an unconfirmed account, keeping only the password it set" */
     /** @scenario "Adopting an account by a proof removes the two-step verification enrolled before it" */
-    it("confirms it, drops every link, the passkey and the authenticator app, and keeps the password unchanged", async () => {
+    it("drops every link, the passkey and the authenticator app, keeps the password unchanged and leaves the address unconfirmed", async () => {
       const users = PrismaUserRepository.create({ prisma: connection.client });
       const userId = await seedAccount({ label: "reset", emailVerified: false, signedIn: true });
 
@@ -186,15 +186,15 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
       await expect(
         users.adoptByPasswordReset({ id: userId, email: `RESET@${RUN}.test` }),
       ).resolves.toEqual({
-        outcome: "confirmed",
+        outcome: "adopted",
         droppedWaysIn: 5,
         removedAccountIds: expect.arrayContaining(removed),
       });
       expect(removed).toHaveLength(3);
 
       await expect(standing(userId)).resolves.toEqual({
-        emailVerified: true,
-        signupConfirmationPending: false,
+        emailVerified: false,
+        signupConfirmationPending: true,
         passkeySignupClaimHash: null,
         twoFactorEnabled: false,
         links: [`credential:${userId}`],
@@ -237,7 +237,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
   describe("when a single sign-on adopts one awaiting confirmation that was signed into", () => {
     /** @scenario "A single sign-on adopts an unconfirmed account, keeping only the link that vouched" */
     /** @scenario "Adopting an account by a proof removes the two-step verification enrolled before it" */
-    it("confirms it and keeps only the vouching link unchanged, dropping every other way in", async () => {
+    it("keeps only the vouching link unchanged, dropping every other way in, and leaves the address unconfirmed", async () => {
       const users = PrismaUserRepository.create({ prisma: connection.client });
       const userId = await seedAccount({ label: "sso", emailVerified: false, signedIn: true });
 
@@ -253,15 +253,15 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
           vouchedBy: { provider: CONNECTION, providerAccountId: "sso-owner" },
         }),
       ).resolves.toEqual({
-        outcome: "confirmed",
+        outcome: "adopted",
         droppedWaysIn: 5,
         removedAccountIds: expect.arrayContaining(removed),
       });
       expect(removed).toHaveLength(3);
 
       await expect(standing(userId)).resolves.toEqual({
-        emailVerified: true,
-        signupConfirmationPending: false,
+        emailVerified: false,
+        signupConfirmationPending: true,
         passkeySignupClaimHash: null,
         twoFactorEnabled: false,
         links: [`${CONNECTION}:sso-owner`],
@@ -351,7 +351,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
 
       expect({ counted, adoption }).toEqual({
         counted: 1,
-        adoption: { outcome: "confirmed", droppedWaysIn: 1, removedAccountIds: [] },
+        adoption: { outcome: "adopted", droppedWaysIn: 1, removedAccountIds: [] },
       });
     });
   });

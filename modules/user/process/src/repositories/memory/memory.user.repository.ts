@@ -461,7 +461,7 @@ export class MemoryUserRepository implements UserRepository {
     return accounts.length + this.#database.passkeyCount(id) + this.#database.twoFactorCount(id);
   }
 
-  /** Drops every account `keeps` refuses, every passkey and two-step enrolment, then confirms. */
+  /** Drops each account `keeps` refuses, every passkey and two-step enrolment; confirms nothing. */
   #adoptByProof({
     id,
     email,
@@ -484,16 +484,10 @@ export class MemoryUserRepository implements UserRepository {
     const twoFactors = this.#database.twoFactorCount(id);
     this.#database.deletePasskeysOf(id);
     this.#database.deleteTwoFactorsOf(id);
-    this.#database.writeUser({
-      ...row,
-      emailVerified: true,
-      signupConfirmationPending: false,
-      twoFactorEnabled: false,
-      updatedAt: nowInstant(),
-    });
+    this.#database.writeUser({ ...row, twoFactorEnabled: false, updatedAt: nowInstant() });
 
     return {
-      outcome: "confirmed",
+      outcome: "adopted",
       droppedWaysIn: dropped.length + passkeys + twoFactors,
       removedAccountIds: dropped.map((account) => account.id),
     };

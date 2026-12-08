@@ -1,14 +1,15 @@
 /**
- * ADR-220 decision 6 on Postgres: Better Auth reads a taken-on person's ways in from identity's
- * tables, so what user's adoption removes from `Account` must leave them too. The guards are real;
- * a small fold applies their facts. Spec: modules/identity/specs/proof-adoption-retirement.feature
+ * ADR-220 decision 6 on Postgres, through identity's own ledger store, command handlers, fold and
+ * Postgres projection (folded inline): what user's adoption removes from `Account` leaves identity
+ * too, and the address is confirmed last. Spec: specs/proof-adoption-retirement.feature
  */
+import { createTenantId } from "@langwatch/eventing";
 import {
   type AdoptionKeep,
-  IDENTIFIER_DETACHED_EVENT_TYPE,
-  IDENTIFIER_VERIFIED_EVENT_TYPE,
-  type IdentityCommand,
-  type IdentityFactInput,
+  DETACH_IDENTIFIER_COMMAND_TYPE,
+  type DetachIdentifierCommandData,
+  VERIFY_IDENTIFIER_COMMAND_TYPE,
+  type VerifyIdentifierCommandData,
   identifierProviderFor,
 } from "@langwatch/identity-contract";
 import { createLogger } from "@langwatch/observability";
@@ -21,7 +22,13 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { nanoid } from "nanoid";
 import { afterAll, describe, expect, it } from "vitest";
 
-import type { IdentityLedger } from "../rules/identity-ledger.rules.ts";
+import { DetachIdentifierCommand } from "../eventing/detach-identifier.intent.ts";
+import { IdentityLedgerStore } from "../eventing/identity-ledger.store.ts";
+import {
+  type IdentityEvent,
+  IdentityStateFoldProjection,
+} from "../eventing/identity-state.projection.ts";
+import { VerifyIdentifierCommand } from "../eventing/verify-identifier.intent.ts";
 import { CryptoIdentifierIdentityService } from "../services/crypto-identifier-identity.service.ts";
 import { IdentityGuardsService } from "../services/identity-guards.service.ts";
 import { IdentityProofAdoptionService } from "../services/identity-proof-adoption.service.ts";
@@ -36,31 +43,7 @@ const KEEP_LINK: AdoptionKeep = {
   providerId: VOUCHING.provider,
   providerAccountId: VOUCHING.providerAccountId,
 };
-
-/** The identity fold's effect on the identifier rows, for the two facts a retirement states. */
-class IdentifierRowsLedger implements IdentityLedger {
-  constructor(private readonly prisma: PrismaClient) {}
-
-  async commit({ command, facts }: { command: IdentityCommand; facts: IdentityFactInput[] }) {
-    const at = new Date(command.data.occurredAtMs);
-    for (const stated of facts) {
-      const { identifierId } = stated.data as { identifierId: string };
-      if (stated.type === IDENTIFIER_VERIFIED_EVENT_TYPE) {
-        await this.prisma.identifier.update({
-          where: { id: identifierId },
-          data: { state: "VERIFIED", verifiedAt: at },
-        });
-      }
-      if (stated.type === IDENTIFIER_DETACHED_EVENT_TYPE) {
-        await this.prisma.identifier.update({
-          where: { id: identifierId },
-          data: { state: "DETACHED", detachedAt: at },
-        });
-      }
-    }
-    return facts.map((stated) => ({ ...stated, occurredAt: command.data.occurredAtMs }));
-  }
-}
+const KEEP_PASSWORD: AdoptionKeep = { kind: "password" };
 
 describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Postgres", () => {
   const prisma = PrismaConnectionService.create({
@@ -69,20 +52,87 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
   }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }))
     .client as PrismaClient;
   const repositories = liveRepositories(prisma);
+  const projection = repositories.identityProjection;
+  const fold = IdentityStateFoldProjection.create({ store: projection });
   const run = `retire-${nanoid(6)}`;
   const userIds: string[] = [];
+  const guards = IdentityGuardsService.create({
+    heads: repositories.heads,
+    users: repositories.users,
+    reservations: repositories.reservations,
+    identifiers: CryptoIdentifierIdentityService.create(),
+  });
+  const verify = new VerifyIdentifierCommand(guards);
+  const detach = new DetachIdentifierCommand(guards);
+  /** The commands the queue ran, in order, with whether the person was confirmed just before. */
+  const ran: { command: string; confirmedBefore: boolean | undefined }[] = [];
+
+  const contextOf = (userId: string) => ({ aggregateId: userId, tenantId: createTenantId(userId) });
+
+  /** The worker's fold, inline: the stored state, each event applied, the projection stored. */
+  async function foldInline({ userId, events }: { userId: string; events: IdentityEvent[] }) {
+    const stored = await projection.get(userId, contextOf(userId));
+    let state = stored.kind === "folded" ? stored.projection.state : fold.init();
+    for (const event of events) state = fold.apply(state, event);
+    const last = events.at(-1);
+    let cursor = { acceptedAt: 1, eventId: "seed" };
+    if (stored.kind === "folded") cursor = stored.projection.cursor;
+    if (last) cursor = { acceptedAt: last.createdAt, eventId: last.id };
+    await projection.store(
+      {
+        state,
+        cursor,
+        occurredAt: state.LastEventOccurredAt,
+        createdAt: state.CreatedAt,
+        updatedAt: state.UpdatedAt,
+        version: fold.version,
+      },
+      contextOf(userId),
+    );
+  }
+
+  /** A replay of what identity already holds: what any later fold for the person projects. */
+  const refold = (userId: string) => foldInline({ userId, events: [] });
+
+  const ledger = IdentityLedgerStore.create({
+    projectionStore: projection,
+    heads: repositories.heads,
+    eventing: {
+      resolvePipelineCommand: () => {
+        throw new Error("the staged sender is supplied directly in this suite");
+      },
+    },
+    stagedSender: async (name) => ({
+      send: async (data: unknown) => {
+        const { userId } = data as { userId: string };
+        const confirmedBefore = (
+          await prisma.user.findUnique({ where: { id: userId }, select: { emailVerified: true } })
+        )?.emailVerified;
+        ran.push({ command: name, confirmedBefore });
+        const tenantId = createTenantId(userId);
+        const events =
+          name === "detachIdentifier"
+            ? await detach.handle({
+                tenantId,
+                aggregateId: userId,
+                type: DETACH_IDENTIFIER_COMMAND_TYPE,
+                data: data as DetachIdentifierCommandData,
+              })
+            : await verify.handle({
+                tenantId,
+                aggregateId: userId,
+                type: VERIFY_IDENTIFIER_COMMAND_TYPE,
+                data: data as VerifyIdentifierCommandData,
+              });
+        await foldInline({ userId, events });
+      },
+    }),
+    convergence: { timeoutMs: 2_000, pollMs: 10 },
+  });
   const service = IdentityProofAdoptionService.create({
     reads: repositories.backfill,
     heads: repositories.heads,
-    identity: IdentityService.create(
-      IdentityGuardsService.create({
-        heads: repositories.heads,
-        users: repositories.users,
-        reservations: repositories.reservations,
-        identifiers: CryptoIdentifierIdentityService.create(),
-      }),
-      new IdentifierRowsLedger(prisma),
-    ),
+    identity: IdentityService.create(guards, ledger),
     secrets: IdentitySecretCarryService.create(repositories.secretCarry),
     now: () => Date.now(),
   });
@@ -94,6 +144,7 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
     await prisma.accountCredential.deleteMany({ where: { userId } });
     await prisma.account.deleteMany({ where: { userId } });
     await prisma.identitySignInSwitch.deleteMany({ where: { userId } });
+    await prisma.identityProjectionCursor.deleteMany({ where: { userId } });
     await prisma.user.deleteMany({ where: { id: userId } });
     await prisma.$disconnect();
   });
@@ -170,27 +221,35 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
       providerAccountId: `gh-${userId}`,
     });
     await repositories.latch.recordFinalized({ userId, report: null });
+    // Identity's projection takes the person on: its cursor, as the backfill's fold leaves it.
+    await refold(userId);
     return { userId, email };
   }
 
-  /** user's `#adoptByProof`, statement for statement, keeping only `kept`. */
+  /** user's `#adoptByProof`, statement for statement, keeping only `kept`; it confirms nothing. */
   async function adoptByProof({
     userId,
     kept,
   }: {
     userId: string;
     kept: { provider: string; providerAccountId?: string };
-  }) {
+  }): Promise<string[]> {
+    const removed = await prisma.account.findMany({
+      where: { userId, NOT: kept },
+      select: { id: true },
+    });
     await prisma.$transaction([
       prisma.account.deleteMany({ where: { userId, NOT: kept } }),
       prisma.passkey.deleteMany({ where: { userId } }),
       prisma.twoFactor.deleteMany({ where: { userId } }),
-      prisma.user.update({
-        where: { id: userId },
-        data: { emailVerified: true, signupConfirmationPending: false, twoFactorEnabled: false },
-      }),
+      prisma.user.update({ where: { id: userId }, data: { twoFactorEnabled: false } }),
     ]);
+    return removed.map((account) => account.id);
   }
+
+  const confirmed = async (userId: string) =>
+    (await prisma.user.findUnique({ where: { id: userId }, select: { emailVerified: true } }))
+      ?.emailVerified;
 
   /** What Better Auth's account reads get for this person: provider and secret. */
   async function served(userId: string) {
@@ -205,22 +264,48 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
     const { userId, email } = await takenOnPerson({ confirmed: false });
     await adoptByProof({ userId, kept: VOUCHING });
 
-    const retired = await service.retireWaysIn({ userId, keep: KEEP_LINK });
+    const beforeLink = await service.retireWaysIn({
+      userId,
+      keep: KEEP_LINK,
+      provedAddress: email,
+    });
+    const confirmedBeforeLink = await confirmed(userId);
     await holdWayIn({ userId, email, name: "sso", ...VOUCHING });
-    const afterFirst = await served(userId);
-    const second = await service.retireWaysIn({ userId, keep: KEEP_LINK });
+    // The arrival adopts the still unconfirmed account again: the fold re-created the stranded row.
+    const removed = await adoptByProof({ userId, kept: VOUCHING });
+    const afterLink = await service.retireWaysIn({
+      userId,
+      keep: KEEP_LINK,
+      provedAddress: email,
+      removedAccountIds: removed,
+    });
+    const servedAfter = await served(userId);
+    const again = await service.retireWaysIn({ userId, keep: KEEP_LINK, provedAddress: email });
 
-    expect({ retired, afterFirst, second, afterSecond: await served(userId) }).toEqual({
-      retired: 2,
-      afterFirst: [{ providerId: VOUCHING.provider, password: null }],
-      second: 0,
-      afterSecond: afterFirst,
+    expect({
+      beforeLink,
+      confirmedBeforeLink,
+      removed,
+      afterLink,
+      servedAfter,
+      confirmedAfter: await confirmed(userId),
+      again,
+      servedAgain: await served(userId),
+    }).toEqual({
+      beforeLink: { retired: 1, complete: false },
+      confirmedBeforeLink: false,
+      removed: [`${userId}-github`],
+      afterLink: { retired: 1, complete: true },
+      servedAfter: [{ providerId: VOUCHING.provider, password: null }],
+      confirmedAfter: true,
+      again: { retired: 0, complete: true },
+      servedAgain: servedAfter,
     });
   });
 
   /** @scenario "On Postgres identity's read serves no pre-proof password or link after an adoption" */
   it("serves only the password a reset set once the reset adopted the account", async () => {
-    const { userId } = await takenOnPerson({ confirmed: false });
+    const { userId, email } = await takenOnPerson({ confirmed: false });
     const credentialId = `${userId}-password`;
     // The reset's own write, through identity's branch: the carried secret and its mirror.
     await prisma.accountCredential.update({
@@ -230,26 +315,79 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
     await prisma.account.update({ where: { id: credentialId }, data: { password: "reset-hash" } });
     await adoptByProof({ userId, kept: { provider: "credential" } });
 
-    const retired = await service.retireWaysIn({ userId, keep: { kind: "password" } });
+    const retirement = await service.retireWaysIn({
+      userId,
+      keep: KEEP_PASSWORD,
+      provedAddress: email,
+    });
 
-    expect({ retired, served: await served(userId) }).toEqual({
-      retired: 1,
+    expect({ retirement, served: await served(userId) }).toEqual({
+      retirement: { retired: 1, complete: true },
       served: [{ providerId: "credential", password: "reset-hash" }],
     });
   });
 
   /** @scenario "On Postgres identity's read serves no pre-proof password or link after an adoption" */
   it("leaves a confirmed person's password and link served as they were", async () => {
-    const { userId } = await takenOnPerson({ confirmed: true });
+    const { userId, email } = await takenOnPerson({ confirmed: true });
 
-    const retired = await service.retireWaysIn({ userId, keep: { kind: "password" } });
+    const retirement = await service.retireWaysIn({
+      userId,
+      keep: KEEP_PASSWORD,
+      provedAddress: email,
+    });
 
-    expect({ retired, served: await served(userId) }).toEqual({
-      retired: 0,
+    expect({ retirement, served: await served(userId) }).toEqual({
+      retirement: { retired: 0, complete: true },
       served: [
         { providerId: "credential", password: "pre-proof-hash" },
         { providerId: "github", password: null },
       ],
+    });
+  });
+
+  /** @scenario "On Postgres an interrupted retirement leaves the account unconfirmed, and the retry finishes it" */
+  it("keeps the account unconfirmed through a fold that re-creates the link's row, and the retry detaches it before confirming", async () => {
+    const { userId, email } = await takenOnPerson({ confirmed: false });
+    const githubAccount = `${userId}-github`;
+    // The reset's adoption commits; its retirement stops before detaching anything.
+    await adoptByProof({ userId, kept: { provider: "credential" } });
+    await refold(userId);
+    const afterInterruption = {
+      confirmed: await confirmed(userId),
+      githubRow: (await prisma.account.count({ where: { id: githubAccount } })) === 1,
+    };
+
+    // The next reset adopts again, a fold lands meanwhile, then identity is asked again.
+    const removed = await adoptByProof({ userId, kept: { provider: "credential" } });
+    await refold(userId);
+    ran.length = 0;
+    const retirement = await service.retireWaysIn({
+      userId,
+      keep: KEEP_PASSWORD,
+      provedAddress: email,
+      removedAccountIds: removed,
+    });
+
+    expect({
+      afterInterruption,
+      removed,
+      retirement,
+      ran,
+      githubRow: await prisma.account.count({ where: { id: githubAccount } }),
+      served: (await served(userId)).map((way) => way.providerId),
+      confirmed: await confirmed(userId),
+    }).toEqual({
+      afterInterruption: { confirmed: false, githubRow: true },
+      removed: [githubAccount],
+      retirement: { retired: 1, complete: true },
+      ran: [
+        { command: "detachIdentifier", confirmedBefore: false },
+        { command: "verifyIdentifier", confirmedBefore: false },
+      ],
+      githubRow: 0,
+      served: ["credential"],
+      confirmed: true,
     });
   });
 });
