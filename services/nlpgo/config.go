@@ -13,6 +13,7 @@ import (
 
 	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/config"
+	"github.com/langwatch/langwatch/services/nlpgo/adapters/httpapi"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 )
 
@@ -38,10 +39,15 @@ type Config struct {
 	// Spelled without the NLPGO_ prefix because the app reads the same
 	// variable, and in docker compose both read one .env file. One name, one
 	// value, no way for the two sides to disagree.
-	InternalSecret string        `env:"LANGWATCH_NLP_INTERNAL_SECRET"`
-	Server         config.Server `env:"SERVER"`
-	Log            clog.Config   `env:"LOG"`
-	OTel           config.OTel   `env:"OTEL"`
+	InternalSecret string `env:"LANGWATCH_NLP_INTERNAL_SECRET"`
+	// InternalSecretPrev is also accepted on the /go/* routes while
+	// InternalSecret rotates. Only the engine reads it: the app always sends
+	// the current value.
+	InternalSecretPrev string `env:"LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS"`
+
+	Server config.Server `env:"SERVER"`
+	Log    clog.Config   `env:"LOG"`
+	OTel   config.OTel   `env:"OTEL"`
 
 	// LangWatchEndpoint is where customer studio traces route (see configureNLPGoOTel).
 	LangWatchEndpoint string `env:"LANGWATCH_ENDPOINT"`
@@ -168,6 +174,15 @@ func defaultConfig() Config {
 	}
 }
 
+// validatePreviousSecret refuses a set but too-short rotation secret: a
+// placeholder such as "unset" would otherwise be a value anyone can present.
+func validatePreviousSecret(previous string) error {
+	if previous != "" && len(previous) < httpapi.MinPreviousSecretLength {
+		return fmt.Errorf("LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS is shorter than the minimum of %d characters; unset it, or set the other secret of the rotation", httpapi.MinPreviousSecretLength)
+	}
+	return nil
+}
+
 // LoadConfig hydrates the service config from environment variables.
 func LoadConfig(ctx context.Context) (Config, error) {
 	cfg := defaultConfig()
@@ -181,6 +196,10 @@ func LoadConfig(ctx context.Context) (Config, error) {
 	// configured", or the engine starts demanding a secret nothing can
 	// present and refuses every request the app makes.
 	cfg.InternalSecret = strings.TrimSpace(cfg.InternalSecret)
+	cfg.InternalSecretPrev = strings.TrimSpace(cfg.InternalSecretPrev)
+	if err := validatePreviousSecret(cfg.InternalSecretPrev); err != nil {
+		return Config{}, err
+	}
 	cfg.OTel.SampleRatioSet = os.Getenv("OTEL_SAMPLE_RATIO") != ""
 	if err := cfg.OTel.Resolve(); err != nil {
 		return Config{}, err

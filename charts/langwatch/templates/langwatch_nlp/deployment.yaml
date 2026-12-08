@@ -143,6 +143,15 @@ spec:
                   name: {{ include "langwatch.appSecretName" . }}
                   key: {{ include "langwatch.nlpInternalSecretKey" . }}
                   optional: true
+            {{- with .Values.langwatch_nlp.secrets.internalSecretPreviousKey }}
+            # Also accepted while the secret rotates. Only this service checks
+            # the secret, so the app and the workers do not read it.
+            - name: LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "langwatch.appSecretName" $ }}
+                  key: {{ . }}
+            {{- end }}
 
             {{- with .Values.langwatch_nlp.extraEnvs}}
             {{- include "langwatch.assertNoReservedTimeoutEnvs" (dict "envs" . "path" "langwatch_nlp.extraEnvs") }}

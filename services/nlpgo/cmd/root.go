@@ -58,6 +58,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if opts.WithoutInternalSecret {
 		cfg.InternalSecret = ""
+		cfg.InternalSecretPrev = ""
 	}
 
 	ctx = withPublicServiceName(ctx, &cfg)

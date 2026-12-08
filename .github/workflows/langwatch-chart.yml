@@ -439,6 +439,10 @@ jobs:
         if: "!cancelled()"
         run: ./tests/langy-internal-secret-previous.sh
 
+      - name: "assert the previous NLP internal secret renders only when set, on the NLP service alone"
+        if: "!cancelled()"
+        run: ./tests/nlp-internal-secret-previous.sh
+
       - name: "assert the previous gateway internal secret renders only when set, on app, workers and gateway"
         if: "!cancelled()"
         run: ./tests/gateway-internal-secret-previous.sh
