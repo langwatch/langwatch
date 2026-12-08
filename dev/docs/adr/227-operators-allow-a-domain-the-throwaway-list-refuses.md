@@ -5,13 +5,14 @@
 **Status:** Proposed
 
 **Revisions:** v1 (8 Dec 2026). A challenge before review added decision 3 (the screening reads
-the same answer; invite-only still applies) and the shared-parent refusal in decision 5.
+the same answer) and the shared-parent refusal in decision 5. Review then made an allow change
+one fact instead of the verdict (decision 2: the exemptions, `SIGN_UP_ALLOWED_DOMAINS` and
+invite-only keep today's order) and stopped an allow at list entries below it (decision 1).
 
-> One line: a platform operator **allows** a domain (and its subdomains) from the Ops screen when
-> the generated throwaway list refuses it wrongly; the organization module owns the
-> **`AllowedEmailDomain`** table, the sign-up check reads it only when the generated list matched,
-> and the sign-up screening read the same answer, and an operator's ban, the reserved names,
-> invite-only and the installation's own settings still win.
+> One line: a platform operator **allows** a domain from the Ops screen when the generated
+> throwaway list refuses it wrongly; the organization module owns the **`AllowedEmailDomain`**
+> table, an allow switches off only the **throwaway answer** for that domain, the sign-up policy
+> and the sign-up screening read the same answer, and every other check keeps today's order.
 
 ## Context
 
@@ -28,28 +29,34 @@ the same answer; invite-only still applies) and the shared-parent refusal in dec
 ## Decision
 
 1. **One table, owned by `organization`.** `AllowedEmailDomain` holds a lowercase domain
-   (unique), a required reason, who allowed it and when. It allows the domain and every
-   subdomain. A separate table from `BannedEmailDomain`, so each row means one thing.
-2. **Order of the check**, first match wins:
-   1. `SIGN_UP_ALLOWED_DOMAINS` (the installation's own domains): admit.
-   2. An operator's ban (ADR-218): refuse. A ban beats an allow.
-   3. Reserved names that can never receive mail: refuse. An allow cannot reopen them.
-   4. **An operator's allow: admit**, skipping the generated list.
-   5. The generated throwaway list: refuse as `disposable_email`.
+   (unique), a required reason, who allowed it and when. A separate table from
+   `BannedEmailDomain`, so each row means one thing. An allow covers the domain and its
+   subdomains, but overrides only list entries at or above the allowed domain: an entry the list
+   carries below it (`spam.acme.example` under an allowed `acme.example`, even one a later refresh
+   adds) still refuses.
+2. **An allow changes one fact, not the verdict.** The policy's order stays as today
+   (`sign-up-policy.service.ts`, ADR-218); the allow acts only where the generated list answers:
+   1. An address in `ADMIN_EMAILS` or with a pending invitation is admitted, whatever its domain.
+   2. `SIGN_UP_ALLOWED_DOMAINS` set: any other domain is refused (`domain_not_allowed`); an allow
+      never widens it.
+   3. An operator's ban (ADR-218) refuses as `disposable_email`. A ban beats an allow.
+   4. Reserved names that can never receive mail refuse. An allow cannot reopen them.
+   5. **The generated throwaway list refuses, unless an operator's allow covers the domain.**
+   6. `SIGN_UP_MODE` invite-only refuses an uninvited address, allowed or not.
 3. **One answer for "is this throwaway", read by both checks.** The policy's `checkSignUp` and
    the sign-up screening's facts (ADR-223, `readScreeningFacts`, its `throwaway_domain` fixed
    rule) ask the same function, which counts the allow. An allowed domain is never `throwaway`
    to the screening, so enforce mode does not refuse it and watch mode does not record a refusal.
    An allow skips only the throwaway list: `SIGN_UP_MODE` (invite-only), the ban and every other
    screening rule still apply.
-4. **No extra read for a normal sign-up.** The table is read only when step 5 would refuse, once,
-   by the domain and its parents. A failed read refuses (fail closed, as ADR-218) and is logged.
+4. **No extra read for a normal sign-up.** The table is read only when the generated list
+   matched, once, by the domain and its parents. A failed read refuses (fail closed, as ADR-218) and is logged.
 5. **An allow must override something, and only that.** Allowing a domain the generated list does
    not refuse is refused (`not_on_throwaway_list`), and so is allowing a banned domain
    (`domain_is_banned`). Allowing a domain under which the list carries other entries (a shared
    registrar such as `co.cc` has dozens) is refused (`parent_of_listed_domains`): the operator
    allows the exact domain the person holds instead, so one allow reopens one organisation.
-   Banning an allowed domain is permitted and wins (step 2), so an old allow never slows down
+   Banning an allowed domain is permitted and wins (decision 2.3), so an old allow never slows down
    the response to an abuse wave.
 6. **Operations on `OrganizationApi`.** `listAllowedEmailDomains`, `allowEmailDomain`,
    `disallowEmailDomain`. tRPC procedures declare `.withPermission("ops:manage", { at: "platform" })`
@@ -76,19 +83,22 @@ the same answer; invite-only still applies) and the shared-parent refusal in dec
 
 ## Invariants
 
-| Invariant                                                   | Test anchor                                                                                         |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| An allowed domain on the generated list is admitted         | unit: policy over a listed example domain                                                           |
-| Its subdomain is admitted too; a look-alike is not          | unit                                                                                                |
-| A ban beats an allow                                        | unit: ban an allowed domain, the sign-up is refused                                                 |
-| A reserved name stays refused whatever is allowed           | unit                                                                                                |
-| The screening does not count an allowed domain as throwaway | unit: `readScreeningFacts` then `screenByRules` in enforce mode, not refused, no `throwaway_domain` |
-| An allow does not skip invite-only                          | unit: invite-only refuses an allowed, uninvited address                                             |
-| A shared parent cannot be allowed                           | unit: allowing a listed parent with listed children is refused                                      |
-| A normal sign-up reads no allow table                       | unit: repository spy not called for an unlisted domain                                              |
-| A failed read refuses                                       | unit: repository throws                                                                             |
-| A non-operator cannot allow                                 | integration on the tRPC door                                                                        |
-| No agent can allow                                          | integration: no scope or route                                                                      |
+| Invariant                                                                       | Test anchor                                                                                         |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| An allowed domain on the generated list is admitted                             | unit: policy over a listed example domain                                                           |
+| Its unlisted subdomain is admitted too; a look-alike is not                     | unit                                                                                                |
+| A ban beats an allow                                                            | unit: ban an allowed domain, the sign-up is refused                                                 |
+| A reserved name stays refused whatever is allowed                               | unit                                                                                                |
+| The screening does not count an allowed domain as throwaway                     | unit: `readScreeningFacts` then `screenByRules` in enforce mode, not refused, no `throwaway_domain` |
+| An allow does not skip invite-only                                              | unit: invite-only refuses an allowed, uninvited address                                             |
+| A shared parent cannot be allowed                                               | unit: allowing a listed parent with listed children is refused                                      |
+| An invited or `ADMIN_EMAILS` address on a banned domain is admitted (unchanged) | unit                                                                                                |
+| An allow does not widen `SIGN_UP_ALLOWED_DOMAINS`                               | unit: allowed domain outside the setting, `domain_not_allowed`                                      |
+| A child the list carries below an allowed domain stays refused                  | unit: allow `acme.example`, list `spam.acme.example`, refused                                       |
+| A normal sign-up reads no allow table                                           | unit: repository spy not called for an unlisted domain                                              |
+| A failed read refuses                                                           | unit: repository throws                                                                             |
+| A non-operator cannot allow                                                     | integration on the tRPC door                                                                        |
+| No agent can allow                                                              | integration: no scope or route                                                                      |
 
 ## Gates
 
