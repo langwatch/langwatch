@@ -21,6 +21,7 @@ function harness(pairs: AccountSecretPair[]) {
     findDriftedUserIdsAfter: async () => [],
     insertCredentialIfMissing,
     overwriteCredential,
+    findCredentialAccountIds: async () => [],
     deleteCredentials: async () => 0,
   };
   return {

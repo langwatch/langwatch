@@ -30,10 +30,10 @@ const STRANDS_USER = "identity_detach_strands_user";
 const IDENTITY_BACKFILL_ACTOR = { type: "system" as const, id: "system:identity-backfill" };
 
 interface IdentityProofAdoptionDeps {
-  reads: Pick<IdentityBackfillRepository, "getUser">;
+  reads: Pick<IdentityBackfillRepository, "getUser" | "findAccountRows">;
   heads: Pick<IdentityHeadsRepository, "findHeads">;
   identity: Pick<IdentityAdoptionWrites, "verifyIdentifier" | "detachIdentifier">;
-  secrets: Pick<IdentitySecretCarryService, "dropCredentials">;
+  secrets: Pick<IdentitySecretCarryService, "dropCredentials" | "findCredentialAccountIds">;
   now: () => number;
 }
 
@@ -82,15 +82,16 @@ export class IdentityProofAdoptionService {
       ),
     });
 
-    const after = (await this.deps.heads.findHeads({ userId })).identifiers;
-    const unobserved = detached.some((id) => isLiveIdentifierState(after[id]?.state ?? "DETACHED"));
-    const headed = new Set(
-      held.flatMap((head) => (head.accountId ? [accountLivenessKey(head.accountId)] : [])),
+    const after = Object.values((await this.deps.heads.findHeads({ userId })).identifiers);
+    // A detach not shown yet, or a queued identifier that landed since the first read.
+    const live = after.some(
+      (head) =>
+        head.accountId !== null && !isKept({ head, keep }) && isLiveIdentifierState(head.state),
     );
-    // A person identity has taken on holds heads; a removed account without one may still project.
-    const pending =
-      held.length > 0 && removedAccountIds.some((id) => !headed.has(accountLivenessKey(id)));
-    const complete = stranded.size === 0 && !unobserved && !pending;
+    const complete =
+      stranded.size === 0 &&
+      !live &&
+      !(await this.isAwaiting({ userId, held, after, removedAccountIds }));
     return { retired: detached.length, complete };
   }
 
@@ -126,6 +127,33 @@ export class IdentityProofAdoptionService {
     } catch (error) {
       if (!(error instanceof IdentityCommandRefusedError)) throw error;
     }
+  }
+
+  /**
+   * A removed account that may still gain a live identifier: one the adoption names, or one whose
+   * credential identity wrote while its identifier is queued (no row, no head), across retries.
+   */
+  private async isAwaiting({
+    userId,
+    held,
+    after,
+    removedAccountIds,
+  }: {
+    userId: string;
+    held: IdentifierFact[];
+    after: IdentifierFact[];
+    removedAccountIds: readonly string[];
+  }): Promise<boolean> {
+    if (held.length === 0) return false;
+    const keyed = (ids: (string | null)[]) =>
+      new Set(ids.flatMap((id) => (id ? [accountLivenessKey(id)] : [])));
+    const headed = keyed([...held, ...after].map((head) => head.accountId));
+    const rows = keyed((await this.deps.reads.findAccountRows({ userId })).map((row) => row.id));
+    const credentials = await this.deps.secrets.findCredentialAccountIds({ userId });
+    return [
+      ...removedAccountIds,
+      ...credentials.filter((id) => !rows.has(accountLivenessKey(id))),
+    ].some((id) => !headed.has(accountLivenessKey(id)));
   }
 
   /** The person, or none once they are gone. */

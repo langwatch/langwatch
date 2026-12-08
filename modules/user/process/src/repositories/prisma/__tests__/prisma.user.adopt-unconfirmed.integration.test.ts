@@ -300,6 +300,21 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
         links: [`${CONNECTION}:race-owner`],
       });
     });
+
+    /** @scenario "A competing arrival whose vouching link another adoption removed deletes nothing" */
+    it("refuses an arrival through a removed link on a confirmed account too", async () => {
+      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const userId = await seedAccount({ label: "race-done", emailVerified: true, signedIn: true });
+
+      const adoption = await users.adoptByFederatedSignIn({
+        id: userId,
+        email: `race-done@${RUN}.test`,
+        vouchedBy: { provider: CONNECTION, providerAccountId: "race-done-removed" },
+        vouchingLinkWritten: true,
+      });
+
+      expect(adoption).toEqual({ outcome: "link_gone", droppedWaysIn: 0, removedAccountIds: [] });
+    });
   });
 
   describe("when a single sign-on meets a confirmed account, or one holding another address", () => {

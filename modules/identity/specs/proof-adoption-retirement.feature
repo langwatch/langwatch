@@ -31,6 +31,15 @@ Feature: Identity retires the ways in a proof's adoption removed
     Then the retirement answers unfinished, so the account stays unconfirmed for the next proof
     And for a person identity has not taken on, whose rows user removed, it answers finished
 
+  # A retry's adoption removes nothing more, so its removed ids no longer name an account whose
+  # identifier is still queued; identity's own credential row for it carries the removal (ADR-220 v14).
+  @unit @integration
+  Scenario: A removal stays unfinished across retries until its queued identifier is retired
+    Given an unconfirmed person identity has taken on, whose removed account left a credential row and no identifier yet
+    When a retry retires the ways in naming no removed account
+    Then the retirement answers unfinished, so nothing is verified or confirmed
+    And once the identifier lands, the next retirement detaches it, drops the credential and answers finished
+
   @unit
   Scenario: A retirement is unfinished until the projection shows every detach
     Given an unconfirmed person identity has taken on, holding a provider link the adoption removed

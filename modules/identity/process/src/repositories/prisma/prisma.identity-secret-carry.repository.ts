@@ -97,6 +97,14 @@ export class PrismaIdentitySecretCarryRepository implements IdentitySecretCarryR
     }));
   }
 
+  async findCredentialAccountIds({ userId }: { userId: string }): Promise<string[]> {
+    const credentials = await this.prisma.accountCredential.findMany({
+      where: { userId },
+      select: { id: true },
+    });
+    return credentials.map((credential) => credential.id);
+  }
+
   async findDriftedUserIdsAfter({
     cursor,
     limit,

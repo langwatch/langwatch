@@ -102,12 +102,15 @@ async function adoptedPerson({
   confirmed = false,
   addressHeldByAnother = false,
   folds = true,
+  queued = [],
 }: {
   held: IdentifierFact[];
   kept: IdentifierFact[];
   confirmed?: boolean;
   addressHeldByAnother?: boolean;
   folds?: boolean;
+  /** Accounts whose credential identity wrote while their identifier is still queued. */
+  queued?: string[];
 }) {
   const store = MemoryIdentityStore.create();
   store.users.set(USER, {
@@ -148,6 +151,16 @@ async function adoptedPerson({
       updatedAtMs: T0,
     });
   }
+  for (const accountId of queued) {
+    await credentials.insertCredentialIfMissing({
+      accountId,
+      userId: USER,
+      providerId: "github",
+      secrets: {},
+      createdAtMs: T0,
+      updatedAtMs: T0,
+    });
+  }
   const ledger = new FoldingLedger(heads, folds);
   const service = IdentityProofAdoptionService.create({
     reads: MemoryIdentityBackfillRepository.create(store),
@@ -184,7 +197,15 @@ async function adoptedPerson({
     });
     store.accounts.set(USER, [...(store.accounts.get(USER) ?? []), accountRowOf(link)]);
   };
-  return { service, ledger, standing, writeLink };
+  /** A queued identifier the projection lands late: its head, with no account row. */
+  const projectLate = (head: IdentifierFact) => {
+    const current = heads.heads.get(USER);
+    heads.heads.set(USER, {
+      userId: USER,
+      identifiers: { ...current?.identifiers, [head.identifierId]: head },
+    });
+  };
+  return { service, ledger, standing, writeLink, projectLate };
 }
 
 const PROVED = "Sam@Acme.com";
@@ -270,6 +291,39 @@ describe("given an unconfirmed person identity has taken on, adopted by a proof"
       });
 
       expect(retirement).toEqual({ retired: 0, complete: true });
+    });
+  });
+
+  describe("when a retry no longer names a removed account whose identifier is still queued", () => {
+    const queuedLink = fact({
+      identifierId: "idf_queued",
+      provider: "github",
+      providerId: "github",
+      providerAccountId: "github-queued",
+      accountId: "acc_queued",
+    });
+
+    /** @scenario "A removal stays unfinished across retries until its queued identifier is retired" */
+    it("answers unfinished while the removed account's credential waits for its identifier, then retires it", async () => {
+      const person = await adoptedPerson({
+        held: [ownAddress, password],
+        kept: [password],
+        queued: ["acc_queued"],
+      });
+
+      // The retry's adoption removed nothing more, so it names no removed account.
+      const waiting = await person.service.retireWaysIn({ userId: USER, keep: KEEP_PASSWORD });
+      person.projectLate(queuedLink);
+      const landed = await person.service.retireWaysIn({ userId: USER, keep: KEEP_PASSWORD });
+
+      expect({ waiting, landed, standing: await person.standing() }).toEqual({
+        waiting: { retired: 0, complete: false },
+        landed: { retired: 1, complete: true },
+        standing: {
+          identifiers: { idf_own: "ATTACHED", idf_password: "VERIFIED", idf_queued: "DETACHED" },
+          secrets: ["acc_password"],
+        },
+      });
     });
   });
 

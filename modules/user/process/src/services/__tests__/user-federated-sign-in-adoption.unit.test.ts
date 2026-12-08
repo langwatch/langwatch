@@ -238,6 +238,20 @@ describe("given two single sign-on arrivals for one unconfirmed account, each th
       });
     });
 
+    /** @scenario "A competing arrival whose vouching link another adoption removed deletes nothing" */
+    it("refuses an arrival through a removed link on a confirmed account too", async () => {
+      const { id, service } = await preRegisteredAccount({ emailVerified: true });
+
+      const adoption = await service.adoptByFederatedSignIn({
+        userId: id,
+        email: EMAIL,
+        vouchedBy: { provider: CONNECTION, providerAccountId: "removed-link" },
+        vouchingLinkWritten: true,
+      });
+
+      expect(adoption).toEqual({ outcome: "link_gone", droppedWaysIn: 0, removedAccountIds: [] });
+    });
+
     it("still adopts before the link is written when the sign-in says it is not written yet", async () => {
       const { id, service } = await preRegisteredAccount({ emailVerified: false });
 

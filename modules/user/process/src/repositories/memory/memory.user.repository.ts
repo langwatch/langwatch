@@ -480,10 +480,10 @@ export class MemoryUserRepository implements UserRepository {
     if (!row || row.email?.toLowerCase() !== email.toLowerCase()) {
       return { outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] };
     }
-    if (row.emailVerified)
-      return { outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] };
     if (keptMustExist && !this.#database.accountsOf(id).some(keeps))
       return { outcome: "link_gone", droppedWaysIn: 0, removedAccountIds: [] };
+    if (row.emailVerified)
+      return { outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] };
 
     const dropped = this.#database.accountsOf(id).filter((account) => !keeps(account));
     for (const account of dropped) this.#database.deleteAccount(account.id);

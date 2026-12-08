@@ -55,7 +55,8 @@
    `Account` rows say, and drops their carried secrets (v14). A detach the strand guard refuses
    (on an SSO link not yet written, the stranger's last verified way) is left. The retirement is
    incomplete while a removed way may still be live: a refused detach, a detach the projection
-   does not show yet, or an id the adoption removed that holds no identifier yet. The adoption's
+   does not show yet, or an id the adoption removed, or an account whose credential identity wrote while its identifier
+   was queued, that holds no identifier yet. The adoption's
    sessions then end again, whatever it dropped, so a retry after a failed second ending still
    ends them. Only after a complete retirement does the caller take the last step: identity
    verifies the proved address (`verifyProvedAddressAfterAdoption`), then user confirms it
@@ -159,15 +160,17 @@ None. `User.emailVerified` already exists.
 - Negative: a legitimate unconfirmed person who confirms through a reset loses their passkeys,
   provider links and two-step enrolment, and one who confirms through SSO loses their password,
   passkeys, other links and two-step enrolment; their sessions end; each adds them again. An SSO
-  arrival that drops a way in ends every session, the one its own sign-in minted included, so
-  that person signs in once more.
+  arrival that adopts ends every earlier session; it runs in the library's link hook, before the
+  sign-in's own session is written, so that one survives.
 - Negative: the reset's password is written before the adoption runs, so a failed adoption leaves
   the new password set and the account unconfirmed, other ways in included, until a retry
   succeeds. Only a session a dropped way opens in the moment between the first ending and the
   commit depends on the second ending. If that ending fails, the reset fails, the link is refused
   and nobody is admitted, but that session stays usable until it expires or something else ends
-  it (a sign-out, a later reset): no check refuses it, as the session guard checks a way in only
-  when a session is written, and the next proof finds nothing to drop, so it ends nothing.
+  it (a sign-out, a later reset), or until the next proof: no check refuses it, as the session
+  guard checks a way in only when a session is written. The next proof ends it: once its
+  adoption answers `adopted`, the second ending runs whether or not it dropped a way in, and
+  before the retirement's answer is read.
 - Negative: if identity's retirement fails or stops after the adoption committed, identity still
   serves the ways in the adoption removed, but the account stays unconfirmed, so every gated door
   refuses it, and it stays as reachable to the stranger as before the proof, until the next reset
@@ -204,6 +207,9 @@ None. `User.emailVerified` already exists.
   or a removed id with no identifier. The second ending is unconditional once the adoption ran.
   An arrival whose vouching link a competing adoption removed deletes nothing (`link_gone`).
   An arrival on a proved domain whose connection is not live finishes the adoption, admitting nobody.
+  A credential row whose account row is gone and whose identifier has not landed keeps the
+  retirement unfinished across retries; a missing vouching link answers `link_gone` before
+  `already_confirmed`.
 - v13 (2026-12-08): decision 6: the address is confirmed last. The adoption removes and confirms
   nothing; identity retires, then verifies the proved address; the caller confirms only after a
   complete retirement. A failed or interrupted retirement leaves the account unconfirmed and the

@@ -347,6 +347,24 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
     });
   });
 
+  /** @scenario "A removal stays unfinished across retries until its queued identifier is retired" */
+  it("answers unfinished while a removed account's credential row waits for its identifier", async () => {
+    const { userId } = await takenOnPerson({ confirmed: false });
+    // An account write whose identifier was still queued: identity wrote its credential row, the
+    // legacy write its account row, and the adoption removed that row before the fold landed.
+    await prisma.accountCredential.create({
+      data: { id: `${userId}-queued`, userId, provider: "github", password: null },
+    });
+    await adoptByProof({ userId, kept: { provider: "credential" } });
+
+    const retirement = await service.retireWaysIn({ userId, keep: KEEP_PASSWORD });
+
+    expect({ retirement, confirmed: await confirmed(userId) }).toEqual({
+      retirement: { retired: 1, complete: false },
+      confirmed: false,
+    });
+  });
+
   /** @scenario "On Postgres an interrupted retirement leaves the account unconfirmed, and the retry finishes it" */
   it("keeps the account unconfirmed through a fold that re-creates the link's row, and the retry detaches it before confirming", async () => {
     const { userId, email } = await takenOnPerson({ confirmed: false });

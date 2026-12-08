@@ -140,6 +140,7 @@ function fleet({ convergence }: { convergence: { timeoutMs: number; pollMs: numb
       findAccountSecretPairs: async () => [],
       insertCredentialIfMissing: async () => true,
       overwriteCredential: async () => undefined,
+      findCredentialAccountIds: async () => [],
       deleteCredentials: async ({ accountIds }) => accountIds.length,
     }),
     plan: IdentityBackfillPlanService.create(CryptoIdentifierIdentityService.create()),

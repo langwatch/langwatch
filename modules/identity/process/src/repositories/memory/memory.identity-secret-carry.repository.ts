@@ -64,6 +64,12 @@ export class MemoryIdentitySecretCarryRepository implements IdentitySecretCarryR
     });
   }
 
+  async findCredentialAccountIds(args: { userId: string }): Promise<string[]> {
+    return [...this.pairs.values()]
+      .filter((pair) => pair.userId === args.userId && pair.credentialUpdatedAtMs !== null)
+      .map((pair) => pair.accountId);
+  }
+
   /** The twin keeps an account and its credential as one pair; callers pass gone accounts. */
   async deleteCredentials(args: {
     userId: string;

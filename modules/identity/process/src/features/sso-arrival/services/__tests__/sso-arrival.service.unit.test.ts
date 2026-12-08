@@ -1488,14 +1488,19 @@ describe("given an unconfirmed account identity has taken on, which a stranger m
 
   describe("when a competing arrival through another link of the account adopted it first", () => {
     /** @scenario "A competing arrival whose vouching link another adoption removed deletes nothing" */
-    it("admits nobody through the removed link and leaves the first arrival's link in place", async () => {
+    it("admits nobody through the removed link, leaves it unconfirmed and keeps the first arrival's link", async () => {
       const { users, account } = await strangersAccountLinked();
       const other = users.signInMethods.linkProvider({
         userId: account.id,
         provider: CONNECTION_ID,
         providerAccountId: "someone-else-at-the-idp",
       });
-      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+      // The first arrival's retirement is unfinished, so the account is still unconfirmed.
+      const parts = serviceOver({
+        row: connection({ arrivalPolicy: "admit" }),
+        users,
+        retired: async () => ({ retired: 1, complete: false }),
+      });
 
       await arriveAs(parts, account);
       await parts.service.admit({
@@ -1507,10 +1512,14 @@ describe("given an unconfirmed account identity has taken on, which a stranger m
       const links = await users.users.listLinkedAccounts({ userId: account.id });
       expect({
         events: parts.events,
+        adopted: parts.adopt.mock.calls.length,
+        confirmed: (await users.users.findById({ id: account.id }))?.emailVerified,
         links: links.map((link) => `${link.provider}:${link.providerAccountId}`),
         retirements: parts.retireWaysIn.mock.calls.length,
       }).toEqual({
-        events: ["createMembership"],
+        events: [],
+        adopted: 0,
+        confirmed: false,
         links: [`${VOUCHING.providerId}:${VOUCHING.accountId}`],
         retirements: 1,
       });

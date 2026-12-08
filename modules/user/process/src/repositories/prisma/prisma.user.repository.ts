@@ -711,14 +711,14 @@ export class PrismaUserRepository
         select: { emailVerified: true },
       });
       if (!row) return { outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] };
-      if (row.emailVerified)
-        return { outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] };
       // A competing adoption removed the link this sign-in came through: it deletes nothing.
       if (
         keptMustExist &&
         (await transaction.account.count({ where: { userId: id, ...kept } })) === 0
       )
         return { outcome: "link_gone", droppedWaysIn: 0, removedAccountIds: [] };
+      if (row.emailVerified)
+        return { outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] };
 
       const removed = await transaction.account.findMany({
         where: { userId: id, NOT: kept },
