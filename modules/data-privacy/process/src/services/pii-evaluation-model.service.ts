@@ -10,7 +10,10 @@ import {
 } from "@langwatch/data-privacy-contract";
 import { generate } from "@langwatch/ksuid";
 
-import { piiEvaluationRecordKey } from "../rules/pii-evaluation-on-model.rules.ts";
+import {
+  evaluationScopeOf,
+  piiEvaluationRecordKey,
+} from "../rules/pii-evaluation-on-model.rules.ts";
 import {
   batchCharactersOf,
   failureName,
@@ -22,10 +25,12 @@ import {
 import {
   isBlankText,
   planEvaluationText,
+  singleEvaluationOf,
   type SplitCall,
 } from "../rules/pii-redaction-split.rules.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 import { PiiEvaluationAttemptsService } from "./pii-evaluation-attempts.service.ts";
+import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import type { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
 import type { PiiRedactionModelRetryService } from "./pii-redaction-model-retry.service.ts";
 import type { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
@@ -50,6 +55,8 @@ export type PiiEvaluationModelUsage = Readonly<{
   durationMs: number;
   /** A split check only: how many calls it was planned into. */
   calls?: number;
+  /** Calls answered from earlier piece answers and not sent (ADR-213 v3). */
+  heldCalls?: number;
   /** On an error only: the failure's class name. */
   errorName?: string;
   /** The model was tried once more after a failure (ADR-207 v6); `outcome` is the first try's. */
@@ -93,6 +100,8 @@ type EvaluationDependencies = {
   log: EvaluationLogger;
   /** Self-hosted, the model comes with the Enterprise licence; Cloud prices it. */
   selfHosted: boolean;
+  /** Earlier answers of pieces, reused instead of a call (ADR-213 v3). */
+  pieceAnswers?: PiiPieceAnswersService | undefined;
 };
 
 /**
@@ -114,6 +123,7 @@ export class PiiEvaluationModelService {
   private readonly metrics: Pick<PiiAnalysisMetricsOtelService, "evaluationFailed">;
   private readonly log: EvaluationLogger;
   private readonly selfHosted: boolean;
+  private readonly pieceAnswers: PiiPieceAnswersService | undefined;
 
   private constructor(input: EvaluationDependencies) {
     this.attempts = PiiEvaluationAttemptsService.create(input);
@@ -125,6 +135,7 @@ export class PiiEvaluationModelService {
     this.metrics = input.metrics;
     this.log = input.log;
     this.selfHosted = input.selfHosted;
+    this.pieceAnswers = input.pieceAnswers;
   }
 
   /**
@@ -171,6 +182,8 @@ export class PiiEvaluationModelService {
         ? await this.#evaluateSplit({ input, call, calls: plan.calls, deadline })
         : await this.#evaluateSingle({ input, call, deadline });
     if (answered.kind === "failed") return answered;
+    // Earlier answers read past the deadline are late too: a timeout, unbilled.
+    if (deadline.aborted) return this.#evaluationFailed({ call, reason: "timeout" });
 
     await this.spend.record({
       organizationId: routing.organizationId,
@@ -208,6 +221,15 @@ export class PiiEvaluationModelService {
     call: EvaluationCall;
     deadline: AbortSignal;
   }): Promise<EvaluationAnswer> {
+    const held = await this.#heldSingle(input);
+    if (held?.kind === "answered" && !deadline.aborted) {
+      this.log.info(
+        { ...call, heldCalls: 1, findings: held.findings.length, outcome: "ok", durationMs: 0 },
+        PII_REDACTION_MODEL_USAGE_MESSAGE,
+      );
+      return held;
+    }
+    if (deadline.aborted) return this.#evaluationFailed({ call, reason: "timeout" });
     const admission = this.breakers.admit("single");
     if (admission === "refused") return this.#evaluationFailed({ call, reason: "breaker_open" });
     const startedAt = performance.now();
@@ -254,17 +276,39 @@ export class PiiEvaluationModelService {
     const startedAt = performance.now();
     const result = await this.attempts.split({ input, calls, deadline });
     const durationMs = elapsedSince(startedAt);
-    const line = { ...call, calls: calls.length, ...splitRetryFieldsOf(result) };
+    const line = {
+      ...call,
+      calls: calls.length,
+      ...splitRetryFieldsOf(result),
+    };
     if (result.kind === "failed") {
       const errorName = result.error === undefined ? undefined : failureName(result.error);
       return this.#evaluationFailed({ call: line, reason: result.reason, durationMs, errorName });
     }
+    // Answered, held pieces included, only after the deadline: late, so logged as a timeout only.
+    if (deadline.aborted)
+      return this.#evaluationFailed({ call: line, reason: "timeout", durationMs });
     const findings = result.findings.length;
     this.log.info(
       { ...line, findings, outcome: "ok", durationMs },
       PII_REDACTION_MODEL_USAGE_MESSAGE,
     );
     return result;
+  }
+
+  /** A short check's earlier answer, read before any breaker, as the call would have answered. */
+  async #heldSingle(input: PiiEvaluationOnModelInput): Promise<EvaluationAnswer | undefined> {
+    if (!this.pieceAnswers) return undefined;
+    const [answer] = await this.pieceAnswers.recall({
+      scope: evaluationScopeOf(input),
+      texts: [input.text],
+    });
+    if (!answer) return undefined;
+    return {
+      kind: "answered",
+      ...singleEvaluationOf({ text: input.text, answer }),
+      callDurationsMs: [],
+    };
   }
 
   /** A check the model did not answer: counted and logged by reason, never sent to Presidio. */

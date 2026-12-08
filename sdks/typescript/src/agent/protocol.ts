@@ -53,7 +53,7 @@ export interface RegisterAgent {
   hooks?: AgentHooks;
   /** The agent's setup inputs as one JSON Schema object (ADR-226). */
   inputSchema?: JsonSchemaObject;
-  /** A hint that `inputSchema` changed; the platform never checks it. */
+  /** A hash of `inputSchema`, a hint that it changed. */
   inputSchemaHash?: string;
 }
 

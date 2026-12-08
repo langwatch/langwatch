@@ -109,9 +109,12 @@ export class GatewayGuardrailEvaluationService {
   evaluationDataFor({
     direction,
     content,
+    toolsFirst = false,
   }: {
     direction: GuardrailWireDirection;
     content: GuardrailCheckContent | undefined;
+    /** Tools and MCP servers before the messages, which grow at the end turn by turn. */
+    toolsFirst?: boolean;
   }): { input: string; output: string } {
     const asText = (value: unknown): string => {
       if (value === undefined || value === null) {
@@ -129,7 +132,11 @@ export class GatewayGuardrailEvaluationService {
       // tools and mcps are part of what a request-direction guardrail is meant
       // to inspect. Scoring only the messages would let a policy that exists to
       // catch a dangerous tool call pass on an empty string.
-      const parts = [content?.messages, content?.tools, content?.mcps]
+      const parts = (
+        toolsFirst
+          ? [content?.tools, content?.mcps, content?.messages]
+          : [content?.messages, content?.tools, content?.mcps]
+      )
         .filter((part) => part !== undefined && part !== null)
         .map(asText)
         .filter((part) => part !== "");
@@ -238,6 +245,8 @@ export class GatewayGuardrailEvaluationService {
     });
 
     const data = this.evaluationDataFor({ direction, content });
+    // PII detection counts findings in any order; tools first repeat its pieces (ADR-213 v3).
+    const piiData = this.evaluationDataFor({ direction, content, toolsFirst: true });
 
     return Promise.all(
       guardrails.map(async (guardrail): Promise<GuardrailOutcome> => {
@@ -247,7 +256,7 @@ export class GatewayGuardrailEvaluationService {
           ? await this.runOne({
               guardrail,
               monitor,
-              data,
+              data: monitor.checkType === PII_DETECTION_EVALUATOR ? piiData : data,
               direction,
               projectId,
               run,

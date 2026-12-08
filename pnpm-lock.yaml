@@ -7939,6 +7939,9 @@ importers:
       '@langwatch/redaction':
         specifier: workspace:*
         version: link:../../../packages/redaction
+      '@langwatch/redis-client':
+        specifier: workspace:*
+        version: link:../../../packages/redis-client
       '@langwatch/secrets':
         specifier: workspace:*
         version: link:../../../packages/secrets

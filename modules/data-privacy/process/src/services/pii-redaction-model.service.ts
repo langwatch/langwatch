@@ -39,6 +39,7 @@ import {
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelMetrics } from "./pii-analysis-metrics-otel.service.ts";
 import { PiiEvaluationModelService } from "./pii-evaluation-model.service.ts";
+import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
 import { PiiRedactionModelRetryService } from "./pii-redaction-model-retry.service.ts";
 import { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
@@ -95,6 +96,7 @@ export class PiiRedactionModelService {
     entitlements: Pick<EntitlementApi, "getActivePlan">;
     spend: PiiRedactionSpendService;
     metrics: PiiModelMetrics;
+    pieceAnswers?: PiiPieceAnswersService | undefined;
     log?: UsageLogger;
     now?: () => number;
   }): PiiRedactionModelService {
@@ -135,6 +137,7 @@ export class PiiRedactionModelService {
     entitlements: Pick<EntitlementApi, "getActivePlan">;
     spend: PiiRedactionSpendService;
     metrics: PiiModelMetrics;
+    pieceAnswers?: PiiPieceAnswersService | undefined;
     log: UsageLogger;
     now: () => number;
   }) {
@@ -145,6 +148,7 @@ export class PiiRedactionModelService {
       breakers: this.breakers,
       metrics: input.metrics,
       slots: input.splitSlots,
+      pieceAnswers: input.pieceAnswers,
     });
     this.routing = PiiRedactionModelRoutingService.create(input);
     this.repeats = PiiRedactionRepeatsService.create({ now: input.now });
@@ -157,15 +161,11 @@ export class PiiRedactionModelService {
       metrics: input.metrics,
     });
     this.evaluation = PiiEvaluationModelService.create({
-      model: input.model,
+      ...input,
       splitCalls: this.splitCalls,
       routing: this.routing,
       breakers: this.breakers,
       retry: this.retry,
-      spend: input.spend,
-      metrics: input.metrics,
-      log: input.log,
-      selfHosted: input.selfHosted,
     });
     this.usage = PiiRedactionModelUsageService.create({
       metrics: input.metrics,
