@@ -69,7 +69,6 @@ class SilentAnnouncements extends BetterAuthAnnouncements {
   }
 
   reportError(): void {}
-  announceSignup(): void {}
   ssoAutoAddNurturing(): void {}
   sessionNurturing(): void {}
 }
@@ -183,7 +182,7 @@ describe("given passkey sign-up, which creates an account with no session", () =
       await expect(
         resolveUser({ ctx: fakeContext().ctx, context: signUp("someone@example.com") }),
       ).rejects.toMatchObject({ body: { code: "auth_sign_up_restricted" } });
-      expect(checkSignUp).toHaveBeenCalledWith({ email: "someone@example.com" });
+      expect(checkSignUp).toHaveBeenCalledWith({ email: "someone@example.com", door: "passkey" });
     });
 
     /** @scenario "A refused passkey sign-up creates no account" */

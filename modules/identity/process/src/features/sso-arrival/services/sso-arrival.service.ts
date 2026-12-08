@@ -21,7 +21,6 @@ import type {
   SsoArrivalJoinRequests,
   SsoArrivalMemberships,
   SsoArrivalNotifications,
-  SsoArrivalSignupAnnouncement,
 } from "../rules/sso-arrival-contract.rules.ts";
 
 const logger = createLogger("langwatch:identity:sso-arrival");
@@ -50,8 +49,6 @@ interface SsoArrivalServiceDeps {
   /** Absent leaves an admission silent: it still happens, and the notice it
    *  owes is logged rather than sent. */
   notifications?: SsoArrivalNotifications;
-  /** Absent leaves a domain sign-up unannounced in our own Slack. */
-  signups?: SsoArrivalSignupAnnouncement;
 }
 
 /**
@@ -454,18 +451,6 @@ export class SsoArrivalService {
         ? "Applied pending invite on SSO signup"
         : "Auto-added new user to SSO organization (default MEMBER)",
     );
-
-    void this.deps.signups
-      ?.announceJoin({
-        userId: user.id,
-        userName: user.name,
-        userEmail: user.email,
-        organizationId: org.id,
-        organizationName: org.name,
-      })
-      .catch((error: unknown) =>
-        logger.error({ error, organizationId: org.id }, "the sign-up announcement was not posted"),
-      );
 
     this.deps.notifications?.startNurturing({
       userId: user.id,

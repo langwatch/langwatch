@@ -313,6 +313,8 @@ export const signUpRefusalReasonSchema = z.enum([
   "invite_only",
   "domain_not_allowed",
   "disposable_email",
+  /** A banned domain (ADR-218): the person sees the disposable refusal, staff "Banned domain". */
+  "banned_domain",
   "inbox_taken",
   "closed",
 ]);

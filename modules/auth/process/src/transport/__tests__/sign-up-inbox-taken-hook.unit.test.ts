@@ -58,7 +58,7 @@ describe("user.create.before for an inbox an account holds", () => {
       const { body, message } = refusal as { body: unknown; message: string };
       expect(JSON.stringify(body)).not.toContain("dev@acme.example");
       expect(message).not.toContain("dev@acme.example");
-      expect(checkSignUp).toHaveBeenCalledWith({ email: "dev+ops@acme.example" });
+      expect(checkSignUp).toHaveBeenCalledWith({ email: "dev+ops@acme.example", door: "social" });
     });
 
     /** @scenario "A sign-up refused for a taken inbox is never screened" */

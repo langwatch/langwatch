@@ -1,9 +1,8 @@
 export {
   AuthApi,
   type AuthUsageCount,
-  BLOCKED_SIGN_UP_REASONS,
   type BlockedSignUp,
-  type BlockedSignUpReason,
+  type BlockedSignUpRefusal,
   type BrowserSessionApi,
   type CliAccessSession,
   cliAccessSessionSchema,
@@ -30,4 +29,5 @@ export * from "./sso-path-gate.ts";
 export * from "./account-ceremonies.ts";
 export * from "./auth.config.ts";
 export * from "./auth-lifecycle.events.ts";
+export * from "./sign-up-blocked.events.ts";
 export * from "./passkey-assertion.ts";

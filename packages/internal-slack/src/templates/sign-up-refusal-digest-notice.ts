@@ -1,6 +1,7 @@
 /**
  * One summary for a flood of refused sign-ups (ADR-223 constants: past 10 in 15 minutes), so the
- * channel is not buried. Counts and signal words only. Spec: specs/auth/sign-up-screening.feature
+ * channel is not buried, in the sign-up card look (ADR-228). Counts and words only.
+ * Spec: specs/internal-notices/sign-up-cards.feature
  */
 import { z } from "zod";
 
@@ -26,14 +27,11 @@ export const signUpRefusalDigestNotice = defineNotice({
   compose: (props) => {
     const verb = props.mode === "watch" ? "would be refused" : "refused";
     return {
-      tone: "failure",
-      colour: "red",
-      title: `${count(props.refused)} more sign-ups ${verb}`,
-      summary: `Held back from their own posts: more than 10 refusals within ${props.windowMinutes} minutes.`,
-      fields: props.reasons.map((reason) => ({
-        label: reason.reason,
-        value: count(reason.count),
-      })),
+      kind: "lines",
+      emoji: "⛔",
+      lead: `${count(props.refused)} more ${verb}`,
+      subject: `more than 10 within ${props.windowMinutes} minutes`,
+      chips: props.reasons.map((reason) => `${reason.reason} ×${count(reason.count)}`),
       actions: [
         {
           label: "Users in ops",
@@ -41,6 +39,7 @@ export const signUpRefusalDigestNotice = defineNotice({
           primary: true,
         },
       ],
+      colour: "red",
     };
   },
   fixtures: {
@@ -51,7 +50,7 @@ export const signUpRefusalDigestNotice = defineNotice({
       reasons: [
         { reason: "Random-looking address", count: 31 },
         { reason: "Numbered suffix", count: 29 },
-        { reason: "Throwaway domain", count: 6 },
+        { reason: "Trash email", count: 6 },
       ],
       appUrl: "https://app.langwatch.ai",
     },

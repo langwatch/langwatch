@@ -17,6 +17,7 @@ import {
 import { USER_DEACTIVATED_EVENT_TYPE, USER_ERASED_EVENT_TYPE } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
+import { cardKeyOf, type SignUpCardState } from "../../rules/sign-up-card.rules.ts";
 import {
   SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS,
   SIGN_UP_REFUSAL_DIGEST_PROCESS_NAME,
@@ -32,6 +33,20 @@ import {
   SIGN_UP_ATTEMPT_SWEEP_PROCESS_NAME,
 } from "../sign-up-screening.process.ts";
 import { attempt, built, NOW, SCREENED } from "./support/sign-up-screening-pipeline-world.ts";
+
+/** A refused card the flood held for the digest. */
+const HELD_STATE: SignUpCardState = {
+  email: "held@trash-mail.example",
+  verdict: { word: "refused", at: NOW.epochMilliseconds, rank: 0 },
+  decidedBy: { kind: "rule", words: "Trash email" },
+  doors: [{ door: "email", at: NOW.epochMilliseconds }],
+  company: null,
+  userId: null,
+  lines: [],
+  appliedKeys: ["refused"],
+  announcement: "held",
+  postedVerdict: null,
+};
 
 describe("organization's signup_screening pipeline", () => {
   /** @scenario "The screened fact carries ids and enums only" */
@@ -178,8 +193,8 @@ describe("organization's signup_screening pipeline", () => {
     expect(await attempts.findState({ screeningId: "screening_1" })).toBeNull();
   });
 
-  /** @scenario "Each screened sign-up is posted once, coloured by its verdict" */
-  it("posts the card from a worker subscriber on the screened fact, after the door links the account", async () => {
+  /** @scenario "An allowed Google sign-up reads Allowed with its door and why, and an Ops button" */
+  it("records the person's card from a worker subscriber on the screened fact, after the door links the account", async () => {
     const { attempts, channel, definition } = built();
     await attempts.create({ row: attempt() });
     const card = definition.eventSubscribers.get("signUpScreenedCard");
@@ -194,8 +209,9 @@ describe("organization's signup_screening pipeline", () => {
     });
     await card?.handle(event as never, { tenantId: "platform", aggregateId: "screening_1" });
 
-    expect(channel.posted.map((message) => message.colour)).toEqual([NOTICE_COLOURS.amber]);
-    expect((await attempts.findState({ screeningId: "screening_1" }))?.announcement).toBe("card");
+    expect(channel.posted.map((posted) => posted.message.colour)).toEqual([NOTICE_COLOURS.amber]);
+    expect(JSON.stringify(channel.posted[0]?.message.blocks)).toContain("sam@mail.example");
+    expect(JSON.stringify(event)).not.toContain("sam@mail.example");
   });
 
   /** @scenario "The screening's outcome is recorded on its gateway trace in the screening prompt project" */
@@ -219,16 +235,21 @@ describe("organization's signup_screening pipeline", () => {
 
   /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
   it("wakes the refusal digest every 15 minutes", async () => {
-    const { attempts, channel, definition } = built();
-    for (const screeningId of ["screening_held_1", "screening_held_2"]) {
-      await attempts.create({
-        row: attempt({ screeningId, decision: "refuse", underReview: false }),
+    const { cardRows, channel, definition } = built();
+    for (const index of [1, 2]) {
+      const email = `held${index}@trash-mail.example`;
+      const state = { ...HELD_STATE, email };
+      const cardKey = cardKeyOf({ email });
+      await cardRows.keepDetails({ cardKey, eventKey: "refused", details: { email }, at: NOW });
+      await cardRows.save({
+        cardKey,
+        state,
+        postedLineKeys: [],
+        pendingLineKey: null,
+        slackChannel: null,
+        slackTs: null,
       });
     }
-    await attempts.recordAnnouncement({
-      screeningIds: ["screening_held_1", "screening_held_2"],
-      announcement: "held",
-    });
     const process = definition.processManagers.get(SIGN_UP_REFUSAL_DIGEST_PROCESS_NAME);
 
     expect(process?.config.schedule?.everyMs).toBe(SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS);
@@ -246,9 +267,8 @@ describe("organization's signup_screening pipeline", () => {
     );
 
     expect(channel.posted).toHaveLength(1);
-    expect((await attempts.findState({ screeningId: "screening_held_2" }))?.announcement).toBe(
-      "digest",
-    );
+    expect(JSON.stringify(channel.posted[0]?.message.blocks)).toContain("2 more");
+    expect(await cardRows.findHeld({ limit: 10 })).toEqual([]);
   });
 
   /** @scenario "Switching an account off while under review is recorded with ids only" */

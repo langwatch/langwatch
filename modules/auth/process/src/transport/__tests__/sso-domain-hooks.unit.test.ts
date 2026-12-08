@@ -77,7 +77,6 @@ function pendingInvites(inviteId: string) {
 class RecordingAnnouncements implements BetterAuthAnnouncements {
   readonly signUpNurturing = vi.fn();
   readonly reportError = vi.fn();
-  readonly announceSignup = vi.fn();
   readonly ssoAutoAddNurturing = vi.fn();
   readonly sessionNurturing = vi.fn();
 }
@@ -274,7 +273,7 @@ describe("signing in through a domain-matched organization's identity provider",
       });
 
       expect(mocks.createMembership).toHaveBeenCalledTimes(1);
-      expect(announcements.announceSignup).toHaveBeenCalledTimes(1);
+      expect(announcements.ssoAutoAddNurturing).toHaveBeenCalledTimes(1);
     });
 
     /** @scenario "A new account joined by its email domain with no seat left is held with no grant" */
@@ -291,7 +290,6 @@ describe("signing in through a domain-matched organization's identity provider",
         collaborators: signupCollaborators({ organizations, announcements }),
       });
 
-      expect(announcements.announceSignup).not.toHaveBeenCalled();
       expect(announcements.ssoAutoAddNurturing).not.toHaveBeenCalled();
     });
   });
@@ -311,7 +309,6 @@ describe("signing in through a domain-matched organization's identity provider",
       });
 
       expect(mocks.createMembership).toHaveBeenCalledTimes(1);
-      expect(announcements.announceSignup).not.toHaveBeenCalled();
       expect(announcements.ssoAutoAddNurturing).not.toHaveBeenCalled();
     });
   });

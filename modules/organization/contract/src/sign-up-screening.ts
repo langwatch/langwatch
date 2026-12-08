@@ -80,6 +80,8 @@ export type SignUpScreeningRequest = Readonly<{
   door: Exclude<SignUpDoor, "existing" | "company">;
   name?: string | null;
   providerFacts?: SignUpProviderFacts;
+  /** Which social door, where the request knows it: the card names it (ADR-228). */
+  provider?: "google" | "github" | "sso";
 }>;
 
 /** One screening's verdict; `allowed` is false only for a refusal in enforce (ADR-223 4). */

@@ -64,8 +64,17 @@ function userCreateBefore({
 
   const create = (email: string, extra: Record<string, unknown> = {}) =>
     Reflect.apply(before, null, [{ email, name: "Sam", ...extra }, null]);
+  /** The same write, from the Better Auth route that made it. */
+  const createAt = (email: string, context: { path: string; params?: Record<string, string> }) =>
+    Reflect.apply(before, null, [{ email, name: "Sam" }, context]);
 
-  return { create, checkSignUp, findGoverningConnections, screenSignUp: screening.screenSignUp };
+  return {
+    create,
+    createAt,
+    checkSignUp,
+    findGoverningConnections,
+    screenSignUp: screening.screenSignUp,
+  };
 }
 
 const REFUSED: SignUpVerdict = { allowed: false, reason: "invite_only" };
@@ -80,7 +89,7 @@ describe("user.create.before", () => {
       await expect(create("stranger@example.com")).rejects.toMatchObject({
         body: { code: "auth_sign_up_restricted" },
       });
-      expect(checkSignUp).toHaveBeenCalledWith({ email: "stranger@example.com" });
+      expect(checkSignUp).toHaveBeenCalledWith({ email: "stranger@example.com", door: "social" });
     });
 
     /** @scenario "The social and SSO doors do not screen an address the sign-up policy refused" */
@@ -105,6 +114,44 @@ describe("user.create.before", () => {
         body: { code: "auth_sign_up_disposable_email" },
       });
     });
+
+    it("refuses a banned domain with the same disposable code, so the words give nothing away", async () => {
+      const { create } = userCreateBefore({
+        verdict: { allowed: false, reason: "banned_domain" },
+      });
+
+      await expect(create("sam@banned.example")).rejects.toMatchObject({
+        body: { code: "auth_sign_up_disposable_email" },
+      });
+    });
+  });
+
+  describe("when the request names the door it came through", () => {
+    it.each([
+      ["Google's callback", { path: "/callback/:id", params: { id: "google" } }, "google"],
+      ["GitHub's callback", { path: "/callback/:id", params: { id: "github" } }, "github"],
+      [
+        "a connection's callback",
+        { path: "/sso/callback/:providerId", params: { providerId: "ssoc_acme" } },
+        "sso",
+      ],
+      [
+        "another provider's callback",
+        { path: "/oauth2/callback/:providerId", params: { providerId: "okta" } },
+        "social",
+      ],
+    ] as const)(
+      "asks the policy with %s's door and names it to the screening",
+      async (_, context, door) => {
+        const { createAt, checkSignUp, screenSignUp } = userCreateBefore({ verdict: ADMITTED });
+
+        await expect(createAt("sam@acme.io", context)).resolves.toBeUndefined();
+
+        expect(checkSignUp).toHaveBeenCalledWith({ email: "sam@acme.io", door });
+        const provider = door === "social" ? undefined : door;
+        expect(screenSignUp.mock.calls[0]?.[0]?.provider).toBe(provider);
+      },
+    );
   });
 
   describe("when an organization's own connection governs the address", () => {

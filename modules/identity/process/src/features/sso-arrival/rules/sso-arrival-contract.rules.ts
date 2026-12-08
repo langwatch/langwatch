@@ -67,17 +67,6 @@ export interface SsoArrivalJoinRequests {
   }): Promise<void>;
 }
 
-/** Tells our own team somebody signed up through a domain rule; never fatal to the sign-in. */
-export interface SsoArrivalSignupAnnouncement {
-  announceJoin(args: {
-    userId: string;
-    userName: string;
-    userEmail: string;
-    organizationId: string;
-    organizationName: string;
-  }): Promise<void>;
-}
-
 export interface SsoArrivalNotifications {
   /** The durable notice an automatic admission owes the administrators. */
   joinedAutomatically(args: {

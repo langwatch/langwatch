@@ -240,7 +240,10 @@ describe("registering through auth's door", () => {
       await expect(
         service.register(signUp({ email: "Stranger@Example.com" })),
       ).rejects.toMatchObject({ code: "auth_sign_up_restricted" });
-      expect(organizations.checkSignUp).toHaveBeenCalledWith({ email: "stranger@example.com" });
+      expect(organizations.checkSignUp).toHaveBeenCalledWith({
+        email: "stranger@example.com",
+        door: "email",
+      });
       expect(auth.claimSignUpAddressProof).not.toHaveBeenCalled();
       expect(auth.claimUnconfirmedSignUpAddressProof).not.toHaveBeenCalled();
       expect(users.registerCredentialAccount).not.toHaveBeenCalled();

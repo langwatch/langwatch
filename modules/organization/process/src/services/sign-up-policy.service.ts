@@ -42,6 +42,11 @@ interface SignUpPolicyDependencies {
   findProvenAddresses(input: { userId: string }): Promise<readonly string[]>;
 }
 
+/** A ban the store confirmed reads "banned" (ADR-228); a failed read fell back to the floor. */
+function throwawayReasonOf(ban: { banned: boolean }): "banned_domain" | "disposable_email" {
+  return ban.banned && !("failure" in ban) ? "banned_domain" : "disposable_email";
+}
+
 function domainOf(email: string): string {
   const at = email.lastIndexOf("@");
   return at === -1 ? "" : email.slice(at + 1);
@@ -115,7 +120,7 @@ export class SignUpPolicyService {
     }
     if ("failure" in ban && !floor) throw ban.failure;
     if (disposable) {
-      return { allowed: false, reason: "disposable_email" };
+      return { allowed: false, reason: throwawayReasonOf(ban) };
     }
     if (!inviteOnly) {
       return { allowed: true, via: "open" };

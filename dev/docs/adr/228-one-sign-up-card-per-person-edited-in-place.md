@@ -1,0 +1,256 @@
+# ADR-228: Each person gets one sign-up card in #new-signups, drawn from stored state and edited in place by a Slack bot
+
+**Date:** 2026-12-08
+
+**Status:** Accepted
+
+> One line: the organization module keeps **one card per inbox** in a new **`SignUpCard`** table; every sign-up
+> event (front-door refusal, screening verdict, organisation created, company check, old-account check, join,
+> staff Accept, Switch off, a second sign-up for the inbox) is **folded into the card's state by its own key**,
+> and the Slack message is **redrawn from that state** through the **ops bot token** with `chat.update`, its
+> history one **thread line per event**; with no bot configured the same card goes through today's webhook.
+
+## Context
+
+- One sign-up can post up to three cards from three modules that do not know each other: auth's blocked card
+  (`modules/auth/process/src/services/signup-announcement.service.ts`, email door only), organization's screened
+  card (`modules/organization/process/src/services/sign-up-screening-announcement.service.ts:46-77`) and the
+  new-organisation card (`organization-initialization.service.ts:152`). Identity posts a fourth kind for SSO joins
+  (`sso-arrival.service.ts:361`). They disagree ("allowed", then "under review"), print their words twice
+  (`packages/internal-slack/src/notice.ts:80-86`) and hide who decided.
+- Every one posts through an incoming webhook (`SLACK_CHANNEL_SIGNUPS`, `packages/secrets/src/shared-secrets.ts:76`).
+  A webhook can only post: no edit, no thread, no message id back.
+- Ops already posts through the Slack Web API with a bot token
+  (`modules/ops/process/src/channels/http/http.slack-alert.channel.ts:41`, token
+  `SLACK_BUG_REPORTS_BOT_TOKEN`, `modules/ops/contract/src/ops.config.ts:91`).
+- ADR-223 owns screening: one `SignUpAttempt` row per screening, several per person (doors `social`, `passkey`,
+  `email`, `existing`, `company`), linked by `userId` only after the account is written. Front-door refusals
+  (`checkSignUp`, rate limits, human check) write no row at all. Events carry no personal data (§9).
+- The screened subscriber is at-least-once and runs 15 s after the fact (`sign-up-screening.pipeline.ts:90,107-121`);
+  its pipeline's aggregate is one screening, so nothing orders two events of one person.
+- Owner-approved direction (the mock in this PR's description): one message per person, at most two short lines
+  plus buttons, words once, the AI judge named with its confidence, a banned domain called banned, every door's
+  refusal posted, one look.
+
+## Decision
+
+1. **The card belongs to the organization module, as its own aggregate.** Organization owns screening, the
+   attempts and the sign-up channel's posts already. Every card event is one `recordSignUpCardEvent` command on a
+   new `signup_card` pipeline whose aggregate id is the card key (decision 2). Organization sends it from its own
+   services: `checkSignUp`'s refusals in the api request (the api role sends commands, record §9), and the
+   screening, review, organisation, join and switched-off reactions in the worker. Auth's own refusals (rate
+   limits, failed human check) are auth's facts: auth records `sign_up_blocked` (ids and enums, a `blockId`) on its
+   own pipeline and keeps the address by `blockId` for 24 hours in the Redis it already uses; organization's peer
+   subscriber reads it once through `AuthApi.findBlockedSignUp` and sends the command (ADR-179: a cross-module fact
+   is an event, never a new `*Api` push). Identity's SSO join is a membership organization records itself. Auth and
+   identity keep no Slack channel for #new-signups. Rejected: a new module (one table, one pipeline);
+   `OrganizationApi.recordSignUpCardEvent` called by auth (a new `*Api` pushing a fact, ADR-179 decision 1).
+2. **One card per inbox.** The key is `sha256(inboxOf(email))` (`organization/contract/src/inbox.ts:13-24`), so
+   `riley+lw1@gmail.com` and `r.i.ley@gmail.com` land on Riley's card and a second sign-up for that inbox is a
+   thread line, not a new card. An address with no inbox shape is keyed by itself. Rejected: `userId` (none
+   before the account exists, none ever for a refusal); a column on `SignUpAttempt` (several rows per person, and
+   refusals have none).
+3. **The message is drawn, never patched.** The table keeps the card's state; `applyCardEvent(state, event)` is a
+   pure fold and `renderSignUpCard(state)` a pure render, both in `rules/`. The fold is idempotent per event key
+   and order-free: the verdict is the verdict-bearing event with the latest **own** time (staff Accept or Switch
+   off beat any screening; a screening beats a front-door refusal at the same moment), chips merge by kind, and
+   thread lines are a set keyed by event key, shown in time order. Rejected: sending each event's own text
+   (order decides the result; a replay adds a line).
+4. **The card's own ordered lane does the concurrency.** The `signUpCardSync` subscriber on `signup_card` handles
+   each recorded event. Subscriber jobs are grouped by `tenant/job/aggregateType:aggregateId`
+   (`packages/eventing/src/services/queues/queueManager.ts:382-405`), so one card's events run one at a time, in
+   order, while other cards run beside it; delivery is at least once and a failure is retried by the queue with
+   backoff without blocking other cards (record §9). The handler: read the card row; skip a key already in
+   `appliedKeys` (ADR-179 decision 3, the accumulating form); fold; post or `chat.update` the render; post the
+   thread lines not yet in `postedLineKeys`; save. Slack down throws, and the queue retries. A crash after Slack's
+   OK and before the save is the one case the queue cannot see: before a first post the handler looks back from
+   the row's `createdAt` through `conversations.history` for a message whose metadata carries this card's key and
+   adopts it; a line is written to `pendingLineKey` before it is posted, and a `pendingLineKey` left behind is
+   first looked up in `conversations.replies`. The command carries the event key as its idempotency key
+   (`packages/eventing/src/services/commands/commandDispatcher.ts:56-64`); the store collapses duplicates only on
+   read (`eventStoreUtils.ts:114`), so a second `checkSignUp` for one sign-up may still reach the subscriber, and
+   `appliedKeys` is what makes it a no-op. Thread replies keep the order the
+   lane posted them; each line starts with its own time, and the card shows the latest word by its own time.
+   Rejected: a row lock, a sync lease and a 60 s sweep (v1): the group queue already orders per aggregate and
+   retries; per-person ordering on the screening pipeline (its aggregate is one screening, several per person).
+5. **The ops bot token is the one internal bot token.** `SLACK_BUG_REPORTS_BOT_TOKEN` moves to
+   `packages/secrets/src/shared-secrets.ts` as `internalSlackBotToken`; ops reads it from there, same name, so
+   production needs no new secret. Organization adds one plain config, `SLACK_SIGNUPS_CHANNEL_ID`. Token and
+   channel set: the bot posts, edits and threads. Either missing: the webhook posts the card when it first turns
+   visible and again on each verdict change, new look, no edits and no thread. One message per person holds on the
+   bot path only. Rejected: a second bot and secret (two installs to
+   rotate); dropping the webhook now (production has not been checked for the token).
+6. **One Slack Web API client in `packages/internal-slack`.** `postMessage`, `updateMessage`, `findOwnMessage`
+   (history or replies, by metadata key), with the redirect refusal, timeout and `ok` reading ops has today.
+   Ops' `HttpSlackAlertChannel` moves onto it in the same PR. Automation's customer delivery
+   (`slack.web-api-delivery.channel.ts`) stays: it maps customer-facing refusals and is not internal.
+7. **One look.** Every sign-up card is `sign-up-card` in `@langwatch/internal-slack`: a coloured bar, line 1
+   `icon Verdict · Name · address` (name dropped when empty or equal to the address), line 2 chips joined by
+   ` · ` (door, who decided, company with its series count, organisation), buttons by verdict (allowed: Ops;
+   held: Accept and Switch off; refused with no account: none). No fields, no screening id. The message has no
+   visible top-level text: the words print once; notifications read the attachment's fallback. It replaces
+   `sign-up-screened`, `blocked-sign-up` and the #new-signups use of `new-organization`. The flood digest keeps
+   its own post, in the same look.
+8. **Who decided is a chip.** Rule words from the signal table; when `decidedBy = model`, `AI 93% fake` from the
+   screened fact's `modelRefuseProbability` (rounded, percent of refuse). A banned domain gets its own policy
+   reason, `banned_domain`, and the chip `Banned domain`; the person still sees the same "use a permanent
+   address" refusal, so the words give an attacker nothing.
+9. **Floods stay one post; visibility is a stored state with fixed moves.** Every refusal, front door and
+   screening alike, is folded into its person's card, flood or not. `announcement` moves only like this, inside
+   the fold, so a replay (same key, no state change) moves nothing:
+   - a fold that would show a card not yet posted (`null`, `held`, `digest`): a refusal while more than 10 cards
+     turned visible-or-held by refusals in the last 15 minutes → `held`; anything else → `card` (the handler posts
+     it, refusal lines included);
+   - the digest, a scheduled process manager on `signup_card` (the one on the screening pipeline moves here):
+     every `held` → `digest`, one message;
+   - `card` never moves back.
+   `SignUpAttempt.announcement` is no longer written (column kept, expand only; dropped in a follow-up), so
+   "was this person announced" has one answer. Auth's per-minute Redis tally and its summary card are deleted.
+10. **Which events open a card.** Any event may edit an existing card. A new card opens for: a front-door
+    refusal, a screening verdict at the `social`, `passkey` or `email` door, a held `existing` or `company`
+    screening, a join. A second sign-up for an inbox with no card opens one; with a card, it adds a thread line.
+
+## Constants
+
+| name | value | purpose |
+| --- | --- | --- |
+| `SIGN_UP_CARD_PIPELINE_NAME` | `"signup_card"` | the card's pipeline and aggregate type |
+| front-door refusal key | `refused:<door>:<reason>:<10-minute bucket>` | `checkSignUp` asked several times for one sign-up appends one line |
+| blocked address kept by auth | 24 hours | long enough for the peer subscriber's retries |
+| `SIGN_UP_CARD_METADATA_TYPE` | `"signup_card"` | Slack message metadata event type carrying the card key |
+| flood | > 10 refusals in 15 min | unchanged from ADR-223 |
+| card retention | 90 days, with the attempts sweep | the card's state holds the address |
+
+## Invariants
+
+| invariant | meaning | how / test anchor |
+| --- | --- | --- |
+| one message per person (bot path) | every event for one inbox lands on one Slack message | unit: 6 events through the card lane, memory Slack holds 1 message and 6 replies |
+| no refusal hidden | a front-door refusal whose Slack call failed is posted on the queue's retry | unit: Slack down on the first attempt, the retry posts it |
+| one lane per card | two events for one card never run at once | eventing integration: two commands, one aggregate, handler spans do not overlap |
+| a digested person comes back | a refusal on a `digest` card the next day posts the card | unit |
+| replay changes nothing | the same event twice leaves the same message and the same thread | unit: record twice, same render, same reply count |
+| order changes nothing | any arrival order gives the same final card | unit: all permutations of 4 events, one state |
+| flood decided once | a refusal replayed after the flood window posts nothing new | unit: held at t=0, replay at t=16 min, no post |
+| crash leaves no twin | a crash after Slack's OK and before the save adopts the posted message or line | unit: Slack OK then throw, retry finds it by metadata |
+| words once | no visible top-level text on a coloured card | render unit test |
+| refusal text unchanged | a banned domain refuses with the "permanent address" words | spec `sign-up-banned-domains.feature` |
+| no personal data in events | `SignUpCardEventRecorded` and `sign_up_blocked` carry ids, enums and the inbox hash; the Slack metadata key is the hash | schema test on both events |
+| erased means gone | erasing a user deletes their card row | integration with `eraseForUser` |
+
+## Assumptions
+
+| assumption | what breaks if false |
+| --- | --- |
+| Production sets `SLACK_BUG_REPORTS_BOT_TOKEN` (read in code: terraform does not; it may sit in the hand-made env secret) | the bot path stays off and the webhook posts as today; nothing breaks |
+| The group queue keeps one lane per aggregate on every worker (`queueManager.ts:382-405`, record §9) | two events of one card could run at once; the thread could get a line twice |
+| The bot can be invited to #new-signups with `chat:write` and `channels:history` | without history, a crash between post and save can leave a second message (logged) |
+| Sign-ups stay under a few hundred an hour | one lane per card, so volume is not the limit; Slack's ~1 update per second per channel is, and the queue's backoff absorbs its 429 |
+| `inboxOf` stays the one inbox rule (ADR-221) | aliases split onto two cards |
+
+## Gates
+
+| path | reversible? | blast radius | gate |
+| --- | --- | --- | --- |
+| `SignUpCard` table (expand only) | yes (unused table) | internal | migration reviewed; repository contract test on memory and Postgres |
+| card row holds the address | no (personal data) | internal | erased with the user (by `userId` and by address), swept at 90 days; integration test for both. Rollback path: a revert must ship `DELETE FROM "SignUpCard"` as a data migration, since base code neither erases nor sweeps the table (written in the PR description) |
+| bot path on | yes (unset the channel id) | #new-signups | unit tests with memory Slack; screenshot proof of real Block Kit renders |
+| token moved to shared secrets | yes | ops bug alerts | ops notifier suite unchanged and green |
+| refusal reason `banned_domain` | yes | every sign-up | the person-facing text pinned by spec |
+| auth's blocked card + tally deleted | yes (revert) | #new-signups | front-door refusals covered by the card tests per door |
+
+## Schema
+
+Postgres, organization-owned, expand only (v3: as built; the applied keys live in `state`):
+
+```prisma
+/// One person's card in #new-signups (ADR-228): the state it is drawn from, each event's personal
+/// details, and its Slack message. Keyed by the inbox's hash; swept at 90 days, deleted on erasure.
+/// Platform-wide. Owned by the organization module.
+model SignUpCard {
+  /// sha256 of the inbox, hex: the address is never the key.
+  cardKey        String   @id
+  /// The first address seen for this inbox.
+  email          String
+  /// Each event's personal details (address, company and organisation names), by event key.
+  details        Json     @default("{}")
+  /// The card lane's fold: verdict, chips, thread lines, applied keys, announcement. Null until then.
+  state          Json?
+  /// The verdict word, beside the state, for the flood count and the digest.
+  verdict        String?
+  /// null not shown yet, `held` for the flood digest, `digest`, or `card` shown.
+  announcement   String?
+  userId         String?
+  /// Event keys whose thread line Slack has.
+  postedLineKeys String[]
+  /// The line being posted when a run stopped; looked up in the thread before it is posted again.
+  pendingLineKey String?
+  slackChannel   String?
+  slackTs        String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([userId])
+  @@index([email])
+  @@index([announcement, createdAt])
+  @@index([createdAt])
+}
+```
+
+## Rejected alternatives
+
+- A column on `SignUpAttempt`: one row per screening, none for refusals.
+- Thread lines as one edited reply: idempotent for free, but the history stops reading as a thread (the mock).
+- A row lock, a sync lease and a sweep (v1): the card's aggregate lane orders and retries per card already
+  (decision 4).
+- A new bot token: a second install to own and rotate.
+- Moving automation's customer Slack delivery (`slack.web-api-delivery.channel.ts`, `slack.web-api-transport.channel.ts`) onto the shared client: different refusals, inside a module, not internal.
+- Keeping `SignUpAttempt.announcement` as the flood record: front-door refusals have no attempt row, and two records of "announced" disagree.
+
+## Consequences
+
+- Positive: one card per person that always shows the latest word; every door's refusal visible; one look.
+- Negative: a new table with personal data (swept and erased like the attempts). Until production has the bot,
+  the webhook still cannot edit, so a person may get one post per event there (new look, words once).
+- Neutral: ops' bug-report alert moves onto the shared client with no change in what it posts.
+
+## Open questions
+
+- Production token and channel (owner: ops, after merge): invite the bot to #new-signups, add `channels:history`,
+  set `SLACK_SIGNUPS_CHANNEL_ID`. Then remove the webhook path (follow-up).
+- "Already switched off" for a company series through the suspension module (follow-up, optional).
+
+## Revisions
+
+- v1 (2026-12-08, captain: the parent session acting as owner for this build): drafted from the approved mock and
+  the split. Defaults taken without asking: alias tries are a thread line (parent's default), the digest stays
+  one post, the ops token is reused with one new channel setting.
+- v1 red-team (2026-12-08): two refuters (reuse, races and rollback); no other-vendor judge configured here.
+  Folded in: (1) a flood dropped front-door refusals, which have no attempt row: the flood stamp now lives on the
+  card row, set once at creation, and the digest reads cards; (2) two records of "announced": attempts stop
+  writing theirs; (3) a replay after the flood window posted a second time: the stamp makes it a no-op;
+  (4) a revert left addresses in a table base code never erases: the rollback must delete the rows.
+- v1 judge (2026-12-08, judge_vendor: same, fable): FAIL with six cases, all folded in: two workers posting the
+  same line (one sync lease per card); a front-door refusal lost when its request-time post failed (fold in the
+  request, sync in the worker, a 60 s sweep); `announcement` set once could not express a digested person coming
+  back (fixed moves); the webhook path cannot hold one message per person (claim narrowed to the bot path, webhook
+  posts on first show and verdict change); look-back from the row's creation, not the claim; thread order is
+  Slack's post order, each line carrying its own time.
+- v2 (2026-12-08, captain: the parent session acting as owner, review of v1): decision 4 rebuilt on eventing. The
+  card is its own aggregate keyed by the inbox hash; every event is one `recordSignUpCardEvent` command, from the
+  api (checkSignUp's refusals) or the worker; one subscriber per card runs in the group queue's per-aggregate
+  lane, so the row lock, the sync lease, `syncUntil`, `version` and the 60 s sweep are gone. Kept: the metadata
+  read-back for a crash after Slack's OK. Auth's own refusals reach the card as an auth fact and a peer
+  subscriber (ADR-179), not an `*Api` push; the digest moves to the card pipeline.
+- v2 red-team (2026-12-08): one refuter (correctness against eventing), no other-vendor judge configured:
+  survives narrowed. Per-aggregate lanes, api-side commands and backoff holding the group's lock are confirmed
+  (`queueManager.ts:598-606`, record §9); the idempotency key dedupes on read only, so the subscriber's
+  `appliedKeys` skip carries the no-duplicate guarantee.
+- v2 accepted (2026-12-08, captain: the parent session acting as owner): "Yes on ADR-228 v2 and the map".
+- v3 (2026-12-09, captain: the parent session acting as owner, "no more gates until CI is green"): what the
+  build settled, each a default with its why. (1) The digest stays on `signup_screening`'s process manager and
+  reads cards: moving a scheduled lane buys nothing (p14). (2) The model-outage review digest is gone: an unsure
+  card waits on Accept, so it always shows. (3) SSO joins get no line: identity's join post is removed and the
+  invitation door's join is the only join line. (4) Door `social` is refined by the request's provider into
+  Google or GitHub on the card. (5) Personal details live per event key in `details`, so the event stays ids
+  only (§9). (6) `SignUpAttempt.announcement` is no longer read or written; the column stays (expand only).

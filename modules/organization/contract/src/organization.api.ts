@@ -146,6 +146,7 @@ import type {
   PendingSeatRoleChange,
   SeatRoleChangeOutcome,
 } from "./seat-role-change.ts";
+import type { SignUpCardDoor } from "./sign-up-card.ts";
 import type {
   SignUpReview,
   SignUpScreeningGatewayKeysCheck,
@@ -333,7 +334,9 @@ export interface OrganizationApi {
    * (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, the banned domains). One indexed read at least;
    * `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
    */
-  checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
+  checkSignUp(
+    input: Readonly<{ email: string; hasAnyAccount: boolean; door?: SignUpCardDoor }>,
+  ): Promise<SignUpVerdict>;
   /**
    * Screens one sign-up at the last check before its door writes the account (ADR-223); a repeat
    * within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed`

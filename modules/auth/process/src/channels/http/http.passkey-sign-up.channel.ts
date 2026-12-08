@@ -5,6 +5,7 @@ import { createLogger } from "@langwatch/observability";
 import {
   type OrganizationApi,
   signUpRefusalFor,
+  type SignUpCardDoor,
   type SignUpVerdict,
 } from "@langwatch/organization-contract";
 import type { UserApi } from "@langwatch/user-contract";
@@ -19,7 +20,7 @@ export type PasskeySignUpDirectory = Pick<UserApi, "findByEmail" | "createPasske
 
 /** Whether the installation admits a new account for an address, and its one screening. */
 export type PasskeySignUpPolicy = Readonly<{
-  checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
+  checkSignUp(input: Readonly<{ email: string; door?: SignUpCardDoor }>): Promise<SignUpVerdict>;
 }> &
   Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
 
@@ -173,7 +174,7 @@ async function refuseIfPolicyRefuses({
   policy: PasskeySignUpPolicy;
   email: string;
 }): Promise<void> {
-  const verdict = await policy.checkSignUp({ email });
+  const verdict = await policy.checkSignUp({ email, door: "passkey" });
   if (verdict.allowed) return;
 
   const refusal = signUpRefusalFor({ reason: verdict.reason });

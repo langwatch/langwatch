@@ -1,0 +1,71 @@
+import { SIGN_UP_BLOCKED_EVENT_TYPE, signUpBlockedEventDataSchema } from "@langwatch/auth-contract";
+/**
+ * signup_card (ADR-228): one aggregate per person, keyed by the inbox's hash; the sync subscriber
+ * redraws the person's one message in the card's ordered lane, and auth's own refusals arrive as
+ * its fact (ADR-179). Spec: specs/internal-notices/sign-up-cards.feature
+ */
+import {
+  defineAggregate,
+  defineEventingModule,
+  definePipeline,
+  type EventingSetup,
+} from "@langwatch/eventing";
+import {
+  SIGN_UP_CARD_EVENT_RECORDED_EVENT_TYPE,
+  type SignUpCardEventRecordedData,
+} from "@langwatch/organization-contract";
+
+import type { OrganizationModule } from "../app/organization.app.ts";
+import type { OrganizationRepositories } from "../repositories/organization.repositories.ts";
+import { RecordSignUpCardEventCommand } from "./sign-up-card.commands.ts";
+import {
+  SIGN_UP_CARD_AGGREGATE_TYPE,
+  SIGN_UP_CARD_PIPELINE_NAME,
+  signUpCardEventRecordedEventSchema,
+} from "./sign-up-card.events.ts";
+
+/** What the pipeline asks of the cards: an event's sync in the card's lane, and auth's refusals. */
+type SignUpCardKeeper = Readonly<{
+  sync: (input: { event: SignUpCardEventRecordedData }) => Promise<void>;
+  recordBlocked: (input: { blockId: string }) => Promise<void>;
+}>;
+
+function signUpCardCommands({ cards }: { cards: SignUpCardKeeper }) {
+  return definePipeline({
+    name: SIGN_UP_CARD_PIPELINE_NAME,
+    aggregate: defineAggregate({ type: SIGN_UP_CARD_AGGREGATE_TYPE }),
+  })
+    .withEvents([signUpCardEventRecordedEventSchema])
+    .withCommand("recordSignUpCardEvent", RecordSignUpCardEventCommand)
+    .withEventSubscriber("signUpCardSync", {
+      events: [SIGN_UP_CARD_EVENT_RECORDED_EVENT_TYPE],
+      handler: async (event) => {
+        if (event.type !== SIGN_UP_CARD_EVENT_RECORDED_EVENT_TYPE) return;
+        await cards.sync({ event: event.data });
+      },
+    })
+    .withPeerSubscriber("signUpCardAuthBlocked", {
+      eventType: SIGN_UP_BLOCKED_EVENT_TYPE,
+      data: signUpBlockedEventDataSchema,
+      handle: async (blocked) => {
+        await cards.recordBlocked({ blockId: blocked.blockId });
+      },
+    });
+}
+
+export type SignUpCardDefinition = ReturnType<ReturnType<typeof signUpCardCommands>["build"]>;
+
+export function buildSignUpCardPipeline({
+  cards,
+}: {
+  cards: SignUpCardKeeper;
+}): SignUpCardDefinition {
+  return signUpCardCommands({ cards }).build();
+}
+
+export const signUpCardEventing = defineEventingModule({
+  pipeline: SIGN_UP_CARD_PIPELINE_NAME,
+  build: ({ app }: EventingSetup<OrganizationRepositories, OrganizationModule>) =>
+    app.signUpCardPipeline(),
+  connect: ({ app, commands }) => app.connectSignUpCard(commands),
+});

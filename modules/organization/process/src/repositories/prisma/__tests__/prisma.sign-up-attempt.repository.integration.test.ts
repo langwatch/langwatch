@@ -342,50 +342,6 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
     ).resolves.toMatchObject({ createdAt: START });
   });
 
-  /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
-  it("counts refusals in a window, both ends included, and lists the held ones oldest first", async () => {
-    const at = Temporal.Instant.from("2031-01-01T00:00:00Z").add({
-      seconds: Math.floor(Math.random() * 1e6),
-    });
-    const refusal = (seconds: number): SignUpAttemptRow => ({
-      ...row({ email: `flood-${scope}-${seconds}@acme.io`, minutes: 0 }),
-      decision: "refuse",
-      underReview: false,
-      createdAt: at.add({ seconds }),
-    });
-    const [first, second, third] = [refusal(0), refusal(60), refusal(120)];
-    for (const stored of [first!, second!, third!]) await repository.create({ row: stored });
-
-    await expect(
-      repository.countDecidedBetween({ decision: "refuse", from: at, to: at.add({ seconds: 60 }) }),
-    ).resolves.toBe(2);
-
-    await repository.recordAnnouncement({
-      screeningIds: [third!.screeningId, second!.screeningId],
-      announcement: "held",
-    });
-    const held = (await repository.findHeld({ limit: 1_000 })).filter((stored) =>
-      stored.screeningId.startsWith(`screening_${namespace}_${store}_`),
-    );
-    expect(held.map((stored) => stored.screeningId)).toEqual([
-      second!.screeningId,
-      third!.screeningId,
-    ]);
-    await repository.recordAnnouncement({
-      screeningIds: [second!.screeningId],
-      announcement: "digest",
-    });
-    await expect(repository.findState({ screeningId: second!.screeningId })).resolves.toMatchObject(
-      {
-        announcement: "digest",
-        review: null,
-      },
-    );
-    await expect(repository.findState({ screeningId: first!.screeningId })).resolves.toMatchObject({
-      announcement: null,
-    });
-  });
-
   /** @scenario "Accept clears the review and records an accepted fact with ids only" */
   it("answers each account's newest attempt, lists its open reviews oldest first, and settles one", async () => {
     const userId = `user_review_${scope}`;
@@ -396,7 +352,7 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
 
     await expect(
       repository.findLatestForUsers({ userIds: [userId, `user_none_${scope}`] }),
-    ).resolves.toEqual([{ row: newer, announcement: null, review: null }]);
+    ).resolves.toEqual([{ row: newer, review: null }]);
     expect(
       (await repository.findOpenReviewsForUser({ userId })).map((stored) => stored.screeningId),
     ).toEqual([older.screeningId, newer.screeningId]);
@@ -404,7 +360,7 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
     await repository.settleReview({ screeningId: newer.screeningId, review: "accepted" });
 
     await expect(repository.findLatestForUsers({ userIds: [userId] })).resolves.toEqual([
-      { row: { ...newer, underReview: false }, announcement: null, review: "accepted" },
+      { row: { ...newer, underReview: false }, review: "accepted" },
     ]);
     expect(
       (await repository.findOpenReviewsForUser({ userId })).map((stored) => stored.screeningId),

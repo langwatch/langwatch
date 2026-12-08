@@ -92,7 +92,6 @@ export function betterAuthTransportFor(
     announcements: {
       signUpNurturing: () => undefined,
       reportError: () => undefined,
-      announceSignup: () => undefined,
       ssoAutoAddNurturing: () => undefined,
       sessionNurturing: () => undefined,
     } as never,

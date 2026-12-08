@@ -68,6 +68,7 @@ async function installed({
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
+        slackApiBase: "https://slack.com/api",
         signUp: {
           mode: "open",
           allowedDomains,
@@ -80,6 +81,7 @@ async function installed({
           companySeriesWindowHours: 48,
           companySeriesMinMatches: 2,
           runnerGate: true,
+          slackChannelId: undefined,
         },
         publicBaseUrl: undefined,
         gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },

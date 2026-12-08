@@ -1,0 +1,160 @@
+/**
+ * @vitest-environment node
+ *
+ * The two ways a sign-up card reaches Slack (ADR-228): the bot posts, edits, threads and finds its
+ * own messages by metadata; the webhook only posts. Both against a stand-in Slack on localhost.
+ */
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+
+import { signUpCardNotice } from "@langwatch/internal-slack";
+import { Temporal } from "@langwatch/time";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  SlackBotSignUpCardChannel,
+  SlackWebhookSignUpCardChannel,
+} from "../slack.sign-up-card.channel.ts";
+
+type Seen = {
+  method: string;
+  path: string;
+  query: URLSearchParams;
+  body: Record<string, unknown> | null;
+};
+type Message = {
+  ts: string;
+  thread_ts?: string;
+  metadata?: { event_type: string; event_payload: { key: string } };
+};
+
+const listeners: http.Server[] = [];
+afterEach(async () => {
+  await Promise.all(
+    listeners
+      .splice(0)
+      .map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+  );
+});
+
+/** A stand-in Slack: keeps every post as a message, answers history and replies from them. */
+async function fakeSlack(): Promise<{ base: string; seen: Seen[]; messages: Message[] }> {
+  const seen: Seen[] = [];
+  const messages: Message[] = [];
+  const server = http.createServer((request, response) => {
+    let raw = "";
+    request.on("data", (chunk: Buffer) => (raw += chunk.toString()));
+    request.on("end", () => {
+      const url = new URL(request.url ?? "/", "http://slack.test");
+      const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+      seen.push({
+        method: request.method ?? "",
+        path: url.pathname,
+        query: url.searchParams,
+        body,
+      });
+      const answer = (value: unknown) => response.end(JSON.stringify(value));
+      if (url.pathname.startsWith("/refusing/"))
+        return answer({ ok: false, error: "not_in_channel" });
+      if (url.pathname.endsWith("/chat.postMessage")) {
+        const ts = `1796750100.${String(messages.length + 1).padStart(6, "0")}`;
+        messages.push({
+          ts,
+          ...(typeof body?.thread_ts === "string" ? { thread_ts: body.thread_ts } : {}),
+          ...(body?.metadata ? { metadata: body.metadata as Message["metadata"] } : {}),
+        });
+        return answer({ ok: true, channel: body?.channel, ts });
+      }
+      if (url.pathname.endsWith("/chat.update")) return answer({ ok: true });
+      if (url.pathname.endsWith("/conversations.history")) {
+        return answer({ ok: true, messages: messages.filter((one) => !one.thread_ts) });
+      }
+      if (url.pathname.endsWith("/conversations.replies")) {
+        const thread = url.searchParams.get("ts");
+        return answer({ ok: true, messages: messages.filter((one) => one.thread_ts === thread) });
+      }
+      if (url.pathname.endsWith("/hook")) return response.end("ok");
+      return answer({ ok: false, error: "unknown_method" });
+    });
+  });
+  listeners.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen, messages };
+}
+
+const [allowed] = signUpCardNotice.fixtures;
+const card = signUpCardNotice.renderUnknown({
+  props: allowed?.props,
+  origin: { environment: "app.langwatch.ai", sentAt: 1_796_750_100_000 },
+});
+const CARD_KEY = "a".repeat(64);
+
+describe("SlackBotSignUpCardChannel", () => {
+  /** @scenario "A crash after Slack's OK does not leave a second message" */
+  it("tags the card and each line with its key, so a look-back finds what Slack already has", async () => {
+    const slack = await fakeSlack();
+    const channel = SlackBotSignUpCardChannel.create({
+      token: "xoxb-test",
+      channel: "C0SIGNUPS",
+      apiBase: slack.base,
+    });
+
+    const [ref] = await channel.post({ message: card, cardKey: CARD_KEY });
+    await channel.postLine({ ref: ref!, lineKey: "screened:s1", text: "Allowed" });
+
+    const since = Temporal.Instant.from("2026-12-08T17:00:00Z");
+    expect(await channel.findCard({ cardKey: CARD_KEY, since })).toEqual([ref]);
+    expect(await channel.findCard({ cardKey: "b".repeat(64), since })).toEqual([]);
+    expect(await channel.hasLine({ ref: ref!, lineKey: "screened:s1" })).toBe(true);
+    expect(await channel.hasLine({ ref: ref!, lineKey: "company:acme" })).toBe(false);
+    const history = slack.seen.find((one) => one.path.endsWith("/conversations.history"));
+    expect(history?.query.get("include_all_metadata")).toBe("true");
+    expect(history?.query.get("oldest")).toBe(String(since.epochMilliseconds / 1_000));
+  });
+
+  /** @scenario "Every event for one person edits one message and adds one thread line" */
+  it("edits the card in place and threads its lines under it, with no link previews", async () => {
+    const slack = await fakeSlack();
+    const channel = SlackBotSignUpCardChannel.create({
+      token: "xoxb-test",
+      channel: "C0SIGNUPS",
+      apiBase: slack.base,
+    });
+
+    const [ref] = await channel.post({ message: card, cardKey: CARD_KEY });
+    await channel.update({ ref: ref!, message: card });
+    await channel.postLine({ ref: ref!, lineKey: "screened:s1", text: "Allowed" });
+
+    const [post, update, line] = slack.seen;
+    expect(post?.body).toMatchObject({ channel: "C0SIGNUPS", text: "", unfurl_links: false });
+    expect(update?.path).toMatch(/\/chat\.update$/);
+    expect(update?.body).toMatchObject({ channel: "C0SIGNUPS", ts: ref!.ts });
+    expect(line?.body).toMatchObject({ thread_ts: ref!.ts, text: "Allowed" });
+  });
+
+  it("throws what Slack refused, for the card's lane to retry", async () => {
+    const channel = SlackBotSignUpCardChannel.create({
+      token: "xoxb-test",
+      channel: "C0SIGNUPS",
+      apiBase: `${(await fakeSlack()).base}/refusing`,
+    });
+    await expect(channel.post({ message: card, cardKey: CARD_KEY })).rejects.toThrow(
+      "not_in_channel",
+    );
+  });
+});
+
+describe("SlackWebhookSignUpCardChannel", () => {
+  /** @scenario "The signup notice carries the message and none of the client's options" */
+  it("posts the card with no timeout field, and has nothing to edit or find", async () => {
+    const slack = await fakeSlack();
+    const channel = SlackWebhookSignUpCardChannel.create({ webhookUrl: `${slack.base}/hook` });
+
+    expect(await channel.post({ message: card })).toEqual([]);
+
+    expect(slack.seen).toHaveLength(1);
+    expect(slack.seen[0]?.body).not.toHaveProperty("timeout");
+    expect(slack.seen[0]?.body).toMatchObject({ text: "" });
+    expect(channel.edits).toBe(false);
+  });
+});

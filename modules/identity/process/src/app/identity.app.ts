@@ -52,10 +52,8 @@ import { NotificationService } from "@langwatch/notification-contract";
  * newborn sweep, join-request/SSO-connection/directory-sync guards — every
  * capability crossing a package boundary today (ADR-101, 115, 116, 117).
  */
-import { createLogger } from "@langwatch/observability";
 import { OrganizationApi, organizationApiMemberRoleSchema } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
-import { internalSlackSignupsWebhook } from "@langwatch/secrets";
 import type { SystemMigration } from "@langwatch/system-migrations";
 import { Temporal, nowInstant } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
@@ -105,7 +103,6 @@ import { SignInGovernanceService } from "../features/signin/services/sign-in-gov
 import { SignUpIdentifierService } from "../features/signin/services/sign-up-identifier.service.ts";
 import { SignInAccountLookupService } from "../features/signin/services/signin-account-lookup.service.ts";
 import { SignInRouterService } from "../features/signin/services/signin-router.service.ts";
-import { SignupAnnouncementService } from "../features/signin/services/signup-announcement.service.ts";
 import {
   breakGlassHolderEligibility,
   passwordDoorMounted,
@@ -483,15 +480,8 @@ export class IdentityModule
     /** Where every mail identity sends goes out; notification owns the gateway. */
     notifications: NotificationService,
   };
-  /** LangWatch's own sign-ups Slack webhook, shared with organization, billing and auth. */
-  static readonly secrets = { internalSlackSignupsWebhook } as const;
 
   static async create(setup: IdentitySetup): Promise<IdentityModule> {
-    const signupAnnouncements = SignupAnnouncementService.create({
-      channel: setup.channels.signupAnnouncements,
-      publicBaseUrl: setup.config.publicBaseUrl,
-      logger: createLogger("langwatch:identity:signup-announcement"),
-    });
     const engineProviders = SsoEngineProviderService.create({
       credentials: setup.repositories.ssoCredentials,
       rows: setup.repositories.ssoEngineProviders,
@@ -757,7 +747,6 @@ export class IdentityModule
       addresses: setup.dependencies.users,
       waysIn: proofAdoption,
       sessions: setup.channels.authCommands,
-      signups: signupAnnouncements,
       notifications: SsoArrivalNoticeService.create({ notifier: joinRequestNotifier }),
     });
     const ssoTestArrival = SsoTestArrivalService.create({

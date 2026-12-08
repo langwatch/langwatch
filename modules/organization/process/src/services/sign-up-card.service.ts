@@ -1,0 +1,423 @@
+/**
+ * One sign-up card per person in #new-signups (ADR-228). `record` keeps an event's details and
+ * sends one command to the person's card; `sync` runs in that card's ordered lane, folds the event,
+ * redraws the message and threads its lines; a throw is retried. Spec: sign-up-cards.feature
+ */
+import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
+import type { EventingCommandSender } from "@langwatch/eventing";
+import {
+  renderSignUpCardLine,
+  signUpCardNotice,
+  signUpRefusalDigestNotice,
+  type SlackNoticeMessage,
+} from "@langwatch/internal-slack";
+import type { Logger } from "@langwatch/observability";
+import type {
+  SignUpCardDoor,
+  SignUpCardEventRecordedData,
+  SignUpScreenedEventData,
+  SignUpVerdict,
+} from "@langwatch/organization-contract";
+import type { Instant } from "@langwatch/time";
+
+import type { BlockedSignUpChannel } from "../channels/blocked-sign-up.channel.ts";
+import type { SignUpCardChannel, SignUpCardMessageRef } from "../channels/sign-up-card.channel.ts";
+import type { RecordSignUpCardEventCommandData } from "../eventing/sign-up-card.events.ts";
+import type { SignUpAttemptRepository } from "../repositories/sign-up-attempt.repository.ts";
+import type {
+  SignUpCardRepository,
+  SignUpCardRow,
+} from "../repositories/sign-up-card.repository.ts";
+import {
+  applyCardEvent,
+  cardKeyOf,
+  cardNoticeProps,
+  hashedKey,
+  isShown,
+  linesToPost,
+  needsFloodCount,
+  type SignUpCardDetails,
+  type SignUpCardState,
+} from "../rules/sign-up-card.rules.ts";
+import { tallyReasons } from "../rules/sign-up-screening-reason.rules.ts";
+
+/** ADR-223's flood: more than 10 refusals within 15 minutes wait for one digest. */
+const FLOOD_WINDOW_MINUTES = 15;
+const REFUSALS_BEFORE_DIGEST = 10;
+const DIGEST_BATCH = 5_000;
+const CARD_RETENTION_DAYS = 90;
+/** One front-door refusal line per door and reason in this window, however often it is asked. */
+const REFUSAL_BUCKET_MS = 10 * 60 * 1000;
+
+/** The screening's coarse door, as the card names it; a social door is refined by the request. */
+const cardDoorOf = (door: SignUpScreenedEventData["door"]): SignUpCardDoor =>
+  door === "company" ? "email" : door;
+
+type CardSender = Pick<EventingCommandSender<RecordSignUpCardEventCommandData>, "send">;
+
+/** The screening the cards read, set where screening runs (ADR-223). */
+type SignUpCardScreening = Readonly<{
+  /** The screening's own rows: a screened fact's address, door and company. */
+  attempts: Pick<SignUpAttemptRepository, "findById" | "countCompanySeries">;
+  /** The company-name series window, to count a company's look-alikes on its card. */
+  companySeriesWindowHours: number;
+  /** `SIGN_UP_SCREENING`: a refusal reads "Refused" in enforce, "Would be refused" in watch. */
+  mode: "watch" | "enforce";
+}>;
+
+type SignUpCardDependencies = Readonly<{
+  cards: SignUpCardRepository;
+  /** Absent where neither the bot nor the webhook is configured: cards fold and post nothing. */
+  channel: SignUpCardChannel | undefined;
+  /** Auth's own refusals, read once by `blockId`. */
+  blockedSignUps: BlockedSignUpChannel;
+  appUrl: string;
+  now: () => Instant;
+  logger: Pick<Logger, "warn" | "error">;
+}>;
+
+/** One event as its producer knows it: the address, any names, and the event's ids and enums. */
+export type SignUpCardRecord = Readonly<{
+  email: string;
+  details?: Omit<SignUpCardDetails, "email">;
+  event: Omit<SignUpCardEventRecordedData, "cardKey" | "occurredAt"> & { occurredAt?: number };
+}>;
+
+export class SignUpCardService {
+  #sender: CardSender | undefined;
+  #screening: SignUpCardScreening | undefined;
+
+  private constructor(private readonly deps: SignUpCardDependencies) {}
+
+  static create(deps: SignUpCardDependencies): SignUpCardService {
+    return new SignUpCardService(deps);
+  }
+
+  /** Screening is composed after the cards, which every module part shares. */
+  useScreening(screening: SignUpCardScreening): void {
+    this.#screening = screening;
+  }
+
+  /** The sender arrives once signup_card registers, after construction. */
+  connect(sender: CardSender): void {
+    this.#sender = sender;
+  }
+
+  /** Keeps the event's details on the card row, then sends it to the person's card lane. */
+  async record({ email, details, event }: SignUpCardRecord): Promise<void> {
+    const sender = this.#sender;
+    if (!sender) throw new Error("signup_card is not registered in this process");
+    const cardKey = cardKeyOf({ email });
+    const occurredAt = event.occurredAt ?? this.deps.now().epochMilliseconds;
+    await this.deps.cards.keepDetails({
+      cardKey,
+      eventKey: event.eventKey,
+      details: { email, ...details },
+      at: this.deps.now(),
+    });
+    await sender.send({ ...event, cardKey, occurredAt, tenantId: PLATFORM_TENANT_ID });
+  }
+
+  /** For a request: a card that cannot be recorded is logged, never felt by the sign-up. */
+  async recordQuietly(record: SignUpCardRecord): Promise<void> {
+    try {
+      await this.record(record);
+    } catch (error) {
+      this.deps.logger.error(
+        { error, kind: record.event.kind },
+        "A sign-up card event was not recorded",
+      );
+    }
+  }
+
+  /** A screened fact (worker): the attempt row brings the address, door and company. */
+  async recordScreened({ fact }: { fact: SignUpScreenedEventData }): Promise<void> {
+    const screening = this.#screening;
+    const row = await screening?.attempts.findById({ screeningId: fact.screeningId });
+    if (!screening || !row) return;
+    const company = fact.door === "company";
+    const seriesCount =
+      company && row.companySeriesKey
+        ? await screening.attempts.countCompanySeries({
+            seriesKey: row.companySeriesKey,
+            since: row.createdAt.subtract({ hours: screening.companySeriesWindowHours }),
+            before: row.createdAt,
+            excludingUserId: row.userId,
+            excludingName: row.companyFoldedName ?? null,
+          })
+        : undefined;
+    const companyName = row.companyName ?? undefined;
+    await this.record({
+      email: row.email,
+      ...(company && companyName ? { details: { companyName } } : {}),
+      event: {
+        eventKey: company
+          ? `company:${hashedKey(row.companyFoldedName ?? companyName ?? fact.screeningId)}:${fact.screeningId}`
+          : `screened:${fact.screeningId}`,
+        kind: company ? "company" : "screened",
+        occurredAt: fact.occurredAt,
+        ...(company ? {} : { door: cardDoorOf(fact.door) }),
+        decision: fact.decision,
+        decidedBy: fact.decidedBy,
+        signalIds: [...fact.signalIds],
+        underReview: fact.underReview,
+        mode: screening.mode,
+        screeningId: fact.screeningId,
+        ...(fact.modelRefuseProbability === undefined
+          ? {}
+          : { modelRefuseProbability: fact.modelRefuseProbability }),
+        ...(row.userId ? { userId: row.userId } : {}),
+        ...(seriesCount === undefined ? {} : { companySeriesCount: seriesCount }),
+      },
+    });
+  }
+
+  /** Staff accepted, or the account was switched off: the card redraws. */
+  async recordReview({
+    kind,
+    screeningId,
+    userId,
+    occurredAt,
+  }: {
+    kind: "accepted" | "switched_off";
+    screeningId: string;
+    userId: string;
+    occurredAt: number;
+  }): Promise<void> {
+    const row = await this.#screening?.attempts.findById({ screeningId });
+    if (!row) return;
+    await this.record({
+      email: row.email,
+      event: { eventKey: `${kind}:${screeningId}`, kind, occurredAt, userId, screeningId },
+    });
+  }
+
+  /** Which social door the request named, kept on the card before the screened fact arrives. */
+  async keepScreeningDoor({
+    email,
+    screeningId,
+    door,
+  }: {
+    email: string;
+    screeningId: string;
+    door: SignUpCardDoor;
+  }): Promise<void> {
+    await this.deps.cards.keepDetails({
+      cardKey: cardKeyOf({ email }),
+      eventKey: `screened:${screeningId}`,
+      details: { email, door },
+      at: this.deps.now(),
+    });
+  }
+
+  /**
+   * A front-door refusal (request): one line per door and reason per 10 minutes, however often
+   * the policy is asked; a second sign-up for a taken inbox is a line on the holder's card.
+   */
+  async recordRefusal({
+    email,
+    door,
+    verdict,
+  }: {
+    email: string;
+    door: SignUpCardDoor;
+    verdict: Extract<SignUpVerdict, { allowed: false }>;
+  }): Promise<void> {
+    const bucket = Math.floor(this.deps.now().epochMilliseconds / REFUSAL_BUCKET_MS);
+    if (verdict.reason === "inbox_taken") {
+      await this.recordQuietly({
+        email: verdict.holderEmail,
+        details: { aliasEmail: email },
+        event: { eventKey: `alias:${hashedKey(email)}:${bucket}`, kind: "alias", door },
+      });
+      return;
+    }
+    await this.recordQuietly({
+      email,
+      event: {
+        eventKey: `refused:${door}:${verdict.reason}:${bucket}`,
+        kind: "refused",
+        door,
+        refusal: verdict.reason,
+      },
+    });
+  }
+
+  /**
+   * Auth refused a sign-up itself (worker, peer subscriber): its address is read once by `blockId`;
+   * one gone after auth's 24 hours leaves no line. A redelivery carries the same event key.
+   */
+  async recordBlocked({ blockId }: { blockId: string }): Promise<void> {
+    const [blocked] = await this.deps.blockedSignUps.findBlockedSignUp({ blockId });
+    if (!blocked) return;
+    await this.record({
+      email: blocked.email,
+      event: {
+        eventKey: `blocked:${blockId}`,
+        kind: "refused",
+        door: blocked.door,
+        refusal: blocked.reason,
+        occurredAt: blocked.occurredAt,
+      },
+    });
+  }
+
+  /** The card lane: one event per card at a time, in order, retried by the queue on a throw. */
+  async sync({ event }: { event: SignUpCardEventRecordedData }): Promise<void> {
+    const [row] = await this.deps.cards.findCard({ cardKey: event.cardKey });
+    if (!row) return;
+    const details = row.details[event.eventKey] ?? { email: row.email };
+    const carded = { ...event, details };
+    const flooding = needsFloodCount({ state: row.state, event: carded })
+      ? (await this.deps.cards.countRefusalsShownSince({
+          since: this.deps.now().subtract({ minutes: FLOOD_WINDOW_MINUTES }),
+        })) >= REFUSALS_BEFORE_DIGEST
+      : false;
+    const { state } = applyCardEvent({ state: row.state, event: carded, flooding });
+    const channel = this.deps.channel;
+    if (!channel || !isShown(state)) {
+      await this.#save({ row, state });
+      return;
+    }
+    if (!channel.edits) {
+      await this.#postOnWebhook({ row, state, channel });
+      return;
+    }
+    await this.#syncBot({ row, state, channel });
+  }
+
+  async #syncBot({
+    row,
+    state,
+    channel,
+  }: {
+    row: SignUpCardRow;
+    state: SignUpCardState;
+    channel: SignUpCardChannel;
+  }): Promise<void> {
+    const message = this.#render(state);
+    let ref: SignUpCardMessageRef | undefined =
+      row.slackChannel && row.slackTs ? { channel: row.slackChannel, ts: row.slackTs } : undefined;
+    if (ref) {
+      await channel.update({ ref, message });
+    } else {
+      [ref] = await channel.findCard({ cardKey: row.cardKey, since: row.createdAt });
+      if (ref) await channel.update({ ref, message });
+      else [ref] = await channel.post({ message, cardKey: row.cardKey });
+    }
+    if (!ref) throw new Error("Slack answered a sign-up card post without its message id");
+    const posted = [...row.postedLineKeys];
+    await this.#save({ row, state, ref, posted, pending: row.pendingLineKey });
+    for (const line of linesToPost({ state, posted })) {
+      const lineKey = hashedKey(row.cardKey, line.key);
+      const already = row.pendingLineKey === line.key && (await channel.hasLine({ ref, lineKey }));
+      if (!already) {
+        await this.#save({ row, state, ref, posted, pending: line.key });
+        await channel.postLine({ ref, lineKey, text: renderSignUpCardLine(line).text });
+      }
+      posted.push(line.key);
+    }
+    await this.#save({ row, state, ref, posted, pending: null });
+  }
+
+  /** The webhook cannot edit: it posts when the card first shows and when its verdict changes. */
+  async #postOnWebhook({
+    row,
+    state,
+    channel,
+  }: {
+    row: SignUpCardRow;
+    state: SignUpCardState;
+    channel: SignUpCardChannel;
+  }): Promise<void> {
+    const verdict = state.verdict?.word ?? null;
+    if (verdict !== null && state.postedVerdict !== verdict) {
+      await channel.post({ message: this.#render(state) });
+    }
+    await this.#save({ row, state: { ...state, postedVerdict: verdict } });
+  }
+
+  #render(state: SignUpCardState): SlackNoticeMessage {
+    return signUpCardNotice.render({
+      props: cardNoticeProps({ state, appUrl: this.deps.appUrl }),
+      origin: this.#origin(),
+    });
+  }
+
+  #origin() {
+    return {
+      environment: new URL(this.deps.appUrl).host,
+      sentAt: this.deps.now().epochMilliseconds,
+    };
+  }
+
+  async #save({
+    row,
+    state,
+    ref,
+    posted,
+    pending,
+  }: {
+    row: SignUpCardRow;
+    state: SignUpCardState;
+    ref?: SignUpCardMessageRef;
+    posted?: readonly string[];
+    pending?: string | null;
+  }): Promise<void> {
+    await this.deps.cards.save({
+      cardKey: row.cardKey,
+      state,
+      postedLineKeys: posted ?? row.postedLineKeys,
+      pendingLineKey: pending === undefined ? row.pendingLineKey : pending,
+      slackChannel: ref?.channel ?? row.slackChannel,
+      slackTs: ref?.ts ?? row.slackTs,
+    });
+  }
+
+  /** The held refusals in one post, counts and words only; nothing held, nothing posted. */
+  async digest(): Promise<void> {
+    const held = await this.deps.cards.findHeld({ limit: DIGEST_BATCH });
+    if (held.length === 0) return;
+    const states = held.flatMap((row) => (row.state ? [{ row, state: row.state }] : []));
+    const reasons = tallyReasons(
+      states.map(({ state }) => ({
+        signalIds: state.signals ?? [],
+        otherwise: state.decidedBy.kind === "rule" ? state.decidedBy.words : "AI judge",
+      })),
+    );
+    const watch = states.every(({ state }) => state.verdict?.word === "would_be_refused");
+    await this.deps.channel?.post({
+      message: signUpRefusalDigestNotice.render({
+        props: {
+          refused: states.length,
+          windowMinutes: FLOOD_WINDOW_MINUTES,
+          mode: watch ? "watch" : "enforce",
+          reasons,
+          appUrl: this.deps.appUrl,
+        },
+        origin: this.#origin(),
+      }),
+    });
+    for (const { row, state } of states) {
+      await this.#save({ row, state: { ...state, announcement: "digest" } });
+    }
+  }
+
+  /** An erased person's cards go: linked to the account, or holding the address. */
+  async eraseForPerson({
+    userId,
+    email,
+  }: {
+    userId: string | null;
+    email: string | null;
+  }): Promise<void> {
+    await this.deps.cards.deleteForPerson({ userId, email });
+  }
+
+  /** Cards older than 90 days go with the attempts' sweep; answers how many went. */
+  async sweep(): Promise<number> {
+    return this.deps.cards.deleteCreatedBefore({
+      before: this.deps.now().subtract({ hours: 24 * CARD_RETENTION_DAYS }),
+    });
+  }
+}

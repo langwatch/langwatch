@@ -8768,6 +8768,38 @@ model SignUpReview {
   createdAt   DateTime  @default(now())
 }
 
+/// One person's card in #new-signups (ADR-228): the state it is drawn from, each event's personal
+/// details, and its Slack message. Keyed by the inbox's hash; swept at 90 days, deleted on erasure.
+/// Platform-wide. Owned by the organization module.
+model SignUpCard {
+  /// sha256 of the inbox, hex: the address is never the key.
+  cardKey        String   @id
+  /// The first address seen for this inbox.
+  email          String
+  /// Each event's personal details (address, company and organisation names), by event key.
+  details        Json     @default("{}")
+  /// The card lane's fold: verdict, chips, thread lines, applied keys, announcement. Null until then.
+  state          Json?
+  /// The verdict word, beside the state, for the flood count and the digest.
+  verdict        String?
+  /// null not shown yet, `held` for the flood digest, `digest`, or `card` shown.
+  announcement   String?
+  userId         String?
+  /// Event keys whose thread line Slack has.
+  postedLineKeys String[]
+  /// The line being posted when a run stopped; looked up in the thread before it is posted again.
+  pendingLineKey String?
+  slackChannel   String?
+  slackTs        String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([userId])
+  @@index([email])
+  @@index([announcement, createdAt])
+  @@index([createdAt])
+}
+
 /// The email domains that allow plus-addressed sign-ups (ADR-221); organization owns it.
 model PlusAddressDomain {
   id                   String   @id
