@@ -50,6 +50,19 @@ Feature: A virtual key carries its own provider credential
     When it is updated with the credential set to null
     Then the credential is gone and the key routes to its scopes' providers again
 
+  @integration
+  Scenario: Revoking a key deletes its credential
+    Given a virtual key with its own credential
+    When the key is revoked
+    Then the key reads as revoked and shows no credential
+    And the provider secret is no longer stored anywhere
+
+  @integration
+  Scenario: Revoking again deletes a credential an earlier revoke left behind
+    Given a revoked virtual key that still stores a credential
+    When the key is revoked again
+    Then the credential is gone and the key keeps its first revocation time
+
   @unit
   Scenario: Every kind maps onto the model provider fields the gateway already translates
     Given a credential of each kind

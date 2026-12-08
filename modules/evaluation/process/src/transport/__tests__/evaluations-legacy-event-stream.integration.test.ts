@@ -6,6 +6,7 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { createRestRuntime } from "@langwatch/api/rest";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
@@ -97,6 +98,7 @@ async function bootEvaluation({
         instance: createApiFixture<WorkflowApi>({ findEvaluatorWorkflows: async () => [] }),
       }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
+      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({
         token: ModelProviderApi,
         instance: createApiFixture<ModelProviderApi>({

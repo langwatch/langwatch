@@ -5,6 +5,7 @@ import { AnalyticsApi } from "@langwatch/analytics-contract";
  * in either role, goes through it and builds nothing.
  */
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { EvaluationApi, type EvaluationRunData } from "@langwatch/evaluation-contract";
@@ -83,6 +84,7 @@ function process(role: "api" | "worker") {
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
       testPeer({ token: OrganizationApi, instance: createApiFixture<OrganizationApi>() }),
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
+      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({
         token: DataRetentionApi,
         instance: createApiFixture<DataRetentionApi>({

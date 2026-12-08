@@ -300,6 +300,14 @@ export const requestBounds = [
     enterprise: 600,
   },
   {
+    key: "imageProxyAsksPerMinute",
+    description: "Outside pictures one signed-in user may ask the image proxy for per minute.",
+    unit: "requests-per-minute",
+    free: 300,
+    paid: 300,
+    enterprise: 300,
+  },
+  {
     key: "githubRepoListCacheSeconds",
     description: "GitHub installation repository listing cache TTL.",
     unit: "seconds",

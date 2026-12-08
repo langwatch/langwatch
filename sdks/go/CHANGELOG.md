@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.2.0](https://github.com/langwatch/langwatch/compare/sdks/go/v1.1.0...sdks/go/v1.2.0) (2026-12-07)
+
+
+### Features
+
+* **aigateway:** relay TypeSafe Jev on /v1/systemone and let a key drop message bodies from its traces ([#10351](https://github.com/langwatch/langwatch/issues/10351)) ([87bcddf](https://github.com/langwatch/langwatch/commit/87bcddfdc2fb74c33e03d80b6bfde78fa5eded0e))
+* **evaluation:** run the PII evaluator and guardrail on the LangWatch PII model (re-land [#10239](https://github.com/langwatch/langwatch/issues/10239)) ([#10326](https://github.com/langwatch/langwatch/issues/10326)) ([d3a8b71](https://github.com/langwatch/langwatch/commit/d3a8b71a8480e48e0f98b6f8251a00252744c324))
+* **gateway:** a virtual key can carry its own provider credential ([#10376](https://github.com/langwatch/langwatch/issues/10376)) ([585c05c](https://github.com/langwatch/langwatch/commit/585c05c37b4908a17d5f47abd416bdae3b40f39a))
+* **lwql:** a slow query answers with a SLOW_QUERY note on every surface ([#10365](https://github.com/langwatch/langwatch/issues/10365)) ([2d8f224](https://github.com/langwatch/langwatch/commit/2d8f224392af50195c544d066e25f7077a96d742))
+* **models:** list LangWatch models with prices and let a LangWatch key call System One and PII on the gateway ([#10250](https://github.com/langwatch/langwatch/issues/10250)) ([6091f7c](https://github.com/langwatch/langwatch/commit/6091f7c13941fce537d8124ed4bbf6f0dfa00e3d))
+* **organization:** ask the sign-up judge through the AI gateway on screening keys ([#10354](https://github.com/langwatch/langwatch/issues/10354)) ([d4b02b4](https://github.com/langwatch/langwatch/commit/d4b02b492bce7748c6d0760440cbeb25bc33f32b))
+* **organization:** enforce sign-up refusals when screening is in enforce mode ([#10362](https://github.com/langwatch/langwatch/issues/10362)) ([ee96c72](https://github.com/langwatch/langwatch/commit/ee96c7270fb679a863630ec1faca42b1f18c6310))
+
 ## [1.1.0](https://github.com/langwatch/langwatch/compare/sdks/go/v1.0.0...sdks/go/v1.1.0) (2026-12-06)
 
 

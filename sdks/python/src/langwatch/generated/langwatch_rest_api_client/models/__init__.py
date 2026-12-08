@@ -10997,6 +10997,9 @@ from .regenerate_project_api_key_response_200 import RegenerateProjectApiKeyResp
 from .register_connected_agent_instance_body import RegisterConnectedAgentInstanceBody
 from .register_connected_agent_instance_body_agents_item import RegisterConnectedAgentInstanceBodyAgentsItem
 from .register_connected_agent_instance_body_agents_item_hooks import RegisterConnectedAgentInstanceBodyAgentsItemHooks
+from .register_connected_agent_instance_body_agents_item_input_schema import (
+    RegisterConnectedAgentInstanceBodyAgentsItemInputSchema,
+)
 from .register_connected_agent_instance_body_agents_item_parameters import (
     RegisterConnectedAgentInstanceBodyAgentsItemParameters,
 )
@@ -17429,6 +17432,7 @@ __all__ = (
     "RegisterConnectedAgentInstanceBody",
     "RegisterConnectedAgentInstanceBodyAgentsItem",
     "RegisterConnectedAgentInstanceBodyAgentsItemHooks",
+    "RegisterConnectedAgentInstanceBodyAgentsItemInputSchema",
     "RegisterConnectedAgentInstanceBodyAgentsItemParameters",
     "RegisterConnectedAgentInstanceBodyInstance",
     "RegisterConnectedAgentInstanceBodySdk",

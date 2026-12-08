@@ -9,6 +9,7 @@ import { idIndexedClientDouble } from "@langwatch/clickhouse-client/testing";
 /**
  * @vitest-environment node
  */
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { EvaluationApi, type EvaluationRunData } from "@langwatch/evaluation-contract";
@@ -107,6 +108,7 @@ describe("given a process that installs the evaluation module over its repositor
             token: NotificationService,
             instance: createApiFixture<NotificationService>(),
           }),
+          testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
           testPeer({
             token: DataRetentionApi,
             instance: createApiFixture<DataRetentionApi>({

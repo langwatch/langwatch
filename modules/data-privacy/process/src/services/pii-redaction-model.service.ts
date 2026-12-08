@@ -1,4 +1,9 @@
-import type { PiiLevel } from "@langwatch/data-privacy-contract";
+import type {
+  PiiEvaluationAccess,
+  PiiEvaluationOnModel,
+  PiiEvaluationOnModelInput,
+  PiiLevel,
+} from "@langwatch/data-privacy-contract";
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -11,29 +16,39 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 import { presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
 import {
   batchCharactersOf,
+  errorDetailOf,
   failureName,
-  failureOutcomeOf,
   narrowedToPending,
-  PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS,
-  type ModelCallContext,
+  PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
   PII_REDACTION_MODEL_SPLIT_FLAG,
+  PII_REDACTION_MODEL_USAGE_MESSAGE,
+  retryFieldsOf,
+  SINGLE_CALL_RULES,
+  SPLIT_RUN_RULES,
+  splitRetryFieldsOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
   clearSplitSpan,
-  fitsSpanBudget,
+  isBlankText,
   isTooLongForModel,
-  isPlaceablePiece,
+  piecePlacementOf,
   pieceTextOf,
   planSpan,
   type SplitCall,
-  splitFindingsCount,
 } from "../rules/pii-redaction-split.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
-import type {
-  PiiModelMetrics,
-  PiiRedactionModelFallbackReason,
-} from "./pii-analysis-metrics-otel.service.ts";
+import type { PiiModelMetrics } from "./pii-analysis-metrics-otel.service.ts";
+import { PiiEvaluationModelService } from "./pii-evaluation-model.service.ts";
+import { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
+import { PiiRedactionModelRetryService } from "./pii-redaction-model-retry.service.ts";
 import { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
+import {
+  type FallbackOutcome,
+  type PiiRedactionModelUsage,
+  type UsageCall,
+  type UsageLogger,
+  PiiRedactionModelUsageService,
+} from "./pii-redaction-model-usage.service.ts";
 import { PiiRedactionRepeatsService } from "./pii-redaction-repeats.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
@@ -41,47 +56,8 @@ import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
 
-/** A routing read that failed, so the batch took the safe path. */
-type RoutingWarning = { projectId: string; reason: string };
-
-/** Where the usage line and routing warnings go: the module's logger, or a recorder in a test. */
-type UsageLogger = {
-  info(fields: PiiRedactionModelUsage, message: string): void;
-  warn(fields: PiiRedactionModelUsage | RoutingWarning, message: string): void;
-};
-
-/**
- * The one usage line a batch routed to the model leaves. Counts and ids only: never a text,
- * never a finding's value, never an error message (it may quote the text).
- */
-export type PiiRedactionModelUsage = Readonly<{
-  organizationId: string;
-  projectId: string;
-  texts: number;
-  characters: number;
-  findings: number;
-  /** `held`: every text was cleared from an earlier answer, so nothing was sent. */
-  outcome: "ok" | "held" | PiiRedactionModelFallbackReason;
-  durationMs: number;
-  /** Texts cleared from an earlier answer and not sent (ADR-207 decision 14). */
-  held?: number;
-  /** A split span only (ADR-207): how many calls it was planned into, sent or not. */
-  calls?: number;
-  /** On an error only: the failure's class name. */
-  errorName?: string;
-}>;
-
-const USAGE_MESSAGE = "PII redaction model call";
-
-/**
- * Whether this process sends routed batches to the model. Closed: every batch tries it. Open:
- * none does until `until`; the first batch after that tries it alone and pushes `until` one
- * cool-down on, so a try that never settles cannot keep the model skipped for good.
- */
-type ModelBreaker = Readonly<{ kind: "closed" }> | Readonly<{ kind: "open"; until: number }>;
-
-/** How one batch was let through the breaker: as usual, or as the one try after a cool-down. */
-type BreakerAdmission = "call" | "probe";
+/** A batch that went to Presidio, as its count and usage line name it. */
+type Fallback = Parameters<PiiRedactionModelUsageService["fellBack"]>[0];
 
 /** One strict-analysis batch, as the redaction pass hands it to Presidio. */
 type ModelClearInput = {
@@ -91,6 +67,8 @@ type ModelClearInput = {
   projectId?: string | undefined;
   /** The level in force (policy reconciled with the request); absent when none was resolved. */
   effectivePiiLevel?: PiiLevel | undefined;
+  /** The project's policy could not be resolved, so its level is not known (not merely unset). */
+  levelUnresolved?: true | undefined;
   spareNamesAndPlaces?: readonly boolean[] | undefined;
   /** The record's trace and span, when it has them; its spend request id is derived from it. */
   recordKey?: string | undefined;
@@ -106,7 +84,7 @@ type ModelClearInput = {
 export class PiiRedactionModelService {
   static create(input: {
     model: PresidioRedactionService;
-    /** The process's split call slots; one per process, six by default (ADR-207 decision 9, v4). */
+    /** The process's split call slots; one per process, eight by default (ADR-207 decision 9). */
     splitSlots?: ConcurrencyLimiter | undefined;
     featureFlags: FeatureFlagApi;
     /** Whether an organization admin accepted the model's price, which Cloud needs (ADR-201). */
@@ -127,16 +105,13 @@ export class PiiRedactionModelService {
     });
   }
 
-  /**
-   * Per process, not per organization: the model is one deployment for every organization, so
-   * when it is slow it is slow for all of them, and a per-organization breaker would pay the
-   * time cap once per organization instead of once per process.
-   */
-  readonly #breakers: Record<ModelCallContext, ModelBreaker> = {
-    single: { kind: "closed" },
-    split: { kind: "closed" },
-  };
+  /** The model's breakers, per process, shared with evaluator checks. */
+  private readonly breakers: PiiRedactionModelBreakersService;
+  /** Evaluator and guardrail checks on the same model (ADR-213). */
+  private readonly evaluation: PiiEvaluationModelService;
   private readonly model: PresidioRedactionService;
+  /** A single call and its further tries, under its breaker (ADR-207 decision 15). */
+  private readonly retry: PiiRedactionModelRetryService;
   /** The model's split calls over the process's split slots (ADR-207). */
   private readonly splitCalls: PiiRedactionSplitCallsService;
   /** Where each project's batches go: the model, priced or not, or Presidio. */
@@ -147,7 +122,8 @@ export class PiiRedactionModelService {
   private readonly spend: PiiRedactionSpendService;
   private readonly metrics: PiiModelMetrics;
   private readonly log: UsageLogger;
-  private readonly now: () => number;
+  /** Every fallback's count and usage line. */
+  private readonly usage: PiiRedactionModelUsageService;
 
   private constructor(input: {
     model: PresidioRedactionService;
@@ -163,8 +139,11 @@ export class PiiRedactionModelService {
     now: () => number;
   }) {
     this.model = input.model;
+    this.breakers = PiiRedactionModelBreakersService.create({ now: input.now });
     this.splitCalls = PiiRedactionSplitCallsService.create({
       model: input.model,
+      breakers: this.breakers,
+      metrics: input.metrics,
       slots: input.splitSlots,
     });
     this.routing = PiiRedactionModelRoutingService.create(input);
@@ -173,44 +152,59 @@ export class PiiRedactionModelService {
     this.spend = input.spend;
     this.metrics = input.metrics;
     this.log = input.log;
-    this.now = input.now;
+    this.retry = PiiRedactionModelRetryService.create({
+      breakers: this.breakers,
+      metrics: input.metrics,
+    });
+    this.evaluation = PiiEvaluationModelService.create({
+      model: input.model,
+      splitCalls: this.splitCalls,
+      routing: this.routing,
+      breakers: this.breakers,
+      retry: this.retry,
+      spend: input.spend,
+      metrics: input.metrics,
+      log: input.log,
+      selfHosted: input.selfHosted,
+    });
+    this.usage = PiiRedactionModelUsageService.create({
+      metrics: input.metrics,
+      log: input.log,
+      routing: this.routing,
+    });
   }
 
   /** The model's clearing of one batch, or null when the batch stays on Presidio. */
   async findClearing(input: ModelClearInput): Promise<(string | null)[] | null> {
     // A custom level, or a policy that could not be resolved, stays on Presidio exactly as
     // today: the request's own level says STRICT for both, so only the effective one counts.
-    if (input.effectivePiiLevel !== "strict") return null;
     const projectId = input.projectId;
     if (!projectId) return null;
-    const routing = await this.routing.routingOf({ projectId });
-    if (routing.kind === "presidio") return null;
-
-    const call = {
-      organizationId: routing.organizationId,
-      projectId,
-      texts: input.texts.length,
-      characters: batchCharactersOf(input.texts),
-    };
-    if (routing.kind === "not_licensed" || routing.kind === "not_accepted") {
-      this.metrics.modelFellBack(routing.kind, { organizationId: routing.organizationId });
-      if (routing.firstInAMinute) {
-        this.log.info(
-          { ...call, findings: 0, outcome: routing.kind, durationMs: 0 },
-          USAGE_MESSAGE,
-        );
-      }
+    if (input.effectivePiiLevel !== "strict") {
+      // Counted on the side: the batch goes to Presidio without waiting for the count's reads.
+      if (input.levelUnresolved)
+        void this.usage.countUnresolvedLevel({ texts: input.texts, projectId });
       return null;
     }
+    const characters = batchCharactersOf(input.texts);
+    const routing = await this.#modelRoutingOf({ input, projectId, characters });
+    if (!routing) return null;
     const { organizationId, priced } = routing;
+    const call = { organizationId, projectId, texts: input.texts.length, characters };
     // The whole batch passes the size gates first; holding repeats only shrinks what is sent.
     const splitting =
-      call.characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS &&
+      characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS &&
       (await this.#isSplitting({ organizationId, projectId }));
-    if (isTooLongForModel({ characters: call.characters, splitting })) {
-      this.metrics.modelFellBack("too_long", { organizationId });
-      this.log.info({ ...call, findings: 0, outcome: "too_long", durationMs: 0 }, USAGE_MESSAGE);
-      return null;
+    // An unread flag is a routing failure, not a length the model refused.
+    if (splitting === "unread") return this.#fellBack({ call, outcome: "routing_error" });
+    if (isTooLongForModel({ characters, splitting })) {
+      return this.#fellBack({ call, outcome: "too_long" });
+    }
+    // Only whitespace, which the model would trim away: nothing to find, send, hold or price.
+    if (splitting && input.texts.every(isBlankText)) {
+      this.metrics.modelCleared({ organizationId, outcome: "ok" });
+      this.#logUnsent({ ...call, calls: 0, outcome: "ok" });
+      return input.texts.map(() => null);
     }
     const scope = {
       organizationId,
@@ -226,7 +220,7 @@ export class PiiRedactionModelService {
       // Every text is held: priced as the batch, with no call of ours to cost.
       this.metrics.modelRepeatsHeld(input.texts.length);
       this.metrics.modelCleared({ organizationId, outcome: "held" });
-      this.log.info({ ...call, held, findings: 0, outcome: "held", durationMs: 0 }, USAGE_MESSAGE);
+      this.#logUnsent({ ...call, held, outcome: "held" });
       await this.spend.record({
         organizationId,
         projectId,
@@ -245,12 +239,48 @@ export class PiiRedactionModelService {
       splitting,
       call: { ...call, texts: sent.texts.length, characters: batchCharactersOf(sent.texts), held },
     });
-    if (!cleared || cleared.length !== sent.texts.length) return null;
+    if (!cleared) return null;
     this.metrics.modelRepeatsHeld(input.texts.length - sent.texts.length);
     this.metrics.modelCleared({ organizationId, outcome: "ok" });
     const sentScope = { ...scope, spareNamesAndPlaces: sent.spareNamesAndPlaces };
     this.repeats.remember({ scope: sentScope, texts: sent.texts, cleared });
     return recall.merge(cleared);
+  }
+
+  /** The usage line of a batch that made no call of ours. */
+  #logUnsent(batch: Omit<PiiRedactionModelUsage, "findings" | "durationMs">): void {
+    this.log.info({ ...batch, findings: 0, durationMs: 0 }, PII_REDACTION_MODEL_USAGE_MESSAGE);
+  }
+
+  /** One evaluator or guardrail text on the model (ADR-213); see `PiiEvaluationModelService`. */
+  evaluate(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
+    return this.evaluation.evaluate(input);
+  }
+
+  /** Whether the project's organization can run the PII evaluator, as `evaluate` would route it. */
+  evaluationAccessOf(input: { projectId: string }): Promise<PiiEvaluationAccess> {
+    return this.evaluation.evaluationAccessOf(input);
+  }
+
+  /** The model routing of a batch, or null when it stays on Presidio, counted when it fell back. */
+  async #modelRoutingOf({
+    input,
+    projectId,
+    characters,
+  }: {
+    input: ModelClearInput;
+    projectId: string;
+    characters: number;
+  }): Promise<Readonly<{ organizationId: string; priced: boolean }> | null> {
+    const routing = await this.routing.routingOf({ projectId });
+    if (routing.kind === "model") return routing;
+    if (routing.kind === "presidio") return null;
+    const { organizationId } = routing;
+    const call = { organizationId, projectId, texts: input.texts.length, characters };
+    // Refused routings log their line once a minute; a failed read logged its own warning.
+    const line = routing.kind !== "routing_error" && routing.firstInAMinute;
+    this.usage.routingFellBack({ call, outcome: routing.kind, line });
+    return null;
   }
 
   /** The batch less the texts the process holds, sized by the whole batch: one call or split. */
@@ -267,7 +297,7 @@ export class PiiRedactionModelService {
     priced: boolean;
     projectId: string;
     splitting: boolean;
-    call: Omit<PiiRedactionModelUsage, "findings" | "outcome" | "durationMs">;
+    call: UsageCall;
   }): Promise<(string | null)[] | null> {
     const plan = planSpan({ texts: input.texts, splitting });
     if (plan.kind === "too_long") return null;
@@ -284,7 +314,7 @@ export class PiiRedactionModelService {
     return this.#clearSingle({ input, organizationId, priced, projectId, call });
   }
 
-  /** A batch of 8,000 characters or less in one call, as before ADR-207. */
+  /** A batch of 8,000 characters or less: one call and its further tries (ADR-207 decision 15). */
   async #clearSingle({
     input,
     organizationId,
@@ -297,54 +327,52 @@ export class PiiRedactionModelService {
     /** As routing priced the batch; never read again after the call. */
     priced: boolean;
     projectId: string;
-    call: Omit<PiiRedactionModelUsage, "findings" | "outcome" | "durationMs">;
+    call: UsageCall;
   }): Promise<(string | null)[] | null> {
-    const admission = this.#admit("single");
-    if (!admission) {
-      this.metrics.modelFellBack("breaker_open", { organizationId });
-      this.log.info(
-        { ...call, findings: 0, outcome: "breaker_open", durationMs: 0 },
-        USAGE_MESSAGE,
-      );
-      return null;
-    }
+    const admission = this.breakers.admit("single");
+    if (admission === "refused") return this.#fellBack({ call, outcome: "breaker_open" });
 
     const startedAt = performance.now();
-    try {
-      const { cleared, findings } = await this.model.clearCounting(input);
-      const durationMs = elapsedSince(startedAt);
-      this.#settle({ kind: "single", admission, unavailable: false });
-      this.log.info({ ...call, findings, outcome: "ok", durationMs }, USAGE_MESSAGE);
-      await this.spend.record({
-        organizationId,
-        projectId,
-        texts: input.batchTexts ?? input.texts,
-        recordKey: input.recordKey,
-        callDurationsMs: [durationMs],
-        priced,
+    const tried = await this.retry.run({
+      kind: "single",
+      admission,
+      rules: SINGLE_CALL_RULES.redaction,
+      attempt: () => this.model.clearAttempt(input),
+    });
+    const { result } = tried;
+    const durationMs = elapsedSince(startedAt);
+    const line = { ...call, ...retryFieldsOf(tried) };
+    if (result.kind === "failed") {
+      // A fallback is counted by its first failure; the last retry's is `retryOutcome`.
+      const { reason, error } = tried.retried ? tried.first : result;
+      return this.#fellBack({
+        call: line,
+        outcome: reason,
+        durationMs,
+        detail: reason === "error" ? errorDetailOf(error) : undefined,
+        level: "warn",
+        error,
       });
-      return cleared;
-    } catch (error) {
-      const outcome = failureOutcomeOf(error);
-      this.#settle({ kind: "single", admission, unavailable: outcome !== "error" });
-      this.metrics.modelFellBack(outcome, { organizationId });
-      this.log.warn(
-        {
-          ...call,
-          findings: 0,
-          outcome,
-          durationMs: elapsedSince(startedAt),
-          errorName: failureName(error),
-        },
-        USAGE_MESSAGE,
-      );
-      return null;
     }
+    const { cleared, findings } = result;
+    this.log.info(
+      { ...line, findings, outcome: "ok", durationMs },
+      PII_REDACTION_MODEL_USAGE_MESSAGE,
+    );
+    await this.spend.record({
+      organizationId,
+      projectId,
+      texts: input.batchTexts ?? input.texts,
+      recordKey: input.recordKey,
+      callDurationsMs: [result.durationMs],
+      priced,
+    });
+    return cleared;
   }
 
   /**
-   * A long batch through split calls to the model (ADR-207): the free slots taken at once, never
-   * waited for; one 50 s budget for every call; the first failure sends the whole span to Presidio.
+   * A long batch through split calls to the model (ADR-207): its waits and calls within one 15
+   * minute deadline, a failed piece tried again on its own; else the whole span goes to Presidio.
    */
   async #clearSplit({
     input,
@@ -359,122 +387,77 @@ export class PiiRedactionModelService {
     /** As routing priced the batch; never read again after the calls. */
     priced: boolean;
     projectId: string;
-    call: Omit<PiiRedactionModelUsage, "findings" | "outcome" | "durationMs">;
+    call: UsageCall;
     calls: readonly SplitCall[];
   }): Promise<(string | null)[] | null> {
+    const spanCall = { ...call, calls: calls.length };
     const fallBack = (
-      outcome: Exclude<PiiRedactionModelUsage["outcome"], "ok" | "held">,
-      durationMs = 0,
-    ) => {
-      this.metrics.modelFellBack(outcome, { organizationId });
-      this.log.info(
-        { ...call, findings: 0, outcome, durationMs, calls: calls.length },
-        USAGE_MESSAGE,
-      );
-      return null;
-    };
-    const placeable = calls
+      outcome: FallbackOutcome,
+      {
+        line = spanCall,
+        ...how
+      }: Pick<Fallback, "durationMs" | "detail" | "error"> & { line?: UsageCall } = {},
+    ) => this.#fellBack({ call: line, outcome, level: "warn", ...how });
+    const refused = calls
       .flatMap((c) => c.pieces)
       .filter((piece) => !piece.whole)
-      .every((p) => isPlaceablePiece(pieceTextOf({ texts: input.texts, piece: p })));
-    if (!placeable) return fallBack("unplaceable");
-    const slots = Math.min(this.splitCalls.freeSlots(), calls.length);
-    if (slots < 1 || !fitsSpanBudget({ calls, slots })) return fallBack("busy");
-    const admission = this.#admit("split");
-    if (!admission) return fallBack("breaker_open");
+      .map((p) => piecePlacementOf(pieceTextOf({ texts: input.texts, piece: p })))
+      .find((placement): placement is "pre_json" | "pre_space" => placement !== "placeable");
+    if (refused) return fallBack("unplaceable", { detail: refused });
 
     const startedAt = performance.now();
-    // A sibling's timeout or throttle after the span ended still opens the breaker.
-    const late = { settled: false, unavailable: false };
-    const onUnavailable = () => {
-      late.unavailable = true;
-      if (late.settled) this.#openBreaker("split");
-    };
-    const outcome = await this.splitCalls.run({ input, calls, slots, onUnavailable });
+    const result = await withDeadline({
+      ms: PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
+      run: (deadline) =>
+        this.splitCalls.run({ input, calls, deadline, rules: SPLIT_RUN_RULES.redaction }),
+    });
     const durationMs = elapsedSince(startedAt);
-    late.settled = true;
-    if (outcome.kind === "failed") {
-      const unavailable = outcome.reason !== "error" || late.unavailable;
-      this.#settle({ kind: "split", admission, unavailable });
-      this.metrics.modelFellBack(outcome.reason, { organizationId });
-      this.log.warn(
-        {
-          ...call,
-          findings: 0,
-          outcome: outcome.reason,
-          durationMs,
-          calls: calls.length,
-          ...(outcome.error === undefined ? {} : { errorName: failureName(outcome.error) }),
-        },
-        USAGE_MESSAGE,
-      );
-      return null;
+    const line = { ...spanCall, ...splitRetryFieldsOf(result) };
+    if (result.kind === "failed") {
+      const { reason, error } = result;
+      const detail = reason === "error" ? errorDetailOf(error) : undefined;
+      return fallBack(reason, { line, durationMs, detail, error });
     }
-    this.#settle({ kind: "split", admission, unavailable: false });
     const cleared = clearSplitSpan({
       texts: input.texts,
-      answers: outcome.answers,
+      answers: result.answers,
       spareNamesAndPlaces: input.spareNamesAndPlaces,
     });
-    if (cleared === "unplaceable") return fallBack("unplaceable", durationMs);
-    const findings = splitFindingsCount({ texts: input.texts, answers: outcome.answers });
+    if ("unplaceable" in cleared) {
+      return fallBack("unplaceable", { line, durationMs, detail: cleared.unplaceable });
+    }
     this.log.info(
-      { ...call, findings, outcome: "ok", durationMs, calls: calls.length },
-      USAGE_MESSAGE,
+      { ...line, findings: cleared.findings, outcome: "ok", durationMs },
+      PII_REDACTION_MODEL_USAGE_MESSAGE,
     );
     await this.spend.record({
       organizationId,
       projectId,
       texts: input.batchTexts ?? input.texts,
       recordKey: input.recordKey,
-      callDurationsMs: outcome.callDurationsMs,
+      callDurationsMs: result.callDurationsMs,
       priced,
     });
-    return cleared;
+    return cleared.texts;
   }
 
-  /** Whether a batch may call the model now, and how; null while the breaker is open. */
-  #admit(kind: ModelCallContext): BreakerAdmission | null {
-    const breaker = this.#breakers[kind];
-    if (breaker.kind === "closed") return "call";
-    if (this.now() < breaker.until) return null;
-    this.#openBreaker(kind);
-    return "probe";
+  /** A fallback counted and logged in the one place, then the null that sends it to Presidio. */
+  #fellBack(fallback: Fallback): null {
+    this.usage.fellBack(fallback);
+    return null;
   }
 
   /**
-   * A timeout or a throttle opens the breaker, whichever batch saw it. Only the probe closes it:
-   * a batch that set off before the breaker opened and answers late says nothing about now. Any
-   * other answer to the probe, even a refusal, shows the model is reachable in time.
+   * Whether this batch may split: a channel that takes split calls, and the org's split flag;
+   * `unread` when the flag could not be read, so the batch is not split either.
    */
-  #settle({
-    kind,
-    admission,
-    unavailable,
-  }: {
-    kind: ModelCallContext;
-    admission: BreakerAdmission;
-    unavailable: boolean;
-  }): void {
-    if (unavailable) this.#openBreaker(kind);
-    else if (admission === "probe") this.#breakers[kind] = { kind: "closed" };
-  }
-
-  #openBreaker(kind: ModelCallContext): void {
-    this.#breakers[kind] = {
-      kind: "open",
-      until: this.now() + PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS,
-    };
-  }
-
-  /** Whether this batch may split: a channel that takes split calls, and the org's split flag. */
   async #isSplitting({
     organizationId,
     projectId,
   }: {
     organizationId: string;
     projectId: string;
-  }): Promise<boolean> {
+  }): Promise<boolean | "unread"> {
     if (!this.splitCalls.canSplit()) return false;
     try {
       return await this.featureFlags.isEnabled(PII_REDACTION_MODEL_SPLIT_FLAG, {
@@ -487,11 +470,28 @@ export class PiiRedactionModelService {
         { projectId, reason: failureName(error) },
         "PII redaction model split flag could not be read; not splitting",
       );
-      return false;
+      return "unread";
     }
   }
 }
 
 function elapsedSince(startedAt: number): number {
   return Math.round(performance.now() - startedAt);
+}
+
+/** `run` under a deadline of `ms` from now, its timer gone once it settles. */
+async function withDeadline<T>({
+  ms,
+  run,
+}: {
+  ms: number;
+  run: (deadline: AbortSignal) => Promise<T>;
+}): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await run(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
 }
