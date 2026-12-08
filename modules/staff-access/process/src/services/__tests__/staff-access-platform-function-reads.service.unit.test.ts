@@ -1,6 +1,15 @@
+import type { AuthApi } from "@langwatch/auth-contract";
 /** @see modules/staff-access/specs/staff-access-functions-platform.feature */
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
-import type { EvaluationApi, EvaluatorTypeUsage } from "@langwatch/evaluation-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import {
+  EVALUATOR_PROJECT_USAGE_MAX_EVALUATORS,
+  type EvaluationApi,
+  type EvaluatorProjectUsage,
+  type EvaluatorTypeUsage,
+} from "@langwatch/evaluation-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
@@ -31,7 +40,16 @@ function readsOver({
     projects: createApiFixture({}),
     dataRetention: platformPeers.dataRetention(),
     traces: createApiFixture({}),
-    evaluations: evaluations ?? platformPeers.evaluatorUsage(state),
+    evaluations: {
+      ...(evaluations ?? platformPeers.evaluatorUsage(state)),
+      ...platformPeers.typeRuns(state),
+    },
+    organizations: createApiFixture({}),
+    monitors: createApiFixture({}),
+    entitlements: createApiFixture({}),
+    auth: createApiFixture({}),
+    dataPrivacy: createApiFixture({}),
+    lease: createApiFixture({}),
   }).reads;
 }
 
@@ -48,7 +66,7 @@ function retentionStore({ count }: { count: number }) {
   const reads = StaffAccessPlatformFunctionReadsService.create({
     ops: createApiFixture({}),
     langy: createApiFixture({}),
-    projects: createApiFixture<Pick<ProjectApi, "listIdsByOrganization">>({
+    projects: createApiFixture<Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">>({
       listIdsByOrganization: async () => projectIds.toReversed(),
     }),
     dataRetention: createApiFixture<
@@ -75,6 +93,12 @@ function retentionStore({ count }: { count: number }) {
       },
     }),
     evaluations: createApiFixture({}),
+    organizations: createApiFixture({}),
+    monitors: createApiFixture({}),
+    entitlements: createApiFixture({}),
+    auth: createApiFixture({}),
+    dataPrivacy: createApiFixture({}),
+    lease: createApiFixture({}),
   }).reads;
   return {
     reads,
@@ -82,6 +106,109 @@ function retentionStore({ count }: { count: number }) {
     counted,
     inFlight: { settings: settings.counter, rewrites: rewrites.counter },
   };
+}
+
+/** 3 projects in 2 organizations that ran one type, recording what each read named. */
+function typeStore({
+  evaluationTruncated = false,
+  evaluatorsPerProject = 1,
+  monitorType,
+}: {
+  evaluationTruncated?: boolean;
+  evaluatorsPerProject?: number;
+  /** The type each project's monitor runs now; no monitor when absent. */
+  monitorType?: string;
+} = {}) {
+  const owners: Record<string, string> = {
+    project_a1: "org_a",
+    project_a2: "org_a",
+    project_b1: "org_b",
+  };
+  const run = (projectId: string, runs: number): EvaluatorProjectUsage => ({
+    projectId,
+    runs,
+    errors: 0,
+    lastRunAt: Date.parse("2026-11-01T00:00:00Z"),
+    evaluators: Array.from({ length: evaluatorsPerProject }, (_, index) => ({
+      evaluatorId: index === 0 ? `monitor_${projectId}` : `evaluator_${index}`,
+      guardrail: false,
+    })),
+  });
+  const read = {
+    projects: [] as string[],
+    organizations: [] as string[],
+    traceReads: [] as string[][],
+  };
+  const reads = StaffAccessPlatformFunctionReadsService.create({
+    ops: createApiFixture({}),
+    langy: createApiFixture({}),
+    projects: createApiFixture<Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">>({
+      listNamesByIds: async ({ projectIds }) => {
+        read.projects.push(...projectIds.map((id) => `names:${id}`));
+        return projectIds.map((id) => ({
+          id,
+          name: id,
+          slug: id,
+          teamId: "team",
+          organizationId: owners[id] ?? "org_gone",
+          isPersonal: false,
+          ownerUserId: null,
+          kind: "application",
+        }));
+      },
+    }),
+    dataRetention: createApiFixture({}),
+    traces: createApiFixture<Pick<TraceApi, "countIngestionByProject">>({
+      countIngestionByProject: async ({ projectIds }) => {
+        read.projects.push(...projectIds.map((id) => `traces:${id}`));
+        read.traceReads.push([...projectIds]);
+        return [];
+      },
+    }),
+    evaluations: createApiFixture<
+      Pick<EvaluationApi, "countEvaluatorUsageByType" | "countEvaluatorRunsByProject">
+    >({
+      countEvaluatorRunsByProject: async () => ({
+        projects: [run("project_a1", 30), run("project_a2", 20), run("project_b1", 10)],
+        truncated: evaluationTruncated,
+      }),
+    }),
+    organizations: createApiFixture<
+      Pick<OrganizationApi, "findBannedEmailDomains" | "findPlusAddressDomains" | "getAllMembers">
+    >({
+      getAllMembers: async ({ organizationId }) => {
+        read.organizations.push(`members:${organizationId}`);
+        return [{ id: `user_${organizationId}` }] as never;
+      },
+    }),
+    monitors: createApiFixture<Pick<MonitorApi, "list">>({
+      list: async ({ projectId }) => {
+        read.projects.push(`monitors:${projectId}`);
+        if (monitorType === undefined) return [];
+        return [
+          {
+            id: `monitor_${projectId}`,
+            checkType: monitorType,
+            experimentId: null,
+            executionMode: "ON_MESSAGE",
+            enabled: true,
+          },
+        ] as never;
+      },
+    }),
+    entitlements: createApiFixture<Pick<EntitlementApi, "getActivePlan">>({
+      getActivePlan: async ({ organizationId }) => {
+        read.organizations.push(`plan:${organizationId}`);
+        return { type: "FREE", free: true } as never;
+      },
+    }),
+    auth: createApiFixture<Pick<AuthApi, "findSessionUsersSince">>({
+      findSessionUsersSince: async ({ userIds }) => [...userIds],
+    }),
+    dataPrivacy: createApiFixture({}),
+    lease: createApiFixture({}),
+  }).reads;
+  return { reads, read };
 }
 
 function usage(evaluatorType: string): EvaluatorTypeUsage {
@@ -216,6 +343,117 @@ describe("the platform ops function reads", () => {
       expect(store.inFlight.settings.most).toBeGreaterThan(1);
       expect(store.inFlight.settings.most).toBeLessThanOrEqual(8);
       expect(store.inFlight.rewrites.most).toBeLessThanOrEqual(8);
+    });
+  });
+
+  describe("when 3 projects in 2 organizations ran the evaluator type", () => {
+    /** @scenario "evaluators.projects_by_type reads only the projects of the page it answers" */
+    it("reads monitors, plan, traces and members for the page's one project and its organization", async () => {
+      const store = typeStore();
+      const call = (input: { limit: number; cursor?: string }) =>
+        store.reads["evaluators.projects_by_type"]({
+          input: {
+            evaluatorType: "presidio/pii_detection",
+            since: "2026-10-30T10:00:00Z",
+            ...input,
+          },
+          organizationId: "",
+          at: AT,
+        });
+
+      const first = await call({ limit: 1 });
+
+      expect(first).toMatchObject({ total: 3, truncated: true });
+      expect(first.items.map((row) => row.projectId)).toEqual(["project_a1"]);
+      expect(store.read.projects.toSorted()).toEqual([
+        "monitors:project_a1",
+        "names:project_a1",
+        "traces:project_a1",
+      ]);
+      expect(store.read.organizations.toSorted()).toEqual(["members:org_a", "plan:org_a"]);
+
+      const second = await call({ limit: 1, cursor: first.nextCursor ?? "" });
+      store.read.projects.length = 0;
+      store.read.organizations.length = 0;
+      const third = await call({ limit: 1, cursor: second.nextCursor ?? "" });
+
+      expect(third).toMatchObject({ total: 3, truncated: false });
+      expect(third.items.map((row) => row.projectId)).toEqual(["project_b1"]);
+      expect(store.read.projects.toSorted()).toEqual([
+        "monitors:project_b1",
+        "names:project_b1",
+        "traces:project_b1",
+      ]);
+      expect(store.read.organizations.toSorted()).toEqual(["members:org_b", "plan:org_b"]);
+    });
+  });
+
+  describe("when one page holds projects of 2 organizations", () => {
+    /** @scenario "evaluators.projects_by_type counts traces one organization at a time" */
+    it("names one organization's projects in each trace read", async () => {
+      const store = typeStore();
+
+      const page = await store.reads["evaluators.projects_by_type"]({
+        input: { evaluatorType: "presidio/pii_detection", since: "2026-10-30T10:00:00Z" },
+        organizationId: "",
+        at: AT,
+      });
+
+      expect(page.items).toHaveLength(3);
+      expect(store.read.traceReads).toHaveLength(2);
+      expect(store.read.traceReads).toEqual(
+        expect.arrayContaining([["project_a1", "project_a2"], ["project_b1"]]),
+      );
+    });
+  });
+
+  describe("when the monitor that ran the type has since moved to another type", () => {
+    /** @scenario "evaluators.projects_by_type keeps the kind of a monitor since moved to another type" */
+    it("reads its runs as a monitor's and counts no monitor of the type", async () => {
+      const store = typeStore({ monitorType: "langevals/exact_match" });
+
+      const page = await store.reads["evaluators.projects_by_type"]({
+        input: { evaluatorType: "presidio/pii_detection", since: "2026-10-30T10:00:00Z", limit: 1 },
+        organizationId: "",
+        at: AT,
+      });
+
+      expect(page.items[0]).toMatchObject({
+        kinds: ["monitor"],
+        kindsComplete: true,
+        monitors: 0,
+        enabledMonitors: 0,
+      });
+    });
+  });
+
+  describe("when a project ran the type from as many evaluators as evaluation names", () => {
+    /** @scenario "evaluators.projects_by_type says when a project's kinds may be incomplete" */
+    it("marks the row's kinds incomplete", async () => {
+      const store = typeStore({ evaluatorsPerProject: EVALUATOR_PROJECT_USAGE_MAX_EVALUATORS });
+
+      const page = await store.reads["evaluators.projects_by_type"]({
+        input: { evaluatorType: "presidio/pii_detection", since: "2026-10-30T10:00:00Z", limit: 1 },
+        organizationId: "",
+        at: AT,
+      });
+
+      expect(page.items[0]?.kindsComplete).toBe(false);
+    });
+  });
+
+  describe("when evaluation answered only the busiest projects that ran the type", () => {
+    /** @scenario "evaluators.projects_by_type says when evaluation answered only the busiest projects" */
+    it("marks even the last page truncated", async () => {
+      const store = typeStore({ evaluationTruncated: true });
+
+      const page = await store.reads["evaluators.projects_by_type"]({
+        input: { evaluatorType: "presidio/pii_detection", since: "2026-10-30T10:00:00Z" },
+        organizationId: "",
+        at: AT,
+      });
+
+      expect(page).toMatchObject({ total: 3, truncated: true, nextCursor: null });
     });
   });
 });

@@ -218,6 +218,23 @@ Feature: Copying an organization's setup into another organization
     Then both are reported as skipped with their reason
 
   @integration
+  Scenario: A copied monitor's check names the target's copy of its evaluator, never the source's
+    Given ACME has a code evaluator and a monitor whose check runs it
+    And a monitor moved to a built-in evaluator that still holds its old code check
+    When the agent copies ACME into Globex
+    Then the copied code monitor's check names Globex's copy of the evaluator
+    And the moved monitor's copy holds the built-in check it runs
+
+  @integration
+  Scenario: A check that names something the copy cannot carry is skipped with a reason
+    Given ACME has evaluators whose check names a workflow or another evaluator
+    And monitors whose check names a workflow or an evaluator the copy leaves behind
+    When the agent copies ACME into Globex
+    Then the evaluators are skipped as "evaluator_names_another_check"
+    And the workflow monitor is skipped as "workflow_not_copied"
+    And the other monitor is skipped as "evaluator_not_copied"
+
+  @integration
   Scenario: A copy writes both trails and both organizations' audit logs before it copies
     When the agent copies ACME into Globex
     Then each approval has a trail row for the copy
@@ -243,6 +260,28 @@ Feature: Copying an organization's setup into another organization
     Then nothing more is made and every remaining item is reported as stopped
     And the report says why it stopped
     And ACME's and Globex's audit logs each hold a "staffAccess.orgCopyStopped" row with the reason and what was made, each written on its own in up to three attempts
+
+  @integration
+  Scenario: Turning ops agent access off stops a running copy
+    Given a copy is running
+    When the "ops_agent_access_enabled" switch or cloud ops goes off after the evaluator was made
+    Then nothing more is made and every remaining item is reported as stopped
+    And the report and ACME's and Globex's "staffAccess.orgCopyStopped" rows say "access_unavailable"
+    And a prompt being copied when the switch goes off writes no later version
+
+  @integration
+  Scenario: An operator who loses the platform-operator grant stops their running copy
+    Given a copy approved by Olivia is running
+    When Olivia's platform-operator grant is revoked after the evaluator was made
+    Then nothing more is made and every remaining item is reported as stopped
+    And the report and ACME's and Globex's "staffAccess.orgCopyStopped" rows say "operator_lost"
+
+  @integration
+  Scenario: A copy that cannot check whether it may go on stops and says so
+    Given a copy is running
+    When reading the operator grants fails after the evaluator was made
+    Then nothing more is made and every remaining item is reported as stopped
+    And the report and ACME's and Globex's "staffAccess.orgCopyStopped" rows say "liveness_unreadable"
 
   @integration
   Scenario: An approval that ends between a prompt's versions stops the next version
@@ -411,7 +450,7 @@ Feature: Copying an organization's setup into another organization
   @integration
   Scenario: The CLI says why a copy stopped early
     When the copy report says it stopped early and why
-    Then the CLI prints that reason, ends both sessions and exits zero
+    Then the CLI prints that reason and says it in plain words, ends both sessions and exits zero
 
   @integration
   Scenario: The CLI refuses a project list that names no project

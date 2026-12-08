@@ -250,7 +250,9 @@ describe("renderLwqlAccessConfig", () => {
           postgresKeyMap: true,
         })
         .filter((statement) =>
-          /^(CREATE (SETTINGS PROFILE|USER|ROW POLICY)|GRANT) /.test(statement),
+          /^(CREATE (SETTINGS PROFILE|USER|ROW POLICY)|ALTER (SETTINGS PROFILE|USER)|GRANT) /.test(
+            statement,
+          ),
         );
     }
 

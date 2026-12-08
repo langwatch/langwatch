@@ -9,6 +9,7 @@ import {
   capRunHooks,
   hasHookResults,
   hookCallsEnvironment,
+  hooksFingerprint,
   MAX_HOOK_ERROR_LENGTH,
 } from "../scenario-run-hooks.rules.ts";
 
@@ -110,5 +111,33 @@ describe("adapterDeclaresHooks() for a connector agent", () => {
 
   it("does not count a connector with only a call block", () => {
     expect(adapterDeclaresHooks(connector)).toBe(false);
+  });
+});
+
+describe("hooksFingerprint()", () => {
+  const hooks = {
+    setup: { status: "ok" as const, durationMs: 840, state: { user_id: "u_42", plan: "pro" } },
+    teardown: { status: "ok" as const, durationMs: 120 },
+  };
+
+  describe("when the same hook results are fingerprinted twice", () => {
+    /** @scenario "An identical hooks event sent twice is recorded once" */
+    it("gives the same fingerprint whatever the key order", () => {
+      const reordered = {
+        teardown: { durationMs: 120, status: "ok" as const },
+        setup: { state: { plan: "pro", user_id: "u_42" }, durationMs: 840, status: "ok" as const },
+      };
+
+      expect(hooksFingerprint(reordered)).toBe(hooksFingerprint(hooks));
+    });
+  });
+
+  describe("when the hook results differ", () => {
+    /** @scenario "Two hooks events with the same timestamp and different hooks: the later one replaces the earlier" */
+    it("gives a different fingerprint", () => {
+      const failed = { ...hooks, teardown: { status: "failed" as const, durationMs: 120 } };
+
+      expect(hooksFingerprint(failed)).not.toBe(hooksFingerprint(hooks));
+    });
   });
 });

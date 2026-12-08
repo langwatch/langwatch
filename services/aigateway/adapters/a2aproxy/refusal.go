@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/services/aigateway/adapters/egress"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -60,7 +61,11 @@ func (h *Handler) refuseWithCause(c *call, r refusal, cause error) {
 func (h *Handler) recordCause(c *call, reason string, cause error) {
 	cause = withoutURLSecrets(cause)
 	c.span.RecordError(cause)
-	h.cfg.Logger.Warn(reason, zap.String("a2a.target", c.name), zap.String("a2a.method", c.method), zap.Error(cause))
+	fields := []zap.Field{zap.String("a2a.target", c.name), zap.String("a2a.method", c.method), zap.Error(cause)}
+	if refused := egress.RefusalReason(cause); refused != "" {
+		fields = append(fields, zap.String("egress.reason", refused))
+	}
+	h.cfg.Logger.Warn(reason, fields...)
 }
 
 // withoutURLSecrets drops the query, fragment and user info from the URL an

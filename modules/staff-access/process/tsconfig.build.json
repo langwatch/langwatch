@@ -27,6 +27,9 @@
       "path": "../../user/contract/tsconfig.build.json"
     },
     {
+      "path": "../../topic/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../trace/contract/tsconfig.build.json"
     },
     {
@@ -64,6 +67,9 @@
     },
     {
       "path": "../../monitor/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../model-provider/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/mail/tsconfig.build.json"
@@ -111,6 +117,9 @@
       "path": "../../data-retention/contract/tsconfig.build.json"
     },
     {
+      "path": "../../data-privacy/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../coding-agent/contract/tsconfig.build.json"
     },
     {
@@ -141,6 +150,9 @@
       "path": "../../../packages/vitest-config/tsconfig.build.json"
     },
     {
+      "path": "../../user/process/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/test-harness/tsconfig.build.json"
     },
     {
@@ -157,6 +169,9 @@
     },
     {
       "path": "../../account-suspension/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../authz/process/tsconfig.build.json"
     }
   ]
 }

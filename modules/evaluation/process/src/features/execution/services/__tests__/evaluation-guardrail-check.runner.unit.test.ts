@@ -3,13 +3,16 @@
  * Spec: specs/ai-gateway/guardrails.feature (code and workflow guardrails)
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { MemoryEvaluationRunRepository } from "../../../../repositories/memory/memory.evaluation-run.repository.ts";
 import {
   EvaluationExecutionService,
@@ -62,10 +65,13 @@ function guardrailsOver({
     workflowExecutor: { run: runWorkflow },
     judges: createApiFixture<InstantEvalJudgeApi>({}),
     decisionModels: createApiFixture<ModelProviderApi>({}),
+    privacy: createApiFixture<DataPrivacyApi>({}),
     judgeRouting: {
       isRouted: unused("judgeRouting.isRouted"),
       isHostedOff: unused("judgeRouting.isHostedOff"),
     },
+    monitorJudgments: notKeptMonitorJudgments(),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
   };
   const runner = EvaluationExecutionService.create(deps);

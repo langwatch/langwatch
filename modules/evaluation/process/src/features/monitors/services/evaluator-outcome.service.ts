@@ -1,10 +1,15 @@
 /** Staff investigation counts of online evaluator runs; ids, counts, codes and times only. */
 import {
+  EVALUATOR_PROJECT_USAGE_MAX_EVALUATORS,
+  EVALUATOR_PROJECT_USAGE_MAX_PROJECTS,
   EVALUATOR_TYPE_USAGE_MAX_TYPES,
   evaluatorOutcomeCountQuerySchema,
+  evaluatorProjectUsageQuerySchema,
   evaluatorTypeUsageQuerySchema,
   type EvaluatorOutcomeCount,
   type EvaluatorOutcomeCountQuery,
+  type EvaluatorProjectUsageList,
+  type EvaluatorProjectUsageQuery,
   type EvaluatorTypeUsage,
   type EvaluatorTypeUsageQuery,
 } from "@langwatch/evaluation-contract";
@@ -109,6 +114,28 @@ export class EvaluatorOutcomeService {
         .map(([code, count]) => ({ code, count }))
         .toSorted((left, right) => right.count - left.count || left.code.localeCompare(right.code)),
     }));
+  }
+
+  /** One read over every tenant for one evaluator type, busiest project first, up to the cap. */
+  async countEvaluatorRunsByProject(
+    input: EvaluatorProjectUsageQuery,
+  ): Promise<EvaluatorProjectUsageList> {
+    const query = evaluatorProjectUsageQuerySchema.parse(input);
+    if (query.until <= query.since) return { projects: [], truncated: false };
+    // One row past the cap says more projects ran than the answer holds.
+    const rows = await this.repository.findTypeProjectRows({
+      evaluatorType: query.evaluatorType,
+      since: query.since,
+      until: query.until,
+      limit: EVALUATOR_PROJECT_USAGE_MAX_PROJECTS + 1,
+      evaluatorsPerRow: EVALUATOR_PROJECT_USAGE_MAX_EVALUATORS,
+    });
+    return {
+      projects: rows
+        .slice(0, EVALUATOR_PROJECT_USAGE_MAX_PROJECTS)
+        .map(({ tenantId, ...row }) => ({ projectId: tenantId, ...row })),
+      truncated: rows.length > EVALUATOR_PROJECT_USAGE_MAX_PROJECTS,
+    };
   }
 }
 

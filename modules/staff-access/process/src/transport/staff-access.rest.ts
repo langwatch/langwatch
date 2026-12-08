@@ -1,7 +1,7 @@
 /**
- * The agent's wire under `/api/staff-access` (ADR-202), behind the `staff_access` door. A
- * requester key asks, checks, withdraws, redeems and ends; an ops token reads the `ops:read`
- * allowlist, calls its approved functions, copies an organization and suspends one account.
+ * The agent's wire under `/api/staff-access` (ADR-202), behind the `staff_access` door. A requester
+ * key asks, checks, withdraws, redeems and ends; an ops token reads, calls, copies, suspends, bans
+ * sign-up domains and sets one feature flag rule (ADR-209, ADR-218, ADR-222).
  */
 import { anyAuthenticated } from "@langwatch/api/access";
 import { defineRestRouter, MANAGEMENT_API_VERSION } from "@langwatch/api/rest";
@@ -30,6 +30,12 @@ import {
   staffAccessSuspendAnswerSchema,
   staffAccessSuspendBodySchema,
   staffAccessUsageSchema,
+  staffAccessBanDomainAnswerSchema,
+  staffAccessBanDomainBodySchema,
+  staffAccessFeatureFlagRuleAnswerSchema,
+  staffAccessFeatureFlagRuleBodySchema,
+  staffAccessPlusDomainAnswerSchema,
+  staffAccessPlusDomainBodySchema,
 } from "@langwatch/staff-access-contract";
 
 const AGENT = anyAuthenticated({
@@ -107,8 +113,8 @@ export const staffAccessRest = defineRestRouter(StaffAccessApi)
   .withInput(staffAccessFunctionCallBodySchema)
   .withAccess(FUNCTION_CALLER)
   .withOutput(staffAccessFunctionAnswerSchema)
-  .handle(({ app, session, input }) =>
-    app.callFunction({ session, name: input.functionName, input: input.input }),
+  .handle(({ app, session, input, signal }) =>
+    app.callFunction({ session, name: input.functionName, input: input.input, signal }),
   )
 
   .get("/api/staff-access/ops/organizations", "listStaffAccessOrganizations")
@@ -156,4 +162,48 @@ export const staffAccessRest = defineRestRouter(StaffAccessApi)
   .withPermission("opsSuspend:create", OPS_PLATFORM)
   .withOutput(staffAccessSuspendAnswerSchema)
   .handle(({ app, session, input }) => app.suspendAccount({ session, body: input }))
+
+  .post("/api/staff-access/ops/banned-email-domains", "banStaffAccessEmailDomains")
+  .keepsRecords()
+  .withoutAudit(
+    "the trail row is written before it runs; the ban row names the approving operator and request",
+  )
+  .withInput(staffAccessBanDomainBodySchema)
+  .withPermission("opsBanDomain:create", OPS_PLATFORM)
+  .withOutput(staffAccessBanDomainAnswerSchema)
+  .handle(({ app, session, input }) => app.banEmailDomains({ session, body: input }))
+
+  .post("/api/staff-access/ops/feature-flag-rules", "setStaffAccessFeatureFlagRule")
+  .keepsRecords()
+  .withoutAudit(
+    "the trail row is written before it runs; the flag row names the approving operator",
+  )
+  .withInput(staffAccessFeatureFlagRuleBodySchema)
+  .withPermission("opsFeatureFlag:update", OPS_PLATFORM)
+  .withOutput(staffAccessFeatureFlagRuleAnswerSchema)
+  .handle(({ app, session, input }) => app.setFeatureFlagRule({ session, body: input }))
+
+  .post("/api/staff-access/ops/plus-address-domains", "allowStaffAccessPlusAddressDomains")
+  .keepsRecords()
+  .withoutAudit(
+    "the trail row is written before it runs; the allowlist row names the approving operator and request",
+  )
+  .withInput(staffAccessPlusDomainBodySchema)
+  .withPermission("opsPlusDomain:manage", OPS_PLATFORM)
+  .withOutput(staffAccessPlusDomainAnswerSchema)
+  .handle(({ app, session, input }) =>
+    app.changePlusAddressDomains({ session, change: "allow", body: input }),
+  )
+
+  .delete("/api/staff-access/ops/plus-address-domains", "removeStaffAccessPlusAddressDomains")
+  .withoutConfirmation(
+    "the operator's passkey already approved removing exactly these domains, once",
+  )
+  .withoutAudit("the trail row is written before it runs; the session ends with this one change")
+  .withInput(staffAccessPlusDomainBodySchema)
+  .withPermission("opsPlusDomain:manage", OPS_PLATFORM)
+  .withOutput(staffAccessPlusDomainAnswerSchema)
+  .handle(({ app, session, input }) =>
+    app.changePlusAddressDomains({ session, change: "remove", body: input }),
+  )
   .build();

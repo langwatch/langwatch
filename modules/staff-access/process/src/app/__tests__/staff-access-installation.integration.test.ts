@@ -7,6 +7,7 @@ import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthApi } from "@langwatch/auth-contract";
 import { CodingAgentApi } from "@langwatch/coding-agent-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
@@ -18,6 +19,7 @@ import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { LangyApi } from "@langwatch/langy-contract";
+import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { OpsApi } from "@langwatch/ops-contract";
@@ -30,6 +32,7 @@ import { PromptApi } from "@langwatch/prompt-contract";
 import { ScenarioApi } from "@langwatch/scenario-contract";
 import { StaffAccessApi } from "@langwatch/staff-access-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { TopicApi } from "@langwatch/topic-contract";
 import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
@@ -70,6 +73,7 @@ async function boot(role: "api" | "worker") {
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
       testPeer({ token: CodingAgentApi, instance: createApiFixture<CodingAgentApi>() }),
       testPeer({ token: GatewayApi, instance: createApiFixture<GatewayApi>() }),
+      testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
       testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
       testPeer({ token: EvaluationApi, instance: createApiFixture<EvaluationApi>() }),
@@ -78,8 +82,10 @@ async function boot(role: "api" | "worker") {
       testPeer({ token: InstantEvalApi, instance: createApiFixture<InstantEvalApi>() }),
       testPeer({ token: ScenarioApi, instance: createApiFixture<ScenarioApi>() }),
       testPeer({ token: MonitorApi, instance: createApiFixture<MonitorApi>() }),
+      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({ token: DataRetentionApi, instance: createApiFixture<DataRetentionApi>() }),
       testPeer({ token: ExperimentApi, instance: createApiFixture<ExperimentApi>() }),
+      testPeer({ token: TopicApi, instance: createApiFixture<TopicApi>() }),
       testPeer({ token: EvaluatorApi, instance: createApiFixture<EvaluatorApi>() }),
       testPeer({ token: PromptApi, instance: createApiFixture<PromptApi>() }),
       testPeer({ token: DatasetApi, instance: createApiFixture<DatasetApi>() }),

@@ -4,6 +4,11 @@
 /
 /agent-testing
 /agent-testing/authenticated-agents
+/agent-testing/best-practices/overview
+/agent-testing/best-practices/parameters-and-suites
+/agent-testing/best-practices/running-and-ci
+/agent-testing/best-practices/test-data
+/agent-testing/best-practices/writing-scenarios
 /agent-testing/compare-agents
 /agent-testing/connect-your-agent
 /agent-testing/environments
@@ -19,6 +24,7 @@
 /agent-testing/run-from-ci
 /agent-testing/run-parameters
 /agent-testing/run-plans
+/agent-testing/scenario-connector
 /agent-testing/scenarios
 /agent-testing/scenarios-in-code
 /agent-testing/setup-and-teardown-hooks
@@ -421,8 +427,10 @@
 /api-reference/members/update-member
 /api-reference/model-providers
 /api-reference/model-providers/list-model-providers
+/api-reference/model-providers/list-organization
 /api-reference/model-providers/overview
 /api-reference/model-providers/update-model-providers
+/api-reference/model-providers/update-organization
 /api-reference/monitors
 /api-reference/monitors/action-toggle
 /api-reference/monitors/create-monitors
@@ -652,6 +660,7 @@
 /coding-agents/github-copilot-cli
 /coding-agents/grok-cli
 /coding-agents/headless-and-ci
+/coding-agents/measure-pull-requests
 /coding-agents/openai-codex
 /coding-agents/opencode
 /coding-agents/overview
@@ -671,6 +680,9 @@
 /cookbooks/evaluating-multi-turn-conversations
 /cookbooks/finetuning-agents
 /cookbooks/finetuning-embedding-models
+/cookbooks/scenario-testing-hybrid
+/cookbooks/scenario-testing-in-code
+/cookbooks/scenario-testing-in-the-app
 /cookbooks/tool-selection
 /cookbooks/vector-vs-hybrid-search
 /datasets
@@ -724,6 +736,11 @@
 /features/instant-evals/questions
 /features/instant-evals/results
 /features/instant-evals/targets
+/features/langwatchql/common-questions
+/features/langwatchql/extraction-functions
+/features/langwatchql/first-query
+/features/langwatchql/limits-and-cost
+/features/langwatchql/overview
 /features/querying-your-data
 /features/topic-clustering
 /features/webhooks
@@ -899,6 +916,7 @@
 /platform/api-keys
 /platform/audit-log
 /platform/command-bar
+/platform/data-deletion
 /platform/data-privacy
 /platform/data-retention
 /platform/members-and-teams

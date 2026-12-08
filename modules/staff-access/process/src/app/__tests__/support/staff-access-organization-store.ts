@@ -1,6 +1,6 @@
 /**
- * The organization module installed for real over the Postgres test database, so a fleet scan
- * pages its ids in the database's collation and counts seats from rows (ADR-202, 2026-12-02).
+ * The organization module installed for real with the user module as its peer, over the Postgres
+ * test database (a fleet scan pages ids in its collation, ADR-202) or over memory (ADR-218).
  */
 import { randomBytes } from "node:crypto";
 
@@ -16,6 +16,7 @@ import { createApp } from "@langwatch/process";
 import {
   aesEncryption,
   memoryObjectStorage,
+  memoryStores,
   type StoresMemberSource,
 } from "@langwatch/process-stores";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
@@ -23,9 +24,10 @@ import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
+import { userProcessModule } from "@langwatch/user-process";
 
 /** The organization module's `OrganizationApi`, booted over `prisma`; stop the runtime after. */
-export async function organizationsOver({ prisma }: { prisma: PrismaClient }) {
+export function organizationsOver({ prisma }: { prisma: PrismaClient }) {
   const members: Record<string, unknown> = {
     prisma,
     encryption: aesEncryption(randomBytes(32)),
@@ -34,17 +36,23 @@ export async function organizationsOver({ prisma }: { prisma: PrismaClient }) {
     objectStorage: memoryObjectStorage(),
     eventReadSeat: createApiFixture<EventReadSeat>({}, "eventReadSeat (unread by a scan)"),
   };
-  const stores: StoresMemberSource = {
-    tier: "live",
-    order: Object.keys(members),
-    read: (name) => members[name],
-  };
+  return organizationsOn({
+    stores: { tier: "live", order: Object.keys(members), read: (name) => members[name] },
+  });
+}
+
+/** The organization module over its memory repositories: the real services, no database. */
+export function organizationsInMemory() {
+  return organizationsOn({ stores: memoryStores() });
+}
+
+async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
   const secrets = SecretsResolver.over(SecretsChain.start({ environment: {} }));
   const runtime = await createApp({
     role: "api",
     secrets: (owner, declared) => secrets.scopeTo(owner, declared),
   })
-    .withModules([organizationProcessModule])
+    .withModules([organizationProcessModule, userProcessModule])
     .withStores(stores)
     .withEventing(
       new EventSourcing({
@@ -56,9 +64,28 @@ export async function organizationsOver({ prisma }: { prisma: PrismaClient }) {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
-        signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },
+        signUp: {
+          mode: "open",
+          allowedDomains: [],
+          adminEmails: [],
+          disposableEmails: undefined,
+          screening: undefined,
+          screeningModel: undefined,
+          screeningPromptProject: undefined,
+          companySeriesWindowHours: 48,
+          companySeriesMinMatches: 2,
+          runnerGate: true,
+          restrictEmailAliases: false,
+        },
         publicBaseUrl: undefined,
+        gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },
         isSaas: false,
+      },
+      user: {
+        publicBaseUrl: undefined,
+        passkeysEnabled: false,
+        mfaEnrollmentOpen: false,
+        localPasswords: false,
       },
     })
     .provide({
@@ -68,6 +95,18 @@ export async function organizationsOver({ prisma }: { prisma: PrismaClient }) {
       identity: createApiFixture(),
       notification: createApiFixture<NotificationService>(),
       role: createApiFixture(),
+      auth: createApiFixture(),
+      "stored-object": createApiFixture(),
+      // The sign-up decision model's channel binds here; no scan asks it.
+      "instant-eval-judge": createApiFixture({}, "InstantEvalJudgeApi"),
+      // The sign-up decision prompt's channel binds here; no scan asks it.
+      prompt: createApiFixture({}, "PromptApi"),
+      // The sign-up screening's trace channel binds here; no scan asks it.
+      trace: createApiFixture({}, "TraceApi"),
+      licensing: createApiFixture({
+        isPlatformSsoLicensed: async () => true,
+        getPlatformSsoLicence: async () => "licensed",
+      }),
     })
     .boot();
   return { organizations: runtime.service(OrganizationApi), stop: () => runtime.stop() };

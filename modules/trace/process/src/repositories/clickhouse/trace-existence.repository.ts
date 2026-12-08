@@ -1,7 +1,11 @@
 /**
  * Set membership over trace_summaries without dedup via TenantId-first predicate.
  */
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import {
+  type ClickHouseQueryClient,
+  removedTraceKeys,
+  withoutRemovedTraces,
+} from "@langwatch/clickhouse-client";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { TraceCost, TracePresence, TraceUsageCount } from "@langwatch/trace-contract";
 import { z } from "zod";
@@ -60,6 +64,7 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
               WHERE TenantId = {tenantId:String}
                 AND TraceId IN ({traceIds:Array(String)})
                 {{idBound:trace_summaries.TraceId:traceIds}}
+                AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
             `,
         query_params: { tenantId: projectId, traceIds: [...traceIds] },
         format: "JSONEachRow",
@@ -109,7 +114,8 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
           SELECT DISTINCT TenantId FROM ${table}
           WHERE TenantId IN ({tenantIds:Array(String)})
             AND TraceId = {traceId:String}
-            {{idBound:${table}.TraceId:traceId}}`,
+            {{idBound:${table}.TraceId:traceId}}
+            AND ${withoutRemovedTraces("TenantId IN ({tenantIds:Array(String)})")}`,
         params: { tenantIds, traceId },
         // A ready index's miss means absent; a hit is still confirmed on the source.
         idBound: { onMiss: "none" },
@@ -118,6 +124,30 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
     };
     const holders = await Promise.all([holdersIn("trace_summaries"), holdersIn("stored_spans")]);
     return [...new Set(holders.flat())];
+  }
+
+  /** The projects of a tenant set holding a trace whose latest removal is not a restore. */
+  async findProjectsHoldingRemovedTraces({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<string[]> {
+    const tenantIds = [...new Set(projectIds)];
+    const [firstTenantId] = tenantIds;
+    if (firstTenantId === undefined) return [];
+    const clickhouse = this.clickhouse;
+    if (clickhouse === undefined) {
+      throw new Error("No ClickHouse member was composed for a read over a tenant set");
+    }
+    const result = await clickhouse.query({
+      tenantId: firstTenantId,
+      tenantIds,
+      table: "trace_removals",
+      // ID_BOUND_SKIP: a scan of the small removals table, not a by-id read.
+      sql: `SELECT DISTINCT TenantId FROM (${removedTraceKeys({ tenantPredicate: "TenantId IN ({tenantIds:Array(String)})" })})`,
+      params: { tenantIds },
+    });
+    return tenantIdRowsSchema.parse(result.rows).map((row) => row.TenantId);
   }
 
   async findTraceCosts({

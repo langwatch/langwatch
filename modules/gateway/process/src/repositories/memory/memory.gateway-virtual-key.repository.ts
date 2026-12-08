@@ -2,6 +2,8 @@ import {
   identityPatchData,
   type GatewayVirtualKeyRecord,
   type GatewayVirtualKeyScope,
+  type VirtualKeyProviderCredentialKeys,
+  type VirtualKeyProviderCredentialSummary,
   type VirtualKeyPurpose,
 } from "@langwatch/gateway-contract";
 import { nowInstant, Temporal, type Instant } from "@langwatch/time";
@@ -11,6 +13,7 @@ import {
   type CreateGatewayVirtualKeyInput,
   type GatewayLicensedKey,
   type GatewayRecentlyUsedKey,
+  type GatewayVirtualKeyOpsRow,
   type SetGatewayVirtualKeyDisabledInput,
   type UpdateGatewayVirtualKeyInput,
 } from "../gateway-virtual-key.repository.ts";
@@ -87,6 +90,49 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       .map((key) => this.#joined(key));
   }
 
+  async findByIdsInOrganization(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<GatewayVirtualKeyRecord[]> {
+    return this.#oldestFirst(
+      (key) => key.organizationId === input.organizationId && input.ids.includes(key.id),
+    );
+  }
+
+  async findRefsForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<{ id: string; createdAt: Instant }[]> {
+    return this.#oldestFirst(
+      (key) =>
+        key.organizationId === input.organizationId &&
+        (key.traceProjectId === input.projectId ||
+          key.scopes.some(
+            (scope) => scope.scopeType === "PROJECT" && scope.scopeId === input.projectId,
+          )),
+    ).map((key) => ({ id: key.id, createdAt: key.createdAt }));
+  }
+
+  async findOpsRowsByIds(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsRow[]> {
+    return this.#oldestFirst((key) => input.ids.includes(key.id)).map((key) => ({
+      id: key.id,
+      organizationId: key.organizationId,
+      name: key.name,
+      status: key.status,
+      purpose: key.purpose,
+      createdAt: key.createdAt,
+      revokedAt: key.revokedAt,
+      disabledAt: key.disabledAt,
+      principalUserId: key.principalUserId,
+      traceProjectId: key.traceProjectId,
+      scopes: key.scopes
+        .map(({ scopeType, scopeId }) => ({ scopeType, scopeId }))
+        .toSorted(
+          (a, b) => a.scopeType.localeCompare(b.scopeType) || a.scopeId.localeCompare(b.scopeId),
+        ),
+    }));
+  }
+
   async findAllInOrganization(organizationId: string): Promise<GatewayVirtualKeyRecord[]> {
     return this.#newestFirst(
       (key) => key.organizationId === organizationId && key.purpose === "USER",
@@ -107,7 +153,10 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       (key) =>
         input.organizationIds.includes(key.organizationId) &&
         key.revokedAt === null &&
-        (key.createdById === input.userId || key.principalUserId === input.userId),
+        key.purpose === "USER" &&
+        (key.createdById === input.userId ||
+          key.principalUserId === input.userId ||
+          key.lineageUserId === input.userId),
     );
   }
 
@@ -182,6 +231,8 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       hashedSecret: input.hashedSecret,
       displayPrefix: input.displayPrefix,
       principalUserId: input.principalUserId ?? null,
+      lineageUserId: input.lineageUserId ?? null,
+      lineageApiKeyId: input.lineageApiKeyId ?? null,
       traceProjectId: input.traceProjectId ?? null,
       config: structuredClone(input.config),
       revision: 1n,
@@ -195,6 +246,10 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       lastUsedAt: null,
       routingPolicyId: input.routingPolicyId ?? null,
       routingMode: input.routingMode ?? "NONE",
+      providerCredential: input.providerCredential
+        ? this.#storeCredential(input.id, input.providerCredential)
+        : null,
+      hasProviderCredential: Boolean(input.providerCredential),
       scopes: input.scopes.map(({ scopeType, scopeId }) => ({ scopeType, scopeId })),
       principalUser: null,
       routingPolicy: null,
@@ -231,8 +286,46 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
       traceProjectId: input.traceProjectId,
       routingMode: input.routingMode,
+      ...(input.providerCredential === undefined
+        ? {}
+        : {
+            providerCredential: this.#writeCredential(input.id, input.providerCredential),
+            hasProviderCredential: input.providerCredential !== null,
+          }),
       revision: key.revision + 1n,
     }));
+  }
+
+  async findProviderCredentialKeys(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<VirtualKeyProviderCredentialKeys | null> {
+    const key = this.store.virtualKeys.get(input.id);
+    if (key?.organizationId !== input.organizationId) return null;
+    const keys = this.store.providerCredentials.get(input.id);
+    return keys ? structuredClone(keys) : null;
+  }
+
+  #writeCredential(
+    id: string,
+    keys: VirtualKeyProviderCredentialKeys | null,
+  ): VirtualKeyProviderCredentialSummary | null {
+    if (keys) return this.#storeCredential(id, keys);
+    this.store.providerCredentials.delete(id);
+    return null;
+  }
+
+  #storeCredential(
+    id: string,
+    keys: VirtualKeyProviderCredentialKeys,
+  ): VirtualKeyProviderCredentialSummary {
+    this.store.providerCredentials.set(id, structuredClone(keys));
+    return {
+      kind: keys.kind,
+      baseUrl: keys.baseUrl,
+      models: keys.models ? [...keys.models] : null,
+      updatedAt: nowInstant().toString(),
+    };
   }
 
   async findRoutingPolicyOwner(input: {
@@ -286,6 +379,36 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       revokedById: input.revokedById,
       previousHashedSecret: null,
       previousSecretValidUntil: null,
+      providerCredential: this.#writeCredential(input.id, null),
+      hasProviderCredential: false,
+      revision: key.revision + 1n,
+    }));
+  }
+
+  async clearProviderCredential(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<GatewayVirtualKeyRecord> {
+    return this.#replace(input, () => ({
+      providerCredential: this.#writeCredential(input.id, null),
+      hasProviderCredential: false,
+    }));
+  }
+
+  async reactivateManaged(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<GatewayVirtualKeyRecord> {
+    const purpose = this.store.virtualKeys.get(input.id)?.purpose;
+    if (purpose !== "LANGWATCH_MODELS") {
+      throw new MemoryGatewayRowNotFoundError("virtual key", input.id);
+    }
+    return this.#replace(input, (key) => ({
+      status: "ACTIVE",
+      revokedAt: null,
+      revokedById: null,
+      disabledAt: null,
+      disabledReason: null,
       revision: key.revision + 1n,
     }));
   }
@@ -373,6 +496,17 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     this.store.virtualKeys.set(id, { ...key, lastUsedAt: at, updatedAt: nowInstant() });
   }
 
+  #oldestFirst(keep: (key: GatewayVirtualKeyRecord) => boolean): GatewayVirtualKeyRecord[] {
+    return this.#keys()
+      .filter(keep)
+      .toSorted(
+        (left, right) =>
+          Temporal.Instant.compare(left.createdAt, right.createdAt) ||
+          left.id.localeCompare(right.id),
+      )
+      .map((key) => this.#joined(key));
+  }
+
   #keys(): GatewayVirtualKeyRecord[] {
     return [...this.store.virtualKeys.values()];
   }
@@ -391,6 +525,9 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     return {
       ...key,
       scopes: key.scopes.map((scope) => ({ ...scope })),
+      ...(key.providerCredential
+        ? { providerCredential: structuredClone(key.providerCredential) }
+        : {}),
       principalUser: user ? { id: user.id, name: user.name, email: user.email } : null,
       routingPolicy: policy
         ? {

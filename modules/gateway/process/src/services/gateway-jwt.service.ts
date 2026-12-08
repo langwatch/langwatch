@@ -30,6 +30,8 @@ export type GatewayJwtClaims = {
    *  key omits the claim and a license entitled to nothing sends `[]`: omitted, not null,
    *  because null would decode the same way the empty array does. */
   connect_services?: string[];
+  /** A LangWatch API key's managed model key: only the LangWatch models (ruling 2). */
+  langwatch_models_only?: boolean;
 };
 
 /** What a caller hands the signer: the identity claims, plus the key's own
@@ -38,6 +40,8 @@ export type GatewayJwtClaims = {
 export type GatewayJwtSubject = Omit<GatewayJwtClaims, "vk_expires_at" | "secret_valid_until"> & {
   notAfter?: Instant | null;
   secretNotAfter?: Instant | null;
+  /** Ends the token alone, with no claim, so the gateway re-resolves instead of ending the key. */
+  tokenNotAfter?: Instant | null;
 };
 
 /**
@@ -59,7 +63,7 @@ export class GatewayJwtService {
    *  expiration, whichever comes first. A caller skipping the resolve-key
    *  expiry check still gets a one-second floor rather than `exp <= iat`,
    *  since some verifiers reject that as malformed rather than expired. */
-  sign({ notAfter, secretNotAfter, ...identity }: GatewayJwtSubject): {
+  sign({ notAfter, secretNotAfter, tokenNotAfter, ...identity }: GatewayJwtSubject): {
     jwt: string;
     expiresAt: number;
   } {
@@ -69,7 +73,8 @@ export class GatewayJwtService {
     const secretValidUntil = secretNotAfter
       ? Math.floor(secretNotAfter.epochMilliseconds / 1000)
       : null;
-    const ends = [issuedAt + TTL_SECONDS, keyExpiresAt, secretValidUntil].filter(
+    const tokenEnd = tokenNotAfter ? Math.floor(tokenNotAfter.epochMilliseconds / 1000) : null;
+    const ends = [issuedAt + TTL_SECONDS, keyExpiresAt, secretValidUntil, tokenEnd].filter(
       (at): at is number => at !== null,
     );
     const expiresAt = Math.max(issuedAt + 1, Math.min(...ends));

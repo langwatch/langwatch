@@ -37,6 +37,8 @@ export class SimulationRunsApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "SimulationRunsApiError";
@@ -51,15 +53,16 @@ export class SimulationRunsApiService {
   }
 
   private handleApiError(operation: string, error: unknown, response?: Response): never {
+    const resolvedStatus = response?.status ?? extractStatusFromResponse(error);
     const message = formatApiErrorForOperation({
       operation: operation,
       error: error,
       options: {
-        status: response?.status ?? extractStatusFromResponse(error),
+        status: resolvedStatus,
       },
     });
     throwIfHandledError({ operation, error, message });
-    throw new SimulationRunsApiError(message, operation, error);
+    throw new SimulationRunsApiError(message, operation, error, resolvedStatus);
   }
 
   async getAll(params?: SimulationRunsListParams): Promise<SimulationRunsListResponse> {

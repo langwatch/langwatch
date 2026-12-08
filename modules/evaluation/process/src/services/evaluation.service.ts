@@ -19,6 +19,8 @@ import {
   type EvaluationRunLookup,
   type EvaluatorOutcomeCount,
   type EvaluatorOutcomeCountQuery,
+  type EvaluatorProjectUsageList,
+  type EvaluatorProjectUsageQuery,
   type EvaluatorTypeUsage,
   type EvaluatorTypeUsageQuery,
   type MonitorPerformanceQuery,
@@ -228,5 +230,11 @@ export class EvaluationService {
 
   countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]> {
     return this.evaluatorOutcomes.countEvaluatorUsageByType(input);
+  }
+
+  countEvaluatorRunsByProject(
+    input: EvaluatorProjectUsageQuery,
+  ): Promise<EvaluatorProjectUsageList> {
+    return this.evaluatorOutcomes.countEvaluatorRunsByProject(input);
   }
 }

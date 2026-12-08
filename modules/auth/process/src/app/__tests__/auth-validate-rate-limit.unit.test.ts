@@ -58,6 +58,7 @@ function withRateLimits(
     signUpTokens: memory.signUpTokens,
     signInLocks: memory.signInLocks,
     rateLimits,
+    blockedSignUps: memory.blockedSignUps,
     betterAuthStorage: memory.betterAuthStorage,
     betterAuthSecondaryStorage: memory.betterAuthSecondaryStorage,
     betterAuthHooks: memory.betterAuthHooks,

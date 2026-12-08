@@ -744,6 +744,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       LastReportAt: { source: "lastReportAt" },
       ReportedCostNanoUsd: { source: "reportedCostNanoUsd", access: { allOf: ["cost:view"] } },
       ReportCount: { source: "reportCount" },
+      erasurePending: "omit", // internal erasure bookkeeping (ADR-217)
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },
@@ -1105,6 +1106,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       FallbackPriorityGlobal: { source: "fallbackPriorityGlobal" },
       LangySkipPermissionsModels: { source: "langySkipPermissionsModels", content: "output" },
       lastListedModelIds: "omit", // bookkeeping for the model import on save
+      lineageUserId: "omit", // credential lineage, read by the standing check (ADR-210)
+      lineageApiKeyId: "omit", // credential lineage, read by the standing check (ADR-210)
       HealthStatus: { source: "healthStatus" },
       CircuitOpenedAt: { source: "circuitOpenedAt" },
       LastHealthCheckAt: { source: "lastHealthCheckAt" },
@@ -1177,6 +1180,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       ProjectSlug: { source: "slug" },
       apiKey: "omit", // secret
       legacyApiKeyLastUsedAt: "omit", // operator column for retiring legacy keys
+      apiKeyHash: "omit", // digest of a secret
       lwqlKey: "omit", // secret
       TeamId: { source: "teamId" },
       Language: { source: "language", content: "output" },
@@ -1623,6 +1627,9 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       LicenseInstanceId: { source: "licenseInstanceId" },
       LicenseExpiresAt: { source: "licenseExpiresAt" },
       licenseId: "omit", // not offered until gateway decides how its licence columns read
+      lineageUserId: "omit", // credential lineage, read by the standing check (ADR-210)
+      lineageApiKeyId: "omit", // credential lineage, read by the standing check (ADR-210)
+      providerCredential: "omit", // secret, a sealed provider credential
     },
   }),
   webhook_endpoint_deliveries: defineTableCatalogue({

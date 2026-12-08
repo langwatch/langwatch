@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./sign-up-decision-question": {
+      "types": "./dist/sign-up-decision-question.d.ts",
+      "default": "./src/sign-up-decision-question.ts"
     }
   },
   "scripts": {

@@ -1,4 +1,4 @@
-import { HandledError } from "@langwatch/handled-error";
+import { HandledError, remediation } from "@langwatch/handled-error";
 
 /** The scope a rule was aimed at is not there to hang a rule on. */
 export class ScopeTargetNotFoundError extends HandledError {
@@ -87,5 +87,68 @@ export class DepartmentScopeOwnershipUnavailableError extends HandledError {
       { httpStatus: 400 },
     );
     this.name = "DepartmentScopeOwnershipUnavailableError";
+  }
+}
+
+/** A public PII call before any organization admin accepted the PII Redaction 1 price. */
+export class PiiPriceNotAcceptedError extends HandledError {
+  declare readonly code: "pii_price_not_accepted";
+
+  constructor() {
+    super(
+      "pii_price_not_accepted",
+      "An organization admin must accept the PII Redaction 1 price before PII calls run.",
+      { httpStatus: 403 },
+    );
+    this.name = "PiiPriceNotAcceptedError";
+  }
+}
+
+/** The PII model gave no usable answer, failed or is off; nothing was charged, so a retry may. */
+export class PiiModelUnansweredError extends HandledError {
+  declare readonly code: "hosted_service_unavailable";
+
+  constructor(message = "The PII model answered no redacted text; retry the call.") {
+    super("hosted_service_unavailable", message, {
+      httpStatus: 503,
+      fault: "provider",
+    });
+    this.name = "PiiModelUnansweredError";
+  }
+}
+
+/**
+ * The PII evaluator and guardrail run on the PII model (ADR-213), which needs a paid plan on
+ * Cloud and the Enterprise licence self-hosted. The organization can act: upgrade.
+ */
+export class PiiModelPlanRequiredError extends HandledError {
+  declare readonly code: "pii_model_plan_required";
+
+  constructor({ selfHosted }: { selfHosted: boolean }) {
+    super(
+      "pii_model_plan_required",
+      selfHosted
+        ? "PII detection runs on the LangWatch PII model, which needs an Enterprise licence."
+        : "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+      { httpStatus: 402, fault: "customer", ...remediation("pii_model_plan_required") },
+    );
+    this.name = "PiiModelPlanRequiredError";
+  }
+}
+
+/**
+ * An evaluator, guardrail or API text over the PII model's limit (`PII_MODEL_MAX_TEXT_CHARACTERS`).
+ * The caller can act: send a shorter text.
+ */
+export class PiiTextTooLongError extends HandledError {
+  declare readonly code: "pii_text_too_long";
+
+  constructor({ maxCharacters }: { maxCharacters: number }) {
+    super(
+      "pii_text_too_long",
+      `PII detection takes at most ${maxCharacters.toLocaleString("en-US")} characters per text.`,
+      { httpStatus: 413, fault: "customer", ...remediation("pii_text_too_long") },
+    );
+    this.name = "PiiTextTooLongError";
   }
 }

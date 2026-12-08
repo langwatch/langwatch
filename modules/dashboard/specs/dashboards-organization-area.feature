@@ -133,6 +133,22 @@ Feature: Organization-wide Dashboards area
     Then it opens in the Coding agents chrome too, not in LLM Ops
     # Evidence: haven browser screenshots of both boards in the Coding agents sidebar, light and dark
 
+  # A personal project is in view only while the address names it: it is never remembered, since
+  # organization pages write against the remembered project (personal-workspace-not-ambient-context).
+  # So a board in it opens at the personal project's own address, never at "/dashboards/<id>".
+  @integration
+  Scenario: A board in my personal project opens at my personal project's address
+    Given I was last working in the project "Shop"
+    When I make a board with the Coding agents sidebar's "+" while my personal project is in view
+    Then the new board opens at "/<my personal project>/dashboards/new", not "/dashboards/new"
+    When I make a board in the Dashboards library and pick my personal project for it
+    Then the new board opens at "/<my personal project>/dashboards/new" too
+    When I open "/dashboards/<id>" of a board stored in my personal project, from any link
+    Then the address moves to "/<my personal project>/dashboards/<id>", its query kept
+    And the browser title, the top bar and the board's reads are about my personal project
+    And "Shop" is still the project I last used
+    # Evidence: haven browser screenshots of the board in the Coding agents chrome, light and dark
+
   # D2 (owner defaults, 2026-11-23): an LLM Ops board with no project reads the project in view,
   # switched from the LLM Ops top bar; Gateway and Governance boards read organization data.
   @integration @unimplemented
@@ -1045,3 +1061,43 @@ Feature: Organization-wide Dashboards area
     Then the page opens in LLM Ops with its project chip, as before this change, and not as a not-found page or the Dashboards area
     And a board of that project at "/dashboards/dashboards/<id>" stays a project board in that project's Dashboards area
     # Evidence: the shell drawing the page with the flag off and on
+
+  # ---- A new board stays in the area it was made in ----
+  @integration
+  Scenario: Building a widget myself on a new board from Dashboards keeps me in Dashboards
+    Given I made a new board from "/dashboards" and it is still an unsaved draft
+    When I choose "I'll build it myself"
+    Then the board is stored and the address is replaced with "/dashboards/<id>"
+    And the Dashboards chrome stays, whatever the board's home product
+    And I am not moved to another area
+    # Evidence: the history writes and the chrome after the store
+
+  @integration
+  Scenario: A Project board stored from Dashboards puts its project in view
+    Given I made a new Project board for another project from "/dashboards"
+    When the draft is stored and the address is replaced with "/dashboards/<id>"
+    Then the Dashboards chrome stays and the page is not blanked
+    And the board's project is put in view
+    # Evidence: the chrome, the page and the project remembered after the store
+
+  @integration
+  Scenario: Back from a new board's draft opens an older board in its own product
+    Given I had a board homed in another product open, then opened a new board's draft
+    When I go back to the older board, with or without reloading the draft first
+    Then it opens in its own product, as before this change
+    # Evidence: the chrome after Back
+
+  @integration
+  Scenario: The widget editor stays open when the draft is stored
+    Given I made a new board from "/dashboards" and chose "I'll build it myself"
+    When the draft is stored
+    Then the widget editor is still open and the page is never blanked
+    # Evidence: the editor and page present throughout the store
+
+  @unit
+  Scenario: A board Langy creates from Dashboards opens in Dashboards
+    Given I am reading a page under "/dashboards" and Langy creates a board
+    When the server answers with the board's project address
+    Then I am taken to "/dashboards/<id>", not to the project's address
+    And a reader in a project's Dashboards area is still taken to the project's address
+    # Evidence: the destination for each reader

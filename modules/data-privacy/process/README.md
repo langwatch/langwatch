@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:60`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:68`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -102,12 +102,36 @@ Records an organization admin's acceptance of the PII Redaction Model's price, w
 acceptPiiRedactionModel(input: { organizationId: string } & DataPrivacyCallerInput): Promise<void>;
 ```
 
+#### `detectPii`
+
+A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin accepted the price, then priced per character once per `requestKey`.
+
+```typescript
+detectPii(input: PiiCallInput): Promise<PiiDetection>;
+```
+
+#### `redactPii`
+
+As `detectPii`, answering the text with each entity replaced by its type marker.
+
+```typescript
+redactPii(input: PiiCallInput): Promise<PiiRedaction>;
+```
+
 #### `dropsAnyContent`
 
 True when this project's resolved policy drops any span content at all — the interlock the ingest edge checks before externalizing inline media, so bytes are never stored for content the policy will discard.
 
 ```typescript
 dropsAnyContent(input: { projectId: string }): Promise<boolean>;
+```
+
+#### `countPiiRedactionOutcomes`
+
+Every organization's tallied PII redaction model outcomes per UTC day over the range.
+
+```typescript
+countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
 ```
 
 #### `redactLog`
@@ -128,6 +152,22 @@ Redacts the span and its resource in place, at the level the ingest resolved.
 
 ```typescript
 redactSpan(input: { span: OtlpSpan; resource: OtlpResource | null; piiRedactionLevel: DataPrivacyPiiRedactionLevel; tenantId: string; }): Promise<void>;
+```
+
+#### `evaluatePiiOnModel`
+
+Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a paid plan. `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
+
+```typescript
+evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
+```
+
+#### `getPiiEvaluationAccess`
+
+Whether the project's organization can run the PII evaluator, for the picker (ADR-213).
+
+```typescript
+getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
 ```
 
 #### `dropSpanContent`
@@ -203,10 +243,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:35`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:146`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:148`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:149`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:150`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:155`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:157`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:158`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:159`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:11` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:16` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:18` |
