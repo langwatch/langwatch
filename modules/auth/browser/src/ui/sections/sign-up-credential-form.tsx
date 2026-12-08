@@ -9,6 +9,7 @@ import { z } from "zod";
 import { authApi as api } from "../../behavior/auth-api.ts";
 import { signIn } from "../../behavior/auth-client.tsx";
 import { forgetHeldAddressProof } from "../../behavior/held-address-proof.ts";
+import { useAuthHumanCheck } from "../../behavior/use-auth-human-check.ts";
 import { usePublicEnv } from "../../behavior/use-public-env.ts";
 import { applyHandledErrorToForm } from "../../model/apply-handled-error-to-form.ts";
 import { authFailureMessage } from "../../model/auth-failure-message.ts";
@@ -22,6 +23,7 @@ import "../elements/auth-front-door.css";
 import { FrontDoorField } from "../elements/front-door-field.tsx";
 import { FrontDoorPrimaryButton } from "../elements/front-door-primary-button.tsx";
 import { HandledErrorAlert } from "../elements/handled-error-alert.tsx";
+import { HumanCheckWidget } from "../elements/human-check-widget.tsx";
 import { PasswordInput } from "../elements/password-input.tsx";
 import { PasskeySignUpButton } from "./passkey-sign-up-button.tsx";
 import { MethodDivider } from "./sign-in-method-picker.tsx";
@@ -116,6 +118,8 @@ export function SignUpCredentialForm({
   // cannot honour.
   const publicEnv = usePublicEnv();
   const offersPasskeys = addressConfirmed && publicEnv.data?.PASSKEYS_ENABLED === true;
+  // Signing the new account in is a password sign-in, so it carries its own token (ADR-211 v6).
+  const humanCheck = useAuthHumanCheck();
 
   const onSubmit = async (values: SignUpValues) => {
     setSubmitError(null);
@@ -149,6 +153,7 @@ export function SignUpCredentialForm({
         email,
         password: values.password,
         callbackUrl,
+        challengeToken: await humanCheck.takeToken(),
       });
       leaving = response?.ok === true;
       message =
@@ -264,6 +269,7 @@ export function SignUpCredentialForm({
         {/* Arrives with the confirmation. Before that the passkey button IS
             the call to action, and a second primary button under an empty
             field only competes with it. */}
+        <HumanCheckWidget widget={humanCheck.widget} />
         {isChoosingPassword ? (
           <FrontDoorPrimaryButton type="submit" isBusy={register.isPending || isSigningIn}>
             Create account

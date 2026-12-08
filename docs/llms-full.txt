@@ -79217,7 +79217,7 @@ The AI Gateway uses three more secrets, `LW_GATEWAY_INTERNAL_SECRET`, `LW_GATEWA
 | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS` | How many hours back the company-name check looks for other people's company names that differ from a new or renamed company's name only by its number. A person's own earlier names, and the same name from other people, never count. Lower it if long-lived numbered company names are flagged; raise it to catch slower series. Read only while `SIGN_UP_SCREENING` is `watch` or `enforce`. | `48` |
 | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES` | How many such company names inside that window make a series. A series leaves the account unsure: `watch` records it, `enforce` holds the account until staff accept it in Ops. Raise it if real companies are flagged. | `2` |
 | `SIGN_UP_RESTRICT_EMAIL_ALIASES` | `true` turns on one account per inbox (see below). It needs an enterprise licence; without one the rule stays off. Existing accounts are not affected. | `false` |
-| `TURNSTILE_SITE_KEY` | The site key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. With `TURNSTILE_SECRET_KEY` also set, the sign-up page shows a challenge and a confirmation link is sent only after the person passes it. See [A human check on sign-up](#a-human-check-on-sign-up). | - |
+| `TURNSTILE_SITE_KEY` | The site key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. With `TURNSTILE_SECRET_KEY` also set, the sign-up page shows a challenge and a confirmation link is sent only after the person passes it, and password and social sign-in pass the same check. See [A human check on sign-up](#a-human-check-on-sign-up). | - |
 | `TURNSTILE_SECRET_KEY` | The Turnstile widget's secret key, which the server checks each challenge with. It never reaches the browser. With either Turnstile key unset there is no challenge, and with only one set the server logs a warning when it starts. | - |
 
 A single sign-on connection is set up per organization in **Settings > Authentication**, with no environment variables. See [SSO Configuration](/self-hosting/configuration/sso). Installs that configure a deployment-wide provider with `AUTH_PROVIDER` and its provider variables keep working; see [Upgrading SSO](/platform/sso-update).
@@ -79263,7 +79263,9 @@ Every request for a link needs a passed challenge, including one for an address 
 
 If Cloudflare cannot be reached, sign-up is refused rather than let through: the page says sign-up checking is briefly unavailable, and the server logs `sign-up challenge unavailable: Turnstile siteverify did not answer` at error level. Alert on that line to hear about an outage.
 
-Signing in to an existing account, sign-in through Google, another social provider or single sign-on, accepting an invitation by one of those, CLI sign-in and adding a passkey while signed in never show it.
+With both keys set, the same check also runs before a password sign-in, before a sign-in through Google, another social provider or a generic OAuth provider starts, and before an invitation is accepted or sent. There it stays invisible unless Cloudflare asks the person to interact. A script that posts passwords straight to `/api/auth/sign-in/email` without a passed check is refused with `auth_human_check_failed` before any password is tried, so scripted sign-in tools must run against an install without the keys.
+
+Single sign-on, CLI sign-in, the second sign-in step, password reset and adding a passkey while signed in never ask for it.
 
 ## Network and Access
 
