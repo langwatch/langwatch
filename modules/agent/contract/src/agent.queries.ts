@@ -7,6 +7,7 @@ import {
   agentTypeSchema,
   connectedParameterDefinitionSchema,
   connectorFixtureTypeSchema,
+  inputSchemaDocumentSchema,
 } from "./config/index.ts";
 
 const agentPaginationSchemaDefinition = z.object({
@@ -176,6 +177,8 @@ const agentOverviewSchemaDefinition = z.intersection(
     ...agentResponseSchema
       .pick({ version: true, labels: true, createdBy: true, updatedBy: true })
       .partial().shape,
+    /** Every input the agent takes, as the drawer lists them (ADR-226); not on the REST API. */
+    inputSchema: inputSchemaDocumentSchema.optional(),
   }),
 );
 export interface AgentOverviewSchema extends Named<typeof agentOverviewSchemaDefinition> {}

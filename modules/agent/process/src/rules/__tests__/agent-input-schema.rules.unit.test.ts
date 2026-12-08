@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { readAgentInputSchema } from "../agent-view.rules.ts";
+import { declaredAgentParameters, readAgentInputSchema } from "../agent-view.rules.ts";
 
 const CALL_BLOCK = {
   language: "python",
@@ -95,6 +95,64 @@ describe("readAgentInputSchema", () => {
       });
 
       expect(schema).toEqual({ type: "object", properties: {} });
+    });
+  });
+
+  describe("given a connected agent that registered an input schema beside its parameters", () => {
+    const registered = {
+      type: "object",
+      properties: {
+        tier: { type: "string", enum: ["gold", "silver"], default: "silver" },
+        users: { type: "array", items: { $ref: "#/$defs/User" } },
+      },
+      required: ["users"],
+      $defs: {
+        User: { type: "object", properties: { role: { type: "string", default: "MEMBER" } } },
+      },
+    };
+    const agent = {
+      type: "connected" as const,
+      config: {
+        parameters: [{ name: "tier", type: "string" as const, options: ["gold", "silver"] }],
+        inputSchema: registered,
+      },
+    };
+
+    /** @scenario "A connected agent's registered input schema is what the agent view reads" */
+    it("reads the registered schema, $defs included", () => {
+      expect(readAgentInputSchema(agent)).toEqual(registered);
+    });
+
+    /** @scenario "A connected agent's registered input schema is what the agent view reads" */
+    it("still reads its run parameters from its parameters", () => {
+      expect(declaredAgentParameters(agent)).toEqual([
+        { name: "tier", type: "string", options: ["gold", "silver"] },
+      ]);
+    });
+  });
+
+  describe("given a connected agent registered with parameters and no input schema", () => {
+    /** @scenario "A connected agent registered without an input schema reads its parameters as before" */
+    it("reads one object schema made from its parameters", () => {
+      const schema = readAgentInputSchema({
+        type: "connected",
+        config: { parameters: [{ name: "tier", type: "string", options: ["gold", "silver"] }] },
+      });
+
+      expect(schema).toEqual({
+        type: "object",
+        properties: { tier: { type: "string", enum: ["gold", "silver"] } },
+      });
+    });
+
+    /** @scenario "A connected agent registered without an input schema reads its parameters as before" */
+    it("reads its parameters when the registered schema is not an object schema", () => {
+      const schema = readAgentInputSchema({
+        type: "connected",
+        config: { parameters: [{ name: "tier" }], inputSchema: { type: "string" } },
+      });
+
+      expect(schema).toEqual({ type: "object", properties: { tier: {} } });
     });
   });
 });

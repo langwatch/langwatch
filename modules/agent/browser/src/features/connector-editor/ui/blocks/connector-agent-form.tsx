@@ -1,8 +1,6 @@
 import { Field, Input, Text, VStack } from "@langwatch/design-system/primitives";
 import { useState } from "react";
 
-import { editedRunParameterRows } from "../../../../model/run-parameter-rows.ts";
-import { RunParametersEditor } from "../../../../ui/blocks/run-parameters-editor.tsx";
 import { CodeEditorModalHost } from "../../../../ui/elements/workflow/code/code-editor-modal-host.tsx";
 import { WorkflowCodeEditorModal } from "../../../../ui/elements/workflow/code/workflow-code-editor.tsx";
 import type { ConnectorForm, ConnectorFormErrors } from "../../model/connector-form.ts";
@@ -12,9 +10,8 @@ import {
   STARTER_BY_KIND,
   type ConnectorBlockKind,
 } from "../../model/connector-starters.ts";
-import { editedFixtureTypeRows } from "../../model/fixture-type-rows.ts";
 import { ConnectorBlockField } from "./connector-block-field.tsx";
-import { ConnectorFixtureTypesEditor } from "./connector-fixture-types-editor.tsx";
+import { ConnectorParametersEditor } from "./connector-parameters-editor.tsx";
 import { ConnectorSecretsField } from "./connector-secrets-field.tsx";
 import { ConnectorTimeoutField } from "./connector-settings-fields.tsx";
 
@@ -96,16 +93,7 @@ export function ConnectorAgentForm({
         error={errors.timeoutMs}
         onChange={(timeoutSeconds) => onChange({ timeoutSeconds })}
       />
-      <RunParametersEditor
-        rows={form.runParameters.rows}
-        onChange={(rows) => onChange({ runParameters: editedRunParameterRows({ rows }) })}
-        errors={errors.runParameters}
-      />
-      <ConnectorFixtureTypesEditor
-        rows={form.fixtureTypes.rows}
-        onChange={(rows) => onChange({ fixtureTypes: editedFixtureTypeRows({ rows }) })}
-        errors={errors.fixtureTypes}
-      />
+      <ConnectorParametersEditor form={form} errors={errors} onChange={onChange} />
       {errors.config && (
         <Text textStyle="bodySm" color="fg.error" role="alert">
           {errors.config}

@@ -84,6 +84,17 @@ function connectedAgent(overrides: Partial<ConnectedAgentBrowser> = {}): Connect
         description: "Which model answers",
       },
     ],
+    inputSchema: {
+      type: "object",
+      properties: {
+        model: {
+          type: "string",
+          enum: ["small", "large"],
+          default: "small",
+          description: "Which model answers",
+        },
+      },
+    },
     config: {},
     ...overrides,
   };
@@ -121,6 +132,58 @@ describe("the connected agent drawer", () => {
       expect(table.getByRole("row", { name: /model/ })).toHaveTextContent(
         "modelstringsmall, largesmall",
       );
+    });
+  });
+
+  describe("given a connected agent whose code registered a tier and a list of users", () => {
+    const registered = connectedAgent({
+      inputSchema: {
+        type: "object",
+        properties: {
+          tier: { type: "string", enum: ["gold", "silver"], default: "silver" },
+          users: { type: "array", items: { $ref: "#/$defs/User" } },
+        },
+        required: ["users"],
+        $defs: {
+          User: { type: "object", properties: { role: { type: "string", default: "MEMBER" } } },
+        },
+      },
+    });
+
+    /** @scenario "The connected agent drawer lists parameters from the registered input schema" */
+    it("lists tier with its options and code default, and users as a list of object", () => {
+      renderDrawer(registered);
+      const table = within(screen.getByTestId("connected-agent-parameters"));
+
+      expect(table.getByRole("row", { name: /tier/ })).toHaveTextContent(
+        "tierstringgold, silversilver",
+      );
+      expect(table.getByRole("row", { name: /users/ })).toHaveTextContent(
+        "usersrequiredlist of objectnone",
+      );
+    });
+
+    /** @scenario "The connected agent drawer lists parameters from the registered input schema" */
+    it("opens the fields of users below it", async () => {
+      renderDrawer(registered);
+
+      await userEvent.setup().click(screen.getByRole("button", { name: "Fields of users" }));
+
+      expect(
+        within(screen.getByTestId("input-schema-fields-users")).getByRole("row", { name: /role/ }),
+      ).toHaveTextContent("rolestringany valueMEMBER");
+    });
+
+    /** @scenario "The connected agent drawer lists parameters from the registered input schema" */
+    it("offers no field for a default and says defaults come from the code", () => {
+      renderDrawer(registered);
+      const section = within(screen.getByTestId("connected-agent-parameters"));
+
+      expect(section.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(section.queryByRole("combobox")).not.toBeInTheDocument();
+      expect(
+        section.getByText("Defaults come from your code; override per scenario."),
+      ).toBeInTheDocument();
     });
   });
 

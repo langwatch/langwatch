@@ -89,6 +89,7 @@ import {
   agentWithResolvedFields,
   declaredAgentFixtureTypes,
   declaredAgentParameters,
+  readAgentInputSchema,
 } from "../rules/agent-view.rules.ts";
 import { AgentCopyService } from "../services/agent-copy.service.ts";
 import { AgentHttpSecretsService } from "../services/agent-http-secrets.service.ts";
@@ -664,6 +665,7 @@ export class AgentModule implements AgentApi {
       lastSeenAt: agent.lastSeenAt ?? null,
       parameters: declaredAgentParameters(agent),
       fixtureTypes: declaredAgentFixtureTypes(agent),
+      inputSchema: readAgentInputSchema(agent),
       ...this.#presence.agentPresenceView({
         agent,
         owners,

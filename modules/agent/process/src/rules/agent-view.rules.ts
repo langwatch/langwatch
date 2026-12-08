@@ -10,8 +10,10 @@ import {
   type ConnectedAgentConfig,
   type ConnectedParameterDefinition,
   type ConnectorFixtureType,
+  type InputSchemaDocument,
   type WorkflowAgentConfig,
   readConnectorFixtureTypes,
+  registeredInputSchemaOf,
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
 import {
@@ -23,11 +25,18 @@ import {
 type StoredAgent = { type?: AgentType | null; config: unknown };
 
 /**
- * Every input an agent declares, as one schema (ADR-226): its run parameters and a connector's
- * fixture types. A connected agent's registered `inputSchema` is stored, not yet read here.
+ * Every input an agent declares, as one schema (ADR-226): a connected agent's as its code
+ * registered it, else its run parameters and a connector's fixture types. Runs still read those.
  * @see modules/agent/specs/agent-input-schema.feature
  */
-export function readAgentInputSchema(agent: StoredAgent): AgentInputSchema {
+export function readAgentInputSchema(agent: StoredAgent): InputSchemaDocument {
+  if (agent.type !== "connected") return declaredInputSchema(agent);
+  const registered = registeredInputSchemaOf(agent.config);
+  return registered.registered ? registered.schema : declaredInputSchema(agent);
+}
+
+/** Today's declarations as one input schema, whatever the agent registered. */
+function declaredInputSchema(agent: StoredAgent): AgentInputSchema {
   return agentInputSchemaOf({
     parameters: storedAgentParameters(agent),
     fixtureTypes: agent.type === "connector" ? readConnectorFixtureTypes(agent.config) : [],
@@ -36,7 +45,7 @@ export function readAgentInputSchema(agent: StoredAgent): AgentInputSchema {
 
 /** The run parameters an agent declares, read through its input schema. */
 export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
-  return inputSchemaParameters(readAgentInputSchema(agent));
+  return inputSchemaParameters(declaredInputSchema(agent));
 }
 
 /**
@@ -69,7 +78,7 @@ function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition
  * entry, a repeated name or one its run parameters also declare is dropped. Other kinds have none.
  */
 export function declaredAgentFixtureTypes(agent: StoredAgent): ConnectorFixtureType[] {
-  return inputSchemaFixtureTypes(readAgentInputSchema(agent));
+  return inputSchemaFixtureTypes(declaredInputSchema(agent));
 }
 
 /**

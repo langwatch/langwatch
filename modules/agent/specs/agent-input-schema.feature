@@ -6,6 +6,8 @@ Feature: An agent's setup inputs read as one input schema
   nothing a run, a scenario or a page does changes. Slice 2 (the SDKs): the Python and
   TypeScript SDKs build that schema from the parameters declared in code and send it with its
   hash, beside the `parameters` they already send; the platform still reads only `parameters`.
+  Slice 4, first part (the drawer): a connected agent's drawer lists the input schema it registered;
+  runs still read `parameters`.
 
   Background: how today's declarations map.
     A scalar run parameter is a property with its type, description, default and options
@@ -138,3 +140,19 @@ Feature: An agent's setup inputs read as one input schema
     Given a parameter declared as an entity whose schema gives a field a default
     When the agent's code is called with that entity without the field
     Then it receives the entity with the field's default filled in
+
+  # --- Slice 4, first part: the drawer reads the schema the code registered ---
+
+  @unit
+  Scenario: A connected agent's registered input schema is what the agent view reads
+    Given a connected agent registered with an input schema holding a "tier" with options and a list of "users" entities in "$defs"
+    And a "tier" parameter declared beside it
+    When its input schema is read
+    Then it is the input schema as registered, "$defs" included
+    And its run parameters are still read from its parameters
+
+  @unit
+  Scenario: A connected agent registered without an input schema reads its parameters as before
+    Given a connected agent registered with parameters and no input schema
+    When its input schema is read
+    Then it is one object schema made from its parameters

@@ -200,6 +200,35 @@ Feature: Scenario Connector agent
       Then the connector editor opens on that agent
 
     @integration
+    Scenario: Setup and teardown collapse to their title
+      Given a saved connector with a setup block and no teardown block
+      When a user opens it in the connector editor
+      Then Setup shows collapsed with "Added" and Teardown collapsed with "Not added"
+      And the call block shows its code
+      And opening Setup shows its code preview
+
+    @integration
+    Scenario: Run parameters and fixture types show as one Parameters section
+      Given a saved connector with a run parameter "tier" with options gold and silver and a list fixture type "users"
+      When a user opens it in the connector editor
+      Then one "Parameters" section lists "tier" with its options and "users" as a list of objects
+      And no "Fixture types" or "Run parameters" heading is shown
+
+    @integration
+    Scenario: A default set in the Parameters section is saved where runs read it
+      Given a saved connector with a run parameter "tier" with options gold and silver and a list fixture type "users"
+      When a user picks "gold" as the default of "tier" and saves
+      Then the saved run parameter "tier" has the default "gold"
+      And the fixture types are saved as stored
+
+    @integration
+    Scenario: A connector saved before the merge saves back unchanged
+      Given a saved connector with run parameters and fixture types
+      When a user opens it in the connector editor and saves without an edit
+      Then the fixture types are saved as stored and the run parameters are left out, so the stored list is kept
+      And the stored config is otherwise written back unchanged
+
+    @integration
     Scenario: A connector with no call code is not saved
       Given a new connector whose call block holds only whitespace
       When the user saves it

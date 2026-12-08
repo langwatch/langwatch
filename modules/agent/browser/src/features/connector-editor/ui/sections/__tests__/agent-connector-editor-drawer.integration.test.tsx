@@ -61,20 +61,40 @@ function writeBlock(kind: "setup" | "call" | "teardown", code: string) {
   fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
 }
 
-/** Opens the fixture types section, adds a type and fills its name and schema. */
-async function addFixtureType(
+/** Opens the Parameters section, adds an object parameter and fills its name and schema. */
+async function addEntityParameter(
   user: ReturnType<typeof userEvent.setup>,
   { name, schemaText }: { name: string; schemaText: string },
 ) {
-  await user.click(screen.getByRole("button", { name: /Fixture types/ }));
-  await user.click(await screen.findByTestId("add-fixture-type-button"));
-  const index = screen.getAllByTestId(/^fixture-type-name-/).length - 1;
-  await user.type(screen.getByTestId(`fixture-type-name-${index}`), name);
+  await user.click(screen.getByRole("button", { name: /Parameters/ }));
+  await user.click(await screen.findByTestId("add-connector-parameter-button"));
+  await user.selectOptions(screen.getByTestId("connector-parameter-kind-0"), "object");
+  await user.type(screen.getByTestId("connector-parameter-name-0"), name);
   fireEvent.change(
-    within(screen.getByTestId(`fixture-type-schema-${index}`)).getByRole("textbox", {
+    within(screen.getByTestId("connector-parameter-schema-0")).getByRole("textbox", {
       name: "Schema",
     }),
     { target: { value: schemaText } },
+  );
+}
+
+/** A saved connector with a "tier" run parameter beside its "users" fixture type. */
+const TIERED_CONNECTOR = {
+  ...SAVED_CONNECTOR,
+  config: {
+    ...SAVED_CONNECTOR.config,
+    runParameters: [{ name: "tier", type: "string", options: ["gold", "silver"] }],
+  },
+};
+
+/** Opens a saved connector and waits until its form is seeded. */
+async function openSaved(agent: typeof SAVED_CONNECTOR) {
+  connectorState.agentById = agent;
+  renderConnectorDrawer({ agentId: agent.id });
+  await waitFor(() =>
+    expect(screen.getByTestId<HTMLInputElement>("connector-agent-name-input").value).toBe(
+      "Shop connector",
+    ),
   );
 }
 
@@ -153,11 +173,13 @@ describe("AgentConnectorEditorDrawer", () => {
       );
       expect(screen.getByRole("checkbox", { name: "SHOP_ADMIN_KEY" })).toBeChecked();
       expect(screen.getByRole("checkbox", { name: "OTHER_KEY" })).not.toBeChecked();
-      const fixtureType = screen.getByTestId("fixture-type-0");
-      expect(within(fixtureType).getByRole("textbox", { name: "Fixture type 1 name" })).toHaveValue(
+      const parameter = screen.getByTestId("connector-parameter-0");
+      expect(within(parameter).getByRole("textbox", { name: "Parameter 1 name" })).toHaveValue(
         "users",
       );
-      expect(within(fixtureType).getByRole("radio", { name: "List" })).toBeChecked();
+      expect(within(parameter).getByRole("combobox", { name: "Parameter 1 kind" })).toHaveValue(
+        "list",
+      );
       expect(screen.getByTestId<HTMLInputElement>("connector-timeout-input").value).toBe("30");
 
       await user.click(screen.getByTestId("save-agent-button"));
@@ -185,10 +207,9 @@ describe("AgentConnectorEditorDrawer", () => {
       renderConnectorDrawer();
 
       await user.type(await screen.findByTestId("connector-agent-name-input"), "Shop connector");
-      await addFixtureType(user, { name: "users", schemaText: JSON.stringify(schema) });
-      const row = screen.getByTestId("fixture-type-0");
-      await user.click(within(row).getByRole("radio", { name: "List" }));
-      await user.type(within(row).getByTestId("fixture-type-description-0"), "Shop users");
+      await addEntityParameter(user, { name: "users", schemaText: JSON.stringify(schema) });
+      await user.selectOptions(screen.getByTestId("connector-parameter-kind-0"), "list");
+      await user.type(screen.getByTestId("connector-parameter-description-0"), "Shop users");
       await user.click(screen.getByTestId("save-agent-button"));
 
       expect(createMock).toHaveBeenCalledExactlyOnceWith({
@@ -198,20 +219,22 @@ describe("AgentConnectorEditorDrawer", () => {
         config: {
           call: { language: "python", code: CALL_STARTER },
           secretNames: [],
+          runParameters: [],
           fixtureTypes: [{ name: "users", list: true, description: "Shop users", schema }],
         },
       });
     });
 
-    it("starts a new fixture type with an empty object schema", async () => {
+    it("starts a new object parameter with an empty object schema", async () => {
       const user = userEvent.setup();
       renderConnectorDrawer();
 
-      await user.click(await screen.findByRole("button", { name: /Fixture types/ }));
-      await user.click(await screen.findByTestId("add-fixture-type-button"));
+      await user.click(await screen.findByRole("button", { name: /Parameters/ }));
+      await user.click(await screen.findByTestId("add-connector-parameter-button"));
+      await user.selectOptions(screen.getByTestId("connector-parameter-kind-0"), "object");
 
       expect(
-        within(screen.getByTestId("fixture-type-schema-0")).getByRole("textbox", {
+        within(screen.getByTestId("connector-parameter-schema-0")).getByRole("textbox", {
           name: "Schema",
         }),
       ).toHaveValue('{"type":"object","properties":{},"required":[]}');
@@ -232,7 +255,7 @@ describe("AgentConnectorEditorDrawer", () => {
         ),
       );
       expect(screen.queryByText(/dataset/i)).not.toBeInTheDocument();
-      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: /dataset/i })).not.toBeInTheDocument();
 
       await user.click(screen.getByTestId("save-agent-button"));
 
@@ -256,10 +279,10 @@ describe("AgentConnectorEditorDrawer", () => {
 
     /** @scenario "An invalid fixture type schema shows its error on the row" */
     it("shows a schema that is not JSON on its row and sends nothing", async () => {
-      await addFixtureType(user, { name: "users", schemaText: '{"type": "object",' });
+      await addEntityParameter(user, { name: "users", schemaText: '{"type": "object",' });
       await user.click(screen.getByTestId("save-agent-button"));
 
-      expect(screen.getByTestId("fixture-type-error-0")).toHaveTextContent(
+      expect(screen.getByTestId("connector-parameter-error-0")).toHaveTextContent(
         "The schema is not valid JSON.",
       );
       expect(createMock).not.toHaveBeenCalled();
@@ -267,7 +290,7 @@ describe("AgentConnectorEditorDrawer", () => {
 
     /** @scenario "An invalid fixture type schema shows its error on the row" */
     it("shows where the schema breaks the supported keywords and sends nothing", async () => {
-      await addFixtureType(user, {
+      await addEntityParameter(user, {
         name: "users",
         schemaText: JSON.stringify({
           type: "object",
@@ -276,10 +299,95 @@ describe("AgentConnectorEditorDrawer", () => {
       });
       await user.click(screen.getByTestId("save-agent-button"));
 
-      expect(screen.getByTestId("fixture-type-error-0")).toHaveTextContent(
+      expect(screen.getByTestId("connector-parameter-error-0")).toHaveTextContent(
         'At properties.email.properties: Only an object schema ("type": "object") lists properties',
       );
       expect(createMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a saved connector with a setup block and no teardown block", () => {
+    /** @scenario "Setup and teardown collapse to their title" */
+    it("shows setup and teardown collapsed with whether each is added, and opens setup's code", async () => {
+      const user = userEvent.setup();
+      const { teardown: _teardown, ...config } = SAVED_CONNECTOR.config;
+      await openSaved({ ...SAVED_CONNECTOR, config } as typeof SAVED_CONNECTOR);
+
+      const setup = within(screen.getByTestId("connector-block-setup"));
+      const teardown = within(screen.getByTestId("connector-block-teardown"));
+      const setupTrigger = setup.getByRole("button", { name: /Setup/ });
+      expect(setupTrigger).toHaveAttribute("aria-expanded", "false");
+      expect(setupTrigger).toHaveTextContent("Added");
+      expect(teardown.getByRole("button", { name: /Teardown/ })).toHaveTextContent("Not added");
+      expect(setup.getByText(/# make the account/)).not.toBeVisible();
+      expect(screen.getByTestId("connector-block-call")).toHaveTextContent("# call the shop");
+
+      await user.click(setupTrigger);
+
+      expect(setupTrigger).toHaveAttribute("aria-expanded", "true");
+      expect(setup.getByText(/# make the account/)).toBeVisible();
+    });
+  });
+
+  describe("given a saved connector with a tier run parameter and a users fixture type", () => {
+    /** @scenario "Run parameters and fixture types show as one Parameters section" */
+    it("lists tier and users in one Parameters section, with no separate headings", async () => {
+      await openSaved(TIERED_CONNECTOR);
+
+      const section = within(screen.getByTestId("connector-parameters-section"));
+      expect(section.getByRole("button", { name: /Parameters/ })).toBeInTheDocument();
+      expect(section.getByRole("textbox", { name: "Parameter 1 name" })).toHaveValue("users");
+      expect(section.getByRole("combobox", { name: "Parameter 1 kind" })).toHaveValue("list");
+      expect(section.getByRole("textbox", { name: "Parameter 2 name" })).toHaveValue("tier");
+      expect(section.getByRole("combobox", { name: "Parameter 2 kind" })).toHaveValue("text");
+      expect(
+        section.getByRole("textbox", { name: "Parameter 2 options, comma-separated" }),
+      ).toHaveValue("gold, silver");
+      expect(screen.queryByText("Fixture types")).not.toBeInTheDocument();
+      expect(screen.queryByText("Run parameters")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "A default set in the Parameters section is saved where runs read it" */
+    it("saves gold as the tier run parameter's default and the fixture types as stored", async () => {
+      const user = userEvent.setup();
+      await openSaved(TIERED_CONNECTOR);
+
+      await user.selectOptions(
+        screen.getByRole("combobox", { name: "Parameter 2 default" }),
+        "gold",
+      );
+      await user.click(screen.getByTestId("save-agent-button"));
+
+      expect(updateMock).toHaveBeenCalledExactlyOnceWith({
+        projectId: "test-project",
+        id: SAVED_CONNECTOR.id,
+        name: "Shop connector",
+        config: {
+          ...TIERED_CONNECTOR.config,
+          runParameters: [
+            { name: "tier", type: "string", options: ["gold", "silver"], defaultValue: "gold" },
+          ],
+        },
+      });
+    });
+
+    /** @scenario "A connector saved before the merge saves back unchanged" */
+    it("saves the fixture types as stored and leaves the run parameters out when untouched", async () => {
+      const user = userEvent.setup();
+      await openSaved(TIERED_CONNECTOR);
+
+      await user.click(screen.getByTestId("save-agent-button"));
+
+      const { runParameters: _kept, ...config } = TIERED_CONNECTOR.config;
+      expect(updateMock).toHaveBeenCalledExactlyOnceWith({
+        projectId: "test-project",
+        id: SAVED_CONNECTOR.id,
+        name: "Shop connector",
+        config,
+      });
+      expect(updateMock.mock.calls[0]?.[0]).toMatchObject({
+        config: { fixtureTypes: SAVED_CONNECTOR.config.fixtureTypes },
+      });
     });
   });
 
