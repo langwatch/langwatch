@@ -10,6 +10,10 @@ import {
   type KeptPieceAnswer,
   PiiPieceAnswerRepository,
 } from "../../repositories/pii-piece-answer.repository.ts";
+import {
+  type PiiPieceAnswerRedis,
+  RedisPiiPieceAnswerRepository,
+} from "../../repositories/redis/redis.pii-piece-answer.repository.ts";
 import { planEvaluationText, pieceTextOf } from "../../rules/pii-redaction-split.rules.ts";
 import { setup } from "./pii-redaction-model.split-setup.fixture.ts";
 import { filler, type PlantedValue } from "./pii-redaction-split.fixture.ts";
@@ -233,6 +237,7 @@ describe.each([
       await process.evaluate(text);
       await settled();
       const pricedBefore = process.priced.length;
+      const usageBefore = process.usage.length;
       const sentBefore = sent();
       const deadline = new AbortController();
       repository.onRead = () => deadline.abort();
@@ -244,6 +249,9 @@ describe.each([
       expect(sent()).toBe(sentBefore);
       expect(late).toMatchObject({ kind: "failed", reason: "timeout" });
       expect(process.priced).toHaveLength(pricedBefore);
+      expect(process.usage.slice(usageBefore)).toEqual([
+        expect.objectContaining({ outcome: "timeout" }),
+      ]);
     });
   });
 });
@@ -266,13 +274,38 @@ describe("given a short check with no kept answer", () => {
   });
 });
 
+describe("given the Redis connection is reconnecting", () => {
+  describe("when a check runs", () => {
+    /** @scenario "Reuse is skipped while Redis is not connected" */
+    it("calls the model and counts every piece as unavailable, never as a miss", async () => {
+      const redis: PiiPieceAnswerRedis = {
+        status: "reconnecting",
+        get: () => Promise.resolve(null),
+        set: () => Promise.resolve("OK"),
+      };
+      const process = setup({ pieceAnswers: RedisPiiPieceAnswerRepository.create({ redis }) });
+      const text = filler(8_000).trim();
+
+      const answer = await process.evaluate(text);
+      await settled();
+
+      expect(answer.kind).toBe("answered");
+      expect(process.checkModel.calls).toHaveLength(checkPieces(text).length);
+      expect(process.pieceAnswers.miss ?? 0).toBe(0);
+      expect(process.pieceAnswers.kept ?? 0).toBe(0);
+      expect(process.pieceAnswers.unavailable).toBe(2 * checkPieces(text).length);
+    });
+  });
+});
+
 describe("given Redis does not answer", () => {
   const text = filler(8_000);
 
   describe.each([
-    ["refuses", () => new DownPieceAnswerRepository()],
-    ["hangs", () => new HungPieceAnswerRepository()],
-  ])("when it %s", (_how, repository) => {
+    // A refused write counts too; a hung read is cut short while its write still lands.
+    ["refuses", () => new DownPieceAnswerRepository(), 2],
+    ["hangs", () => new HungPieceAnswerRepository(), 1],
+  ])("when it %s", (_how, repository, unavailablePerPiece) => {
     /** @scenario "Reuse never fails a check" */
     it("calls the model for every piece and answers the check", async () => {
       const process = setup({ pieceAnswers: repository() });
@@ -282,7 +315,7 @@ describe("given Redis does not answer", () => {
 
       expect(answer.kind).toBe("answered");
       expect(process.checkModel.calls).toHaveLength(checkPieces(text).length);
-      expect(process.pieceAnswers.unavailable).toBe(checkPieces(text).length);
+      expect(process.pieceAnswers.unavailable).toBe(unavailablePerPiece * checkPieces(text).length);
       expect(process.warnings.length).toBeGreaterThan(0);
     });
   });

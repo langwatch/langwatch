@@ -41,14 +41,14 @@ const entries = [{ key: "a", value: "[]" }];
 describe("given the Redis connection is not ready", () => {
   describe.each(["connecting", "reconnecting", "end"])("when it is %s", (status) => {
     /** @scenario "Reuse is skipped while Redis is not connected" */
-    it("reads and writes nothing", async () => {
+    it("reads and writes nothing, and says the read was skipped", async () => {
       const { redis, sent } = connection(status);
       const repository = RedisPiiPieceAnswerRepository.create({ redis });
 
-      const found = await repository.findValues({ keys: ["a"] });
+      const found = repository.findValues({ keys: ["a"] });
       const written = await repository.setValues({ entries, ttlMs: 1_000 });
 
-      expect(found).toEqual([]);
+      await expect(found).rejects.toThrow("skipped");
       expect(written).toBe(0);
       expect(sent).toEqual([]);
     });
@@ -64,13 +64,13 @@ describe("given the cap of commands in flight is reached", () => {
       const keys = Array.from({ length: PII_PIECE_ANSWER_MAX_IN_FLIGHT }, (_, i) => `k${i}`);
 
       const full = repository.findValues({ keys });
-      const skipped = await repository.findValues({ keys: ["extra"] });
+      const skipped = repository.findValues({ keys: ["extra"] });
+      await expect(skipped).rejects.toThrow("skipped");
       release();
       await full;
       const after = repository.findValues({ keys: ["extra"] });
       release();
 
-      expect(skipped).toEqual([]);
       expect(await after).toEqual([{ key: "extra", value: "[]" }]);
       expect(sent).toHaveLength(PII_PIECE_ANSWER_MAX_IN_FLIGHT + 1);
     });
@@ -91,11 +91,37 @@ describe("given one command of a full batch fails while the others wait", () => 
         () => "failed",
       );
       // One place came back, so two more would pass the cap.
-      const skipped = await repository.findValues({ keys: ["k1", "k2"] });
+      const skipped = repository.findValues({ keys: ["k1", "k2"] });
+      await expect(skipped).rejects.toThrow("skipped");
       release();
 
       expect(failed).toBe("failed");
-      expect(skipped).toEqual([]);
+    });
+  });
+});
+
+describe("given one write of a batch fails", () => {
+  describe("when the batch settles", () => {
+    /** @scenario "Reuse is skipped while Redis is not connected" */
+    it("answers how many of the others were written", async () => {
+      const sent: string[] = [];
+      const redis: PiiPieceAnswerRedis = {
+        status: "ready",
+        get: () => Promise.resolve(null),
+        set: (key: string) => {
+          sent.push(key);
+          return key.endsWith(":b") ? Promise.reject(new Error("OOM")) : Promise.resolve("OK");
+        },
+      };
+      const repository = RedisPiiPieceAnswerRepository.create({ redis });
+
+      const written = await repository.setValues({
+        entries: [...entries, { key: "b", value: "[]" }, { key: "c", value: "[]" }],
+        ttlMs: 1_000,
+      });
+
+      expect(sent).toHaveLength(3);
+      expect(written).toBe(2);
     });
   });
 });

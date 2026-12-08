@@ -222,7 +222,7 @@ export class PiiEvaluationModelService {
     deadline: AbortSignal;
   }): Promise<EvaluationAnswer> {
     const held = await this.#heldSingle(input);
-    if (held?.kind === "answered") {
+    if (held?.kind === "answered" && !deadline.aborted) {
       this.log.info(
         { ...call, heldCalls: 1, findings: held.findings.length, outcome: "ok", durationMs: 0 },
         PII_REDACTION_MODEL_USAGE_MESSAGE,
@@ -285,6 +285,9 @@ export class PiiEvaluationModelService {
       const errorName = result.error === undefined ? undefined : failureName(result.error);
       return this.#evaluationFailed({ call: line, reason: result.reason, durationMs, errorName });
     }
+    // Answered, held pieces included, only after the deadline: late, so logged as a timeout only.
+    if (deadline.aborted)
+      return this.#evaluationFailed({ call: line, reason: "timeout", durationMs });
     const findings = result.findings.length;
     this.log.info(
       { ...line, findings, outcome: "ok", durationMs },

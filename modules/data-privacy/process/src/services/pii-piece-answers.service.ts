@@ -125,6 +125,7 @@ export class PiiPieceAnswersService {
       this.metrics.pieceAnswers("kept", written);
       this.metrics.pieceAnswers("unavailable", entries.length - written);
     } catch (error) {
+      this.metrics.pieceAnswers("unavailable", entries.length);
       this.#warn({ error, message: "PII piece answers could not be kept" });
     }
   }

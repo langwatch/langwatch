@@ -200,6 +200,41 @@ describe("GatewayGuardrailEvaluationService", () => {
     });
   });
 
+  describe("when a conversation's next turn only appends a message", () => {
+    /** @scenario "PII detection reads a request's tools before its messages" */
+    it("gives PII detection the earlier turn's text up to its closing bracket first", async () => {
+      const seen: string[] = [];
+      const reads: Run = async (input) => {
+        seen.push(input.data.input);
+        return passing;
+      };
+      const { service } = serviceWith({ runs: { [PII_DETECTION_EVALUATOR]: reads } });
+      const turn = (messages: { role: string; content: string }[]) => ({
+        messages,
+        tools: [{ name: "lookup", description: "x".repeat(500) }],
+        mcps: [{ server: "docs" }],
+      });
+      const first = [
+        { role: "system", content: "y".repeat(500) },
+        { role: "user", content: "hi" },
+      ];
+      const next = [...first, { role: "assistant", content: "hello" }];
+
+      for (const messages of [first, next]) {
+        const verdict = service.check({
+          ...checkOf({ names: [PII_DETECTION_EVALUATOR], direction: "request" }),
+          content: turn(messages),
+        });
+        await vi.runAllTimersAsync();
+        await verdict;
+      }
+
+      const [earlier = "", later = ""] = seen;
+      expect(later.startsWith(earlier.slice(0, -1))).toBe(true);
+      expect(later.length).toBeGreaterThan(earlier.length);
+    });
+  });
+
   describe("when a request-direction guardrail runs past the deadline", () => {
     /** @scenario "the control plane stops a request-direction check at its 800ms deadline" */
     it("answers by the deadline with a retryable unanswered check and aborts the evaluator", async () => {

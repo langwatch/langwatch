@@ -156,7 +156,8 @@ Feature: Guardrails wrap every gateway dispatch
       When PII detection and another guardrail check it
       Then PII detection reads the tools, then the MCP servers, then the messages
       And the other guardrail reads the messages, then the tools, then the MCP servers
-      And a conversation's next turn repeats every piece PII detection already checked (ADR-213 v3)
+      And when a conversation's next turn only appends messages, PII detection's text for it starts
+        with the earlier turn's text up to its closing bracket, so only the pieces after it are new (ADR-213 v3)
 
     @unit
     Scenario: the control plane sets no deadline for a stream chunk

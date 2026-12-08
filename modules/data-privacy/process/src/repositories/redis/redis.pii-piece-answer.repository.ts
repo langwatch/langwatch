@@ -5,6 +5,11 @@ const KEY_PREFIX = "data-privacy:pii-piece-answer:";
 /** Commands of this repository in flight at once, per process; beyond it reads and writes skip. */
 export const PII_PIECE_ANSWER_MAX_IN_FLIGHT = 1_000;
 
+/** Commands started, or skipped and why. */
+type SentCommands<T> =
+  | Readonly<{ kind: "sent"; results: Promise<T>[] }>
+  | Readonly<{ kind: "skipped"; why: string }>;
+
 /** Only what the answers call of a `RedisConnection`. */
 export interface PiiPieceAnswerRedis {
   readonly status: string;
@@ -28,10 +33,11 @@ export class RedisPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
     return new RedisPiiPieceAnswerRepository(redis);
   }
 
+  /** Rejects when the read was skipped or a command failed, so the caller counts it unavailable. */
   async findValues({ keys }: { keys: readonly string[] }): Promise<KeptPieceAnswer[]> {
-    const values = await this.#commands(
-      keys.map((key) => () => this.redis.get(`${KEY_PREFIX}${key}`)),
-    );
+    const sent = this.#commands(keys.map((key) => () => this.redis.get(`${KEY_PREFIX}${key}`)));
+    if (sent.kind === "skipped") throw new Error(`PII piece answers skipped: ${sent.why}`);
+    const values = await Promise.all(sent.results);
     return keys.flatMap((key, index) => {
       const value = values[index];
       return typeof value === "string" ? [{ key, value }] : [];
@@ -46,26 +52,29 @@ export class RedisPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
     ttlMs: number;
   }): Promise<number> {
     const expiresInMs = Math.max(1, Math.floor(ttlMs));
-    const written = await this.#commands(
+    const sent = this.#commands(
       entries.map(
         ({ key, value }) =>
           () =>
             this.redis.set(`${KEY_PREFIX}${key}`, value, "PX", expiresInMs),
       ),
     );
-    return written.length;
+    if (sent.kind === "skipped") return 0;
+    const settled = await Promise.allSettled(sent.results);
+    return settled.filter((result) => result.status === "fulfilled").length;
   }
 
-  /** Runs every command, or none when the connection is not ready or the cap would be passed. */
-  async #commands<T>(commands: readonly (() => Promise<T>)[]): Promise<T[]> {
-    if (commands.length === 0) return [];
-    if (this.redis.status !== "ready") return [];
-    if (this.#inFlight + commands.length > PII_PIECE_ANSWER_MAX_IN_FLIGHT) return [];
+  /** Starts every command, or none when the connection is not ready or the cap would be passed. */
+  #commands<T>(commands: readonly (() => Promise<T>)[]): SentCommands<T> {
+    if (this.redis.status !== "ready") return { kind: "skipped", why: "not connected" };
+    if (this.#inFlight + commands.length > PII_PIECE_ANSWER_MAX_IN_FLIGHT) {
+      return { kind: "skipped", why: "too many in flight" };
+    }
     this.#inFlight += commands.length;
     // Each command gives its place back when it settles, whether its siblings failed or not.
     const release = () => {
       this.#inFlight -= 1;
     };
-    return Promise.all(commands.map((command) => command().finally(release)));
+    return { kind: "sent", results: commands.map((command) => command().finally(release)) };
   }
 }
