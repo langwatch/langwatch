@@ -1435,7 +1435,7 @@ interface Input {
   message: string;
   params?: Record<string, string | number | boolean>;
 }
-// Output: agentTestTurnResultSchema, ../../agent/contract/src/agent.queries.ts:256
+// Output: agentTestTurnResultSchema, ../../agent/contract/src/agent.queries.ts:259
 interface Output {
   output: unknown;
   durationMs: number;
@@ -1451,7 +1451,7 @@ interface Input {
   projectId: string;
   agentId: string;
 }
-// Output: agentTestRunResultSchema, ../../agent/contract/src/agent.queries.ts:268
+// Output: agentTestRunResultSchema, ../../agent/contract/src/agent.queries.ts:271
 interface Output {
   scenarioRunId: string;
   batchRunId: string;
@@ -1460,7 +1460,7 @@ interface Output {
 
 // scenarios.testHttpAgent
 type Input = z.infer<typeof httpAgentTestInputSchema>; // ../../agent/contract/src/agent.commands.ts:33
-type Output = z.infer<typeof httpProxyResultSchema>; // ../../agent/contract/src/agent.queries.ts:290
+type Output = z.infer<typeof httpProxyResultSchema>; // ../../agent/contract/src/agent.queries.ts:293
 ```
 
 ## Sockets
