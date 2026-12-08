@@ -34,7 +34,9 @@ An evaluation has a time limit, after which the failure mode decides:
 | Response     | 5 seconds                                             |
 | Stream chunk | 50 milliseconds                                       |
 
-[PII Detection](/evaluations/evaluators/built-in-evaluators#pii-detection) takes about 2 seconds for texts of 1,000 to 8,000 characters on LangWatch Cloud. Texts much longer than that can reach the limit, and so can texts of a few thousand characters on a self-hosted model behind a URL, which reads them in one call. A request is checked with all its messages and tool definitions, so a long conversation counts in full. PII Detection does not finish within the limit of a stream chunk, so use it on the request or the response.
+[PII Detection](/evaluations/evaluators/built-in-evaluators#pii-detection) takes about 2 seconds for texts of 1,000 to 8,000 characters on LangWatch Cloud. Texts much longer than that can reach the limit, and so can texts of a few thousand characters on a self-hosted model behind a URL, which reads them in one call.
+
+A request is checked with all its messages and tool definitions, so a long conversation counts in full. PII Detection does not finish within the limit of a stream chunk, so use it on the request or the response.
 
 ## Failure modes
 
