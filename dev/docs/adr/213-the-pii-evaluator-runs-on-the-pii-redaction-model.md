@@ -133,7 +133,7 @@ min_threshold } }`, and a result with the findings and the anonymized text.
     - **Tenancy.** The project is in the key, so one project never reads another's answer.
     - **Never a failure.** A read waits at most 250 ms; a failed or slow read or a failed write only
       means the model is called. `pii_model_piece_answers{outcome}` counts hits, misses, kept and
-      unkept answers and unavailable reads, and a usage line names `heldCalls`. While the Redis
+      unkept answers and reads or writes that did not happen, and a usage line names `heldCalls`. While the Redis
       connection is not ready, or 1,000 of these commands are in flight in the process, nothing is
       read or written, so an outage never fills the shared client's offline queue. A check whose
       deadline passes while its earlier answers are read fails as `timeout`, unbilled.

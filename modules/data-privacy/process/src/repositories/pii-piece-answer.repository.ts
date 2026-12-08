@@ -9,5 +9,9 @@ export abstract class PiiPieceAnswerRepository {
   /** The entries held for `keys`, in no order; a key with none is left out. */
   abstract findValues(input: { keys: readonly string[] }): Promise<KeptPieceAnswer[]>;
   /** Holds each entry for `ttlMs`, replacing one already held. */
-  abstract setValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<void>;
+  /** How many of `entries` were written; the rest were skipped. */
+  abstract setValues(input: {
+    entries: readonly KeptPieceAnswer[];
+    ttlMs: number;
+  }): Promise<number>;
 }

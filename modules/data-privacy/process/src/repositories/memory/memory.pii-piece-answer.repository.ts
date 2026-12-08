@@ -34,7 +34,7 @@ export class MemoryPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
   }: {
     entries: readonly KeptPieceAnswer[];
     ttlMs: number;
-  }): Promise<void> {
+  }): Promise<number> {
     for (const { key, value } of entries) {
       this.#entries.delete(key);
       if (this.#entries.size >= MAX_HELD) {
@@ -43,6 +43,6 @@ export class MemoryPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
       }
       this.#entries.set(key, { value, until: this.now() + Math.max(1, Math.floor(ttlMs)) });
     }
-    return Promise.resolve();
+    return Promise.resolve(entries.length);
   }
 }

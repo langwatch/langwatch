@@ -44,15 +44,16 @@ export class RedisPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
   }: {
     entries: readonly KeptPieceAnswer[];
     ttlMs: number;
-  }): Promise<void> {
+  }): Promise<number> {
     const expiresInMs = Math.max(1, Math.floor(ttlMs));
-    await this.#commands(
+    const written = await this.#commands(
       entries.map(
         ({ key, value }) =>
           () =>
             this.redis.set(`${KEY_PREFIX}${key}`, value, "PX", expiresInMs),
       ),
     );
+    return written.length;
   }
 
   /** Runs every command, or none when the connection is not ready or the cap would be passed. */
@@ -61,10 +62,10 @@ export class RedisPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
     if (this.redis.status !== "ready") return [];
     if (this.#inFlight + commands.length > PII_PIECE_ANSWER_MAX_IN_FLIGHT) return [];
     this.#inFlight += commands.length;
-    try {
-      return await Promise.all(commands.map((command) => command()));
-    } finally {
-      this.#inFlight -= commands.length;
-    }
+    // Each command gives its place back when it settles, whether its siblings failed or not.
+    const release = () => {
+      this.#inFlight -= 1;
+    };
+    return Promise.all(commands.map((command) => command().finally(release)));
   }
 }

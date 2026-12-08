@@ -11,8 +11,8 @@ import {
   RedisPiiPieceAnswerRepository,
 } from "../redis.pii-piece-answer.repository.ts";
 
-/** A connection in `status`, holding every reply until `release` when asked to. */
-function connection(status: string, { hold = false } = {}) {
+/** A connection in `status`, holding replies until `release` when asked to; `failing` rejects. */
+function connection(status: string, { hold = false, failing = "" } = {}) {
   const sent: string[] = [];
   const waiting: (() => void)[] = [];
   const reply = <T>(value: T) =>
@@ -21,6 +21,7 @@ function connection(status: string, { hold = false } = {}) {
     status,
     get: (key: string) => {
       sent.push(`get ${key}`);
+      if (failing !== "" && key.endsWith(`:${failing}`)) return Promise.reject(new Error("OOM"));
       return reply("[]");
     },
     set: (key: string) => {
@@ -45,9 +46,10 @@ describe("given the Redis connection is not ready", () => {
       const repository = RedisPiiPieceAnswerRepository.create({ redis });
 
       const found = await repository.findValues({ keys: ["a"] });
-      await repository.setValues({ entries, ttlMs: 1_000 });
+      const written = await repository.setValues({ entries, ttlMs: 1_000 });
 
       expect(found).toEqual([]);
+      expect(written).toBe(0);
       expect(sent).toEqual([]);
     });
   });
@@ -71,6 +73,29 @@ describe("given the cap of commands in flight is reached", () => {
       expect(skipped).toEqual([]);
       expect(await after).toEqual([{ key: "extra", value: "[]" }]);
       expect(sent).toHaveLength(PII_PIECE_ANSWER_MAX_IN_FLIGHT + 1);
+    });
+  });
+});
+
+describe("given one command of a full batch fails while the others wait", () => {
+  describe("when another read comes", () => {
+    /** @scenario "Reuse is skipped while Redis is not connected" */
+    it("still counts the waiting ones and skips it", async () => {
+      const { redis, release } = connection("ready", { hold: true, failing: "k0" });
+      const repository = RedisPiiPieceAnswerRepository.create({ redis });
+      const keys = Array.from({ length: PII_PIECE_ANSWER_MAX_IN_FLIGHT }, (_, i) => `k${i}`);
+
+      const full = repository.findValues({ keys });
+      const failed = await full.then(
+        () => "answered",
+        () => "failed",
+      );
+      // One place came back, so two more would pass the cap.
+      const skipped = await repository.findValues({ keys: ["k1", "k2"] });
+      release();
+
+      expect(failed).toBe("failed");
+      expect(skipped).toEqual([]);
     });
   });
 });

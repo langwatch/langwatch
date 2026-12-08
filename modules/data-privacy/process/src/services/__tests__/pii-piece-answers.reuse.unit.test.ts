@@ -30,7 +30,7 @@ class DownPieceAnswerRepository extends PiiPieceAnswerRepository {
   findValues(): Promise<KeptPieceAnswer[]> {
     return Promise.reject(new Error("connection refused"));
   }
-  setValues(): Promise<void> {
+  setValues(): Promise<number> {
     return Promise.reject(new Error("connection refused"));
   }
 }
@@ -40,8 +40,8 @@ class HungPieceAnswerRepository extends PiiPieceAnswerRepository {
   findValues(): Promise<KeptPieceAnswer[]> {
     return new Promise(() => undefined);
   }
-  setValues(): Promise<void> {
-    return Promise.resolve();
+  setValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
+    return Promise.resolve(entries.length);
   }
 }
 
@@ -215,28 +215,33 @@ class LateReadPieceAnswerRepository extends PiiPieceAnswerRepository {
     this.onRead();
     return this.kept.findValues(input);
   }
-  setValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<void> {
+  setValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<number> {
     return this.kept.setValues(input);
   }
 }
 
 describe.each([
-  ["of 8,000 characters", filler(8_000)],
-  ["of 600 characters", filler(600)],
+  ["of 8,000 characters", filler(8_000).trim()],
+  ["of 600 characters", filler(600).trim()],
 ])("given every piece of a check %s has a kept answer", (_size, text) => {
   describe("when its deadline passes while those answers are read", () => {
     /** @scenario "A check past its deadline while reading earlier answers fails unbilled" */
     it("fails as a timeout and bills nothing", async () => {
       const repository = new LateReadPieceAnswerRepository();
       const process = setup({ pieceAnswers: repository });
+      const sent = () => process.single.calls.length + process.checkModel.calls.length;
       await process.evaluate(text);
       await settled();
       const pricedBefore = process.priced.length;
+      const sentBefore = sent();
       const deadline = new AbortController();
       repository.onRead = () => deadline.abort();
 
       const late = await process.evaluate(text, { signal: deadline.signal });
 
+      expect(process.pieceAnswers.kept).toBeGreaterThan(0);
+      expect(process.pieceAnswers.unkept ?? 0).toBe(0);
+      expect(sent()).toBe(sentBefore);
       expect(late).toMatchObject({ kind: "failed", reason: "timeout" });
       expect(process.priced).toHaveLength(pricedBefore);
     });

@@ -121,8 +121,9 @@ export class PiiPieceAnswersService {
     this.metrics.pieceAnswers("unkept", answered.length - entries.length);
     if (entries.length === 0) return;
     try {
-      await this.repository.setValues({ entries, ttlMs: PII_PIECE_ANSWER_TTL_MS });
-      this.metrics.pieceAnswers("kept", entries.length);
+      const written = await this.repository.setValues({ entries, ttlMs: PII_PIECE_ANSWER_TTL_MS });
+      this.metrics.pieceAnswers("kept", written);
+      this.metrics.pieceAnswers("unavailable", entries.length - written);
     } catch (error) {
       this.#warn({ error, message: "PII piece answers could not be kept" });
     }

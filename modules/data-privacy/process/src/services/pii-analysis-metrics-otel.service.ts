@@ -52,7 +52,7 @@ export type PiiRedactionModelPressure = "slot_wait" | "retry" | "retry_succeeded
 
 /**
  * A piece's earlier answer: found ("hit"), not found ("miss"), kept after a call ("kept"), not
- * kept as it does not rebuild ("unkept"), or Redis did not answer in time ("unavailable").
+ * kept as it does not rebuild ("unkept"), or Redis was not read or written ("unavailable").
  */
 export type PiiPieceAnswerOutcome = "hit" | "miss" | "kept" | "unkept" | "unavailable";
 
