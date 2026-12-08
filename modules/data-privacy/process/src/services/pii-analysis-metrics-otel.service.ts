@@ -29,6 +29,8 @@ export const PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME = "pii_redaction_model
 export const PII_EVALUATION_MODEL_FAILURES_METRIC_NAME = "pii_evaluation_model_failures";
 /** Model calls that waited for a split slot or were retried once, by kind (ADR-207 v6). */
 export const PII_REDACTION_MODEL_PRESSURE_METRIC_NAME = "pii_redaction_model_pressure";
+/** Pieces answered from an earlier answer, sent to the model, kept or not (ADR-213 v3). */
+export const PII_MODEL_PIECE_ANSWERS_METRIC_NAME = "pii_model_piece_answers";
 /** Redaction batches Presidio analysed, by the level in force: alerted on (ADR-213). */
 export const PII_PRESIDIO_CALLS_METRIC_NAME = "pii_presidio_calls";
 
@@ -47,6 +49,12 @@ type ClearedBatch = Readonly<{ organizationId: string; outcome: "ok" | "held" }>
  * Pressure on the model: a span that queued for split slots, a retry, a retry the model answered.
  */
 export type PiiRedactionModelPressure = "slot_wait" | "retry" | "retry_succeeded";
+
+/**
+ * A piece's earlier answer: found ("hit"), not found ("miss"), kept after a call ("kept"), not
+ * kept as it does not rebuild ("unkept"), or Redis was not read or written ("unavailable").
+ */
+export type PiiPieceAnswerOutcome = "hit" | "miss" | "kept" | "unkept" | "unavailable";
 
 /** Why a batch routed to the PII redaction model went to Presidio instead. */
 export type PiiRedactionModelFallbackReason =
@@ -116,6 +124,10 @@ export class PiiAnalysisMetricsOtelService {
         description:
           "PII model slot waits, calls sent again and calls answered after that, by kind",
       }),
+      pieceAnswers: counter({
+        name: PII_MODEL_PIECE_ANSWERS_METRIC_NAME,
+        description: "PII model pieces answered from an earlier answer or not, by outcome",
+      }),
     };
     return new PiiAnalysisMetricsOtelService(series, input.outcomes);
   }
@@ -130,6 +142,7 @@ export class PiiAnalysisMetricsOtelService {
       evaluationFailures: CounterHandle;
       presidioCalls: CounterHandle;
       modelPressure: CounterHandle;
+      pieceAnswers: CounterHandle;
     },
     private readonly outcomes: Pick<PiiRedactionOutcomeTallyService, "record"> | undefined,
   ) {}
@@ -165,6 +178,10 @@ export class PiiAnalysisMetricsOtelService {
   /** A slot wait or a retry, for redaction spans and evaluator checks alike. */
   modelPressure(kind: PiiRedactionModelPressure): void {
     this.series.modelPressure.inc({ kind });
+  }
+
+  pieceAnswers(outcome: PiiPieceAnswerOutcome, pieces: number): void {
+    if (pieces > 0) this.series.pieceAnswers.inc({ outcome }, pieces);
   }
 
   evaluationFailed(reason: PiiEvaluationFailure): void {

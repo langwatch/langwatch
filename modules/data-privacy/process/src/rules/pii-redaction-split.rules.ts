@@ -514,24 +514,43 @@ function placedFindings({
   if (placement !== "placeable") return { unplaceable: placement };
   const parsed = presidioFindingsSchema.safeParse(answer.findings);
   if (!parsed.success) return { unplaceable: "schema" };
-  // Checked in code points first: the converter clamps an offset past the piece's end.
-  const codePoints = Array.from(pieceText).length;
-  if (parsed.data.some((f) => f.start < 0 || f.end > codePoints || f.start >= f.end)) {
-    return { unplaceable: "offsets" };
-  }
-  const toCodeUnit = codepointToCodeUnitConverter(pieceText);
-  const findings = parsed.data.map((finding) => ({
-    ...finding,
-    start: toCodeUnit(finding.start),
-    end: toCodeUnit(finding.end),
-  }));
-  const rebuilt = masked({ text: pieceText, findings, marker: (entity) => `<${entity}>` });
-  if (rebuilt !== answer.anonymized) return { unplaceable: "rebuild" };
+  const rebuilt = rebuiltModelMask({ text: pieceText, findings: parsed.data });
+  if (rebuilt.kind === "outside") return { unplaceable: "offsets" };
+  const { findings } = rebuilt;
+  if (rebuilt.masked !== answer.anonymized) return { unplaceable: "rebuild" };
   return findings.map((finding) => ({
     ...finding,
     start: finding.start + answer.piece.start,
     end: finding.end + answer.piece.start,
   }));
+}
+
+/** A rebuilt mask, or `outside` when a finding falls outside the text. */
+type RebuiltMask =
+  | Readonly<{ kind: "rebuilt"; findings: PresidioFinding[]; masked: string }>
+  | Readonly<{ kind: "outside" }>;
+
+/** `text` masked as the model masks it, from findings in code points, the findings in UTF-16. */
+export function rebuiltModelMask({
+  text,
+  findings,
+}: {
+  text: string;
+  findings: readonly PresidioFinding[];
+}): RebuiltMask {
+  // Checked in code points first: the converter clamps an offset past the text's end.
+  const codePoints = Array.from(text).length;
+  if (findings.some((f) => f.start < 0 || f.end > codePoints || f.start >= f.end)) {
+    return { kind: "outside" };
+  }
+  const toCodeUnit = codepointToCodeUnitConverter(text);
+  const inCodeUnits = findings.map((finding) => ({
+    ...finding,
+    start: toCodeUnit(finding.start),
+    end: toCodeUnit(finding.end),
+  }));
+  const rebuilt = masked({ text, findings: inCodeUnits, marker: (entity) => `<${entity}>` });
+  return { kind: "rebuilt", findings: inCodeUnits, masked: rebuilt };
 }
 
 function masked({
