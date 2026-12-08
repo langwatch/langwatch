@@ -42,7 +42,8 @@ describe("projectWorkspace", () => {
   it.each([
     { given: "a personal workspace's project", projectId: "project-mine", is: "personal" },
     { given: "a team's project", projectId: "project-team", is: "team" },
-    { given: "a project the graph does not name", projectId: "project-other", is: "unknown" },
+    // The graph holds every team the reader may open, so one it omits is no personal reach.
+    { given: "a project the graph does not name", projectId: "project-other", is: "team" },
   ])("is $is for $given", ({ projectId, is }) => {
     expect(projectWorkspace({ graph: GRAPH, projectId })).toBe(is);
   });

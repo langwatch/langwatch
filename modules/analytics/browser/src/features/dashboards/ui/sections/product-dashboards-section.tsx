@@ -67,6 +67,7 @@ export function ProductDashboardsSection({ product }: ProductDashboardsProps) {
             <NewDashboardButton onCreate={() => setIsNewDialogOpen(true)} />
           )}
       </HStack>
+      {store.error ? <StoreReadError onRetry={store.retry} /> : null}
       {isDraftOpen && (
         <RowList label="New dashboard">
           <DraftRow projectSlug={projectSlug} />
@@ -100,6 +101,20 @@ export function ProductDashboardsSection({ product }: ProductDashboardsProps) {
         onSettleDelete={() => setPendingDelete(void 0)}
       />
     </VStack>
+  );
+}
+
+/** Why "+" is missing: where a board may be made could not be read. Quiet, like the empty line. */
+function StoreReadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <HStack paddingX={2} paddingY="2px" gap={1}>
+      <Text textStyle="bodySm" color="fg.subtle">
+        Couldn't check your projects.
+      </Text>
+      <Button size="xs" variant="ghost" onClick={onRetry}>
+        Retry
+      </Button>
+    </HStack>
   );
 }
 

@@ -182,7 +182,10 @@ DEFAULT 'llm-ops'`, added by migration
    nobody is authored by the project's owner, though it never becomes their My
    dashboard, and such a key is refused any other scope. Such a key reads and
    writes boards and widgets there as the project's owner, the one member of
-   that space, but never changes a board's scope. Project scope is
+   that space, but never changes a board's scope. It is one of that personal
+   project's own keys, which whoever may mint keys there can create, an
+   administrator included; so such a key reads and edits the owner's Only me
+   boards, while scope changes stay the author's alone. Project scope is
    refused there (`dashboard_home_needs_org_scope`), and so is a move out of
    Coding agents (`dashboard_personal_project_home`).
 

@@ -169,6 +169,25 @@ describe("a board stored in my personal project", () => {
       expect(widget.dashboardId).toBe(byKey.id);
     });
 
+    // One widget is checked with the board's own hidden test, the list with another: both agree.
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("lets that key rename and remove the widget it added", async () => {
+      const { app } = world();
+      const byKey = await app.createBoard({ projectId: PERSONAL, name: "By key" });
+      const widget = await app.createDashboardWidget({
+        ...WIDGET,
+        projectId: PERSONAL,
+        dashboardId: byKey.id,
+      });
+      const onWidget = { projectId: PERSONAL, id: widget.id };
+
+      const renamed = await app.updateDashboardWidget({ ...onWidget, name: "Spend" });
+      await app.deleteDashboardWidget(onWidget);
+
+      expect(renamed.name).toBe("Spend");
+      expect(await app.listDashboardWidgets({ projectId: PERSONAL })).toEqual([]);
+    });
+
     // The owner stands in for a key only in a personal project: a team's Only me stays hidden.
     /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
     it("keeps a member's Only me board in a team project hidden from a key there", async () => {

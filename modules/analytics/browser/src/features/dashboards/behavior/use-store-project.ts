@@ -25,7 +25,7 @@ export type StoreProject = {
   /** Whether it also grants `analytics:update`, which a board made Only me or Organization asks. */
   mayShare: boolean;
   isLoading: boolean;
-  /** Why the store projects could not be read, after their retries; null while none failed. */
+  /** Why the store projects, or their workspaces, could not be read; null while none failed. */
   error: unknown;
   retry: () => void;
 };
@@ -46,7 +46,8 @@ export function useStoreProject({ enabled = true }: { enabled?: boolean } = {}):
   const isPending = (read: { data?: unknown; isError: boolean }) =>
     read.data === void 0 && !read.isError;
   const isLoading = asks && (isPending(candidates) || isPending(listed));
-  const workspaceOf = useProjectWorkspaces({ enabled: asks });
+  const workspaces = useProjectWorkspaces({ enabled: asks });
+  const { workspaceOf } = workspaces;
   const isPersonal = ({ id }: DashboardProject) => workspaceOf(id) === "personal";
   const projects = candidates.data ?? [];
   const teamStoreProjects = projects.filter((project) => !isPersonal(project));
@@ -55,8 +56,12 @@ export function useStoreProject({ enabled = true }: { enabled?: boolean } = {}):
     teamStoreProjects,
     isClassified: projects.every(({ id }) => workspaceOf(id) !== "unknown"),
     isLoading,
-    error: candidates.error,
-    retry: () => void candidates.refetch(),
+    // Unclassified, creation stays hidden; a failed graph read is said, never guessed "team".
+    error: candidates.error ?? workspaces.error,
+    retry: () => {
+      void candidates.refetch();
+      workspaces.retry();
+    },
   };
   const storeProject =
     projects.find((project) => project.id === lastUsedId) ?? teamStoreProjects[0] ?? projects[0];

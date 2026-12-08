@@ -164,8 +164,8 @@ export class DashboardAccessService {
   }
 
   /** Whether the project holds this board and the reader may not see it. */
-  async isHidden(input: BoardReading & { dashboardId: string }): Promise<boolean> {
-    return (await this.#findAtHome(input)) === undefined;
+  async isHidden(asked: BoardReading & { dashboardId: string }): Promise<boolean> {
+    return (await this.#findAtHome(await this.#readerOf(asked))) === undefined;
   }
 
   /** The project's own boards the reader may not see: another member's Only me boards. */

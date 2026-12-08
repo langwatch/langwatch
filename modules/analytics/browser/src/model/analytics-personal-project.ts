@@ -23,7 +23,10 @@ export function isPersonalProject({
 /** Whose workspace a project sits in, as far as the scope graph has said. */
 export type ProjectWorkspace = "personal" | "team" | "unknown";
 
-/** The project's workspace; "unknown" until the graph arrives and names the project. */
+/**
+ * The project's workspace; "unknown" until the graph arrives. The graph holds every team the
+ * reader may open, so a personal project they reach is always in it: one it omits is a team's.
+ */
 export function projectWorkspace({
   graph,
   projectId,
@@ -35,6 +38,5 @@ export function projectWorkspace({
   const team = graph
     .flatMap((organization) => organization.teams)
     .find((candidate) => candidate.projects.some((project) => project.id === projectId));
-  if (team === undefined) return "unknown";
-  return team.isPersonal ? "personal" : "team";
+  return team?.isPersonal ? "personal" : "team";
 }

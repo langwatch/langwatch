@@ -183,6 +183,16 @@ Feature: Organization-wide Dashboards area
     # Evidence: haven browser screenshots of the dialog, light and dark, and the quoted tRPC answer
 
   @integration
+  Scenario: New dashboard says so when it cannot check where a board may be made
+    Given whose workspace each of my projects sits in cannot be read
+    When I look at a product sidebar's Dashboards section
+    Then it offers no "New dashboard", rather than guess a team project
+    And it says "Couldn't check your projects." with a Retry
+    When Retry reads it
+    Then "New dashboard" is offered
+    # The library says the same through its load error and Retry.
+
+  @integration
   Scenario: The Dashboards library never stores a Project board in a personal project
     Given I may create boards in "Shop" and in my personal project
     When I open "New dashboard" in the Dashboards library and pick Project

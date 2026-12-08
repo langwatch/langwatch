@@ -57,12 +57,15 @@ function render({
   host = new StubAnalyticsHost(),
   storeProjects = [SHOP],
   sidebarOrder = [],
+  scopeGraph = () => Promise.resolve(SCOPE_GRAPH),
 }: {
   element: ReactElement;
   listed: unknown[];
   host?: StubAnalyticsHost;
   storeProjects?: readonly (typeof SHOP)[];
   sidebarOrder?: readonly string[] | Error;
+  /** Answers each scope graph read; the graph says whose workspace each project is in. */
+  scopeGraph?: () => Promise<unknown>;
 }) {
   const calls: UiProcedureCall[] = [];
   const answer = (call: UiProcedureCall): Promise<unknown> => {
@@ -70,7 +73,7 @@ function render({
     if (call.path === "boards.listInOrganization") return Promise.resolve(listed);
     if (call.path === "boards.listStarred") return Promise.resolve([]);
     if (call.path === "boards.storeProjects") return Promise.resolve(storeProjects);
-    if (call.path === "organization.getScopeGraph") return Promise.resolve(SCOPE_GRAPH);
+    if (call.path === "organization.getScopeGraph") return scopeGraph();
     if (call.path === "boards.update") return Promise.resolve({});
     if (call.path === "boards.getAll") return Promise.resolve([]);
     if (call.path === "boards.sidebarOrder") {
@@ -265,6 +268,31 @@ describe("a product's Dashboards section", () => {
       if (!llmOps || !gateway) throw new Error("expected two Dashboards sections");
       expect(within(llmOps).getByRole("button", { name: "New dashboard" })).toBeVisible();
       expect(within(gateway).queryByRole("button", { name: "New dashboard" })).toBeNull();
+    });
+  });
+
+  describe("given the scope graph cannot be read", () => {
+    /** @scenario "New dashboard says so when it cannot check where a board may be made" */
+    it("offers no New dashboard, says why, and offers it once Retry reads the graph", async () => {
+      let reads = 0;
+      const { user } = render({
+        element: <ProductDashboardsSection product="gateway" />,
+        listed: [],
+        host: new StubAnalyticsHost({ projectPermissions: { [SHOP.id]: ["analytics:update"] } }),
+        scopeGraph: () =>
+          reads++ === 0
+            ? Promise.reject(new UiProcedureRefusal("FORBIDDEN", 403))
+            : Promise.resolve(SCOPE_GRAPH),
+      });
+
+      const section = await screen.findByRole("region", { name: "Dashboards" });
+      expect(await within(section).findByText("Couldn't check your projects.")).toBeVisible();
+      expect(within(section).queryByRole("button", { name: "New dashboard" })).toBeNull();
+
+      await user.click(within(section).getByRole("button", { name: "Retry" }));
+
+      expect(await within(section).findByRole("button", { name: "New dashboard" })).toBeVisible();
+      expect(within(section).queryByText("Couldn't check your projects.")).toBeNull();
     });
   });
 

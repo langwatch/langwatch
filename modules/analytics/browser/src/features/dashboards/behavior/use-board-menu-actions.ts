@@ -20,7 +20,7 @@ export function useBoardMenuActions({
   on: BoardMenuHandlers;
 }): BoardMenuActions {
   const host = useAnalyticsHost();
-  const workspaceOf = useProjectWorkspaces();
+  const { workspaceOf } = useProjectWorkspaces();
   const owningProjectId = board.project?.id;
   const mayInOwner = (permission: string) =>
     owningProjectId !== void 0 && host.hasPermissionIn({ projectId: owningProjectId, permission });
