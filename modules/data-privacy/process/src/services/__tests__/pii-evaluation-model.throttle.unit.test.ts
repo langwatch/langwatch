@@ -94,25 +94,25 @@ describe("given a model that throttles every call", () => {
   describe.each([
     ["of one call", SHORT],
     ["cut into pieces", LONG],
-  ])("when the caller of a check %s waits 4.5 seconds", (_what, text) => {
+  ])("when the caller of a check %s waits 15 seconds", (_what, text) => {
     /** @scenario "A check still throttled at its caller's deadline fails as a timeout" */
     /** @scenario "Throttles never open the breakers of checks" */
     it("fails as a timeout by then, sends nothing after it, and the next check calls the model", async () => {
       let turn: FakeTurn = "throttle";
       const process = setup({ singleTurnOf: () => turn, checkTurnOf: () => turn });
       const deadline = new AbortController();
-      setTimeout(() => deadline.abort(), 4_500);
+      setTimeout(() => deadline.abort(), 15_000);
       let endedAtMs = -1;
 
       const checking = process
         .evaluate(text, { signal: deadline.signal })
         .finally(() => (endedAtMs = Date.now()));
-      await vi.advanceTimersByTimeAsync(4_500);
+      await vi.advanceTimersByTimeAsync(15_000);
       const sent = process.contexts.length;
       await vi.advanceTimersByTimeAsync(60_000);
 
       expect(await checking).toEqual({ kind: "failed", reason: "timeout" });
-      expect(endedAtMs).toBe(4_500);
+      expect(endedAtMs).toBe(15_000);
       expect(process.contexts).toHaveLength(sent);
       expect(process.priced).toEqual([]);
       expect(process.presidioCalls()).toEqual([]);

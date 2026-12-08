@@ -117,30 +117,49 @@ Feature: Guardrails wrap every gateway dispatch
       And the check never answers allow
 
     @unit
-    Scenario: the guardrail lookups stop at 800ms whatever evaluator they would have found
-      Given a request-direction check whose guardrail or monitor lookup has not answered after 800ms
-      Then the check answers at 800ms that it has no verdict
+    Scenario: the control plane stops a response-direction check at 5 seconds
+      Given a response-direction guardrail, not PII detection, whose evaluator is still running after 5 seconds
+      Then a fail-closed guardrail has no verdict, which the data plane receives as a retryable 503
+      And a fail-open guardrail allows
+      And the evaluator's run is told to stop
 
     @unit
-    Scenario: PII detection on a request has 4.5 seconds
-      Given a request-direction guardrail that runs PII detection and answers after 2 seconds
+    Scenario: the guardrail lookups stop at the direction's usual limit whatever evaluator they would have found
+      Given a check whose guardrail or monitor lookup does not answer
+      Then a request-direction check answers at 800ms that it has no verdict
+      And a response-direction check answers so at 5 seconds
+
+    @unit
+    Scenario: PII detection on a request or a response has 15 seconds
+      Given a request-direction or response-direction guardrail that runs PII detection and answers after 10 seconds
       When the guardrail check is asked for a verdict
       Then it answers allow when no PII was found and block when some was
 
     @unit
-    Scenario: the control plane stops PII detection on a request at 4.5 seconds
-      Given a request-direction guardrail whose PII detection is still running after 4.5 seconds
-      Then a fail-closed guardrail has no verdict, which the data plane receives as a retryable 503 inside its own 5 seconds
+    Scenario: the control plane stops PII detection at 15 seconds
+      Given a request-direction or response-direction guardrail whose PII detection is still running after 15 seconds
+      Then a fail-closed guardrail has no verdict, which the data plane receives as a retryable 503
       And a fail-open guardrail allows
 
     @unit
-    Scenario: PII detection beside another request guardrail leaves the other its 800ms
-      Given a request with a PII detection guardrail and another one that does not answer
-      When 800ms have passed
+    Scenario: PII detection beside another guardrail leaves the other its usual limit
+      Given a request or a response with a PII detection guardrail and another one that does not answer
+      When 800ms have passed on the request, or 5 seconds on the response
       Then the other evaluator is told to stop and PII detection runs on
       And a block by PII detection is the answer, whatever the other's failure mode
       And when PII detection allows, a fail-closed other leaves the check without a verdict and a fail-open other allows
-      And a block by the other before its 800ms stops PII detection at once
+      And a block by the other before its limit stops PII detection at once
+
+    @unit
+    Scenario: the control plane sets no deadline for a stream chunk
+      Given a stream chunk whose guardrail is still running
+      Then the check goes on until the data plane cancels it
+
+    @unit
+    Scenario: the data plane waits 16 seconds for a request or a response, so the control plane's limit decides
+      Given a request or response check that takes longer than the data plane's pooled control plane client allows
+      Then the data plane still reads its verdict
+      And it stops waiting for a request or a response after 16 seconds, and for a stream chunk after 50ms
 
     @unit
     Scenario: a fail-open guardrail allows when the deadline passes

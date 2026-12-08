@@ -110,7 +110,7 @@ describe("given a guardrail check of 8,000 characters", () => {
 
   describe("when many callers stop waiting before the model answers", () => {
     /** @scenario "Checks their callers stopped give their slots back within seconds" */
-    it.each([800, 4_500])("after %i ms, answers the next check 3 s later", async (stopsAtMs) => {
+    it.each([800, 15_000])("after %i ms, answers the next check 5 s later", async (stopsAtMs) => {
       let turn: FakeTurn = "hold";
       const process = setup({ checkTurnOf: () => turn });
       const stopped = new AbortController();
@@ -125,7 +125,7 @@ describe("given a guardrail check of 8,000 characters", () => {
 
       turn = "answer";
       const next = process.evaluate(text);
-      await vi.advanceTimersByTimeAsync(3_000 - 1);
+      await vi.advanceTimersByTimeAsync(5_000 - 1);
       expect(process.checkModel.calls).toHaveLength(40);
       await vi.advanceTimersByTimeAsync(1);
 

@@ -149,8 +149,8 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     @unit
     Scenario: A check still throttled at its caller's deadline fails as a timeout
       Given the model throttles every call
-      When the PII evaluator checks a short or a long text with a deadline of 4.5 seconds
-      Then data-privacy answers at 4.5 seconds that the check failed as a timeout
+      When the PII evaluator checks a short or a long text with a deadline of 15 seconds
+      Then data-privacy answers at 15 seconds that the check failed as a timeout
       And nothing is sent after it, nothing is billed and Presidio is not called
 
     @unit
@@ -322,9 +322,9 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
     @unit
     Scenario: Checks their callers stopped give their slots back within seconds
-      Given the callers of four checks stop waiting after 800 milliseconds or 4.5 seconds, with all 40 slots taken
+      Given the callers of four checks stop waiting after 800 milliseconds or 15 seconds, with all 40 slots taken
       When a guardrail checks another text
-      Then its calls start three seconds after the callers stopped, not a minute
+      Then its calls start five seconds after the callers stopped, not a minute
       And not before, as the model may still be running the stopped ones
 
     @unit

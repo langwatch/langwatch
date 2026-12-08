@@ -106,7 +106,7 @@ describe("SPLIT_RUN_RULES", () => {
       evaluation: {
         context: "check",
         callsAtOnce: 10,
-        cutSlotHoldMs: 3_000,
+        cutSlotHoldMs: 5_000,
         triesPerPiece: 2,
         throttleWaits: { firstMs: 250, longestMs: 4_000 },
         waitsForBreaker: false,

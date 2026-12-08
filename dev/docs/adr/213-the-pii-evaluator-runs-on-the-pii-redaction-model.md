@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 
-**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and a gateway request guardrail gives PII detection 4.5 s)
+**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s)
 
 > One line: a `presidio/pii_detection` evaluation or guardrail check always runs on the LangWatch
 > PII model through data-privacy's `evaluatePiiOnModel`, billed per character for paid
@@ -85,9 +85,10 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    8 timeouts without an answer between them, for 1 minute. A throttle never opens it, as with the
    single-call breaker: it says that the model is full, not that it is down. Trace redaction keeps
    its 8 split slots and its breaker. So long spans and checks neither wait for each other nor fail
-   each other. A call the caller's deadline cuts holds its slot for 3 s after the cut, as the
-   model may still be running the piece, which takes about 2 s. For redaction that is 60 s (ADR-207 decision 9), but a gateway guardrail gives up
-   after 4.5 or 5 s, or as soon as another guardrail blocks, and four such checks would otherwise hold
+   each other. A call the caller's deadline cuts holds its slot for 5 s after the cut, as the
+   model may still be running the piece. A piece takes about 2 s for prose and up to 5 s for tool JSON.
+   For redaction the hold is 60 s (ADR-207 decision 9), but a gateway guardrail gives up
+   after 15 s, or as soon as another guardrail blocks, and four such checks would otherwise hold
    all 40 slots for a minute. A call that meets our own 50 s cap still holds its slot for 60 s.
 10. **A throttled check waits for room until its caller's deadline (v2).** A throttled call, the one
     call of a short check or a piece of a longer one, waits 250 to 500 ms and is sent again, the wait
@@ -96,38 +97,83 @@ min_threshold } }`, and a result with the findings and the anonymized text.
     decision 4, and the check then fails as `timeout`, as for anything else it was waiting for. An
     open breaker still ends a check at once. Over HTTP a throttle cannot be told from other refusals,
     so there it gets the one retry and no wait.
-11. **A gateway request guardrail gives PII detection 4.5 s (v2).** The control plane stops other
-    request guardrails, and the lookups before any evaluator is known, at 800 ms. One piece takes about
-    2 s, so at 800 ms a fail-closed PII guardrail would refuse nearly every request and a fail-open one
-    would check nothing. 4.5 s ends inside the data plane's own 5 s. The evaluator's id is
-    `PII_DETECTION_EVALUATOR` in the evaluator contract, which the gateway reads. With both kinds on one
-    request, the others still stop at 800 ms and the answer waits for PII detection, so that its block
-    (403) wins over a fail-closed guardrail with no verdict (503). Such a 503 can come up to 3.7 s later
-    than it would alone. Rejected: answering the 503 at 800 ms, because a client retries a 503 and the
-    text PII detection would have blocked is sent again.
+11. **A gateway guardrail gives PII detection 15 s, on requests and responses (v2).** The control plane
+    holds the limits, per guardrail: 800 ms on a request and 5 s on a response, also for the lookups
+    before any evaluator is known, and 15 s for PII detection in both directions. It sets none for a
+    stream chunk, which the data plane cancels after 50 ms. The data plane waits 16 s for a request or a
+    response, so the control plane's limit and the guardrail's failure mode decide. Its calls use the
+    client that only the context bounds, as the pooled one stops at 10 s.
+    Why 15 s: a fail-closed guardrail out of time answers 503, and waiting is better than refusing a valid
+    request. Tool definitions make a request slow to check: 5 to 7 s at 8,000 characters and 9 to 11 s at
+    16,000 (measured below). A check that has to start new environments took up to 14.4 s.
+    Rejected: 4.5 s, inside the data plane's earlier 5 s. It refused 36 of 40 checks of 8,000 characters
+    of tool JSON, all by time.
+    The evaluator's id is `PII_DETECTION_EVALUATOR` in the evaluator contract, which the gateway reads.
+    With both kinds on one request or response, the others still stop at their own limit and the answer
+    waits for PII detection, so that its block (403) wins over a fail-closed guardrail with no verdict
+    (503). Such a 503 can come up to 14.2 s later on a request, and 10 s later on a response, than it would
+    alone. Rejected: answering the 503 at the first limit, because a client retries a 503 and the text PII
+    detection would have blocked is sent again.
 
 ## Why 1,000 characters with 200 of overlap
 
-The model's time grows with the length of a call. One warm call was measured at about 2.1 s for 1,000
-characters, 10 s for 4,000 and 21 s for 7,700. The time of a cut check is an estimate from that curve,
-not a measurement of the code: one check at a time, each piece on a warm environment of its own.
+The model's time grows with the length of a call, so a check is cut and its pieces run at once.
 
-| cut          | 4,000 characters, p50 / p95 | 8,000 characters, p50 / p95 | calls at 8,000 | false names, 48 labelled texts |
-| ------------ | --------------------------- | --------------------------- | -------------- | ------------------------------ |
-| one call     | 10.1 / 11.3 s               | 22.2 / 23.7 s               | 1              | 122                            |
-| 2,000 by 200 | 4.9 / 8.1 s                 | 5.1 / 8.2 s                 | 5              | 129                            |
-| 1,000 by 200 | 2.2 / 3.6 s                 | 2.3 / 3.6 s                 | 10             | 206                            |
-| 500 by 200   | 1.4 / 2.1 s                 | 1.8 / 2.1 s                 | 27             | 408                            |
+**Speed, measured** with this code on a copy of the model on Lambda: one check at a time, 10 pieces at
+once, every environment warm. Seconds, median / p95. "Names" is a check that also asks for names, which
+the evaluator does not by default.
+
+| text            | characters | checks | default entities | with names  |
+| --------------- | ---------- | ------ | ---------------- | ----------- |
+| prose, one call | 8,000      | 40     | 13.7 / 14.0      | 22.6 / 23.1 |
+| prose           | 1,000      | 40     | 1.5 / 1.6        | 2.0 / 2.2   |
+| prose           | 8,000      | 40     | 1.6 / 1.6        | 2.1 / 2.1   |
+| prose           | 16,000     | 14     | 3.1 / 3.1        | 4.1 / 4.2   |
+| prose           | 32,000     | 14     | 6.5 / 6.6        | 8.7 / 8.9   |
+| chat messages   | 8,000      | 5      | 1.9 / 1.9        | 2.3 / 2.4   |
+| chat messages   | 32,000     | 5      | 7.3 / 7.7        | 9.5 / 9.8   |
+| Japanese        | 8,000      | 15     | 3.3 / 3.4        | 4.8 / 5.0   |
+| JSON with tools | 4,000      | 15     | 3.7 / 4.1        | 4.3 / 4.6   |
+| JSON with tools | 8,000      | 20     | 5.2 / 6.3        | 6.5 / 7.3   |
+| JSON with tools | 16,000     | 5      | 9.2 / 9.4        | 10.7 / 10.9 |
+| JSON with tools | 32,000     | 5      | 16.1 / 16.3      | 18.8 / 19.3 |
+
+**Warm environments, measured** with 8,000 characters of prose. The model keeps 10 warm, which is one
+such check.
+
+| warm environments | checks at once | median / slowest, default | median / slowest, with names |
+| ----------------- | -------------- | ------------------------- | ---------------------------- |
+| 10                | 1              | 1.7 / 1.7 s               | 3.7 / 3.7 s                  |
+| 10                | 2              | 4.2 / 11.3 s              | 5.5 / 14.4 s                 |
+| 20                | 2              | 1.6 / 1.7 s               | 2.8 / 3.8 s                  |
+| 0                 | 1              | 10.4 / 11.1 s             | 10.4 / 13.2 s                |
+
+With 10 warm, the check that needed new environments took 7 to 14 s. All of these end within 15 s, but
+they are 5 or 10 checks each, of prose. Tool JSON on cold environments was not measured.
+
+**The size of a piece.** The times for 2,000 and 500 were not measured with this code. They are
+estimates from single calls.
+
+| cut          | 8,000 characters with names, median | calls at 8,000 | false names, 48 labelled texts |
+| ------------ | ----------------------------------- | -------------- | ------------------------------ |
+| one call     | 22.6 s                              | 1              | 122                            |
+| 2,000 by 200 | 5.1 s (estimate)                    | 5              | 129                            |
+| 1,000 by 200 | 2.1 s                               | 10             | 206                            |
+| 500 by 200   | 1.8 s (estimate)                    | 27             | 408                            |
 
 - **What it finds was measured** on 48 labelled texts of 151,388 characters with the real model. At
   1,000 by 200 it found all 469 names, as one call did. Of 143 values that are neither names nor places
   it found 137 against 134: four more, and one fewer. Of 111 places it found 84 against 63.
-- **What it costs is false names**, 122 to 206, because the model has less text around each word. This
-  only reaches a check that asks for names, which the evaluator does not by default.
-- **The compute** of a check is about the same: an estimated 20.6 s against 22.5 s at 8,000 characters.
+- **In the timed checks** every planted name was found. Of the planted email addresses, prose cut into
+  pieces missed none, where one call missed 3 of 924. Chat missed 4 of 1,302 and tool JSON 9 of 890. Those
+  two shapes were not run as one call, so the cut may or may not be the cause.
+- **What it costs is false findings**, because the model has less text around each word. False names went
+  from 122 to 206, which only reaches a check that asks for names. Without names there are some too: 22 of
+  160 prose texts of 1,001 to 8,000 characters had a false finding, against 11 of 160 in one call. Nearly
+  all were the word "router" reported as an IP address.
+- **The compute** of a check is about the same. At 8,000 characters of prose the ten calls add up to about
+  20 s with names against 22.6 s in one call, and 15 s without names against 13.7 s.
 - **500 was rejected**: false names more than tripled.
-- **The estimate needs warm environments.** The same check with only 4 free warm environments and 8
-  slots is estimated at 7.5 s p50 and 11.3 s p95.
 
 ## Rationale / Trade-offs
 
@@ -148,9 +194,11 @@ exist; the counter keeps the exact number.
 Several calls fail more often than one, because a cut check needs every piece. That is why a throttle
 waits. If each try is throttled with the same chance `p`, independently, ten pieces with one retry at
 once fail with `1 - (1 - p²)^10`: 2.5% at `p` = 5%, 9.6% at 10% and 34% at 20%. With the waits, a piece
-of a 4.5 s guardrail is sent three or four times early enough to be answered in about 2 s. The check
-then fails with 0.12% or less at 5%, 1% or less at 10% and 7.7% or less at 20%. These are calculated,
-not measured, and the tries of a piece are not fully independent.
+of a 15 s guardrail is sent at least five times early enough to be answered in about 2 s. The check
+then fails with 0.01% or less at 10% and 0.32% or less at 20%. These are calculated, not measured, and
+the tries of a piece are not fully independent. Measured with room for only 10 calls and three checks at
+a time, a check of 8,000 characters took 6.6 s at the median and up to 22 s (6 checks), so a model that
+stays full still runs a guardrail out of time.
 
 ## Consequences
 
@@ -163,10 +211,17 @@ not measured, and the tries of a piece are not fully independent.
   bill does not change: one priced fact for the text's own characters.
 - 25 processes may now have 1,200 piece calls in flight (8 split and 40 check slots each), above the
   model's reserve of 300 (ADR-207). Past the reserve, calls are throttled.
-- PII detection on a gateway request adds about 2 s to it, and 4.5 s at most. A check runs 10 pieces at
-  once, so 4.5 s is enough for about 8,000 characters and at best twice that (an estimate). A longer
-  prompt, with its tools and earlier messages, can run out of time and then follows the failure mode.
-  Response guardrails have 5 s and the same limit.
+- PII detection on a gateway request or response adds about 2 s for prose or chat up to 8,000 characters,
+  5 to 7 s for that much JSON with tool definitions, and 15 s at most. A request is checked with all its
+  messages and tools. With 10 pieces at once, 16,000 characters of tool JSON fit in 15 s and about 32,000
+  do not, while 32,000 characters of chat do. A longer text runs out of time and follows the failure mode.
+- The model keeps 10 environments warm, one check of 8,000 characters. A second check at the same moment
+  waits for new environments, 7 to 14 s in the measurements.
+- Next step, not part of this: 20 pieces at once take long checks to about half the time (tool JSON of
+  32,000 characters in 9.6 s instead of 16.1 s). That needs more warm environments. With only 10 warm, a
+  check of 16,000 characters of prose took 10.1 s instead of 3.2 s.
+- An API process that shuts down gives requests in flight 5.5 s (`HTTP_DRAIN_GRACE_MS`). A check that
+  needs longer is cut, and the data plane treats it as a check it could not run.
 - A stream chunk guardrail has 50 ms and always fails open, so PII detection on it checks nothing.
 - A check without a deadline of its caller, such as an online evaluation, can wait up to 5 minutes for a
   full model.

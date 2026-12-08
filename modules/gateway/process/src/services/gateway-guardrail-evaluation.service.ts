@@ -44,10 +44,18 @@ const WIRE_DIRECTION_TO_STORED: Record<GuardrailWireDirection, GatewayGuardrailD
   stream_chunk: "STREAM_CHUNK",
 };
 
-/** The pre-dispatch budget, from specs/ai-gateway/guardrails.feature "latency budget". */
-const REQUEST_GUARDRAIL_DEADLINE_MS = 800;
-/** PII detection takes about 2 s (ADR-213); this ends inside the data plane's own 5 s. */
-const PII_REQUEST_GUARDRAIL_DEADLINE_MS = 4_500;
+/**
+ * How long a guardrail has (guardrails.feature, "latency budget"). PII detection takes seconds
+ * (ADR-213). The data plane waits 16 s, so these limits decide; it cancels a chunk after 50 ms.
+ */
+const GUARDRAIL_LIMITS_MS: Record<
+  GuardrailWireDirection,
+  Readonly<{ usual: number; pii: number }> | undefined
+> = {
+  request: { usual: 800, pii: 15_000 },
+  response: { usual: 5_000, pii: 15_000 },
+  stream_chunk: undefined,
+};
 const DEADLINE_PASSED = Symbol("guardrail deadline passed");
 const SIBLING_BLOCKED = Symbol("a sibling guardrail blocked");
 
@@ -137,9 +145,9 @@ export class GatewayGuardrailEvaluationService {
   }
 
   /**
-   * The first block or the caller's own abort stops every evaluator still running. On a request
-   * each guardrail also has a deadline, and the answer waits for the last one: a block that PII
-   * detection finds late still wins over a guardrail that ran out of time before it.
+   * The first block or the caller's own abort stops every evaluator still running. On a request or
+   * a response each guardrail also has a deadline, and the answer waits for the last one: a block
+   * PII detection finds late still wins over a guardrail that ran out of time before it.
    */
   async check({
     projectId,
@@ -160,13 +168,11 @@ export class GatewayGuardrailEvaluationService {
 
     const settled = new AbortController();
     const run = signal ? AbortSignal.any([settled.signal, signal]) : settled.signal;
-    const deadlines =
-      direction === "request"
-        ? {
-            usual: startDeadline(REQUEST_GUARDRAIL_DEADLINE_MS),
-            pii: startDeadline(PII_REQUEST_GUARDRAIL_DEADLINE_MS),
-          }
-        : undefined;
+    const limits = GUARDRAIL_LIMITS_MS[direction];
+    const deadlines = limits && {
+      usual: startDeadline(limits.usual),
+      pii: startDeadline(limits.pii),
+    };
     const lookups = stoppedBy({ run, deadline: deadlines?.usual });
 
     try {

@@ -28,13 +28,15 @@ A virtual key attaches guardrails per direction. The gateway evaluates them on e
 
 An evaluation has a time limit, after which the failure mode decides:
 
-| Direction    | Time limit                                            |
-| ------------ | ----------------------------------------------------- |
-| Request      | 800 milliseconds, or 4.5 seconds for PII Detection    |
-| Response     | 5 seconds                                             |
-| Stream chunk | 50 milliseconds                                       |
+| Direction    | Time limit       | Time limit of PII Detection |
+| ------------ | ---------------- | --------------------------- |
+| Request      | 800 milliseconds | 15 seconds                  |
+| Response     | 5 seconds        | 15 seconds                  |
+| Stream chunk | 50 milliseconds  | 50 milliseconds             |
 
-[PII Detection](/evaluations/evaluators/built-in-evaluators#pii-detection) takes about 2 seconds for texts of 1,000 to 8,000 characters on LangWatch Cloud. Texts much longer than that can reach the limit, and so can texts of a few thousand characters on a self-hosted model behind a URL, which reads them in one call.
+On LangWatch Cloud, [PII Detection](/evaluations/evaluators/built-in-evaluators#pii-detection) takes about 2 seconds for prose or chat messages of up to 8,000 characters. JSON with tool definitions is slower: 5 to 7 seconds for 8,000 characters and 9 to 11 seconds for 16,000. A check can take several seconds more when many run at the same time.
+
+Very long texts can reach the limit, for example about 32,000 characters of tool definitions. So can texts of a few thousand characters on a self-hosted model behind a URL, which reads up to 8,000 characters in one call.
 
 A request is checked with all its messages and tool definitions, so a long conversation counts in full. PII Detection does not finish within the limit of a stream chunk, so use it on the request or the response.
 

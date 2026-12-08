@@ -62,7 +62,7 @@ export type ThrottleWaits = Readonly<{
 /** The same waits for a short batch and for a piece of a long span. */
 const REDACTION_THROTTLE_WAITS: ThrottleWaits = { firstMs: 1_000, longestMs: 15_000 };
 
-/** A check has a caller waiting, often for 4.5 s only, so its waits are shorter. */
+/** A check has a caller waiting, often for 15 s at most, so its waits are shorter. */
 const EVALUATION_THROTTLE_WAITS: ThrottleWaits = { firstMs: 250, longestMs: 4_000 };
 
 /**
@@ -92,7 +92,7 @@ export type SplitRunRules = Readonly<{
 /**
  * Both wait out a full model until their deadline; an evaluator check does not wait for an open
  * breaker, as its caller is waiting. Callers with short deadlines cut many of its calls, so those
- * hold a slot only for what a piece takes after the cut, about 2 s, and not for a minute.
+ * hold a slot for 5 s after the cut, what the slowest pieces take, and not for a minute.
  */
 export const SPLIT_RUN_RULES: Readonly<Record<"redaction" | "evaluation", SplitRunRules>> = {
   redaction: {
@@ -106,7 +106,7 @@ export const SPLIT_RUN_RULES: Readonly<Record<"redaction" | "evaluation", SplitR
   evaluation: {
     context: "check",
     callsAtOnce: 10,
-    cutSlotHoldMs: 3_000,
+    cutSlotHoldMs: 5_000,
     triesPerPiece: 2,
     throttleWaits: EVALUATION_THROTTLE_WAITS,
     waitsForBreaker: false,
