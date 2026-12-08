@@ -597,14 +597,47 @@ describe("ProjectLangyLayout", () => {
       );
       const dockWidthPx = useLangyStore.getState().dockWidthPx;
       const inset = Number(screen.getByTestId("drawer-end-inset").textContent);
-      expect(dockWidthPx).toBeLessThanOrEqual(1_280 - COMPANION_DIALOG_MIN_ROOM_PX);
-      expect(1_280 - inset).toBeGreaterThanOrEqual(COMPANION_DIALOG_MIN_ROOM_PX);
-      expect(inset).toBeGreaterThanOrEqual(dockWidthPx);
+      expect(dockWidthPx).toBe(1_280 - COMPANION_DIALOG_MIN_ROOM_PX);
+      expect(inset).toBe(1_280 - COMPANION_DIALOG_MIN_ROOM_PX);
       expect(getComputedStyle(dockWrapper() as HTMLElement).paddingRight).toBe(`${dockWidthPx}px`);
 
       companion.unmount();
       expect(useLangyStore.getState().dockWidthPx).toBe(1_053);
       expect(useLangyStore.getState().panelWidths).toEqual({ sidebar: 1_053 });
+    });
+
+    /** @scenario "A companion dialog on a window under 800px sits beside the dock at its minimum" */
+    it("sets a companion dialog beside the dock held at its minimum on a narrow window", async () => {
+      function InsetProbe() {
+        return <output data-testid="drawer-end-inset">{useDrawerEndInset()}</output>;
+      }
+      window.innerWidth = 800;
+      render(<InsetProbe />);
+      renderAt("/demo/traces");
+      act(() => {
+        useLangyStore.setState({ panelMode: "sidebar" });
+      });
+      await openLangy();
+      expect(useLangyStore.getState().dockWidthPx).toBe(392);
+
+      renderWithDesignSystem(
+        <Dialog open companion onClose={() => undefined} title="Traffic">
+          chart
+        </Dialog>,
+      );
+      const inset = () => Number(screen.getByTestId("drawer-end-inset").textContent);
+      // At 800px the 320px dock and the dialog's 480px room fit exactly, side by side.
+      expect(useLangyStore.getState().dockWidthPx).toBe(320);
+      expect(inset()).toBe(320);
+
+      // Narrower, the dock holds at its minimum and the dialog takes what is left beside it.
+      act(() => {
+        window.innerWidth = 700;
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(useLangyStore.getState().dockWidthPx).toBe(320);
+      expect(inset()).toBe(320);
+      expect(getComputedStyle(dockWrapper() as HTMLElement).paddingRight).toBe("320px");
     });
 
     /** @scenario "Dragging the free edge resizes the panel" */

@@ -109,6 +109,7 @@ function LangyShiftedRoot({ showLangy, children }: { showLangy: boolean; childre
   const yieldsToDock = showLangy && isOpen && panelMode === "sidebar" && !shellClaimed;
   const defaultInsetPx = SIDEBAR_PANEL_WIDTH + LANGY_DOCK_GAP + 8;
   const endInsetPx = useCompanionDialogEndInset({
+    panelWidthPx: shifted ? dockWidthPx : SIDEBAR_PANEL_WIDTH,
     panelInsetPx: shifted ? dockWidthPx + LANGY_DOCK_GAP + 8 : defaultInsetPx,
     defaultInsetPx,
   });

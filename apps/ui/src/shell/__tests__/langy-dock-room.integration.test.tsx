@@ -137,4 +137,21 @@ describe("given the docked Langy panel was widened", () => {
 
     expect(readDrawerInset()).toBe(narrowedPx);
   });
+
+  /** @scenario "A companion dialog on a window under 800px sits beside the dock at its minimum" */
+  it("sets a companion dialog beside a dock held at its minimum on a narrow window", () => {
+    // Under 800px Langy holds the dock at 320px, wider than the window less the dialog's room.
+    const minimumDockPx = 320;
+    window.innerWidth = 800;
+    dockLangy({ dockWidthPx: minimumDockPx });
+    renderWithDesignSystem(<ShellWith companionDialog />);
+
+    expect(readDrawerInset()).toBe(minimumDockPx);
+
+    act(() => {
+      window.innerWidth = 700;
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(readDrawerInset()).toBe(minimumDockPx);
+  });
 });

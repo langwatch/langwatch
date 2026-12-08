@@ -44,14 +44,18 @@ function subscribeToResize(listener: () => void): () => void {
 }
 
 /**
- * The end inset a docked panel yields: while a companion dialog is open, the room the panel
- * holds (`panelInsetPx`), capped so the dialog keeps `COMPANION_DIALOG_MIN_ROOM_PX` of the
- * viewport as it resizes, and never below `defaultInsetPx`; with none open, `defaultInsetPx`.
+ * A docked panel's end inset: `defaultInsetPx` with no companion dialog open; while one is,
+ * `panelInsetPx` capped so the dialog keeps `COMPANION_DIALOG_MIN_ROOM_PX` as the window resizes,
+ * never below the panel's rendered width (up to `defaultInsetPx`), so the dialog sits beside it.
  */
 export function useCompanionDialogEndInset({
+  panelWidthPx,
   panelInsetPx,
   defaultInsetPx,
 }: {
+  /** The width the panel renders at right now. */
+  panelWidthPx: number;
+  /** That width plus whatever gap the panel keeps from the page. */
   panelInsetPx: number;
   defaultInsetPx: number;
 }): number {
@@ -64,7 +68,10 @@ export function useCompanionDialogEndInset({
   );
   if (!open) return defaultInsetPx;
   const roomCapPx = viewportWidthPx - COMPANION_DIALOG_MIN_ROOM_PX;
-  return Math.max(defaultInsetPx, Math.min(panelInsetPx, roomCapPx));
+  // A panel past the cap is held at its minimum width on a small window, so the dialog sits beside
+  // it, not under it; a width over the default (not yet narrowed) still yields to the cap.
+  const floorPx = Math.min(panelWidthPx, defaultInsetPx);
+  return Math.max(floorPx, Math.min(panelInsetPx, roomCapPx));
 }
 
 /** Whether an event target sits inside a companion panel. */

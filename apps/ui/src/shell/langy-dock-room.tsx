@@ -26,6 +26,7 @@ function LangyDockRoom({ render }: { render: (inset: number) => ReactNode }) {
   // live width (dockShifted is false while a drawer is open), so each yields what the panel holds.
   const defaultInsetPx = langyShellDockInset(LANGY_DOCK_WIDTH_PX) + 8;
   const endInsetPx = useCompanionDialogEndInset({
+    panelWidthPx: dockShifted ? dockWidthPx : LANGY_DOCK_WIDTH_PX,
     panelInsetPx: dockShifted ? dockInset + 8 : defaultInsetPx,
     defaultInsetPx,
   });

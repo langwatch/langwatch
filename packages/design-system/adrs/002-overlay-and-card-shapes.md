@@ -170,3 +170,7 @@ wider than the window less `COMPANION_DIALOG_MIN_ROOM_PX` (the `sm` width and it
 while one is open, keeping the user's width to restore on close. A panel writer passes its inset
 through `useCompanionDialogEndInset`, which caps it at that same room as the window resizes, so
 at the cap the inset equals the panel's width and the two sit side by side, never overlapping.
+On a window under 800px the panel holds at its 320px minimum, wider than that room, so the inset
+never drops below the panel's rendered width (up to its default inset) and the dialog gets less
+than 480px, beside the panel rather than under it. Below the `md` breakpoint the dialog ignores the
+inset and spans the window, as before.

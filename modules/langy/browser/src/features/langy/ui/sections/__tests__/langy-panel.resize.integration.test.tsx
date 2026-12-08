@@ -378,11 +378,14 @@ describe("given the docked Langy panel is open", () => {
 });
 
 describe("given the docked panel was widened past the room a companion dialog needs", () => {
-  /** @scenario "A companion dialog beside the widest dock keeps its minimum room" */
-  it("renders the dock beside the dialog, then restores the dragged width when it closes", async () => {
+  beforeEach(() => {
     window.innerWidth = 1_280;
     useLangyStore.setState({ panelMode: "sidebar", panelWidths: { sidebar: 1_053 } });
     renderPanel();
+  });
+
+  /** @scenario "A companion dialog beside the widest dock keeps its minimum room" */
+  it("renders the dock beside the dialog, then restores the dragged width when it closes", async () => {
     expect(widthOf(await screen.findByRole("separator", HANDLE))).toBe(1_053);
 
     const companion = renderWithDesignSystem(
@@ -394,8 +397,8 @@ describe("given the docked panel was widened past the room a companion dialog ne
     const roomCapPx = 1_280 - COMPANION_DIALOG_MIN_ROOM_PX;
     const handle = screen.getByRole("separator", HANDLE);
     const panel = screen.getByRole("complementary", { name: "Langy assistant" });
-    expect(widthOf(handle)).toBeLessThanOrEqual(roomCapPx);
-    expect(Number(handle.getAttribute("aria-valuemax"))).toBeLessThanOrEqual(roomCapPx);
+    expect(widthOf(handle)).toBe(roomCapPx);
+    expect(Number(handle.getAttribute("aria-valuemax"))).toBe(roomCapPx);
     expect(getComputedStyle(panel).width).toBe(`${widthOf(handle)}px`);
     expect(screen.getByTestId("dock-room")).toHaveTextContent(String(widthOf(handle)));
     expect(useLangyStore.getState().panelWidths).toEqual({ sidebar: 1_053 });
@@ -403,6 +406,39 @@ describe("given the docked panel was widened past the room a companion dialog ne
     companion.unmount();
     expect(widthOf(screen.getByRole("separator", HANDLE))).toBe(1_053);
     expect(screen.getByTestId("dock-room")).toHaveTextContent("1053");
+  });
+
+  /** @scenario "A companion dialog beside the widest dock keeps its minimum room" */
+  /** @scenario "A companion dialog on a window under 800px sits beside the dock at its minimum" */
+  it("follows the window while the dialog is open, holding at its minimum on a small one", async () => {
+    await screen.findByRole("separator", HANDLE);
+    renderWithDesignSystem(
+      <Dialog open companion onClose={() => undefined} title="Traffic">
+        chart
+      </Dialog>,
+    );
+    const resizeTo = (widthPx: number) =>
+      act(() => {
+        window.innerWidth = widthPx;
+        window.dispatchEvent(new Event("resize"));
+      });
+    const handle = () => screen.getByRole("separator", HANDLE);
+    const maxOf = () => Number(handle().getAttribute("aria-valuemax"));
+
+    resizeTo(1_440);
+    expect(widthOf(handle())).toBe(1_440 - COMPANION_DIALOG_MIN_ROOM_PX);
+    expect(maxOf()).toBe(1_440 - COMPANION_DIALOG_MIN_ROOM_PX);
+
+    resizeTo(1_100);
+    expect(widthOf(handle())).toBe(1_100 - COMPANION_DIALOG_MIN_ROOM_PX);
+    expect(maxOf()).toBe(1_100 - COMPANION_DIALOG_MIN_ROOM_PX);
+
+    // Under 800px the dock holds at its 320px minimum and the dialog gets what is left.
+    resizeTo(760);
+    expect(widthOf(handle())).toBe(320);
+    expect(maxOf()).toBe(320);
+    expect(screen.getByTestId("dock-room")).toHaveTextContent("320");
+    expect(useLangyStore.getState().panelWidths).toEqual({ sidebar: 1_053 });
   });
 });
 

@@ -168,6 +168,16 @@ Feature: Langy panel layout modes
     When the dialog closes
     Then the panel returns to the width I dragged it to
 
+  # Regression: on a window under 800px the dock held its 320px minimum but the dialog still left
+  # room for a 392px dock, so it was squeezed although the panel had shrunk.
+  @regression @integration
+  Scenario: A companion dialog on a window under 800px sits beside the dock at its minimum
+    Given the window is narrower than 800px, the dock's 320px minimum plus the dialog's 480px room
+    And the docked Langy panel is open
+    When a companion dialog opens
+    Then the panel holds at its 320px minimum width rather than the window less 480px
+    And the dialog takes all the room left of the panel, less than 480px, never under it
+
   @integration
   Scenario: The docked companion keeps its own Minimise
     Given the Langy panel is riding beside an open drawer as the docked companion
