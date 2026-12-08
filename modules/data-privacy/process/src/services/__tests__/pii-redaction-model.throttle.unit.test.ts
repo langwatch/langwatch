@@ -311,6 +311,41 @@ describe("given a short batch whose timeout, the third in a row, opened the brea
     });
   });
 
+  describe("when its retry is sent after its waits and runs past the cool-down", () => {
+    /** @scenario "A throttle on the retry after a timeout keeps the cool-down as the timeout opened it" */
+    it("lets no other batch try the model until that send ends", async () => {
+      // Throttled six times, the retry is sent again 45 s after the timeout and never answers.
+      const process = processOver([
+        "hold",
+        "hold",
+        "hold",
+        ...Array<FakeTurn>(6).fill("throttle"),
+        "hold",
+      ]);
+      await timeOutTwice(process);
+
+      const timedOut = process.clearShort();
+      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_TIMEOUT_MS + 45_000);
+      expect(waitsBetween().at(-1)).toBe(15_000);
+      const sends = sentAt.length;
+      await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs - 45_000);
+
+      await expect(process.clearShort()).resolves.toEqual([PRESIDIO_MASK]);
+      expect(sentAt).toHaveLength(sends);
+      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_TIMEOUT_MS);
+      await expect(timedOut).resolves.toEqual([PRESIDIO_MASK]);
+      await expect(process.clearShort()).resolves.toEqual([PRESIDIO_MASK]);
+      expect(sentAt).toHaveLength(sends);
+      expect(process.fallbacks).toEqual([
+        "timeout",
+        "timeout",
+        "breaker_open",
+        "timeout",
+        "breaker_open",
+      ]);
+    });
+  });
+
   describe("when its retry is throttled for as long as it waits", () => {
     /** @scenario "A throttle on the retry after a timeout keeps the cool-down as the timeout opened it" */
     it("does not extend the cool-down, which ends a minute after the timeout", async () => {

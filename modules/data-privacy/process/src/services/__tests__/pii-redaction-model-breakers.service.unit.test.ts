@@ -172,6 +172,22 @@ describe("given a closed single-call breaker", () => {
     });
   });
 
+  describe("when a refusal in time comes between the timeouts", () => {
+    /** @scenario "A model that times out three times in a row is skipped for a minute" */
+    it("counts it as an answer, so the next two timeouts do not open the breaker", () => {
+      const breakers = PiiRedactionModelBreakersService.create({ now: () => 0 });
+
+      expect(breakers.settleForRetry(timedOut)).toBe("refused");
+      expect(breakers.settleForRetry({ ...timedOut, unavailable: false })).toEqual({
+        kind: "call",
+      });
+      expect(breakers.settleForRetry(timedOut)).toBe("refused");
+      expect(breakers.settleForRetry(timedOut)).toBe("refused");
+
+      expect(breakers.admit("single")).toEqual({ kind: "call" });
+    });
+  });
+
   describe("when three single calls in a row time out", () => {
     /** @scenario "A model that times out three times in a row is skipped for a minute" */
     it("opens on the third, whose retry is the cool-down's probe, for one minute", () => {

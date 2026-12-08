@@ -181,7 +181,10 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     is the probe with no new cool-down; the throttled batch asks again only after its wait, so it
     cannot loop. The retry of the timeout that opened the breaker stays that cool-down's probe
     through its waits: its answer closes the breaker, and the cool-down still counts from the
-    timeout, after which any call may try. Rejected: giving that one to the next call too (it would
+    timeout, after which any call may try, unless that retry is being sent again: each send holds
+    off other tries for one cool-down from its start (v11), longer than its 50 s cap, so a send
+    late in the cool-down never runs beside the next probe. Rejected: giving that one to the next
+    call too (it would
     end the cool-down a timeout opened); counting a throttled probe as failed (each would add 2
     minutes).
     Rejected: one shared breaker (a long span's throttle would push short spans, which work today,
@@ -542,7 +545,8 @@ through the outage and 5 minutes after it, 8 seeds each:
   the 50 s cap of its probe (decision 11). A timeout below the count is not retried and its batch
   or check falls back as `timeout`, as before; the one that opens it is still retried as its probe
   (decision 15). So a batch that is not throttled reaches Google DLP after 110 s, or 160 s when its
-  timeout opened the breaker.
+  timeout opened the breaker. A refusal in time between timeouts starts the count again, and the
+  retry's send after throttle waits holds off the next probe until it ends (decision 11).
 
 ## References
 

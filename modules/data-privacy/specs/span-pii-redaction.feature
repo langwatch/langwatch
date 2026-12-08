@@ -505,6 +505,7 @@ Feature: Redacting personal data out of a span at ingestion
     Given a short batch timed out, the third timeout in a row, which opened the breaker, and its retry is throttled
     When the batch has waited and is sent again as the same probe
     Then every other short batch goes to Presidio with the reason breaker_open until then
+    And no other batch tries the model while that send runs, even past the cool-down
     And its answer closes the breaker
     But when it is never answered, another batch tries the model a minute after the timeout
 

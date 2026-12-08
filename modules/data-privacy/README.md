@@ -150,10 +150,11 @@ organization.
   An evaluator check, or a piece of one, waits 250 to 500 ms, doubling up to 4 to 8 s, until it is
   answered or its caller's deadline passes; then the check fails as `timeout`.
 - **Cool-down after timeouts.** When single model calls time out three times in a row, with no
-  answer between them, the process skips the model for 1 minute (`MODEL_CALL_RULES`), longer than
+  answer between them (a refusal in time counts as one), the process skips the model for 1 minute (`MODEL_CALL_RULES`), longer than
   the 50 s cap of the one try that follows. One slow call, such as a cold start of the model, does
   not open it: a timeout before the third goes to Presidio as `timeout` without a retry, since the
-  aborted call may still run on the model. The third is retried as the breaker's probe. While it
+  aborted call may still run on the model. The third is retried as the breaker's probe, and no
+  other batch tries the model while that retry is sent, even after throttle waits. While it
   is open, every routed batch goes straight to Presidio, logged and counted as `breaker_open`. Then
   one batch tries the model while the others still skip it; if it answers, the model is used
   again, if it times out, another cool-down starts, and if it is throttled, the next batch tries
