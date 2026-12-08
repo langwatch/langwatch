@@ -29,6 +29,20 @@ import {
   type InstantEvalSpend,
 } from "../instant-eval-processing.intent.ts";
 
+/**
+ * The handled shell the resilient ClickHouse client raises for code 241, with the
+ * driver's own message kept in `reasons`, as the analytics translation does.
+ */
+class QueryMemoryExceeded extends HandledError {
+  constructor(driverMessage: string) {
+    super("query_memory_exceeded", "Query exceeded its memory limit and was aborted", {
+      httpStatus: 422,
+      fault: "customer",
+      reasons: [Object.assign(new Error(driverMessage), { code: "241" })],
+    });
+  }
+}
+
 /** A handled refusal the outbox will not retry, shaped like the hosted judge being unreachable. */
 class UnreachableRefusal extends HandledError {
   constructor() {
@@ -312,6 +326,38 @@ describe("given a step that fails", () => {
         },
       ]);
       expect(commands.finishes).toEqual([]);
+    });
+  });
+
+  describe("when the statement passed its own memory cap (#10227)", () => {
+    /** @scenario "A step over its own ClickHouse memory cap records the page's failure on that attempt" */
+    it("fails the page on the first attempt instead of running the same query again", async () => {
+      const { deps: dispatch, commands } = deps({
+        raises: new QueryMemoryExceeded(
+          "Code: 241. DB::Exception: Memory limit (for query) exceeded: would use 1.00 GiB, maximum: 1.00 GiB. (MEMORY_LIMIT_EXCEEDED)",
+        ),
+      });
+
+      await createInstantEvalJudgePageHandler(dispatch)(PAGE_PAYLOAD, intentContext(1));
+
+      expect(commands.pageFailures[0]).toMatchObject({ errorCode: "query_memory_exceeded" });
+      expect(commands.finishes).toEqual([]);
+    });
+  });
+
+  describe("when the server as a whole ran out of memory", () => {
+    /** @scenario "A step stopped by ClickHouse's server-wide memory limit is still retried" */
+    it("rethrows so the outbox delivers it again", async () => {
+      const { deps: dispatch, commands } = deps({
+        raises: new QueryMemoryExceeded(
+          "Code: 241. DB::Exception: Memory limit (total) exceeded: would use 30.10 GiB, maximum: 30.00 GiB. (MEMORY_LIMIT_EXCEEDED)",
+        ),
+      });
+
+      await expect(
+        createInstantEvalJudgePageHandler(dispatch)(PAGE_PAYLOAD, intentContext(1)),
+      ).rejects.toThrow("Query exceeded its memory limit");
+      expect(commands.pageFailures).toEqual([]);
     });
   });
 
