@@ -53,8 +53,11 @@ describe.skipIf(!DB_URL)("signing key rotation on Postgres", () => {
     });
 
   afterAll(async () => {
-    await prisma.signingKey.deleteMany({ where: address });
-    await prisma.$disconnect();
+    try {
+      await prisma.signingKey.deleteMany({ where: address });
+    } finally {
+      await connection.closeOnce();
+    }
   });
 
   /** @scenario "A signing key rotated twice at the same moment is replaced once" */
