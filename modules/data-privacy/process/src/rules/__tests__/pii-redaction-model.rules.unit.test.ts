@@ -98,7 +98,7 @@ describe("SPLIT_RUN_RULES", () => {
       redaction: {
         context: "split",
         callsAtOnce: null,
-        cutSlotHoldMs: 60_000,
+        cutSlotHoldMs: null,
         triesPerPiece: 3,
         throttleWaits: { firstMs: 1_000, longestMs: 15_000 },
         waitsForBreaker: true,

@@ -305,7 +305,7 @@ export class PiiRedactionSplitCallsService {
         const startedAt = performance.now();
         const outcome = await this.#call({ run, splitCall, isRetry, startedAt });
         settle(outcome);
-        const holdMs = startedAt + this.#holdMsOf({ run, outcome }) - performance.now();
+        const holdMs = this.#holdMsOf({ run, outcome, ranMs: performance.now() - startedAt });
         if (holdMs > 0) await new Promise((wake) => setTimeout(wake, holdMs));
       };
       run.slots.run({ task, signal: queued.signal }).catch((error: unknown) => {
@@ -316,13 +316,24 @@ export class PiiRedactionSplitCallsService {
     });
   }
 
-  /** How long from its start a call holds its slot: only one our own abort may have cut. */
-  #holdMsOf({ run, outcome }: { run: SplitRun; outcome: CallOutcome }): number {
+  /** How much longer a call that ended holds its slot: only one our own abort may have cut. */
+  #holdMsOf({
+    run,
+    outcome,
+    ranMs,
+  }: {
+    run: SplitRun;
+    outcome: CallOutcome;
+    ranMs: number;
+  }): number {
     if (outcome.kind !== "failed") return 0;
+    const byCaller = run.deadline.aborted;
+    if (!byCaller && outcome.reason !== "timeout") return 0;
+    const { cutSlotHoldMs } = run.rules;
+    const modelMs = PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS - ranMs;
     // A pod that takes one request at a time runs long pieces, and may run this one to its end.
-    if (run.deadline.aborted && run.slots !== this.oneAtATime) return run.rules.cutSlotHoldMs;
-    const cut = outcome.reason === "timeout" || run.deadline.aborted;
-    return cut ? PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS : 0;
+    if (!byCaller || cutSlotHoldMs === null || run.slots === this.oneAtATime) return modelMs;
+    return Math.min(cutSlotHoldMs, modelMs);
   }
 
   /** The call itself, if the breaker admits it now; its end settles the breaker. */

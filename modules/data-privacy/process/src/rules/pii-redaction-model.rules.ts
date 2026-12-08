@@ -76,8 +76,11 @@ export type SplitRunRules = Readonly<{
   context: PieceCallContext;
   /** The most calls of one text at once; `null`: as many as there are slots. */
   callsAtOnce: number | null;
-  /** How long from its start a call the caller's deadline cut holds its slot. */
-  cutSlotHoldMs: number;
+  /**
+   * How long after its caller's deadline cut a call, that call holds its slot; `null`: as long as
+   * one our own cap cut, `PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS` from its start.
+   */
+  cutSlotHoldMs: number | null;
   /** How often a piece may be sent; a throttle uses up none of it. */
   triesPerPiece: number;
   /** How a throttled piece waits, until the run is over. */
@@ -89,13 +92,13 @@ export type SplitRunRules = Readonly<{
 /**
  * Both wait out a full model until their deadline; an evaluator check does not wait for an open
  * breaker, as its caller is waiting. Callers with short deadlines cut many of its calls, so those
- * hold a slot only for what a piece takes, about 2 s, and not for a minute.
+ * hold a slot only for what a piece takes after the cut, about 2 s, and not for a minute.
  */
 export const SPLIT_RUN_RULES: Readonly<Record<"redaction" | "evaluation", SplitRunRules>> = {
   redaction: {
     context: "split",
     callsAtOnce: null,
-    cutSlotHoldMs: PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS,
+    cutSlotHoldMs: null,
     triesPerPiece: 3,
     throttleWaits: REDACTION_THROTTLE_WAITS,
     waitsForBreaker: true,

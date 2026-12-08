@@ -322,9 +322,10 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
     @unit
     Scenario: Checks their callers stopped give their slots back within seconds
-      Given the callers of four checks stop waiting after 800 milliseconds, with all 40 slots taken
+      Given the callers of four checks stop waiting after 800 milliseconds or 4.5 seconds, with all 40 slots taken
       When a guardrail checks another text
-      Then its calls start three seconds after the stopped ones did, not a minute
+      Then its calls start three seconds after the callers stopped, not a minute
+      And not before, as the model may still be running the stopped ones
 
     @unit
     Scenario: Failing long spans do not fail a check, nor failing checks a span

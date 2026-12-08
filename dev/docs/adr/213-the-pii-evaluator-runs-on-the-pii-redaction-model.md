@@ -85,8 +85,8 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    8 timeouts without an answer between them, for 1 minute. A throttle never opens it, as with the
    single-call breaker: it says that the model is full, not that it is down. Trace redaction keeps
    its 8 split slots and its breaker. So long spans and checks neither wait for each other nor fail
-   each other. A call the caller's deadline cuts holds its slot until 3 s after it started, about what
-   a piece takes. For redaction that is 60 s (ADR-207 decision 9), but a gateway guardrail gives up
+   each other. A call the caller's deadline cuts holds its slot for 3 s after the cut, as the
+   model may still be running the piece, which takes about 2 s. For redaction that is 60 s (ADR-207 decision 9), but a gateway guardrail gives up
    after 4.5 or 5 s, or as soon as another guardrail blocks, and four such checks would otherwise hold
    all 40 slots for a minute. A call that meets our own 50 s cap still holds its slot for 60 s.
 10. **A throttled check waits for room until its caller's deadline (v2).** A throttled call, the one
