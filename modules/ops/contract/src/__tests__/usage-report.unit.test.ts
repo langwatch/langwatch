@@ -250,6 +250,23 @@ describe("given a report carrying text that is not well-formed", () => {
     });
   });
 
+  describe("when an unknown field nests lists far deeper than the call stack", () => {
+    /** @scenario "A report carrying malformed text is refused before the receiver runs" */
+    it("answers without overflowing, refusing a lone surrogate at the bottom", () => {
+      const nested = (leaf: string): unknown => {
+        let value: unknown = leaf;
+        for (let depth = 0; depth < 100_000; depth++) value = [value];
+        return value;
+      };
+
+      // The doors read the report loose, unknown fields kept, so this one reaches the check.
+      const door = usageReportBodySchema.loose();
+
+      expect(door.validate({ ...report, extra: nested("fine") })).toBe(true);
+      expect(door.validate({ ...report, extra: nested(LONE_SURROGATE) })).toBe(false);
+    });
+  });
+
   describe("when the text holds a whole surrogate pair", () => {
     it("accepts it, since an emoji is well-formed text", () => {
       expect(usageReportBodySchema.validate({ ...report, hostname: "host-🚀" })).toBe(true);
