@@ -97,7 +97,11 @@ A connected agent cannot declare fixture types yet, so LangWatch fills in no sch
 
 ### Recommended: one generic setup
 
-Write one setup for the agent, not one per scenario. It reads whatever values the scenario sets, keeps them, applies your defaults to the fields the scenario left out, generates the rest (such as a unique email), creates the records, and returns them as the state. A new scenario is then new values, not new code. The run shows the state under **State at start**, the judge reads it on every turn, and teardown deletes what it names. The example above is such a setup. Keep it fast: seed slow data once, ahead of time, and have setup pick from it.
+Write one setup for the agent, not one per scenario. It reads whatever values the scenario sets, keeps them, applies your defaults to the fields the scenario left out, generates the rest (such as a unique email), creates the records, and returns them as the state. A new scenario is then new values, not new code. The example above is such a setup.
+
+The run shows the state under **State at start**, the judge reads it on every turn, and teardown deletes what it names.
+
+Keep it fast: seed slow data once, ahead of time, and have setup pick from it.
 
 The hook arguments:
 

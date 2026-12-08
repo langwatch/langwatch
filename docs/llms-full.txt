@@ -4891,7 +4891,11 @@ A connected agent cannot declare fixture types yet, so LangWatch fills in no sch
 
 ### Recommended: one generic setup
 
-Write one setup for the agent, not one per scenario. It reads whatever values the scenario sets, keeps them, applies your defaults to the fields the scenario left out, generates the rest (such as a unique email), creates the records, and returns them as the state. A new scenario is then new values, not new code. The run shows the state under **State at start**, the judge reads it on every turn, and teardown deletes what it names. The example above is such a setup. Keep it fast: seed slow data once, ahead of time, and have setup pick from it.
+Write one setup for the agent, not one per scenario. It reads whatever values the scenario sets, keeps them, applies your defaults to the fields the scenario left out, generates the rest (such as a unique email), creates the records, and returns them as the state. A new scenario is then new values, not new code. The example above is such a setup.
+
+The run shows the state under **State at start**, the judge reads it on every turn, and teardown deletes what it names.
+
+Keep it fast: seed slow data once, ahead of time, and have setup pick from it.
 
 The hook arguments:
 
@@ -94836,14 +94840,14 @@ class Order(Record):
 
 # The record parameters, in dependency order.
 SCHEMA = {"customers": Customer, "orders": Order}
-REF = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
+REF = re.compile(r"(\w+)(?:\[(\d+)\])?\.(\w+)")
 
 
 def resolve(value, created):
     """Replace each {"$ref": "name[index].field"} with that field of a record made earlier."""
     if isinstance(value, dict):
         if set(value) == {"$ref"}:
-            name, index, field = REF.match(value["$ref"]).groups()
+            name, index, field = REF.fullmatch(value["$ref"]).groups()
             target = created[name]
             return (target[int(index)] if index is not None else target)[field]
         return {key: resolve(item, created) for key, item in value.items()}
@@ -95019,7 +95023,7 @@ import re
 import urllib.request
 
 PATHS = {"customers": "/customers", "orders": "/orders"}  # the record parameters, in their order
-REF = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
+REF = re.compile(r"(\w+)(?:\[(\d+)\])?\.(\w+)")
 
 
 def api(method, path, body=None):
@@ -95037,7 +95041,7 @@ def api(method, path, body=None):
 def resolve(value, created):
     if isinstance(value, dict):
         if set(value) == {"$ref"}:
-            name, index, field = REF.match(value["$ref"]).groups()
+            name, index, field = REF.fullmatch(value["$ref"]).groups()
             target = created[name]
             return (target[int(index)] if index is not None else target)[field]
         return {key: resolve(item, created) for key, item in value.items()}

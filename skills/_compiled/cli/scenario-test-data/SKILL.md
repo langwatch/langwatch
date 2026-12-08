@@ -81,14 +81,14 @@ class Order(Record):
 
 # The record parameters, in dependency order.
 SCHEMA = {"customers": Customer, "orders": Order}
-REF = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
+REF = re.compile(r"(\w+)(?:\[(\d+)\])?\.(\w+)")
 
 
 def resolve(value, created):
     """Replace each {"$ref": "name[index].field"} with that field of a record made earlier."""
     if isinstance(value, dict):
         if set(value) == {"$ref"}:
-            name, index, field = REF.match(value["$ref"]).groups()
+            name, index, field = REF.fullmatch(value["$ref"]).groups()
             target = created[name]
             return (target[int(index)] if index is not None else target)[field]
         return {key: resolve(item, created) for key, item in value.items()}
@@ -248,7 +248,7 @@ import re
 import urllib.request
 
 PATHS = {"customers": "/customers", "orders": "/orders"}  # the record parameters, in their order
-REF = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
+REF = re.compile(r"(\w+)(?:\[(\d+)\])?\.(\w+)")
 
 
 def api(method, path, body=None):
@@ -266,7 +266,7 @@ def api(method, path, body=None):
 def resolve(value, created):
     if isinstance(value, dict):
         if set(value) == {"$ref"}:
-            name, index, field = REF.match(value["$ref"]).groups()
+            name, index, field = REF.fullmatch(value["$ref"]).groups()
             target = created[name]
             return (target[int(index)] if index is not None else target)[field]
         return {key: resolve(item, created) for key, item in value.items()}
