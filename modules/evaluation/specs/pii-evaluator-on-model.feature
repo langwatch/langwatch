@@ -123,7 +123,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     @unit
     Scenario: A model call that fails is tried once more before the check fails
       Given a Cloud organization on a paid plan
-      And the model fails one call with a timeout, a throttle or an error
+      And the model fails one call with a timeout or an error
       When the PII evaluator checks a text
       Then the model is called once more, with a fresh time cap, while the caller's deadline holds
       And of a long check only the piece that failed is sent again
@@ -131,20 +131,34 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And a check stopped by the caller's deadline or met by an open breaker is not retried
 
     @unit
-    Scenario: A throttled check is tried once more at once and leaves the breaker alone
+    Scenario: A throttled check waits for room and is sent again until the model answers
       Given a Cloud organization on a paid plan
-      And the model throttles every call
+      And the model throttles the call several times, then has room
       When the PII evaluator checks a short text
-      Then the model is called twice, with no wait between the calls
-      And data-privacy answers that the check failed as throttled
-      And the next check still calls the model
+      Then the call waits a quarter of a second, then twice as long each time up to 4 seconds, plus a jitter of up to as much again
+      And the check is answered and billed once
 
     @unit
-    Scenario: A throttled piece of a long check is tried once more at once
-      Given the model throttles every call
+    Scenario: A throttled piece of a long check waits for room and uses up none of its tries
+      Given the model throttles one piece of a check more often than its two tries, then has room
       When the PII evaluator checks a long text
-      Then the throttled piece is sent twice, with no wait between the calls
-      And data-privacy answers that the check failed as throttled
+      Then only that piece waits and is sent again, with the waits of a short check
+      And when it is then refused once, it is still sent once more
+      And the check is answered
+
+    @unit
+    Scenario: A check still throttled at its caller's deadline fails as a timeout
+      Given the model throttles every call
+      When the PII evaluator checks a short or a long text with a deadline of 4.5 seconds
+      Then data-privacy answers at 4.5 seconds that the check failed as a timeout
+      And nothing is sent after it, nothing is billed and Presidio is not called
+
+    @unit
+    Scenario: Throttles never open the breakers of checks
+      Given the model throttled every call of earlier checks, short and long
+      When the PII evaluator checks a text after them
+      Then the model is called
+      And a throttled call that was the one try after a cool-down lets the next call try
 
     @unit
     Scenario: A timeout opens the breaker, so the next check fails without a call
@@ -210,21 +224,21 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the breaker closes and the next call goes to the model
 
     @unit
-    Scenario: A long check never waits for an open split breaker
-      Given every split slot of the process is taken
-      When a long check meets an open split breaker, or other calls open it while the check waits
+    Scenario: A cut check never waits for an open breaker
+      Given every check slot of the process is taken
+      When a cut check meets an open check breaker, or other calls open it while the check waits
       Then the check fails as breaker_open at once, before any slot is freed, without a call
       And a check that already sent calls stops the same way before its next call
 
     @unit
     Scenario: A piece that failed before the breaker opened names its own failure
-      Given a piece of a long check timed out and the split breaker opens before its retry
+      Given a piece of a long check timed out and the check breaker opens before its retry
       When the check ends without the retry
       Then it fails as a timeout, its first failure, as a short check does
 
     @unit
     Scenario: A long check refused by a full slot queue fails as busy
-      Given every split slot of the process is taken and its slot queue is full
+      Given every check slot of the process is taken and its slot queue is full
       When the PII evaluator checks a long text
       Then data-privacy answers that the check failed as busy without a call
       And the breaker is not opened
@@ -255,13 +269,105 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
-  Rule: A text over 8,000 characters is split and sent in parallel, up to 1,000,000 characters
+  Rule: A check over 1,000 characters is cut into pieces that run at the same time
+
+    The model's time grows with the length of a call, so a check is sent in pieces of at most 1,000
+    characters that overlap by 200. The pieces have 40 slots per process, at most 10 of them at once
+    for one check, and a breaker of their own, so trace redaction and checks do not hold each other up.
+
+    @unit
+    Scenario: A check of 1,000 characters is one call and one of 1,001 is cut
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text of 1,000 characters and one of 1,001
+      Then the first is one call and the second is two
+      And a value at the end of either text is answered at its own place
+
+    @unit
+    Scenario: A check of 8,001 characters is cut as one of 8,000 is
+      When the PII evaluator checks a text of 8,000 characters and one of 8,001
+      Then both are cut into ten pieces of at most 1,000 characters
+
+    @unit
+    Scenario: The pieces of a check run at the same time
+      Given the model takes about two seconds for a piece
+      When a guardrail checks a text of 8,000 characters
+      Then its ten calls are in flight together
+      And the check is answered when one call's time has passed
+
+    @unit
+    Scenario: A value across a cut is whole in one piece of a check
+      Given a name or an address that stands across a cut, wide gaps between its words included
+      When the PII evaluator checks the text
+      Then one piece holds the whole value
+      And the value is answered once
+
+    @unit
+    Scenario: A name found in one piece of a check is found in its other pieces
+      Given the model finds "Ana Silva" in the first piece and nothing on a bare "Ana" in the last
+      When the PII evaluator checks a text of about 3,000 characters
+      Then both are answered as a person and masked
+
+    @unit
+    Scenario: A guardrail is answered while every slot of trace redaction is taken
+      Given a long trace span whose calls hold every split slot of the process
+      When a guardrail checks a text of 8,000 characters
+      Then it is answered while the span's calls still run
+
+    @unit
+    Scenario: A very long check leaves slots for a short one
+      Given a check of 300,000 characters is running with ten calls at once
+      When a guardrail checks a text of 8,000 characters
+      Then its ten calls start at once, beside the ten of the long check
+      And at most 40 calls of checks run at once, the rest waiting for a slot
+
+    @unit
+    Scenario: Checks their callers stopped give their slots back within seconds
+      Given the callers of four checks stop waiting after 800 milliseconds, with all 40 slots taken
+      When a guardrail checks another text
+      Then its calls start three seconds after the stopped ones did, not a minute
+
+    @unit
+    Scenario: Failing long spans do not fail a check, nor failing checks a span
+      Given the model throttles every piece of a long trace span, so the split breaker is open
+      When a guardrail checks a text of 8,000 characters
+      Then it is answered
+      And when the pieces of checks time out instead, the next cut check fails as breaker_open
+      And a long span and a check of 1,000 characters still go to the model
+
+    @unit
+    Scenario: A cut check is billed once, for the characters of its text
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text of 5,000 characters
+      Then one priced fact for 5,000 characters is recorded, the overlap of the pieces not counted
+
+    @unit
+    Scenario: A check fails as a whole when one of its pieces fails twice
+      Given the model refuses one piece of a check and answers the others
+      When a guardrail checks the text
+      Then the piece is sent twice and data-privacy answers that the check failed with an error
+      And nothing is billed and Presidio is not called
+
+    @unit
+    Scenario: A model endpoint that takes one request at a time gets long pieces
+      Given a deployment whose model endpoint takes one request at a time
+      When the PII evaluator checks texts of 1,001, 8,000 and 8,001 characters
+      Then the first two are one call each
+      And the third is sent in pieces of at most 4,000 characters, one after another
+
+    @unit
+    Scenario: A JSON text with escaped characters fails a check as it did in one call
+      Given a JSON text of more than 1,000 characters with a value after an escaped line break
+      When the PII evaluator checks it
+      Then every value is answered, also from a piece that reads as JSON on its own
+      And where each piece can be placed, the masked text is still valid JSON
+
+  Rule: A check takes up to 1,000,000 characters
 
     @unit
     Scenario: A long evaluator text is split into pieces and their findings are merged
       Given a Cloud organization on a paid plan
       When the PII evaluator checks a text of 12,000 characters
-      Then the model is sent the text in pieces of at most 4,000 characters
+      Then the model is sent the text in pieces of at most 1,000 characters
       And the findings of every piece are merged in the text's own offsets
       And one priced fact for all 12,000 characters is recorded
 
@@ -289,12 +395,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     Scenario: A long text is checked in as many pieces as it needs
       Given a Cloud organization on a paid plan
       When the PII evaluator checks a text of more than 100,000 characters
-      Then the model is sent the text in pieces of at most 4,000 characters
+      Then the model is sent the text in pieces of at most 1,000 characters
       And one priced fact for every character is recorded
 
     @unit
     Scenario: A long text's findings count code points, as a short text's do
-      Given a text over 8,000 characters that holds an emoji before an email address
+      Given a text over 1,000 characters that holds an emoji before an email address
       When the PII evaluator checks it
       Then the finding's offsets count the emoji as one character
       And the masked text replaces exactly the email address
@@ -348,21 +454,21 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
     @unit
     Scenario: A short text whose offsets cannot be trusted keeps its findings and the model's masked text
-      Given a text of 8,000 characters or less the model may have unfolded as JSON before it looked
+      Given a text of 1,000 characters or less the model may have unfolded as JSON before it looked
       When the PII evaluator checks the text
       Then every finding is answered, its offsets covering the whole text
       And the masked text is the model's own
 
     @unit
-    Scenario: A long check waits for a split slot while the process is busy
-      Given every split slot of the process is taken
+    Scenario: A long check waits for a slot while the process is busy
+      Given every check slot of the process is taken
       When the PII evaluator checks a text of 12,000 characters
       Then no call is sent while the slots stay taken
       And the check is answered once a slot is freed
 
     @unit
     Scenario: A long check still waiting at the caller's deadline fails as a timeout
-      Given every split slot of the process is taken
+      Given every check slot of the process is taken
       When the PII evaluator checks a text of 12,000 characters
       And the caller's deadline passes before a slot is freed
       Then the check fails without calling the model

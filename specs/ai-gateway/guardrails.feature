@@ -102,7 +102,7 @@ Feature: Guardrails wrap every gateway dispatch
 
     @integration @unimplemented
     Scenario: pre-guardrail exceeding 800ms times out and the request fails closed
-      Given the request-direction guardrail is slower than 800ms
+      Given a request-direction guardrail, not PII detection, is slower than 800ms
       When a request arrives
       Then the gateway returns 503 with error.type "service_unavailable"
       And the log records `langwatch.guardrail.timeout=pre`
@@ -110,11 +110,37 @@ Feature: Guardrails wrap every gateway dispatch
 
     @unit
     Scenario: the control plane stops a request-direction check at its 800ms deadline
-      Given a request-direction guardrail whose evaluator is still running after 800ms
+      Given a request-direction guardrail, not PII detection, whose evaluator is still running after 800ms
       When the guardrail check is asked for a verdict
       Then it answers by the deadline that the check has no verdict, which the data plane receives as a retryable 503
       And the evaluator's run is told to stop
       And the check never answers allow
+
+    @unit
+    Scenario: the guardrail lookups stop at 800ms whatever evaluator they would have found
+      Given a request-direction check whose guardrail or monitor lookup has not answered after 800ms
+      Then the check answers at 800ms that it has no verdict
+
+    @unit
+    Scenario: PII detection on a request has 4.5 seconds
+      Given a request-direction guardrail that runs PII detection and answers after 2 seconds
+      When the guardrail check is asked for a verdict
+      Then it answers allow when no PII was found and block when some was
+
+    @unit
+    Scenario: the control plane stops PII detection on a request at 4.5 seconds
+      Given a request-direction guardrail whose PII detection is still running after 4.5 seconds
+      Then a fail-closed guardrail has no verdict, which the data plane receives as a retryable 503 inside its own 5 seconds
+      And a fail-open guardrail allows
+
+    @unit
+    Scenario: PII detection beside another request guardrail leaves the other its 800ms
+      Given a request with a PII detection guardrail and another one that does not answer
+      When 800ms have passed
+      Then the other evaluator is told to stop and PII detection runs on
+      And a block by PII detection is the answer, whatever the other's failure mode
+      And when PII detection allows, a fail-closed other leaves the check without a verdict and a fail-open other allows
+      And a block by the other before its 800ms stops PII detection at once
 
     @unit
     Scenario: a fail-open guardrail allows when the deadline passes

@@ -10,9 +10,11 @@ import type {
 } from "@langwatch/data-privacy-contract";
 import { convertTo } from "@langwatch/dataset-contract";
 import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
-import { AVAILABLE_EVALUATORS, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
-
-export const PII_DETECTION_EVALUATOR = "presidio/pii_detection";
+import {
+  AVAILABLE_EVALUATORS,
+  PII_DETECTION_EVALUATOR,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 
 /** The threshold langevals' Presidio evaluator defaults to. */
 const DEFAULT_MIN_THRESHOLD = 0.5;

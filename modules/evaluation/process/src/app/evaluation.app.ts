@@ -35,6 +35,7 @@ import {
 import {
   AVAILABLE_EVALUATORS,
   EvaluatorApi,
+  PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { EventingCommands } from "@langwatch/eventing";
@@ -97,10 +98,7 @@ import { MonitorTrendService } from "../features/monitors/services/monitor-trend
 import type { EvaluationRepositories } from "../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
 import { findUnavailability } from "../rules/evaluator-availability-service.rules.ts";
-import {
-  PII_DETECTION_EVALUATOR,
-  piiEvaluatorAvailabilityOf,
-} from "../rules/pii-evaluation-on-model.rules.ts";
+import { piiEvaluatorAvailabilityOf } from "../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationDatasetLookupService } from "../services/evaluation-dataset-lookup.service.ts";
 import { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";

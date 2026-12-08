@@ -69,34 +69,48 @@ describe("planSpan with splitting off", () => {
 describe("MODEL_CALL_RULES", () => {
   /** @scenario "A split span runs up to eight calls at once and waits for a slot again after each one" */
   /** @scenario "The split breaker opens after eight failed calls in a row, not after one slow call" */
-  it("holds every per-context rule: a single call unlimited, split calls eight slots and eight failures", () => {
+  /** @scenario "A guardrail is answered while every slot of trace redaction is taken" */
+  it("holds every per-context rule: a single call unlimited, pieces with slots and eight failures", () => {
     expect(MODEL_CALL_RULES).toEqual({
-      single: { slots: null, failuresToOpen: 1, coolDownMs: 120_000 },
-      split: { slots: 8, failuresToOpen: 8, coolDownMs: 60_000 },
+      single: { slots: null, failuresToOpen: 1, throttleCounts: false, coolDownMs: 120_000 },
+      split: { slots: 8, failuresToOpen: 8, throttleCounts: true, coolDownMs: 60_000 },
+      check: { slots: 40, failuresToOpen: 8, throttleCounts: false, coolDownMs: 60_000 },
     });
   });
 });
 
 describe("SINGLE_CALL_RULES", () => {
   /** @scenario "A throttled short batch waits and is sent again until the model answers it" */
-  it("lets a redaction batch wait two minutes for room and an evaluator check not at all", () => {
+  it("lets a redaction batch wait two minutes for room and an evaluator check until its deadline", () => {
     expect(SINGLE_CALL_RULES).toEqual({
       redaction: { throttleWaits: { firstMs: 1_000, longestMs: 15_000, totalMs: 120_000 } },
-      evaluation: { throttleWaits: null },
+      evaluation: {
+        throttleWaits: { firstMs: 250, longestMs: 4_000, totalMs: Number.POSITIVE_INFINITY },
+      },
     });
   });
 });
 
 describe("SPLIT_RUN_RULES", () => {
   /** @scenario "A throttled piece waits for room and uses up none of its tries" */
-  it("lets a redaction piece wait for room and an evaluator piece not at all", () => {
+  it("lets both wait for room, an evaluator piece more briefly and never for the breaker", () => {
     expect(SPLIT_RUN_RULES).toEqual({
       redaction: {
+        context: "split",
+        callsAtOnce: null,
+        cutSlotHoldMs: 60_000,
         triesPerPiece: 3,
         throttleWaits: { firstMs: 1_000, longestMs: 15_000 },
         waitsForBreaker: true,
       },
-      evaluation: { triesPerPiece: 2, throttleWaits: null, waitsForBreaker: false },
+      evaluation: {
+        context: "check",
+        callsAtOnce: 10,
+        cutSlotHoldMs: 3_000,
+        triesPerPiece: 2,
+        throttleWaits: { firstMs: 250, longestMs: 4_000 },
+        waitsForBreaker: false,
+      },
     });
   });
 });

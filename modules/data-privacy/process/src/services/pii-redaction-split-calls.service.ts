@@ -4,12 +4,12 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 import {
   failureOutcomeOf,
   MODEL_CALL_RULES,
+  PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS,
+  type PieceCallContext,
   type SplitRunRules,
   throttleWaitMsOf,
-  type ThrottleWaits,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
-  PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS,
   type PieceAnswer,
   pieceTextOf,
   type SplitCall,
@@ -51,11 +51,16 @@ type SplitCallsInput = {
   projectId?: string | undefined;
 };
 
-/** Split slots a process has: the split row of the context table (ADR-207 decision 9). */
-const SPLIT_SLOTS = MODEL_CALL_RULES.split.slots ?? 0;
+/** Calls that may wait for a context's slots at once: eight for each of 1,250 long spans. */
+const SLOT_QUEUE = 10_000;
 
-/** Calls that may wait for a split slot at once: eight for each of 1,250 long texts. */
-const SPLIT_QUEUE = 10_000;
+/** The slots a process has for one context's pieces: its row of the context table. */
+function slotsOf(context: PieceCallContext): ConcurrencyLimiter {
+  return new ConcurrencyLimiter({
+    maxConcurrent: MODEL_CALL_RULES[context].slots ?? 0,
+    maxQueued: SLOT_QUEUE,
+  });
+}
 
 /** A try the model did not answer. */
 type FailedCall = Readonly<{
@@ -98,41 +103,45 @@ type SplitRun = {
 };
 
 /**
- * A long text's calls to the one model endpoint (ADR-207) over the process's split slots. Each
- * call waits for a slot of its own, so long texts share the slots in turn, and a failed piece is
- * tried again by itself. Redaction spans and evaluator checks differ only by their rules.
+ * A cut text's calls to the one model endpoint (ADR-207) over the process's slots. Each call waits
+ * for a slot of its own, so texts share the slots in turn, and a failed piece is tried again by
+ * itself. Redaction spans and evaluator checks have slots and a breaker each (ADR-213).
  */
 export class PiiRedactionSplitCallsService {
   static create(input: {
     model: PresidioRedactionService;
     breakers: PiiRedactionModelBreakersService;
     metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
+    /** Redaction spans' slots; the context table's count by default, as for checks. */
     slots?: ConcurrencyLimiter | undefined;
+    /** Evaluator checks' slots. */
+    checkSlots?: ConcurrencyLimiter | undefined;
   }): PiiRedactionSplitCallsService {
     return new PiiRedactionSplitCallsService({
       ...input,
-      slots:
-        input.slots ??
-        new ConcurrencyLimiter({ maxConcurrent: SPLIT_SLOTS, maxQueued: SPLIT_QUEUE }),
+      slots: {
+        split: input.slots ?? slotsOf("split"),
+        check: input.checkSlots ?? slotsOf("check"),
+      },
     });
   }
 
   private readonly model: PresidioRedactionService;
   private readonly breakers: PiiRedactionModelBreakersService;
   private readonly metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
-  /** Per process: the split calls in flight, the same slots for every text (decision 9). */
-  private readonly slots: ConcurrencyLimiter;
+  /** Per process: each context's calls in flight, the same slots for all its texts (decision 9). */
+  private readonly slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
   /** A channel that cannot split (ADR-207 decision 8) takes an evaluator's calls one by one. */
   private readonly oneAtATime = new ConcurrencyLimiter({
     maxConcurrent: 1,
-    maxQueued: SPLIT_QUEUE,
+    maxQueued: SLOT_QUEUE,
   });
 
   private constructor(input: {
     model: PresidioRedactionService;
     breakers: PiiRedactionModelBreakersService;
     metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
-    slots: ConcurrencyLimiter;
+    slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
   }) {
     this.model = input.model;
     this.breakers = input.breakers;
@@ -165,7 +174,7 @@ export class PiiRedactionSplitCallsService {
   }): Promise<SplitOutcome> {
     return new Promise((resolve) => {
       const over = new AbortController();
-      const slots = this.canSplit() ? this.slots : this.oneAtATime;
+      const slots = this.canSplit() ? this.slots[rules.context] : this.oneAtATime;
       const run: SplitRun = {
         input,
         calls,
@@ -194,7 +203,8 @@ export class PiiRedactionSplitCallsService {
       if (deadline.aborted) return onDeadline();
       deadline.addEventListener("abort", onDeadline, { once: true });
       if (slots.stats().inFlight >= slots.capacity()) this.metrics.modelPressure("slot_wait");
-      const workers = Math.min(slots.capacity(), calls.length);
+      const atOnce = rules.callsAtOnce ?? slots.capacity();
+      const workers = Math.min(atOnce, slots.capacity(), calls.length);
       for (let worker = 0; worker < workers; worker++) void this.#work(run);
       if (workers === 0) endIfAnswered(run);
     });
@@ -227,9 +237,9 @@ export class PiiRedactionSplitCallsService {
   }
 
   /**
-   * What an unanswered call leads to: the wait before the next one, or the run's end. A redaction
-   * span waits for a full model and for an open breaker, and neither uses up a try. An evaluator
-   * check waits for neither: a throttle uses up a try, and an open breaker ends it.
+   * What an unanswered call leads to: the wait before the next one, or the run's end. A wait
+   * for a full model, or for an open breaker, uses up no try. An open breaker ends a run that does
+   * not wait for it.
    */
   async #waitOrEnd({
     run,
@@ -243,16 +253,20 @@ export class PiiRedactionSplitCallsService {
     const { triesPerPiece, throttleWaits, waitsForBreaker } = run.rules;
     if (outcome.kind === "failed") {
       const throttles = failures.filter(({ reason }) => reason === "throttled").length;
-      if (throttleWaits && outcome.reason === "throttled") {
-        return throttleWait({ run, waits: throttleWaits, throttles });
+      if (outcome.reason === "throttled") {
+        const waitMs = throttleWaitMsOf({
+          waits: throttleWaits,
+          throttles,
+          jitter: Math.random(),
+        });
+        return this.breakers.waitForRoom({ waitMs, signal: run.over.signal });
       }
-      const tries = throttleWaits ? failures.length - throttles : failures.length;
-      if (tries >= triesPerPiece) run.end(failedRun({ run, failures }));
+      if (failures.length - throttles >= triesPerPiece) run.end(failedRun({ run, failures }));
       return;
     }
     if (outcome.kind === "refused" && waitsForBreaker) {
       run.heldByBreaker++;
-      await this.breakers.waitToAsk({ kind: "split", signal: run.over.signal });
+      await this.breakers.waitToAsk({ kind: run.rules.context, signal: run.over.signal });
       run.heldByBreaker--;
       return;
     }
@@ -262,8 +276,8 @@ export class PiiRedactionSplitCallsService {
 
   /**
    * One try on one slot, waited for in the queue unless the breaker is open or opens meanwhile.
-   * Settles as the call does; the slot stays taken after a call our abort rejected until the
-   * model's own deadline has passed, so no slot counts as free what the model may still run.
+   * Settles as the call does; the slot stays taken for a while after a call our abort rejected, so
+   * no slot counts as free what the model may still run.
    */
   #onSlot({
     run,
@@ -274,11 +288,12 @@ export class PiiRedactionSplitCallsService {
     splitCall: SplitCall;
     isRetry: boolean;
   }): Promise<CallOutcome> {
-    if (this.breakers.isRefusing("split")) return Promise.resolve({ kind: "refused" });
+    const { context } = run.rules;
+    if (this.breakers.isRefusing(context)) return Promise.resolve({ kind: "refused" });
     return new Promise((settle) => {
       const queued = new AbortController();
       const leave = () => queued.abort();
-      const stopListening = this.breakers.onOpen({ kind: "split", listener: leave });
+      const stopListening = this.breakers.onOpen({ kind: context, listener: leave });
       run.over.signal.addEventListener("abort", leave, { once: true });
       const left = () => {
         stopListening();
@@ -290,10 +305,8 @@ export class PiiRedactionSplitCallsService {
         const startedAt = performance.now();
         const outcome = await this.#call({ run, splitCall, isRetry, startedAt });
         settle(outcome);
-        const cut =
-          outcome.kind === "failed" && (outcome.reason === "timeout" || run.deadline.aborted);
-        const holdMs = startedAt + PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS - performance.now();
-        if (cut && holdMs > 0) await new Promise((wake) => setTimeout(wake, holdMs));
+        const holdMs = startedAt + this.#holdMsOf({ run, outcome }) - performance.now();
+        if (holdMs > 0) await new Promise((wake) => setTimeout(wake, holdMs));
       };
       run.slots.run({ task, signal: queued.signal }).catch((error: unknown) => {
         left();
@@ -301,6 +314,15 @@ export class PiiRedactionSplitCallsService {
         settle({ kind: run.ended ? "over" : "refused" });
       });
     });
+  }
+
+  /** How long from its start a call holds its slot: only one our own abort may have cut. */
+  #holdMsOf({ run, outcome }: { run: SplitRun; outcome: CallOutcome }): number {
+    if (outcome.kind !== "failed") return 0;
+    // A pod that takes one request at a time runs long pieces, and may run this one to its end.
+    if (run.deadline.aborted && run.slots !== this.oneAtATime) return run.rules.cutSlotHoldMs;
+    const cut = outcome.reason === "timeout" || run.deadline.aborted;
+    return cut ? PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS : 0;
   }
 
   /** The call itself, if the breaker admits it now; its end settles the breaker. */
@@ -316,7 +338,8 @@ export class PiiRedactionSplitCallsService {
     startedAt: number;
   }): Promise<CallOutcome> {
     if (run.ended) return { kind: "over" };
-    const admission = this.breakers.admit("split");
+    const { context } = run.rules;
+    const admission = this.breakers.admit(context);
     if (admission === "refused") return { kind: "refused" };
     run.dispatched = true;
     run.throttled.delete(splitCall);
@@ -330,9 +353,10 @@ export class PiiRedactionSplitCallsService {
         pieces: splitCall.pieces,
         textOf: (piece) => pieceTextOf({ texts: run.input.texts, piece }),
         signal: run.deadline,
+        context,
         oneAtATime: run.slots === this.oneAtATime,
       });
-      this.breakers.settle({ kind: "split", admission, unavailable: false });
+      this.breakers.settle({ kind: context, admission, unavailable: false });
       if (!answers.every(run.isReadable)) {
         return { kind: "failed", reason: "error", error: new Error("unreadable model answer") };
       }
@@ -341,9 +365,11 @@ export class PiiRedactionSplitCallsService {
       const reason = failureOutcomeOf(error);
       // A call the run's own deadline cut says nothing about the model.
       if (run.deadline.aborted) {
-        this.breakers.release({ kind: "split", admission });
+        this.breakers.release({ kind: context, admission });
+      } else if (reason === "throttled") {
+        this.breakers.settleThrottle({ kind: context, admission });
       } else {
-        this.breakers.settle({ kind: "split", admission, unavailable: reason !== "error" });
+        this.breakers.settle({ kind: context, admission, unavailable: reason === "timeout" });
       }
       return { kind: "failed", reason, error };
     }
@@ -391,27 +417,4 @@ function reasonAtDeadline({ throttled, heldByBreaker, dispatched }: SplitRun): S
   if (throttled.size > 0) return "throttled";
   if (heldByBreaker > 0) return "breaker_open";
   return dispatched ? "timeout" : "busy";
-}
-
-/** The wait before a throttled piece is sent again: doubling, jittered, over when the run is. */
-function throttleWait({
-  run,
-  waits,
-  throttles,
-}: {
-  run: SplitRun;
-  waits: ThrottleWaits;
-  throttles: number;
-}): Promise<void> {
-  if (run.ended) return Promise.resolve();
-  const waitMs = throttleWaitMsOf({ waits, throttles, jitter: Math.random() });
-  return new Promise((wake) => {
-    const done = () => {
-      clearTimeout(timer);
-      run.over.signal.removeEventListener("abort", done);
-      wake();
-    };
-    const timer = setTimeout(done, waitMs);
-    run.over.signal.addEventListener("abort", done, { once: true });
-  });
 }

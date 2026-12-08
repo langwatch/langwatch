@@ -28,7 +28,7 @@ export type RetriedAttempt<Attempt extends ModelAttempt> =
 type RunningCall = {
   readonly kind: ModelCallContext;
   readonly rules: SingleCallRules;
-  readonly mayRetry: () => boolean;
+  readonly signal: AbortSignal | undefined;
   admission: BreakerAdmission;
   retriesLeft: number;
   throttles: number;
@@ -38,7 +38,7 @@ type RunningCall = {
 /**
  * A short text's one call and its further tries (ADR-207 decision 15). A timeout or a refusal is
  * retried once, never after a probe or a caller's stop; a timeout only when it opened the breaker,
- * as its probe. A throttle never opens it: the call is sent again as its caller's rules say.
+ * as its probe. A throttle never opens it: the call waits for room as its caller's rules say.
  */
 export class PiiRedactionModelRetryService {
   static create(input: {
@@ -55,25 +55,25 @@ export class PiiRedactionModelRetryService {
 
   /**
    * `attempt` under `admission`, and again while it failed and may be sent again; each attempt's
-   * end settles the breaker. `mayRetry` is the caller's own say, read only after a failure.
+   * end settles the breaker. Once `signal` aborts, nothing is sent again and no wait goes on.
    */
   async run<Attempt extends ModelAttempt>({
     kind,
     admission,
     rules,
     attempt,
-    mayRetry = () => true,
+    signal,
   }: {
     kind: ModelCallContext;
     admission: BreakerAdmission;
     rules: SingleCallRules;
     attempt: () => Promise<Attempt>;
-    mayRetry?: () => boolean;
+    signal?: AbortSignal;
   }): Promise<RetriedAttempt<Attempt>> {
     const call: RunningCall = {
       kind,
       rules,
-      mayRetry,
+      signal,
       admission,
       retriesLeft: 1,
       throttles: 0,
@@ -124,23 +124,20 @@ export class PiiRedactionModelRetryService {
    * before the wait, so other calls may try meanwhile, and the breaker is asked again after it.
    */
   async #afterThrottle(call: RunningCall): Promise<BreakerAdmission | "refused"> {
-    const { kind, admission } = call;
-    const { throttleWaits } = call.rules;
-    this.breakers.release({ kind, admission });
-    if (throttleWaits === null) {
-      if (!takeRetry(call)) return "refused";
-    } else {
-      const waitMs = takeThrottleWait({ call, waits: throttleWaits });
-      if (waitMs === 0) return "refused";
-      await new Promise((wake) => setTimeout(wake, waitMs));
-    }
+    const { kind, admission, signal } = call;
+    this.breakers.settleThrottle({ kind, admission });
+    const waitMs = takeThrottleWait({ call, waits: call.rules.throttleWaits });
+    if (waitMs === 0) return "refused";
+    await this.breakers.waitForRoom({ waitMs, signal });
+    // Asked before the breaker, so a stopped call never takes its one probe.
+    if (signal?.aborted) return "refused";
     return this.breakers.admitAgain({ kind, admission });
   }
 }
 
 /** Whether the call may use its one retry now, which is then spent. */
 function takeRetry(call: RunningCall): boolean {
-  if (call.retriesLeft === 0 || !call.mayRetry()) return false;
+  if (call.retriesLeft === 0 || call.signal?.aborted) return false;
   call.retriesLeft--;
   return true;
 }

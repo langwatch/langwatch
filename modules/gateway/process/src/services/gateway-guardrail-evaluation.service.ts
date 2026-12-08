@@ -5,7 +5,10 @@
  */
 
 import type { EvaluationApi, GuardrailCheckOutcome } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  PII_DETECTION_EVALUATOR,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import type {
   GatewayGuardrailDirection,
   GuardrailWireDirection,
@@ -42,9 +45,16 @@ const WIRE_DIRECTION_TO_STORED: Record<GuardrailWireDirection, GatewayGuardrailD
 };
 
 /** The pre-dispatch budget, from specs/ai-gateway/guardrails.feature "latency budget". */
-export const REQUEST_GUARDRAIL_DEADLINE_MS = 800;
+const REQUEST_GUARDRAIL_DEADLINE_MS = 800;
+/** PII detection takes about 2 s (ADR-213); this ends inside the data plane's own 5 s. */
+const PII_REQUEST_GUARDRAIL_DEADLINE_MS = 4_500;
 const DEADLINE_PASSED = Symbol("guardrail deadline passed");
 const SIBLING_BLOCKED = Symbol("a sibling guardrail blocked");
+
+/** When a guardrail must have answered, and the signal that aborts then. */
+type CheckDeadline = Readonly<{ at: number; signal: AbortSignal; clear: () => void }>;
+/** The lookups have the usual one too: no evaluator is known before them. */
+type CheckDeadlines = Readonly<{ usual: CheckDeadline; pii: CheckDeadline }>;
 
 /** A fail-closed guardrail out of time has no verdict: the check answers a retryable 503. */
 type GuardrailOutcome = GuardrailCheckVerdict | "deadline_exceeded";
@@ -127,8 +137,9 @@ export class GatewayGuardrailEvaluationService {
   }
 
   /**
-   * One deadline and one cancellation cover every guardrail, lookups included: the first block,
-   * the request deadline or the caller's own abort stops the evaluators still running.
+   * The first block or the caller's own abort stops every evaluator still running. On a request
+   * each guardrail also has a deadline, and the answer waits for the last one: a block that PII
+   * detection finds late still wins over a guardrail that ran out of time before it.
    */
   async check({
     projectId,
@@ -148,15 +159,15 @@ export class GatewayGuardrailEvaluationService {
     }
 
     const settled = new AbortController();
-    const deadlineAt =
-      direction === "request"
-        ? nowInstant().epochMilliseconds + REQUEST_GUARDRAIL_DEADLINE_MS
-        : undefined;
-    const deadline =
-      deadlineAt === undefined
-        ? undefined
-        : setTimeout(() => settled.abort(DEADLINE_PASSED), REQUEST_GUARDRAIL_DEADLINE_MS);
     const run = signal ? AbortSignal.any([settled.signal, signal]) : settled.signal;
+    const deadlines =
+      direction === "request"
+        ? {
+            usual: startDeadline(REQUEST_GUARDRAIL_DEADLINE_MS),
+            pii: startDeadline(PII_REQUEST_GUARDRAIL_DEADLINE_MS),
+          }
+        : undefined;
+    const lookups = stoppedBy({ run, deadline: deadlines?.usual });
 
     try {
       const outcomes = await this.runAll({
@@ -165,17 +176,19 @@ export class GatewayGuardrailEvaluationService {
         direction,
         content,
         run,
+        lookups,
         settled,
-        deadlineAt,
+        deadlines,
       });
 
       return this.aggregate(outcomes);
     } catch (error) {
       // Stopped before any failure mode was known: never an allow, so a retryable 503.
-      if (run.aborted) return { status: "deadline_exceeded" };
+      if (lookups.aborted) return { status: "deadline_exceeded" };
       throw error;
     } finally {
-      clearTimeout(deadline);
+      deadlines?.usual.clear();
+      deadlines?.pii.clear();
     }
   }
 
@@ -185,19 +198,21 @@ export class GatewayGuardrailEvaluationService {
     direction,
     content,
     run,
+    lookups,
     settled,
-    deadlineAt,
+    deadlines,
   }: {
     projectId: string;
     guardrailIds: string[];
     direction: GuardrailWireDirection;
     content: GuardrailCheckContent | undefined;
     run: AbortSignal;
+    lookups: AbortSignal;
     settled: AbortController;
-    deadlineAt: number | undefined;
+    deadlines: CheckDeadlines | undefined;
   }): Promise<GuardrailOutcome[]> {
     const guardrails = await untilAborted({
-      signal: run,
+      signal: lookups,
       work: this.repository.findRunnableForCheck({
         projectId,
         ids: guardrailIds,
@@ -209,7 +224,7 @@ export class GatewayGuardrailEvaluationService {
     }
 
     const monitorsByEvaluator = await untilAborted({
-      signal: run,
+      signal: lookups,
       work: this.guardrailMonitors({
         projectId,
         evaluatorIds: guardrails.map((guardrail) => guardrail.evaluatorId),
@@ -229,8 +244,9 @@ export class GatewayGuardrailEvaluationService {
               data,
               direction,
               projectId,
-              signal: run,
-              deadlineAt,
+              run,
+              deadline:
+                monitor.checkType === PII_DETECTION_EVALUATOR ? deadlines?.pii : deadlines?.usual,
             })
           : this.onFailure({
               guardrail,
@@ -296,17 +312,18 @@ export class GatewayGuardrailEvaluationService {
     data,
     direction,
     projectId,
-    signal,
-    deadlineAt,
+    run,
+    deadline,
   }: {
     guardrail: { id: string; name: string; failureMode: string };
     monitor: EnabledGuardrailMonitor;
     data: { input: string; output: string };
     direction: GuardrailWireDirection;
     projectId: string;
-    signal: AbortSignal;
-    deadlineAt: number | undefined;
+    run: AbortSignal;
+    deadline: CheckDeadline | undefined;
   }): Promise<GuardrailOutcome> {
+    const signal = stoppedBy({ run, deadline });
     if (signal.aborted) return this.onStopped({ guardrail, signal, by: "cancelled" });
 
     let outcome: GuardrailCheckOutcome;
@@ -323,9 +340,9 @@ export class GatewayGuardrailEvaluationService {
         guardrail: { id: guardrail.id, name: guardrail.name, monitorId: monitor.id },
         signal,
         deadlineMs:
-          deadlineAt === undefined
+          deadline === undefined
             ? undefined
-            : Math.max(0, deadlineAt - nowInstant().epochMilliseconds),
+            : Math.max(0, deadline.at - nowInstant().epochMilliseconds),
       });
     } catch (error) {
       logger.warn({ guardrailId: guardrail.id, projectId, error }, "guardrail evaluator threw");
@@ -415,6 +432,26 @@ export class GatewayGuardrailEvaluationService {
       policies_triggered: [guardrail.id],
     };
   }
+}
+
+function startDeadline(afterMs: number): CheckDeadline {
+  const passed = new AbortController();
+  const timer = setTimeout(() => passed.abort(DEADLINE_PASSED), afterMs);
+  return {
+    at: nowInstant().epochMilliseconds + afterMs,
+    signal: passed.signal,
+    clear: () => clearTimeout(timer),
+  };
+}
+
+function stoppedBy({
+  run,
+  deadline,
+}: {
+  run: AbortSignal;
+  deadline: CheckDeadline | undefined;
+}): AbortSignal {
+  return deadline ? AbortSignal.any([run, deadline.signal]) : run;
 }
 
 /** Settles with the work, or rejects as soon as the signal aborts even if the work ignores it. */

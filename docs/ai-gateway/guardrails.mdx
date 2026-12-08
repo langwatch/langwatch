@@ -26,7 +26,15 @@ A virtual key attaches guardrails per direction. The gateway evaluates them on e
 
 **Stream chunk.** Runs on each streamed chunk as it passes through. On a fail verdict the gateway closes the stream at that chunk. The caller sees the stream end with the usual `data: [DONE]` frame and no error frame. Chunks already sent stay with the caller.
 
-The gateway waits up to 5 seconds for a request or response evaluation and 50 milliseconds for a stream chunk evaluation.
+An evaluation has a time limit, after which the failure mode decides:
+
+| Direction    | Time limit                                            |
+| ------------ | ----------------------------------------------------- |
+| Request      | 800 milliseconds, or 4.5 seconds for PII Detection    |
+| Response     | 5 seconds                                             |
+| Stream chunk | 50 milliseconds                                       |
+
+[PII Detection](/evaluations/evaluators/built-in-evaluators#pii-detection) takes about 2 seconds for texts of 1,000 to 8,000 characters on LangWatch Cloud. Texts much longer than that can reach the limit, and so can texts of a few thousand characters on a self-hosted model behind a URL, which reads them in one call. A request is checked with all its messages and tool definitions, so a long conversation counts in full. PII Detection does not finish within the limit of a stream chunk, so use it on the request or the response.
 
 ## Failure modes
 
@@ -37,7 +45,7 @@ An evaluation that cannot complete (a timeout, an evaluator error, an evaluator 
 
 Stream chunk guardrails always fail open, so a slow evaluator never stalls a stream. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause.
 
-Several guardrails on the same direction run in parallel. One fail verdict blocks; the block reason joins the reasons of every guardrail that failed.
+Several guardrails on the same direction run in parallel, and the answer comes when the last one has finished or a first one blocks. One fail verdict blocks; the block reason joins the reasons of every guardrail that failed.
 
 ## What a blocked caller gets
 

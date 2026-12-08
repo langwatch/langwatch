@@ -11474,7 +11474,15 @@ A virtual key attaches guardrails per direction. The gateway evaluates them on e
 
 **Stream chunk.** Runs on each streamed chunk as it passes through. On a fail verdict the gateway closes the stream at that chunk. The caller sees the stream end with the usual `data: [DONE]` frame and no error frame. Chunks already sent stay with the caller.
 
-The gateway waits up to 5 seconds for a request or response evaluation and 50 milliseconds for a stream chunk evaluation.
+An evaluation has a time limit, after which the failure mode decides:
+
+| Direction    | Time limit                                            |
+| ------------ | ----------------------------------------------------- |
+| Request      | 800 milliseconds, or 4.5 seconds for PII Detection    |
+| Response     | 5 seconds                                             |
+| Stream chunk | 50 milliseconds                                       |
+
+[PII Detection](/evaluations/evaluators/built-in-evaluators#pii-detection) takes about 2 seconds for texts of 1,000 to 8,000 characters on LangWatch Cloud. Texts much longer than that can reach the limit, and so can texts of a few thousand characters on a self-hosted model behind a URL, which reads them in one call. A request is checked with all its messages and tool definitions, so a long conversation counts in full. PII Detection does not finish within the limit of a stream chunk, so use it on the request or the response.
 
 ## Failure modes
 
@@ -11485,7 +11493,7 @@ An evaluation that cannot complete (a timeout, an evaluator error, an evaluator 
 
 Stream chunk guardrails always fail open, so a slow evaluator never stalls a stream. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause.
 
-Several guardrails on the same direction run in parallel. One fail verdict blocks; the block reason joins the reasons of every guardrail that failed.
+Several guardrails on the same direction run in parallel, and the answer comes when the last one has finished or a first one blocks. One fail verdict blocks; the block reason joins the reasons of every guardrail that failed.
 
 ## What a blocked caller gets
 
@@ -37226,6 +37234,7 @@ The evaluators are grouped in the same five categories the platform shows:
 - **LangWatch Cloud:** needs a paid plan. Each check is billed by the characters it reads, at the Strict PII price. Organizations with PII redaction included are not charged for checks, on any plan.
 - **Self-hosted:** needs an Enterprise license and the PII model endpoint, `PII_REDACTION_MODEL_ENDPOINT`, see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 - **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, and is not billed.
+- **Speed:** the model's time grows with the text, about 2 seconds for 1,000 characters on LangWatch Cloud. There, a longer check is read in parts of up to 1,000 characters, up to 10 at the same time, so a check of a few thousand characters takes little longer than a short one. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
 - **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
 - **Guardrail calls to the evaluate API:** with `as_guardrail`, a result with `status: "error"` also has `passed: true`. To block the request when the check could not run, read `status` as well as `passed`.
 
@@ -42191,7 +42200,7 @@ Guardrails add latency. For time-sensitive applications:
 | ------------------------- | ---------------------------- | --------- |
 | Azure Jailbreak Detection | Blocking prompt injection    | Fast      |
 | Azure Prompt Shield       | Blocking prompt attacks      | Fast      |
-| Presidio PII Detection    | Blocking PII exposure        | Fast      |
+| Presidio PII Detection    | Blocking PII exposure        | Seconds   |
 | OpenAI Moderation         | Content policy enforcement   | Fast      |
 | Competitor Blocklist      | Blocking competitor mentions | Very Fast |
 | Valid Format              | Ensuring structured output   | Very Fast |
