@@ -20,6 +20,7 @@ import {
   inputsTo,
   PERSONAL,
   renderLibrary,
+  SHOP,
 } from "./dashboards-library.test-helpers.tsx";
 import { renderDashboards } from "./render-dashboards.test-helpers.tsx";
 
@@ -168,20 +169,64 @@ describe("the Dashboards library's creation", () => {
       expect(await heldIn()).toBe(ALPHA.id);
     });
 
-    /** @scenario "A board in my personal project opens at my personal project's address" */
-    it("opens a board in my personal project at that project's address, not /dashboards/new", async () => {
+    /**
+     * @scenario "A board in my personal project opens at my personal project's address"
+     * @scenario "A new board in my personal project starts at Only me and never offers Project"
+     */
+    it("makes a Coding agents board at Only me in my personal project, at its own address", async () => {
       const { host, user } = renderLibrary({
-        storeProjects: [ALPHA, IN_VIEW, PERSONAL],
+        storeProjects: [PERSONAL],
         projectPermissions: { [PERSONAL.id]: ["analytics:create", "analytics:update"] },
       });
       await user.click(await screen.findByRole("button", { name: "New dashboard" }));
       const dialog = within(await screen.findByRole("dialog"));
 
-      await user.click(within(dialog.getByTestId("new-dashboard-project")).getByRole("combobox"));
-      await user.click(await screen.findByRole("option", { name: new RegExp(PERSONAL.name) }));
+      expect(dialog.queryByText("Product")).toBeNull();
+      expect(dialog.queryByRole("radio", { name: /^Project/ })).toBeNull();
+      expect(dialog.getByRole("radio", { name: /Organization/ })).toBeVisible();
+      expect(dialog.getByRole("radio", { name: /Only me/ })).toBeChecked();
+      expect(dialog.getByText("Lives in Coding agents.")).toBeVisible();
+      expect(dialog.queryByText(/Stored in/)).toBeNull();
       await user.click(dialog.getByRole("button", { name: "Create" }));
 
       await waitFor(() => expect(host.navigations).toEqual([`/${PERSONAL.slug}/dashboards/new`]));
+    });
+
+    /** @scenario "The Dashboards library never stores a Project board in a personal project" */
+    it("never offers my personal project under Project", async () => {
+      const { user } = renderLibrary({
+        storeProjects: [ALPHA, IN_VIEW, PERSONAL],
+        projectPermissions: {
+          [IN_VIEW.id]: ["analytics:create", "analytics:update"],
+          [PERSONAL.id]: ["analytics:create", "analytics:update"],
+        },
+      });
+      await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      await user.click(within(dialog.getByTestId("new-dashboard-project")).getByRole("combobox"));
+
+      expect(await screen.findByRole("option", { name: new RegExp(ALPHA.name) })).toBeVisible();
+      expect(screen.queryByRole("option", { name: new RegExp(PERSONAL.name) })).toBeNull();
+    });
+
+    /** @scenario "The Dashboards library never stores a Project board in a personal project" */
+    it("picks a team project before my personal one when my last-used is not among them", async () => {
+      const { user } = renderLibrary({
+        storeProjects: [PERSONAL, SHOP],
+        project: {
+          id: "proj-elsewhere",
+          slug: "elsewhere",
+          name: "Elsewhere",
+          hasFirstMessage: true,
+        },
+      });
+      await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      const trigger = within(dialog.getByTestId("new-dashboard-project")).getByRole("combobox");
+      expect(trigger.textContent).toContain(SHOP.name);
+      expect(dialog.getByRole("radio", { name: /^Project/ })).toBeChecked();
     });
 
     /** @scenario "In the library, a Project board's project is picked under Project" */

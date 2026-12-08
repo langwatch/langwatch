@@ -57,10 +57,11 @@ export class OrganizationBoardService {
    */
   async findBoards({ organizationId, viewer }: Reading): Promise<OrganizationBoard[]> {
     const liveIds = await this.#liveIds({ organizationId });
-    const [readable, boards] = await Promise.all([
+    const [readable, stored] = await Promise.all([
       this.#access.findProjects({ organizationId, projectIds: liveIds, viewer }),
       this.#repository.findBoardsInProjects({ projectIds: liveIds }),
     ]);
+    const boards = await this.#access.homed(stored);
     // With no project to open in, even an Organization board is nowhere the member can read it.
     if (readable.length === 0) return [];
     const sharedOwnerIds = boards

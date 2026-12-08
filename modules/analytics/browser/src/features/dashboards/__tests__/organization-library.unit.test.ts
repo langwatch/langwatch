@@ -12,6 +12,7 @@ import {
   type BoardMenuHandlers,
   type LibraryBoard,
   libraryBoardPath,
+  PERSONAL_PROJECT_MOVE_REFUSAL,
 } from "../model/organization-library.ts";
 
 const SHOP = { id: "proj-shop", slug: "shop-abc123", name: "Shop" };
@@ -75,6 +76,28 @@ describe("libraryBoardPath", () => {
 });
 
 describe("boardMenuActions", () => {
+  describe("given a board kept in the member's personal project", () => {
+    /** @scenario "A board in my personal project cannot move out of Coding agents" */
+    it("shows Move disabled, saying it stays in Coding agents, and keeps the other entries", () => {
+      const menu = boardMenuActions({
+        board: board({ homeProduct: "me", scope: "PRIVATE", createdById: ME }),
+        userId: ME,
+        mayEditInOwner: true,
+        mayDeleteInOwner: true,
+        isInPersonalProject: true,
+        on: handlers,
+      });
+
+      expect(menu.move).toEqual({ refusal: PERSONAL_PROJECT_MOVE_REFUSAL });
+      expect(PERSONAL_PROJECT_MOVE_REFUSAL).toContain("Coding agents");
+      expect([menu.onRename, menu.onDuplicate, menu.remove?.onDelete]).toEqual([
+        handlers.rename,
+        handlers.duplicate,
+        handlers.delete,
+      ]);
+    });
+  });
+
   describe("given an ordinary board the member may edit and delete in its project", () => {
     it("offers Rename, Move, Duplicate and an enabled Delete", () => {
       const menu = menuOf(board());

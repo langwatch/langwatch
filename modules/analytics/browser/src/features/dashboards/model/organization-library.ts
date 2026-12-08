@@ -203,16 +203,21 @@ export type BoardMenuHandlers = {
 /** Why a board the member may only view offers no move. */
 const VIEW_ONLY_MOVE_REFUSAL = "You can view this dashboard but not change it.";
 
+/** Why a board in a personal project offers no move: the server refuses every one. */
+export const PERSONAL_PROJECT_MOVE_REFUSAL =
+  "Dashboards in a personal workspace always live in Coding agents.";
+
 /**
  * A board's menu, in the library and the product sidebars alike, from the member's grants in
- * the project that owns it. My dashboard shows Delete disabled; a board that
- * opens nowhere cannot be copied; one the member cannot edit shows Move disabled.
+ * the project that owns it. My dashboard shows Delete disabled; a board that opens nowhere
+ * cannot be copied; one the member cannot edit, or kept in a personal project, shows Move disabled.
  */
 export function boardMenuActions({
   board,
   userId,
   mayEditInOwner,
   mayDeleteInOwner,
+  isInPersonalProject = false,
   on,
 }: {
   board: LibraryBoard;
@@ -221,6 +226,8 @@ export function boardMenuActions({
   mayEditInOwner: boolean;
   /** `analytics:delete` in the project that owns the board. */
   mayDeleteInOwner: boolean;
+  /** Whether the project that owns the board is a personal one. */
+  isInPersonalProject?: boolean;
   on: BoardMenuHandlers;
 }): BoardMenuActions {
   const duplicate = board.openProject !== null ? on.duplicate : void 0;
@@ -228,10 +235,24 @@ export function boardMenuActions({
   const remove = isOwnMyDashboard({ board, userId }) ? {} : { onDelete: on.delete };
   return {
     ...(mayRenameBoard({ board, userId, mayEditInOwner }) ? { onRename: on.rename } : {}),
-    move: mayEditInOwner ? { onMove: on.move } : { refusal: VIEW_ONLY_MOVE_REFUSAL },
+    move: moveOf({ mayEditInOwner, isInPersonalProject, onMove: on.move }),
     ...(duplicate ? { onDuplicate: duplicate, duplicateLabel } : {}),
     ...(mayDeleteInOwner ? { remove } : {}),
   };
+}
+
+function moveOf({
+  mayEditInOwner,
+  isInPersonalProject,
+  onMove,
+}: {
+  mayEditInOwner: boolean;
+  isInPersonalProject: boolean;
+  onMove: () => void;
+}): BoardMenuMove {
+  if (!mayEditInOwner) return { refusal: VIEW_ONLY_MOVE_REFUSAL };
+  if (isInPersonalProject) return { refusal: PERSONAL_PROJECT_MOVE_REFUSAL };
+  return { onMove };
 }
 
 /** The first "Untitled dashboard N" no board in `taken` has, as a new draft is named. */

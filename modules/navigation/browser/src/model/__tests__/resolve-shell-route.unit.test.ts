@@ -12,6 +12,7 @@ function resolve(
     isOnOwnPersonalProject = false,
     organizationRole = "MEMBER",
     sidebarHint = null,
+    boardHomeProduct = null,
     hasOrganizationLibrary = false,
   }: {
     isPersonalScope?: boolean;
@@ -19,6 +20,7 @@ function resolve(
     isOnOwnPersonalProject?: boolean;
     organizationRole?: string;
     sidebarHint?: "llm-ops" | "dashboards" | null;
+    boardHomeProduct?: "llm-ops" | "me" | "gateway" | null;
     hasOrganizationLibrary?: boolean;
   } = {},
 ) {
@@ -29,6 +31,7 @@ function resolve(
     isOnOwnPersonalProject,
     organizationRole,
     sidebarHint,
+    boardHomeProduct,
     hasOrganizationLibrary,
   });
 }
@@ -90,6 +93,23 @@ describe("resolveShellRoute", () => {
           hasOrganizationLibrary: true,
         }).activeProductId,
       ).toBe("me");
+    });
+
+    /** @scenario "The product switcher reads Coding agents for every board in my personal project" */
+    it("draws Coding agents, never LLM Ops, for an LLM Ops board open in my personal project", () => {
+      const open = (
+        boardHomeProduct: "llm-ops" | "me" | "gateway",
+        isOnOwnPersonalProject = true,
+      ) =>
+        resolve("/personal-mia-abc123/dashboards/board-1", {
+          isOnOwnPersonalProject,
+          hasOrganizationLibrary: true,
+          sidebarHint: "llm-ops",
+          boardHomeProduct,
+        }).activeProductId;
+
+      expect([open("llm-ops"), open("me"), open("gateway")]).toEqual(["me", "me", "gateway"]);
+      expect(open("llm-ops", false)).toBe("llm-ops");
     });
   });
 

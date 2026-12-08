@@ -31,16 +31,38 @@ type Reading = Readonly<{ viewer: DashboardViewer | undefined; place: DashboardP
  */
 export type DashboardStanding = "home" | "guest" | "none";
 
-/** The scope a new board starts at: Project, and Only me for a member's own My dashboard. */
+/**
+ * The scope a new board starts at: Project, and Only me for a member's own My dashboard or for
+ * any board in a personal project, where Project would mean the same one person.
+ */
 export function newDashboardScope({
   name,
   createdById,
+  isPersonalProject = false,
 }: {
   name: string;
   createdById: string | undefined;
+  isPersonalProject?: boolean;
 }): DashboardScope {
   const ownMyDashboard = name === MY_DASHBOARD_NAME && createdById !== undefined;
-  return ownMyDashboard ? "PRIVATE" : DEFAULT_DASHBOARD_SCOPE;
+  return ownMyDashboard || isPersonalProject ? "PRIVATE" : DEFAULT_DASHBOARD_SCOPE;
+}
+
+/** The product a personal project's boards live in: its one member works in Coding agents. */
+export const PERSONAL_PROJECT_HOME_PRODUCT: DashboardHomeProduct = "me";
+
+/**
+ * Where a board is homed, given where it is stored: a personal project's board is always a
+ * Coding agents board, whatever home it was made or stored with; any other keeps its own.
+ */
+export function homeProductIn({
+  homeProduct,
+  isPersonalProject,
+}: {
+  homeProduct: DashboardHomeProduct;
+  isPersonalProject: boolean;
+}): DashboardHomeProduct {
+  return isPersonalProject ? PERSONAL_PROJECT_HOME_PRODUCT : homeProduct;
 }
 
 /** A board with no recorded author has none: a project credential never is one. */

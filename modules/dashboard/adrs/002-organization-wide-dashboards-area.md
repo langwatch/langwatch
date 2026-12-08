@@ -167,6 +167,20 @@ DEFAULT 'llm-ops'`, added by migration
    the only such replace today; a new flow that replaces the draft with another
    board must mark its own, or it keeps the Dashboards chrome too.
 
+   **Amended 2026-12-08.** A board stored in a personal project is always a
+   Coding agents board. A personal project has one member, so Project scope
+   would mean Only me there, and Coding agents is that member's product. The
+   home is applied when a board is read, from the owning project's
+   `isPersonal`, and is not rewritten: rows stored before keep their stored
+   home, scope and author, with no backfill, and the column default stays
+   `llm-ops`. This read-time rule was chosen over a backfill because a
+   backfill of a `PROJECT` board would need its author's call (above) and a
+   cross-module read of the project table. New boards there are stored homed
+   in Coding agents and start at Only me; one made by a key that names nobody
+   is authored by the project's owner. Project scope is refused there
+   (`dashboard_home_needs_org_scope`), and so is a move out of Coding agents
+   (`dashboard_personal_project_home`).
+
 9. **"All projects" at the organization level (new; D1).** On an org-level page
    a widget whose query stores no projects reads `projects: "all"`, at most 100
    projects; the card says so above that. A project view still reads its own

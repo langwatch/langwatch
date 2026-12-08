@@ -70,9 +70,9 @@ function seatRefusalAt({
 }
 
 /**
- * An open board draws its home product, whatever its address. With the organization's library on,
- * a project's Dashboards pages are LLM Ops (owner decision D1), the own personal project's are
- * Coding agents; without it the LLM Ops hint holds, except in the library.
+ * An open board draws its home product, whatever its address, but never LLM Ops in the own
+ * personal project. With the organization's library on, a project's Dashboards pages are LLM Ops
+ * (owner decision D1), the own personal project's Coding agents; without it the LLM Ops hint holds.
  */
 function activeProductFor({
   isSettingsRoute,
@@ -93,13 +93,38 @@ function activeProductFor({
 }): ProductId | null {
   if (isSettingsRoute) return null;
   if (addressedProductId === "dashboards") {
-    if (boardHomeProduct) return boardHomeProduct;
-    if (isOrganizationLibrary) return "dashboards";
-    if (hasOrganizationLibrary) return isPersonalScopeRoute ? "me" : "llm-ops";
-    return sidebarHint === "llm-ops" ? "llm-ops" : "dashboards";
+    return dashboardsAddressProductFor({
+      isPersonalScopeRoute,
+      isOrganizationLibrary,
+      sidebarHint,
+      boardHomeProduct,
+      hasOrganizationLibrary,
+    });
   }
   if (isPersonalScopeRoute) return "me";
   return addressedProductId ?? "llm-ops";
+}
+
+/** The product a Dashboards address draws, as `activeProductFor` describes. */
+function dashboardsAddressProductFor({
+  isPersonalScopeRoute,
+  isOrganizationLibrary,
+  sidebarHint,
+  boardHomeProduct,
+  hasOrganizationLibrary,
+}: {
+  isPersonalScopeRoute: boolean;
+  isOrganizationLibrary: boolean;
+  sidebarHint: DashboardsSidebarHint | null;
+  boardHomeProduct: ProductId | null;
+  hasOrganizationLibrary: boolean;
+}): ProductId {
+  if (boardHomeProduct) {
+    return isPersonalScopeRoute && boardHomeProduct === "llm-ops" ? "me" : boardHomeProduct;
+  }
+  if (isOrganizationLibrary) return "dashboards";
+  if (hasOrganizationLibrary) return isPersonalScopeRoute ? "me" : "llm-ops";
+  return sidebarHint === "llm-ops" ? "llm-ops" : "dashboards";
 }
 
 /**

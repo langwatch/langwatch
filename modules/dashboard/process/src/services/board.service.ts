@@ -8,6 +8,7 @@ import {
   DashboardNotFoundError,
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   homeAllowsScope,
+  homeProductIn,
   MY_DASHBOARD_NAME,
   newDashboardScope,
   projectIdSchema,
@@ -54,6 +55,7 @@ export class BoardService {
     const projectId = projectIdSchema.parse(input.projectId);
     const listed = await this.#access.listBoards({ projectId, viewer: input.viewer });
     const guests = input.includeOrganization === true ? listed.guests : [];
+    const boards = await this.#access.homed([...listed.home, ...guests]);
     const sharedProjectIds = [...new Set(guests.map((board) => board.projectId))];
     // Every guest is a board of the reader's own organization.
     const organizationId = guests[0]?.organizationId ?? null;
@@ -68,7 +70,7 @@ export class BoardService {
     ]);
     const ownerById = new Map(owners.map((owner) => [owner.id, owner]));
 
-    return [...listed.home, ...guests].map((board) => ({
+    return boards.map((board) => ({
       ...board,
       isStarred: starred.has(board.id),
       ownerProject: board.projectId === projectId ? null : (ownerById.get(board.projectId) ?? null),
@@ -80,13 +82,13 @@ export class BoardService {
     const ref = boardRef(input);
     const found = await this.#access.findReadable({ ...ref, viewer: input.viewer });
     if (!found) throw new DashboardNotFoundError({ projectId: ref.projectId });
-    return found.board;
+    return this.#access.homedOne(found.board);
   }
 
   /**
-   * A new board at the scope Project, homed in LLM Ops unless named. A member's own My dashboard
-   * alone starts starred for them, at Only me (AC160b, AC170); the app refuses it where
-   * Dashboards is switched off (AC189). Project outside LLM Ops is refused before any write.
+   * A new board at Project, homed in LLM Ops unless named; in a personal project an Only me
+   * Coding agents board, its owner the author when no one is named. A member's own My dashboard
+   * starts starred, at Only me (AC160b, AC170). Project outside LLM Ops is refused before a write.
    */
   async createBoard(input: {
     projectId: string;
@@ -95,10 +97,17 @@ export class BoardService {
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
   }): Promise<Board> {
-    const { createdById, scope: asked, homeProduct: home, ...fields } = input;
+    const { createdById: named, scope: asked, homeProduct: home, ...fields } = input;
     const parsed = dashboardCreateInputSchema.parse(fields);
-    const homeProduct = dashboardHomeProductSchema.parse(home ?? DEFAULT_DASHBOARD_HOME_PRODUCT);
-    const fallback = newDashboardScope({ name: parsed.name, createdById });
+    const personal = await this.#access.findPersonalOwner({ projectId: parsed.projectId });
+    const isPersonalProject = personal !== undefined;
+    // A key that names nobody makes the board its owner's: no one else is in the project.
+    const createdById = named ?? personal?.ownerUserId ?? void 0;
+    const homeProduct = homeProductIn({
+      homeProduct: dashboardHomeProductSchema.parse(home ?? DEFAULT_DASHBOARD_HOME_PRODUCT),
+      isPersonalProject,
+    });
+    const fallback = newDashboardScope({ name: parsed.name, createdById, isPersonalProject });
     const scope = asked ?? fallback;
     if (!homeAllowsScope({ homeProduct, scope })) {
       throw new DashboardHomeNeedsOrgScopeError(homeProduct);
@@ -146,7 +155,7 @@ export class BoardService {
       ...(input.description === undefined ? {} : { description: input.description }),
     });
 
-    return this.#repository.updateBoard({
+    const updated = await this.#repository.updateBoard({
       ...ref,
       data: {
         ...details,
@@ -154,13 +163,14 @@ export class BoardService {
         ...(details.description === "" ? { description: null } : {}),
       },
     });
+    return this.#access.homedOne(updated);
   }
 
   /** The board, its widgets, every star on it and its stale legacy copy (AC199b). */
   async deleteBoard(input: BoardRef): Promise<Board> {
     const ref = boardRef(input);
     await this.#access.getWritable({ ...ref, viewer: input.viewer });
-    return this.#repository.deleteBoard(ref);
+    return this.#access.homedOne(await this.#repository.deleteBoard(ref));
   }
 
   /**

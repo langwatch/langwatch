@@ -253,6 +253,7 @@ export const APP_ERROR_CODES = [
   "custom_role_not_found",
   "dashboard_home_needs_org_scope",
   "dashboard_not_found",
+  "dashboard_personal_project_home",
   "dashboard_read_only_here",
   "dashboard_reorder_unknown_ids",
   "dashboard_scope_author_only",

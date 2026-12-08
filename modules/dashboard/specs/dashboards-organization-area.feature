@@ -141,13 +141,74 @@ Feature: Organization-wide Dashboards area
     Given I was last working in the project "Shop"
     When I make a board with the Coding agents sidebar's "+" while my personal project is in view
     Then the new board opens at "/<my personal project>/dashboards/new", not "/dashboards/new"
-    When I make a board in the Dashboards library and pick my personal project for it
+    When I make a board in the Dashboards library and my personal project is the only place to store it
     Then the new board opens at "/<my personal project>/dashboards/new" too
     When I open "/dashboards/<id>" of a board stored in my personal project, from any link
     Then the address moves to "/<my personal project>/dashboards/<id>", its query kept
     And the browser title, the top bar and the board's reads are about my personal project
     And "Shop" is still the project I last used
     # Evidence: haven browser screenshots of the board in the Coding agents chrome, light and dark
+
+  # ---- Boards in a personal project are Coding agents boards ----
+  # A personal project has one member, so "Project" would mean "only me", and Coding agents is
+  # that member's product. The home follows where a board is stored; older rows are not rewritten.
+
+  @unit @integration
+  Scenario: A board stored in my personal project is a Coding agents board
+    Given my personal project
+    When a board is made there from the LLM Ops, Gateway or Coding agents "+", or by "boards.create" naming any home
+    Then it is stored homed in Coding agents
+    And the library and the Coding agents sidebar list it under Coding agents
+    # Evidence: the quoted tRPC answers
+
+  @integration
+  Scenario: Boards already in my personal project read as Coding agents boards
+    Given boards stored in my personal project before this rule, homed in LLM Ops, in Gateway, or with no home
+    When they are listed in the library or the project, opened, renamed or rescoped
+    Then each reads as homed in Coding agents, with no backfill, and keeps its scope
+    And a board of "Shop" homed in LLM Ops still reads as LLM Ops
+    # Evidence: the quoted tRPC answers over a board stored before the rule
+
+  @unit @integration
+  Scenario: A new board in my personal project starts at Only me and never offers Project
+    Given my personal project is where a new board is stored
+    When I open "New dashboard" from any product's "+", or from the Dashboards library
+    Then it offers Only me and Organization, with Only me picked, and no Project
+    And it says the board lives in Coding agents, and at Only me names no project it is stored in
+    When a board is made there with no scope named, by me or by a project key that names nobody
+    Then it is Only me, and I, the project's owner, am its author
+    # Evidence: haven browser screenshots of the dialog, light and dark, and the quoted tRPC answer
+
+  @integration
+  Scenario: The Dashboards library never stores a Project board in a personal project
+    Given I may create boards in "Shop" and in my personal project
+    When I open "New dashboard" in the Dashboards library and pick Project
+    Then the project picker offers "Shop" and never my personal project
+    And when I last used no project I may store boards in, a team project is picked before my personal one
+    # Evidence: a haven browser screenshot of the picker open
+
+  @unit
+  Scenario: The product switcher reads Coding agents for every board in my personal project
+    Given my personal project is in view
+    When I open a board stored there, one homed in LLM Ops before this rule included
+    Then the product switcher and the sidebar are Coding agents, never LLM Ops
+    # Evidence: haven browser screenshots of such a board, light and dark
+
+  @integration
+  Scenario: The server refuses Project scope for a board in a personal project
+    When "boards.createAtScope" names Project in my personal project, whatever home it names
+    Then it is refused with "dashboard_home_needs_org_scope" and no board is made
+    When "boards.setScope" asks Project of a board in my personal project
+    Then it is refused with "dashboard_home_needs_org_scope", and the board keeps its scope
+    # Evidence: the quoted tRPC refusals
+
+  @unit @integration
+  Scenario: A board in my personal project cannot move out of Coding agents
+    Given a board stored in my personal project
+    When "boards.move" asks to move it to LLM Ops, Gateway or Governance
+    Then it is refused with "dashboard_personal_project_home", and it stays in Coding agents
+    And its menu shows "Move to product…" disabled, saying it stays in Coding agents
+    # Evidence: the quoted tRPC refusal and a haven browser screenshot of the menu
 
   # D2 (owner defaults, 2026-11-23): an LLM Ops board with no project reads the project in view,
   # switched from the LLM Ops top bar; Gateway and Governance boards read organization data.

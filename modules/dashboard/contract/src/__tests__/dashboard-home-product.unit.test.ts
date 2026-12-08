@@ -6,6 +6,9 @@ import {
   DASHBOARD_SCOPES,
   dashboardScopeAfterMove,
   homeAllowsScope,
+  homeProductIn,
+  MY_DASHBOARD_NAME,
+  newDashboardScope,
   type DashboardScope,
 } from "../index.ts";
 
@@ -72,6 +75,36 @@ describe("a board's home product", () => {
         after("PRIVATE", "llm-ops"),
         after("PROJECT", "llm-ops"),
       ]).toEqual(["PRIVATE", "ORGANIZATION", "ORGANIZATION", "PRIVATE", "PROJECT"]);
+    });
+  });
+
+  describe("when a board is stored in a personal project", () => {
+    /** @scenario "A board stored in my personal project is a Coding agents board" */
+    it("is homed in Coding agents, whatever home it names, and elsewhere keeps its own", () => {
+      expect(
+        DASHBOARD_HOME_PRODUCTS.map((homeProduct) =>
+          homeProductIn({ homeProduct, isPersonalProject: true }),
+        ),
+      ).toEqual(["me", "me", "me", "me"]);
+      expect(
+        DASHBOARD_HOME_PRODUCTS.map((homeProduct) =>
+          homeProductIn({ homeProduct, isPersonalProject: false }),
+        ),
+      ).toEqual([...DASHBOARD_HOME_PRODUCTS]);
+    });
+
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("starts at Only me, whatever its name, and never at Project", () => {
+      const made = (name: string) =>
+        newDashboardScope({ name, createdById: AUTHOR.userId, isPersonalProject: true });
+
+      expect([made("Latency"), made(MY_DASHBOARD_NAME)]).toEqual(["PRIVATE", "PRIVATE"]);
+      expect(
+        homeAllowsScope({
+          homeProduct: homeProductIn({ homeProduct: "llm-ops", isPersonalProject: true }),
+          scope: "PROJECT",
+        }),
+      ).toBe(false);
     });
   });
 });

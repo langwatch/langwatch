@@ -5,6 +5,9 @@ import {
   DashboardNotFoundError,
   DashboardReadOnlyHereError,
   DashboardScopeAuthorOnlyError,
+  homeProductIn,
+  PERSONAL_PROJECT_HOME_PRODUCT,
+  type DashboardHomeProduct,
   type DashboardPlace,
   type DashboardProject,
   type DashboardScope,
@@ -27,6 +30,9 @@ export interface DashboardsRollout {
 
 /** Who is reading, from which project; no viewer is a project credential. */
 type BoardReading = Readonly<{ projectId: string; viewer?: DashboardViewer }>;
+
+/** What homing reads of a board: where it is stored and the home it was stored with. */
+type HomedBoard = Readonly<{ projectId: string; homeProduct: DashboardHomeProduct }>;
 
 /** A board the reader may open here, and how they stand to it. */
 type ReadableBoard = Readonly<{
@@ -111,6 +117,40 @@ export class DashboardAccessService {
   }
 
   /**
+   * Each board with the home it lives in: a personal project's in Coding agents, whatever home
+   * it was stored with, so boards stored before that rule need no rewrite. Others keep theirs.
+   */
+  async homed<Board extends HomedBoard>(boards: readonly Board[]): Promise<Board[]> {
+    const elsewhere = boards.filter((board) => board.homeProduct !== PERSONAL_PROJECT_HOME_PRODUCT);
+    if (elsewhere.length === 0) return [...boards];
+    const projectIds = [...new Set(elsewhere.map((board) => board.projectId))];
+    const personal = await this.#personalOwners(projectIds);
+    return boards.map((board) => ({
+      ...board,
+      homeProduct: homeProductIn({
+        homeProduct: board.homeProduct,
+        isPersonalProject: personal.has(board.projectId),
+      }),
+    }));
+  }
+
+  /** One board with the home it lives in, as `homed` reads a list. */
+  async homedOne<Board extends HomedBoard>(board: Board): Promise<Board> {
+    const [homed] = await this.homed([board]);
+    return homed ?? board;
+  }
+
+  /** The member whose personal project this is; undefined for a project that is not one. */
+  async findPersonalOwner({
+    projectId,
+  }: {
+    projectId: string;
+  }): Promise<{ ownerUserId: string | null } | undefined> {
+    const personal = await this.#personalOwners([projectId]);
+    return personal.has(projectId) ? { ownerUserId: personal.get(projectId) ?? null } : undefined;
+  }
+
+  /**
    * The project's own board, for a write. A board the reader may not see is not found; one the
    * organization shows here is refused as read-only, since they can plainly read it.
    */
@@ -190,6 +230,14 @@ export class DashboardAccessService {
     // Stamped as setScope stamps it: what lists the board in the organization's other projects.
     if (scope !== "ORGANIZATION") return { organizationId: null };
     return { organizationId: await this.#projects.getOrganizationId(projectId) };
+  }
+
+  /** The personal projects among these, each by the member who owns it. */
+  async #personalOwners(projectIds: readonly string[]): Promise<Map<string, string | null>> {
+    if (projectIds.length === 0) return new Map();
+    const named = await this.#projects.listNamesByIds({ projectIds: [...projectIds] });
+    const personal = named.filter(({ isPersonal }) => isPersonal);
+    return new Map(personal.map(({ id, ownerUserId }) => [id, ownerUserId] as const));
   }
 
   /** The repository reach of a place: its organization's live projects' shared boards (AC188). */

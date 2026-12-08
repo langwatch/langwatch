@@ -166,9 +166,9 @@ export interface DashboardApi {
     viewer?: DashboardViewer;
   }): Promise<Board>;
   /**
-   * Rehomes a board in the project that owns it, the owner unchanged. A Project board leaving
-   * LLM Ops becomes Only me; anyone but its author is refused (ADR-002, decision 8).
-   * Answers the board as the organization's library lists it for this member.
+   * Rehomes a board in its own project. A Project board leaving LLM Ops becomes Only me, its
+   * author's call (ADR-002, decision 8); a personal project's never leaves Coding agents
+   * (`dashboard_personal_project_home`). Answers it as the library lists it for this member.
    */
   moveBoard(input: {
     projectId: string;

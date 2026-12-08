@@ -76,6 +76,20 @@ export class DashboardHomeNeedsOrgScopeError extends HandledError {
   }
 }
 
+/** A move of a board stored in a personal project out of Coding agents, where it always lives. */
+export class DashboardPersonalProjectHomeError extends HandledError {
+  declare readonly code: "dashboard_personal_project_home";
+
+  constructor(homeProduct: string) {
+    super(
+      "dashboard_personal_project_home",
+      "A dashboard in a personal project stays in Coding agents",
+      { httpStatus: 422, fault: "customer", meta: { homeProduct } },
+    );
+    this.name = "DashboardPersonalProjectHomeError";
+  }
+}
+
 /**
  * A Dashboards-area procedure called while `release_dashboards` is off for the project, or, for
  * the organization's library, off in every project of the organization.

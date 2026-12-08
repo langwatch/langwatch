@@ -6,6 +6,7 @@
  */
 
 import type { ProductDashboardsProps } from "@langwatch/analytics-client";
+import { PERSONAL_PROJECT_HOME_PRODUCT } from "@langwatch/dashboard-contract";
 import { SidebarSectionLabel } from "@langwatch/design-system/app-shell";
 import { Box, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { LayoutDashboard, Lock } from "lucide-react";
@@ -54,12 +55,13 @@ export function ProductDashboardsSection({ product }: ProductDashboardsProps) {
   if (!isLoaded) return null;
   const projectSlug = host.project()?.slug;
   const isDraftOpen = projectSlug !== void 0 && host.route().params.dashboardId === DRAFT_SEGMENT;
+  const madeIn = madeInProduct({ product, store });
 
   return (
     <VStack as="section" aria-label={LABEL} align="stretch" gap={0.5} width="full">
       <HStack minHeight="28px" paddingX={2} paddingTop={2.5} paddingBottom={0.5} gap={1}>
         <SidebarSectionLabel label={LABEL} />
-        {store.storeProject && hasSharingChoice({ product, mayShare: store.mayShare }) && (
+        {store.storeProject && hasSharingChoice({ product: madeIn, mayShare: store.mayShare }) && (
           <NewDashboardButton onCreate={() => setIsNewDialogOpen(true)} />
         )}
       </HStack>
@@ -293,10 +295,21 @@ function RowList({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** The product a "+" makes its board in: Coding agents for a personal store project. */
+function madeInProduct({
+  product,
+  store,
+}: {
+  product: ProductDashboardsProps["product"];
+  store: StoreProject;
+}): ProductDashboardsProps["product"] {
+  return store.isPersonalStore ? PERSONAL_PROJECT_HOME_PRODUCT : product;
+}
+
 /**
- * The "+" opens the library's create dialog with the product fixed; made, the board opens
- * unsaved. In LLM Ops inside the store project, or in the personal project in view, it opens at
- * that project's address: a personal project is in view only while the address names it.
+ * The "+" opens the library's create dialog with the product fixed, Coding agents for a personal
+ * store project; made, the board opens unsaved. In LLM Ops inside the store project, or in the
+ * personal project in view, it opens at that project's address (only the address names it).
  */
 function ProductNewDashboard({
   product,
@@ -323,13 +336,17 @@ function ProductNewDashboard({
         return Promise.resolve(true);
       }
     : creating.createBoard;
+  const madeIn = madeInProduct({ product, store });
   return (
     <NewDashboardDialog
-      product={product}
+      // Fresh defaults should the store turn out personal after the dialog opened.
+      key={madeIn}
+      product={madeIn}
       takenNamesIn={(home) => namesInProduct({ boards: allBoards, product: home })}
       projectName={store.storeProject.name}
       organizationName={organizationName}
       mayShare={store.mayShare}
+      isPersonalStore={store.isPersonalStore}
       isCreating={creating.isCreating}
       onCreate={create}
       onClose={onClose}

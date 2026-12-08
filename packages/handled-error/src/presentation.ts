@@ -810,6 +810,10 @@ const presentations = {
     title: "Only an LLM Ops dashboard can be shared with a project",
     describe: () => "Share it with everyone in the organization, or keep it to yourself.",
   },
+  dashboard_personal_project_home: {
+    title: "This dashboard stays in Coding agents",
+    describe: () => "Every dashboard kept in a personal workspace lives in Coding agents.",
+  },
   dashboard_read_only_here: {
     title: "This dashboard is read-only here",
     describe: () =>

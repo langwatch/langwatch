@@ -5,7 +5,11 @@
  */
 
 import { UiPageLoading, UiPageNotFound } from "@langwatch/browser/page-fallbacks";
-import type { DashboardHomeProduct, DashboardScope } from "@langwatch/dashboard-contract";
+import {
+  type DashboardHomeProduct,
+  type DashboardScope,
+  PERSONAL_PROJECT_HOME_PRODUCT,
+} from "@langwatch/dashboard-contract";
 import { FilterChips } from "@langwatch/design-system/filter-chips";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
@@ -297,11 +301,15 @@ function LibraryDialogs({
     <>
       {isNewDialogOpen && storeProject && (
         <NewDashboardDialog
+          // Fresh defaults should the store turn out personal after the dialog opened.
+          key={String(library.isPersonalStore)}
+          {...(library.isPersonalStore ? { product: PERSONAL_PROJECT_HOME_PRODUCT } : {})}
           takenNamesIn={(product) => namesInProduct({ boards: library.boards, product })}
           projectName={storeProject.name}
           organizationName={organizationName}
           mayShare={library.mayShare}
-          projectChoice={{ projects: library.storeProjects, initial: storeProject }}
+          projectChoice={{ projects: library.teamStoreProjects, initial: storeProject }}
+          isPersonalStore={library.isPersonalStore}
           isCreating={library.isCreating}
           onCreate={library.createBoard}
           onClose={onCloseNewDialog}

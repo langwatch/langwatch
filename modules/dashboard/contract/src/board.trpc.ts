@@ -72,7 +72,8 @@ export const boardTrpc = defineTrpcContract("boards")
 
   /**
    * A new board at Project, homed in `homeProduct` (LLM Ops when absent); outside LLM Ops a
-   * board cannot be Project, so `dashboard_home_needs_org_scope` (ADR-002, decision 8).
+   * board cannot be Project, so `dashboard_home_needs_org_scope` (ADR-002, decision 8). In a
+   * personal project it is an Only me Coding agents board, whatever home is named.
    */
   .mutation("create")
   .withInput(

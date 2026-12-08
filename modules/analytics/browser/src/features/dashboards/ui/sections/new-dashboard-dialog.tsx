@@ -214,22 +214,28 @@ function SharingFieldset({
   );
 }
 
-/** Where the board lives, and where it is stored when its scope does not already say so. */
+/**
+ * Where the board lives, and where it is stored when its scope does not already say so. A
+ * personal project's board never moves, so the move hint is left out there.
+ */
 function PlacementNote({
   product,
   scope,
   projectName,
+  isPersonalStore,
 }: {
   product: DashboardHomeProduct;
   scope: DashboardScope;
   projectName: string;
+  isPersonalStore: boolean;
 }) {
   // A Project board names its project, and an Only me board in Coding agents is personal.
   const namesStore = product !== "llm-ops" && !(product === "me" && scope === "PRIVATE");
+  const lives = `Lives in ${HOME_PRODUCT_LABELS[product]}.`;
   return (
     <VStack align="start" gap={0.5}>
       <Text textStyle="caption" color="fg.subtle">
-        Lives in {HOME_PRODUCT_LABELS[product]}. Move it from Dashboards.
+        {isPersonalStore ? lives : `${lives} Move it from Dashboards.`}
       </Text>
       {namesStore && (
         <Text textStyle="caption" color="fg.subtle">
@@ -247,6 +253,7 @@ export function NewDashboardDialog({
   organizationName,
   mayShare,
   projectChoice,
+  isPersonalStore = false,
   isCreating,
   onCreate,
   onClose,
@@ -262,6 +269,8 @@ export function NewDashboardDialog({
   mayShare: boolean;
   /** At the organization level, the projects a Project board may be kept in, offered under it. */
   projectChoice?: { projects: readonly DashboardProject[]; initial: DashboardProject };
+  /** Whether the store project is a personal one: the caller fixes the product to Coding agents. */
+  isPersonalStore?: boolean;
   isCreating: boolean;
   /** Makes the board, in `project` where one was picked; true once made, which closes it. */
   onCreate: (input: {
@@ -321,7 +330,12 @@ export function NewDashboardDialog({
             )
           }
         />
-        <PlacementNote product={home} scope={scope} projectName={projectName} />
+        <PlacementNote
+          product={home}
+          scope={scope}
+          projectName={projectName}
+          isPersonalStore={isPersonalStore}
+        />
       </VStack>
     </Dialog>
   );

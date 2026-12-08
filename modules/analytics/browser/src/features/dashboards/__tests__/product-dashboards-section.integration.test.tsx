@@ -466,6 +466,31 @@ describe("a product's Dashboards section", () => {
 
       expect(host.navigations).toEqual([`/${PERSONAL.slug}/dashboards/new`]);
     });
+
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("offers the LLM Ops '+' Only me and Organization, never Project, as a Coding agents board", async () => {
+      const host = new StubAnalyticsHost({
+        project: { ...PERSONAL, hasFirstMessage: true, isPersonal: true },
+        projectPermissions: { [PERSONAL.id]: ["analytics:create", "analytics:update"] },
+      });
+      const { user } = render({
+        element: <ProductDashboardsSection product="llm-ops" />,
+        listed: [],
+        host,
+        storeProjects: [IN_VIEW, PERSONAL],
+      });
+
+      await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      expect(dialog.queryByRole("radio", { name: /^Project/ })).toBeNull();
+      expect(dialog.getByRole("radio", { name: /Organization/ })).toBeVisible();
+      expect(dialog.getByRole("radio", { name: /Only me/ })).toBeChecked();
+      expect(dialog.getByText("Lives in Coding agents.")).toBeVisible();
+      await user.click(dialog.getByRole("button", { name: "Create" }));
+
+      expect(host.navigations).toEqual([`/${PERSONAL.slug}/dashboards/new`]);
+    });
   });
 
   describe("given Gateway, whose boards open in Dashboards", () => {
