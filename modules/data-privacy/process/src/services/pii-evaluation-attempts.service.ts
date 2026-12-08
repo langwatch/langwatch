@@ -15,16 +15,14 @@ import {
   failureOutcomeOf,
   SPLIT_RUN_RULES,
 } from "../rules/pii-redaction-model.rules.ts";
+import type { SplitOutcome } from "../rules/pii-redaction-split-outcome.rules.ts";
 import {
   singleEvaluationOf,
   type SplitCall,
   splitEvaluationOf,
 } from "../rules/pii-redaction-split.rules.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
-import type {
-  PiiRedactionSplitCallsService,
-  SplitOutcome,
-} from "./pii-redaction-split-calls.service.ts";
+import type { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
 /** One try of a short check: its findings, or why it failed and what that says of the model. */

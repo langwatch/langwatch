@@ -10,6 +10,11 @@ import {
   throttleWaitMsOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
+  shedOutcome,
+  type SplitFailureReason,
+  type SplitOutcome,
+} from "../rules/pii-redaction-split-outcome.rules.ts";
+import {
   type PieceAnswer,
   pieceTextOf,
   type SplitCall,
@@ -17,32 +22,14 @@ import {
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import type { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
+import {
+  PiiRedactionSplitTurnsService,
+  type SpanQueue,
+  type SpanTurns,
+  type Turn,
+  type TurnHolder,
+} from "./pii-redaction-split-turns.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
-
-/** Why a run ended without every answer. */
-type SplitFailureReason = "timeout" | "throttled" | "error" | "breaker_open" | "busy";
-
-/**
- * How a text's split calls ended: every answer, or why not. `reason` is the failed piece's first
- * failure and `retryOutcome` its last; `atDeadline`: the deadline ended it, waiting for `reason`.
- */
-export type SplitOutcome =
-  | Readonly<{
-      kind: "answered";
-      answers: PieceAnswer[];
-      callDurationsMs: number[];
-      retried: boolean;
-      /** Calls answered from earlier answers, without calling the model (ADR-213 v3). */
-      held?: number;
-    }>
-  | Readonly<{
-      kind: "failed";
-      reason: SplitFailureReason;
-      retried: boolean;
-      retryOutcome?: SplitFailureReason;
-      atDeadline?: true;
-      error?: unknown;
-    }>;
 
 /** What a run's calls send of its batch. */
 type SplitCallsInput = {
@@ -54,7 +41,7 @@ type SplitCallsInput = {
   projectId?: string | undefined;
 };
 
-/** Calls that may wait for a context's slots at once: eight for each of 1,250 long spans. */
+/** Evaluator checks that may wait for slots; a span's calls wait for a turn instead (v14). */
 const SLOT_QUEUE = 10_000;
 
 /** The slots a process has for one context's pieces: its row of the context table. */
@@ -71,6 +58,8 @@ type SplitRunInput = {
   calls: readonly SplitCall[];
   deadline: AbortSignal;
   rules: SplitRunRules;
+  /** A redaction span's: it takes its turn on the split slots, or is shed (ADR-207 v14). */
+  queue?: SpanQueue | undefined;
   /** Whether an answer can be used; one that cannot counts as the model refusing the piece. */
   isReadable?: (answer: PieceAnswer) => boolean;
 };
@@ -91,6 +80,15 @@ type CallOutcome =
   | FailedCall
   | UnsentCall;
 
+/** One piece of a run, on the worker that holds its turn. */
+type PieceWork = Readonly<{ run: SplitRun; splitCall: SplitCall; holder: TurnHolder }>;
+
+/** An answered piece to keep, and whether it took a retry. */
+type Kept = Omit<PieceWork, "holder"> & {
+  outcome: Extract<CallOutcome, { kind: "answered" }>;
+  retried: boolean;
+};
+
 /** One text's or span's calls, as its workers share them. */
 type SplitRun = {
   readonly input: SplitCallsInput;
@@ -110,6 +108,8 @@ type SplitRun = {
   heldByBreaker: number;
   /** Aborts at the deadline: calls in flight stop, and their failure blames nothing. */
   readonly deadline: AbortSignal;
+  /** A redaction span's turns; absent for an evaluator's text. */
+  readonly span: SpanTurns | undefined;
   /** Aborts once the run ended, so its waits stop; a call in flight is left to finish. */
   readonly over: AbortController;
   readonly end: (outcome: SplitOutcome) => void;
@@ -117,7 +117,7 @@ type SplitRun = {
 
 /**
  * A cut text's calls to the one model endpoint (ADR-207) over the process's slots. Each call waits
- * for a slot of its own, so texts share the slots in turn, and a failed piece is tried again by
+ * for a slot of its own (a redaction span's in its turn, v14), and a failed piece is tried again by
  * itself. Redaction spans and evaluator checks have slots and a breaker each (ADR-213).
  */
 export class PiiRedactionSplitCallsService {
@@ -147,6 +147,8 @@ export class PiiRedactionSplitCallsService {
   private readonly pieceAnswers: PiiPieceAnswersService | undefined;
   /** Per process: each context's calls in flight, the same slots for all its texts (decision 9). */
   private readonly slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
+  /** The order redaction spans take the split slots in, and whether one still fits (v14). */
+  private readonly turns: PiiRedactionSplitTurnsService;
   /** A channel that cannot split (ADR-207 decision 8) takes an evaluator's calls one by one. */
   private readonly oneAtATime = new ConcurrencyLimiter({
     maxConcurrent: 1,
@@ -165,6 +167,7 @@ export class PiiRedactionSplitCallsService {
     this.breakers = input.breakers;
     this.metrics = input.metrics;
     this.slots = input.slots;
+    this.turns = PiiRedactionSplitTurnsService.create({ slots: input.slots.split.capacity() });
   }
 
   /** Whether the model's one channel takes split calls (decision 8). */
@@ -180,44 +183,13 @@ export class PiiRedactionSplitCallsService {
     const { pieceAnswers } = this;
     const { projectId } = input.input;
     if (!pieceAnswers || !projectId) return this.#runCalls(input);
-    return this.#runAfterEarlierAnswers({ input, pieceAnswers, projectId });
-  }
-
-  async #runAfterEarlierAnswers({
-    input,
-    pieceAnswers,
-    projectId,
-  }: {
-    input: SplitRunInput;
-    pieceAnswers: PiiPieceAnswersService;
-    projectId: string;
-  }): Promise<SplitOutcome> {
-    const scope = { ...input.input, projectId };
-    const isReadable = input.isReadable ?? (() => true);
-    const pieces = input.calls.flatMap((call) => call.pieces);
-    const textOf = (piece: SplitCall["pieces"][number]) =>
-      pieceTextOf({ texts: input.input.texts, piece });
-    const recalled = await pieceAnswers.recall({ scope, texts: pieces.map(textOf) });
-    const earlier = new Map<SplitCall["pieces"][number], PieceAnswer>(
-      pieces.flatMap((piece, index) => {
-        const answer = recalled[index];
-        const held: PieceAnswer | undefined = answer && { piece, ...answer };
-        return held && isReadable(held) ? [[piece, held] as const] : [];
-      }),
-    );
-    const sent = input.calls.filter((call) => !call.pieces.every((piece) => earlier.has(piece)));
-    const heldAnswers = input.calls
-      .filter((call) => !sent.includes(call))
-      .flatMap((call) => call.pieces.flatMap((piece) => earlier.get(piece) ?? []));
-    const outcome: SplitOutcome =
-      sent.length === 0
-        ? { kind: "answered", answers: [], callDurationsMs: [], retried: false }
-        : await this.#runCalls({ ...input, calls: sent });
-    if (outcome.kind === "failed") return outcome;
-    const answered = outcome.answers.map((answer) => ({ text: textOf(answer.piece), answer }));
-    void pieceAnswers.remember({ scope, answered });
-    const held = input.calls.length - sent.length || undefined;
-    return { ...outcome, answers: [...heldAnswers, ...outcome.answers], held };
+    return pieceAnswers.runAfterEarlierAnswers({
+      scope: { ...input.input, projectId },
+      texts: input.input.texts,
+      calls: input.calls,
+      isReadable: input.isReadable ?? (() => true),
+      runCalls: (calls) => this.#runCalls({ ...input, calls }),
+    });
   }
 
   /**
@@ -229,18 +201,16 @@ export class PiiRedactionSplitCallsService {
     calls,
     deadline,
     rules,
+    queue,
     isReadable = () => true,
-  }: {
-    input: SplitCallsInput;
-    calls: readonly SplitCall[];
-    deadline: AbortSignal;
-    rules: SplitRunRules;
-    /** Whether an answer can be used; one that cannot counts as the model refusing the piece. */
-    isReadable?: (answer: PieceAnswer) => boolean;
-  }): Promise<SplitOutcome> {
+  }: SplitRunInput): Promise<SplitOutcome> {
     return new Promise((resolve) => {
       const over = new AbortController();
       const slots = this.canSplit() ? this.slots[rules.context] : this.oneAtATime;
+      const onSplitSlots = slots === this.slots.split;
+      const admission = this.turns.admit({ onSplitSlots, queue, calls });
+      if (admission.kind === "backlog") return resolve(shedOutcome());
+      const { span } = admission;
       const run: SplitRun = {
         input,
         calls,
@@ -256,10 +226,12 @@ export class PiiRedactionSplitCallsService {
         throttled: new Set(),
         heldByBreaker: 0,
         deadline,
+        span,
         over,
         end: (outcome) => {
           if (run.ended) return;
           run.ended = true;
+          this.turns.leave(span);
           deadline.removeEventListener("abort", onDeadline);
           over.abort();
           resolve(outcome);
@@ -278,28 +250,41 @@ export class PiiRedactionSplitCallsService {
 
   /** One worker: the run's next piece, each on a slot of its own, until none is left. */
   async #work(run: SplitRun): Promise<void> {
-    while (!run.ended && run.next < run.calls.length) {
-      const splitCall = run.calls[run.next++];
-      if (splitCall) await this.#answerPiece({ run, splitCall });
+    const holder: TurnHolder = { held: undefined };
+    try {
+      while (!run.ended && run.next < run.calls.length) {
+        const splitCall = run.calls[run.next++];
+        if (splitCall) await this.#answerPiece({ run, splitCall, holder });
+      }
+    } finally {
+      this.turns.letGo(holder);
     }
   }
 
   /** One piece until it is answered, its tries are used up or the run is over. */
-  async #answerPiece({ run, splitCall }: { run: SplitRun; splitCall: SplitCall }): Promise<void> {
+  async #answerPiece({ run, splitCall, holder }: PieceWork): Promise<void> {
     const failures: FailedCall[] = [];
     while (!run.ended) {
-      const outcome = await this.#onSlot({ run, splitCall, isRetry: failures.length > 0 });
+      const isRetry = failures.length > 0;
+      const outcome = await this.#onSlot({ run, splitCall, isRetry, holder });
       if (run.ended || outcome.kind === "over") return;
+      if (!keepsTurn(outcome)) this.turns.letGo(holder);
       if (outcome.kind === "answered") {
-        if (failures.length > 0) this.metrics.modelPressure("retry_succeeded");
-        run.answers.push(...outcome.answers);
-        run.callDurationsMs.push(outcome.durationMs);
-        return endIfAnswered(run);
+        return this.#keep({ run, splitCall, outcome, retried: failures.length > 0 });
       }
       if (outcome.kind === "failed") failures.push(outcome);
       if (outcome.kind === "failed" && outcome.reason === "throttled") run.throttled.add(splitCall);
       await this.#waitOrEnd({ run, outcome, failures });
     }
+  }
+
+  /** An answered piece's answers, kept; the run ends once every piece has them. */
+  #keep({ run, splitCall, outcome, retried }: Kept): void {
+    if (retried) this.metrics.modelPressure("retry_succeeded");
+    if (run.span) this.turns.answered({ span: run.span, call: splitCall });
+    run.answers.push(...outcome.answers);
+    run.callDurationsMs.push(outcome.durationMs);
+    endIfAnswered(run);
   }
 
   /**
@@ -349,11 +334,8 @@ export class PiiRedactionSplitCallsService {
     run,
     splitCall,
     isRetry,
-  }: {
-    run: SplitRun;
-    splitCall: SplitCall;
-    isRetry: boolean;
-  }): Promise<CallOutcome> {
+    holder,
+  }: PieceWork & { isRetry: boolean }): Promise<CallOutcome> {
     const { context } = run.rules;
     if (this.breakers.isRefusing(context)) return Promise.resolve({ kind: "refused" });
     return new Promise((settle) => {
@@ -365,16 +347,28 @@ export class PiiRedactionSplitCallsService {
         stopListening();
         run.over.signal.removeEventListener("abort", leave);
       };
-      const task = async () => {
+      const task = async (turn?: Turn) => {
         left();
         // Monotonic, as the single call's: a wall-clock step never makes a duration or hold wrong.
         const startedAt = performance.now();
         const outcome = await this.#call({ run, splitCall, isRetry, startedAt });
-        settle(outcome);
         const holdMs = this.#holdMsOf({ run, outcome, ranMs: performance.now() - startedAt });
-        if (holdMs > 0) await new Promise((wake) => setTimeout(wake, holdMs));
+        // A held slot keeps its turn until the hold ends, so turns and slots stay in step.
+        if (holdMs <= 0) this.turns.handOver({ turn, holder });
+        settle(outcome);
+        if (holdMs > 0) await this.turns.holdSlot({ ms: holdMs, counted: Boolean(run.span) });
       };
-      run.slots.run({ task, signal: queued.signal }).catch((error: unknown) => {
+      const onSlots = (turn?: Turn) =>
+        run.slots.run({ task: () => task(turn), signal: queued.signal });
+      const taken = this.turns.inTurn({
+        span: run.span,
+        signal: queued.signal,
+        holder,
+        sentNothing: () => !run.ended && !run.dispatched,
+        shed: () => run.end(shedOutcome()),
+        onSlots,
+      });
+      taken.catch((error: unknown) => {
         left();
         if (error instanceof QueueFullError) return settle({ kind: "full" });
         settle({ kind: run.ended ? "over" : "refused" });
@@ -451,6 +445,13 @@ export class PiiRedactionSplitCallsService {
       return { kind: "failed", reason, error };
     }
   }
+}
+
+/** Whether the worker keeps its turn: after an answer or a failure tried again at once. */
+function keepsTurn(outcome: CallOutcome): boolean {
+  return (
+    outcome.kind === "answered" || (outcome.kind === "failed" && outcome.reason !== "throttled")
+  );
 }
 
 /** Ends the run once every call is answered: one answer per piece, or the call had thrown. */

@@ -1,9 +1,13 @@
+import { ConcurrencyLimiter } from "@langwatch/limiter";
 import { formatPiiMarker } from "@langwatch/redaction";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
 import { clearingOfAnswer } from "../../rules/pii-analysis.rules.ts";
-import { PII_REDACTION_MODEL_TIMEOUT_MS } from "../../rules/pii-redaction-model.rules.ts";
+import {
+  MODEL_CALL_RULES,
+  PII_REDACTION_MODEL_TIMEOUT_MS,
+} from "../../rules/pii-redaction-model.rules.ts";
 import {
   piiRedactionCostNanoUsd,
   piiRedactionSpendRequestId,
@@ -110,7 +114,9 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
       names.flatMap((pii, n) => [filler(9_980, n * 10_000), { pii, entity: "PERSON" }]),
     );
     const long = text + filler(1_000_000 - text.length);
-    const { clear, presidioCalls, usage, splitModel } = setup({ planted });
+    // A process's eight slots: on the two of the other tests it would not fit in its 15 minutes.
+    const slots = new ConcurrencyLimiter({ maxConcurrent: MODEL_CALL_RULES.split.slots ?? 0 });
+    const { clear, presidioCalls, usage, splitModel } = setup({ planted, slots });
 
     expect(await clear([long])).toEqual([expected + filler(1_000_000 - text.length)]);
 

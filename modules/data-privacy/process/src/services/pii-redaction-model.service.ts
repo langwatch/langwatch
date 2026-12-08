@@ -406,16 +406,18 @@ export class PiiRedactionModelService {
     if (refused) return fallBack("unplaceable", { detail: refused });
 
     const startedAt = performance.now();
+    // The oldest span first, or shed when it cannot finish (ADR-207 v14).
+    const queue = { organizationId, withinMs: PII_REDACTION_MODEL_SPAN_DEADLINE_MS };
     const result = await withDeadline({
       ms: PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
       run: (deadline) =>
-        this.splitCalls.run({ input, calls, deadline, rules: SPLIT_RUN_RULES.redaction }),
+        this.splitCalls.run({ input, calls, deadline, rules: SPLIT_RUN_RULES.redaction, queue }),
     });
     const durationMs = elapsedSince(startedAt);
     const line = { ...spanCall, ...splitRetryFieldsOf(result) };
     if (result.kind === "failed") {
-      const { reason, error } = result;
-      const detail = reason === "error" ? errorDetailOf(error) : undefined;
+      const { reason, error, shed } = result;
+      const detail = reason === "error" ? errorDetailOf(error) : shed;
       return fallBack(reason, { line, durationMs, detail, error });
     }
     const cleared = clearSplitSpan({

@@ -19,6 +19,12 @@ import {
   pieceAnswerOfStored,
   storedPieceAnswerOf,
 } from "../rules/pii-piece-answers.rules.ts";
+import type { SplitOutcome } from "../rules/pii-redaction-split-outcome.rules.ts";
+import {
+  type PieceAnswer,
+  pieceTextOf,
+  type SplitCall,
+} from "../rules/pii-redaction-split.rules.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-piece-answers");
@@ -128,6 +134,48 @@ export class PiiPieceAnswersService {
       this.metrics.pieceAnswers("unavailable", entries.length);
       this.#warn({ error, message: "PII piece answers could not be kept" });
     }
+  }
+
+  /**
+   * A split run less its calls whose every piece has an earlier answer: those are not sent, and
+   * the others' answers are kept once all are in.
+   */
+  async runAfterEarlierAnswers({
+    scope,
+    texts,
+    calls,
+    isReadable,
+    runCalls,
+  }: {
+    scope: PieceAnswerScope;
+    texts: readonly string[];
+    calls: readonly SplitCall[];
+    isReadable: (answer: PieceAnswer) => boolean;
+    runCalls: (calls: readonly SplitCall[]) => Promise<SplitOutcome>;
+  }): Promise<SplitOutcome> {
+    const pieces = calls.flatMap((call) => call.pieces);
+    const textOf = (piece: SplitCall["pieces"][number]) => pieceTextOf({ texts, piece });
+    const recalled = await this.recall({ scope, texts: pieces.map(textOf) });
+    const earlier = new Map<SplitCall["pieces"][number], PieceAnswer>(
+      pieces.flatMap((piece, index) => {
+        const answer = recalled[index];
+        const held: PieceAnswer | undefined = answer && { piece, ...answer };
+        return held && isReadable(held) ? [[piece, held] as const] : [];
+      }),
+    );
+    const sent = calls.filter((call) => !call.pieces.every((piece) => earlier.has(piece)));
+    const heldAnswers = calls
+      .filter((call) => !sent.includes(call))
+      .flatMap((call) => call.pieces.flatMap((piece) => earlier.get(piece) ?? []));
+    const outcome: SplitOutcome =
+      sent.length === 0
+        ? { kind: "answered", answers: [], callDurationsMs: [], retried: false }
+        : await runCalls(sent);
+    if (outcome.kind === "failed") return outcome;
+    const answered = outcome.answers.map((answer) => ({ text: textOf(answer.piece), answer }));
+    void this.remember({ scope, answered });
+    const held = calls.length - sent.length || undefined;
+    return { ...outcome, answers: [...heldAnswers, ...outcome.answers], held };
   }
 
   /** The entries for `keys`, or undefined when Redis failed or took longer than the wait. */
