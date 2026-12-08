@@ -188,6 +188,12 @@
       "production": [
         "sdkBuild",
         "!{projectRoot}/src/cli/**/*"
+      ],
+      "runtimeReads": [
+        "production",
+        "!{projectRoot}/examples/**/*",
+        "!{projectRoot}/specs/**/*",
+        "!{projectRoot}/src/internal/generated/openapi/**/*"
       ]
     }
   }

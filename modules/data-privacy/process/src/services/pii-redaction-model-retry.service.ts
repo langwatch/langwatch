@@ -1,16 +1,15 @@
-import type { ModelCallContext } from "../rules/pii-redaction-model.rules.ts";
+import {
+  type AttemptVerdict,
+  type ModelCallContext,
+  type SingleCallRules,
+  type SingleThrottleWaits,
+  throttleWaitMsOf,
+} from "../rules/pii-redaction-model.rules.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 import type {
   BreakerAdmission,
   PiiRedactionModelBreakersService,
 } from "./pii-redaction-model-breakers.service.ts";
-
-/**
- * What a failed attempt says about the model: `unavailable` (timeout or throttle), `refusal`
- * (any other model error), `late` (it answered after the caller's deadline, so it is healthy) or
- * `unblamed` (the caller stopped it before it answered).
- */
-export type AttemptVerdict = "unavailable" | "refusal" | "late" | "unblamed";
 
 /** One attempt on the model: answered, or failed with what the breaker must hear. */
 type ModelAttempt =
@@ -18,17 +17,28 @@ type ModelAttempt =
   | Readonly<{ kind: "failed"; verdict: AttemptVerdict }>;
 
 /**
- * How a call went: the last attempt, and on a retry the first one, whose failure names the
- * fallback.
+ * How a call went: the last attempt, and when it was sent again the first one, whose failure names
+ * the fallback.
  */
 export type RetriedAttempt<Attempt extends ModelAttempt> =
   | Readonly<{ result: Attempt; retried: false }>
   | Readonly<{ result: Attempt; retried: true; first: Extract<Attempt, { kind: "failed" }> }>;
 
+/** One call as it is sent again: what it may still do, and how it was last let through. */
+type RunningCall = {
+  readonly kind: ModelCallContext;
+  readonly rules: SingleCallRules;
+  readonly signal: AbortSignal | undefined;
+  admission: BreakerAdmission;
+  retriesLeft: number;
+  throttles: number;
+  waitedMs: number;
+};
+
 /**
- * A short text's one call, redaction or evaluator, tried once more before it fails (ADR-207 v6):
- * after a timeout, a throttle or a model error, never after a probe or a caller's stop. A timeout
- * or throttle retries only when it opened the breaker, as that window's probe.
+ * A short text's one call and its further tries (ADR-207 decision 15). A timeout or a refusal is
+ * retried once, never after a probe or a caller's stop; a timeout only when it opened the breaker,
+ * as its probe. A throttle never opens it: the call waits for room as its caller's rules say.
  */
 export class PiiRedactionModelRetryService {
   static create(input: {
@@ -44,75 +54,106 @@ export class PiiRedactionModelRetryService {
   ) {}
 
   /**
-   * `attempt` under `admission`, and once more when it failed and may be retried; each attempt's
-   * end settles the breaker. `mayRetry` is the caller's own say, read only after a failure.
+   * `attempt` under `admission`, and again while it failed and may be sent again; each attempt's
+   * end settles the breaker. Once `signal` aborts, nothing is sent again and no wait goes on.
    */
-  async once<Attempt extends ModelAttempt>({
+  async run<Attempt extends ModelAttempt>({
     kind,
     admission,
+    rules,
     attempt,
-    mayRetry = () => true,
+    signal,
   }: {
     kind: ModelCallContext;
     admission: BreakerAdmission;
+    rules: SingleCallRules;
     attempt: () => Promise<Attempt>;
-    mayRetry?: () => boolean;
+    signal?: AbortSignal;
   }): Promise<RetriedAttempt<Attempt>> {
-    const first = await attempt();
-    const next = this.#retryAdmission({ kind, admission, first, mayRetry });
-    if (next === "refused" || !isFailed(first)) return { result: first, retried: false };
-    this.metrics.modelPressure("retry");
-    const second = await attempt();
-    this.#settle({ kind, admission: next, attempt: second });
-    if (second.kind === "answered") this.metrics.modelPressure("retry_succeeded");
-    return { result: second, retried: true, first };
+    const call: RunningCall = {
+      kind,
+      rules,
+      signal,
+      admission,
+      retriesLeft: 1,
+      throttles: 0,
+      waitedMs: 0,
+    };
+    let result = await attempt();
+    let first: Extract<Attempt, { kind: "failed" }> | undefined;
+    while (isFailed(result)) {
+      const next = await this.#nextAdmission({ call, verdict: result.verdict });
+      if (next === "refused") break;
+      first ??= result;
+      call.admission = next;
+      this.metrics.modelPressure("retry");
+      result = await attempt();
+    }
+    if (!isFailed(result)) {
+      this.breakers.settle({ kind, admission: call.admission, unavailable: false });
+      if (first) this.metrics.modelPressure("retry_succeeded");
+    }
+    return first ? { result, retried: true, first } : { result, retried: false };
   }
 
-  /** Settles the first attempt and answers the retry's admission, or `refused` for none. */
-  #retryAdmission({
-    kind,
-    admission,
-    first,
-    mayRetry,
+  /** Settles a failed attempt and answers how the next one goes, or `refused` for none. */
+  async #nextAdmission({
+    call,
+    verdict,
   }: {
-    kind: ModelCallContext;
-    admission: BreakerAdmission;
-    first: ModelAttempt;
-    mayRetry: () => boolean;
-  }): BreakerAdmission | "refused" {
-    if (first.kind === "answered" || isPastDeadline(first.verdict) || !mayRetry()) {
-      this.#settle({ kind, admission, attempt: first });
+    call: RunningCall;
+    verdict: AttemptVerdict;
+  }): Promise<BreakerAdmission | "refused"> {
+    const { kind, admission } = call;
+    if (verdict === "throttled") return this.#afterThrottle(call);
+    // Stopped by its caller: it blames nothing and only gives a probe back.
+    if (verdict === "unblamed") {
+      this.breakers.release({ kind, admission });
       return "refused";
     }
-    const unavailable = first.verdict === "unavailable";
+    const unavailable = verdict === "unavailable";
+    if (verdict === "late" || !takeRetry(call)) {
+      this.breakers.settle({ kind, admission, unavailable });
+      return "refused";
+    }
     return this.breakers.settleForRetry({ kind, admission, unavailable });
   }
 
   /**
-   * An answer, a late one included, or a model failure settles the breaker; a caller's stop only
-   * gives a probe back.
+   * A full model has not shown it answers in time, nor that it is down: a probe is given back
+   * before the wait, so other calls may try meanwhile, and the breaker is asked again after it.
    */
-  #settle({
-    kind,
-    admission,
-    attempt,
-  }: {
-    kind: ModelCallContext;
-    admission: BreakerAdmission;
-    attempt: ModelAttempt;
-  }): void {
-    if (attempt.kind === "failed" && attempt.verdict === "unblamed") {
-      this.breakers.release({ kind, admission });
-      return;
-    }
-    const unavailable = attempt.kind === "failed" && attempt.verdict === "unavailable";
-    this.breakers.settle({ kind, admission, unavailable });
+  async #afterThrottle(call: RunningCall): Promise<BreakerAdmission | "refused"> {
+    const { kind, admission, signal } = call;
+    this.breakers.settleThrottle({ kind, admission });
+    const waitMs = takeThrottleWait({ call, waits: call.rules.throttleWaits });
+    if (waitMs === 0) return "refused";
+    await this.breakers.waitForRoom({ waitMs, signal });
+    // Asked before the breaker, so a stopped call never takes its one probe.
+    if (signal?.aborted) return "refused";
+    return this.breakers.admitAgain({ kind, admission });
   }
 }
 
-/** Whether the caller no longer waits, so there is no second try. */
-function isPastDeadline(verdict: AttemptVerdict): boolean {
-  return verdict === "late" || verdict === "unblamed";
+/** Whether the call may use its one retry now, which is then spent. */
+function takeRetry(call: RunningCall): boolean {
+  if (call.retriesLeft === 0 || call.signal?.aborted) return false;
+  call.retriesLeft--;
+  return true;
+}
+
+/** The call's next throttle wait, cut to what is left of its total; 0 once that is used up. */
+function takeThrottleWait({
+  call,
+  waits,
+}: {
+  call: RunningCall;
+  waits: SingleThrottleWaits;
+}): number {
+  const wait = throttleWaitMsOf({ waits, throttles: ++call.throttles, jitter: Math.random() });
+  const waitMs = Math.min(Math.round(wait), waits.totalMs - call.waitedMs);
+  call.waitedMs += waitMs;
+  return waitMs;
 }
 
 function isFailed<Attempt extends ModelAttempt>(

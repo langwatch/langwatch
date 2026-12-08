@@ -419,7 +419,8 @@ Feature: Redacting personal data out of a span at ingestion
     When the model has not answered after 50 seconds
     Then the model invoke is aborted, not just left running in the background
     And the batch is sent to Presidio, which gets its own full 60 second timeout
-    And with its one retry, a batch of 8,000 characters or less that neither answers reaches Google DLP after 160 seconds at most
+    And with its one retry, a batch of 8,000 characters or less that is not throttled and that neither answers reaches Google DLP after 160 seconds at most
+    And a throttled one adds up to two minutes of waits and the time of each refused call
 
   @unit
   Scenario: Each Presidio request of a batch gets its own 60 seconds
@@ -431,7 +432,7 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: A model call that fails is tried once more before the batch goes to Presidio
     Given an organization allowlisted for the PII redaction model
-    When the one call of a batch of 8,000 characters or less times out, is throttled or is refused
+    When the one call of a batch of 8,000 characters or less times out or is refused
     Then the model is tried once more with a fresh 50 second budget
     And a batch the retry answers is priced once and its usage line records retried
     And the retry is the breaker's probe when the failure opened it, so its answer closes the breaker again
@@ -441,27 +442,107 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: Calls that fail together while the breaker is open are not retried
     Given many single calls of short batches in flight in this process
-    When they all time out or are throttled
+    When they all time out
     Then only the call whose failure opened the breaker is tried once more, as its probe
     And every other call goes to Presidio with its own failure's reason, without a retry
+
+  # ADR-207 v9: a throttle says the model is full right now, not that it is down. It comes back at
+  # once, so a short redaction batch waits and is sent again instead of going to Presidio.
+
+  @unit
+  Scenario: A throttled short batch waits and is sent again until the model answers it
+    Given an organization allowlisted for the PII redaction model
+    When the call of a batch of 8,000 characters or less is throttled several times in a row
+    Then it is sent again after 1 to 2 seconds, then after waits that double up to 15 to 30 seconds
+    And the model answers it once it has room, and Presidio is not called
+    And it is priced once, on the answered call's own duration
+    And its usage line records retried, and every send after the first is counted as a retry
+
+  @unit
+  Scenario: A throttled short batch does not make the next one skip the model
+    Given the call of a short batch was throttled and the batch is waiting
+    When another short batch is analysed
+    Then it is sent to the model at once
+
+  @unit
+  Scenario: A short batch throttled for two minutes goes to Presidio as throttled
+    Given the model throttles every call
+    When a short batch has waited two minutes in all between its calls
+    Then it is sent once more, and then goes to Presidio with the reason throttled
+    And the next short batch still goes to the model
+
+  @unit
+  Scenario: Short batches throttled together are all answered once the model has room
+    Given many short batches in flight in this process, all throttled
+    When the model has room again
+    Then the model answers every one of them and Presidio is not called
+    And their waits differ, so they are not all sent again at the same moment
+
+  @unit
+  Scenario: A failure after a throttle gets the one retry any batch gets
+    Given the call of a short batch was throttled
+    When it is sent again and times out or is refused
+    Then it is tried once more
+    And when that try times out or is refused too, the batch goes to Presidio with the reason throttled and the last failure as retryOutcome
+
+  @unit
+  Scenario: A throttled short batch that finds the breaker open after its wait goes to Presidio
+    Given the call of a short batch was throttled and the batch is waiting
+    When other calls time out and open the breaker before the wait ends
+    Then the batch is not sent again and goes to Presidio with the reason throttled
+
+  @unit
+  Scenario: A throttle on the try after a cool-down neither closes the breaker nor starts a cool-down
+    Given the two minute cool-down has passed and one short batch tries the model
+    When that try is throttled
+    Then the next short batch tries the model alone, without a new cool-down
+    And while that one runs, every other goes to Presidio with the reason breaker_open
+    And the throttled batch waits before it asks again
+
+  @unit
+  Scenario: A throttle on the retry after a timeout keeps the cool-down as the timeout opened it
+    Given a short batch timed out, which opened the breaker, and its retry is throttled
+    When the batch has waited and is sent again as the same probe
+    Then every other short batch goes to Presidio with the reason breaker_open until then
+    And its answer closes the breaker
+    But when it is never answered, another batch tries the model two minutes after the timeout
+
+  @unit
+  Scenario: Long and short batches that need more calls than the model runs at once
+    Given processes that clear long spans and short batches over one model
+    And together they ask for more calls than its concurrency, so it throttles the rest
+    And the model has room for each short batch before its two minutes of waits are used up
+    When they run until every batch is cleared
+    Then the model answers every short batch and none goes to Presidio
+    And each short batch is priced once
+    And a long span goes to Presidio only at its 15 minutes, never sooner for its throttles
+
+  @unit
+  Scenario: A burst of long spans beside short batches is answered by a full model
+    Given processes that clear long spans and short batches over one model
+    And a burst of long spans asks for more calls than its concurrency, so it throttles the rest
+    And the model has room for each short batch before its two minutes of waits are used up
+    When the model could clear them all within 15 minutes
+    Then the model answers every long span and every short batch, and none goes to Presidio
+    And each one is priced once
 
   @unit
   Scenario: A batch that is too long, unplaceable or met by an open breaker is not retried
     Given an organization allowlisted for the PII redaction model
     When a batch goes to Presidio as too_long or unplaceable, or a short one as breaker_open
     Then the model is not tried again for it
-    And the try after a two minute cool-down is not retried either
+    And the try after a two minute cool-down is not retried when it times out or is refused
 
   @unit
   Scenario: A model that times out is skipped for two minutes
     Given an organization allowlisted for the PII redaction model
-    When a model call in this process times out or is throttled, and so does its retry
+    When a model call in this process times out, and so does its retry
     Then for the next two minutes every routed batch of 8,000 characters or less goes straight to Presidio without calling the model
     And each such batch logs its usage line and is counted with the reason breaker_open
     And after two minutes one batch tries the model while the others still go to Presidio
     And when that try answers, every batch goes to the model again
     And when that try times out too, the model is skipped for another two minutes
-    And a refusal or a bad answer does not skip the model
+    And a throttle, a refusal or a bad answer does not skip the model
     And a batch that set off before the timeout and answers late does not end the cool-down
 
   @unit
@@ -657,15 +738,40 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: A failed piece is tried again on its own and the answered pieces are kept
     Given a split batch
-    When one piece's call times out, is throttled or is refused, up to twice
-    Then only that piece is sent again, a throttled one after a short wait, and no answered piece is sent twice
+    When one piece's call times out or is refused, up to twice
+    Then only that piece is sent again and no answered piece is sent twice
     And the batch is answered by the model and priced once
     And its usage line records retried, and each retry is counted
+
+  # ADR-207 v9: as for a short batch, a throttle says the model is full right now, not that it is down.
+
+  @unit
+  Scenario: A throttled piece waits for room and uses up none of its tries
+    Given a split batch
+    When one piece's call is throttled more than three times
+    Then it is sent again after 1 to 2 seconds, then after waits that double up to 15 to 30 seconds
+    And it holds no split slot while it waits
+    And no answered piece is sent twice
+    And the batch is answered by the model and priced once, and Presidio is not called
+
+  @unit
+  Scenario: Only a piece's timeouts and refusals count towards its three tries
+    Given a split batch whose piece is throttled between its other failures
+    When the piece times out or is refused twice and is then answered
+    Then the batch is answered by the model
+    But when it times out or is refused a third time, the batch goes to Presidio
+
+  @unit
+  Scenario: A long batch still throttled at its 15 minutes goes to Presidio as throttled
+    Given a model that throttles every split call
+    When the 15 minutes of a split batch pass
+    Then Presidio answers the whole batch and nothing is priced
+    And its usage line records the outcome throttled, also when the split breaker holds the throttled piece or it queues for a slot
 
   @unit
   Scenario: A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked
     Given a split batch with other calls in flight
-    When one piece fails its third try
+    When one piece times out or is refused on its third try
     Then Presidio's answer for the whole batch is returned without waiting for the other calls
     And no answer of the other calls is used
     And its usage line records the piece's first failure as the outcome and its last as retryOutcome
@@ -717,17 +823,25 @@ Feature: Redacting personal data out of a span at ingestion
     Given split calls that time out or are throttled
     When seven fail in a row and the eighth is answered
     Then the split breaker stays closed and the count starts again
-    And eight failures in a row open it for two minutes
-    And a call already in flight when it opened does not make the two minutes longer
+    And eight failures in a row open it for one minute
+    And a call already in flight when it opened does not make the minute longer
 
   @unit
   Scenario: A long batch that meets an open split breaker waits for the next probe
     Given the split breaker is open
     When a split batch arrives
-    Then it sends nothing and holds no slot until the two minutes have passed
+    Then it sends nothing and holds no slot until the minute has passed
     And then one of its calls goes out as the probe, and once it is answered the others follow at once
     And the model answers the batch, so Presidio is not called
-    And a batch still waiting for the breaker at its 15 minutes goes to Presidio as breaker_open
+    And a batch still waiting for the breaker at its 15 minutes, none of its pieces throttled, goes to Presidio as breaker_open
+
+  @unit
+  Scenario: The split breaker tries a model that is down at most once a minute
+    Given a process with long spans, and a model that answers nothing for ten minutes
+    When the split breaker has opened
+    Then one split call at most goes to the model each minute while the outage lasts
+    And a span whose piece timed out three times goes to Presidio as timeout
+    And once the model answers again, it answers the spans still waiting and the new ones
 
   @unit
   Scenario: An aborted split call holds its slot until the model's own deadline has passed
@@ -750,6 +864,7 @@ Feature: Redacting personal data out of a span at ingestion
     Given the same model
     When long spans arrive for an hour at 5,000 characters a second on one process
     Then the spans it cannot clear within their 15 minutes go to Presidio as timeout, each counted
+    And as throttled instead where a piece was throttled and not sent again yet
 
   @unit
   Scenario: A spared text in a split span keeps its names and places but still masks an IBAN they overlap

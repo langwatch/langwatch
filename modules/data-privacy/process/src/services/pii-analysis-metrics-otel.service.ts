@@ -113,7 +113,8 @@ export class PiiAnalysisMetricsOtelService {
       }),
       modelPressure: counter({
         name: PII_REDACTION_MODEL_PRESSURE_METRIC_NAME,
-        description: "PII model calls that waited for a split slot or were retried once, by kind",
+        description:
+          "PII model slot waits, calls sent again and calls answered after that, by kind",
       }),
     };
     return new PiiAnalysisMetricsOtelService(series, input.outcomes);

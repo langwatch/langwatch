@@ -1,11 +1,11 @@
 /**
- * The PII model's breakers: opened by a timeout or a throttle, closed only by the probe of the
- * cool-down they are in.
+ * The PII model's breakers: opened by calls that found it unavailable, closed only by the probe of
+ * the cool-down they are in.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS } from "../../rules/pii-redaction-model.rules.ts";
+import { MODEL_CALL_RULES, SINGLE_CALL_RULES } from "../../rules/pii-redaction-model.rules.ts";
 import {
   type BreakerAdmission,
   PiiRedactionModelBreakersService,
@@ -26,7 +26,7 @@ describe("given a breaker whose probe was still running when it opened again", (
     clock = 0;
     breakers = PiiRedactionModelBreakersService.create({ now: () => clock });
     breakers.open("split");
-    clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS;
+    clock += MODEL_CALL_RULES.split.coolDownMs;
   });
 
   describe("when the older probe answers", () => {
@@ -38,7 +38,7 @@ describe("given a breaker whose probe was still running when it opened again", (
       breakers.settle({ kind: "split", admission: older, unavailable: false });
       expect(breakers.admit("split")).toBe("refused");
 
-      clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS;
+      clock += MODEL_CALL_RULES.split.coolDownMs;
       breakers.settle({ kind: "split", admission: admitted(), unavailable: false });
       expect(breakers.admit("split")).toEqual({ kind: "call" });
     });
@@ -57,7 +57,7 @@ describe("given a breaker whose probe was still running when it opened again", (
   });
 });
 
-describe("given many single calls in flight when the model starts throttling", () => {
+describe("given many single calls in flight when the model stops answering in time", () => {
   describe("when every one of them fails", () => {
     /** @scenario "Calls that fail together while the breaker is open are not retried" */
     it("retries only the call that opened the breaker, as its probe", async () => {
@@ -69,7 +69,7 @@ describe("given many single calls in flight when the model starts throttling", (
       });
       const failures: (() => void)[] = [];
       let attempts = 0;
-      const throttled = () => {
+      const timedOut = () => {
         attempts++;
         return new Promise<{ kind: "failed"; verdict: "unavailable" }>((settle) =>
           failures.push(() => settle({ kind: "failed", verdict: "unavailable" })),
@@ -79,7 +79,12 @@ describe("given many single calls in flight when the model starts throttling", (
       const calls = Array.from({ length: 50 }, () => {
         const admission = breakers.admit("single");
         if (admission === "refused") throw new Error("expected the call to be admitted");
-        return retry.once({ kind: "single", admission, attempt: throttled });
+        return retry.run({
+          kind: "single",
+          admission,
+          rules: SINGLE_CALL_RULES.redaction,
+          attempt: timedOut,
+        });
       });
       while (failures.length > 0) {
         failures.shift()?.();
@@ -95,7 +100,7 @@ describe("given many single calls in flight when the model starts throttling", (
   });
 });
 
-describe("given a throttled single call being retried as its breaker's probe", () => {
+describe("given a single call that timed out being retried as its breaker's probe", () => {
   describe("when a call sent before the breaker opened fails and the retry is then answered", () => {
     /** @scenario "A call that fails during the retry does not keep the breaker open" */
     it("closes the breaker", () => {
@@ -108,6 +113,40 @@ describe("given a throttled single call being retried as its breaker's probe", (
       breakers.settle({ kind: "single", admission: retry, unavailable: false });
 
       expect(breakers.admit("single")).toEqual({ kind: "call" });
+    });
+  });
+});
+
+describe("given an evaluator check whose caller waits", () => {
+  describe("when the try after a cool-down is throttled and the caller then stops", () => {
+    /** @scenario "Throttles never open the breakers of checks" */
+    it("leaves the probe to the next call and does not take it again", async () => {
+      let clock = 0;
+      const breakers = PiiRedactionModelBreakersService.create({ now: () => clock });
+      const retry = PiiRedactionModelRetryService.create({
+        breakers,
+        metrics: { modelPressure: () => undefined },
+      });
+      breakers.open("single");
+      clock += MODEL_CALL_RULES.single.coolDownMs;
+      const probe = breakers.admit("single");
+      if (probe === "refused") throw new Error("expected a probe");
+      const caller = new AbortController();
+
+      const { retried } = await retry.run({
+        kind: "single",
+        admission: probe,
+        rules: SINGLE_CALL_RULES.evaluation,
+        signal: caller.signal,
+        attempt: async () => {
+          setTimeout(() => caller.abort(), 0);
+          return { kind: "failed", verdict: "throttled" };
+        },
+      });
+
+      expect(retried).toBe(false);
+      expect(breakers.admit("single")).toMatchObject({ kind: "probe" });
+      expect(breakers.admit("single")).toBe("refused");
     });
   });
 });
@@ -140,11 +179,11 @@ describe("given a closed split breaker", () => {
 
   describe("when eight calls in a row fail", () => {
     /** @scenario "The split breaker opens after eight failed calls in a row, not after one slow call" */
-    it("opens for two minutes, which calls already in flight do not prolong", () => {
+    it("opens for one minute, which calls already in flight do not prolong", () => {
       fail(8);
       expect(breakers.admit("split")).toBe("refused");
 
-      clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS - 1;
+      clock += MODEL_CALL_RULES.split.coolDownMs - 1;
       fail(1);
       expect(breakers.admit("split")).toBe("refused");
       clock += 1;
@@ -153,16 +192,16 @@ describe("given a closed split breaker", () => {
     });
 
     /** @scenario "The split breaker opens after eight failed calls in a row, not after one slow call" */
-    it("stays open for two more minutes when its probe fails", () => {
+    it("stays open for one more minute when its probe fails", () => {
       fail(8);
-      clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS;
+      clock += MODEL_CALL_RULES.split.coolDownMs;
       const probe = breakers.admit("split");
       if (probe === "refused") throw new Error("expected a probe");
 
       clock += 50_000;
       breakers.settle({ kind: "split", admission: probe, unavailable: true });
 
-      clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS - 1;
+      clock += MODEL_CALL_RULES.split.coolDownMs - 1;
       expect(breakers.admit("split")).toBe("refused");
       clock += 1;
       expect(breakers.admit("split")).toMatchObject({ kind: "probe" });
@@ -189,14 +228,15 @@ describe("given the one call that tries the model again after a cool-down", () =
     clock = 0;
     breakers = PiiRedactionModelBreakersService.create({ now: () => clock });
     breakers.open("single");
-    clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS;
+    clock += MODEL_CALL_RULES.single.coolDownMs;
   });
 
   describe("when its caller stops it", () => {
     /** @scenario "A probe its caller's deadline ends lets the next call try the model at once" */
     it("lets the next call try alone, without closing the breaker", async () => {
-      await retry().once({
+      await retry().run({
         kind: "single",
+        rules: SINGLE_CALL_RULES.evaluation,
         admission: probeOf(),
         attempt: async () => ({ kind: "failed", verdict: "unblamed" }),
       });
@@ -224,8 +264,9 @@ describe("given the one call that tries the model again after a cool-down", () =
     it("closes the breaker without a second try", async () => {
       let attempts = 0;
 
-      const { result, retried } = await retry().once({
+      const { result, retried } = await retry().run({
         kind: "single",
+        rules: SINGLE_CALL_RULES.evaluation,
         admission: probeOf(),
         attempt: async () => {
           attempts += 1;
@@ -247,7 +288,7 @@ describe("given the one call that tries the model again after a cool-down", () =
     /** @scenario "A probe its caller's deadline ends lets the next call try the model at once" */
     it("leaves the newer cool-down and its probe alone", () => {
       const older = probeOf();
-      clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS;
+      clock += MODEL_CALL_RULES.single.coolDownMs;
       probeOf();
 
       breakers.release({ kind: "single", admission: older });
@@ -263,8 +304,9 @@ describe("given the one call that tries the model again after a cool-down", () =
       const verdicts = ["unavailable", "unblamed"] as const;
       let attempts = 0;
 
-      await retry().once({
+      await retry().run({
         kind: "single",
+        rules: SINGLE_CALL_RULES.evaluation,
         admission: probeOf(),
         attempt: async () => ({ kind: "failed", verdict: verdicts[attempts++] ?? "unblamed" }),
       });

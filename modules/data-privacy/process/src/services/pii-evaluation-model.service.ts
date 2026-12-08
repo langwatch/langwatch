@@ -16,6 +16,7 @@ import {
   failureName,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
   retryFieldsOf,
+  SINGLE_CALL_RULES,
   splitRetryFieldsOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
@@ -95,8 +96,8 @@ type EvaluationDependencies = {
 };
 
 /**
- * An evaluator or guardrail text checked on the PII model (ADR-213), sharing the redaction
- * model's channel, split slots and breakers. Never Presidio: a failure is `failed`.
+ * An evaluator or guardrail text checked on the PII model (ADR-213), over the redaction model's
+ * channel; a cut text has slots and a breaker of its own. Never Presidio: a failure is `failed`.
  */
 export class PiiEvaluationModelService {
   static create(input: EvaluationDependencies): PiiEvaluationModelService {
@@ -105,6 +106,7 @@ export class PiiEvaluationModelService {
 
   /** One try of a check, single or split, on the model. */
   private readonly attempts: PiiEvaluationAttemptsService;
+  private readonly splitCalls: PiiRedactionSplitCallsService;
   private readonly routing: PiiRedactionModelRoutingService;
   private readonly breakers: PiiRedactionModelBreakersService;
   private readonly retry: PiiRedactionModelRetryService;
@@ -115,6 +117,7 @@ export class PiiEvaluationModelService {
 
   private constructor(input: EvaluationDependencies) {
     this.attempts = PiiEvaluationAttemptsService.create(input);
+    this.splitCalls = input.splitCalls;
     this.routing = input.routing;
     this.breakers = input.breakers;
     this.retry = input.retry;
@@ -126,7 +129,7 @@ export class PiiEvaluationModelService {
 
   /**
    * One evaluator or guardrail text on the model (ADR-213): `PiiModelPlanRequiredError` unless
-   * paid, licensed or free-listed, `PiiTextTooLongError` over the limit. Split calls wait until the
+   * paid, licensed or free-listed, `PiiTextTooLongError` over the limit. Pieces may wait until the
    * deadline. Priced as routed when answered; any failure is `failed`, unpriced, no Presidio.
    */
   async evaluate(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
@@ -162,7 +165,7 @@ export class PiiEvaluationModelService {
     };
     // Asked before a breaker, so an expired check never takes its one probe.
     if (deadline.aborted) return this.#evaluationFailed({ call, reason: "timeout" });
-    const plan = planEvaluationText({ text });
+    const plan = planEvaluationText({ text, splitting: this.splitCalls.canSplit() });
     const answered =
       plan.kind === "split"
         ? await this.#evaluateSplit({ input, call, calls: plan.calls, deadline })
@@ -195,7 +198,7 @@ export class PiiEvaluationModelService {
     }
   }
 
-  /** One evaluator text in one call, under the single-call breaker, retried once (ADR-207 v6). */
+  /** One evaluator text in one call, under the single-call breaker (ADR-207 decision 15). */
   async #evaluateSingle({
     input,
     call,
@@ -208,11 +211,12 @@ export class PiiEvaluationModelService {
     const admission = this.breakers.admit("single");
     if (admission === "refused") return this.#evaluationFailed({ call, reason: "breaker_open" });
     const startedAt = performance.now();
-    const tried = await this.retry.once({
+    const tried = await this.retry.run({
       kind: "single",
       admission,
+      rules: SINGLE_CALL_RULES.evaluation,
       attempt: () => this.attempts.single({ input, deadline }),
-      mayRetry: () => !deadline.aborted,
+      signal: deadline,
     });
     const { result } = tried;
     const durationMs = elapsedSince(startedAt);
@@ -233,8 +237,8 @@ export class PiiEvaluationModelService {
   }
 
   /**
-   * One evaluator text over 8,000 characters, cut as a span text is (ADR-207), its calls queued
-   * for the process's split slots until the caller's deadline, under the split breaker.
+   * One evaluator text too long for one call, cut as a span text is (ADR-207) into smaller pieces,
+   * its calls queued for the checks' slots until the caller's deadline, under their breaker.
    */
   async #evaluateSplit({
     input,

@@ -3,12 +3,17 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { canSplit, type PresidioChannel } from "../channels/presidio.channel.ts";
 import { clearingOfAnswer, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
-import { failureOutcomeOf, withErrorDetail } from "../rules/pii-redaction-model.rules.ts";
+import {
+  type AttemptVerdict,
+  attemptVerdictOf,
+  failureOutcomeOf,
+  type PieceCallContext,
+  withErrorDetail,
+} from "../rules/pii-redaction-model.rules.ts";
 import type {
   PiiAnalysisMethod,
   PiiAnalysisMetricsOtelService,
 } from "./pii-analysis-metrics-otel.service.ts";
-import type { AttemptVerdict } from "./pii-redaction-model-retry.service.ts";
 
 /** One batch for `clear`, as the redaction pass hands it over. */
 type PresidioClearInput = {
@@ -71,8 +76,8 @@ export class PresidioRedactionService {
   }
 
   /**
-   * One try of a clearing on the model (ADR-207 v6): answered, or why not and what that says of
-   * the model, for the caller to retry once.
+   * One try of a clearing on the model: answered, or why not and what that says of the model, for
+   * the caller to send it again or not (ADR-207 decision 15).
    */
   async clearAttempt(input: PresidioClearInput): Promise<SingleAttempt> {
     const startedAt = performance.now();
@@ -82,8 +87,7 @@ export class PresidioRedactionService {
       return { kind: "answered", cleared, findings, durationMs };
     } catch (error) {
       const reason = failureOutcomeOf(error);
-      const verdict = reason === "error" ? "refusal" : "unavailable";
-      return { kind: "failed", reason, verdict, error };
+      return { kind: "failed", reason, verdict: attemptVerdictOf(reason), error };
     }
   }
 
@@ -166,8 +170,8 @@ export class PresidioRedactionService {
   }
 
   /**
-   * The service's raw answer per piece of a split span (ADR-207): its findings and its own masked
-   * text, sent as a split call on the one channel. Aborted by `signal` or at the time cap; any
+   * The service's raw answer per piece of a cut text (ADR-207): its findings and its own masked
+   * text, sent under `context` on the one channel. Aborted by `signal` or at the time cap; any
    * refusal, a missing result or a channel that cannot split throws.
    */
   async answers<Piece>(input: {
@@ -179,6 +183,8 @@ export class PresidioRedactionService {
     minThreshold?: number | undefined;
     projectId?: string | undefined;
     signal: AbortSignal;
+    /** Whose piece it is, as the channel names the call. */
+    context: PieceCallContext;
     /** The caller may run its calls one at a time, so a channel that cannot split takes them. */
     oneAtATime?: boolean | undefined;
   }): Promise<{ piece: Piece; findings: unknown; anonymized: unknown }[]> {
@@ -196,7 +202,9 @@ export class PresidioRedactionService {
       projectId: input.projectId,
       signal: input.signal,
       send: (request) =>
-        canSplit(channel) ? channel.detect(request, { context: "split" }) : channel.detect(request),
+        canSplit(channel)
+          ? channel.detect(request, { context: input.context })
+          : channel.detect(request),
     });
     this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
     if (outcome.kind === "not_configured") throw new Error("the model is not configured");

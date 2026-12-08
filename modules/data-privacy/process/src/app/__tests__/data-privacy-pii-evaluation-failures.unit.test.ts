@@ -60,6 +60,18 @@ describe("given an evaluator text checked on the PII model", () => {
       },
     );
 
+    /** @scenario "A throttled check waits for room and is sent again until the model answers" */
+    it("answers a throttled check once the model has room, priced once", async () => {
+      const org = await dataPrivacyOverMemory({ failures: ["throttled", "throttled"] });
+
+      const answer = await org.app.evaluatePiiOnModel(CHECK);
+
+      expect(answer.kind).toBe("answered");
+      expect(org.modelCalls()).toHaveLength(3);
+      expect(await org.priced()).toHaveLength(1);
+      expect(org.presidioCalls()).toEqual([]);
+    });
+
     /** @scenario "A check past the caller's deadline fails as a timeout and leaves the breaker alone" */
     it("fails a check past the caller's deadline as a timeout and keeps calling the model", async () => {
       const cancelled = new AbortController();
