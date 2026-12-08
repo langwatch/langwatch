@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-03 (updated 2026-12-01)
 
-**Status:** Proposed. What is built so far: phase 1, merged: the agent type, the runner, the form and the flag (https://github.com/langwatch/langwatch/pull/9274), with follow-ups https://github.com/langwatch/langwatch/pull/10138, https://github.com/langwatch/langwatch/pull/10148 and https://github.com/langwatch/langwatch/pull/10150. Langy's prod dogfood runs as a connector, per Langy's agent's report (see Build plan); Langy proposing connector blocks is not built. The owner may revisit the two gate decisions recorded below.
+**Status:** Proposed. The Connector is built on main, and this ADR records it. What is built so far: phase 1, merged: the agent type, the runner, the form and the flag (https://github.com/langwatch/langwatch/pull/9274), with follow-ups https://github.com/langwatch/langwatch/pull/10138, https://github.com/langwatch/langwatch/pull/10148 and https://github.com/langwatch/langwatch/pull/10150. Langy's prod dogfood runs as a connector, per Langy's agent's report (see Build plan); Langy proposing connector blocks is not built. The owner may revisit the two gate decisions recorded below.
 
 ## What the owner asked for
 
@@ -32,12 +32,11 @@ What main has, and the Connector reuses:
 - **The hook lifecycle is on main and is caller-agnostic.** `ScenarioRunHooksService.around` runs setup, the turns, then teardown in a `finally`, records each hook, and never lets teardown change the score (`apps/scenario-child/src/services/scenario-run-hooks.service.ts`). It calls hooks through a two-member interface, `ScenarioHookCaller { runState; callHook({ kind, timeoutMs }) }` . Only the wiring picks which agents are hooked: `hookTargetOf` (`apps/scenario-child/src/services/scenario-child-execution.service.ts`) returns null for any type but connected and connector.
 - **The record is on main.** `ScenarioHookResult` with statuses `ok | failed | timed_out | skipped | not_run`, the 60 s `DEFAULT_HOOK_TIMEOUT_MS`, and "Not scored" when setup is not `ok` (`modules/scenario/contract/src/features/execution/scenario-hooks.ts:11,17,56-59`); the `lw.simulation_run.hooks_recorded` event (`modules/scenario/process/src/eventing/simulation-processing.commands.ts:115`); the Setup and Teardown bands on the run.
 - **Code execution from a scenario run is on main.** A code agent's turn runs as a one-node `entry -> code -> end` workflow on nlpgo's `/go/studio/execute_sync` (`apps/scenario-child/src/channels/http/http.serialized-code-agent.channel.ts`), with project secrets as the `secrets` namespace, resolved by the prefetch (`modules/scenario/process/src/features/prefetch/services/scenario-target-prefetch.service.ts`) through `SecretApi.getValuesByName` (`modules/secret/contract/src/secret.api.ts:28`).
-- **Code-block isolation.** https://github.com/langwatch/langwatch/pull/9050 (merged) isolates one execution from another inside nlpgo. The app-level rule that a code block gets no network unless its workflow declares it is not built: `specs/security/tenant-aware-egress-isolation.feature` marks "A code block is denied network access by default" as `@unimplemented`. On cloud, the code-block runner's network is fenced by port at the infrastructure level; a fence by address is not built. Self-hosted, the Python subprocess runtime still lets a block open any socket (`specs/nlp-go/code-block.feature:336-340`). https://github.com/langwatch/langwatch/pull/8991 (open, not on main; its ADR is renumbered on merge, since 183 is now taken on main) adds a WebAssembly runtime for JavaScript and TypeScript code blocks, but keeps Python on the subprocess runtime by default (WebAssembly is opt-in through `NLPGO_ENGINE_CODE_BLOCK_RUNTIME=wasm`).
-- **Datasets** are read through `DatasetApi.getDatasetPage` (`modules/dataset/contract/src/dataset.api.ts`).
+- **Code-block isolation.** https://github.com/langwatch/langwatch/pull/9050 (merged) isolates one execution from another inside nlpgo. The app-level rule that a code block gets no network unless its workflow declares it is not built: `specs/security/tenant-aware-egress-isolation.feature` marks "A code block is denied network access by default" as `@unimplemented`. On cloud, the code-block runner's network is fenced by port at the infrastructure level; a fence by address is not built. Self-hosted, the Python subprocess runtime still lets a block open any socket (`specs/nlp-go/code-block.feature:336-340`). https://github.com/langwatch/langwatch/pull/8991 (open, not on main; its ADR is renumbered on merge, number pending) adds a WebAssembly runtime for JavaScript and TypeScript code blocks, but keeps Python on the subprocess runtime by default (WebAssembly is opt-in through `NLPGO_ENGINE_CODE_BLOCK_RUNTIME=wasm`).
 
 How agent types are defined today:
 
-- `agentTypeSchema` is an enum of seven types (`connector` is the seventh), and `agentConfigSchema` is a discriminated union on `type` (`modules/agent/contract/src/config/index.ts`). Each type has its own config file beside it (`code.ts`, `http.ts`, `connected.ts`, `voice.ts`, `signature.ts`, `connector.ts`; `workflow` has none). `modules/agent/contract/src/agent.ts` repeats the `type` literal in its create and read shapes.
+- `agentTypeSchema` is an enum of seven types (six before this work, `connector` is the seventh), and `agentConfigSchema` is a discriminated union on `type` (`modules/agent/contract/src/config/index.ts`). Each type has its own config file beside it (`code.ts`, `http.ts`, `connected.ts`, `voice.ts`, `signature.ts`, `connector.ts`; `workflow` has none). `modules/agent/contract/src/agent.ts` repeats the `type` literal in its create and read shapes.
 - The scenario child picks a target from one table, `SERIALIZED_AGENT_RUNTIMES` (`apps/scenario-child/src/channels/serialized-agent-channels.registry.ts`). Each row names an input schema, a factory, a resource class and a stop signal. Its header says a new runtime is a new row. The data schemas live in `modules/scenario/contract/src/features/execution/scenario-execution-data.ts`, the resource classes in `modules/scenario/contract/src/features/execution/scenario-resource-class.ts`.
 - The UI lists types in `modules/agent/browser/src/ui/sections/agent-type-selector-drawer.tsx`; code and HTTP agents have their own editor drawers beside it.
 
@@ -51,7 +50,7 @@ Only how to reach their own API, in three places:
 
 - **Call** (required): a code block. It gets the scenario's message and the run state, sends it to the customer's API, and returns the reply.
 - **Setup** and **teardown** (optional): code blocks. Setup makes test data and returns a state, for example the id of a created account. Teardown removes it.
-- **Secrets and fixtures**: the project secrets the blocks may read (from the secrets manager), and an optional fixtures dataset whose rows setup can use.
+- **Secrets and fixtures**: the project secrets the blocks may read (from the secrets manager), and optional fixture types: entity types whose JSON Schema defaults fill the fixtures a scenario leaves out.
 
 LangWatch stores the blocks, hosts the wrapper around them, and runs them. The customer hosts nothing. A customer who wants to run it on their own side still has the SDKs (ADR-128).
 
@@ -66,14 +65,22 @@ LangWatch stores the blocks, hosts the wrapper around them, and runs them. The c
     setup?: Block;
     teardown?: Block;
     secretNames: string[];   // project secrets the blocks may read; nothing else travels
-    fixturesDatasetId?: string;
+    fixturesDatasetId?: string;   // deprecated and ignored; kept so stored configs read and save unchanged
+    fixtureTypes?: FixtureType[]; // entity types setup creates (up to 20): name, list, description, JSON Schema whose defaults fill what a scenario omits
+    runParameters?: RunParameter[]; // from the base agent config (code.ts); blocks read them as `params`
     timeoutMs?: number;      // the call block's budget per turn; 6 s to MAX_CALL_TIMEOUT_MS (300 s)
   }
   Block = { language: "python"; code: string }   // 64 KiB cap
   ```
 
-- **The scenario module owns run behaviour.** The target prefetch (`modules/scenario/process/src/features/prefetch/services/scenario-target-prefetch.service.ts`) reads the agent through `AgentApi`, the named secrets through `SecretApi.getValuesByName`, and the fixture rows through `DatasetApi.getDatasetPage`. It puts them on a new `ConnectorAgentData` in `scenario-execution-data.ts`. The connector target service (`scenario-connector-target.service.ts`, beside the prefetch) reads the flag and turns any refusal into a `refusal` on that data. `adapterDeclaresHooks` (`modules/scenario/process/src/rules/scenario-run-hooks.rules.ts`) counts a connector as hooked when it has a setup, a teardown or a refusal, so the gate below can record its refusal.
+  Blocks are Python only (`CONNECTOR_BLOCK_LANGUAGES`, `modules/agent/contract/src/config/connector.ts`). JavaScript and TypeScript wait on the WebAssembly ADR (number pending; `connector.ts` cites 183, which on main is a different ADR). See References.
+
+- **The scenario module owns run behaviour.** The target prefetch (`modules/scenario/process/src/features/prefetch/services/scenario-target-prefetch.service.ts`) reads the agent through `AgentApi`, the named secrets through `SecretApi.getValuesByName`. It reads no fixture rows from a dataset: `fixturesDatasetId` is deprecated and ignored on main. It puts the agent and the secrets on a new `ConnectorAgentData` in `scenario-execution-data.ts`. The connector target service (`scenario-connector-target.service.ts`, beside the prefetch) reads the flag and turns any refusal into a `refusal` on that data. `adapterDeclaresHooks` (`modules/scenario/process/src/rules/scenario-run-hooks.rules.ts`) counts a connector as hooked when it has a setup, a teardown or a refusal, so the gate below can record its refusal.
 - **The child gets its own target.** A new row `connector` in `SERIALIZED_AGENT_RUNTIMES`, a new `TARGET_RESOURCE_CLASS` and stop signal, and a new channel `HttpSerializedConnectorAgentChannel` beside `http.serialized-code-agent.channel.ts`. `hookTargetOf` (`scenario-child-execution.service.ts`) returns the connector's hook caller only when it declares a setup or a teardown (a refusal counts as a setup); a connector with only a call block runs unhooked, like any other agent. Every connector run goes to the Node child, as voice runs do, whatever it declares: the child choice (`modules/scenario/process/src/features/child/services/scenario-child-choice.service.ts`) does not send it to the Go runner, which has no connector runtime.
+
+### Relationship to ADR-226
+
+ADR-226 (`dev/docs/adr/226-setup-inputs-are-declared-once-in-sdk-code.md`, proposed) says: "The Connector is the same SDK code, hosted by LangWatch, for teams without a server: no pasted code, no second schema." Until a connector is migrated, "the platform fill stays for it", which is the `fixtureTypes` fill built here. Once hosting ships, "pasted setup/teardown is frozen: it still runs and carries a 'legacy, read-only' badge." This ADR records the pasted-block Connector as built; ADR-226 decides where it goes next.
 
 ### How a run goes
 
@@ -88,12 +95,13 @@ State and run-scoped secrets follow ADR-180 and the earlier draft of this ADR:
 - Any other top-level key in setup's answer fails setup with an error naming the key.
 - **LangWatch never sends a secret anywhere itself.** The customer's base URL is a config field or a project secret, never taken from `state` by LangWatch. The blocks are customer code and build their own requests, so nothing stops a block sending a secret to a host it reads from `state`; an allowed-host check comes with the address fence (follow-up, see Isolation and egress).
 - Every block gets the scenario's conversation id, the same one the turns play under (https://github.com/langwatch/langwatch/pull/10138).
-- The input also carries `run`, `params`, `rows` (the fixture rows, 64 KiB cap, over it fails the step) and `idempotencyKey` `<scenarioRunId>:<attemptId>:<kind>`, where kind is `setup`, `teardown` or `call:<turn index>`, so a block can tag the data it makes and a sweep can find leftovers.
+- The input also carries `kind`, `run`, `params` (the run parameters, with the filled fixtures), `message` and `history` (call only) and `idempotencyKey` `<scenarioRunId>:<attemptId>:<kind>`, where kind is `setup`, `teardown` or `call:<turn index>`, so a block can tag the data it makes and a sweep can find leftovers.
 - Each block gets only the secrets in `secretNames`, fewer than a code agent gets today.
 
 ### Lifecycle, records and timeouts
 
 This plugs into the lifecycle on main (ADR-180) and keeps its parts: `ScenarioRunHooksService.around`, the `ScenarioHookResult` record, the `lw.simulation_run.hooks_recorded` event and the Setup and Teardown bands. The wiring around it changes: `hookTargetOf` and `adapterDeclaresHooks` learn the connector type, and a connector run gets a hook target when it declares setup or teardown, or is refused (see Consequences). Their results are on the run REST response (https://github.com/langwatch/langwatch/pull/10148).
+
 - **Run parameters.** Every agent type, the connector included, can declare run parameters in its own config, and a run uses them (https://github.com/langwatch/langwatch/pull/10150, beside the situation's inline `{ key: value }` form, https://github.com/langwatch/langwatch/pull/9192). A block reads them as `params`.
 
 - Setup that fails or times out ends the run `ERROR` and Not scored. Teardown never changes the score.
@@ -109,12 +117,12 @@ Blocks run only in nlpgo's code-block sandbox, never in the worker or the child.
 
 ### What shipped for the two gate questions
 
-Both were open when this ADR was drafted. The flag's description in `modules/feature-flag/contract/src/feature-flag.ts` settles them in code: "Off by default on cloud and self-hosted; turn it on per project (or organization) with a targeting rule, or for a whole install with RELEASE_SCENARIO_CONNECTOR_STEPS."
+Both were open when this ADR was drafted, and both are settled. The flag's description in `modules/feature-flag/contract/src/feature-flag.ts` on main says: "On by default on cloud and self-hosted; it stays only as a kill switch, turned off per project (or organization) with a targeting rule, or for a whole install with RELEASE_SCENARIO_CONNECTOR_STEPS=0." The flag is declared with `defaultValue: true`.
 
-- **Self-hosted gate.** The flag gates self-hosted too, and is off there by default.
-- **The cloud default.** Off, turned on per project or organisation, until code blocks get an address fence.
+- **Self-hosted gate.** The flag gates self-hosted too, and is on there by default. An install turns the Connector off with `RELEASE_SCENARIO_CONNECTOR_STEPS=0`.
+- **The cloud default.** On, with the flag kept as a kill switch that turns it off per project or organisation.
 
-The owner may revisit either.
+On, the Scenario Connector card shows in the new-agent list. Off, the card is hidden and the refusal above applies. The owner may revisit either.
 
 ## What is reused, and from where
 
@@ -148,14 +156,14 @@ Not reused: the HTTP agent `connector` field, the `{{ state }}` turn templates i
 - New: `connector` in the agent type enum, the config file, the `ConnectorAgentData` schema, the registry row, the channel, and an agent form with its own icon in the type picker.
 - Changed: `hookTargetOf` and `adapterDeclaresHooks` learn the connector type (hooked only with a setup, a teardown or a refusal), and the child choice keeps connector runs on the Node child.
 - Unchanged: code, HTTP and connected agents (config, editor, target), `ScenarioRunHooksService`, the record schema and the event.
-- Specs: `modules/scenario/specs/scenario-run-hooks.feature` gains a Connector rule, error paths included (setup throws, times out, state over the cap, missing secret, dataset over the cap, teardown throws, keep-data, secret scrubbed from an error), and a new agent spec under `modules/agent/specs/`.
+- Specs: `modules/scenario/specs/scenario-run-hooks.feature` gains a Connector rule, error paths included (setup throws, times out, state over the cap, missing secret, fixture over the cap, teardown throws, keep-data, secret scrubbed from an error), and the agent spec `modules/agent/specs/scenario-connector-agent.feature`. The setup and teardown protocol shared with connected agents is `modules/agent/specs/scenario-hooks-protocol.feature`.
 - Nothing stops a block leaving data behind if its own code is wrong. The `idempotencyKey` tag is how a later sweep finds it.
 - The fallback teardown for a killed child (https://github.com/langwatch/langwatch/issues/8781) becomes possible, since the worker holds the code. Follow-up.
 
 ### Build plan
 
 1. **Contract and runner.** Done: https://github.com/langwatch/langwatch/pull/9274. Config file, enum, `agent.ts` literals, `ConnectorAgentData`, prefetch, registry row, channel, hook caller (ported from 9239), flag, specs. Create the agent through the agent REST API.
-2. **Form.** Partly done in https://github.com/langwatch/langwatch/pull/9274: the picker card and the editor drawer are on main; the "Defined in LangWatch" hint and the docs are not confirmed. Agent type picker card and icon, the editor drawer (call, setup, teardown editors, secret picker, dataset picker), the "Defined in LangWatch" hint on the run view, docs.
+2. **Form.** Partly done in https://github.com/langwatch/langwatch/pull/9274: the picker card and the editor drawer are on main (`modules/agent/browser/src/features/connector-editor/`), and the docs are on main (`docs/agent-testing/scenario-connector.mdx`). Agent type picker card and icon, the editor drawer (call, setup, teardown editors, secret picker, fixture types editor), docs: done. The "Defined in LangWatch" hint on the run view is not confirmed on main.
 3. **Langy.** The dogfood move is done, per Langy's agent's report (1 Dec): Langy's prod dogfood runs as a connector that declares a `world` run parameter (options `no-recent-traces`, `W1`; default `no-recent-traces`), with setup and teardown run in it, and a prod run passed: https://app.langwatch.ai/langy-production-6Fujhz/agent-testing/results?drawer.open=scenarioRunDetail&drawer.scenarioRunId=scenariorun_c5a2c3265c36b7d9fc12750ccd1b2fce. Not built: Langy proposing connector blocks from the API docs and traces through propose-and-accept.
 
 ## Proof
@@ -169,7 +177,7 @@ On a haven stack with the sim model, no customer code:
 
 ## References
 
-- Related ADRs: ADR-128 ([128-connected-agents.md](128-connected-agents.md)), ADR-180 ([180-scenario-run-hooks.md](180-scenario-run-hooks.md)), the HTTP hooks ADR (https://github.com/langwatch/langwatch/pull/8956) and the WebAssembly code-block ADR (https://github.com/langwatch/langwatch/pull/8991); both are renumbered on merge, since 188 and 183 are now taken on main.
+- Related ADRs: ADR-128 ([128-connected-agents.md](128-connected-agents.md)), ADR-180 ([180-scenario-run-hooks.md](180-scenario-run-hooks.md)), the HTTP hooks ADR (https://github.com/langwatch/langwatch/pull/8956) and the WebAssembly code-block ADR (https://github.com/langwatch/langwatch/pull/8991); the HTTP hooks ADR is renumbered on merge, since 188 is taken on main, and the WebAssembly ADR has its number pending.
 - Epic: https://github.com/langwatch/tasks/issues/1063. Earlier attempt: https://github.com/langwatch/langwatch/pull/9239.
 - Code-block isolation: https://github.com/langwatch/langwatch/pull/9050, `specs/nlp-go/code-block.feature`.
 - Specs: `modules/scenario/specs/scenario-run-hooks.feature`, `specs/scenarios/secret-run-parameters.feature`, `specs/scenarios/scenario-run-parameters.feature`.
