@@ -575,11 +575,12 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: With splitting on, a long batch is split across model calls and masked where the model found it
     Given an organization allowlisted for the PII redaction model, with splitting on
     When a strict batch holds more than 8,000 characters in all its texts
-    Then every split call to the model carries at most 4,000 characters
-    And a text over 4,000 characters is cut at whitespace into pieces, each repeating at least the last 200 characters of the one before it
+    Then every split call to the model carries at most 4,000 characters, but for a whole text of 4,001 to 8,000 characters in a call of its own
+    And a text over 8,000 characters is cut at whitespace into pieces, each repeating at least the last 200 characters of the one before it
     And a piece that would be under 2,000 characters is cut inside a word instead, the overlap covering that cut
     And only after a whitespace run longer than 800 characters may the next piece repeat less, as no value spans it
     And texts of 4,000 characters or less are packed whole into calls
+    And a text of 4,001 to 8,000 characters is sent whole in a call of its own
     And every finding is masked on the characters the model found it on
     And Presidio is not called
 
@@ -717,10 +718,12 @@ Feature: Redacting personal data out of a span at ingestion
     And so is a span whose only text not held is whitespace
 
   @regression
-  Scenario: A text cut only because its span was long is not reused where it would go whole
-    Given a 5,500-character text that was cut into pieces beside another long text
-    When the same text comes back alone, short enough for one call
-    Then the model is sent it again in one call, never served the cut answer
+  Scenario: A long text in a split span is sent whole, so it is cleared once and reused
+    Given ten spans of 30,000 characters, each a 6,000-character system prompt and new text
+    When they reach one process within ten minutes
+    Then the system prompt is sent to the model once, whole, in a call of its own
+    And every span's system prompt is masked exactly as one call of the system prompt alone masks it
+    And each span is priced on all its 30,000 characters
 
   @regression
   Scenario: A long escaped JSON message list splits and every piece is placed

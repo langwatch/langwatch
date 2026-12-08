@@ -64,25 +64,6 @@ type EvaluationPlan =
 /** The model's answer for one piece, as its Presidio route returns it. */
 export type PieceAnswer = Readonly<{ piece: SplitPiece; findings: unknown; anonymized: unknown }>;
 
-/**
- * Whether a text's answer in a batch of `batchCharacters` is the one it gets sent on its own: one
- * call, a whole text packed into a split call, or a text long enough to be cut alone (cuts depend
- * on the text only). A text cut only because its batch was long is answered differently alone.
- */
-export function isAnsweredAsAlone({
-  text,
-  batchCharacters,
-}: {
-  text: string;
-  batchCharacters: number;
-}): boolean {
-  return (
-    batchCharacters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS ||
-    text.length <= PII_REDACTION_MODEL_PIECE_CHARACTERS ||
-    text.length > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS
-  );
-}
-
 /** Whether a batch goes to Presidio for its length: only where it may not split (decision 2). */
 export function isTooLongForModel({
   characters,
@@ -105,8 +86,10 @@ export function planSpan({
   const characters = batchCharactersOf(texts);
   if (isTooLongForModel({ characters, splitting })) return { kind: "too_long" };
   if (characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) return { kind: "single" };
+  // A text that fits one call goes whole (v11), so its answer is the one it gets alone and the
+  // process can hold it (decision 14); only a text over 8,000 is cut, the same way as alone.
   const pieces = texts.flatMap((text, index) =>
-    text.length <= PII_REDACTION_MODEL_PIECE_CHARACTERS
+    text.length <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS
       ? [{ text: index, start: 0, end: text.length, whole: true }]
       : cutText({ text, index, size: SPAN_PIECES }),
   );
@@ -236,7 +219,10 @@ function skipSpaces({ text, from }: { text: string; from: number }): number {
   return at;
 }
 
-/** A span's cut piece is a call of its own; whole texts share calls, first fit, 4,000 at most. */
+/**
+ * A span's cut piece is a call of its own; whole texts share calls, first fit, 4,000 at most. A
+ * whole text over 4,000 (up to 8,000) fits beside nothing, so it is a call of its own (v11).
+ */
 function packCalls(pieces: readonly SplitPiece[]): SplitCall[] {
   const calls: SplitPiece[][] = pieces.filter((piece) => !piece.whole).map((piece) => [piece]);
   const wholes: { pieces: SplitPiece[]; size: number }[] = [];

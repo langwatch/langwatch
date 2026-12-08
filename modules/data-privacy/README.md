@@ -116,10 +116,11 @@ organization.
   split, it skips the model and goes to Presidio, logged and counted as `too_long`.
 - **Split batches.** Where the model is a Lambda function (`PII_REDACTION_MODEL_ENDPOINT` an ARN)
   and the organization has `release_pii_redaction_model_split_enabled`, a batch over 8,000
-  characters is cut, whatever its length, into pieces of about 4,000 that overlap by 200, and the
-  answers are merged by widest range (ADR-207). Split calls go to the same endpoint as single
-  calls, each naming its context; what differs by context sits in one table, `MODEL_CALL_RULES`. A
-  process runs eight split calls at once. Every call waits for a slot of its own, so long batches
+  characters is split, whatever its length: a text of 8,000 characters or less goes whole (up to
+  4,000 shared with other whole texts, longer in a call of its own), and a longer text is cut into
+  pieces of about 4,000 that overlap by 200, the answers merged by widest range (ADR-207). Split
+  calls go to the same endpoint as single calls, each naming its context; what differs by context
+  sits in one table, `MODEL_CALL_RULES`. A process runs eight split calls at once. Every call waits for a slot of its own, so long batches
   take turns and a short one is not held back by a long one. A piece that times out or is refused
   is sent again by itself, three tries in all; a throttle uses up none of them (below). A batch has
   15 minutes (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its waits and calls. It goes to Presidio
@@ -138,7 +139,8 @@ organization.
   after another. A check is billed once on its characters, and never goes to Presidio.
 - **Repeated long texts.** A process keeps the model's clearing of each text of 2,000 characters
   or more for ten minutes, so a system prompt sent on every call is analysed once per process
-  (ADR-207 decision 14). The span is still billed on all its characters, its usage line counts the
+  (ADR-207 decision 14), also inside a split batch, where a text that fits one call goes whole and
+  is answered as it would be alone. The span is still billed on all its characters, its usage line counts the
   held texts (outcome `held` when nothing was sent), and `pii_redaction_model_repeats_held`
   counts them.
 - **A full model.** When Lambda throttles a single call (`TooManyRequestsException`), the model has

@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { filler, isPythonSpace } from "../../services/__tests__/pii-redaction-split.fixture.ts";
 import {
   clearSplitSpan,
-  isAnsweredAsAlone,
   PII_REDACTION_MODEL_PIECE_CHARACTERS,
   type PieceAnswer,
   piecePlacementOf,
@@ -42,16 +41,33 @@ describe("planSpan", () => {
       "split",
     ]);
     expect(planSpan({ texts: [filler(4_000), filler(4_001)], splitting: true }).kind).toBe("split");
-    const cut = splitCalls([filler(4_000), filler(4_001)]).flatMap((call) =>
+    const cut = splitCalls([filler(4_000), filler(8_001)]).flatMap((call) =>
       call.pieces.filter((piece) => piece.text === 1),
     );
     // The cut falls at 3,999, before a space; the character 200 before it (3,799) is a space, so
-    // the second piece starts on the word ending there, at 3,796, and runs to the end.
-    expect([filler(4_001)[3_999], filler(4_001)[3_799]]).toEqual([" ", " "]);
-    expect(cut.map(({ start, end, whole }) => ({ start, end, whole }))).toEqual([
+    // the second piece starts on the word ending there, at 3,796.
+    expect([filler(8_001)[3_999], filler(8_001)[3_799]]).toEqual([" ", " "]);
+    expect(cut.slice(0, 2).map(({ start, end, whole }) => ({ start, end, whole }))).toEqual([
       { start: 0, end: 3_999, whole: false },
-      { start: 3_796, end: 4_001, whole: false },
+      { start: 3_796, end: expect.any(Number), whole: false },
     ]);
+  });
+
+  /** @scenario "A long text in a split span is sent whole, so it is cleared once and reused" */
+  it("sends a text of 4,001 to 8,000 whole in a call of its own, and cuts only a longer one", () => {
+    const texts = [filler(1_000), filler(4_001), filler(8_000), filler(8_001), filler(2_000)];
+    const calls = splitCalls(texts);
+    const wholeAlone = (index: number) =>
+      calls.filter((call) => call.pieces.some((piece) => piece.text === index));
+
+    for (const index of [1, 2]) {
+      expect(wholeAlone(index)).toEqual([
+        { pieces: [{ text: index, start: 0, end: texts[index]?.length, whole: true }] },
+      ]);
+    }
+    expect(wholeAlone(3).every((call) => call.pieces.every((piece) => !piece.whole))).toBe(true);
+    expect(wholeAlone(3).length).toBeGreaterThan(1);
+    expect(wholeAlone(0)).toEqual(wholeAlone(4));
   });
 
   /** @scenario "Splitting is on only where the model is a Lambda function and the organization's split flag is on" */
@@ -488,20 +504,6 @@ describe("clearSplitSpan", () => {
     ];
 
     expect(clearedTextsOf({ texts: [json], answers })).toEqual([`{"note":"line\\n${PERSON}"}`]);
-  });
-});
-
-describe("isAnsweredAsAlone", () => {
-  /** @scenario "A text cut only because its span was long is not reused where it would go whole" */
-  it.each([
-    { length: 4_000, batch: 9_000, alone: true },
-    { length: 4_001, batch: 9_000, alone: false },
-    { length: 8_000, batch: 9_000, alone: false },
-    { length: 8_001, batch: 9_001, alone: true },
-    { length: 5_000, batch: 8_000, alone: true },
-    { length: 5_000, batch: 8_001, alone: false },
-  ])("a $length-character text in a $batch-character batch: $alone", ({ length, batch, alone }) => {
-    expect(isAnsweredAsAlone({ text: "x".repeat(length), batchCharacters: batch })).toBe(alone);
   });
 });
 

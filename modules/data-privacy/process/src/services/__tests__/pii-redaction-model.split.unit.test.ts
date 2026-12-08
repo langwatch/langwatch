@@ -174,17 +174,39 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(priced[1]?.requestId).toBe(priced[0]?.requestId);
   });
 
-  /** @scenario "A text cut only because its span was long is not reused where it would go whole" */
-  it("sends a text cut beside another again in one call when it comes back alone", async () => {
-    const { clear, single, splitModel } = setup();
-    const text = filler(5_500);
-    await clear([text, filler(4_000, 9_000)]);
-    const cutCalls = splitModel.calls.filter((call) => call.some((piece) => text.includes(piece)));
+  /** @scenario "A long text in a split span is sent whole, so it is cleared once and reused" */
+  it("sends a 6,000-character system prompt shared by ten 30,000-character spans once, whole", async () => {
+    const { text: prompt, planted } = plantedText([
+      filler(3_900),
+      { pii: "Maria van der Berg", entity: "PERSON" },
+      filler(2_082, 50_000),
+    ]);
+    const { clear, splitModel, priced } = setup({ planted });
+    const spans = Array.from({ length: 10 }, (_, span) => [
+      prompt,
+      filler(24_000, 100_000 * (span + 1)),
+    ]);
 
-    await clear([text]);
+    const cleared = [];
+    for (const [index, texts] of spans.entries()) {
+      cleared.push(await clear(texts, { recordKey: `trace:${index}` }));
+    }
 
-    expect(cutCalls.length).toBeGreaterThan(1);
-    expect(single.calls).toHaveLength(1);
+    const promptCalls = splitModel.calls.filter((call) => call.includes(prompt));
+    const sent = splitModel.calls.flat().reduce((total, piece) => total + piece.length, 0);
+    const alone = await setup({ planted }).clear([prompt]);
+    expect(prompt).toHaveLength(6_000);
+    expect(promptCalls).toEqual([[prompt]]);
+    expect(splitModel.calls.flat().filter((piece) => prompt.includes(piece))).toEqual([prompt]);
+    expect(cleared.map((texts) => texts[0])).toEqual(Array.from({ length: 10 }, () => alone[0]));
+    expect(alone[0]).toContain(formatPiiMarker("PERSON"));
+    expect(priced.map((fact) => fact.characters)).toEqual(Array.from({ length: 10 }, () => 30_000));
+    // 258,170 characters sent, against 314,190 when the prompt was cut on every span (ADR-207 v11).
+    const newText = spans.flatMap(([, text = ""]) =>
+      planSpanCalls([text]).flatMap((call) => call.pieces.map((p) => p.end - p.start)),
+    );
+    expect(sent).toBe(6_000 + newText.reduce((total, length) => total + length, 0));
+    expect(sent).toBe(258_170);
   });
 
   /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
