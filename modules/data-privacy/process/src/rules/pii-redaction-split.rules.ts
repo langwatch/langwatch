@@ -86,7 +86,7 @@ export function planSpan({
   const characters = batchCharactersOf(texts);
   if (isTooLongForModel({ characters, splitting })) return { kind: "too_long" };
   if (characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) return { kind: "single" };
-  // A text that fits one call goes whole (v11), so its answer is the one it gets alone and the
+  // A text that fits one call goes whole (v12), so its answer is the one it gets alone and the
   // process can hold it (decision 14); only a text over 8,000 is cut, the same way as alone.
   const pieces = texts.flatMap((text, index) =>
     text.length <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS
@@ -221,7 +221,7 @@ function skipSpaces({ text, from }: { text: string; from: number }): number {
 
 /**
  * A span's cut piece is a call of its own; whole texts share calls, first fit, 4,000 at most. A
- * whole text over 4,000 (up to 8,000) fits beside nothing, so it is a call of its own (v11).
+ * whole text over 4,000 (up to 8,000) fits beside nothing, so it is a call of its own (v12).
  */
 function packCalls(pieces: readonly SplitPiece[]): SplitCall[] {
   const calls: SplitPiece[][] = pieces.filter((piece) => !piece.whole).map((piece) => [piece]);

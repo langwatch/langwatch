@@ -57,17 +57,17 @@ describe("planSpan", () => {
   it("sends a text of 4,001 to 8,000 whole in a call of its own, and cuts only a longer one", () => {
     const texts = [filler(1_000), filler(4_001), filler(8_000), filler(8_001), filler(2_000)];
     const calls = splitCalls(texts);
-    const wholeAlone = (index: number) =>
+    const callsWithText = (index: number) =>
       calls.filter((call) => call.pieces.some((piece) => piece.text === index));
 
     for (const index of [1, 2]) {
-      expect(wholeAlone(index)).toEqual([
+      expect(callsWithText(index)).toEqual([
         { pieces: [{ text: index, start: 0, end: texts[index]?.length, whole: true }] },
       ]);
     }
-    expect(wholeAlone(3).every((call) => call.pieces.every((piece) => !piece.whole))).toBe(true);
-    expect(wholeAlone(3).length).toBeGreaterThan(1);
-    expect(wholeAlone(0)).toEqual(wholeAlone(4));
+    expect(callsWithText(3).every((call) => call.pieces.every((piece) => !piece.whole))).toBe(true);
+    expect(callsWithText(3).length).toBeGreaterThan(1);
+    expect(callsWithText(0)).toEqual(callsWithText(4));
   });
 
   /** @scenario "Splitting is on only where the model is a Lambda function and the organization's split flag is on" */

@@ -201,7 +201,7 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(cleared.map((texts) => texts[0])).toEqual(Array.from({ length: 10 }, () => alone[0]));
     expect(alone[0]).toContain(formatPiiMarker("PERSON"));
     expect(priced.map((fact) => fact.characters)).toEqual(Array.from({ length: 10 }, () => 30_000));
-    // 258,170 characters sent, against 314,190 when the prompt was cut on every span (ADR-207 v11).
+    // 258,170 characters sent, against 314,190 when the prompt was cut on every span (ADR-207 v12).
     const newText = spans.flatMap(([, text = ""]) =>
       planSpanCalls([text]).flatMap((call) => call.pieces.map((p) => p.end - p.start)),
     );
