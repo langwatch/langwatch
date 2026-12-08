@@ -1463,6 +1463,29 @@ describe("given an unconfirmed account identity has taken on, which a stranger m
     });
   });
 
+  describe("when the connection proved the domain but is not live yet", () => {
+    /** @scenario "An SSO link whose retirement was unfinished is finished by its arrival on a connection not live yet" */
+    it("finishes the adoption and confirms the address, but admits nobody", async () => {
+      const { users, account } = await strangersAccountLinked();
+      const parts = serviceOver({
+        row: connection({ state: "VERIFIED", arrivalPolicy: "admit" }),
+        users,
+      });
+
+      await arriveAs(parts, account);
+
+      expect({
+        retirements: parts.retireWaysIn.mock.calls.length,
+        events: parts.events,
+        standing: await standingOf({ users, userId: account.id }),
+      }).toEqual({
+        retirements: 1,
+        events: [],
+        standing: { confirmed: true, methods: ["sso"], passkeys: 0 },
+      });
+    });
+  });
+
   describe("when a competing arrival through another link of the account adopted it first", () => {
     /** @scenario "A competing arrival whose vouching link another adoption removed deletes nothing" */
     it("admits nobody through the removed link and leaves the first arrival's link in place", async () => {

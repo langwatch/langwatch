@@ -77,7 +77,8 @@ export class SsoArrivalService {
       const decision = await this.arrivalDecisionFor({ connectionId, domain });
       if (!decision) return;
       const { organizationId } = decision;
-      if (!(await this.confirmAddress({ user, account, assertedEmail }))) return;
+      const proof = { user, account, assertedEmail };
+      if (!(await this.confirmedOnLiveConnection({ ...proof, decision, connectionId }))) return;
 
       if (await this.deps.memberships.isMember({ organizationId, userId: user.id })) {
         // A retry resumes the grant the stored seat is worth: a Lite Member's is a Viewer.
@@ -316,6 +317,18 @@ export class SsoArrivalService {
     }
   }
 
+  /** Proved but not live: the link's adoption is finished, and nobody is admitted. */
+  private async confirmedOnLiveConnection({
+    decision,
+    connectionId,
+    ...proof
+  }: Pick<SsoArrivalAdmission, "user" | "account" | "assertedEmail" | "connectionId"> & {
+    decision: { organizationId: string; live: boolean };
+  }): Promise<boolean> {
+    if (!(await this.confirmAddress(proof))) return false;
+    return decision.live || notLiveYet({ connectionId, organizationId: decision.organizationId });
+  }
+
   private async adoptIdentity(userId: string): Promise<void> {
     await this.deps.adoption.adopt({ userId });
   }
@@ -331,7 +344,7 @@ export class SsoArrivalService {
   }: {
     connectionId: string;
     domain: string;
-  }): Promise<{ policy: SsoArrivalPolicy; organizationId: string } | null> {
+  }): Promise<{ policy: SsoArrivalPolicy; organizationId: string; live: boolean } | null> {
     // Most accounts through this seam are not connections at all: the expected
     // path, so it reads at debug rather than one line per ordinary sign-in.
     if (!looksLikeSsoConnectionId(connectionId)) {
@@ -355,7 +368,9 @@ export class SsoArrivalService {
       return null;
     }
 
-    const refusal = this.standingRefusal(ssoDomainStanding({ connection, domain }));
+    const standing = ssoDomainStanding({ connection, domain });
+    // The resolver's proof vouches on a proved domain alone, so the arrival finishes its adoption.
+    const refusal = this.standingRefusal(standing);
     if (refusal) {
       logger.info(
         { reason: refusal, connectionId, organizationId: connection.organizationId },
@@ -366,20 +381,21 @@ export class SsoArrivalService {
 
     // Read off the connection rather than re-derived here: there is one field
     // and one answer, and this is the last reader that should keep a copy.
-    return { policy: connection.arrivalPolicy, organizationId: connection.organizationId };
+    return {
+      policy: connection.arrivalPolicy,
+      organizationId: connection.organizationId,
+      live: standing.live,
+    };
   }
 
-  /** Why a domain's standing admits nobody, in the order the checks run. */
+  /** Why a domain's proof vouches for nobody; a connection not live yet is the caller's to read. */
   private standingRefusal({
-    live,
     proved,
     lapsed,
-  }: ReturnType<typeof ssoDomainStanding>):
-    | "domain_not_live"
+  }: Pick<ReturnType<typeof ssoDomainStanding>, "proved" | "lapsed">):
     | "domain_not_proved"
     | "domain_proof_lapsed"
     | undefined {
-    if (!live) return "domain_not_live";
     if (!proved) return "domain_not_proved";
     if (lapsed) return "domain_proof_lapsed";
     return undefined;
@@ -464,4 +480,13 @@ export class SsoArrivalService {
 /** One address in two spellings: case and surrounding space aside, as identity folds them. */
 function sameAddress(left: string, right: string): boolean {
   return normalizeIdentifierValue(left) === normalizeIdentifierValue(right);
+}
+
+/** A connection not live yet admits nobody, though its proved domain finished the adoption. */
+function notLiveYet(context: { connectionId: string; organizationId: string }): false {
+  logger.info(
+    { reason: "domain_not_live", ...context },
+    "a single sign-on arrival was not considered for admission",
+  );
+  return false;
 }

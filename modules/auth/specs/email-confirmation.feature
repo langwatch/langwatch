@@ -219,6 +219,15 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Then nothing is confirmed and the reset fails, the sign-in is refused or the arrival admits nobody
       And the next proof ends the account's sessions after its adoption, though it removes nothing more, before confirming
 
+    # EC-39. The SSO link's proof vouches on a proved domain alone; an arrival that admitted nobody
+    # on a connection not live yet left a stranded retirement unfinished until it went live.
+    @unit
+    Scenario: An SSO link whose retirement was unfinished is finished by its arrival on a connection not live yet
+      Given an unconfirmed account whose password identity serves, on a domain a connection proved but has not activated
+      When the owner signs in through that connection
+      Then the arrival adopts it, retires its ways in and confirms the address
+      And it admits nobody to the organization
+
     # EC-38. Two arrivals through two links of one unconfirmed account would each keep its own link
     # and delete the other's, leaving the account with neither (ADR-220 v14).
     @unit @integration

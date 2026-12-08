@@ -65,7 +65,7 @@
    re-created. No record of removed ids is kept. An already confirmed account is neither adopted
    nor retired. An incomplete retirement fails a reset and admits nobody on an arrival; on an SSO
    link it lets the library write the link, unconfirmed, and the arrival that follows finishes it
-   with the link as the way back. An SSO arrival confirms only the address the provider asserted
+   with the link as the way back, on a connection not live yet too, admitting nobody. An SSO arrival confirms only the address the provider asserted
    in that very sign-in (compared normalised); a returning sign-in whose account holds another
    address (changed since, which clears its confirmation) is admitted, confirms nothing and
    removes nothing. An arrival adopts only through a link the account still holds: when a
@@ -203,6 +203,7 @@ None. `User.emailVerified` already exists.
   say, only on an unconfirmed account, and is incomplete on a detach the projection does not show
   or a removed id with no identifier. The second ending is unconditional once the adoption ran.
   An arrival whose vouching link a competing adoption removed deletes nothing (`link_gone`).
+  An arrival on a proved domain whose connection is not live finishes the adoption, admitting nobody.
 - v13 (2026-12-08): decision 6: the address is confirmed last. The adoption removes and confirms
   nothing; identity retires, then verifies the proved address; the caller confirms only after a
   complete retirement. A failed or interrupted retirement leaves the account unconfirmed and the
