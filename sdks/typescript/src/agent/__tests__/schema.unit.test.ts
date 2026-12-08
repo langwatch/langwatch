@@ -9,6 +9,8 @@ import { z } from "zod";
 
 import {
   AgentParameterError,
+  inputSchemaHash,
+  inputSchemaProblem,
   parameterSpecsFromSchema,
   resolveParameterValues,
   toParameterSchema,
@@ -205,5 +207,67 @@ describe("resolveParameterValues()", () => {
       const values = resolveParameterValues({ specs, supplied: { plan: "pro", extra: "x" } });
       expect(values.extra).toBe("x");
     });
+  });
+});
+
+describe("inputSchemaHash()", () => {
+  /** @scenario "The input schema hash does not depend on key order" */
+  it("hashes a reordered schema alike and a changed one differently", () => {
+    const first = { type: "object", properties: { plan: { type: "string", default: "free" } } };
+    const reordered = { properties: { plan: { default: "free", type: "string" } }, type: "object" };
+    const grown = {
+      type: "object",
+      properties: { plan: { type: "string", default: "free" }, region: { type: "string" } },
+    };
+
+    expect(inputSchemaHash(first)).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(inputSchemaHash(reordered)).toBe(inputSchemaHash(first));
+    expect(inputSchemaHash(grown)).not.toBe(inputSchemaHash(first));
+  });
+});
+
+describe("inputSchemaProblem()", () => {
+  it("names a $defs cycle, a root self-reference, and a schema too deep or too large", () => {
+    const cycle = {
+      type: "object",
+      properties: { a: { $ref: "#/$defs/A" } },
+      $defs: {
+        A: { type: "object", properties: { b: { $ref: "#/$defs/B" } } },
+        B: { type: "array", items: { $ref: "#/$defs/A" } },
+      },
+    };
+    let deep: Record<string, unknown> = { type: "object" };
+    for (let level = 0; level < 70; level += 1) {
+      deep = { type: "object", properties: { next: deep } };
+    }
+    const wide = {
+      type: "object",
+      properties: Object.fromEntries(
+        Array.from({ length: 70 }, (_, index) => [
+          `field${index}`,
+          { type: "string", description: "x".repeat(1024) },
+        ]),
+      ),
+    };
+
+    expect(inputSchemaProblem(cycle)).toContain("refers to itself at #/$defs/A");
+    expect(inputSchemaProblem({ type: "object", properties: { me: { $ref: "#" } } })).toContain(
+      "refers to itself at #",
+    );
+    expect(inputSchemaProblem(deep)).toContain("levels deep");
+    expect(inputSchemaProblem(wide)).toContain("over the 64 KiB limit");
+  });
+
+  it("accepts shared entities and value links", () => {
+    expect(
+      inputSchemaProblem({
+        type: "object",
+        properties: {
+          users: { type: "array", items: { $ref: "#/$defs/User" } },
+          owner: { $ref: "#/$defs/User", default: { $ref: "users[0]" } },
+        },
+        $defs: { User: { type: "object", properties: { tier: { type: "string" } } } },
+      }),
+    ).toBeNull();
   });
 });

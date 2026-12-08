@@ -3,7 +3,9 @@ Feature: An agent's setup inputs read as one input schema
   Every agent's inputs read as one JSON Schema object whose top-level properties are the
   inputs. Slice 1 of ADR-226 (protocol and storage): the SDK may send that schema on register
   and the platform stores it as sent; today's declarations read through the same shape, and
-  nothing a run, a scenario or a page does changes.
+  nothing a run, a scenario or a page does changes. Slice 2 (the SDKs): the Python and
+  TypeScript SDKs build that schema from the parameters declared in code and send it with its
+  hash, beside the `parameters` they already send; the platform still reads only `parameters`.
 
   Background: how today's declarations map.
     A scalar run parameter is a property with its type, description, default and options
@@ -84,3 +86,55 @@ Feature: An agent's setup inputs read as one input schema
     And a default holds a value link {"$ref": "users[0]"}
     When it is checked for register
     Then it is accepted
+
+  # --- Slice 2: the SDKs send the schema declared in code ---
+
+  @unit
+  Scenario: The Python SDK registers the function's parameters as the input schema
+    Given a function decorated with connect_agent whose keyword parameters carry type hints and defaults
+    When its register frame is built
+    Then "inputSchema" is one object schema with a property per run parameter, typed and defaulted as declared
+    And "inputSchemaHash" is "sha256:" followed by the hash of the schema's canonical JSON
+    And "parameters" is sent as before
+
+  @unit
+  Scenario: A pydantic model parameter sits once in the input schema's $defs
+    Given a function with one parameter of a pydantic model and another holding a list of that model
+    When its input schema is built
+    Then "$defs" holds the model once, at the root
+    And both properties refer to it with a "#/$defs/" pointer
+    And a model the parameter's model nests is in "$defs" too
+
+  @unit
+  Scenario: A hook's keyword parameters join the input schema
+    Given an agent whose setup hook declares a keyword parameter the agent function does not
+    When its register frame is built
+    Then that parameter is a property of "inputSchema"
+
+  @unit
+  Scenario: The TypeScript SDK registers a zod schema as the input schema
+    Given connectAgent with parameters declared as a zod object holding a list of entity objects
+    When its register frame is built
+    Then "inputSchema" is the zod schema's JSON Schema, entities not flattened to text
+    And "inputSchemaHash" is "sha256:" followed by the hash of the schema's canonical JSON
+    And "parameters" is sent as before
+
+  @unit
+  Scenario: The input schema hash does not depend on key order
+    Given two input schemas that differ only in the order of their keys
+    When each is hashed
+    Then the hashes are equal
+    And a schema with one more property hashes differently
+
+  @unit
+  Scenario: An input schema register would refuse is left out with a warning
+    Given an agent whose declared parameters make a schema that refers to itself, or one over 64 KiB
+    When its register frame is built
+    Then the frame carries "parameters" and no "inputSchema" or "inputSchemaHash"
+    And one warning names the agent and why the schema was left out
+
+  @unit
+  Scenario: The SDK fills an entity's declared defaults before the agent's code runs
+    Given a parameter declared as an entity whose schema gives a field a default
+    When the agent's code is called with that entity without the field
+    Then it receives the entity with the field's default filled in

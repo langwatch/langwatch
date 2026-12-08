@@ -28,6 +28,7 @@ from langwatch.agent import AgentReply, ConnectedAgent, connect_agent
 from langwatch.agent import client as client_module
 from langwatch.agent.client import AgentClient
 from langwatch.agent.protocol import PROTOCOL_VERSION
+from langwatch.agent.schema import input_schema_hash
 
 REMOTE_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 REMOTE_SPAN_ID = "00f067aa0ba902b7"
@@ -209,18 +210,21 @@ async def test_register_carries_sdk_instance_and_agents():
                 "inFlightCallIds",
             }
             assert register["instance"]["inFlightCallIds"] == []
+            schema = {
+                "type": "object",
+                "properties": {"plan": {"type": "string", "default": "free"}},
+            }
             assert register["agents"] == [
                 {
                     "name": "support-agent",
                     "environment": "development",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {"plan": {"type": "string", "default": "free"}},
-                    },
+                    "parameters": schema,
                     "concurrency": 10,
                     "timeoutMs": 120000,
                     "sticky": False,
                     "hooks": {"setup": False, "teardown": False},
+                    "inputSchema": schema,
+                    "inputSchemaHash": input_schema_hash(schema),
                 }
             ]
         finally:

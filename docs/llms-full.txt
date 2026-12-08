@@ -4887,7 +4887,7 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
 
 The fixtures for this example sit on the scenario as two parameters, `customers` and `orders`. Add them in the scenario editor with **+ Fixture** and **Other name**, or paste them in **View as JSON**: see the [hybrid cookbook](/cookbooks/scenario-testing-hybrid#3-write-the-scenario-its-fixtures-and-the-suite-in-the-platform), which also has the REST call for a script. LangWatch checks every `$ref` before the run starts, and the order the scenario declares them in is the order setup creates them in.
 
-A connected agent cannot declare fixture types yet, so LangWatch fills in no schema defaults for it: `run.fixtures` holds each fixture as the scenario set it, and your setup applies its own defaults. Saving the scenario still checks a fixture against a connector of the project that declares the same name, if there is one.
+LangWatch fills in no schema defaults for a connected agent's fixtures: `run.fixtures` holds each fixture as the scenario set it, and your setup applies its own defaults. Saving the scenario still checks a fixture against a connector of the project that declares the same name, if there is one. To declare the inputs themselves in your code, see [How do I declare setup inputs in code](#how-do-i-declare-setup-inputs-in-code).
 
 ### Recommended: one generic setup
 
@@ -4915,6 +4915,73 @@ In Python, a hook's keyword arguments join the agent's run parameters. If the ag
 
 <Note>
   In the Python SDK, `state` is a reserved turn field. Do not name a run parameter `state`: the argument receives the scenario state, and the name is not registered as a parameter.
+</Note>
+
+## How do I declare setup inputs in code
+
+Declare the inputs in the code that runs the agent: a zod object as `parameters` in TypeScript, typed keyword arguments in Python. An input can be a plain value, an entity (a zod object or a pydantic model) or a list of entities, each field with its own default. There is no separate config to keep in step with the code: the code is the declaration.
+
+<CodeGroup>
+
+```typescript TypeScript
+import { connectAgent } from "langwatch/agent";
+import { z } from "zod";
+
+import { runSupportAgent } from "./support-agent";
+
+const Customer = z.object({
+  name: z.string(),
+  tier: z.enum(["free", "gold"]).default("free"),
+});
+
+const supportAgent = connectAgent(
+  {
+    name: "support-agent",
+    parameters: z.object({
+      region: z.enum(["eu", "us"]).default("eu"),
+      customers: z.array(Customer).default([]),
+    }),
+  },
+  async ({ messages, params }) => {
+    // params.region is "eu" or "us"; every customer in params.customers has a tier
+    return await runSupportAgent({ messages, region: params.region });
+  },
+);
+```
+
+```python Python
+from typing import Literal
+
+from pydantic import BaseModel
+
+import langwatch
+
+from support_agent import run_support_agent
+
+
+class Customer(BaseModel):
+    name: str
+    tier: Literal["free", "gold"] = "free"
+
+
+@langwatch.connect_agent(name="support-agent")
+async def support_agent(
+    messages: list[dict],
+    region: Literal["eu", "us"] = "eu",
+    customers: list[Customer] | None = None,
+) -> str:
+    # customers arrive as Customer models, each with a tier
+    return await run_support_agent(messages, region=region)
+```
+
+</CodeGroup>
+
+When the agent connects, the SDK sends these declarations to LangWatch as one JSON Schema, the agent's input schema, with a hash that tells LangWatch when it changed. In Python, a hook's keyword arguments join the schema too. The SDK fills each entity's defaults before your code runs, so a customer passed without a `tier` reaches your code with `"free"`.
+
+<Note>
+  LangWatch stores the input schema but does not use it yet. A run still sends only plain values (text, numbers and booleans) as parameters, and entities still reach setup as `run.fixtures`, as described above. A scenario form built from the schema, checks against it, and entity values sent to your parameters come in later releases.
+
+  A schema LangWatch would refuse, one over 64 KiB, nested more than 64 levels deep, or that refers to itself (a recursive model, for example), is left out with a warning, and the agent connects with its plain parameters as before. Sending the input schema needs the `langwatch` SDK release after 3.1.0 (TypeScript) or 2.2.0 (Python).
 </Note>
 
 ## What do the agent, the simulated user and the judge see

@@ -64,6 +64,9 @@ class AgentRegistration(TypedDict):
     timeoutMs: NotRequired[int]
     sticky: NotRequired[bool]
     hooks: NotRequired[AgentHooks]
+    # The setup inputs as one JSON Schema object and its `sha256:` hash (ADR-226).
+    inputSchema: NotRequired[dict[str, Any]]
+    inputSchemaHash: NotRequired[str]
 
 
 class RegisterFrame(TypedDict):

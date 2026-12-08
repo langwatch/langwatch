@@ -2,13 +2,14 @@
 
 The decorator reads the function signature once. The six turn fields are
 passed by declared name; every other parameter is a run parameter, typed by
-its annotation and defaulted by its default value. The schema this module
-builds is the `parameters` object of the `register` frame.
+its annotation and defaulted by its default value. The schemas this module
+builds are the `parameters` and `inputSchema` objects of the `register` frame.
 """
 
 from __future__ import annotations
 
 import enum
+import hashlib
 import inspect
 import json
 import types
@@ -32,6 +33,10 @@ TURN_FIELDS = ("messages", "new_messages", "thread_id", "session", "state", "tra
 
 STATE_MAX_BYTES = 64 * 1024
 """The cap on a scenario hook's state and on teardown's returned object (ADR-180)."""
+
+INPUT_SCHEMA_MAX_BYTES = 64 * 1024
+INPUT_SCHEMA_MAX_DEPTH = 64
+"""The caps register applies to an input schema, the root counted as one level (ADR-226)."""
 
 _JSON_TYPES: dict[Any, str] = {
     str: "string",
@@ -197,6 +202,9 @@ class ParameterSpec:
     options: list[Any] | None = None
     schema: dict[str, Any] = field(default_factory=dict)
     _adapter: TypeAdapter[Any] | None = field(default=None, repr=False)
+    # Set when pydantic describes the annotation (a model, a list): the input
+    # schema then generates it with every other such parameter, sharing `$defs`.
+    _input_adapter: TypeAdapter[Any] | None = field(default=None, repr=False)
 
     @property
     def required(self) -> bool:
@@ -259,10 +267,13 @@ def _jsonable(value: Any) -> Any:
         return str(value)
 
 
-def _property_schema(annotation: Any, *, param: Param | None) -> dict[str, Any]:
-    """The JSON Schema property for one annotation."""
+def _property_schema(
+    annotation: Any, *, param: Param | None
+) -> tuple[dict[str, Any], bool]:
+    """The JSON Schema property for one annotation, and whether pydantic described it."""
     schema: dict[str, Any] = {}
     options: list[Any] | None = None
+    described = False
 
     if annotation is inspect.Parameter.empty or annotation is Any:
         schema["type"] = "string"
@@ -275,6 +286,7 @@ def _property_schema(annotation: Any, *, param: Param | None) -> dict[str, Any]:
     else:
         try:
             schema = dict(TypeAdapter(annotation).json_schema())
+            described = True
         except Exception:
             schema = {"type": "string"}
 
@@ -287,13 +299,13 @@ def _property_schema(annotation: Any, *, param: Param | None) -> dict[str, Any]:
         schema["enum"] = options
     if param is not None and param.description:
         schema["description"] = param.description
-    return schema
+    return schema, described
 
 
 def _spec_from_annotation(*, name: str, annotation: Any, default: Any) -> ParameterSpec:
     base, param = _unwrap_annotated(annotation)
     inner, _ = _unwrap_optional(base)
-    schema = _property_schema(inner, param=param)
+    schema, described = _property_schema(inner, param=param)
     if default is not MISSING:
         schema["default"] = _jsonable(default)
     adapter: TypeAdapter[Any] | None = None
@@ -310,6 +322,7 @@ def _spec_from_annotation(*, name: str, annotation: Any, default: Any) -> Parame
         options=list(param.options) if param and param.options is not None else None,
         schema=schema,
         _adapter=adapter,
+        _input_adapter=adapter if described else None,
     )
 
 
@@ -385,6 +398,38 @@ class AgentSignature:
             schema["required"] = required
         return schema
 
+    def input_schema(self) -> dict[str, Any]:
+        """The `inputSchema` of the register frame: one object schema (ADR-226).
+
+        Parameters pydantic describes are generated together, so a model they
+        share sits once in the root `$defs` and every `$ref` resolves from the
+        root. Every other property is the one `json_schema` sends.
+        """
+        structured = {
+            name: spec._input_adapter
+            for name, spec in self.parameters.items()
+            if spec._input_adapter is not None
+        }
+        generated, definitions = TypeAdapter.json_schemas(
+            [(name, "validation", adapter) for name, adapter in structured.items()]
+        )
+        properties: dict[str, Any] = {}
+        for name, spec in self.parameters.items():
+            if name not in structured:
+                properties[name] = dict(spec.schema)
+                continue
+            declared = {
+                key: spec.schema[key] for key in _DECLARED_KEYS if key in spec.schema
+            }
+            properties[name] = {**generated[(name, "validation")], **declared}
+        schema: dict[str, Any] = {"type": "object", "properties": properties}
+        required = [name for name, spec in self.parameters.items() if spec.required]
+        if required:
+            schema["required"] = required
+        if "$defs" in definitions:
+            schema["$defs"] = definitions["$defs"]
+        return schema
+
     def resolve_parameters(self, supplied: Mapping[str, Any]) -> dict[str, Any]:
         """Validated values for every declared parameter.
 
@@ -403,6 +448,117 @@ class AgentSignature:
             else:
                 resolved[name] = spec.default
         return resolved
+
+
+_DECLARED_KEYS = ("enum", "description", "default")
+"""What the signature adds to a pydantic-described property: `Param` and the default."""
+
+
+def _canonical_json(value: Any) -> str:
+    """Sorted keys and no spaces, the way `JSON.stringify` measures a sorted object."""
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+
+
+def input_schema_hash(schema: Mapping[str, Any]) -> str:
+    """`sha256:<hex>` of the schema's canonical JSON: a hint that it changed, never checked."""
+    digest = hashlib.sha256(_canonical_json(schema).encode("utf-8")).hexdigest()
+    return f"sha256:{digest}"
+
+
+def _nests_deeper_than(value: Any, limit: int) -> bool:
+    pending: list[tuple[Any, int]] = [(value, 1)]
+    while pending:
+        node, depth = pending.pop()
+        if isinstance(node, Mapping):
+            children: Any = node.values()
+        elif isinstance(node, list):
+            children = node
+        else:
+            continue
+        if depth > limit:
+            return True
+        pending.extend((child, depth + 1) for child in children)
+    return False
+
+
+def _references(node: Any) -> list[str]:
+    found: list[str] = []
+    pending = [node]
+    while pending:
+        current = pending.pop()
+        if isinstance(current, list):
+            pending.extend(current)
+        elif isinstance(current, Mapping):
+            for key, child in current.items():
+                if key == "$ref" and isinstance(child, str):
+                    found.append(child)
+                else:
+                    pending.append(child)
+    return found
+
+
+_DEFS_POINTER = "#/$defs/"
+
+
+def _recursive_definition(schema: Mapping[str, Any]) -> str | None:
+    """Where the schema refers to itself: `#`, or a `$defs` entry that reaches itself."""
+    if "#" in _references(schema):
+        return "#"
+    definitions = schema.get("$defs")
+    if not isinstance(definitions, Mapping):
+        return None
+    edges = {
+        name: [
+            ref[len(_DEFS_POINTER) :]
+            for ref in _references(definition)
+            if ref.startswith(_DEFS_POINTER)
+        ]
+        for name, definition in definitions.items()
+    }
+    closed: set[str] = set()
+
+    def reaches_itself(name: str, open_names: set[str]) -> bool:
+        if name in open_names:
+            return True
+        if name in closed:
+            return False
+        open_names.add(name)
+        cyclic = any(reaches_itself(after, open_names) for after in edges.get(name, ()))
+        open_names.discard(name)
+        closed.add(name)
+        return cyclic
+
+    cyclic = next((name for name in edges if reaches_itself(name, set())), None)
+    return None if cyclic is None else f"{_DEFS_POINTER}{cyclic}"
+
+
+def input_schema_problem(schema: Mapping[str, Any]) -> str | None:
+    """Why register would refuse the schema as `parameters_invalid`, or None.
+
+    Mirrors the platform's caps (ADR-226, "Schema blow-up"), so one recursive
+    model leaves out its agent's input schema instead of refusing every agent
+    of the process.
+    """
+    if _nests_deeper_than(schema, INPUT_SCHEMA_MAX_DEPTH):
+        return f"it nests more than {INPUT_SCHEMA_MAX_DEPTH} levels deep"
+    try:
+        size = len(_canonical_json(schema).encode("utf-8"))
+    except (TypeError, ValueError) as error:
+        return f"it is not JSON ({error})"
+    if size > INPUT_SCHEMA_MAX_BYTES:
+        return (
+            f"it is {size} bytes, over the {INPUT_SCHEMA_MAX_BYTES // 1024} KiB limit"
+        )
+    cycle = _recursive_definition(schema)
+    if cycle is not None:
+        return f"it refers to itself at {cycle}; recursive schemas are not accepted"
+    return None
 
 
 def _is_agent_call_annotation(annotation: Any, agent_call_type: type) -> bool:

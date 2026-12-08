@@ -159,6 +159,30 @@ describe("connectAgent()", () => {
 
         expect(seen).toEqual([{ plan: "free", tone: "formal" }]);
       });
+
+      /** @scenario "The SDK fills an entity's declared defaults before the agent's code runs" */
+      it("hands an entity to the schema uncoerced, which fills its defaults", async () => {
+        const seen: unknown[] = [];
+        const agent = connectAgent(
+          {
+            name: "zod-entity",
+            enabled: false,
+            parameters: z.object({
+              account: z
+                .object({ tier: z.string(), email: z.string().default("test@example.com") })
+                .optional(),
+            }),
+          },
+          async ({ params }) => {
+            seen.push(params.account);
+            return "ok";
+          },
+        );
+
+        await agent({ messages: [], params: { account: { tier: "gold" } } as never });
+
+        expect(seen).toEqual([{ tier: "gold", email: "test@example.com" }]);
+      });
     });
   });
 

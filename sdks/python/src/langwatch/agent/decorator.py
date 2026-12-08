@@ -30,6 +30,8 @@ from .schema import (
     ParameterConflict,
     analyze_signature,
     coerce_state,
+    input_schema_hash,
+    input_schema_problem,
     merge_parameters,
 )
 
@@ -232,6 +234,9 @@ class ConnectedAgent:
         self.scenario = ScenarioHooks(self)
         self.refusal: str | None = None
         """Why this agent stays off the platform; the client skips it when set."""
+        self.input_schema: dict[str, Any] | None = None
+        """The setup inputs register sends (ADR-226); None when register would refuse them."""
+        self._read_input_schema()
         # `updated=()` drops the default `__dict__` merge. That merge runs
         # after the assignments above, so a decorated function that already
         # carries `name`, `timeout` or `environment` would replace the values
@@ -295,7 +300,29 @@ class ConnectedAgent:
             logger.warning(
                 "connect_agent: %s is not registered, %s", self.name, self.refusal
             )
+        else:
+            self._read_input_schema()
         refresh_registration(self)
+
+    def _read_input_schema(self) -> None:
+        """Build the input schema once per change of the parameter set.
+
+        A schema register would refuse is left out with one warning, so the
+        agent still registers, with its `parameters` alone, as before.
+        """
+        try:
+            schema: dict[str, Any] | None = self.run_parameters().input_schema()
+        except Exception as error:  # noqa: BLE001 - user types may raise anything; never crash the SDK
+            schema, problem = None, f"it could not be built ({error})"
+        else:
+            problem = input_schema_problem(schema)
+        self.input_schema = schema if problem is None else None
+        if problem is not None:
+            logger.warning(
+                "connect_agent: %s registers without an input schema, %s",
+                self.name,
+                problem,
+            )
 
     def run_parameters(self) -> AgentSignature:
         """The one run-parameter set of the agent and its hooks."""
@@ -318,6 +345,9 @@ class ConnectedAgent:
                 "teardown": "teardown" in self.hooks,
             },
         }
+        if self.input_schema is not None:
+            frame["inputSchema"] = self.input_schema
+            frame["inputSchemaHash"] = input_schema_hash(self.input_schema)
         return frame
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
