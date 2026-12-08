@@ -16,6 +16,7 @@ import {
   AVAILABLE_EVALUATORS,
   type EvaluatorApi,
   type EvaluatorTypes,
+  PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
   isNativeEvaluatorType,
 } from "@langwatch/evaluator-contract";
@@ -32,7 +33,6 @@ import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-serv
 import { traceEvaluationOf } from "../../../rules/evaluation-trace-evaluations.rules.ts";
 import { type EvaluatorInstallEnvironment } from "../../../rules/evaluator-availability-service.rules.ts";
 import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
-import { PII_DETECTION_EVALUATOR } from "../../../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationDataService } from "../../../services/evaluation-data.service.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";

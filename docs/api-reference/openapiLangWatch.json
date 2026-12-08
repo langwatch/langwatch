@@ -11155,6 +11155,18 @@
                             "setup",
                             "teardown"
                           ]
+                        },
+                        "inputSchema": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "inputSchemaHash": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
                         }
                       },
                       "required": [

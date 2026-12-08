@@ -1,6 +1,10 @@
 import {
+  agentInputSchemaOf,
   findLinkedWorkflowIds,
+  inputSchemaFixtureTypes,
+  inputSchemaParameters,
   type Agent,
+  type AgentInputSchema,
   type AgentType,
   type AgentWithFields,
   type ConnectedAgentConfig,
@@ -16,15 +20,31 @@ import {
   scenarioParameterDefinitionSchema,
 } from "@langwatch/scenario-contract";
 
+type StoredAgent = { type?: AgentType | null; config: unknown };
+
 /**
- * The run parameters an agent declares: a connected agent's from its code, as stored, an authored
- * agent's from `runParameters` in its config, read per entry: one this version cannot read (its
- * config holds only scalar defaults), a repeated name or a secret is dropped. Voice declares none.
+ * Every input an agent declares, as one schema (ADR-226): its run parameters and a connector's
+ * fixture types. A connected agent's registered `inputSchema` is stored, not yet read here.
+ * @see modules/agent/specs/agent-input-schema.feature
  */
-export function declaredAgentParameters(agent: {
-  type?: AgentType | null;
-  config: unknown;
-}): ConnectedParameterDefinition[] {
+export function readAgentInputSchema(agent: StoredAgent): AgentInputSchema {
+  return agentInputSchemaOf({
+    parameters: storedAgentParameters(agent),
+    fixtureTypes: agent.type === "connector" ? readConnectorFixtureTypes(agent.config) : [],
+  });
+}
+
+/** The run parameters an agent declares, read through its input schema. */
+export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
+  return inputSchemaParameters(readAgentInputSchema(agent));
+}
+
+/**
+ * The run parameters as stored: a connected agent's from its code, as stored, an authored agent's
+ * from `runParameters` in its config, read per entry: one this version cannot read (its config
+ * holds only scalar defaults), a repeated name or a secret is dropped. Voice declares none.
+ */
+function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
   if (agent.type === "voice" || !isRecord(agent.config)) return [];
   if (agent.type === "connected") {
     const { parameters } = agent.config as Partial<ConnectedAgentConfig>;
@@ -45,14 +65,11 @@ export function declaredAgentParameters(agent: {
 }
 
 /**
- * The fixture types a Scenario Connector declares, read per entry: an unreadable entry, a repeated
- * name or one its run parameters also declare is dropped. Every other kind declares none.
+ * The fixture types a Scenario Connector declares, read through its input schema: an unreadable
+ * entry, a repeated name or one its run parameters also declare is dropped. Other kinds have none.
  */
-export function declaredAgentFixtureTypes(agent: {
-  type?: AgentType | null;
-  config: unknown;
-}): ConnectorFixtureType[] {
-  return agent.type === "connector" ? readConnectorFixtureTypes(agent.config) : [];
+export function declaredAgentFixtureTypes(agent: StoredAgent): ConnectorFixtureType[] {
+  return inputSchemaFixtureTypes(readAgentInputSchema(agent));
 }
 
 /**

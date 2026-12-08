@@ -34,6 +34,10 @@ type ClientOptions struct {
 	UserAgent string
 }
 
+// The control plane stops each guardrail itself, the longest at 15 s; waiting a
+// second more lets its limit and the guardrail's failure mode decide (ADR-213).
+const guardrailCheckTimeout = 16 * time.Second
+
 // GuardrailTimeouts configures per-direction budgets for guardrail evaluation.
 type GuardrailTimeouts struct {
 	Pre         time.Duration
@@ -72,10 +76,10 @@ func NewClient(opts ClientOptions) *Client {
 		opts.Logger = zap.NewNop()
 	}
 	if opts.GuardrailTimeouts.Pre == 0 {
-		opts.GuardrailTimeouts.Pre = 5 * time.Second
+		opts.GuardrailTimeouts.Pre = guardrailCheckTimeout
 	}
 	if opts.GuardrailTimeouts.Post == 0 {
-		opts.GuardrailTimeouts.Post = 5 * time.Second
+		opts.GuardrailTimeouts.Post = guardrailCheckTimeout
 	}
 	if opts.GuardrailTimeouts.StreamChunk == 0 {
 		opts.GuardrailTimeouts.StreamChunk = 50 * time.Millisecond

@@ -118,9 +118,9 @@ describe("given a single call that timed out being retried as its breaker's prob
 });
 
 describe("given an evaluator check whose caller waits", () => {
-  describe("when the try after a cool-down is throttled, and its retry too", () => {
-    /** @scenario "A throttled check is tried once more at once and leaves the breaker alone" */
-    it("makes two tries with no wait and gives the probe back", async () => {
+  describe("when the try after a cool-down is throttled and the caller then stops", () => {
+    /** @scenario "Throttles never open the breakers of checks" */
+    it("leaves the probe to the next call and does not take it again", async () => {
       let clock = 0;
       const breakers = PiiRedactionModelBreakersService.create({ now: () => clock });
       const retry = PiiRedactionModelRetryService.create({
@@ -131,19 +131,20 @@ describe("given an evaluator check whose caller waits", () => {
       clock += MODEL_CALL_RULES.single.coolDownMs;
       const probe = breakers.admit("single");
       if (probe === "refused") throw new Error("expected a probe");
-      let attempts = 0;
+      const caller = new AbortController();
 
-      await retry.run({
+      const { retried } = await retry.run({
         kind: "single",
         admission: probe,
         rules: SINGLE_CALL_RULES.evaluation,
+        signal: caller.signal,
         attempt: async () => {
-          attempts += 1;
+          setTimeout(() => caller.abort(), 0);
           return { kind: "failed", verdict: "throttled" };
         },
       });
 
-      expect(attempts).toBe(2);
+      expect(retried).toBe(false);
       expect(breakers.admit("single")).toMatchObject({ kind: "probe" });
       expect(breakers.admit("single")).toBe("refused");
     });

@@ -287,6 +287,7 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
       textOf: () => "June 12",
       piiRedactionLevel: "STRICT",
       signal: new AbortController().signal,
+      context: "split",
     });
 
     expect(

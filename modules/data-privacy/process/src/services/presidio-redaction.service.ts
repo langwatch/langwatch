@@ -7,6 +7,7 @@ import {
   type AttemptVerdict,
   attemptVerdictOf,
   failureOutcomeOf,
+  type PieceCallContext,
   withErrorDetail,
 } from "../rules/pii-redaction-model.rules.ts";
 import type {
@@ -169,8 +170,8 @@ export class PresidioRedactionService {
   }
 
   /**
-   * The service's raw answer per piece of a split span (ADR-207): its findings and its own masked
-   * text, sent as a split call on the one channel. Aborted by `signal` or at the time cap; any
+   * The service's raw answer per piece of a cut text (ADR-207): its findings and its own masked
+   * text, sent under `context` on the one channel. Aborted by `signal` or at the time cap; any
    * refusal, a missing result or a channel that cannot split throws.
    */
   async answers<Piece>(input: {
@@ -182,6 +183,8 @@ export class PresidioRedactionService {
     minThreshold?: number | undefined;
     projectId?: string | undefined;
     signal: AbortSignal;
+    /** Whose piece it is, as the channel names the call. */
+    context: PieceCallContext;
     /** The caller may run its calls one at a time, so a channel that cannot split takes them. */
     oneAtATime?: boolean | undefined;
   }): Promise<{ piece: Piece; findings: unknown; anonymized: unknown }[]> {
@@ -199,7 +202,9 @@ export class PresidioRedactionService {
       projectId: input.projectId,
       signal: input.signal,
       send: (request) =>
-        canSplit(channel) ? channel.detect(request, { context: "split" }) : channel.detect(request),
+        canSplit(channel)
+          ? channel.detect(request, { context: input.context })
+          : channel.detect(request),
     });
     this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
     if (outcome.kind === "not_configured") throw new Error("the model is not configured");

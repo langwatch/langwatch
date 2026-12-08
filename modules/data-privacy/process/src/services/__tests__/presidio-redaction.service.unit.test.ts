@@ -70,6 +70,7 @@ function askPieces(service: PresidioRedactionService) {
     textOf: (piece) => piece,
     piiRedactionLevel: "STRICT",
     signal: new AbortController().signal,
+    context: "split",
   });
 }
 

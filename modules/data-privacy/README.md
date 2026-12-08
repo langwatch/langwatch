@@ -129,6 +129,13 @@ organization.
   do not rebuild the model's own masked text, sends the whole batch to Presidio as `unplaceable`.
   The batch is billed once on its characters. With a model reached over HTTP, or the flag off, it
   stays `too_long`; a split flag that cannot be read is `routing_error`.
+- **Evaluator checks.** A PII evaluator or guardrail check is one model call up to 1,000 characters
+  (`PII_EVALUATION_PIECE_CHARACTERS`). A longer one is cut into pieces of that size that overlap by
+  200 and run at the same time, because a caller waits for it (ADR-213). Its calls are the `check`
+  context of `MODEL_CALL_RULES`: 40 slots per process, at most 10 at once for one check, and a breaker
+  of their own, so a guardrail never waits for a long trace span. A model reached over HTTP takes one
+  request at a time, so there a check is one call up to 8,000 characters, then pieces of 4,000 one
+  after another. A check is billed once on its characters, and never goes to Presidio.
 - **Repeated long texts.** A process keeps the model's clearing of each text of 2,000 characters
   or more for ten minutes, so a system prompt sent on every call is analysed once per process
   (ADR-207 decision 14). The span is still billed on all its characters, its usage line counts the
@@ -139,7 +146,8 @@ organization.
   to 30 s, until it is answered or has waited 2 minutes in all (`SINGLE_CALL_RULES`); then it goes
   to Presidio as `throttled`. Other batches keep going to the model. A throttled piece of a split
   batch waits the same way (`SPLIT_RUN_RULES`), until it is answered or the batch's 15 minutes end.
-  An evaluator check, or a piece of one, is sent once more at once, then fails as `throttled`.
+  An evaluator check, or a piece of one, waits 250 to 500 ms, doubling up to 4 to 8 s, until it is
+  answered or its caller's deadline passes; then the check fails as `timeout`.
 - **Cool-down after a timeout.** When a batch's single model call times out, the process skips the
   model for 2 minutes (`MODEL_CALL_RULES`): every routed batch goes straight
   to Presidio, logged and counted as `breaker_open`. Then one batch tries the model while the
@@ -152,5 +160,6 @@ organization.
   Over HTTP (`PII_REDACTION_MODEL_ENDPOINT`) a throttle cannot be told from other refusals, so it
   gets their one retry and no wait.
   Split calls have a breaker of their own, opened only by eight timeouts or throttles in a row, for 1 minute. A
-  long batch that meets it open waits for the next probe within its 15 minutes; an evaluator check
-  fails as `breaker_open`.
+  long batch that meets it open waits for the next probe within its 15 minutes. The pieces of evaluator
+  checks have a third breaker, opened by eight timeouts and never by a throttle, also for 1 minute; a
+  check that meets it open fails as `breaker_open`.
