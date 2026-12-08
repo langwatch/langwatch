@@ -121,8 +121,8 @@ organization.
   answers are merged by widest range (ADR-207). A cut inside a run with no whitespace (a long
   token, base64, minified JSON) repeats more: the next piece starts at the run's start where the
   run fits a piece, else 2,000 characters back, so any whitespace-free value of up to 2,000
-  characters across a cut is seen whole by one piece (ADR-207 v13), unless that piece would be
-  one the model could reshape. Split calls go to the same endpoint as single calls, each naming
+  characters across a cut is seen whole by one piece (ADR-207 v13). Where that piece would be
+  one the model could reshape, it starts up to 8 characters later, else 200 back as before. Split calls go to the same endpoint as single calls, each naming
   its context; what differs by context sits in one table, `MODEL_CALL_RULES`. A process runs
   eight split calls at once. Every call waits for a slot of its own, so long batches
   take turns and a short one is not held back by a long one. A piece that times out or is refused
@@ -136,10 +136,10 @@ organization.
   stays `too_long`; a split flag that cannot be read is `routing_error`.
 - **Evaluator checks.** A PII evaluator or guardrail check is one model call up to 1,000 characters
   (`PII_EVALUATION_PIECE_CHARACTERS`). A longer one is cut into pieces of that size that overlap by
-  200 (up to 500 at a cut inside a whitespace-free run) and run at the same time, because a caller
-  waits for it (ADR-213). Its calls are the `check` context of `MODEL_CALL_RULES`: 40 slots per process, at most 10 at once for one check, and a breaker
-  of their own, so a guardrail never waits for a long trace span. A model reached over HTTP takes one
-  request at a time, so there a check is one call up to 8,000 characters, then pieces of 4,000 one
+  200, a cut inside a whitespace-free run included, and run at the same time, because a caller
+  waits for it (ADR-213). Its calls are the `check` context of `MODEL_CALL_RULES`: 40 slots per
+  process, at most 10 at once for one check, and a breaker of their own, so a guardrail never
+  waits for a long trace span. A model reached over HTTP takes one request at a time, so there a check is one call up to 8,000 characters, then pieces of 4,000 one
   after another. A check is billed once on its characters, and never goes to Presidio.
 - **Repeated long texts.** A process keeps the model's clearing of each text of 2,000 characters
   or more for ten minutes, so a system prompt sent on every call is analysed once per process

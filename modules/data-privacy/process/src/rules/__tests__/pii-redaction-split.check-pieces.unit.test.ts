@@ -7,13 +7,10 @@ import { describe, expect, it } from "vitest";
 import { filler, isPythonSpace } from "../../services/__tests__/pii-redaction-split.fixture.ts";
 import {
   PII_EVALUATION_PIECE_CHARACTERS,
-  piecePlacementOf,
   planEvaluationText,
 } from "../pii-redaction-split.rules.ts";
 
 const OVERLAP = 200;
-/** A cut inside a run of non-whitespace repeats half a piece (ADR-207 v13). */
-const HARD_CUT_OVERLAP = PII_EVALUATION_PIECE_CHARACTERS / 2;
 
 function piecesOf(text: string, { splitting = true }: { splitting?: boolean } = {}) {
   const plan = planEvaluationText({ text, splitting });
@@ -114,19 +111,10 @@ describe("planEvaluationText", () => {
       }
     });
 
-    /** @scenario "A value across a cut is whole in one piece of a check" */
-    it("starts no piece on a whole JSON value with backslashes, where the 200 overlap was placeable", () => {
-      const text = `${filler(359)} ${JSON.stringify({ k: `C:\\a${"b".repeat(700)}` })}`;
-
-      for (const slice of slicesOf(text)) expect(piecePlacementOf(slice)).toBe("placeable");
-      expectSendable(text);
-    });
-
-    /** @scenario "A value across a cut is whole in one piece of a check" */
-    it("repeats half a piece at each cut of a text with no spaces, so a token across it is whole", () => {
+    it("repeats 200 characters at each cut of a text with no spaces", () => {
       const text = "x".repeat(5_000);
 
-      expect(overlapsOf(text)).toEqual(overlapsOf(text).map(() => HARD_CUT_OVERLAP));
+      expect(overlapsOf(text)).toEqual(overlapsOf(text).map(() => OVERLAP));
       expect(piecesOf(text)[0]).toMatchObject({ start: 0, end: 1_000 });
       expect(piecesOf(text).at(-1)?.end).toBe(5_000);
       expectSendable(text);

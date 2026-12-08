@@ -374,6 +374,24 @@ describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13
   });
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("starts a few characters on where the half-piece start would make the piece a JSON string", () => {
+    // From 2,000, the half-piece start, to the text's end is one JSON string literal (pre_json),
+    // and the token starts before 3,800, where the 200-character overlap would start.
+    const unit = String.raw`\"k\":\"v\",`;
+    const value = longToken(262);
+    const text = `${"x".repeat(2_000)}"${unit.repeat(145)}${value}${unit.repeat(80)}"`;
+    const texts = [text, "y ".repeat(2_500)];
+    const pieces = splitCalls(texts).flatMap((call) => call.pieces);
+    const answers: PieceAnswer[] = pieces.map((piece) =>
+      answerOf({ text: texts[piece.text]!, value, piece }),
+    );
+
+    expect(piecePlacementOf(text.slice(2_000))).toBe("pre_json");
+    expect(text.indexOf(value)).toBeLessThan(PIECE - 200);
+    expect(clearedTextsOf({ texts, answers })).toEqual([text.replace(value, LOCATION), null]);
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
   it("ends a 1,000,000-character text with no whitespace in pieces that move half a piece at least", () => {
     const text = "x".repeat(1_000_000);
     const pieces = cutPiecesOf(text);

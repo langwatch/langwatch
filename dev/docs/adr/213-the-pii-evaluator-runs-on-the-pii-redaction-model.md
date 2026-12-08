@@ -47,8 +47,7 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    the bill, so an emoji outside the basic plane counts as two. Up to 1,000 characters is one call under the
    single-call breaker. A longer text is cut by ADR-207's rules into pieces of at most 1,000
    characters with 200 of overlap, as many as it needs, sent at the same time (decision 9 has their
-   slots and breaker). Since 2026-12-08 (ADR-207 v13) a cut inside a run with no whitespace
-   repeats up to 500, so a long token across it is whole in one piece. A call waits in the slot queue while every slot is taken, until the caller's deadline
+   slots and breaker). A call waits in the slot queue while every slot is taken, until the caller's deadline
    (the guardrail's deadline, the evaluation's signal) or at most 5 minutes, the evaluator's
    timeout; then the check fails as `timeout`. A deadline the caller set says nothing about the
    model, so a call it cuts neither opens nor closes a breaker; a probe it cuts is given back, so
@@ -207,9 +206,6 @@ estimates from single calls.
 - **The compute** of a check is about the same. At 8,000 characters of prose the ten calls add up to about
   20 s with names against 22.6 s in one call, and 15 s without names against 13.7 s.
 - **500 was rejected**: false names more than tripled.
-- **Note, 2026-12-08 (ADR-207 v13):** a cut inside a run with no whitespace now repeats up to 500
-  characters, not 200. Prose is cut at whitespace and keeps the counts above; a text with no
-  whitespace takes about twice the calls (8,000 characters: 15 instead of 10).
 
 ## Rationale / Trade-offs
 
