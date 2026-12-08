@@ -8,13 +8,17 @@ import {
   assertPiiModelFindings,
   isPiiModelFindings,
 } from "../rules/pii-evaluation-on-model.rules.ts";
-import { failureOutcomeOf, SPLIT_RUN_RULES } from "../rules/pii-redaction-model.rules.ts";
+import {
+  type AttemptVerdict,
+  attemptVerdictOf,
+  failureOutcomeOf,
+  SPLIT_RUN_RULES,
+} from "../rules/pii-redaction-model.rules.ts";
 import {
   singleEvaluationOf,
   type SplitCall,
   splitEvaluationOf,
 } from "../rules/pii-redaction-split.rules.ts";
-import type { AttemptVerdict } from "./pii-redaction-model-retry.service.ts";
 import type {
   PiiRedactionSplitCallsService,
   SplitOutcome,
@@ -94,8 +98,7 @@ export class PiiEvaluationAttemptsService {
       if (deadline.aborted)
         return { kind: "failed", reason: "timeout", verdict: "unblamed", error };
       const reason = failureOutcomeOf(error);
-      const verdict = reason === "error" ? "refusal" : "unavailable";
-      return { kind: "failed", reason, verdict, error };
+      return { kind: "failed", reason, verdict: attemptVerdictOf(reason), error };
     }
   }
 

@@ -5,6 +5,8 @@ import {
   failureOutcomeOf,
   MODEL_CALL_RULES,
   type SplitRunRules,
+  throttleWaitMsOf,
+  type ThrottleWaits,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
   PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS,
@@ -84,6 +86,8 @@ type SplitRun = {
   ended: boolean;
   dispatched: boolean;
   retried: boolean;
+  /** Pieces whose last call was throttled and that were not sent again yet. */
+  readonly throttled: Set<SplitCall>;
   /** Workers the open breaker holds back now. */
   heldByBreaker: number;
   /** Aborts at the deadline: calls in flight stop, and their failure blames nothing. */
@@ -174,6 +178,7 @@ export class PiiRedactionSplitCallsService {
         ended: false,
         dispatched: false,
         retried: false,
+        throttled: new Set(),
         heldByBreaker: 0,
         deadline,
         over,
@@ -216,13 +221,15 @@ export class PiiRedactionSplitCallsService {
         return endIfAnswered(run);
       }
       if (outcome.kind === "failed") failures.push(outcome);
+      if (outcome.kind === "failed" && outcome.reason === "throttled") run.throttled.add(splitCall);
       await this.#waitOrEnd({ run, outcome, failures });
     }
   }
 
   /**
-   * What an unanswered try leads to: the wait before the next one, or the run's end. An open
-   * breaker ends an evaluator check; a redaction span waits for it, which is not a try.
+   * What an unanswered call leads to: the wait before the next one, or the run's end. A redaction
+   * span waits for a full model and for an open breaker, and neither uses up a try. An evaluator
+   * check waits for neither: a throttle uses up a try, and an open breaker ends it.
    */
   async #waitOrEnd({
     run,
@@ -233,12 +240,17 @@ export class PiiRedactionSplitCallsService {
     outcome: FailedCall | UnsentCall;
     failures: readonly FailedCall[];
   }): Promise<void> {
+    const { triesPerPiece, throttleWaits, waitsForBreaker } = run.rules;
     if (outcome.kind === "failed") {
-      if (failures.length >= run.rules.triesPerPiece) return run.end(failedRun({ run, failures }));
-      if (outcome.reason === "throttled") await throttleWait({ run, failures: failures.length });
+      const throttles = failures.filter(({ reason }) => reason === "throttled").length;
+      if (throttleWaits && outcome.reason === "throttled") {
+        return throttleWait({ run, waits: throttleWaits, throttles });
+      }
+      const tries = throttleWaits ? failures.length - throttles : failures.length;
+      if (tries >= triesPerPiece) run.end(failedRun({ run, failures }));
       return;
     }
-    if (outcome.kind === "refused" && run.rules.waitsForBreaker) {
+    if (outcome.kind === "refused" && waitsForBreaker) {
       run.heldByBreaker++;
       await this.breakers.waitToAsk({ kind: "split", signal: run.over.signal });
       run.heldByBreaker--;
@@ -307,6 +319,7 @@ export class PiiRedactionSplitCallsService {
     const admission = this.breakers.admit("split");
     if (admission === "refused") return { kind: "refused" };
     run.dispatched = true;
+    run.throttled.delete(splitCall);
     if (isRetry) {
       run.retried = true;
       this.metrics.modelPressure("retry");
@@ -365,24 +378,40 @@ function failedRun({
   };
 }
 
-/** What held a run back as its deadline passed: the breaker, the slots, or its own calls. */
+/**
+ * What held a run back as its deadline passed: a full model, the breaker, the slots, or its own
+ * calls. A throttled piece is held by the full model until it is sent again, whether it waits,
+ * queues for a slot or meets the open breaker.
+ */
 function outcomeAtDeadline(run: SplitRun): SplitOutcome {
-  const unsent = run.dispatched ? "timeout" : "busy";
-  const reason = run.heldByBreaker > 0 ? "breaker_open" : unsent;
-  return { kind: "failed", reason, retried: run.retried, atDeadline: true };
+  return { kind: "failed", reason: reasonAtDeadline(run), retried: run.retried, atDeadline: true };
+}
+
+function reasonAtDeadline({ throttled, heldByBreaker, dispatched }: SplitRun): SplitFailureReason {
+  if (throttled.size > 0) return "throttled";
+  if (heldByBreaker > 0) return "breaker_open";
+  return dispatched ? "timeout" : "busy";
 }
 
 /** The wait before a throttled piece is sent again: doubling, jittered, over when the run is. */
-function throttleWait({ run, failures }: { run: SplitRun; failures: number }): Promise<void> {
-  const baseMs = run.rules.throttleWaitMs * 2 ** (failures - 1);
-  if (baseMs === 0 || run.ended) return Promise.resolve();
+function throttleWait({
+  run,
+  waits,
+  throttles,
+}: {
+  run: SplitRun;
+  waits: ThrottleWaits;
+  throttles: number;
+}): Promise<void> {
+  if (run.ended) return Promise.resolve();
+  const waitMs = throttleWaitMsOf({ waits, throttles, jitter: Math.random() });
   return new Promise((wake) => {
     const done = () => {
       clearTimeout(timer);
       run.over.signal.removeEventListener("abort", done);
       wake();
     };
-    const timer = setTimeout(done, baseMs * (1 + Math.random()));
+    const timer = setTimeout(done, waitMs);
     run.over.signal.addEventListener("abort", done, { once: true });
   });
 }

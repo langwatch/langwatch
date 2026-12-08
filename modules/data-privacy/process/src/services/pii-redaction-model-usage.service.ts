@@ -39,6 +39,7 @@ export type PiiRedactionModelUsage = Readonly<{
   findings: number;
   /** `held`: every text was cleared from an earlier answer, so nothing was sent. */
   outcome: "ok" | "held" | PiiRedactionModelFallbackReason;
+  /** From the first call to the end, the waits before further ones included. */
   durationMs: number;
   /** Texts cleared from an earlier answer and not sent (ADR-207 decision 14). */
   held?: number;
@@ -48,9 +49,9 @@ export type PiiRedactionModelUsage = Readonly<{
   errorName?: string;
   /** On an `error` or `unplaceable` only: which one it was. */
   detail?: PiiRedactionModelFallbackDetail;
-  /** The model was tried once more after a failure (ADR-207 v6); `outcome` is the first try's. */
+  /** The model was tried again after a failure; a fallback's `outcome` is the first try's. */
   retried?: boolean;
-  /** When the retry failed too: its own reason. */
+  /** When the last retry failed too: its own reason. */
   retryOutcome?: PiiRedactionModelFallbackReason;
 }>;
 

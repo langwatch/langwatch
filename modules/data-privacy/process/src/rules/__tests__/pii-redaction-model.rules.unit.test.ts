@@ -5,6 +5,8 @@ import {
   batchCharactersOf,
   batchSizeOf,
   MODEL_CALL_RULES,
+  SINGLE_CALL_RULES,
+  SPLIT_RUN_RULES,
   piiRedactionModelTargetOf,
 } from "../pii-redaction-model.rules.ts";
 import { planSpan } from "../pii-redaction-split.rules.ts";
@@ -69,8 +71,32 @@ describe("MODEL_CALL_RULES", () => {
   /** @scenario "The split breaker opens after eight failed calls in a row, not after one slow call" */
   it("holds every per-context rule: a single call unlimited, split calls eight slots and eight failures", () => {
     expect(MODEL_CALL_RULES).toEqual({
-      single: { slots: null, failuresToOpen: 1 },
-      split: { slots: 8, failuresToOpen: 8 },
+      single: { slots: null, failuresToOpen: 1, coolDownMs: 120_000 },
+      split: { slots: 8, failuresToOpen: 8, coolDownMs: 60_000 },
+    });
+  });
+});
+
+describe("SINGLE_CALL_RULES", () => {
+  /** @scenario "A throttled short batch waits and is sent again until the model answers it" */
+  it("lets a redaction batch wait two minutes for room and an evaluator check not at all", () => {
+    expect(SINGLE_CALL_RULES).toEqual({
+      redaction: { throttleWaits: { firstMs: 1_000, longestMs: 15_000, totalMs: 120_000 } },
+      evaluation: { throttleWaits: null },
+    });
+  });
+});
+
+describe("SPLIT_RUN_RULES", () => {
+  /** @scenario "A throttled piece waits for room and uses up none of its tries" */
+  it("lets a redaction piece wait for room and an evaluator piece not at all", () => {
+    expect(SPLIT_RUN_RULES).toEqual({
+      redaction: {
+        triesPerPiece: 3,
+        throttleWaits: { firstMs: 1_000, longestMs: 15_000 },
+        waitsForBreaker: true,
+      },
+      evaluation: { triesPerPiece: 2, throttleWaits: null, waitsForBreaker: false },
     });
   });
 });

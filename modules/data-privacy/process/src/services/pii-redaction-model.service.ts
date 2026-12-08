@@ -23,6 +23,7 @@ import {
   PII_REDACTION_MODEL_SPLIT_FLAG,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
   retryFieldsOf,
+  SINGLE_CALL_RULES,
   SPLIT_RUN_RULES,
   splitRetryFieldsOf,
 } from "../rules/pii-redaction-model.rules.ts";
@@ -109,7 +110,7 @@ export class PiiRedactionModelService {
   /** Evaluator and guardrail checks on the same model (ADR-213). */
   private readonly evaluation: PiiEvaluationModelService;
   private readonly model: PresidioRedactionService;
-  /** One more try of a failed single call, under its breaker (ADR-207 v6). */
+  /** A single call and its further tries, under its breaker (ADR-207 decision 15). */
   private readonly retry: PiiRedactionModelRetryService;
   /** The model's split calls over the process's split slots (ADR-207). */
   private readonly splitCalls: PiiRedactionSplitCallsService;
@@ -313,7 +314,7 @@ export class PiiRedactionModelService {
     return this.#clearSingle({ input, organizationId, priced, projectId, call });
   }
 
-  /** A batch of 8,000 characters or less in one call, as before ADR-207, retried once (v6). */
+  /** A batch of 8,000 characters or less: one call and its further tries (ADR-207 decision 15). */
   async #clearSingle({
     input,
     organizationId,
@@ -332,16 +333,17 @@ export class PiiRedactionModelService {
     if (admission === "refused") return this.#fellBack({ call, outcome: "breaker_open" });
 
     const startedAt = performance.now();
-    const tried = await this.retry.once({
+    const tried = await this.retry.run({
       kind: "single",
       admission,
+      rules: SINGLE_CALL_RULES.redaction,
       attempt: () => this.model.clearAttempt(input),
     });
     const { result } = tried;
     const durationMs = elapsedSince(startedAt);
     const line = { ...call, ...retryFieldsOf(tried) };
     if (result.kind === "failed") {
-      // A fallback is counted by its first failure; the retry's is `retryOutcome` (ADR-207 v6).
+      // A fallback is counted by its first failure; the last retry's is `retryOutcome`.
       const { reason, error } = tried.retried ? tried.first : result;
       return this.#fellBack({
         call: line,

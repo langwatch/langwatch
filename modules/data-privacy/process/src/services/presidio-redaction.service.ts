@@ -3,12 +3,16 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { canSplit, type PresidioChannel } from "../channels/presidio.channel.ts";
 import { clearingOfAnswer, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
-import { failureOutcomeOf, withErrorDetail } from "../rules/pii-redaction-model.rules.ts";
+import {
+  type AttemptVerdict,
+  attemptVerdictOf,
+  failureOutcomeOf,
+  withErrorDetail,
+} from "../rules/pii-redaction-model.rules.ts";
 import type {
   PiiAnalysisMethod,
   PiiAnalysisMetricsOtelService,
 } from "./pii-analysis-metrics-otel.service.ts";
-import type { AttemptVerdict } from "./pii-redaction-model-retry.service.ts";
 
 /** One batch for `clear`, as the redaction pass hands it over. */
 type PresidioClearInput = {
@@ -71,8 +75,8 @@ export class PresidioRedactionService {
   }
 
   /**
-   * One try of a clearing on the model (ADR-207 v6): answered, or why not and what that says of
-   * the model, for the caller to retry once.
+   * One try of a clearing on the model: answered, or why not and what that says of the model, for
+   * the caller to send it again or not (ADR-207 decision 15).
    */
   async clearAttempt(input: PresidioClearInput): Promise<SingleAttempt> {
     const startedAt = performance.now();
@@ -82,8 +86,7 @@ export class PresidioRedactionService {
       return { kind: "answered", cleared, findings, durationMs };
     } catch (error) {
       const reason = failureOutcomeOf(error);
-      const verdict = reason === "error" ? "refusal" : "unavailable";
-      return { kind: "failed", reason, verdict, error };
+      return { kind: "failed", reason, verdict: attemptVerdictOf(reason), error };
     }
   }
 
