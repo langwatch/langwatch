@@ -9,6 +9,14 @@ import { AgentParameterInvalidError, INPUT_SCHEMA_MAX_BYTES } from "@langwatch/a
 const REFERENCE_KEYWORDS = new Set(["$ref", "$dynamicRef", "$recursiveRef"]);
 /** Keywords holding values, not schemas: a `$ref` in them is a value link setup resolves. */
 const VALUE_KEYWORDS = new Set(["default", "examples", "const", "enum"]);
+/** Keywords mapping names to schemas: a key inside is a user's name, never a keyword. */
+const NAME_MAP_KEYWORDS = new Set([
+  "properties",
+  "patternProperties",
+  "$defs",
+  "definitions",
+  "dependentSchemas",
+]);
 
 /** A schema reference: the JSON Pointer it sits at, and the one it points to. */
 type SchemaReference = { at: string[]; target: string[] };
@@ -98,18 +106,25 @@ function following({
 /**
  * Every in-document JSON Pointer reference of a schema. One to another document, a value link or
  * a plain-name anchor (`#addr`) is skipped: the platform cannot resolve it, so cannot follow it.
+ * Inside a name map (`properties`, `$defs`, ...) `default` or `enum` is a name, so is walked.
  */
 function schemaReferences(schema: unknown): SchemaReference[] {
   const references: SchemaReference[] = [];
-  const pending: { node: unknown; at: string[] }[] = [{ node: schema, at: [] }];
+  const pending: { node: unknown; at: string[]; isNameMap: boolean }[] = [
+    { node: schema, at: [], isNameMap: false },
+  ];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const { node, at } = next;
+    const { node, at, isNameMap } = next;
     if (typeof node !== "object" || node === null) continue;
     for (const [key, child] of Object.entries(node)) {
       if (REFERENCE_KEYWORDS.has(key) && typeof child === "string" && isLocalPointer(child)) {
         references.push({ at, target: pointerSegments(child.slice(1)) });
-      } else if (!VALUE_KEYWORDS.has(key)) {
-        pending.push({ node: child, at: [...at, key] });
+      } else if (isNameMap || !VALUE_KEYWORDS.has(key)) {
+        pending.push({
+          node: child,
+          at: [...at, key],
+          isNameMap: !isNameMap && NAME_MAP_KEYWORDS.has(key),
+        });
       }
     }
   }

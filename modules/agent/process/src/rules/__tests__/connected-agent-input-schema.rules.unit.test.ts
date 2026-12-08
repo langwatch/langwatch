@@ -41,6 +41,20 @@ describe("assertStorableInputSchema", () => {
         schema: { type: "object", properties: { again: { $ref: "#" } } },
         closes: "#",
       },
+      {
+        how: "through a property named default",
+        schema: { type: "object", properties: { default: { $ref: "#" } } },
+        closes: "#",
+      },
+      {
+        how: "through a $defs entry named enum",
+        schema: {
+          type: "object",
+          properties: { status: { $ref: "#/$defs/enum" } },
+          $defs: { enum: { type: "object", properties: { next: { $ref: "#/$defs/enum" } } } },
+        },
+        closes: "#/$defs/enum",
+      },
     ])("refuses one that recurses $how, naming where the cycle closes", ({ schema, closes }) => {
       expect(() => assertStorableInputSchema(schema)).toThrow(AgentParameterInvalidError);
       expect(() => assertStorableInputSchema(schema)).toThrow(`refers to itself at ${closes}`);
@@ -61,6 +75,19 @@ describe("assertStorableInputSchema", () => {
           },
         },
         $defs: { User: { type: "object", properties: { role: { type: "string" } } } },
+      };
+
+      expect(() => assertStorableInputSchema(schema)).not.toThrow();
+    });
+  });
+
+  describe("given a property named default whose own default holds value links", () => {
+    it("accepts it, since a default's contents are values, not schemas", () => {
+      const schema = {
+        type: "object",
+        properties: {
+          default: { type: "array", default: [{ $ref: "users[0]" }, { $ref: "#" }] },
+        },
       };
 
       expect(() => assertStorableInputSchema(schema)).not.toThrow();
