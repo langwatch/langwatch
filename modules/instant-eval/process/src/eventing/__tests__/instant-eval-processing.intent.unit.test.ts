@@ -28,6 +28,7 @@ import {
   type InstantEvalRunExecutor,
   type InstantEvalSpend,
 } from "../instant-eval-processing.intent.ts";
+import { deliverFinishAfterOneBlink } from "./instant-eval-process.fixtures.ts";
 
 /** A handled refusal the outbox will not retry, shaped like the hosted judge being unreachable. */
 class UnreachableRefusal extends HandledError {
@@ -725,50 +726,6 @@ describe("given a plan refused by a customer-fault run-not-found error", () => {
   });
 });
 
-/** Only the finish write is configured: it fails on its first call, then lands. */
-function blinkingFinishCommands(): {
-  commands: InstantEvalOutcomeCommands;
-  recorded: Record<string, unknown>[];
-} {
-  const recorded: Record<string, unknown>[] = [];
-  let calls = 0;
-  const commands = createApiFixture<InstantEvalOutcomeCommands>(
-    {
-      recordFinished: async (args: Record<string, unknown>) => {
-        calls += 1;
-        if (calls === 1) throw new Error("bus is away");
-        recorded.push(args);
-
-        return undefined;
-      },
-    },
-    "commands",
-  );
-
-  return { commands, recorded };
-}
-
-/** Counts every finish it is asked to write, keeping the arguments. */
-function countingFinishExecutor(): {
-  executor: InstantEvalRunExecutor;
-  finishCalls: Parameters<InstantEvalRunExecutor["finish"]>[0][];
-} {
-  const scripted = new ScriptedExecutor();
-  const finishCalls: Parameters<InstantEvalRunExecutor["finish"]>[0][] = [];
-  const executor = createApiFixture<InstantEvalRunExecutor>(
-    {
-      finish: async (input) => {
-        finishCalls.push(input);
-
-        return scripted.finish();
-      },
-    },
-    "executor",
-  );
-
-  return { executor, finishCalls };
-}
-
 describe("given a finish whose outcome cannot be recorded", () => {
   describe("when attempts remain", () => {
     /** @scenario "A finish whose outcome cannot be recorded is retried while attempts remain" */
@@ -810,34 +767,35 @@ describe("given a finish whose outcome cannot be recorded", () => {
   });
 
   describe("when the finish is delivered again", () => {
-    let finishCalls: ReturnType<typeof countingFinishExecutor>["finishCalls"];
-    let recorded: Record<string, unknown>[];
-
-    beforeEach(async () => {
-      const counting = countingFinishExecutor();
-      const blinking = blinkingFinishCommands();
-      finishCalls = counting.finishCalls;
-      recorded = blinking.recorded;
-      const handler = createInstantEvalFinishHandler({
-        executor: counting.executor,
-        commands: () => blinking.commands,
-        clock: () => NOW,
+    /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
+    it("asks the executor for the same finish input both times", async () => {
+      // The executor derives the request id from runId, so equal input is the same spend row.
+      const { finishInputs } = await deliverFinishAfterOneBlink({
+        payload: FINISH_PAYLOAD,
+        intentContext,
       });
 
-      await handler(FINISH_PAYLOAD, intentContext(1)).catch(() => undefined);
-      await handler(FINISH_PAYLOAD, intentContext(2));
+      expect(finishInputs).toHaveLength(2);
+      expect(finishInputs[1]).toEqual(finishInputs[0]);
     });
 
     /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
-    it("asks the executor to finish the same run with the same payload", () => {
-      expect(finishCalls).toEqual([
-        expect.objectContaining({ runId: RUN_ID, outcome: "finished", requests: 1_000 }),
-        expect.objectContaining({ runId: RUN_ID, outcome: "finished", requests: 1_000 }),
-      ]);
+    it("writes the outcome twice across the deliveries", async () => {
+      const { recordCalls } = await deliverFinishAfterOneBlink({
+        payload: FINISH_PAYLOAD,
+        intentContext,
+      });
+
+      expect(recordCalls).toBe(2);
     });
 
     /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
-    it("records the outcome once", () => {
+    it("records the outcome once", async () => {
+      const { recorded } = await deliverFinishAfterOneBlink({
+        payload: FINISH_PAYLOAD,
+        intentContext,
+      });
+
       expect(recorded).toHaveLength(1);
     });
   });

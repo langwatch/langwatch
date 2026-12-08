@@ -6,26 +6,22 @@
 
 import type { IntentContext } from "@langwatch/eventing";
 import {
+  INSTANT_EVAL_AGGREGATE_TYPE,
+  INSTANT_EVAL_EVENT_TYPES,
+  INSTANT_EVAL_EVENT_VERSIONS,
   instantEvalFinishedEventSchema,
-  type InstantEvalProcessingEvent,
 } from "@langwatch/instant-eval-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { handleInstantEvalPageFailed } from "../instant-eval-processing-evolution.process.ts";
-import {
-  createInstantEvalFinishHandler,
-  type InstantEvalOutcomeCommands,
-  type InstantEvalRunExecutor,
-} from "../instant-eval-processing.intent.ts";
+import type { createInstantEvalFinishHandler } from "../instant-eval-processing.intent.ts";
 import {
   applyInstantEvalRunEvent,
   INITIAL_INSTANT_EVAL_RUN_STATE,
-  type InstantEvalRunProjectionState,
 } from "../instant-eval-run.projection.ts";
 import {
   context,
-  NOW,
+  deliverFinishAfterOneBlink,
   PROJECT_ID,
   RUN_ID,
   running,
@@ -43,78 +39,55 @@ const intentContext = (attempt: number): IntentContext => ({
   attempt,
 });
 
+/** Fails the page, then delivers its finish across one failed write and one that lands. */
+async function redeliverPageFailureFinish() {
+  const { ctx, emitted } = context();
+  handleInstantEvalPageFailed(running, view({ page: 2, errorCode: "instant_eval_not_found" }), ctx);
+
+  return deliverFinishAfterOneBlink({
+    payload: emitted[0]!.payload as FinishPayload,
+    intentContext,
+  });
+}
+
 describe("given a run whose page failed because its run row was never visible", () => {
   describe("when the finish it asked for is recorded on a redelivery", () => {
-    let firstAttempt: Promise<unknown>;
-    let recorded: Record<string, unknown>[];
-    let folded: InstantEvalRunProjectionState;
-
-    beforeEach(async () => {
-      const { ctx, emitted } = context();
-      handleInstantEvalPageFailed(
-        running,
-        view({ page: 2, errorCode: "instant_eval_not_found" }),
-        ctx,
-      );
-      const payload = emitted[0]!.payload as FinishPayload;
-
-      let calls = 0;
-      recorded = [];
-      const handler = createInstantEvalFinishHandler({
-        executor: createApiFixture<InstantEvalRunExecutor>(
-          { finish: async () => ({ costUsd: 0, priceUsd: 0 }) },
-          "executor",
-        ),
-        commands: () =>
-          createApiFixture<InstantEvalOutcomeCommands>(
-            {
-              recordFinished: async (args: Record<string, unknown>) => {
-                calls += 1;
-                if (calls === 1) throw new Error("bus is away");
-                recorded.push(args);
-
-                return undefined;
-              },
-            },
-            "commands",
-          ),
-        clock: () => NOW,
-      });
-
-      firstAttempt = handler(payload, intentContext(1)).catch((error: Error) => error.message);
-      await firstAttempt;
-      await handler(payload, intentContext(2));
-
-      const { tenantId: _tenantId, occurredAt, ...data } = recorded[0]!;
-      const finished: InstantEvalProcessingEvent = instantEvalFinishedEventSchema.parse({
-        id: "evt-finished",
-        aggregateId: RUN_ID,
-        aggregateType: "instant_eval_run",
-        tenantId: PROJECT_ID,
-        createdAt: occurredAt,
-        occurredAt,
-        version: "2026-09-18",
-        type: "lw.obs.instant_eval.finished",
-        data,
-      });
-      folded = applyInstantEvalRunEvent(INITIAL_INSTANT_EVAL_RUN_STATE, finished);
-    });
-
     /** @scenario "A page failure whose finish is redelivered ends the run failed" */
     it("rethrows the first attempt's failed write so the outbox redelivers", async () => {
-      expect(await firstAttempt).toBe("bus is away");
+      const { blip, firstError } = await redeliverPageFailureFinish();
+
+      expect(firstError).toBe(blip);
     });
 
     /** @scenario "A page failure whose finish is redelivered ends the run failed" */
-    it("records the redelivered finish as failed with the page's code", () => {
+    it("records the redelivered finish as failed with the page's code", async () => {
+      const { recorded } = await redeliverPageFailureFinish();
+
       expect(recorded).toEqual([
         expect.objectContaining({ outcome: "failed", errorCode: "instant_eval_not_found" }),
       ]);
     });
 
     /** @scenario "A page failure whose finish is redelivered ends the run failed" */
-    it("projects the run as failed with that code", () => {
-      expect(folded).toMatchObject({ status: "FAILED", error: "instant_eval_not_found" });
+    it("projects the run as failed with that code", async () => {
+      const { recorded } = await redeliverPageFailureFinish();
+      const { tenantId: _tenantId, occurredAt, ...data } = recorded[0]!;
+      const finished = instantEvalFinishedEventSchema.parse({
+        id: "evt-finished",
+        aggregateId: RUN_ID,
+        aggregateType: INSTANT_EVAL_AGGREGATE_TYPE,
+        tenantId: PROJECT_ID,
+        createdAt: occurredAt,
+        occurredAt,
+        version: INSTANT_EVAL_EVENT_VERSIONS.FINISHED,
+        type: INSTANT_EVAL_EVENT_TYPES.FINISHED,
+        data,
+      });
+
+      expect(applyInstantEvalRunEvent(INITIAL_INSTANT_EVAL_RUN_STATE, finished)).toMatchObject({
+        status: "FAILED",
+        error: "instant_eval_not_found",
+      });
     });
   });
 });
