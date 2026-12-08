@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.35.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.34.0...langwatch@v3.35.0) (2026-12-07)
+
+
+### Features
+
+* **evaluation:** run every PII check on the LangWatch PII model ([#10400](https://github.com/langwatch/langwatch/issues/10400)) ([3115d69](https://github.com/langwatch/langwatch/commit/3115d69c8f5d46b6aeb45e83af5b8447ba785564))
+
+
+### Bug Fixes
+
+* **gateway:** revoking a virtual key deletes its provider credential ([#10411](https://github.com/langwatch/langwatch/issues/10411)) ([1621f57](https://github.com/langwatch/langwatch/commit/1621f57263c1651166eb5ad45318e98350a5a094))
+* **model-provider:** retry a failed platform call ledger write instead of dropping it ([#10292](https://github.com/langwatch/langwatch/issues/10292)) ([2a1982d](https://github.com/langwatch/langwatch/commit/2a1982ddd56365eae3915d276c93eb8dc90b445d))
+
+
+### Miscellaneous
+
+* **main:** release ksuid-python 1.1.0 ([#10396](https://github.com/langwatch/langwatch/issues/10396)) ([11a621f](https://github.com/langwatch/langwatch/commit/11a621fe1310754ef8b0d89bc1dc45cf4cc6f929))
+
 ## [3.34.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.33.0...langwatch@v3.34.0) (2026-12-07)
 
 

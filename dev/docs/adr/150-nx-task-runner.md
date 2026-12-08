@@ -657,3 +657,37 @@ reference, so it reads a dependency's typecheck `dist` when there is one and the
 there is not. That is every `vitest.config.ts` (through `@langwatch/vitest-config`) and about a
 hundred imports in tests, scripts and end-to-end files. The key holds the source, so a laptop
 with an old typecheck `dist` can still lint those files against it.
+
+## Amendment, 2026-12-07: tests hash what they run of the SDK
+
+`test` and `test:unit` hashed every production file of every dependency (`^production`). The
+SDK is a dependency of `@langwatch/observability`, so its files were in 233 of the 246 test
+keys, including files its built JavaScript never holds. A security bump in
+`sdks/typescript/examples` reran almost every package suite.
+
+Both targets now take `^runtimeReads`. It is `production`, and the SDK overrides it to leave
+out three directories: `examples`, `specs` and the generated REST types
+(`src/internal/generated/openapi`), which compile to no JavaScript. A unit test fails if that
+last directory gains another file or a runtime value. The SDK's `production` already left out
+`src/cli`. Builds, lint and typecheck keep their inputs, and the SDK's own tests still hash all
+of its files.
+
+| Edited SDK file          | Test keys moved before | After |
+| ------------------------ | ---------------------- | ----- |
+| an example's manifest    | 233                    | 3     |
+| the generated REST types | 233                    | 2     |
+| `src/observability-sdk`  | 233                    | 233   |
+
+The SDK and the architecture enforcer, which reads `sdks/**`, still move on every SDK edit. The
+server's pack tests read the example manifests, so `@langwatch/server` declares them.
+
+`check-test-reads.ts` counted every file of a dependency as hashed, except tests and vitest
+configs. It now reads the exclusions from `nx.json` and the dependency's manifest, so a test that
+reads one of those files, or lists such a directory, needs a `testReads` row.
+Two packages read SDK CLI sources without one and could replay a stale pass after a CLI edit:
+`@langwatch/langy-browser` and `@langwatch/api-key-process` now have theirs. A full run of the
+suites found one more: `@langwatch/langy-browser` also reads the compiled skills, Markdown files
+that `production` leaves out.
+
+`nx show projects --affected` follows the dependency graph, so it still selects every dependant;
+they replay from the cache.

@@ -598,8 +598,28 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
           revokedById,
           previousHashedSecret: null,
           previousSecretValidUntil: null,
+          providerCredential: Prisma.DbNull,
           revision: { increment: 1n },
         },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: {
+            select: gatewayRoutingPolicySelect,
+          },
+        },
+      }),
+    );
+  }
+
+  async clearProviderCredential(
+    { id, organizationId }: { id: string; organizationId: string },
+    tx?: Prisma.TransactionClient,
+  ): Promise<VirtualKeyWithScopes> {
+    return toVirtualKeyRecordOf(
+      this.client(tx).virtualKey.update({
+        where: { id, organizationId },
+        data: { providerCredential: Prisma.DbNull },
         include: {
           scopes: true,
           principalUser: { select: { id: true, name: true, email: true } },

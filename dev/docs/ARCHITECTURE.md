@@ -999,8 +999,9 @@ Online policy execution (guardrails) is a synchronous capability with an end-to-
 cancellation, distinct from monitors and run history. The evaluation runtime it calls is a dependency
 leaf, depending on none of gateway, monitor or run orchestration. Reporting follows the decision, and
 removing a cycle may not make a synchronous precondition eventual (Alex, 2026-10-01).
-A request guardrail answers within 800 ms through `EvaluationApi.checkGuardrail`, the gateway's only
-evaluation dependency; a fail-closed deadline answers the retryable 503 (Alex, 2026-10-01).
+A request guardrail answers within 800 ms and a response guardrail within 5 s, or 15 s when it runs PII
+detection (ADR-213), through
+`EvaluationApi.checkGuardrail`, the gateway's only evaluation dependency; a fail-closed deadline answers the retryable 503 (Alex, 2026-10-01).
 
 `gateway -> evaluation` (guardrail checks) and `instant-eval -> licensing` (Connect judge) were listed
 temporarily (Alex, 2026-09-30): hosted judging moves to instant-eval, and the guardrail check's owner is
