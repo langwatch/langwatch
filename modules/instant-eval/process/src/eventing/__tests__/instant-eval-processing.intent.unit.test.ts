@@ -725,18 +725,27 @@ describe("given a plan refused by a customer-fault run-not-found error", () => {
   });
 });
 
-/** The finish step's own write fails on its first call only, like a bus that blinks once. */
-class FinishRecordBlinksCommands extends RecordingCommands {
-  override async recordFinished(args: Record<string, unknown>): Promise<unknown> {
-    if (this.finishes.length === 0 && !this.blinked) {
-      this.blinked = true;
-      throw new Error("bus is away");
-    }
+/** Only the finish write is configured: it fails on its first call, then lands. */
+function blinkingFinishCommands(): {
+  commands: InstantEvalOutcomeCommands;
+  recorded: Record<string, unknown>[];
+} {
+  const recorded: Record<string, unknown>[] = [];
+  let calls = 0;
+  const commands = createApiFixture<InstantEvalOutcomeCommands>(
+    {
+      recordFinished: async (args: Record<string, unknown>) => {
+        calls += 1;
+        if (calls === 1) throw new Error("bus is away");
+        recorded.push(args);
 
-    return super.recordFinished(args);
-  }
+        return undefined;
+      },
+    },
+    "commands",
+  );
 
-  private blinked = false;
+  return { commands, recorded };
 }
 
 /** Counts every finish it is asked to write, keeping the arguments. */
@@ -801,20 +810,26 @@ describe("given a finish whose outcome cannot be recorded", () => {
   });
 
   describe("when the finish is delivered again", () => {
-    /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
-    it("asks the executor to finish the same run with the same payload", async () => {
-      const { executor, finishCalls } = countingFinishExecutor();
-      const commands = new FinishRecordBlinksCommands();
-      const dispatch: InstantEvalDispatchDeps = {
-        executor,
-        commands: () => commands,
+    let finishCalls: ReturnType<typeof countingFinishExecutor>["finishCalls"];
+    let recorded: Record<string, unknown>[];
+
+    beforeEach(async () => {
+      const counting = countingFinishExecutor();
+      const blinking = blinkingFinishCommands();
+      finishCalls = counting.finishCalls;
+      recorded = blinking.recorded;
+      const handler = createInstantEvalFinishHandler({
+        executor: counting.executor,
+        commands: () => blinking.commands,
         clock: () => NOW,
-      };
-      const handler = createInstantEvalFinishHandler(dispatch);
+      });
 
       await handler(FINISH_PAYLOAD, intentContext(1)).catch(() => undefined);
       await handler(FINISH_PAYLOAD, intentContext(2));
+    });
 
+    /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
+    it("asks the executor to finish the same run with the same payload", () => {
       expect(finishCalls).toEqual([
         expect.objectContaining({ runId: RUN_ID, outcome: "finished", requests: 1_000 }),
         expect.objectContaining({ runId: RUN_ID, outcome: "finished", requests: 1_000 }),
@@ -822,15 +837,8 @@ describe("given a finish whose outcome cannot be recorded", () => {
     });
 
     /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
-    it("records the outcome once", async () => {
-      const commands = new FinishRecordBlinksCommands();
-      const { deps: dispatch } = deps({ commands });
-      const handler = createInstantEvalFinishHandler(dispatch);
-
-      await handler(FINISH_PAYLOAD, intentContext(1)).catch(() => undefined);
-      await handler(FINISH_PAYLOAD, intentContext(2));
-
-      expect(commands.finishes).toHaveLength(1);
+    it("records the outcome once", () => {
+      expect(recorded).toHaveLength(1);
     });
   });
 });

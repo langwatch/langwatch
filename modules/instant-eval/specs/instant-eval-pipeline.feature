@@ -332,6 +332,15 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     And the outcome is recorded once
 
   @unit
+  Scenario: A page failure whose finish is redelivered ends the run failed
+    Given a running run whose page failed with "instant_eval_not_found"
+    And the finish the process manager asked for fails to record on its first attempt
+    When the finish is delivered again and the write lands
+    Then the first attempt throws so the outbox redelivers
+    And the finish is recorded as failed with "instant_eval_not_found"
+    And the run's projection reports it failed with "instant_eval_not_found"
+
+  @unit
   Scenario: A step whose run row is not visible yet is retried rather than failed
     Given a plan or judge-page step whose run lookup finds no row on an attempt before the last
     When the step runs
