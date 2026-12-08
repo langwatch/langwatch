@@ -22,6 +22,7 @@ import {
   EvaluatorMissingFieldError,
   evaluateErrorSchema,
   evaluateResponseSchema,
+  evaluateStoppedSchema,
   deriveEvaluatorId,
   evaluationInputSchema,
   evaluatorCatalogueResponseSchema,
@@ -150,6 +151,11 @@ const EVALUATE_RESPONSES = {
   404: {
     description: "No evaluator answers to that id",
     content: { [PRODUCES_JSON]: { schema: resolver(evaluateErrorSchema) } },
+  },
+  499: {
+    description:
+      "The request was aborted (a deploy cut or the caller left) before the evaluator finished. No verdict was recorded; send it again",
+    content: { [PRODUCES_JSON]: { schema: resolver(evaluateStoppedSchema) } },
   },
 } as const;
 
