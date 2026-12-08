@@ -16,7 +16,7 @@ This recipe sets up scenario tests for an agent whose conversations need data to
 
 Every scenario gets its data the same way: the agent declares **one parameters schema**, each scenario sets only the parameter values that matter, **one generic setup** builds the rest, and **one teardown** removes it. You never write a setup per scenario, and never a second connector. A new scenario is new parameter values, not new code.
 
-Work through the steps in order. Step 4 gates every write: draft the scenarios first, and save or run them only after the user approves.
+Work through the steps in order. Step 5 gates every write: draft the scenarios first, and save or run them only after the user approves.
 
 ## The core idea
 
@@ -51,7 +51,7 @@ Today, the SDK registers only an agent's plain parameters with LangWatch. Record
 
 ### The shared module
 
-For the SDK hooks (way A) and pytest (way C), write the record schemas and the generic setup once, as a module in the codebase. The pydantic models are the schema: a default is the default, a `default_factory` generates, and a field with neither must be set. `records.create` and `records.delete` stand for the codebase's own create and delete calls; read them from the codebase, and do not change the agent to fit the test.
+For the SDK hooks (way A) and pytest (way C), write the record schemas and the generic setup once, as a module in the codebase. The models below are written by hand to show the shape; Step 3 takes them from the API spec instead. The pydantic models are the schema: a default is the default, a `default_factory` generates, and a field with neither must be set. `records.create` and `records.delete` stand for the codebase's own create and delete calls; read them from the codebase, and do not change the agent to fit the test.
 
 ```python
 # test_world.py: one setup and one teardown for every scenario
@@ -239,7 +239,7 @@ Read `langwatch docs agent-testing/setup-and-teardown-hooks` for the failure tab
 The ideal flow: create one connector for the API, declare its parameters with their defaults, write one setup block that creates any record and one teardown block that deletes them, set each scenario's parameter values, and run. No process of the user's own runs.
 
 1. In **Agents**, click **New Agent** and choose **Scenario Connector**. Write the **Call** block, which sends each turn to the API.
-2. Declare the record schemas under **Fixture types**, one per record parameter, in dependency order: `customers` before `orders`. Each is a JSON Schema whose `default` values are the defaults. Leave out a default for a field setup generates, such as `email`, and mark a field `required` only when setup cannot make it up, such as an order's `customerId`.
+2. Declare the record schemas under **Fixture types**, derived from the API spec as in Step 3, one per record parameter, in dependency order: `customers` before `orders`. Each is a JSON Schema whose `default` values are the defaults. Leave out a default for a field setup generates, such as `email`, and mark a field `required` only when setup cannot make it up, such as an order's `customerId`.
 3. Declare `org_id` with its default under **Run parameters**. It cannot share a name with a record schema.
 4. Pick the **Secrets** the blocks need, such as the API's URL and key. A block reads one as `secrets.NAME`. Never pass a credential through the state.
 
@@ -359,7 +359,140 @@ async def test_refund_for_a_delivered_order(world):
 - The LangWatch docs (`langwatch docs agent-testing/scenarios-in-code`, section 6) also describe `state=` on `scenario.run` and a `@pytest.mark.scenario` marker that reports setup and teardown to LangWatch. Neither is in `langwatch-scenario` 2.0.0 or `@langwatch/scenario` 2.0.0, the latest releases. Use them only once the project's installed version has them.
 - In TypeScript, vitest `beforeEach` and `afterEach` play the pytest fixture's part: read `langwatch docs cookbooks/scenario-testing-in-code`.
 
-## Step 3: Make the organisation a plain parameter
+## Step 3: Derive the schema from your API spec
+
+The records setup creates are the records the system's create endpoints already accept. Take the parameters schema from the API spec rather than copying fields by hand: it stays in step with the API, and the generator gets the types, formats and limits it needs.
+
+1. **Find the API schema.** Look, in this order, for an OpenAPI or Swagger file in the repository (`git ls-files | grep -iE 'openapi|swagger'`); the spec the service serves, such as FastAPI's `/openapi.json` (`app.openapi()` in process); or the framework's models: pydantic request models (`Model.model_json_schema()`), zod schemas (`z.toJSONSchema(schema)` in zod 4), Prisma or other ORM models. An ORM model also holds columns the database sets, such as `id` and `createdAt`: leave those out.
+2. **Take the create endpoints' request bodies.** Each record parameter's schema is the request body of its create endpoint: `POST /customers` for `customers`, `POST /orders` for `orders`. Keep only the fields scenarios set or setup needs, plus every field the endpoint requires.
+3. **Generate from that schema.** If the codebase already has a generator, use it: `polyfactory` for pydantic models, `hypothesis-jsonschema` (a Hypothesis strategy, better suited to property tests), `json-schema-faker` or `@faker-js/faker` in TypeScript. Check that it keeps your defaults rather than randomising them. Otherwise, a small walker covers what create bodies use:
+
+```python
+# api_schema.py: record schemas from the API spec, and a walker that fills them
+import random
+import uuid
+from datetime import date, datetime, timezone
+
+
+def deref(schema: dict, spec: dict) -> dict:
+    """Follow the schema's own $ref into the spec, such as #/components/schemas/Customer."""
+    while "$ref" in schema:
+        node = spec
+        for part in schema["$ref"].removeprefix("#/").split("/"):
+            node = node[part]
+        schema = node
+    return schema
+
+
+def request_schema(spec: dict, path: str, keep: set, defaults: dict | None = None) -> dict:
+    """The POST body of `path`, cut to `keep` and the required fields, with deliberate defaults."""
+    body = deref(spec["paths"][path]["post"]["requestBody"]["content"]["application/json"]["schema"], spec)
+    defaults = defaults or {}
+    required = set(body.get("required", []))
+    fields = keep | required | set(defaults)
+    missing = fields - set(body["properties"])
+    if missing:
+        raise ValueError(f"{path} takes no {sorted(missing)}")
+    properties = {name: deref(prop, spec) for name, prop in body["properties"].items() if name in fields}
+    for name, value in defaults.items():
+        properties[name] = {**properties[name], "default": value}
+    return {"type": "object", "properties": properties, "required": sorted(required), "additionalProperties": False}
+
+
+def generate(schema: dict, spec: dict):
+    """A valid value for a field the scenario left out."""
+    schema = deref(schema, spec)
+    if "default" in schema:
+        return schema["default"]
+    if "enum" in schema:
+        return schema["enum"][0]
+    if "anyOf" in schema or "oneOf" in schema:
+        return generate((schema.get("anyOf") or schema["oneOf"])[0], spec)
+    kind = schema.get("type")
+    if isinstance(kind, list):  # OpenAPI 3.1 writes a nullable field as ["string", "null"]
+        kind = next(k for k in kind if k != "null")
+    if kind == "object":
+        return fill(schema, {}, spec)
+    if kind == "array":
+        return [generate(schema["items"], spec) for _ in range(schema.get("minItems", 0))]
+    if kind in ("integer", "number"):
+        low = schema.get("minimum", 0)
+        high = schema.get("maximum", low + 100)
+        return random.randint(low, high) if kind == "integer" else round(random.uniform(low, high), 2)
+    if kind == "boolean":
+        return False
+    fmt = schema.get("format")
+    if fmt == "email":
+        return f"test-{uuid.uuid4().hex[:12]}@example.com"
+    if fmt == "uuid":
+        return str(uuid.uuid4())
+    if fmt == "date-time":
+        return datetime.now(timezone.utc).isoformat()
+    if fmt == "date":
+        return date.today().isoformat()
+    return f"test-{uuid.uuid4().hex[:8]}"[: schema.get("maxLength")]
+
+
+def fill(schema: dict, value: dict, spec: dict) -> dict:
+    """Keep what the scenario set, apply the defaults, generate the missing required fields."""
+    schema = deref(schema, spec)
+    properties = schema.get("properties", {})
+    unknown = set(value) - set(properties)
+    if unknown and schema.get("additionalProperties") is False:
+        raise ValueError(f"not in the schema: {sorted(unknown)}")  # a misspelt field fails setup
+    filled = dict(value)
+    for name, prop in properties.items():
+        if name not in filled and ("default" in deref(prop, spec) or name in schema.get("required", [])):
+            filled[name] = generate(prop, spec)
+    return filled
+```
+
+Then `test_world.py` builds `SCHEMA` from the spec instead of the hand-written models, and each body comes from `fill`:
+
+```python
+import json
+from pathlib import Path
+
+from api_schema import fill, request_schema
+
+SPEC = json.loads(Path("openapi.json").read_text())  # or app.openapi() for FastAPI
+SCHEMA = {  # the record parameters, in dependency order
+    "customers": request_schema(SPEC, "/customers", keep={"name", "loyaltyTier"}, defaults={"plan": "pro"}),
+    "orders": request_schema(SPEC, "/orders", keep={"customerId", "status", "total"}),
+}
+
+# in create_world, in place of model_validate:
+body = fill(SCHEMA[name], resolve(item, created), SPEC)
+```
+
+An optional field with no default is left out, so the API applies its own default. The walker ignores `pattern` and exclusive bounds: give such a field a deliberate default, or use a library. The schema's `$ref` points into the spec; the scenario's `{"$ref": "customers[0].id"}` links records. They never meet: `resolve` replaces the link before `fill` runs. In TypeScript, the walker is the same recursion over the same JSON Schema, and `JSONSchemaFaker.generate(schema)` from `json-schema-faker` is the library equivalent.
+
+4. **Keep the schema where the way reads it.**
+   - **A. SDK hooks:** in code, in `test_world.py`, and setup validates and fills against it. LangWatch does not receive it today; a planned SDK release sends it when the agent connects (ADR-226 in the LangWatch repository). Keep it in code either way.
+   - **B. Scenario Connector:** paste each record schema under **Fixture types**. They accept only `type`, `description`, `default`, `enum`, `properties`, `required` and `items`, with no `$ref`, so cut the schema down first. Then trim `required` to the fields setup cannot make up, such as an order's `customerId`, and have the setup block generate the rest, such as `email`, whose format the cut drops:
+
+     ```python
+     KEPT = {"type", "description", "default", "enum", "properties", "required", "items"}
+
+
+     def for_connector(schema: dict, spec: dict) -> dict:
+         """The schema cut to what Fixture types accept, with every $ref inlined."""
+         node = {key: value for key, value in deref(schema, spec).items() if key in KEPT}
+         if isinstance(node.get("type"), list):
+             node["type"] = next(k for k in node["type"] if k != "null")
+         if "properties" in node:
+             node["properties"] = {name: for_connector(prop, spec) for name, prop in node["properties"].items()}
+         if "items" in node:
+             node["items"] = for_connector(node["items"], spec)
+         return node
+
+
+     print(json.dumps(for_connector(SCHEMA["customers"], SPEC), indent=2))
+     ```
+   - **C. pytest:** in `test_world.py`, as above. When the API is FastAPI, you can instead import its pydantic request models and subclass them to add defaults.
+5. **Keep defaults deliberate.** A default is a value every scenario that leaves the field out shares, so set one only when it means something in the domain, such as `plan: "pro"` for the usual customer. Generate everything else: generated values are unique per run, so runs never collide, and no scenario quietly depends on a value it did not set.
+
+## Step 4: Make the organisation a plain parameter
 
 The organisation, tenant or region is a plain parameter, not part of any record, so one scenario runs against each of them.
 
@@ -370,7 +503,7 @@ The organisation, tenant or region is a plain parameter, not part of any record,
 
 An organisation id is not a credential. A per-organisation token goes in a secret parameter, read as `{{ secrets.NAME }}`, never in a plain parameter or the state.
 
-## Step 4: Draft the scenarios and have the user review them
+## Step 5: Draft the scenarios and have the user review them
 
 Draft every scenario before you save it. Show the user, per scenario: the name, the situation, the criteria, the parameter values it sets, the test suite it goes in, and the organisations it will run against. Wait for an explicit approval. A draft the user has not approved is neither saved nor run, and a changed draft goes back for review.
 
@@ -392,7 +525,7 @@ langwatch scenario create "<name>" \
 
 For way C, show each drafted test before you write it to the codebase and run it.
 
-## Step 5: One test suite, one run per organisation
+## Step 6: One test suite, one run per organisation
 
 A test suite holds no targets and no parameter values: both travel with each run. One suite serves every organisation, and each run names its organisation:
 
