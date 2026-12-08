@@ -740,14 +740,24 @@ class FinishRecordBlinksCommands extends RecordingCommands {
 }
 
 /** Counts every finish it is asked to write, keeping the arguments. */
-class CountingFinishExecutor extends ScriptedExecutor {
-  readonly finishCalls: unknown[] = [];
+function countingFinishExecutor(): {
+  executor: InstantEvalRunExecutor;
+  finishCalls: Parameters<InstantEvalRunExecutor["finish"]>[0][];
+} {
+  const scripted = new ScriptedExecutor();
+  const finishCalls: Parameters<InstantEvalRunExecutor["finish"]>[0][] = [];
+  const executor = createApiFixture<InstantEvalRunExecutor>(
+    {
+      finish: async (input) => {
+        finishCalls.push(input);
 
-  override async finish(input?: never): Promise<InstantEvalSpend> {
-    this.finishCalls.push(input);
+        return scripted.finish();
+      },
+    },
+    "executor",
+  );
 
-    return super.finish();
-  }
+  return { executor, finishCalls };
 }
 
 describe("given a finish whose outcome cannot be recorded", () => {
@@ -793,7 +803,7 @@ describe("given a finish whose outcome cannot be recorded", () => {
   describe("when the finish is delivered again", () => {
     /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
     it("asks the executor to finish the same run with the same payload", async () => {
-      const executor = new CountingFinishExecutor();
+      const { executor, finishCalls } = countingFinishExecutor();
       const commands = new FinishRecordBlinksCommands();
       const dispatch: InstantEvalDispatchDeps = {
         executor,
@@ -805,7 +815,7 @@ describe("given a finish whose outcome cannot be recorded", () => {
       await handler(FINISH_PAYLOAD, intentContext(1)).catch(() => undefined);
       await handler(FINISH_PAYLOAD, intentContext(2));
 
-      expect(executor.finishCalls).toEqual([
+      expect(finishCalls).toEqual([
         expect.objectContaining({ runId: RUN_ID, outcome: "finished", requests: 1_000 }),
         expect.objectContaining({ runId: RUN_ID, outcome: "finished", requests: 1_000 }),
       ]);
