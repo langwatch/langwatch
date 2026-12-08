@@ -48,8 +48,8 @@ not apply.
      before the period, or with no `trace_metrics` row, can repeat in it but is not traffic, so the
      share never passes all requests. Summing `daily` counted a trace once per kind and bucket, so a
      trace that both loops and retries counted twice. It streams the same repeats as `daily`, so its
-     peak is of the same order; the headroom test does not measure it, as it has no gathered form to
-     compare.
+     peak is of the same order; the headroom test measures it below the cap, but has no gathered form
+     to compare it with.
 3. **The candidate loop calls stay gathered, on purpose** (ADR-004 decision 8): the grouping that finds
    loops then never runs while `spans` is read. Measured below, it fits; streaming it, or gathering
    128-bit keys in place of strings, is the next step only if production shows it dominates.
