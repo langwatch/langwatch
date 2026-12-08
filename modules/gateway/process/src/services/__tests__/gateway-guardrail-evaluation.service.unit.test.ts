@@ -149,6 +149,12 @@ const REQUEST = { direction: "request", stored: "PRE", usualMs: 800 } as const;
 const RESPONSE = { direction: "response", stored: "POST", usualMs: 5_000 } as const;
 const PII_LIMIT_MS = 15_000;
 
+/** A native Temporal clock is not faked, so a few real milliseconds may be gone from the limit. */
+function expectTimeLeft({ leftMs, limitMs }: { leftMs: number | undefined; limitMs: number }) {
+  expect(leftMs).toBeLessThanOrEqual(limitMs);
+  expect(leftMs).toBeGreaterThan(limitMs - 500);
+}
+
 /** The pending answer, and whether it has come yet. */
 function answerOf(pending: ReturnType<GatewayGuardrailEvaluationService["check"]>) {
   let settled = false;
@@ -217,7 +223,7 @@ describe("GatewayGuardrailEvaluationService", () => {
 
       await expect(answer.pending).resolves.toMatchObject(expected);
       expect(signals.judge?.aborted).toBe(true);
-      expect(deadlinesMs.judge).toBe(5_000);
+      expectTimeLeft({ leftMs: deadlinesMs.judge, limitMs: 5_000 });
     });
   });
 
@@ -282,7 +288,7 @@ describe("GatewayGuardrailEvaluationService", () => {
             status: "evaluated",
             verdict: { decision },
           });
-          expect(deadlinesMs[PII_DETECTION_EVALUATOR]).toBe(PII_LIMIT_MS);
+          expectTimeLeft({ leftMs: deadlinesMs[PII_DETECTION_EVALUATOR], limitMs: PII_LIMIT_MS });
         },
       );
 
@@ -346,7 +352,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           await vi.advanceTimersByTimeAsync(1);
 
           await expect(answer.pending).resolves.toMatchObject(expected);
-          expect(deadlinesMs.judge).toBe(usualMs);
+          expectTimeLeft({ leftMs: deadlinesMs.judge, limitMs: usualMs });
         },
       );
 

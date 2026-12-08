@@ -11482,6 +11482,8 @@ An evaluation has a time limit, after which the failure mode decides:
 | Response     | 5 seconds        | 15 seconds                  |
 | Stream chunk | 50 milliseconds  | 50 milliseconds             |
 
+On a request or a response, the limit includes loading the guardrail's settings. Loading them has the limit in the first column, also for PII Detection. When it takes longer, the request is refused with the retryable `503` below.
+
 On LangWatch Cloud, [PII Detection](/evaluations/evaluators/built-in-evaluators#pii-detection) takes about 2 seconds for prose or chat messages of up to 8,000 characters. JSON with tool definitions is slower: 5 to 7 seconds for 8,000 characters and 9 to 11 seconds for 16,000. A check can take several seconds more when many run at the same time.
 
 Very long texts can reach the limit, for example about 32,000 characters of tool definitions. So can texts of a few thousand characters on a self-hosted model behind a URL, which reads up to 8,000 characters in one call.
