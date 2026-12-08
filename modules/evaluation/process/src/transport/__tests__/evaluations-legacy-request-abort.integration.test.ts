@@ -55,7 +55,13 @@ function evaluateDoor({ onAbort }: { onAbort: OnAbort }) {
           return new Promise((resolve, reject) => {
             input.signal?.addEventListener("abort", () => {
               if (onAbort === "throws") reject(new Error("The operation was aborted"));
-              else resolve({ status: "error", error_type: "AbortError", details: "aborted" });
+              else
+                resolve({
+                  status: "error",
+                  error_type: "AbortError",
+                  details: "aborted",
+                  traceback: [],
+                });
             });
           });
         },
