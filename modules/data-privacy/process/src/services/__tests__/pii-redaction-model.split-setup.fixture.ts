@@ -1,6 +1,6 @@
 import { DATA_PRIVACY_PRESIDIO_TIMEOUT_MS, type PiiLevel } from "@langwatch/data-privacy-contract";
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import { entitlementOverMemory } from "@langwatch/entitlement-process/testing";
 import type { PiiDetectionOutcome } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ConcurrencyLimiter } from "@langwatch/limiter";
@@ -82,15 +82,17 @@ function observations() {
 }
 type Observations = ReturnType<typeof observations>;
 
-/** The one model channel; the two fakes only keep each context's calls and turns apart. */
+/** The one model channel; the fakes only keep each context's calls and turns apart. */
 function modelChannel({
   single,
   splitModel,
+  checkModel,
   split,
   seen,
 }: {
   single: ReturnType<typeof fakePiiModel>;
   splitModel: ReturnType<typeof fakePiiModel>;
+  checkModel: ReturnType<typeof fakePiiModel>;
   split: boolean;
   seen: Observations;
 }): PresidioChannel {
@@ -99,7 +101,7 @@ function modelChannel({
     detect: (input, options) => {
       const context = options?.context ?? "single";
       if (input.texts.length > 0) seen.contexts.push(context);
-      return { single, split: splitModel }[context].channel.detect(input);
+      return { single, split: splitModel, check: checkModel }[context].channel.detect(input);
     },
   };
   return split ? splitting : single.channel;
@@ -119,66 +121,67 @@ function analysisOver({
   splitFlag: boolean | "unreadable";
   seen: Observations;
 }) {
-  return PiiAnalysisService.create({
+  const model = PiiRedactionModelService.create({
+    model: PresidioRedactionService.create({
+      presidio: channel,
+      metrics,
+      timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
+      method: "pii_redaction_model",
+    }),
+    splitSlots: slots,
+    featureFlags: createApiFixture<FeatureFlagApi>({
+      isEnabled: async (key) => {
+        // A paying organization: off the free list, so its accepted calls are priced.
+        if (key === PII_REDACTION_MODEL_FREE_FLAG) return false;
+        if (key !== PII_REDACTION_MODEL_SPLIT_FLAG) return true;
+        seen.splitFlagReads++;
+        if (splitFlag === "unreadable") throw new Error("feature flag service unreachable");
+        return splitFlag;
+      },
+    }),
+    organizations: createApiFixture<OrganizationApi>({
+      isPiiRedactionModelAccepted: async () => true,
+    }),
+    scopes: DataPrivacyProjectScopeService.create({
+      repository: MemoryDataPrivacyProjectScopeRepository.create({
+        projects: [dataPrivacyTestPlacement()],
+      }),
+    }),
+    selfHosted: false,
+    entitlements: entitlementOverMemory({ paidPlan: "GROWTH" }),
+    spend: PiiRedactionSpendService.create({
+      requestIdKey: KEY,
+      recordSpendPriced: async (fact) => {
+        seen.priced.push(fact);
+      },
+    }),
+    metrics: {
+      modelFellBack: (reason, scope) => {
+        seen.fallbacks.push(reason);
+        seen.fallbackDetails.push(scope?.detail);
+      },
+      modelRepeatsHeld: () => {},
+      evaluationFailed: () => {},
+      modelPressure: (kind) => seen.pressure.push(kind),
+      modelCleared: () => {},
+    },
+    log: {
+      info: (fields) => seen.usage.push(fields as PiiRedactionModelUsage),
+      warn: (fields, message) => {
+        // A redaction batch never logs an evaluator check's line.
+        if ("outcome" in fields) seen.usage.push(fields as PiiRedactionModelUsage);
+        else seen.warnings.push(message);
+      },
+    },
+    now: () => Date.now(),
+  });
+  const analysis = PiiAnalysisService.create({
     presidio: PresidioRedactionService.create({
       presidio,
       metrics,
       timeoutMs: DATA_PRIVACY_PRESIDIO_TIMEOUT_MS,
     }),
-    model: PiiRedactionModelService.create({
-      model: PresidioRedactionService.create({
-        presidio: channel,
-        metrics,
-        timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
-        method: "pii_redaction_model",
-      }),
-      splitSlots: slots,
-      featureFlags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async (key) => {
-          // A paying organization: off the free list, so its accepted calls are priced.
-          if (key === PII_REDACTION_MODEL_FREE_FLAG) return false;
-          if (key !== PII_REDACTION_MODEL_SPLIT_FLAG) return true;
-          seen.splitFlagReads++;
-          if (splitFlag === "unreadable") throw new Error("feature flag service unreachable");
-          return splitFlag;
-        },
-      }),
-      organizations: createApiFixture<OrganizationApi>({
-        isPiiRedactionModelAccepted: async () => true,
-      }),
-      scopes: DataPrivacyProjectScopeService.create({
-        repository: MemoryDataPrivacyProjectScopeRepository.create({
-          projects: [dataPrivacyTestPlacement()],
-        }),
-      }),
-      selfHosted: false,
-      entitlements: createApiFixture<EntitlementApi>({}),
-      spend: PiiRedactionSpendService.create({
-        requestIdKey: KEY,
-        recordSpendPriced: async (fact) => {
-          seen.priced.push(fact);
-        },
-      }),
-      metrics: {
-        modelFellBack: (reason, scope) => {
-          seen.fallbacks.push(reason);
-          seen.fallbackDetails.push(scope?.detail);
-        },
-        modelRepeatsHeld: () => {},
-        evaluationFailed: () => {},
-        modelPressure: (kind) => seen.pressure.push(kind),
-        modelCleared: () => {},
-      },
-      log: {
-        info: (fields) => seen.usage.push(fields as PiiRedactionModelUsage),
-        warn: (fields, message) => {
-          // A redaction batch never logs an evaluator check's line.
-          if ("outcome" in fields) seen.usage.push(fields as PiiRedactionModelUsage);
-          else seen.warnings.push(message);
-        },
-      },
-      now: () => Date.now(),
-    }),
+    model,
     metrics: { presidioCalled: (level) => seen.presidioLevels.push(level) },
     log: { error: (fields, message) => seen.presidioLines.push({ fields, message }) },
     now: () => Date.now(),
@@ -188,6 +191,7 @@ function analysisOver({
       metrics,
     }),
   });
+  return { analysis, model };
 }
 
 export function setup({
@@ -198,6 +202,7 @@ export function setup({
   slots,
   singleTurnOf,
   splitTurnOf,
+  checkTurnOf,
 }: {
   planted?: readonly PlantedValue[];
   turns?: FakeTurn[];
@@ -209,15 +214,33 @@ export function setup({
   /** How the model meets each context's calls that `turns` does not script. */
   singleTurnOf?: (texts: readonly string[]) => FakeTurn;
   splitTurnOf?: (texts: readonly string[]) => FakeTurn;
+  checkTurnOf?: (texts: readonly string[]) => FakeTurn;
 } = {}) {
   const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
   const single = fakePiiModel({ planted, turnOf: singleTurnOf });
   const splitModel = fakePiiModel({ planted, turns, turnOf: splitTurnOf });
+  const checkModel = fakePiiModel({ planted, turnOf: checkTurnOf });
   const seen = observations();
-  const channel = modelChannel({ single, splitModel, split, seen });
+  const channel = modelChannel({ single, splitModel, checkModel, split, seen });
   // Two slots keep the slot mechanics small to drive; the default count is the rules table's.
   const twoSlots = new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 100 });
-  const analysis = analysisOver({ presidio, channel, slots: slots ?? twoSlots, splitFlag, seen });
+  const { analysis, model } = analysisOver({
+    presidio,
+    channel,
+    slots: slots ?? twoSlots,
+    splitFlag,
+    seen,
+  });
+
+  /** An evaluator or guardrail check of one text (ADR-213), for names, places and addresses. */
+  const evaluate = (text: string, extra: { signal?: AbortSignal } = {}) =>
+    model.evaluate({
+      projectId: PROJECT_ID,
+      text,
+      entities: ["person", "location", "email_address"],
+      minThreshold: 0.5,
+      ...extra,
+    });
 
   const clear = (
     texts: string[],
@@ -236,10 +259,12 @@ export function setup({
     });
   return {
     clear,
+    evaluate,
     presidio,
     presidioCalls: () => presidio.batches.filter((batch) => batch.texts.length > 0),
     single,
     splitModel,
+    checkModel,
     contexts: seen.contexts,
     flagReads: () => seen.splitFlagReads,
     fallbacks: seen.fallbacks,

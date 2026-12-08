@@ -45,7 +45,7 @@ describe("given an evaluator text checked on the PII model", () => {
     });
 
     /** @scenario "A model call that fails is tried once more before the check fails" */
-    it.each(["refused", "aborted", "throttled"] as const)(
+    it.each(["refused", "aborted"] as const)(
       "answers from the retry after one %s call, priced once and logged as retried",
       async (failure) => {
         const org = await dataPrivacyOverMemory({ failures: [failure] });
@@ -60,24 +60,15 @@ describe("given an evaluator text checked on the PII model", () => {
       },
     );
 
-    /** @scenario "A throttled check is tried once more at once and leaves the breaker alone" */
-    it("makes two calls with no wait for a throttled check, and calls the model for the next", async () => {
+    /** @scenario "A throttled check waits for room and is sent again until the model answers" */
+    it("answers a throttled check once the model has room, priced once", async () => {
       const org = await dataPrivacyOverMemory({ failures: ["throttled", "throttled"] });
-      const waits = vi.spyOn(globalThis, "setTimeout");
 
-      const throttled = await org.app.evaluatePiiOnModel(CHECK);
-      const longestWaitMs = Math.max(
-        0,
-        ...waits.mock.calls.map(([, ms]) => ms ?? 0).filter((ms) => ms < 50_000),
-      );
-      waits.mockRestore();
-      const calls = org.modelCalls().length;
-      const next = await org.app.evaluatePiiOnModel(CHECK);
+      const answer = await org.app.evaluatePiiOnModel(CHECK);
 
-      expect(throttled).toEqual({ kind: "failed", reason: "throttled" });
-      expect(longestWaitMs).toBe(0);
-      expect(calls).toBe(2);
-      expect(next.kind).toBe("answered");
+      expect(answer.kind).toBe("answered");
+      expect(org.modelCalls()).toHaveLength(3);
+      expect(await org.priced()).toHaveLength(1);
       expect(org.presidioCalls()).toEqual([]);
     });
 

@@ -27,16 +27,19 @@ export class PiiRedactionModelBreakersService {
   readonly #breakers: Record<ModelCallContext, ModelBreaker> = {
     single: { kind: "closed", failures: 0 },
     split: { kind: "closed", failures: 0 },
+    check: { kind: "closed", failures: 0 },
   };
   /** Told when a breaker closes or its probe is given back: whoever waits to ask it again. */
   readonly #waiting: Record<ModelCallContext, Set<() => void>> = {
     single: new Set(),
     split: new Set(),
+    check: new Set(),
   };
   /** Told when a breaker opens, by context: whoever waits for a slot to call it. */
   readonly #opening: Record<ModelCallContext, Set<() => void>> = {
     single: new Set(),
     split: new Set(),
+    check: new Set(),
   };
   #windows = 0;
   private readonly now: () => number;
@@ -66,9 +69,9 @@ export class PiiRedactionModelBreakersService {
   }
 
   /**
-   * A call that did not show whether the model answers in time: stopped by its caller, or a single
-   * call's throttle. The try after a cool-down gives its window back, so another call may try at
-   * once; a cool-down a failure opened stays as it was.
+   * A call that did not show whether the model answers in time: stopped by its caller, or throttled
+   * where that counts for nothing. The try after a cool-down gives its window back, so another call
+   * may try at once; a cool-down a failure opened stays as it was.
    */
   release({ kind, admission }: { kind: ModelCallContext; admission: BreakerAdmission }): void {
     const breaker = this.#breakers[kind];
@@ -76,6 +79,21 @@ export class PiiRedactionModelBreakersService {
     if (!isProbeOf({ admission, window: breaker.window })) return;
     this.#breakers[kind] = { ...breaker, until: this.now(), probing: false };
     this.#wake(kind);
+  }
+
+  /** A throttled call: a failure where the context counts it as one, else it blames nothing. */
+  settleThrottle({
+    kind,
+    admission,
+  }: {
+    kind: ModelCallContext;
+    admission: BreakerAdmission;
+  }): void {
+    if (MODEL_CALL_RULES[kind].throttleCounts) {
+      this.settle({ kind, admission, unavailable: true });
+    } else {
+      this.release({ kind, admission });
+    }
   }
 
   /**
@@ -122,6 +140,26 @@ export class PiiRedactionModelBreakersService {
       const timer = setTimeout(wake, Math.max(breaker.until - this.now(), 1));
       waiting.add(wake);
       signal.addEventListener("abort", wake, { once: true });
+    });
+  }
+
+  /** Resolves when a throttled call may ask again: its wait is over or `signal` aborted. */
+  waitForRoom({
+    waitMs,
+    signal,
+  }: {
+    waitMs: number;
+    signal: AbortSignal | undefined;
+  }): Promise<void> {
+    if (signal?.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      const wake = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, waitMs);
+      signal?.addEventListener("abort", wake, { once: true });
     });
   }
 

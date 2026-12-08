@@ -123,7 +123,7 @@ describe("given a short batch and a full model", () => {
         await vi.advanceTimersByTimeAsync(PAST_EVERY_WAIT_MS);
 
         await expect(cleared).resolves.toEqual([PRESIDIO_MASK]);
-        expect(endedAfterMs).toBe(SINGLE_CALL_RULES.redaction.throttleWaits?.totalMs);
+        expect(endedAfterMs).toBe(SINGLE_CALL_RULES.redaction.throttleWaits.totalMs);
         expect(process.fallbacks).toEqual(["throttled"]);
         expect(process.usage[0]).toMatchObject({
           outcome: "throttled",

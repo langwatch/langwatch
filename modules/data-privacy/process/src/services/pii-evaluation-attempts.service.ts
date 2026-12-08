@@ -40,7 +40,7 @@ type EvaluationAttempt =
       error?: unknown;
     }>;
 
-/** A long check: its findings, or why its calls ended, and whether a piece was sent again. */
+/** A cut check: its findings, or why its calls ended, and whether a piece was sent again. */
 export type SplitEvaluation = Readonly<{ retried: boolean }> &
   (
     | Extract<EvaluationAttempt, { kind: "answered" }>
@@ -54,7 +54,7 @@ export type SplitEvaluation = Readonly<{ retried: boolean }> &
 
 /**
  * An evaluator or guardrail check's calls on the PII model (ADR-213): one try of a short text,
- * or every call of a long one.
+ * or every call of a cut one.
  */
 export class PiiEvaluationAttemptsService {
   static create(input: {
@@ -103,8 +103,9 @@ export class PiiEvaluationAttemptsService {
   }
 
   /**
-   * A long check's calls, each waiting for a split slot until the caller's deadline and retried
-   * once by itself. It never waits for an open breaker: the caller is waiting (ADR-207).
+   * A cut check's calls, each waiting for a check slot and for room on the model until the caller's
+   * deadline, and retried once by itself. It never waits for an open breaker: the caller is waiting
+   * (ADR-207).
    */
   async split({
     input,
@@ -139,7 +140,7 @@ export class PiiEvaluationAttemptsService {
   }
 }
 
-/** A failed long check; its caller's deadline is a timeout, whatever the check was waiting for. */
+/** A failed cut check; its caller's deadline is a timeout, whatever the check was waiting for. */
 function failedSplitEvaluation(
   outcome: Extract<SplitOutcome, { kind: "failed" }>,
 ): SplitEvaluation {

@@ -17,16 +17,37 @@ import { isPythonSpace } from "./python-whitespace.rules.ts";
 /** Most characters one split call carries (ADR-207 decision 3). */
 export const PII_REDACTION_MODEL_PIECE_CHARACTERS = 4_000;
 
-/** Characters a piece repeats from the one before it, so a name across a cut is seen whole. */
-const PII_REDACTION_MODEL_PIECE_OVERLAP = 200;
+/** Most characters one call of an evaluator check carries: longer, and its caller waits more. */
+export const PII_EVALUATION_PIECE_CHARACTERS = 1_000;
 
-/** A call our own abort rejects holds its slot this long from its start: the model's 55 s + 5 s. */
-export const PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS = 60_000;
+/** How a text is cut into pieces. */
+type PieceSize = Readonly<{
+  /** The most characters of a piece; a cut at whitespace leaves at least half of them. */
+  characters: number;
+  /** Characters a piece repeats from the one before it, so a name across a cut is seen whole. */
+  overlap: number;
+  /** How far before a cut the next piece may start, to start on a whole word. */
+  lookBack: number;
+}>;
+
+/** A redaction span's pieces (ADR-207 decision 3). */
+const SPAN_PIECES: PieceSize = {
+  characters: PII_REDACTION_MODEL_PIECE_CHARACTERS,
+  overlap: 200,
+  lookBack: 1_000,
+};
+
+/** An evaluator check's pieces (ADR-213 decision 4). */
+const CHECK_PIECES: PieceSize = {
+  characters: PII_EVALUATION_PIECE_CHARACTERS,
+  overlap: 200,
+  lookBack: 500,
+};
 
 /** A slice of one text, `[start, end)` in UTF-16; `whole` when it is the entire text. */
 type SplitPiece = Readonly<{ text: number; start: number; end: number; whole: boolean }>;
 
-/** One split call to the model: one or more pieces, at most 4,000 characters in all. */
+/** One split call to the model: one or more pieces, at most one piece's characters in all. */
 export type SplitCall = Readonly<{ pieces: readonly SplitPiece[] }>;
 
 /** How a span batch reaches the model: one call, split, or not at all where it may not split. */
@@ -87,53 +108,81 @@ export function planSpan({
   const pieces = texts.flatMap((text, index) =>
     text.length <= PII_REDACTION_MODEL_PIECE_CHARACTERS
       ? [{ text: index, start: 0, end: text.length, whole: true }]
-      : cutText({ text, index }),
+      : cutText({ text, index, size: SPAN_PIECES }),
   );
   return { kind: "split", calls: packCalls(pieces) };
 }
 
 /**
- * The plan for one evaluator text (ADR-213): one call up to 8,000 characters, else cut as a span
- * text is, whatever its length: a check waits for slots rather than refusing a long text.
+ * The plan for one evaluator text (ADR-213 decision 4), whatever its length: one call, or pieces.
+ * `splitting`: the pieces run at once, so they are small and a caller waits about as long as for
+ * one. Else they run one after another, where small ones would only add up.
  */
-export function planEvaluationText({ text }: { text: string }): EvaluationPlan {
-  if (batchCharactersOf([text]) <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) {
-    return { kind: "single" };
-  }
-  return { kind: "split", calls: packCalls(cutText({ text, index: 0 })) };
+export function planEvaluationText({
+  text,
+  splitting,
+}: {
+  text: string;
+  splitting: boolean;
+}): EvaluationPlan {
+  const size = splitting ? CHECK_PIECES : SPAN_PIECES;
+  const oneCall = splitting
+    ? PII_EVALUATION_PIECE_CHARACTERS
+    : PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS;
+  if (batchCharactersOf([text]) <= oneCall) return { kind: "single" };
+  const pieces = cutText({ text, index: 0, size });
+  return { kind: "split", calls: pieces.map((piece) => ({ pieces: [piece] })) };
 }
 
 /**
- * A long text cut at whitespace; the next piece starts at the word holding the character 200
- * before the cut, or at that character inside one long word. Every cut overlaps by 200 or more,
- * and no piece starts or ends on a character the model trims (ADR-207 decision 3).
+ * A long text cut at whitespace; the next piece starts at the word holding the character `overlap`
+ * before the cut, or at that character inside one long word. Pieces overlap by that much or more,
+ * but for a long run of spaces, and none starts or ends on a character the model trims (ADR-207).
  */
-function cutText({ text, index }: { text: string; index: number }): SplitPiece[] {
+function cutText({
+  text,
+  index,
+  size,
+}: {
+  text: string;
+  index: number;
+  size: PieceSize;
+}): SplitPiece[] {
   const pieces: SplitPiece[] = [];
   let start = skipSpaces({ text, from: 0 });
   let end = text.length;
   while (end > start && isPythonSpace(text[end - 1])) end--;
   const last = end;
   while (start < last) {
-    if (last - start <= PII_REDACTION_MODEL_PIECE_CHARACTERS) {
+    if (last - start <= size.characters) {
       pieces.push({ text: index, start, end: last, whole: false });
       break;
     }
-    end = cutBefore({ text, start });
+    end = cutBefore({ text, start, size });
     pieces.push({ text: index, start, end, whole: false });
-    start = nextStart({ text, start, end });
+    start = nextStart({ text, start, end, size });
   }
   return pieces;
 }
 
 /**
- * Where the piece after [start, end) starts, always past `start`: the word holding (or ending
- * before) the character 200 before `end`, else that character inside a long word. Within 1,000
- * of `end` only: a value never spans 800 spaces, so after such a run the next starts past it.
+ * Where the piece after [start, end) starts, past `start`: the word holding (or ending before) the
+ * character `overlap` before `end`, else that character. Only within `lookBack` of `end`: a value
+ * never spans 800 spaces (a span's) or 300 (a check's), so after such a run it starts past it.
  */
-function nextStart({ text, start, end }: { text: string; start: number; end: number }): number {
-  const overlapAt = end - PII_REDACTION_MODEL_PIECE_OVERLAP;
-  const floor = Math.max(start + 1, end - PII_REDACTION_MODEL_PIECE_CHARACTERS / 4);
+function nextStart({
+  text,
+  start,
+  end,
+  size,
+}: {
+  text: string;
+  start: number;
+  end: number;
+  size: PieceSize;
+}): number {
+  const overlapAt = end - size.overlap;
+  const floor = Math.max(start + 1, end - size.lookBack);
   if (overlapAt < floor) return skipSpaces({ text, from: end });
   let at = overlapAt;
   while (at > floor && isPythonSpace(text[at])) at--;
@@ -147,15 +196,24 @@ function nextStart({ text, start, end }: { text: string; start: number; end: num
 }
 
 /**
- * Where a piece from `start` ends: before the last whitespace run within 4,000, unless that
- * leaves under 2,000; then a hard cut at 4,000, inside a long word, which the overlap covers.
+ * Where a piece from `start` ends: before the last whitespace run within its size, unless that
+ * leaves under half of it; then a hard cut at its size, inside a long word, which the overlap
+ * covers.
  */
-function cutBefore({ text, start }: { text: string; start: number }): number {
-  const limit = start + PII_REDACTION_MODEL_PIECE_CHARACTERS;
+function cutBefore({
+  text,
+  start,
+  size,
+}: {
+  text: string;
+  start: number;
+  size: PieceSize;
+}): number {
+  const limit = start + size.characters;
   let end = limit;
   while (end > start && !isPythonSpace(text[end])) end--;
   while (end > start && isPythonSpace(text[end - 1])) end--;
-  if (end - start >= PII_REDACTION_MODEL_PIECE_CHARACTERS / 2) return end;
+  if (end - start >= size.characters / 2) return end;
   end = offLowSurrogate({ text, at: limit });
   while (end > start && isPythonSpace(text[end - 1])) end--;
   return end;
@@ -178,7 +236,7 @@ function skipSpaces({ text, from }: { text: string; from: number }): number {
   return at;
 }
 
-/** A cut piece is a call of its own; whole texts share calls, first fit, 4,000 at most. */
+/** A span's cut piece is a call of its own; whole texts share calls, first fit, 4,000 at most. */
 function packCalls(pieces: readonly SplitPiece[]): SplitCall[] {
   const calls: SplitPiece[][] = pieces.filter((piece) => !piece.whole).map((piece) => [piece]);
   const wholes: { pieces: SplitPiece[]; size: number }[] = [];
@@ -356,7 +414,7 @@ type EvaluationAnswer = Readonly<{
 }>;
 
 /**
- * A long evaluator text's findings from its pieces' answers (ADR-213), the overlap's repeats
+ * A cut evaluator text's findings from its pieces' answers (ADR-213), the overlap's repeats
  * merged per entity and a placed name found wherever it stands. No finding is dropped: one that
  * cannot be placed covers its piece, unmerged, and there is then no masked text.
  */
@@ -394,7 +452,7 @@ function mergedPerEntity(findings: readonly PresidioFinding[]): PresidioFinding[
     .toSorted((a, b) => a.start - b.start);
 }
 
-/** A short evaluator text's findings from its one answer, with the model's own masked text. */
+/** An uncut evaluator text's findings from its one answer, with the model's own masked text. */
 export function singleEvaluationOf({
   text,
   answer,
