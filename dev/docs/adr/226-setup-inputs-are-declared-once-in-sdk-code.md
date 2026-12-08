@@ -25,7 +25,7 @@ We will have one contract.
 
 1. **The SDK owns the inputs:** `setup`, `call`, `teardown` and **one input schema** in code (zod or pydantic). Factories fill defaults; entities link with `{"$ref": "users[0]"}` values.
 2. **The SDK sends it on register**, as JSON Schema plus a hash. The platform stores it per agent and never edits it.
-3. **Validating is split from filling.** The server validates saved values on save and at run start (ajv works there, not under the browser's CSP). A `$ref` value skips type checks until setup resolves it. **Only the SDK fills.**
+3. **Validating is split from filling.** The server validates saved values on save and at run start (ajv works there, not under the browser's CSP). A `$ref` value skips type checks until setup resolves it. **Only the SDK fills.** Until a connector is migrated (slice 6), the platform fill stays for it.
 4. **One form.** Scenario parameters and fixtures merge into one "Setup inputs" form. Plain `default`s show read-only. Factory fields are marked "set by setup".
 5. **Scenarios aren't tied to one agent** (`run-parameters.ts:225-230`). A save validates against each agent the scenario targets. A run validates against the agent it runs on.
 6. **Scenario-only parameters** (names no agent declares, such as inline `{ key: value }`) stay as today: they feed the situation text, unchecked.
@@ -84,11 +84,11 @@ The hook record gains `input`; state stays capped by `STATE_MAX_BYTES` (`connect
 
 1. Protocol and storage.
 2. Python and TypeScript SDKs.
-3. Server: validate on save and at run start, send raw values, record `input`.
+3. Server: validate on save and at run start, record `input`. Send raw values only to agents that declare an input schema in SDK code; legacy connectors keep the platform fill until migrated (slice 6).
 4. UI: Setup inputs form, "Re-save inputs", run page, drawer, API, docs.
 5. Hosted SDK code for the Connector.
 6. Connector migration: remove the editor, freeze pasted setup/teardown with the badge.
-7. Delete the platform and browser fillers.
+7. Delete the platform and browser fillers, once every connector is migrated (slice 6).
 
 ## Risks
 
@@ -96,7 +96,7 @@ The hook record gains `input`; state stays capped by `STATE_MAX_BYTES` (`connect
 - **Drift.** A schema change can break saved scenarios (see refusal, above).
 - **Hosted code security.** Installing or importing code runs it: sandbox it (as ADR-033), fence egress (ADR-195), pin versions, vault-only secrets.
 - **Inbound calls.** Hosted setup reaches customer systems: they allow LangWatch's egress addresses and store credentials with us.
-- **Schema blow-up.** pydantic and zod emit schema-level `$defs`/`$ref` (not value links). Inlining multiplies shared entities and never ends on recursive ones, so the platform never inlines. Register refuses recursive refs and schemas over 64 KiB with `parameters_invalid`.
+- **Schema blow-up.** pydantic and zod emit schema-level `$defs`/`$ref` (not value links). Inlining multiplies shared entities and never ends on recursive ones, so the platform never inlines. Register refuses recursion through JSON Pointer refs (`#` or `#/...`); plain-name anchors (`$anchor` with `$ref: "#name"`) are not resolved or followed. pydantic and zod emit `#/$defs/...` pointers, not anchors. Register also refuses schemas over 64 KiB with `parameters_invalid`.
 
 ## Open questions
 
