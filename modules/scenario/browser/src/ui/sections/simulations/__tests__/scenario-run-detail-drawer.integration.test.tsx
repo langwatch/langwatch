@@ -4,7 +4,7 @@
  *   specs/scenarios/scenario-version-on-runs.feature,
  *   specs/features/agent-testing/case-version-history.feature
  */
-import { setDrawerWidthStorage } from "@langwatch/design-system/drawer";
+import { setDrawerEndInset, setDrawerWidthStorage } from "@langwatch/design-system/drawer";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { ScenarioRunStatus, Verdict } from "@langwatch/scenario-contract";
 import { act, cleanup, screen, within } from "@testing-library/react";
@@ -306,6 +306,22 @@ describe("the wide run detail drawer", () => {
       expect(screen.queryByTestId("wide-drawer-side-by-side")).not.toBeInTheDocument();
     } finally {
       setDrawerWidthStorage(undefined);
+    }
+  });
+
+  /** @scenario "A docked side panel that narrows the drawer keeps the results under the conversation" */
+  it("stacks the results when a docked panel leaves the default drawer too narrow", () => {
+    // 1280 less the float margins and a 400px panel draws the drawer at 864px, under the
+    // 950 it needs.
+    setWindowWidth(1280);
+    setDrawerEndInset(400);
+    try {
+      renderWide();
+
+      expect(screen.getByTestId("wide-drawer-stacked")).toBeInTheDocument();
+      expect(screen.queryByTestId("wide-drawer-side-by-side")).not.toBeInTheDocument();
+    } finally {
+      setDrawerEndInset(0);
     }
   });
 

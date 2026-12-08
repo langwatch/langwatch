@@ -6,10 +6,10 @@
 
 import { useDrawerParams } from "@langwatch/browser-host/drawer";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
-import { useRememberedDrawerWidth } from "@langwatch/design-system/drawer";
+import { useDrawnDrawerWidth } from "@langwatch/design-system/drawer";
 import { scenarioClient } from "@langwatch/scenario-client";
 import { isTerminalStatus, ScenarioRunStatus } from "@langwatch/scenario-contract";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   isCancellableStatus,
@@ -40,23 +40,13 @@ export const SIDE_BY_SIDE_MIN_WIDTH = WIDE_DRAWER_WIDTH;
 /** The key the run drawer's resized width is remembered under. */
 export const RUN_DRAWER_WIDTH_KEY = "agent-testing-run";
 
-/**
- * True when the drawer gives the side-by-side layout enough room: the width the reader resized
- * it to, or, at its default width, the window it opens in.
- */
+/** True when the drawer, as drawn, gives the side-by-side layout enough room. */
 export function useSideBySideLayout(): boolean {
-  const [isWindowWide, setIsWindowWide] = useState(
-    () => typeof window !== "undefined" && window.innerWidth >= SIDE_BY_SIDE_MIN_WIDTH,
-  );
-  const resizedWidth = useRememberedDrawerWidth(RUN_DRAWER_WIDTH_KEY);
-
-  useEffect(() => {
-    const onResize = () => setIsWindowWide(window.innerWidth >= SIDE_BY_SIDE_MIN_WIDTH);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-
-  return resizedWidth === null ? isWindowWide : resizedWidth >= SIDE_BY_SIDE_MIN_WIDTH;
+  const drawnWidth = useDrawnDrawerWidth({
+    widthKey: RUN_DRAWER_WIDTH_KEY,
+    defaultWidth: WIDE_DRAWER_WIDTH,
+  });
+  return drawnWidth >= SIDE_BY_SIDE_MIN_WIDTH;
 }
 
 /** True once the judge has said something about this run. */
@@ -301,7 +291,7 @@ export function useRunDrawerStop({
     !!scenarioState &&
     isCancellableStatus(scenarioState.status);
 
-  const handleStop = useCallback(() => {
+  const handleStop = () => {
     if (!project?.id || !scenarioState || !scenarioRunId) return;
     cancelJob({
       projectId: project.id,
@@ -310,7 +300,7 @@ export function useRunDrawerStop({
       scenarioRunId,
       scenarioId: scenarioState.scenarioId,
     });
-  }, [project?.id, scenarioState, scenarioRunId, params, cancelJob]);
+  };
 
   return { canStop, handleStop };
 }

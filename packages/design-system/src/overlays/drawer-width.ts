@@ -164,11 +164,19 @@ export function useDrawerWidth({
 }
 
 /**
- * The width the drawer under `widthKey` was resized to, inside today's bounds, or null while it
- * keeps its default; for content that lays itself out to the drawer rather than the window.
+ * The width the drawer under `widthKey` is drawn at: the width the reader resized it to, or its
+ * `defaultWidth` (px) capped, as the drawer's own size is, by the room a docked panel leaves.
+ * For content that lays itself out to the drawer rather than the window.
  */
-export function useRememberedDrawerWidth(widthKey: string): number | null {
-  return useDrawerWidth({ widthKey, inset: useDrawerEndInset() }).width;
+export function useDrawnDrawerWidth({
+  widthKey,
+  defaultWidth,
+}: {
+  widthKey: string;
+  defaultWidth: number;
+}): number {
+  const { width, fit } = useDrawerWidth({ widthKey, inset: useDrawerEndInset() });
+  return width ?? Math.min(defaultWidth, fit);
 }
 
 /** The content's width props for a remembered width; a phone sheet still fills the screen. */

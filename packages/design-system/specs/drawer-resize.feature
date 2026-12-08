@@ -82,6 +82,12 @@ Feature: Resizable drawers
     Then the drawer reads the width the new reader remembered, or its default
 
   @integration
+  Scenario: Content reads the width its drawer is drawn at
+    Given a resizable drawer that keeps its default width, with a side panel docked beside it
+    Then its content reads the default width, less what the panel takes
+    And once the reader resizes it, the width they chose
+
+  @integration
   Scenario: A drawer built from parts opts in on its content
     Given a drawer whose content part is resizable
     When the reader drags its left edge to the left

@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
 /** @see packages/design-system/specs/drawer-resize.feature */
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Drawer, setDrawerWidthStorage } from "../src/components/overlays/drawer.tsx";
+import {
+  Drawer,
+  setDrawerEndInset,
+  setDrawerWidthStorage,
+  useDrawnDrawerWidth,
+} from "../src/components/overlays/drawer.tsx";
 import { Text } from "../src/primitives.ts";
 import { renderWithDesignSystem } from "../src/testing/index.tsx";
 
@@ -305,6 +310,30 @@ describe("Drawer resizable", () => {
 
       expect(edge().getAttribute("aria-valuenow")).toBe("772");
       expect(remembered("classic-run")).toBe("772");
+    });
+  });
+
+  describe("given content that lays itself out to its drawer", () => {
+    afterEach(() => setDrawerEndInset(0));
+
+    /** @scenario "Content reads the width its drawer is drawn at" */
+    it("reads the default width less a docked panel, then the width the reader chose", () => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
+      setDrawerEndInset(400);
+      const { result } = renderHook(() =>
+        useDrawnDrawerWidth({ widthKey: "run", defaultWidth: 950 }),
+      );
+      // 1280 less the 16px of float margins and the 400px panel.
+      expect(result.current).toBe(864);
+
+      act(() => setDrawerEndInset(0));
+      expect(result.current).toBe(950);
+
+      window.localStorage.setItem("drawer-width:resized", "640");
+      const resized = renderHook(() =>
+        useDrawnDrawerWidth({ widthKey: "resized", defaultWidth: 950 }),
+      );
+      expect(resized.result.current).toBe(640);
     });
   });
 });

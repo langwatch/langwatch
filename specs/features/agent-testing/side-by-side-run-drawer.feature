@@ -54,6 +54,13 @@ Feature: The wide run detail drawer
     Then the results read under the conversation
 
   @integration
+  Scenario: A docked side panel that narrows the drawer keeps the results under the conversation
+    Given a wide screen with a side panel docked beside the run drawer
+    And the room it leaves draws the drawer narrower than the layout needs
+    When a finished run is opened in the drawer
+    Then the results read under the conversation
+
+  @integration
   Scenario: Both parts scroll on their own in the side-by-side layout
     Given a long conversation and a long list of criteria side by side
     When the conversation is scrolled
