@@ -226,7 +226,8 @@ async function recordInstantEvalFailure({
     });
   } catch (error) {
     // Rethrowing would hand the message back to the outbox, which redelivers
-    // the whole intent. The stall wake recovers a run whose failure was lost.
+    // the whole intent. The stall wake covers a run still planning or running;
+    // a terminal run has no wake.
     logger.error(
       { ...context, error: instantEvalErrorText(error) },
       "Instant Eval run failure could not be recorded",
@@ -470,6 +471,8 @@ export function createInstantEvalFinishHandler(
         priceUsd: spend.priceUsd,
       });
     } catch (error) {
+      // Retrying is safe: the spend row and the FINISHED event are keyed per run.
+      rethrowWhileRetried({ deps, error, intentContext, context });
       logger.error(
         { ...context, error: instantEvalErrorText(error) },
         "Instant Eval run outcome could not be recorded",

@@ -724,3 +724,103 @@ describe("given a plan refused by a customer-fault run-not-found error", () => {
     });
   });
 });
+
+/** The finish step's own write fails on its first call only, like a bus that blinks once. */
+class FinishRecordBlinksCommands extends RecordingCommands {
+  override async recordFinished(args: Record<string, unknown>): Promise<unknown> {
+    if (this.finishes.length === 0 && !this.blinked) {
+      this.blinked = true;
+      throw new Error("bus is away");
+    }
+
+    return super.recordFinished(args);
+  }
+
+  private blinked = false;
+}
+
+/** Counts every finish it is asked to write, keeping the arguments. */
+class CountingFinishExecutor extends ScriptedExecutor {
+  readonly finishCalls: unknown[] = [];
+
+  override async finish(input?: never): Promise<InstantEvalSpend> {
+    this.finishCalls.push(input);
+
+    return super.finish();
+  }
+}
+
+describe("given a finish whose outcome cannot be recorded", () => {
+  describe("when attempts remain", () => {
+    /** @scenario "A finish whose outcome cannot be recorded is retried while attempts remain" */
+    it("rethrows so the outbox delivers the finish again", async () => {
+      const { deps: dispatch } = deps({
+        commands: new RecordingCommands(new Error("bus is away")),
+      });
+
+      await expect(
+        createInstantEvalFinishHandler(dispatch)(FINISH_PAYLOAD, intentContext(1)),
+      ).rejects.toThrow("bus is away");
+    });
+  });
+
+  describe("when it was the final attempt", () => {
+    /** @scenario "A finish whose outcome cannot be recorded stops retrying on the last attempt" */
+    it("resolves so the outbox does not redeliver", async () => {
+      const commands = new RecordingCommands(new Error("bus is away"));
+      const { deps: dispatch } = deps({ commands });
+
+      await expect(
+        createInstantEvalFinishHandler(dispatch)(FINISH_PAYLOAD, intentContext(3)),
+      ).resolves.toBeUndefined();
+      expect(commands.finishes).toEqual([]);
+    });
+  });
+
+  describe("when the outbox will not retry the refusal", () => {
+    /** @scenario "A finish whose outcome is refused in a way the outbox will not retry is not rethrown" */
+    it("resolves on the first attempt instead of rethrowing", async () => {
+      const { deps: dispatch } = deps({
+        commands: new RecordingCommands(new UnreachableRefusal()),
+      });
+
+      await expect(
+        createInstantEvalFinishHandler(dispatch)(FINISH_PAYLOAD, intentContext(1)),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe("when the finish is delivered again", () => {
+    /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
+    it("asks the executor to finish the same run with the same payload", async () => {
+      const executor = new CountingFinishExecutor();
+      const commands = new FinishRecordBlinksCommands();
+      const dispatch: InstantEvalDispatchDeps = {
+        executor,
+        commands: () => commands,
+        clock: () => NOW,
+      };
+      const handler = createInstantEvalFinishHandler(dispatch);
+
+      await handler(FINISH_PAYLOAD, intentContext(1)).catch(() => undefined);
+      await handler(FINISH_PAYLOAD, intentContext(2));
+
+      expect(executor.finishCalls).toEqual([
+        expect.objectContaining({ runId: RUN_ID, outcome: "finished", requests: 1_000 }),
+        expect.objectContaining({ runId: RUN_ID, outcome: "finished", requests: 1_000 }),
+      ]);
+    });
+
+    /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
+    it("records the outcome once", async () => {
+      const commands = new FinishRecordBlinksCommands();
+      const { deps: dispatch } = deps({ commands });
+      const handler = createInstantEvalFinishHandler(dispatch);
+
+      await handler(FINISH_PAYLOAD, intentContext(1)).catch(() => undefined);
+      await handler(FINISH_PAYLOAD, intentContext(2));
+
+      expect(commands.finishes).toHaveLength(1);
+    });
+  });
+});

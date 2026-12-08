@@ -306,6 +306,32 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     And the step does not throw, so the run never waits on a delivery that will not come
 
   @unit
+  Scenario: A finish whose outcome cannot be recorded is retried while attempts remain
+    Given a finish step whose outcome write fails on an attempt before the last
+    When the step runs
+    Then it throws so the outbox delivers the finish again
+
+  @unit
+  Scenario: A finish whose outcome cannot be recorded stops retrying on the last attempt
+    Given a finish step whose outcome write fails on its last attempt
+    When the step runs
+    Then it logs the failure and does not throw
+    And nothing else is recorded
+
+  @unit
+  Scenario: A finish whose outcome is refused in a way the outbox will not retry is not rethrown
+    Given a finish step whose outcome write fails with a refusal the outbox will not retry
+    When it fails on its first attempt
+    Then it does not throw
+
+  @unit
+  Scenario: A retried finish asks for the same spend row and records the outcome once
+    Given a finish step whose outcome write failed on its first attempt
+    When the finish is delivered again and the write lands
+    Then the executor is asked to finish the same run with the same payload
+    And the outcome is recorded once
+
+  @unit
   Scenario: A step whose run row is not visible yet is retried rather than failed
     Given a plan or judge-page step whose run lookup finds no row on an attempt before the last
     When the step runs
