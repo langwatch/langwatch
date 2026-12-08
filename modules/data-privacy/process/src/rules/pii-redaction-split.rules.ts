@@ -24,7 +24,7 @@ export const PII_EVALUATION_PIECE_CHARACTERS = 1_000;
 type PieceSize = Readonly<{
   /** The most characters of a piece; a cut at whitespace leaves at least half of them. */
   characters: number;
-  /** Characters a piece repeats from the one before it, so a name across a cut is seen whole. */
+  /** Characters a piece repeats after a cut at whitespace, so a name across it is seen whole. */
   overlap: number;
   /** How far before a cut the next piece may start, to start on a whole word. */
   lookBack: number;
@@ -135,9 +135,9 @@ export function planEvaluationText({
 }
 
 /**
- * A long text cut at whitespace; the next piece starts at the word holding the character `overlap`
- * before the cut, or at that character inside one long word. Pieces overlap by that much or more,
- * but for a long run of spaces, and none starts or ends on a character the model trims (ADR-207).
+ * A long text cut at whitespace, its pieces overlapping by `overlap` or more (by half a piece at a
+ * cut inside a long run), but for a long run of spaces; none starts or ends on a character the
+ * model trims (ADR-207 decision 3).
  */
 function cutText({
   text,
@@ -160,9 +160,49 @@ function cutText({
     }
     end = cutBefore({ text, start, size });
     pieces.push({ text: index, start, end, whole: false });
-    start = nextStart({ text, start, end, size });
+    start = startAfterCut({ text, start, end, size });
   }
   return pieces;
+}
+
+/**
+ * Where the piece after [start, end) starts: `nextStart`, or for a cut inside a run with no
+ * whitespace, the run's start where it fits a piece, else half a piece back, so a token across
+ * the cut is whole in one piece (ADR-207 v11). Never later than `nextStart`.
+ */
+function startAfterCut({
+  text,
+  start,
+  end,
+  size,
+}: {
+  text: string;
+  start: number;
+  end: number;
+  size: PieceSize;
+}): number {
+  const overlapping = nextStart({ text, start, end, size });
+  if (end >= text.length || isPythonSpace(text[end]) || isPythonSpace(text[end - 1])) {
+    return overlapping;
+  }
+  // Scans bounded by the piece and a piece past the cut, so a long run costs no more per cut.
+  let runStart = end;
+  while (runStart > start && !isPythonSpace(text[runStart - 1])) runStart--;
+  let runEnd = end;
+  while (
+    runEnd < text.length &&
+    runEnd - runStart <= size.characters &&
+    !isPythonSpace(text[runEnd])
+  ) {
+    runEnd++;
+  }
+  const wholeRun = runStart > start && runEnd - runStart <= size.characters;
+  const halfPiece = Math.max(
+    runStart,
+    offLowSurrogate({ text, at: end - Math.floor(size.characters / 2) }),
+  );
+  const repeating = Math.min(overlapping, wholeRun ? runStart : halfPiece);
+  return repeating > start ? repeating : overlapping;
 }
 
 /**
@@ -197,8 +237,8 @@ function nextStart({
 
 /**
  * Where a piece from `start` ends: before the last whitespace run within its size, unless that
- * leaves under half of it; then a hard cut at its size, inside a long word, which the overlap
- * covers.
+ * leaves under half of it; then a hard cut at its size, inside a long word, which the next piece
+ * repeats (`startAfterCut`).
  */
 function cutBefore({
   text,

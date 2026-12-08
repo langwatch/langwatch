@@ -203,6 +203,165 @@ describe("planSpan", () => {
   });
 });
 
+const PIECE = PII_REDACTION_MODEL_PIECE_CHARACTERS;
+const HALF_PIECE = PIECE / 2;
+const LOCATION = formatPiiMarker("LOCATION");
+
+const cutPiecesOf = (text: string) => splitCalls([text]).flatMap((call) => call.pieces);
+
+/** A whitespace-free address of exactly `length` characters that no padding repeats. */
+function longToken(length: number): string {
+  let token = "addr:";
+  for (let k = 0; token.length < length; k++) token += `Kade${k}straat/`;
+  return token.slice(0, length);
+}
+
+/** Every piece within a call's size and placeable, and the plan's pieces moving forwards. */
+function expectSendable(text: string): void {
+  const pieces = cutPiecesOf(text);
+  for (const piece of pieces) {
+    const slice = text.slice(piece.start, piece.end);
+    expect(slice.length).toBeLessThanOrEqual(PIECE);
+    expect(piecePlacementOf(slice)).toBe("placeable");
+    expect(Buffer.from(slice).toString()).toBe(slice);
+  }
+  for (const [i, piece] of pieces.slice(1).entries()) {
+    expect(piece.start).toBeGreaterThan(pieces[i]!.start);
+    expect(piece.end).toBeGreaterThan(pieces[i]!.end);
+  }
+  expect(pieces.at(-1)?.end).toBe(text.trimEnd().length);
+}
+
+/** The answer of a model that finds `value` only in a piece that holds it whole. */
+function answerOf({
+  text,
+  value,
+  piece,
+}: {
+  text: string;
+  value: string;
+  piece: PieceAnswer["piece"];
+}) {
+  const slice = text.slice(piece.start, piece.end);
+  const at = slice.indexOf(value);
+  if (at < 0) return { piece, findings: [], anonymized: slice };
+  const start = Array.from(slice.slice(0, at)).length;
+  const end = start + Array.from(value).length;
+  return {
+    piece,
+    findings: [{ entity_type: "LOCATION", start, end, score: 0.9 }],
+    anonymized: slice.replace(value, "<LOCATION>"),
+  };
+}
+
+/** The text as cleared when the model finds `value` only in a piece that holds it whole. */
+function clearedWith({ text, value }: { text: string; value: string }) {
+  const answers: PieceAnswer[] = cutPiecesOf(text).map((piece) => answerOf({ text, value, piece }));
+  return clearedTextsOf({ texts: [text], answers });
+}
+
+/** Whether one of `pieces` holds [from, to) whole. */
+function isHeldWhole({
+  pieces,
+  from,
+  to,
+}: {
+  pieces: readonly PieceAnswer["piece"][];
+  from: number;
+  to: number;
+}): boolean {
+  return pieces.some((piece) => piece.start <= from && piece.end >= to);
+}
+
+describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v11)", () => {
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it.each([150, 201, 262, 1_000, 2_000])(
+    "masks a %i-character value in minified text at every offset across the first two cuts",
+    (length) => {
+      const value = longToken(length);
+      for (const cut of [PIECE, PIECE + HALF_PIECE]) {
+        for (let at = cut - length - 2; at <= cut + 2; at++) {
+          const text = `${"x".repeat(at)}${value}${"y".repeat(9_000 - at)}`;
+          expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
+        }
+      }
+    },
+    30_000,
+  );
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("holds every whitespace-free window of half a piece whole in one piece, in a run of any length", () => {
+    for (const run of [2_100, 4_000, 4_001, 9_000, 20_000]) {
+      const text = `${filler(1_500)} ${"q".repeat(run)} ${filler(6_000, 9_000)}`;
+      const pieces = cutPiecesOf(text);
+      const runStart = 1_501;
+      for (let at = runStart; at + HALF_PIECE <= runStart + run; at++) {
+        const holds = isHeldWhole({ pieces, from: at, to: at + HALF_PIECE });
+        expect({ run, at, holds }).toEqual({ run, at, holds: true });
+      }
+      expectSendable(text);
+    }
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it.each([150, 201, 262, 1_000, 2_100, 4_000])(
+    "holds a %i-character token standing alone whole, wherever its run meets a cut",
+    (length) => {
+      const value = longToken(length);
+      for (let at = 1; at <= PIECE + 2; at++) {
+        const text = `${filler(at - 1)} ${value} ${filler(9_000, 50_000)}`;
+        const holds = isHeldWhole({ pieces: cutPiecesOf(text), from: at, to: at + length });
+        expect({ at, holds }).toEqual({ at, holds: true });
+      }
+    },
+  );
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("masks a value of emoji across a cut of emoji at every offset, cutting no emoji in half", () => {
+    const value = `Jos\u00e9:${"\u{1F600}Okonkwo".repeat(40)}`.slice(0, 262);
+    for (let at = PIECE - value.length - 4; at <= PIECE + 4; at++) {
+      const pad = "\u{1F642}".repeat(Math.floor(at / 2)) + "z".repeat(at % 2);
+      const text = `${pad}${value}${"\u{1F642}".repeat(6_000)}`;
+      expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
+      expectSendable(text);
+    }
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("masks a value in escaped JSON with no spaces at every offset across the cut", () => {
+    const value = `\\"where\\":\\"${longToken(262 - 14)}\\"`;
+    const record = (k: number) => `\\"field_${k}\\":\\"value_${k}\\",`;
+    const padding = Array.from({ length: 1_000 }, (_, k) => record(k)).join("");
+    for (let at = PIECE - value.length - 2; at <= PIECE + 2; at++) {
+      const text = `{"note":"${padding.slice(0, at - 9)}${value}${padding.slice(0, 10_000)}"}`;
+      expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
+    }
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("ends a 1,000,000-character text with no whitespace in pieces that move half a piece at least", () => {
+    const text = "x".repeat(1_000_000);
+    const pieces = cutPiecesOf(text);
+
+    expect(pieces.length).toBeLessThanOrEqual(Math.ceil(text.length / (HALF_PIECE - 1)));
+    expectSendable(text);
+  });
+
+  /** @scenario "A name, an address or an IBAN across a cut is masked whole and nothing found is left unmasked" */
+  it("repeats no less than 200 characters at any cut, at whitespace or inside a run", () => {
+    for (const text of [
+      `${"x".repeat(3_990)}MariavanderBerg${"y".repeat(6_000)}`,
+      `${filler(1_950)} ${"q".repeat(3_000)} ${filler(6_000)}`,
+      `${filler(12_000)}`,
+    ]) {
+      const pieces = cutPiecesOf(text);
+      for (const [i, piece] of pieces.slice(1).entries()) {
+        expect(pieces[i]!.end - piece.start).toBeGreaterThanOrEqual(200);
+      }
+    }
+  });
+});
+
 describe("piecePlacementOf", () => {
   /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
   it("refuses a piece with a backslash that reads as JSON, or a trimmed edge, and accepts an emoji", () => {

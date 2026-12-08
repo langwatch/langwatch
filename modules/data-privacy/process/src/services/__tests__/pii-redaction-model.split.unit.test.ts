@@ -349,6 +349,89 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
   });
 });
 
+/** A whitespace-free address of exactly `length` characters that no padding repeats. */
+function longToken(length: number): string {
+  let token = "addr:";
+  for (let k = 0; token.length < length; k++) token += `Kade${k}straat/`;
+  return token.slice(0, length);
+}
+
+describe("PiiRedactionModelService, a whitespace-free value across a hard cut (ADR-207 v11)", () => {
+  const CUT = PII_REDACTION_MODEL_PIECE_CHARACTERS;
+
+  /**
+   * Where a value of `length` starts so it crosses the first cut: its edges and the cut's
+   * neighbours, and a stride between. The rules' tests try every offset; this runs the service.
+   */
+  function offsetsAcross(length: number): number[] {
+    const first = CUT - length - 2;
+    const edges = [first, first + 1, first + 2, first + 3, CUT - 2, CUT - 1, CUT, CUT + 1, CUT + 2];
+    const stride = Array.from(
+      { length: 12 },
+      (_, i) => first + Math.round(((i + 1) * length) / 13),
+    );
+    return [...new Set([...edges, ...stride])].toSorted((a, b) => a - b);
+  }
+
+  /** Clears `text` with `value` planted, expecting it masked and no call over a piece. */
+  async function expectMasked({ text, value }: { text: string; value: string }) {
+    const { clear, presidioCalls, splitModel } = setup({
+      planted: [{ value, entity: "LOCATION", score: 0.9 }],
+    });
+
+    const [cleared] = await clear([text]);
+
+    expect(cleared).toBe(text.replace(value, formatPiiMarker("LOCATION")));
+    expect(presidioCalls()).toHaveLength(0);
+    for (const call of splitModel.calls) {
+      expect(call.join("").length).toBeLessThanOrEqual(PII_REDACTION_MODEL_PIECE_CHARACTERS);
+    }
+  }
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it.each([150, 201, 262, 1_000, 2_000])(
+    "masks a %i-character value inside minified text across the first cut",
+    async (length) => {
+      const value = longToken(length);
+      for (const at of offsetsAcross(length)) {
+        await expectMasked({ text: `${"x".repeat(at)}${value}${"y".repeat(12_000 - at)}`, value });
+      }
+    },
+  );
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it.each([2_100, 4_000])(
+    "masks a %i-character token standing alone, wherever its run meets the cut",
+    async (length) => {
+      const value = longToken(length);
+      for (const at of [1, ...offsetsAcross(2_100)]) {
+        await expectMasked({ text: `${filler(at - 1)} ${value} ${filler(9_000, 50_000)}`, value });
+      }
+    },
+  );
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("masks a 262-character value of emoji and accents across a cut of emoji", async () => {
+    // 5 + 28 x 9 + 5 code units: the slice ends after "Okon", on a whole character.
+    const value = `Jos\u00e9:${"\u{1F600}Okonkwo".repeat(40)}`.slice(0, 262);
+    for (const at of offsetsAcross(value.length)) {
+      const pad = "\u{1F642}".repeat(Math.floor(at / 2)) + "z".repeat(at % 2);
+      await expectMasked({ text: `${pad}${value}${"\u{1F642}".repeat(6_000)}`, value });
+    }
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("masks a 262-character value in escaped JSON with no spaces across the cut", async () => {
+    const value = `\\"where\\":\\"${longToken(262 - 14)}\\"`;
+    const record = (k: number) => `\\"field_${k}\\":\\"value_${k}\\",`;
+    const padding = Array.from({ length: 1_000 }, (_, k) => record(k)).join("");
+    for (const at of offsetsAcross(value.length)) {
+      const text = `{"note":"${padding.slice(0, at - 9)}${value}${padding.slice(0, 10_000)}"}`;
+      await expectMasked({ text, value });
+    }
+  });
+});
+
 describe("PiiRedactionModelService, where splitting is on (ADR-207 v3)", () => {
   /** @scenario "Splitting is on only where the model is a Lambda function and the organization's split flag is on" */
   it("sends 8,001 characters to Presidio as too_long when the flag is off or the model cannot split", async () => {

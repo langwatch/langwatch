@@ -11,6 +11,8 @@ import {
 } from "../pii-redaction-split.rules.ts";
 
 const OVERLAP = 200;
+/** A cut inside a run of non-whitespace repeats half a piece (ADR-207 v11). */
+const HARD_CUT_OVERLAP = PII_EVALUATION_PIECE_CHARACTERS / 2;
 
 function piecesOf(text: string, { splitting = true }: { splitting?: boolean } = {}) {
   const plan = planEvaluationText({ text, splitting });
@@ -111,10 +113,11 @@ describe("planEvaluationText", () => {
       }
     });
 
-    it("repeats 200 characters at each cut of a text with no spaces", () => {
+    /** @scenario "A value across a cut is whole in one piece of a check" */
+    it("repeats half a piece at each cut of a text with no spaces, so a token across it is whole", () => {
       const text = "x".repeat(5_000);
 
-      expect(overlapsOf(text)).toEqual(overlapsOf(text).map(() => OVERLAP));
+      expect(overlapsOf(text)).toEqual(overlapsOf(text).map(() => HARD_CUT_OVERLAP));
       expect(piecesOf(text)[0]).toMatchObject({ start: 0, end: 1_000 });
       expect(piecesOf(text).at(-1)?.end).toBe(5_000);
       expectSendable(text);
