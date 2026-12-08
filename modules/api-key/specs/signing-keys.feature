@@ -58,6 +58,13 @@ Feature: Signing keys
       Then one rotation goes through and the other is refused
       And the old key verifies until the time the first rotation set
 
+    @integration
+    Scenario: A signing key revoked at the moment it is rotated stays revoked
+      Given "orchestrator" holds a signing key
+      When it is revoked and rotated at the same moment, and the revocation is first
+      Then the rotation is refused
+      And the key stays revoked, with no time until which it still verifies
+
     @unit
     Scenario: Revoking a key ends it at once
       Given "orchestrator" holds a signing key in use

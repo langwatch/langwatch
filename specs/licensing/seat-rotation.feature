@@ -428,6 +428,12 @@ Feature: Seat rotation
       When the first renews its hold, starts or finishes a write, or releases the line
       Then nothing on the line changes and the other keeps it
 
+    @integration
+    Scenario: A repair that settles a finished write leaves a newer write alone
+      Given a repair settling a seat line write it read earlier
+      When a newer write takes that write's place at the same moment
+      Then the newer write stays pending and the seat line quantity is unchanged
+
     @unit
     Scenario: A seat change that waited plans from the seats as the change before it left them
       Given an administrator lowers the seats from 5 to 3 while another raise to 4 waits behind it

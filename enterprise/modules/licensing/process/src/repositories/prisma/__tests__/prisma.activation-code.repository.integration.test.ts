@@ -6,7 +6,7 @@
  */
 import type { Prisma } from "@langwatch/prisma-client/generated";
 import { raceOnOneRow } from "@langwatch/test-harness/row-lock-race";
-import { nowInstant } from "@langwatch/time";
+import { nowInstant, toDate } from "@langwatch/time";
 import { afterAll, describe, expect, it } from "vitest";
 
 import {
@@ -59,23 +59,22 @@ describe.skipIf(!TEST_DATABASE_URL)("activation codes on Postgres", () => {
     /** @scenario "Two operators revoke one code: the first revocation is the one recorded" */
     it("keeps the first and tells the second nothing was left to revoke", async () => {
       const row = await issue(false);
-      const revokeBy = (revokedById: string) => (tx: Prisma.TransactionClient) =>
-        PrismaActivationCodeRepository.create(tx).revoke({
-          id: row.id,
-          at: nowInstant(),
-          revokedById,
-        });
+      const firstAt = nowInstant();
+      const revokeBy =
+        (revokedById: string, at = firstAt) =>
+        (tx: Prisma.TransactionClient) =>
+          PrismaActivationCodeRepository.create(tx).revoke({ id: row.id, at, revokedById });
 
       const revocations = await raceOnOneRow({
         prisma,
         table: "ActivationCode",
         first: revokeBy("user-first"),
-        second: revokeBy("user-second"),
+        second: revokeBy("user-second", firstAt.add({ minutes: 1 })),
       });
 
       expect(revocations).toEqual({ first: true, second: false });
       const stored = await prisma.activationCode.findUniqueOrThrow({ where: { id: row.id } });
-      expect(stored.revokedById).toBe("user-first");
+      expect(stored).toMatchObject({ revokedById: "user-first", revokedAt: toDate(firstAt) });
     });
   });
 

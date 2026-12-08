@@ -34,13 +34,8 @@ const NO_SEAT_REPAIR = {
 };
 
 /** The write-ahead columns of a subscription with no seat line write pending. */
-const NO_SEAT_LINE_WRITE = {
-  seatLineWriteQuantities: [],
-  seatLineWriteSince: null,
-  seatLineWriteAt: null,
-  seatLineWriteAttempts: null,
-  seatLineWriteFlaggedAt: null,
-};
+const NO_SEAT_LINE_WRITE = Prisma.sql`"seatLineWriteQuantities" = '{}', "seatLineWriteSince" = NULL,
+  "seatLineWriteAt" = NULL, "seatLineWriteAttempts" = NULL, "seatLineWriteFlaggedAt" = NULL`;
 
 const CUSTOM_LIMIT_SELECT = Object.fromEntries(
   CUSTOM_LIMIT_COLUMNS.map((column) => [column, true]),
@@ -379,8 +374,7 @@ export class PrismaSeatEventSubscriptionRepository extends SeatEventSubscription
   }): Promise<boolean> {
     return this.#writeSeatLine({
       id,
-      set: Prisma.sql`"seatLineWriteQuantities" = '{}', "seatLineWriteSince" = NULL,
-        "seatLineWriteAt" = NULL, "seatLineWriteAttempts" = NULL, "seatLineWriteFlaggedAt" = NULL`,
+      set: NO_SEAT_LINE_WRITE,
       where: Prisma.sql`${heldBy({ token, now: nowInstant() })}
         AND "seatLineWriteSince" = ${toDate(opened)}`,
     });
@@ -443,14 +437,15 @@ export class PrismaSeatEventSubscriptionRepository extends SeatEventSubscription
     since: Instant;
     accepted: number | null;
   }): Promise<void> {
-    await this.prisma.subscription.updateMany({
-      where: { id, seatLineWriteSince: toDate(since) },
-      data: {
-        ...NO_SEAT_LINE_WRITE,
-        ...(accepted === null
-          ? {}
-          : { seatLineQuantity: accepted, seatLineQuantityAt: toDate(nowInstant()) }),
-      },
+    const quantity =
+      accepted === null
+        ? Prisma.empty
+        : Prisma.sql`, "seatLineQuantity" = ${accepted}::int,
+            "seatLineQuantityAt" = ${toDate(nowInstant())}`;
+    await this.#writeSeatLine({
+      id,
+      set: Prisma.sql`${NO_SEAT_LINE_WRITE}${quantity}`,
+      where: Prisma.sql`"seatLineWriteSince" = ${toDate(since)}`,
     });
   }
 

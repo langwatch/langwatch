@@ -13,7 +13,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { Prisma } from "@langwatch/prisma-client/generated";
 import { raceOnOneRow } from "@langwatch/test-harness/row-lock-race";
-import { Temporal } from "@langwatch/time";
+import { type Instant, Temporal } from "@langwatch/time";
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { SeatLineClaim } from "../../seat-event-subscription.repository.ts";
@@ -246,6 +246,44 @@ describe.skipIf(!DB_URL)("PrismaSeatEventSubscriptionRepository seat line repair
       expect(row.seatLineLeaseUntil).not.toBeNull();
     },
   );
+
+  /** @scenario "A repair that settles a finished write leaves a newer write alone" */
+  it.each([
+    { outcome: "settles a write whose record is still there", newer: false },
+    { outcome: "leaves a newer write that took the place of the one settled", newer: true },
+  ])("$outcome", async ({ newer }) => {
+    const id = await seed(`settle-${newer}`);
+    const since = Temporal.Instant.from("2026-11-06T12:00:00Z");
+    const newerSince = since.add({ minutes: 1 });
+    const pendingSince = (instant: Instant, quantity: number) => ({
+      seatLineWriteQuantities: [quantity],
+      seatLineWriteSince: new Date(instant.epochMilliseconds),
+      seatLineWriteAt: new Date(instant.epochMilliseconds),
+    });
+    await prisma.subscription.update({ where: { id }, data: pendingSince(since, 4) });
+
+    await raceOnOneRow<unknown>({
+      prisma,
+      table: "Subscription",
+      first: (tx) =>
+        tx.subscription.update({
+          where: { id },
+          data: newer ? pendingSince(newerSince, 9) : { maxMembers: 4 },
+        }),
+      second: (tx) =>
+        PrismaSeatEventSubscriptionRepository.create(tx).settleSeatLineWrite({
+          id,
+          since,
+          accepted: 4,
+        }),
+    });
+
+    expect(await subscriptions.findSeatLineWrite({ id })).toEqual(
+      newer ? { quantities: [9], since: newerSince, at: newerSince } : null,
+    );
+    const row = await prisma.subscription.findUniqueOrThrow({ where: { id } });
+    expect(row.seatLineQuantity).toBe(newer ? null : 4);
+  });
 
   /** @scenario "A seat line repair skips a subscription a seat change is working on" */
   it("lets one holder take, renew and release the seat line until the lease runs out", async () => {
