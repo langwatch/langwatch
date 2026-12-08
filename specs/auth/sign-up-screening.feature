@@ -593,6 +593,13 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the account is no longer under review
     And accepting it again records nothing
 
+  @integration
+  Scenario: Two decisions on one account at the same moment: the second is refused
+    Given an account whose sign-up can still be decided
+    When it is accepted while a second accept or a hold for review waits
+    Then the account stays accepted as the first decision left it
+    And the second decision changes nothing
+
   @unit
   Scenario: Switching an account off while under review is recorded with ids only
     Given "user_sam" signed up and was screened "unsure"

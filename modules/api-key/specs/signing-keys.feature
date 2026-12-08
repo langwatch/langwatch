@@ -51,6 +51,13 @@ Feature: Signing keys
       Then a new secret is shown once
       And the old key is listed as verifying until seven days from now
 
+    @integration
+    Scenario: A signing key rotated twice at the same moment is replaced once
+      Given "orchestrator" holds a signing key
+      When it is rotated twice at the same moment
+      Then one rotation goes through and the other is refused
+      And the old key verifies until the time the first rotation set
+
     @unit
     Scenario: Revoking a key ends it at once
       Given "orchestrator" holds a signing key in use

@@ -4,7 +4,8 @@ import {
   type GrowthSeatPlanType,
 } from "@langwatch/enterprise-billing-contract";
 import { generate } from "@langwatch/ksuid";
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { skipTenantCheck } from "@langwatch/prisma-client";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { fromDate, type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { isSecondLivePlanViolation } from "../../rules/one-live-plan.rules.ts";
@@ -46,7 +47,7 @@ const CUSTOM_LIMIT_SELECT = Object.fromEntries(
 ) as Record<(typeof CUSTOM_LIMIT_COLUMNS)[number], true>;
 
 /** Only what this repository touches. */
-type SeatEventSubscriptionDatabase = Pick<PrismaClient, "subscription">;
+type SeatEventSubscriptionDatabase = Pick<PrismaClient, "subscription" | "$executeRaw">;
 
 export class PrismaSeatEventSubscriptionRepository extends SeatEventSubscriptionRepository {
   private constructor(private readonly prisma: SeatEventSubscriptionDatabase) {
@@ -286,17 +287,36 @@ export class PrismaSeatEventSubscriptionRepository extends SeatEventSubscription
   async claimSeatLine({ id, leaseMs }: { id: string; leaseMs: number }): Promise<SeatLineClaim> {
     const token = generate("billing").toString();
     const now = nowInstant();
-    const { count } = await this.prisma.subscription.updateMany({
-      where: {
-        id,
-        OR: [{ seatLineLeaseUntil: null }, { seatLineLeaseUntil: { lte: toDate(now) } }],
-      },
-      data: {
-        seatLineLeaseToken: token,
-        seatLineLeaseUntil: toDate(now.add({ milliseconds: leaseMs })),
-      },
+    const claimed = await this.#writeSeatLine({
+      id,
+      set: Prisma.sql`"seatLineLeaseToken" = ${token},
+        "seatLineLeaseUntil" = ${toDate(now.add({ milliseconds: leaseMs }))}`,
+      where: Prisma.sql`("seatLineLeaseUntil" IS NULL OR "seatLineLeaseUntil" <= ${toDate(now)})`,
     });
-    return count === 1 ? { claimed: true, token } : { claimed: false };
+    return claimed ? { claimed: true, token } : { claimed: false };
+  }
+
+  /**
+   * One conditional UPDATE, true when it changed the row. As SQL, so a write parked on another's
+   * row lock re-checks `where` on the committed row: `updateMany` reads, then writes by id.
+   */
+  async #writeSeatLine({
+    id,
+    set,
+    where,
+  }: {
+    id: string;
+    set: Prisma.Sql;
+    where: Prisma.Sql;
+  }): Promise<boolean> {
+    const count = await this.prisma.$executeRaw`
+      ${skipTenantCheck({
+        // Addressed by primary key; the subscription names its organization.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "Subscription" SET ${set}, "updatedAt" = now() WHERE "id" = ${id} AND ${where}
+    `;
+    return count === 1;
   }
 
   async renewSeatLine({
@@ -309,11 +329,11 @@ export class PrismaSeatEventSubscriptionRepository extends SeatEventSubscription
     leaseMs: number;
   }): Promise<boolean> {
     const now = nowInstant();
-    const { count } = await this.prisma.subscription.updateMany({
-      where: { id, seatLineLeaseToken: token, seatLineLeaseUntil: { gt: toDate(now) } },
-      data: { seatLineLeaseUntil: toDate(now.add({ milliseconds: leaseMs })) },
+    return this.#writeSeatLine({
+      id,
+      set: Prisma.sql`"seatLineLeaseUntil" = ${toDate(now.add({ milliseconds: leaseMs }))}`,
+      where: heldBy({ token, now }),
     });
-    return count === 1;
   }
 
   async beginSeatLineWrite({
@@ -329,26 +349,23 @@ export class PrismaSeatEventSubscriptionRepository extends SeatEventSubscription
   }): Promise<SeatLineWriteStart> {
     // Whole milliseconds, as the column keeps them, so `opened` matches its row exactly.
     const now = fromDate(toDate(nowInstant()));
-    const held = { id, seatLineLeaseToken: token, seatLineLeaseUntil: { gt: toDate(now) } };
-    const write = {
-      seatLineLeaseUntil: toDate(now.add({ milliseconds: leaseMs })),
-      seatLineWriteAt: toDate(now),
-    };
-    const opened = await this.prisma.subscription.updateMany({
-      where: { ...held, seatLineWriteSince: null },
-      data: {
-        ...write,
-        seatLineWriteQuantities: [quantity],
-        seatLineWriteSince: toDate(now),
-        seatLineWriteAttempts: 0,
-      },
+    const held = heldBy({ token, now });
+    const write = Prisma.sql`"seatLineLeaseUntil" = ${toDate(now.add({ milliseconds: leaseMs }))},
+      "seatLineWriteAt" = ${toDate(now)}`;
+    const opened = await this.#writeSeatLine({
+      id,
+      set: Prisma.sql`${write}, "seatLineWriteQuantities" = ARRAY[${quantity}::int],
+        "seatLineWriteSince" = ${toDate(now)}, "seatLineWriteAttempts" = 0`,
+      where: Prisma.sql`${held} AND "seatLineWriteSince" IS NULL`,
     });
-    if (opened.count === 1) return { held: true, opened: now };
-    const kept = await this.prisma.subscription.updateMany({
+    if (opened) return { held: true, opened: now };
+    const kept = await this.#writeSeatLine({
+      id,
+      set: Prisma.sql`${write},
+        "seatLineWriteQuantities" = array_append("seatLineWriteQuantities", ${quantity}::int)`,
       where: held,
-      data: { ...write, seatLineWriteQuantities: { push: quantity } },
     });
-    return kept.count === 1 ? { held: true, opened: null } : { held: false };
+    return kept ? { held: true, opened: null } : { held: false };
   }
 
   async finishSeatLineWrite({
@@ -360,16 +377,13 @@ export class PrismaSeatEventSubscriptionRepository extends SeatEventSubscription
     token: string;
     opened: Instant;
   }): Promise<boolean> {
-    const { count } = await this.prisma.subscription.updateMany({
-      where: {
-        id,
-        seatLineLeaseToken: token,
-        seatLineLeaseUntil: { gt: toDate(nowInstant()) },
-        seatLineWriteSince: toDate(opened),
-      },
-      data: NO_SEAT_LINE_WRITE,
+    return this.#writeSeatLine({
+      id,
+      set: Prisma.sql`"seatLineWriteQuantities" = '{}', "seatLineWriteSince" = NULL,
+        "seatLineWriteAt" = NULL, "seatLineWriteAttempts" = NULL, "seatLineWriteFlaggedAt" = NULL`,
+      where: Prisma.sql`${heldBy({ token, now: nowInstant() })}
+        AND "seatLineWriteSince" = ${toDate(opened)}`,
     });
-    return count === 1;
   }
 
   async findSeatLineWrites({ sentBefore }: { sentBefore: Instant }): Promise<SeatLineWriteRow[]> {
@@ -461,11 +475,17 @@ export class PrismaSeatEventSubscriptionRepository extends SeatEventSubscription
   }
 
   async releaseSeatLine({ id, token }: { id: string; token: string }): Promise<void> {
-    await this.prisma.subscription.updateMany({
-      where: { id, seatLineLeaseToken: token },
-      data: { seatLineLeaseToken: null, seatLineLeaseUntil: null },
+    await this.#writeSeatLine({
+      id,
+      set: Prisma.sql`"seatLineLeaseToken" = NULL, "seatLineLeaseUntil" = NULL`,
+      where: Prisma.sql`"seatLineLeaseToken" = ${token}`,
     });
   }
+}
+
+/** The seat line while `token` still holds it. */
+function heldBy({ token, now }: { token: string; now: Instant }): Prisma.Sql {
+  return Prisma.sql`"seatLineLeaseToken" = ${token} AND "seatLineLeaseUntil" > ${toDate(now)}`;
 }
 
 /** The subscription while `record` is still its pending repair. */

@@ -568,6 +568,35 @@ describe.skipIf(!databaseUrl)("PrismaProcessStore", () => {
       });
     });
 
+    describe("when a lease is released while another worker takes the message over", () => {
+      /** @scenario "A release that lost its lease changes nothing" */
+      it("refuses the release, which waited on the new lease", async () => {
+        const identity = identityOf();
+        await store.commit(commit({ now: base }));
+        const leased = (
+          await store.leaseDueMessages({ now: base, limit: 1, leaseDurationMs: 100 })
+        )[0]!;
+
+        const { second } = await raceOnOneRow<unknown>({
+          prisma,
+          table: "ProcessManagerOutbox",
+          first: (tx) =>
+            storeOn(tx).leaseDueMessages({ now: base + 101, limit: 1, leaseDurationMs: 100 }),
+          second: (tx) =>
+            storeOn(tx).releaseLease({
+              identity,
+              leaseToken: leased.leaseToken,
+              now: base + 102,
+            }),
+        });
+
+        expect(second).toEqual({ applied: false });
+        const [row] = await store.findMessagesByRef({ ref: ref() });
+        expect(row).toMatchObject({ attempts: 2 });
+        expect(row?.leaseToken).not.toBeNull();
+      });
+    });
+
     describe("when the lease is released un-attempted", () => {
       it("hands the attempt back and leaves the message immediately due", async () => {
         const identity = identityOf();
@@ -815,8 +844,8 @@ describe.skipIf(!databaseUrl)("PrismaProcessStore", () => {
       );
     }
 
-    function release() {
-      return store.releaseWakeClaim({
+    function release(over: Pick<PrismaProcessStore, "releaseWakeClaim"> = store) {
+      return over.releaseWakeClaim({
         ref: ref("sweep"),
         revision: 1,
         wakeAt: 1_500,
@@ -924,6 +953,26 @@ describe.skipIf(!databaseUrl)("PrismaProcessStore", () => {
         await commitNextWake({ revision: 1, nextWakeAt: claimedAt + 5_000 });
 
         expect(await release()).toEqual({ applied: false });
+        expect((await store.findByRef({ ref: ref("sweep") }))?.nextWakeAt).toBe(claimedAt + 5_000);
+      });
+
+      /** @scenario "Releasing a claim after a commit re-armed the wake changes nothing" */
+      it("keeps a wake armed while the release waited on it", async () => {
+        await armWakes(["sweep"]);
+        await claim();
+
+        const { second } = await raceOnOneRow<unknown>({
+          prisma,
+          table: "ProcessManagerInstance",
+          first: (tx) =>
+            tx.processManagerInstance.updateMany({
+              where: ref("sweep"),
+              data: { revision: 2, nextWakeAt: new Date(claimedAt + 5_000) },
+            }),
+          second: (tx) => release(storeOn(tx)),
+        });
+
+        expect(second).toEqual({ applied: false });
         expect((await store.findByRef({ ref: ref("sweep") }))?.nextWakeAt).toBe(claimedAt + 5_000);
       });
     });

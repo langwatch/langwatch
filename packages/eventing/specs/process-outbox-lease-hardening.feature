@@ -29,6 +29,13 @@ Feature: Process outbox lease hardening
     # status as the first left them, rather than deciding on the row as it
     # read it before the wait.
 
+  @integration @fencing
+  Scenario: A release that lost its lease changes nothing
+    Given a dispatcher whose lease on a message expired
+    When it releases the message while another dispatcher leases it
+    Then the release is reported as not applied
+    And the message stays with the other dispatcher and keeps its attempt count
+
   @integration @lease-budget
   Scenario: A batch running out of lease releases its tail instead of dispatching past it
     Given a leased batch whose earlier deliveries consume nearly the whole lease

@@ -1,4 +1,5 @@
-import { PrismaRepository } from "@langwatch/prisma-client";
+import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { Temporal, fromDate, toDate, type Instant } from "@langwatch/time";
 
 import type {
@@ -11,6 +12,8 @@ const SPENT_NAMESPACE = "identity-signup-spent:";
 
 const UNCLAIMED: TokenClaim = { claimed: false };
 
+type SignUpVerificationTokenDatabase = Pick<PrismaClient, "verificationToken" | "$executeRaw">;
+
 /**
  * Sign-up's address-confirmation tokens, over the `VerificationToken` table.
  */
@@ -18,9 +21,17 @@ export class PrismaSignUpVerificationTokenRepository
   extends PrismaRepository.for("VerificationToken")
   implements SignUpVerificationTokenRepository
 {
-  static readonly create = this.factory(
-    (prisma) => new PrismaSignUpVerificationTokenRepository(prisma),
-  );
+  static create({
+    prisma,
+  }: {
+    prisma: SignUpVerificationTokenDatabase;
+  }): PrismaSignUpVerificationTokenRepository {
+    return new PrismaSignUpVerificationTokenRepository(prisma);
+  }
+
+  private constructor(private readonly database: SignUpVerificationTokenDatabase) {
+    super(database);
+  }
 
   async issue({
     identifier,
@@ -37,8 +48,8 @@ export class PrismaSignUpVerificationTokenRepository
   }
 
   /**
-   * Renaming the row into the spent namespace is the claim. The update is conditional on
-   * the identifier it read, so of two racing openings only one wins.
+   * Renaming the row into the spent namespace is the claim. The update is one statement,
+   * conditional on the identifier it read, so of two racing openings only one wins.
    */
   async claim({
     token,
@@ -57,12 +68,19 @@ export class PrismaSignUpVerificationTokenRepository
     if (!row || Temporal.Instant.compare(fromDate(row.expires), now) <= 0) return UNCLAIMED;
     if (row.identifier.startsWith(SPENT_NAMESPACE)) return UNCLAIMED;
 
-    const marked = await this.prisma.verificationToken.updateMany({
-      where: { token, identifier: row.identifier },
-      data: { identifier: `${SPENT_NAMESPACE}${row.identifier}`, expires: toDate(keepSpentUntil) },
-    });
+    const marked = await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // Addressed by its secret token, before any account or tenant is known.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "VerificationToken"
+         SET "identifier" = ${`${SPENT_NAMESPACE}${row.identifier}`},
+             "expires" = ${toDate(keepSpentUntil)},
+             "updatedAt" = now()
+       WHERE "token" = ${token} AND "identifier" = ${row.identifier}
+    `;
 
-    return marked.count === 0 ? UNCLAIMED : { claimed: true, identifier: row.identifier };
+    return marked === 0 ? UNCLAIMED : { claimed: true, identifier: row.identifier };
   }
 
   async findSpent({

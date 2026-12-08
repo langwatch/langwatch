@@ -4,6 +4,7 @@ import {
   SubscriptionStatus,
   TIERED_PLAN_TYPES,
 } from "@langwatch/enterprise-billing-contract";
+import { skipTenantCheck } from "@langwatch/prisma-client";
 import type {
   PrismaClient,
   PlanTypes as PrismaPlanTypes,
@@ -98,7 +99,7 @@ function subscriptionRecordOf(row: SubscriptionRow): BillingSubscriptionRecord {
  */
 type BillingSubscriptionDatabase = Pick<
   PrismaClient,
-  "organization" | "subscription" | "$transaction"
+  "organization" | "subscription" | "$transaction" | "$executeRaw"
 >;
 
 export class PrismaBillingSubscriptionRepository extends BillingSubscriptionRepository {
@@ -388,13 +389,16 @@ export class PrismaBillingSubscriptionRepository extends BillingSubscriptionRepo
   }
 
   async cancelPendingCheckout({ id }: { id: string }): Promise<BillingSubscriptionRecord[]> {
-    const { count } = await this.prisma.subscription.updateMany({
-      where: { id, status: SubscriptionStatus.PENDING as PrismaSubscriptionStatus },
-      data: {
-        status: SubscriptionStatus.CANCELLED as PrismaSubscriptionStatus,
-        endDate: toDate(nowInstant()),
-      },
-    });
+    // As SQL, so a cancel parked on an activation's row lock re-checks the status.
+    const count = await this.prisma.$executeRaw`
+      ${skipTenantCheck({
+        // Addressed by primary key; the subscription names its organization.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "Subscription"
+         SET "status" = 'CANCELLED', "endDate" = ${toDate(nowInstant())}, "updatedAt" = now()
+       WHERE "id" = ${id} AND "status" = 'PENDING'
+    `;
     if (count === 0) return [];
     const row = await this.prisma.subscription.findUnique({ where: { id } });
     return row ? [subscriptionRecordOf(row)] : [];

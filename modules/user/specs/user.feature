@@ -117,6 +117,12 @@ Feature: Canonical user lifecycle
     Then the account can be reactivated
 
   @integration
+  Scenario: An account suspended while it is being reactivated stays deactivated
+    Given a deactivated account with no suspension hold
+    When a suspension sets its hold while the account is being reactivated
+    Then the reactivation is refused with "user_suspended" and the account stays deactivated
+
+  @integration
   Scenario: A hold changes hands only from the suspension holding it
     Given suspension "C" holds an account
     When suspension "A" hands its hold to suspension "B"

@@ -434,6 +434,12 @@ Feature: Enterprise billing compatibility
       And an edit to the tiered plan, to the live plan itself or to an unlinked row is allowed
       And the answer is the same off LangWatch Cloud, as the database index holds everywhere
 
+    @integration
+    Scenario: A checkout paid while it is being cancelled keeps its plan
+      Given a pending checkout
+      When it is paid while its cancellation waits
+      Then the plan is active and the cancellation changes nothing
+
     @unit
     Scenario: A checkout paid in a race with another is refused as a second plan
       Given two seat checkouts for the organization are paid at the same moment

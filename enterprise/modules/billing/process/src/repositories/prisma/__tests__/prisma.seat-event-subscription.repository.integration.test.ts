@@ -11,6 +11,8 @@ import {
   PrismaConnectionService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
+import type { Prisma } from "@langwatch/prisma-client/generated";
+import { raceOnOneRow } from "@langwatch/test-harness/row-lock-race";
 import { Temporal } from "@langwatch/time";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -191,6 +193,59 @@ describe.skipIf(!DB_URL)("PrismaSeatEventSubscriptionRepository seat line repair
     expect(await subscriptions.findSeatLineWrite({ id })).toBeNull();
     await subscriptions.releaseSeatLine({ id, token: first.token });
   });
+
+  /** @scenario "Two seat changes at the same moment: one takes the seat line" */
+  it("refuses a claim that waited on another claim's row", async () => {
+    const id = await seed("claim-race");
+    const claim = (tx: Prisma.TransactionClient) =>
+      PrismaSeatEventSubscriptionRepository.create(tx).claimSeatLine({ id, leaseMs: 60_000 });
+
+    const claims = await raceOnOneRow({
+      prisma,
+      table: "Subscription",
+      first: claim,
+      second: claim,
+    });
+
+    expect(claims).toEqual({
+      first: { claimed: true, token: expect.any(String) },
+      second: { claimed: false },
+    });
+  });
+
+  /** @scenario "A seat change that lost the seat line writes nothing to it" */
+  it.each(["renew", "begin", "finish", "release"] as const)(
+    "refuses a %s that waited on the claim that replaced it",
+    async (step) => {
+      const id = await seed(`lost-${step}`);
+      const claimed = await subscriptions.claimSeatLine({ id, leaseMs: 60_000 });
+      if (!claimed.claimed) throw new Error("expected the lease");
+      const held = { id, token: claimed.token, leaseMs: 60_000 };
+      const write = await subscriptions.beginSeatLineWrite({ ...held, quantity: 4 });
+      if (!write.held || !write.opened) throw new Error("expected an opened write");
+      const { opened } = write;
+
+      const { second } = await raceOnOneRow<unknown>({
+        prisma,
+        table: "Subscription",
+        first: (tx) =>
+          tx.subscription.update({ where: { id }, data: { seatLineLeaseToken: "newer" } }),
+        second: (tx) => {
+          const stale = PrismaSeatEventSubscriptionRepository.create(tx);
+          if (step === "renew") return stale.renewSeatLine(held);
+          if (step === "begin") return stale.beginSeatLineWrite({ ...held, quantity: 9 });
+          if (step === "finish") return stale.finishSeatLineWrite({ ...held, opened });
+          return stale.releaseSeatLine(held);
+        },
+      });
+
+      const refusals = { renew: false, begin: { held: false }, finish: false, release: undefined };
+      expect(second).toEqual(refusals[step]);
+      const row = await prisma.subscription.findUniqueOrThrow({ where: { id } });
+      expect(row).toMatchObject({ seatLineLeaseToken: "newer", seatLineWriteQuantities: [4] });
+      expect(row.seatLineLeaseUntil).not.toBeNull();
+    },
+  );
 
   /** @scenario "A seat line repair skips a subscription a seat change is working on" */
   it("lets one holder take, renew and release the seat line until the lease runs out", async () => {

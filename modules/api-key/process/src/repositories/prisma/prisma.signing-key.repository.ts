@@ -1,5 +1,6 @@
 import { SigningKeyNotFoundError } from "@langwatch/api-key-contract";
 import { type PrismaModelClient, prismaTables } from "@langwatch/prisma-client";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import type { SharedCredentialCipher } from "@langwatch/secrets/shared-credential";
 import { fromDate, type Instant, toDate } from "@langwatch/time";
 
@@ -10,7 +11,8 @@ import type {
   SigningKeyRow,
 } from "../signing-key.repository.ts";
 
-export type SigningKeyDatabase = PrismaModelClient<"SigningKey">;
+export type SigningKeyDatabase = PrismaModelClient<"SigningKey"> &
+  Pick<PrismaClient, "$executeRaw">;
 
 /** Every column but the sealed secret: no list or row read ever selects it. */
 const rowSelect = {
@@ -110,16 +112,17 @@ export class PrismaSigningKeyRepository implements SigningKeyRepository {
     rotatedAt: Instant;
     verifiesUntil: Instant;
   }): Promise<boolean> {
-    const { count } = await this.database.signingKey.updateMany({
-      where: {
-        id: input.id,
-        organizationId: input.organizationId,
-        projectId: input.projectId,
-        rotatedAt: null,
-        revokedAt: null,
-      },
-      data: { rotatedAt: toDate(input.rotatedAt), verifiesUntil: toDate(input.verifiesUntil) },
-    });
+    // As SQL, so a rotation parked on another's row lock re-checks the key and loses.
+    const count = await this.database.$executeRaw`
+      UPDATE "SigningKey"
+         SET "rotatedAt" = ${toDate(input.rotatedAt)},
+             "verifiesUntil" = ${toDate(input.verifiesUntil)}
+       WHERE "id" = ${input.id}
+         AND "organizationId" = ${input.organizationId}
+         AND "projectId" = ${input.projectId}
+         AND "rotatedAt" IS NULL
+         AND "revokedAt" IS NULL
+    `;
     return count === 1;
   }
 

@@ -55,6 +55,30 @@ describe.skipIf(!TEST_DATABASE_URL)("activation codes on Postgres", () => {
     await prisma.$disconnect();
   });
 
+  describe("when two operators revoke one code at the same moment", () => {
+    /** @scenario "Two operators revoke one code: the first revocation is the one recorded" */
+    it("keeps the first and tells the second nothing was left to revoke", async () => {
+      const row = await issue(false);
+      const revokeBy = (revokedById: string) => (tx: Prisma.TransactionClient) =>
+        PrismaActivationCodeRepository.create(tx).revoke({
+          id: row.id,
+          at: nowInstant(),
+          revokedById,
+        });
+
+      const revocations = await raceOnOneRow({
+        prisma,
+        table: "ActivationCode",
+        first: revokeBy("user-first"),
+        second: revokeBy("user-second"),
+      });
+
+      expect(revocations).toEqual({ first: true, second: false });
+      const stored = await prisma.activationCode.findUniqueOrThrow({ where: { id: row.id } });
+      expect(stored.revokedById).toBe("user-first");
+    });
+  });
+
   describe("given a single-use code", () => {
     /** @scenario "The database decides which install wins, not the process" */
     it("refuses a second claim parked on the first one's row lock", async () => {
