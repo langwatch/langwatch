@@ -51,9 +51,9 @@ export interface RegisterAgent {
   timeoutMs?: number;
   sticky?: boolean;
   hooks?: AgentHooks;
-  /** The setup inputs as one JSON Schema object (ADR-226); absent when register would refuse it. */
+  /** The agent's setup inputs as one JSON Schema object (ADR-226). */
   inputSchema?: JsonSchemaObject;
-  /** `sha256:` of the schema's canonical JSON: a hint that it changed, never checked. */
+  /** A hash of `inputSchema`, a hint that it changed. */
   inputSchemaHash?: string;
 }
 

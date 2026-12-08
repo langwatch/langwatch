@@ -16,6 +16,8 @@ import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.
 import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
 import type { PresidioChannel, SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
+import type { PiiPieceAnswerRepository } from "../../repositories/pii-piece-answer.repository.ts";
+import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import {
   type ModelCallContext,
   PII_REDACTION_MODEL_FREE_FLAG,
@@ -27,11 +29,13 @@ import { planSpan, type SplitCall } from "../../rules/pii-redaction-split.rules.
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { GoogleDlpRedactionService } from "../google-dlp-redaction.service.ts";
 import type {
+  PiiPieceAnswerOutcome,
   PiiRedactionModelFallbackDetail,
   PiiRedactionModelFallbackReason,
   PiiRedactionModelPressure,
 } from "../pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService, type PresidioCallsLine } from "../pii-analysis.service.ts";
+import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
 import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
@@ -78,6 +82,8 @@ function observations() {
     /** The level of every batch Presidio analysed, and the error lines it logged. */
     presidioLevels: [] as string[],
     presidioLines: [] as { fields: PresidioCallsLine; message: string }[],
+    /** Pieces counted per reuse outcome (ADR-213 v3). */
+    pieceAnswers: {} as Partial<Record<PiiPieceAnswerOutcome, number>>,
   };
 }
 type Observations = ReturnType<typeof observations>;
@@ -114,14 +120,29 @@ function analysisOver({
   slots,
   splitFlag,
   seen,
+  pieceAnswers,
 }: {
   presidio: MemoryPresidioChannel;
   channel: PresidioChannel;
   slots: ConcurrencyLimiter | undefined;
   splitFlag: boolean | "unreadable";
   seen: Observations;
+  pieceAnswers: PiiPieceAnswerRepository | undefined;
 }) {
   const model = PiiRedactionModelService.create({
+    pieceAnswers:
+      pieceAnswers &&
+      PiiPieceAnswersService.create({
+        repository: pieceAnswers,
+        key: piiPieceAnswerKey("test-key-pepper"),
+        model: "test-model",
+        metrics: {
+          pieceAnswers: (outcome, pieces) => {
+            seen.pieceAnswers[outcome] = (seen.pieceAnswers[outcome] ?? 0) + pieces;
+          },
+        },
+        log: { warn: (_fields, message) => seen.warnings.push(message) },
+      }),
     model: PresidioRedactionService.create({
       presidio: channel,
       metrics,
@@ -203,7 +224,10 @@ export function setup({
   singleTurnOf,
   splitTurnOf,
   checkTurnOf,
+  pieceAnswers,
 }: {
+  /** Where earlier piece answers are kept (ADR-213 v3); none are reused when absent. */
+  pieceAnswers?: PiiPieceAnswerRepository;
   planted?: readonly PlantedValue[];
   turns?: FakeTurn[];
   /** Whether the one model channel can split: a Lambda channel can, an HTTP one cannot. */
@@ -230,10 +254,19 @@ export function setup({
     slots: slots ?? twoSlots,
     splitFlag,
     seen,
+    pieceAnswers,
   });
 
   /** An evaluator or guardrail check of one text (ADR-213), for names, places and addresses. */
-  const evaluate = (text: string, extra: { signal?: AbortSignal } = {}) =>
+  const evaluate = (
+    text: string,
+    extra: {
+      signal?: AbortSignal;
+      projectId?: string;
+      entities?: string[];
+      minThreshold?: number;
+    } = {},
+  ) =>
     model.evaluate({
       projectId: PROJECT_ID,
       text,
@@ -275,6 +308,7 @@ export function setup({
     priced: seen.priced,
     presidioLevels: seen.presidioLevels,
     presidioLines: seen.presidioLines,
+    pieceAnswers: seen.pieceAnswers,
   };
 }
 

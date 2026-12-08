@@ -45,6 +45,8 @@ export type PiiRedactionModelUsage = Readonly<{
   held?: number;
   /** A split span only (ADR-207): how many calls it was planned into, sent or not. */
   calls?: number;
+  /** Of those, calls answered from earlier piece answers and not sent (ADR-213 v3). */
+  heldCalls?: number;
   /** On an error only: the failure's class name. */
   errorName?: string;
   /** On an `error` or `unplaceable` only: which one it was. */
