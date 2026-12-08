@@ -4,7 +4,12 @@
  * @see modules/instant-eval/specs/instant-eval-pipeline.feature
  */
 
-import { isOutboxRetryRefused, type IntentContext, type IntentExecutor } from "@langwatch/eventing";
+import {
+  isOutboxRetryRefused,
+  isQueryMemoryLimitExceeded,
+  type IntentContext,
+  type IntentExecutor,
+} from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
 import type { InstantEvalOutcome } from "@langwatch/instant-eval-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
@@ -280,7 +285,13 @@ function rethrowWhileRetried({
 }): void {
   const maxAttempts = deps.maxAttempts ?? INSTANT_EVAL_MAX_ATTEMPTS;
   // An error the outbox will not retry retires the message now: the last chance to record it.
-  if (intentContext.attempt < maxAttempts && !isOutboxRetryRefused(error)) {
+  // A statement over its own memory cap reads the same rows the same way on every attempt, so
+  // a retry only fails again (#10227); the server-wide `(total)` limit is load and still retries.
+  if (
+    intentContext.attempt < maxAttempts &&
+    !isOutboxRetryRefused(error) &&
+    !isQueryMemoryLimitExceeded(error)
+  ) {
     logger.warn(
       { ...context, attempt: intentContext.attempt, error: instantEvalErrorText(error) },
       "Instant Eval step failed; the outbox will retry",
