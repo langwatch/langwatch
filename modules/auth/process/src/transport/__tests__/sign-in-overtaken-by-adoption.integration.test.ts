@@ -76,7 +76,11 @@ async function passwordSignIn({
     updatedAt: new Date(),
   });
   // The owner's single sign-on link: the proof the adoption keeps.
-  const vouchedBy = userModule.signInMethods.linkProvider({ userId, provider: "sso-acme" });
+  const { provider, providerAccountId } = userModule.signInMethods.linkProvider({
+    userId,
+    provider: "sso-acme",
+  });
+  const vouchedBy = { provider, providerAccountId };
   const sessions = browserSessionsOver({ memory });
   // Its own client address: the reset door meters requests per address and client.
   const client = `10.1.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
@@ -179,7 +183,11 @@ async function passkeySignIn({ adoptionLands }: { adoptionLands: boolean }) {
     publicKey: "key",
     counter: 0,
   });
-  const vouchedBy = userModule.signInMethods.linkProvider({ userId, provider: "sso-acme" });
+  const { provider, providerAccountId } = userModule.signInMethods.linkProvider({
+    userId,
+    provider: "sso-acme",
+  });
+  const vouchedBy = { provider, providerAccountId };
   const adoptions: unknown[] = [];
   const sessionGuard = guard();
   const auth = betterAuth({

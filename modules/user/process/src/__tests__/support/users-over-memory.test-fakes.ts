@@ -45,6 +45,7 @@ export type SeededSignInMethods = {
   addPasskey: (input: { userId: string }) => void;
   /** A federated link (single sign-on or a social provider), keyed by the provider's id. */
   linkProvider: (input: { userId: string; provider: string; providerAccountId?: string }) => {
+    accountId: string;
     provider: string;
     providerAccountId: string;
   };
