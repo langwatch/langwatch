@@ -8,7 +8,6 @@ import { IDENTIFIER_VERIFIED_EVENT_TYPE } from "@langwatch/identity-contract";
 import { describe, expect, it } from "vitest";
 
 import { fact, USER } from "../../__tests__/support/in-memory-heads.ts";
-import { IDENTITY_VERIFICATION_TTL_MS } from "../verification-ceremony.service.ts";
 import {
   google,
   harness,
@@ -89,19 +88,28 @@ describe("confirming one's own address in place", () => {
     });
   });
 
-  describe("given a confirmation link mailed more than one hour ago", () => {
+  describe("given a confirmation link mailed more than fifteen minutes ago", () => {
     describe("when the person opens it", () => {
       /** @scenario "An expired confirmation link is refused and confirms nothing" */
       it("refuses it as expired and leaves the address unconfirmed", async () => {
         const { ask, open, mail, identifiersOf, advance } = harness({ held: [ownAddress] });
         await ask();
-        advance(61 * MINUTE_MS);
+        advance(15 * MINUTE_MS + 1);
 
         await expect(open({ link: mail.sent[0]! })).rejects.toMatchObject({
           code: "identity_verification_expired",
         });
         expect(identifiersOf()?.idf_own?.state).toBe("ATTACHED");
-        expect(61 * MINUTE_MS).toBeGreaterThan(IDENTITY_VERIFICATION_TTL_MS);
+      });
+
+      it("still confirms it a minute before the fifteen are up", async () => {
+        const { ask, open, mail, identifiersOf, advance } = harness({ held: [ownAddress] });
+        await ask();
+        advance(14 * MINUTE_MS);
+
+        await open({ link: mail.sent[0]! });
+
+        expect(identifiersOf()?.idf_own?.state).toBe("VERIFIED");
       });
     });
   });

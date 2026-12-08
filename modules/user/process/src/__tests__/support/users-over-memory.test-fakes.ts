@@ -87,8 +87,9 @@ function signInMethodsOver({ database }: { database: MemoryUserDatabase }): Seed
   return {
     addPasskey: ({ userId }) => database.writePasskey({ id: nextId("passkey"), userId }),
     linkProvider: ({ userId, provider, providerAccountId = nextId(provider) }) => {
+      const accountId = nextId("account");
       database.writeAccount({
-        id: nextId("account"),
+        id: accountId,
         userId,
         type: "oauth",
         provider,
@@ -96,7 +97,7 @@ function signInMethodsOver({ database }: { database: MemoryUserDatabase }): Seed
         providerAccountId,
         password: null,
       });
-      return { provider, providerAccountId };
+      return { accountId, provider, providerAccountId };
     },
     passkeyCount: ({ userId }) => database.passkeyCount(userId),
     enrolTwoFactor: ({ userId }) => {

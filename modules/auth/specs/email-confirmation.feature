@@ -190,13 +190,14 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Then identity is asked, after the adoption and before the link is written, to retire every way in but that link
       And the account's sessions end again, as identity retired a way in
 
-    # EC-34. Fail closed, as a failed adoption does: the account must not end up confirmed for the
-    # owner while identity still lets the stranger in, so the proof fails and its retry asks again.
+    # EC-34. The proof fails and its retry asks again. The adoption has committed, so until then the
+    # account is confirmed and gated doors admit it (ADR-220, consequences).
     @unit
     Scenario: A proof whose ways in identity cannot retire fails, and its retry asks identity again
       Given an unconfirmed account identity has taken on
       When the owner's reset or SSO link adopts it and identity cannot retire the ways in it removed
       Then the reset fails or the sign-in is refused
+      And the account is confirmed and gated doors admit it until a later proof retires them
       And the next proof asks identity to retire them again, though the account is now confirmed
 
     # EC-35
@@ -262,7 +263,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
     @unit
     Scenario: An expired confirmation link is refused and confirms nothing
       Given a person signed in to an account whose address is unconfirmed
-      And a confirmation link mailed to them more than one hour ago
+      And a confirmation link mailed to them more than fifteen minutes ago
       When they open the link
       Then the link is refused as expired
       And the account's address is unconfirmed

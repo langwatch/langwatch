@@ -67,6 +67,20 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
     return id;
   }
 
+  async function accountIdsBut({
+    userId,
+    keep,
+  }: {
+    userId: string;
+    keep: { provider: string; providerAccountId?: string };
+  }): Promise<string[]> {
+    const rows = await connection.client.account.findMany({
+      where: { userId, NOT: keep },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
   async function standing(userId: string) {
     const client = connection.client;
     const [user, accounts, passkeys, authenticatorApps, memberships] = await Promise.all([
@@ -167,9 +181,16 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
       const users = PrismaUserRepository.create({ prisma: connection.client });
       const userId = await seedAccount({ label: "reset", emailVerified: false, signedIn: true });
 
+      const removed = await accountIdsBut({ userId, keep: { provider: "credential" } });
+
       await expect(
         users.adoptByPasswordReset({ id: userId, email: `RESET@${RUN}.test` }),
-      ).resolves.toEqual({ outcome: "confirmed", droppedWaysIn: 5 });
+      ).resolves.toEqual({
+        outcome: "confirmed",
+        droppedWaysIn: 5,
+        removedAccountIds: expect.arrayContaining(removed),
+      });
+      expect(removed).toHaveLength(3);
 
       await expect(standing(userId)).resolves.toEqual({
         emailVerified: true,
@@ -203,10 +224,10 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
 
       await expect(
         users.adoptByPasswordReset({ id: confirmed, email: `reset-confirmed@${RUN}.test` }),
-      ).resolves.toEqual({ outcome: "already_confirmed", droppedWaysIn: 0 });
+      ).resolves.toEqual({ outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] });
       await expect(
         users.adoptByPasswordReset({ id: moved, email: `elsewhere@${RUN}.test` }),
-      ).resolves.toEqual({ outcome: "not_held", droppedWaysIn: 0 });
+      ).resolves.toEqual({ outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] });
 
       await expect(standing(confirmed)).resolves.toEqual(before.confirmed);
       await expect(standing(moved)).resolves.toEqual(before.moved);
@@ -220,13 +241,23 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
       const users = PrismaUserRepository.create({ prisma: connection.client });
       const userId = await seedAccount({ label: "sso", emailVerified: false, signedIn: true });
 
+      const removed = await accountIdsBut({
+        userId,
+        keep: { provider: CONNECTION, providerAccountId: "sso-owner" },
+      });
+
       await expect(
         users.adoptByFederatedSignIn({
           id: userId,
           email: `SSO@${RUN}.test`,
           vouchedBy: { provider: CONNECTION, providerAccountId: "sso-owner" },
         }),
-      ).resolves.toEqual({ outcome: "confirmed", droppedWaysIn: 5 });
+      ).resolves.toEqual({
+        outcome: "confirmed",
+        droppedWaysIn: 5,
+        removedAccountIds: expect.arrayContaining(removed),
+      });
+      expect(removed).toHaveLength(3);
 
       await expect(standing(userId)).resolves.toEqual({
         emailVerified: true,
@@ -261,10 +292,10 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
           email: `sso-confirmed@${RUN}.test`,
           vouchedBy,
         }),
-      ).resolves.toEqual({ outcome: "already_confirmed", droppedWaysIn: 0 });
+      ).resolves.toEqual({ outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] });
       await expect(
         users.adoptByFederatedSignIn({ id: moved, email: `elsewhere@${RUN}.test`, vouchedBy }),
-      ).resolves.toEqual({ outcome: "not_held", droppedWaysIn: 0 });
+      ).resolves.toEqual({ outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] });
 
       await expect(standing(confirmed)).resolves.toEqual(before.confirmed);
       await expect(standing(moved)).resolves.toEqual(before.moved);
@@ -320,7 +351,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
 
       expect({ counted, adoption }).toEqual({
         counted: 1,
-        adoption: { outcome: "confirmed", droppedWaysIn: 1 },
+        adoption: { outcome: "confirmed", droppedWaysIn: 1, removedAccountIds: [] },
       });
     });
   });

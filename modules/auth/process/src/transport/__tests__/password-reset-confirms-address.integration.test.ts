@@ -59,7 +59,7 @@ async function holder({
     addressConfirmed,
   });
   userModule.signInMethods.addPasskey({ userId });
-  userModule.signInMethods.linkProvider({ userId, provider: "github" });
+  const github = userModule.signInMethods.linkProvider({ userId, provider: "github" });
 
   const memory = MemoryAuthDatabase.create();
   memory.db.User.push({
@@ -174,7 +174,17 @@ async function holder({
     strangersSession: memory.db.Session.some((session) => session.id === strangersSession),
   });
 
-  return { email: EMAIL, userId, post, sent, asked, retirements, completeReset, standing };
+  return {
+    email: EMAIL,
+    userId,
+    githubAccountId: github.accountId,
+    post,
+    sent,
+    asked,
+    retirements,
+    completeReset,
+    standing,
+  };
 }
 
 describe("an account whose address is unconfirmed", () => {
@@ -225,7 +235,7 @@ describe("an account whose address is unconfirmed", () => {
         {
           userId: account.userId,
           keep: { kind: "password" },
-          removedAccountIds: expect.any(Array),
+          removedAccountIds: [account.githubAccountId],
         },
       ]);
     });
