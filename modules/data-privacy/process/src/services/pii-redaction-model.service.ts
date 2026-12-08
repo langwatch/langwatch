@@ -39,6 +39,7 @@ import {
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelMetrics } from "./pii-analysis-metrics-otel.service.ts";
 import { PiiEvaluationModelService } from "./pii-evaluation-model.service.ts";
+import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
 import { PiiRedactionModelRetryService } from "./pii-redaction-model-retry.service.ts";
 import { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
@@ -95,6 +96,8 @@ export class PiiRedactionModelService {
     entitlements: Pick<EntitlementApi, "getActivePlan">;
     spend: PiiRedactionSpendService;
     metrics: PiiModelMetrics;
+    /** Earlier answers of pieces, reused instead of a call (ADR-213 v3); none when absent. */
+    pieceAnswers?: PiiPieceAnswersService | undefined;
     log?: UsageLogger;
     now?: () => number;
   }): PiiRedactionModelService {
@@ -135,6 +138,7 @@ export class PiiRedactionModelService {
     entitlements: Pick<EntitlementApi, "getActivePlan">;
     spend: PiiRedactionSpendService;
     metrics: PiiModelMetrics;
+    pieceAnswers?: PiiPieceAnswersService | undefined;
     log: UsageLogger;
     now: () => number;
   }) {
@@ -145,6 +149,7 @@ export class PiiRedactionModelService {
       breakers: this.breakers,
       metrics: input.metrics,
       slots: input.splitSlots,
+      pieceAnswers: input.pieceAnswers,
     });
     this.routing = PiiRedactionModelRoutingService.create(input);
     this.repeats = PiiRedactionRepeatsService.create({ now: input.now });
@@ -166,6 +171,7 @@ export class PiiRedactionModelService {
       metrics: input.metrics,
       log: input.log,
       selfHosted: input.selfHosted,
+      pieceAnswers: input.pieceAnswers,
     });
     this.usage = PiiRedactionModelUsageService.create({
       metrics: input.metrics,
@@ -412,7 +418,11 @@ export class PiiRedactionModelService {
         this.splitCalls.run({ input, calls, deadline, rules: SPLIT_RUN_RULES.redaction }),
     });
     const durationMs = elapsedSince(startedAt);
-    const line = { ...spanCall, ...splitRetryFieldsOf(result) };
+    const line = {
+      ...spanCall,
+      ...splitRetryFieldsOf(result),
+      ...(result.kind === "answered" && result.held ? { heldCalls: result.held } : {}),
+    };
     if (result.kind === "failed") {
       const { reason, error } = result;
       const detail = reason === "error" ? errorDetailOf(error) : undefined;

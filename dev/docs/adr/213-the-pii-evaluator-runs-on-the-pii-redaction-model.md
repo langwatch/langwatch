@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 
-**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s)
+**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour)
 
 > One line: a `presidio/pii_detection` evaluation or guardrail check always runs on the LangWatch
 > PII model through data-privacy's `evaluatePiiOnModel`, billed per character for paid
@@ -114,6 +114,35 @@ min_threshold } }`, and a result with the findings and the anonymized text.
     (503). Such a 503 can come up to 14.2 s later on a request, and 10 s later on a response, than it would
     alone. Rejected: answering the 503 at the first limit, because a client retries a 503 and the text PII
     detection would have blocked is sent again.
+
+12. **A piece the model already answered is not sent again for an hour (v3).** A gateway request
+    carries the whole conversation and its tools on every turn, so most pieces of a check were checked
+    the turn before. After every answered call, data-privacy keeps each piece's answer in the app's Redis
+    for 1 hour, and a later call whose every piece has a kept answer is not sent. This covers a check's
+    pieces, a short check's one call, and a redaction span's split calls. A redaction batch of one call
+    is not covered: the in-process repeats of ADR-207 decision 14 already hold its long texts.
+    - **The same answer.** The key covers everything the answer depends on: the project, the level, the
+      entities in force (sorted), the threshold, the deployment's model endpoint, a version, and the
+      piece's text. A kept answer is used only where it rebuilds exactly into what the call returned:
+      the model's masked text must equal the piece with its findings masked in place, else nothing is
+      kept. An answer that failed, was cut short, or belongs to a check or span that failed as a whole is
+      never kept, and Presidio's answers never reach this path.
+    - **No text at rest.** The key is an HMAC-SHA256 under a key derived from the key pepper (as the
+      spend request ids, ADR-201), so a short text cannot be guessed by hashing candidates. The value is
+      each finding's entity, offsets and score, nothing else. With no key pepper nothing is kept.
+    - **Tenancy.** The project is in the key, so one project never reads another's answer.
+    - **Never a failure.** A read waits at most 250 ms; a failed or slow read or a failed write only
+      means the model is called. `pii_model_piece_answers{outcome}` counts hits, misses, kept and
+      unkept answers and unavailable reads, and a usage line names `heldCalls`.
+    - **Billing does not change.** An answered check or span is priced by its characters, held pieces
+      included, as the in-process repeats are.
+    - **What repeats.** Pieces are cut from the start of the text, so the pieces before the first
+      change repeat and the ones after it do not. Other guardrails read a request as its messages, then
+      its tools, then its MCP servers. PII detection reads the tools and MCP servers first and the
+      messages last, as a conversation grows only at its end: only the last one or two pieces are new.
+      Its verdict counts findings, so the order does not change it. In a simulated agent with 6,300
+      characters of tools and 1,600 characters a turn, turn 12 (29,366 characters, 37 pieces) sent 3
+      pieces, where messages first sent 11 and no reuse sends all 37.
 
 ## Why 1,000 characters with 200 of overlap
 
@@ -239,3 +268,4 @@ stays full still runs a guardrail out of time.
 
 - ADR-201 (the model call is metered), ADR-207 (long spans are split)
 - Spec: `modules/evaluation/specs/pii-evaluator-on-model.feature`
+- Spec (v3): `modules/data-privacy/specs/pii-piece-answer-reuse.feature`

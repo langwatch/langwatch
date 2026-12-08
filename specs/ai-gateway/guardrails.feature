@@ -151,6 +151,14 @@ Feature: Guardrails wrap every gateway dispatch
       And a block by the other before its limit stops PII detection at once
 
     @unit
+    Scenario: PII detection reads a request's tools before its messages
+      Given a request-direction check with messages, tools and MCP servers
+      When PII detection and another guardrail check it
+      Then PII detection reads the tools, then the MCP servers, then the messages
+      And the other guardrail reads the messages, then the tools, then the MCP servers
+      And a conversation's next turn repeats every piece PII detection already checked (ADR-213 v3)
+
+    @unit
     Scenario: the control plane sets no deadline for a stream chunk
       Given a stream chunk whose guardrail is still running
       Then the check goes on until the data plane cancels it

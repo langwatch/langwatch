@@ -6,6 +6,7 @@ import type {
 
 import {
   assertPiiModelFindings,
+  evaluationScopeOf,
   isPiiModelFindings,
 } from "../rules/pii-evaluation-on-model.rules.ts";
 import {
@@ -19,6 +20,7 @@ import {
   type SplitCall,
   splitEvaluationOf,
 } from "../rules/pii-redaction-split.rules.ts";
+import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import type {
   PiiRedactionSplitCallsService,
   SplitOutcome,
@@ -43,7 +45,7 @@ type EvaluationAttempt =
 /** A cut check: its findings, or why its calls ended, and whether a piece was sent again. */
 export type SplitEvaluation = Readonly<{ retried: boolean }> &
   (
-    | Extract<EvaluationAttempt, { kind: "answered" }>
+    | (Extract<EvaluationAttempt, { kind: "answered" }> & Readonly<{ held?: number }>)
     | Readonly<{
         kind: "failed";
         reason: PiiEvaluationFailure;
@@ -60,13 +62,15 @@ export class PiiEvaluationAttemptsService {
   static create(input: {
     model: PresidioRedactionService;
     splitCalls: PiiRedactionSplitCallsService;
+    pieceAnswers?: PiiPieceAnswersService | undefined;
   }): PiiEvaluationAttemptsService {
-    return new PiiEvaluationAttemptsService(input.model, input.splitCalls);
+    return new PiiEvaluationAttemptsService(input.model, input.splitCalls, input.pieceAnswers);
   }
 
   private constructor(
     private readonly model: PresidioRedactionService,
     private readonly splitCalls: PiiRedactionSplitCallsService,
+    private readonly pieceAnswers: PiiPieceAnswersService | undefined,
   ) {}
 
   /** One try of a single-call check; a call the caller's deadline cuts blames nothing. */
@@ -89,6 +93,10 @@ export class PiiEvaluationAttemptsService {
       // An answer the caller no longer waits for is not billed, but it shows the model is up.
       if (deadline.aborted) return { kind: "failed", reason: "timeout", verdict: "late" };
       assertPiiModelFindings(answer.findings);
+      void this.pieceAnswers?.remember({
+        scope: evaluationScopeOf(input),
+        answered: [{ text: input.text, answer }],
+      });
       return {
         kind: "answered",
         ...singleEvaluationOf({ text: input.text, answer }),
@@ -135,8 +143,15 @@ export class PiiEvaluationAttemptsService {
       text: input.text,
       answers: outcome.answers,
     });
-    const { callDurationsMs, retried } = outcome;
-    return { kind: "answered", findings, anonymized, callDurationsMs, retried };
+    const { callDurationsMs, retried, held } = outcome;
+    return {
+      kind: "answered",
+      findings,
+      anonymized,
+      callDurationsMs,
+      retried,
+      ...(held ? { held } : {}),
+    };
   }
 }
 
