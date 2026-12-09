@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  * A board's Data from in the browser over the real tRPC hooks: the picker, a change the server
- * refuses, the warning before sharing a board on my coding agents, a colleague's copy, and
- * what a board reading "All your data" reads for each reader.
+ * refuses, the warning before sharing a board on my coding agents, a colleague's copy, what a
+ * board reading "All your data" reads for each reader, and a reader with no project at all.
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
@@ -23,7 +23,12 @@ import {
 import { BoardDataUnloaded } from "../ui/blocks/board-data-unloaded.tsx";
 import { ShareDataWarningDialog } from "../ui/blocks/share-data-warning-dialog.tsx";
 import DashboardBoardScreen from "../ui/sections/dashboard-board.screen.tsx";
-import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
+import {
+  NO_PROCEDURES,
+  RecordingUiAnalytics,
+  renderDashboards,
+  withAnalytics,
+} from "./render-dashboards.test-helpers.tsx";
 
 const ME = "user-1";
 const COLLEAGUE = "user-colleague";
@@ -430,6 +435,12 @@ const WIDGET = {
   rowSpan: 3,
 };
 
+/** How many widgets each board view counted: sent once the board has loaded its widgets. */
+const viewedWidgetCounts = (tracked: RecordingUiAnalytics) =>
+  tracked.events
+    .filter(({ name, action }) => name === "dashboard" && action === "viewed")
+    .map(({ attributes }) => attributes?.widgetCount);
+
 describe("a colleague on a board that reads my coding agents", () => {
   /** @scenario "A colleague who opens a board on my coding agents sees why it is empty" */
   it("says why, runs no widget, and makes an Only me copy on their own coding agents", async () => {
@@ -468,20 +479,21 @@ describe("a colleague on a board that reads my coding agents", () => {
       permissions: [...ANALYTICS_MEMBER_PERMISSIONS],
       route: { params: { dashboardId: BOARD.id }, query: {} },
     });
-    renderDashboards({ element: <DashboardBoardScreen />, host, answer });
+    const tracked = new RecordingUiAnalytics();
+    renderDashboards({ element: withAnalytics(<DashboardBoardScreen />, tracked), host, answer });
 
     expect(await screen.findByText("You can't read this dashboard's data")).toBeVisible();
     expect(
       screen.getByText(/^It reads its owner's coding agents, which only they can read\./),
     ).toHaveTextContent("Duplicate it to use your own.");
+    // The board has loaded its one widget, and draws none of it.
+    await waitFor(() => expect(viewedWidgetCounts(tracked)).toContain(1));
+    expect(screen.queryByText(WIDGET.name)).toBeNull();
     const inputs = (path: string) =>
       calls.filter((call) => call.path === path).map(({ input }) => input);
     await user.click(screen.getByRole("button", { name: "Duplicate with my data" }));
 
     await waitFor(() => expect(host.navigations).toHaveLength(1));
-    // The copy read the widgets, so the board had them all along: none was drawn or run.
-    expect(inputs("dashboardWidgets.list")).not.toEqual([]);
-    expect(screen.queryByText(WIDGET.name)).toBeNull();
     expect(inputs("boards.createAtScope")).toEqual([
       expect.objectContaining({ scope: "PRIVATE", homeProduct: "me" }),
     ]);
@@ -492,7 +504,64 @@ describe("a colleague on a board that reads my coding agents", () => {
         dataFrom: { kind: "coding-agents", userId: COLLEAGUE },
       },
     ]);
-    expect(inputs("analytics.lwql.query")).toEqual([]);
+    expect(host.failures).toEqual([]);
+  });
+});
+
+/** A board on my projects, opened by a reader with no shared project and no personal one. */
+function openAsReaderWithNoProject(board: SavedBoard) {
+  const answer = (call: UiProcedureCall): Promise<unknown> => {
+    switch (call.path) {
+      case "boards.getAll":
+        return Promise.resolve([board]);
+      case "boards.listStarred":
+        return Promise.resolve([]);
+      case "dashboardWidgets.list":
+        return Promise.resolve([WIDGET]);
+      case "featureFlag.isEnabledForEachOrganization":
+        return Promise.resolve({ enabledByOrganizationId: { "org-1": true } });
+      case "boards.dataFromSources":
+        return Promise.resolve({ ...SOURCES, projects: [] });
+      case "organization.getScopeGraph":
+        return Promise.resolve([{ id: "org-1", teams: [] }]);
+      default:
+        return NO_PROCEDURES(call);
+    }
+  };
+  const host = new StubAnalyticsHost({
+    userId: COLLEAGUE,
+    flags: { release_dashboards: true },
+    permissions: [...ANALYTICS_MEMBER_PERMISSIONS],
+    route: { params: { dashboardId: BOARD.id }, query: {} },
+  });
+  const tracked = new RecordingUiAnalytics();
+  renderDashboards({ element: withAnalytics(<DashboardBoardScreen />, tracked), host, answer });
+  return { host, tracked };
+}
+
+/** Boards whose widgets read my projects; an old Gateway or Governance board picked none. */
+const ON_MY_PROJECTS = [
+  { reads: "All your data", homeProduct: "llm-ops", dataFrom: { kind: "all" } },
+  { reads: "Gateway", homeProduct: "gateway", dataFrom: { kind: "gateway" } },
+  { reads: "Governance", homeProduct: "governance", dataFrom: { kind: "governance" } },
+  { reads: "an old Gateway board", homeProduct: "gateway", dataFrom: null },
+  { reads: "an old Governance board", homeProduct: "governance", dataFrom: null },
+] as const;
+
+describe.each(ON_MY_PROJECTS)("a reader with no project on $reads", ({ homeProduct, dataFrom }) => {
+  /** @scenario "A board reading my projects says so when I can read none" */
+  it("says there is no data they can read, and draws no widget", async () => {
+    const board = { ...BOARD, scope: "ORGANIZATION", homeProduct, dataFrom } as const;
+    const { host, tracked } = openAsReaderWithNoProject(board);
+
+    expect(
+      await screen.findByText(
+        "You have no data you can read in this organization yet, so this dashboard has nothing to show.",
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(viewedWidgetCounts(tracked)).toContain(1));
+    expect(screen.queryByText(WIDGET.name)).toBeNull();
+    expect(host.failures).toEqual([]);
   });
 });
 

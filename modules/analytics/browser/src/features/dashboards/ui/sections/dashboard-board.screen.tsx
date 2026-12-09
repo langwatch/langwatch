@@ -619,7 +619,7 @@ function useBoardDataFromStage({
     shareWarning,
     mayPick,
     reads: reading?.kind === "reads" ? reading.reads : void 0,
-    // Another member's coding agents, or none of my own: no widget runs at all.
+    // Another member's coding agents, none of my own, or no project I read: no widget runs.
     showsWidgets: reading === void 0 || reading.kind === "reads",
     isDuplicating: copies.creatingId !== void 0,
     duplicateMine: () =>
@@ -650,6 +650,13 @@ function DataFromStatus({
       return (
         <Text textStyle="bodySm" color="fg.muted">
           You have no coding agents in this organization yet, so this dashboard has nothing to show.
+        </Text>
+      );
+    case "no-readable-data":
+      return (
+        <Text textStyle="bodySm" color="fg.muted">
+          You have no data you can read in this organization yet, so this dashboard has nothing to
+          show.
         </Text>
       );
     default:

@@ -574,3 +574,13 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then the charts say "Couldn't load" with Retry and show no figures
     And a reader without gatewayUsage:view gets no Gateway row, and one who may not open Governance gets no Governance row
     # Evidence: screenshots with the key read failed, and runs' params for each reader
+
+  # A run naming no project is refused, so a reader with none runs nothing rather than a card
+  # of validation errors.
+  @unit @integration
+  Scenario: A board reading my projects says so when I can read none
+    Given I can read no shared project and have no personal project in the organization
+    When I open a board whose Data from is "All your data", Gateway or Governance, or an old Gateway or Governance board in the organization area
+    Then in place of the charts it says "You have no data you can read in this organization yet, so this dashboard has nothing to show."
+    And no widget is drawn or run, and no card shows an error
+    # Evidence: a screenshot as that reader, and no run in the network log

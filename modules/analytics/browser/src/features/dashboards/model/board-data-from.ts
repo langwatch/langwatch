@@ -199,13 +199,14 @@ export type DataFromReads = Readonly<{ projects: readonly string[]; narrows: boo
 
 /**
  * How a reader stands to a board's Data from: what its widgets read, or why they read nothing:
- * another member's coding agents, no coding agents of my own yet, or what I read failed to load.
- * Waiting while what I read of my own is not known.
+ * another member's coding agents, no coding agents of my own yet, no project of mine at all, or
+ * what I read failed to load. Waiting while what I read of my own is not known.
  */
 export type DataFromReading =
   | Readonly<{ kind: "reads"; reads: DataFromReads }>
   | Readonly<{ kind: "unreadable" }>
   | Readonly<{ kind: "no-coding-agents" }>
+  | Readonly<{ kind: "no-readable-data" }>
   | Readonly<{ kind: "failed" }>
   | Readonly<{ kind: "waiting" }>;
 
@@ -233,7 +234,10 @@ function yourProjectsReading({
   if (hasFailed) return { kind: "failed" };
   if (personalProjectId === void 0 || readableProjectIds === void 0) return { kind: "waiting" };
   const mine = personalProjectId === null ? [] : [personalProjectId];
-  return { kind: "reads", reads: { projects: [...readableProjectIds, ...mine], narrows } };
+  const projects = [...readableProjectIds, ...mine];
+  // The server refuses a run naming no project, so with none nothing runs at all.
+  if (projects.length === 0) return { kind: "no-readable-data" };
+  return { kind: "reads", reads: { projects, narrows } };
 }
 
 const YOUR_PROJECTS_KINDS: readonly DashboardDataFrom["kind"][] = ["all", "gateway", "governance"];

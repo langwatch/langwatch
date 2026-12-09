@@ -229,8 +229,13 @@ describe("dataFromReading of All your data", () => {
 
   it("reads the projects alone for a reader with no coding agents yet", () => {
     expect(
-      dataFromReading({ dataFrom, userId: ME, personalProjectId: null, readableProjectIds: [] }),
-    ).toEqual({ kind: "reads", reads: { projects: [], narrows: true } });
+      dataFromReading({
+        dataFrom,
+        userId: ME,
+        personalProjectId: null,
+        readableProjectIds: ["shop"],
+      }),
+    ).toEqual({ kind: "reads", reads: { projects: ["shop"], narrows: true } });
   });
 
   it("fails closed: reads nothing while unknown, and nothing when a read failed", () => {
@@ -291,6 +296,37 @@ describe.each(["gateway", "governance"] as const)("dataFromReading of %s", (kind
     });
   });
 });
+
+describe.each(["all", "gateway", "governance"] as const)(
+  "dataFromReading of %s for a reader with no project",
+  (kind) => {
+    /** @scenario "A board reading my projects says so when I can read none" */
+    it("runs nothing, rather than a run naming no project", () => {
+      expect(
+        dataFromReading({
+          dataFrom: { kind },
+          userId: ME,
+          personalProjectId: null,
+          readableProjectIds: [],
+        }),
+      ).toEqual({ kind: "no-readable-data" });
+    });
+
+    it("reads my personal project alone where I read no shared one", () => {
+      expect(
+        dataFromReading({
+          dataFrom: { kind },
+          userId: ME,
+          personalProjectId: "me-personal",
+          readableProjectIds: [],
+        }),
+      ).toEqual({
+        kind: "reads",
+        reads: { projects: ["me-personal"], narrows: kind !== "gateway" },
+      });
+    });
+  },
+);
 
 describe("boardReadSource", () => {
   /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
