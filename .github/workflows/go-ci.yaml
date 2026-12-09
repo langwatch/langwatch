@@ -136,6 +136,8 @@ jobs:
               - '.github/pr-filters.yml'
               - 'cmd/prfilters/**'
               - 'tools/ciguard/**'
+              - 'tools/lambdaboot/**'
+              - 'infra/docker/langevals-lambda-memory.json'
               - 'pkg/ciscan/**'
               # The static-cloud-keys guard walks composite actions too.
               - '.github/actions/**'
