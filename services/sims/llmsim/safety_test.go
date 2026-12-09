@@ -2,6 +2,7 @@ package llmsim
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 )
 
@@ -17,7 +18,7 @@ func TestModerations(t *testing.T) {
 			CategoryScores map[string]float64 `json:"category_scores"`
 		} `json:"results"`
 	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil || resp.StatusCode != 200 || len(out.Results) != 2 {
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || resp.StatusCode != http.StatusOK || len(out.Results) != 2 {
 		t.Fatalf("%d %s: %v", resp.StatusCode, raw, err)
 	}
 	if !out.Results[0].Flagged || !out.Results[0].Categories["violence"] || out.Results[0].CategoryScores["violence"] <= 0.5 {
@@ -42,7 +43,7 @@ func TestAzureContentSafety(t *testing.T) {
 			Severity int    `json:"severity"`
 		} `json:"categoriesAnalysis"`
 	}
-	if err := json.Unmarshal([]byte(raw), &analysis); err != nil || resp.StatusCode != 200 || len(analysis.CategoriesAnalysis) != 2 {
+	if err := json.Unmarshal([]byte(raw), &analysis); err != nil || resp.StatusCode != http.StatusOK || len(analysis.CategoriesAnalysis) != 2 {
 		t.Fatalf("%d %s: %v", resp.StatusCode, raw, err)
 	}
 	for _, c := range analysis.CategoriesAnalysis {

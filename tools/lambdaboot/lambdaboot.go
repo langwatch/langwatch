@@ -250,21 +250,27 @@ func CheckCoverage(budgets Budgets, built []string) error {
 		}
 	}
 	for name, mb := range budgets {
-		if !slices.Contains(built, name) {
-			problems = append(problems, name+" has a budget but is not built")
-		}
-		if mb < lambdaFloorMB {
-			problems = append(problems, fmt.Sprintf("%s has %d MB, under Lambda's %d MB", name, mb, lambdaFloorMB))
-		}
-		if !evaluatorName.MatchString(name) {
-			problems = append(problems, fmt.Sprintf("%s is not a name langevals-ci boots (%s)", name, EvaluatorNamePattern))
-		}
+		problems = append(problems, budgetProblems(name, mb, built)...)
 	}
 	if len(problems) > 0 {
 		slices.Sort(problems)
 		return fmt.Errorf("%w: %s", ErrBudgets, strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+func budgetProblems(name string, mb int, built []string) []string {
+	var problems []string
+	if !slices.Contains(built, name) {
+		problems = append(problems, name+" has a budget but is not built")
+	}
+	if mb < lambdaFloorMB {
+		problems = append(problems, fmt.Sprintf("%s has %d MB, under Lambda's %d MB", name, mb, lambdaFloorMB))
+	}
+	if !evaluatorName.MatchString(name) {
+		problems = append(problems, fmt.Sprintf("%s is not a name langevals-ci boots (%s)", name, EvaluatorNamePattern))
+	}
+	return problems
 }
 
 // ExecRunner runs commands on this machine, answering stderr in the error.
