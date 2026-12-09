@@ -86,6 +86,8 @@ function observations() {
     pressure: [] as PiiRedactionModelPressure[],
     slotWaits: [] as PiiSlotWait[],
     usage: [] as PiiRedactionModelUsage[],
+    /** Each batch the model answered or held, as the per-day usage tally counts it. */
+    cleared: [] as { outcome: string; sizes: unknown }[],
     priced: [] as PiiRedactionSpendPricedEventData[],
     contexts: [] as ModelCallContext[],
     warnings: [] as string[],
@@ -194,9 +196,10 @@ function analysisOver({
       },
       modelRepeatsHeld: () => {},
       evaluationFailed: () => {},
+      evaluationTallied: () => {},
       modelPressure: (kind) => seen.pressure.push(kind),
       slotWaitStarted: slotWaitsInto(seen.slotWaits),
-      modelCleared: () => {},
+      modelCleared: ({ outcome, sizes }) => seen.cleared.push({ outcome, sizes }),
     },
     log: {
       info: (fields) => seen.usage.push(fields as PiiRedactionModelUsage),
@@ -317,6 +320,7 @@ export function setup({
     pressure: seen.pressure,
     slotWaits: seen.slotWaits,
     usage: seen.usage,
+    cleared: seen.cleared,
     warnings: seen.warnings,
     priced: seen.priced,
     presidioLevels: seen.presidioLevels,

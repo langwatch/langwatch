@@ -214,6 +214,47 @@ Feature: Platform ops functions
     Then it is refused 422 with "staff_function_bad_input"
 
   @integration
+  Scenario: pii.usage_by_org answers the PII model's use and spend per organization and day
+    Given a redeemed "ops:read" session naming "pii.usage_by_org"
+    And gateway's ledger holds ACME's billed PII model batches on two days and Globex's free ones
+    And data-privacy tallied ACME's Strict spans, its held span, a timeout to Presidio and an evaluator check
+    When the agent calls "pii.usage_by_org" over the last 7 days
+    Then each organization carries its name, slug and plan, its ledger figures with price and estimated cost, and its tallied figures per use
+    And the organizations come most estimated cost first, one since deleted with null name, slug and plan
+    And each organization and each day carry the same figures per UTC day
+    And both sources are read over the whole UTC days the range touches
+    And no text, finding or error message
+
+  @integration
+  Scenario: pii.usage_by_org says how many ClickHouse servers it could not read
+    Given a redeemed "ops:read" session naming "pii.usage_by_org"
+    And one private ClickHouse server's ledger cannot be read
+    When the agent calls "pii.usage_by_org" over the last 7 days
+    Then it answers the organizations it could read and counts one unread server
+
+  @integration
+  Scenario: pii.usage_by_org refuses a range over 31 days
+    Given a redeemed "ops:read" session naming "pii.usage_by_org"
+    When the agent calls it with a range of 40 days
+    Then it is refused 422 with "staff_function_bad_input"
+    And neither the ledger nor the tally is read
+
+  @integration
+  Scenario: pii.usage_by_org reads the model's ledger per organization and day
+    Given gateway's ledger holds two confirmed PII model rows of one organization on one day, one priced at zero
+    And one ClickHouse server cannot be read
+    When the ledger is read for that day
+    Then it answers one row with both batches, their texts and characters, the free characters apart, the price and our cost
+    And it counts the server it could not read
+
+  @unit
+  Scenario: pii.usage_by_org folds the ledger and the tally per organization and day
+    Given ledger days and tallied usage rows of two organizations on two days
+    When they are folded
+    Then each use sums its sizes and outcomes, and only Strict fallbacks count as Presidio batches
+    And a use the read does not know is left out
+
+  @integration
   Scenario: platform.bug_reports answers screening counts, busiest callers and repeated titles
     Given a redeemed "ops:read" session naming "platform.bug_reports"
     And one caller flooded the bug report intake with one title shape beside two ordinary reports
