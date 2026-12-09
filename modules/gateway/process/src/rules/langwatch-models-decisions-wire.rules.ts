@@ -288,7 +288,10 @@ export function decisionsAnswersOf({
   });
 }
 
-/** The judge's probability for one value, 0 when it named none (never an inherited key). */
+/**
+ * The judge's probability for one value, never an inherited key. With no probabilities at all,
+ * the chosen value reads 1 and the rest 0; a value the judge left out of its map reads 0.
+ */
 function ownProbabilityOf({
   verdict,
   value,
@@ -296,7 +299,8 @@ function ownProbabilityOf({
   verdict: InstantEvalVerdict | undefined;
   value: string;
 }): number {
-  const probabilities = verdict?.probabilities;
-  if (!probabilities || !Object.hasOwn(probabilities, value)) return 0;
+  const probabilities = verdict?.probabilities ?? {};
+  if (Object.keys(probabilities).length === 0) return value === verdict?.label ? 1 : 0;
+  if (!Object.hasOwn(probabilities, value)) return 0;
   return probabilities[value] ?? 0;
 }

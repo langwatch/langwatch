@@ -308,6 +308,38 @@ describe("the LangWatch models door's decisions operation", () => {
     });
   });
 
+  describe("when the judge names a choice but gives no probabilities", () => {
+    /** @scenario "A choice keeps its descriptions and its typed values" */
+    it("answers the chosen value at 1 and the others at 0", async () => {
+      const judge = judgeDouble(() => ({
+        outcome: "judged",
+        judgement: {
+          verdicts: [{ questionId: "release", label: "deny", probabilities: {} }],
+          inputTokens: 300,
+          isTextTruncated: false,
+        },
+        priceUsd: 0.00002,
+      }));
+      const { call } = doorOver({ judge });
+
+      const answered = await call(decisions({ questions: [RELEASE_CHOICE] }));
+
+      expect(answered.body).toMatchObject({
+        answers: [
+          {
+            type: "choice",
+            name: "release",
+            choice: "deny",
+            probabilities: [
+              { value: "allow", probability: 0 },
+              { value: "deny", probability: 1 },
+            ],
+          },
+        ],
+      });
+    });
+  });
+
   describe("when the judge leaves out a probability for a value named like a built-in", () => {
     /** @scenario "A choice keeps its descriptions and its typed values" */
     it("answers that value's probability as 0", async () => {

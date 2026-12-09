@@ -128,6 +128,7 @@ func TestDecisions_LangWatchKey_EndUserHeader_IsRefused(t *testing.T) {
 
 			assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			assert.Equal(t, string(domain.ErrUnsupportedParameter), errorCode(t, rec))
+			assert.Contains(t, rec.Body.String(), header, "the message names the header to drop")
 			assert.Empty(t, hosted.calls, "nothing is charged")
 		})
 	}
