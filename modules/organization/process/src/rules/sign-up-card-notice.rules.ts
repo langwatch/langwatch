@@ -4,7 +4,7 @@
  */
 import type { SignUpCardNoticeProps } from "@langwatch/internal-slack";
 
-import type { SignUpCardState } from "./sign-up-card.rules.ts";
+import type { SignUpCardState } from "./sign-up-card-state.rules.ts";
 
 /** What the card template draws from the state. */
 export function cardNoticeProps({

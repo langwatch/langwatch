@@ -17,7 +17,8 @@ import {
 import { USER_DEACTIVATED_EVENT_TYPE, USER_ERASED_EVENT_TYPE } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
-import { cardInboxOf, type SignUpCardState } from "../../rules/sign-up-card.rules.ts";
+import { type SignUpCardState } from "../../rules/sign-up-card-state.rules.ts";
+import { cardInboxOf } from "../../rules/sign-up-card.rules.ts";
 import {
   SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS,
   SIGN_UP_REFUSAL_DIGEST_PROCESS_NAME,

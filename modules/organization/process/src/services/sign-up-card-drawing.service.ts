@@ -19,7 +19,8 @@ import type {
   SignUpCardRow,
 } from "../repositories/sign-up-card.repository.ts";
 import { cardNoticeProps, isShown, linesToPost } from "../rules/sign-up-card-notice.rules.ts";
-import { hashedKey, type SignUpCardState } from "../rules/sign-up-card.rules.ts";
+import { type SignUpCardState } from "../rules/sign-up-card-state.rules.ts";
+import { hashedKey } from "../rules/sign-up-card.rules.ts";
 
 /** Slack's clock and ours may differ a little: the look-back starts this much earlier. */
 const LOOK_BACK_MARGIN_MINUTES = 5;

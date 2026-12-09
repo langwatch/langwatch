@@ -10,13 +10,12 @@ import { z } from "zod";
 import { erasedPostsOf } from "../../rules/sign-up-card-notice.rules.ts";
 import { scrubAccount, type ScrubOutcome } from "../../rules/sign-up-card-scrub.rules.ts";
 import {
-  erasedInboxOf,
-  isRefusal,
   type SignUpCardDetails,
   signUpCardDetailsSchema,
   type SignUpCardState,
   signUpCardStateSchema,
-} from "../../rules/sign-up-card.rules.ts";
+} from "../../rules/sign-up-card-state.rules.ts";
+import { erasedInboxOf, isRefusal } from "../../rules/sign-up-card.rules.ts";
 import type { SignUpCardRepository, SignUpCardRow } from "../sign-up-card.repository.ts";
 
 type PrismaSignUpCardDatabase = Pick<PrismaClient, "signUpCard" | "$transaction">;

@@ -1,9 +1,6 @@
+import { type SignUpCardEvent, type SignUpCardState } from "../../sign-up-card-state.rules.ts";
 /** Card events and folds the sign-up card rule tests share (ADR-228). */
-import {
-  applyCardEvent,
-  type SignUpCardEvent,
-  type SignUpCardState,
-} from "../../sign-up-card.rules.ts";
+import { applyCardEvent } from "../../sign-up-card.rules.ts";
 
 export const APP = "https://app.langwatch.ai";
 export const T0 = Date.UTC(2026, 11, 8, 17, 15);

@@ -1,14 +1,14 @@
+import {
+  blankCardState,
+  type SignUpCardDetails,
+  type SignUpCardState,
+} from "./sign-up-card-state.rules.ts";
 /**
  * Erasing one account from a card its inbox shares with others (ADR-228 v4 bot review): the
  * account's details, lines and addresses leave the card, which stays live for the rest. The
  * card's only account tombstones it instead. Spec: sign-up-cards.feature
  */
-import {
-  blankCardState,
-  decisionOf,
-  type SignUpCardDetails,
-  type SignUpCardState,
-} from "./sign-up-card.rules.ts";
+import { decisionOf } from "./sign-up-card.rules.ts";
 
 /** What the scrub reads of a live card. */
 export type CardForScrub = Readonly<{

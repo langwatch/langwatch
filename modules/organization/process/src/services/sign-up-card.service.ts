@@ -17,14 +17,13 @@ import type { SignUpCardChannel } from "../channels/sign-up-card.channel.ts";
 import type { RecordSignUpCardEventCommandData } from "../eventing/sign-up-card.events.ts";
 import type { SignUpCardRepository } from "../repositories/sign-up-card.repository.ts";
 import { isShown, linesToPost } from "../rules/sign-up-card-notice.rules.ts";
+import { type SignUpCardDetails, type SignUpCardState } from "../rules/sign-up-card-state.rules.ts";
 import {
   applyCardEvent,
   CARD_RETENTION_DAYS,
   cardInboxOf,
   hashedKey,
   needsFloodCount,
-  type SignUpCardDetails,
-  type SignUpCardState,
 } from "../rules/sign-up-card.rules.ts";
 import { tallyReasons } from "../rules/sign-up-screening-reason.rules.ts";
 import { SignUpCardDrawingService } from "./sign-up-card-drawing.service.ts";

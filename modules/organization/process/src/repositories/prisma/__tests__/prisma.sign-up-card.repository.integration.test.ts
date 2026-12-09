@@ -15,7 +15,7 @@ import { Temporal } from "@langwatch/time";
 import { nanoid } from "nanoid";
 import { afterAll, describe, expect, it } from "vitest";
 
-import type { SignUpCardState } from "../../../rules/sign-up-card.rules.ts";
+import type { SignUpCardState } from "../../../rules/sign-up-card-state.rules.ts";
 import { MemorySignUpCardRepository } from "../../memory/memory.sign-up-card.repository.ts";
 import type { SignUpCardRepository } from "../../sign-up-card.repository.ts";
 import { PrismaSignUpCardRepository } from "../prisma.sign-up-card.repository.ts";

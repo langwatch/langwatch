@@ -5,109 +5,21 @@
  */
 import { createHash } from "node:crypto";
 
-import {
-  inboxOf,
-  type SignUpCardEventRecordedData,
-  signUpCardDoorSchema,
-  signUpSignalIdSchema,
-} from "@langwatch/organization-contract";
-import { z } from "zod";
+import { inboxOf } from "@langwatch/organization-contract";
 
+import {
+  blankCardState,
+  type Move,
+  type SignUpCardEvent,
+  type SignUpCardState,
+} from "./sign-up-card-state.rules.ts";
 import {
   type CardVerdict,
   DOOR_WORDS,
   REFUSAL_WORDS,
   VERDICT_WORDS,
-  verdictSchema,
 } from "./sign-up-card-words.rules.ts";
 import { reasonOf } from "./sign-up-screening-reason.rules.ts";
-
-/** The personal words one event brings, kept on the card row and never in the event. */
-export const signUpCardDetailsSchema = z.object({
-  email: z.string().min(1),
-  companyName: z.string().min(1).optional(),
-  organisationName: z.string().min(1).optional(),
-  aliasEmail: z.string().min(1).optional(),
-  /** The door as the request named it, where the event's own door is coarser (`social`). */
-  door: signUpCardDoorSchema.optional(),
-  /** The account and organisation the event names: kept here, never in the event (ADR-228 v4). */
-  userId: z.string().min(1).optional(),
-  organizationId: z.string().min(1).optional(),
-});
-export type SignUpCardDetails = z.infer<typeof signUpCardDetailsSchema>;
-
-/** A recorded card event with the details its producer kept for it. */
-export type SignUpCardEvent = SignUpCardEventRecordedData &
-  Readonly<{ details: SignUpCardDetails }>;
-
-const decidedBySchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("rule"), words: z.string().min(1) }),
-  z.object({ kind: z.literal("model"), refuseProbability: z.number().min(0).max(1) }),
-  z.object({ kind: z.literal("series") }),
-  z.object({ kind: z.literal("none") }),
-]);
-
-/** One event's verdict and decision, kept so the card can be refolded without some events. */
-const moveSchema = z.object({
-  key: z.string(),
-  word: verdictSchema,
-  at: z.number(),
-  rank: z.number(),
-  userId: z.string().optional(),
-  /** Who decided and on what signals; none for a staff decision, which decides nothing. */
-  decidedBy: decidedBySchema.optional(),
-  signals: z.array(signUpSignalIdSchema).optional(),
-});
-type Move = z.infer<typeof moveSchema>;
-
-/** Stored as JSON on the card row and parsed on every read (p17). */
-export const signUpCardStateSchema = z.object({
-  email: z.string().min(1),
-  verdict: z
-    .object({
-      word: verdictSchema,
-      at: z.number(),
-      rank: z.number(),
-      key: z.string().optional(),
-      /** The account the verdict's event named: the review buttons act on it. */
-      userId: z.string().optional(),
-    })
-    .nullable(),
-  decidedBy: decidedBySchema,
-  /** When and how strongly the shown decision was made, so any order picks the same one. */
-  decidedAt: z.object({ at: z.number(), rank: z.number(), key: z.string().optional() }).nullable(),
-  doors: z.array(z.object({ door: signUpCardDoorSchema, at: z.number() })),
-  company: z
-    .object({
-      name: z.string(),
-      seriesCount: z.number().int(),
-      at: z.number(),
-      /** Each company's latest measured count, by folded name, so any order shows the same. */
-      counts: z.record(z.string(), z.object({ seriesCount: z.number().int(), at: z.number() })),
-    })
-    .nullable(),
-  userId: z.string().nullable(),
-  lines: z.array(z.object({ key: z.string(), at: z.number(), words: z.string() })),
-  appliedKeys: z.array(z.string()),
-  /** null not shown yet; `held` waits for the flood digest; `digest` went in one; `card` shown. */
-  announcement: z.enum(["held", "digest", "card"]).nullable(),
-  /** The verdict the webhook fallback last posted, so it posts again only when it changes. */
-  postedVerdict: verdictSchema.nullable(),
-  signals: z.array(signUpSignalIdSchema).optional(),
-  /** When the card last turned shown or held: the flood counts by it, not by when the row began. */
-  announcedAt: z.number().optional(),
-  /** The event that last turned it shown or held: each hold's own name, for its digest mark. */
-  announcedBy: z.string().optional(),
-  /** When the bot last tried to post the card, saved before Slack: a crash's look-back window. */
-  postingSince: z.number().optional(),
-  /** When the bot last tried the pending thread line, saved before Slack: its look-back window. */
-  lineSince: z.number().optional(),
-  /** The random key Slack's metadata carries; never the card key, gone with the tombstone. */
-  messageKey: z.string().optional(),
-  /** Every verdict an event moved to, so erasing one account refolds the rest's (v4 bot review). */
-  moves: z.array(moveSchema).optional(),
-});
-export type SignUpCardState = z.infer<typeof signUpCardStateSchema>;
 
 /** A key that names a person's words without carrying them: for event keys and Slack metadata. */
 export function hashedKey(...parts: readonly string[]): string {
@@ -185,7 +97,13 @@ function decidedByOf(event: SignUpCardEvent): SignUpCardState["decidedBy"] {
   return { kind: "rule", words: reasonOf(event.signalIds ?? []) };
 }
 
-function linesOf(event: SignUpCardEvent, verdict: Verdict | null): SignUpCardState["lines"] {
+function linesOf({
+  event,
+  verdict,
+}: {
+  event: SignUpCardEvent;
+  verdict: Verdict | null;
+}): SignUpCardState["lines"] {
   const at = event.occurredAt;
   const key = event.eventKey;
   switch (event.kind) {
@@ -268,21 +186,6 @@ export function needsFloodCount({
   return refusalKept || event.kind === "refused" || event.decision === "refuse";
 }
 
-/** A card no event has folded into yet, drawn with this address. */
-export const blankCardState = ({ email }: { email: string }): SignUpCardState => ({
-  email,
-  verdict: null,
-  decidedBy: { kind: "none" },
-  decidedAt: null,
-  doors: [],
-  company: null,
-  userId: null,
-  lines: [],
-  appliedKeys: [],
-  announcement: null,
-  postedVerdict: null,
-});
-
 const emptyState = (event: SignUpCardEvent): SignUpCardState =>
   blankCardState({ email: event.details.email });
 
@@ -290,11 +193,11 @@ const emptyState = (event: SignUpCardEvent): SignUpCardState =>
 type Moment = { at: number; rank: number; key?: string };
 
 /** Staff first, then time, then rank; a tie goes to the larger event key, not arrival order. */
-export const later = (a: Moment, b: Moment): boolean => {
-  if (isStaff(a.rank) !== isStaff(b.rank)) return isStaff(a.rank);
-  if (a.at !== b.at) return a.at > b.at;
-  if (a.rank !== b.rank) return a.rank > b.rank;
-  return (a.key ?? "") >= (b.key ?? "");
+export const later = ({ candidate, current }: { candidate: Moment; current: Moment }): boolean => {
+  if (isStaff(candidate.rank) !== isStaff(current.rank)) return isStaff(candidate.rank);
+  if (candidate.at !== current.at) return candidate.at > current.at;
+  if (candidate.rank !== current.rank) return candidate.rank > current.rank;
+  return (candidate.key ?? "") >= (current.key ?? "");
 };
 
 /** Each door once, at its earliest own time, in that order whatever the delivery order. */
@@ -385,7 +288,7 @@ export function decisionOf({
   const best = (from: readonly Move[]) =>
     from.reduce<Move[]>((kept, move) => {
       const [top] = kept;
-      return top && !later(move, top) ? kept : [move];
+      return top && !later({ candidate: move, current: top }) ? kept : [move];
     }, []);
   const [verdict] = best(moves);
   const [decider] = best(moves.filter((move) => !isStaff(move.rank)));
@@ -426,20 +329,26 @@ export function applyCardEvent({
   const takesVerdict =
     verdict !== null &&
     (before.verdict === null ||
-      later({ at, rank: verdict.rank, key: event.eventKey }, before.verdict));
+      later({
+        candidate: { at, rank: verdict.rank, key: event.eventKey },
+        current: before.verdict,
+      }));
   const doors = doorsAfter({ before, event });
   const company = companyAfter({ before, event });
   const known = new Set(before.lines.map((line) => line.key));
   const lines = [
     ...before.lines,
-    ...linesOf(event, verdict).filter((line) => !known.has(line.key)),
+    ...linesOf({ event, verdict }).filter((line) => !known.has(line.key)),
   ];
   // Who decided follows the latest screening or refusal by its own time; staff never replace it.
   const decides =
     verdict !== null &&
     !isStaff(verdict.rank) &&
     (before.decidedAt === null ||
-      later({ at, rank: verdict.rank, key: event.eventKey }, before.decidedAt));
+      later({
+        candidate: { at, rank: verdict.rank, key: event.eventKey },
+        current: before.decidedAt,
+      }));
   const folded: SignUpCardState = {
     ...before,
     verdict: takesVerdict

@@ -7,7 +7,7 @@ import type { SignUpCardEventRecordedData } from "@langwatch/organization-contra
 import type { Instant } from "@langwatch/time";
 
 import type { ErasedPost } from "../rules/sign-up-card-notice.rules.ts";
-import type { SignUpCardDetails, SignUpCardState } from "../rules/sign-up-card.rules.ts";
+import type { SignUpCardDetails, SignUpCardState } from "../rules/sign-up-card-state.rules.ts";
 
 export type SignUpCardRow = Readonly<{
   cardKey: string;

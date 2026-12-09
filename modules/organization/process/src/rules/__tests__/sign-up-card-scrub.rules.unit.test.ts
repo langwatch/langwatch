@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type CardForScrub, scrubAccount } from "../sign-up-card-scrub.rules.ts";
-import { blankCardState, type SignUpCardState } from "../sign-up-card.rules.ts";
+import { blankCardState, type SignUpCardState } from "../sign-up-card-state.rules.ts";
 
 const A = { userId: "user_a", email: "riley@mailbox.example" };
 const B = { userId: "user_b", email: "riley+qa@mailbox.example" };

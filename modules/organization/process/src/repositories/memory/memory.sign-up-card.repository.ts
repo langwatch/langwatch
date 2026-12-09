@@ -4,11 +4,10 @@ import type { Instant } from "@langwatch/time";
 import { erasedPostsOf } from "../../rules/sign-up-card-notice.rules.ts";
 import { scrubAccount } from "../../rules/sign-up-card-scrub.rules.ts";
 import {
-  erasedInboxOf,
-  isRefusal,
   type SignUpCardDetails,
   type SignUpCardState,
-} from "../../rules/sign-up-card.rules.ts";
+} from "../../rules/sign-up-card-state.rules.ts";
+import { erasedInboxOf, isRefusal } from "../../rules/sign-up-card.rules.ts";
 import { SignUpCardRepository, type SignUpCardRow } from "../sign-up-card.repository.ts";
 
 const blankRow = ({
