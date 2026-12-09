@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 import os
-import sys
 from abc import ABC
 import traceback
 from typing import (
@@ -30,6 +29,7 @@ from langevals_core.litellm_patch import (
     VertexServiceAccountKeyRequiredError,
     patch_litellm_on_import,
 )
+from langevals_core.on_import import imported
 from langevals_core.request_env import bind_request_env, request_env
 from langevals_core.usage_ledger import ModelUsage, collect_usage
 
@@ -217,7 +217,7 @@ FAST_FAILURE_SECONDS = 10
 # is billed, and an auth, not-found or answer-parsing failure fails the same way.
 # litellm loads only for evaluators that call it, and only then can it raise.
 def is_transient_provider_error(failure: Optional[BaseException]) -> bool:
-    litellm = sys.modules.get("litellm")
+    litellm = imported("litellm")
     if litellm is None or isinstance(failure, litellm.Timeout):
         return False
     transient = (
@@ -233,7 +233,7 @@ def is_transient_provider_error(failure: Optional[BaseException]) -> bool:
 # parameter, an oversized prompt. A refused destination or credential is
 # refused again on every attempt.
 def never_retried(failure: BaseException) -> bool:
-    litellm = sys.modules.get("litellm")
+    litellm = imported("litellm")
     if litellm is not None and isinstance(failure, litellm.BadRequestError):
         return True
     return isinstance(

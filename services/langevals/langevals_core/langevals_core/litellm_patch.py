@@ -905,6 +905,8 @@ def patch_litellm():
 
     if originals:
         return
+    # litellm loads .env at import, so the server environment can be fuller now.
+    _alias_baseline_azure_env()
     install_egress_fence()
     # aiohttp keeps its own DNS cache and connection pool, which the fence cannot
     # judge; httpx connections are pinned and judged before every write.

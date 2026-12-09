@@ -125,3 +125,44 @@ def test_litellm_errors_keep_their_retry_rules_once_loaded():
         assert never_retried(refused)
         """
     )
+
+
+# @scenario "litellm is patched whenever it loads"
+def test_a_patch_that_fails_fails_every_import_until_it_succeeds(tmp_path):
+    (tmp_path / "stand_in_lib.py").write_text("VALUE = 1\n")
+    run_fresh(
+        f"""
+        import sys
+        sys.path.insert(0, {str(tmp_path)!r})
+        from langevals_core.on_import import when_imported
+        patched = []
+        def patch(module):
+            if not patched:
+                patched.append("failed")
+                raise ImportError("patch failed")
+            patched.append(module)
+        when_imported("stand_in_lib", patch)
+        try:
+            import stand_in_lib
+            raise AssertionError("the import succeeded although its patch failed")
+        except ImportError:
+            pass
+        import stand_in_lib
+        assert patched[1] is stand_in_lib, patched
+        """
+    )
+
+
+# @scenario "litellm is patched whenever it loads"
+def test_azure_settings_that_arrive_before_litellm_loads_reach_its_names():
+    run_fresh(
+        """
+        import os
+        for name in ("AZURE_OPENAI_API_KEY", "AZURE_API_KEY", "AZURE_OPENAI_ENDPOINT", "AZURE_API_BASE"):
+            os.environ.pop(name, None)
+        import langevals_core.base_evaluator
+        os.environ["AZURE_OPENAI_API_KEY"] = "from-env-file"
+        import litellm
+        assert os.environ.get("AZURE_API_KEY") == "from-env-file", os.environ.get("AZURE_API_KEY")
+        """
+    )

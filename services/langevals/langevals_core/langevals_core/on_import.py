@@ -19,10 +19,19 @@ _pending: dict[str, list[Callback]] = {}
 _lock = threading.Lock()
 
 
+def imported(name: str) -> Optional[ModuleType]:
+    """The module if it is fully imported, else None (also while it is still loading)."""
+    module = sys.modules.get(name)
+    spec = getattr(module, "__spec__", None)
+    if module is None or getattr(spec, "_initializing", False):
+        return None
+    return module
+
+
 def when_imported(name: str, callback: Callback) -> None:
     """Call `callback(module)` once `name` is imported: now, if it already is."""
     with _lock:
-        module = sys.modules.get(name)
+        module = imported(name)
         if module is None:
             _pending.setdefault(name, []).append(callback)
             if not any(isinstance(finder, _Finder) for finder in sys.meta_path):
@@ -70,5 +79,11 @@ class _Loader(importlib.abc.Loader):
         self._loader.exec_module(module)
         with _lock:
             callbacks = _pending.pop(module.__name__, [])
-        for callback in callbacks:
-            callback(module)
+        for done, callback in enumerate(callbacks):
+            try:
+                callback(module)
+            except BaseException:
+                # The failed import is retried later; it must fail the same way, never load unpatched.
+                with _lock:
+                    _pending.setdefault(module.__name__, [])[:0] = callbacks[done:]
+                raise
