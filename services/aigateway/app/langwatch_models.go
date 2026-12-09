@@ -158,7 +158,7 @@ func RefuseHostedDecisionsEndUser(ctx context.Context, endUserID string) error {
 		return nil
 	}
 	return herr.New(ctx, domain.ErrUnsupportedParameter, herr.M{
-		"message": "LangWatch models do not attribute calls to an end user yet. Send the call without X-LangWatch-End-User-Id",
+		"message": "LangWatch models do not attribute calls to an end user yet. Send the call without X-LangWatch-End-User-Id or X-Litellm-End-User-Id",
 		"fault":   "customer",
 	})
 }
