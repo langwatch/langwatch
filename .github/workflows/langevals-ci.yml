@@ -14,6 +14,10 @@ on:
     types: [labeled]
   workflow_dispatch:
 
+# Every job only reads the repository; none writes, comments or pushes.
+permissions:
+  contents: read
+
 concurrency:
   # A pull_request_target label other than `approved-ci` gets its own group.
   group: langevals-ci-${{ github.event_name }}-${{ (github.event_name == 'pull_request_target' && github.event.label.name != 'approved-ci') && format('label-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
@@ -48,19 +52,20 @@ jobs:
             infra/docker
           # No token left on disk: every fetch in this job is anonymous.
           persist-credentials: false
-      # On a pull request the list is the pull request's own budget file, read
-      # as data (git show, then jq): its code never runs in this job. Under
-      # pull_request_target the checkout above is the base branch.
+      # On a pull request the list is the pull request's own budget file,
+      # downloaded as data and read with jq: nothing of the pull request is
+      # checked out or run here. Under pull_request_target the checkout above
+      # is the base branch.
       - name: Read the evaluator memory budgets
         id: budgets
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BUDGETS: infra/docker/langevals-lambda-memory.json
         run: |
           set -euo pipefail
-          if [ -n "${PR_NUMBER}" ]; then
-            git fetch --no-tags --depth=1 origin "refs/pull/${PR_NUMBER}/head"
-            budgets=$(git show "FETCH_HEAD:${BUDGETS}")
+          if [ -n "${HEAD_SHA}" ]; then
+            budgets=$(curl -sSfL --retry 3 "https://raw.githubusercontent.com/${HEAD_REPO}/${HEAD_SHA}/${BUDGETS}")
           else
             budgets=$(cat "${BUDGETS}")
           fi
@@ -84,17 +89,19 @@ jobs:
 
   lint:
     needs: changes
+    # Needs no secret, so a fork's pull request runs it through pr.yml's
+    # pull_request; the pinned checkout refuses a fork's code under
+    # pull_request_target (allow-unsafe-pr-checkout), so that event skips it.
     if: >
       needs.changes.outputs.relevant == 'true' && needs.changes.outputs.heavy == 'true'
-      && (github.event_name != 'pull_request_target'
-          || github.event.label.name == 'approved-ci')
+      && github.event_name != 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       - name: Setup UV
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
@@ -209,17 +216,19 @@ jobs:
 
   docker-build:
     needs: changes
+    # Needs no secret, so a fork's pull request runs it through pr.yml's
+    # pull_request; the pinned checkout refuses a fork's code under
+    # pull_request_target (allow-unsafe-pr-checkout), so that event skips it.
     if: >
       needs.changes.outputs.relevant == 'true' && needs.changes.outputs.heavy == 'true'
-      && (github.event_name != 'pull_request_target'
-          || github.event.label.name == 'approved-ci')
+      && github.event_name != 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
@@ -243,10 +252,12 @@ jobs:
   # is the budget file's; ciguard checks it names every image built.
   lambda-boot:
     needs: changes
+    # Needs no secret, so a fork's pull request runs it through pr.yml's
+    # pull_request; the pinned checkout refuses a fork's code under
+    # pull_request_target (allow-unsafe-pr-checkout), so that event skips it.
     if: >
       needs.changes.outputs.relevant == 'true' && needs.changes.outputs.heavy == 'true'
-      && (github.event_name != 'pull_request_target'
-          || github.event.label.name == 'approved-ci')
+      && github.event_name != 'pull_request_target'
     strategy:
       fail-fast: false
       matrix:
@@ -257,7 +268,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Set up Docker Buildx
@@ -290,11 +300,13 @@ jobs:
           echo "$RIE_SHA256  $RUNNER_TEMP/aws-lambda-rie" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/aws-lambda-rie"
 
+      # No Go cache: this job builds a pull request's code, and a cache it saved
+      # could be restored on main.
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.work
-          cache-dependency-path: "*/go.sum"
+          cache: false
 
       - name: Start ${{ matrix.evaluator }} in its Lambda memory
         env:
