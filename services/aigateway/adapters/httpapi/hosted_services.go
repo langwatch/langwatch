@@ -119,7 +119,9 @@ type readCall struct {
 // lane and writes the door's answer.
 func answerHostedModelsCall(deps RouterDeps, op domain.HostedServiceOperation, c readCall) {
 	ctx := c.r.Context()
-	answer, err := deps.App.CallHostedService(ctx, c.bundle, app.HostedCall{Operation: op, Body: c.body})
+	answer, err := deps.App.CallHostedService(ctx, c.bundle, app.HostedCall{
+		Operation: op, Body: c.body, IdempotencyKey: c.r.Header.Get("Idempotency-Key"),
+	})
 	if err != nil {
 		writeError(deps.Logger, c.w, ctx, err)
 		return
