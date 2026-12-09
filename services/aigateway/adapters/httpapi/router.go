@@ -516,25 +516,6 @@ func systemOneRouteHandler(deps RouterDeps) http.HandlerFunc {
 	}
 }
 
-// relayedJSONHandler reads a whole JSON body, hands it to one passthrough
-// Handle method and writes the provider's answer as it came.
-func relayedJSONHandler(
-	deps RouterDeps,
-	handle func(context.Context, *domain.Bundle, []byte, string) (*app.CompletionResult, error),
-) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		bundle, ok := requireBundle(w, r, deps.Logger)
-		if !ok {
-			return
-		}
-		body, ok := readFullBody(deps.Logger, w, r, deps.MaxRequestBodyBytes)
-		if !ok {
-			return
-		}
-		answerRelayedJSON(deps, handle, readCall{w: w, r: r, bundle: bundle, body: body})
-	}
-}
-
 // answerRelayedJSON hands a read JSON body to one passthrough Handle method
 // and writes the provider's answer as it came.
 func answerRelayedJSON(
