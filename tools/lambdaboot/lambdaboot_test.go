@@ -10,6 +10,8 @@ import (
 
 const healthy = `{"statusCode": 200, "body": "{\"status\":\"healthy\"}"}`
 
+func okInvoke(string, []byte) (string, error) { return healthy, nil }
+
 // fakeDocker answers the docker calls Boot makes and records each one.
 type fakeDocker struct {
 	peakBytes int64
@@ -127,6 +129,13 @@ func TestImageTooCloseToBudgetFails(t *testing.T) {
 	_, _, err = boot(t, "lingua", 2304, 1789, 0, healthy)
 	if err != nil {
 		t.Fatalf("1789 MB of 2304 MB leaves more than a sixth free, got %v", err)
+	}
+	// 768 MB allows exactly 640 MiB: the limit is compared in bytes, not rounded.
+	if _, err := Boot(Deps{Run: (&fakeDocker{peakBytes: 640 << 20}).run, Invoke: okInvoke}, Target{Evaluator: "langevals", BudgetMB: 768}); err != nil {
+		t.Fatalf("exactly 640 MiB of 768 MB: want a pass, got %v", err)
+	}
+	if _, err := Boot(Deps{Run: (&fakeDocker{peakBytes: 640<<20 + 512<<10}).run, Invoke: okInvoke}, Target{Evaluator: "langevals", BudgetMB: 768}); !errors.Is(err, ErrNoHeadroom) {
+		t.Fatalf("640.5 MiB of 768 MB: want ErrNoHeadroom, got %v", err)
 	}
 }
 

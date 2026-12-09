@@ -113,13 +113,14 @@ func killed(run Runner, id string) bool {
 
 func judge(t Target, used usage, answer string) (string, error) {
 	peakMB := used.peakBytes >> 20
-	limitMB := int64(t.BudgetMB) * 5 / 6
+	limitBytes := int64(t.BudgetMB) << 20 * 5 / 6
+	limitMB := limitBytes >> 20
 	switch {
 	case used.oomKills > 0:
 		return "", fmt.Errorf("%s: %w under its %d MB budget", t.Evaluator, ErrOutOfMemory, t.BudgetMB)
 	case healthStatus(answer) != http.StatusOK:
 		return "", fmt.Errorf("%s: %w; it answered %q", t.Evaluator, ErrUnhealthy, answer)
-	case peakMB > limitMB:
+	case used.peakBytes > limitBytes:
 		return "", fmt.Errorf("%s: %w: start-up peak %d MB of %d MB, the most allowed is %d MB",
 			t.Evaluator, ErrNoHeadroom, peakMB, t.BudgetMB, limitMB)
 	}

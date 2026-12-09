@@ -48,9 +48,23 @@ jobs:
             infra/docker
           # No token left on disk: every fetch in this job is anonymous.
           persist-credentials: false
+      # On a pull request the list is the pull request's own budget file, read
+      # as data (git show, then jq): its code never runs in this job. Under
+      # pull_request_target the checkout above is the base branch.
       - name: Read the evaluator memory budgets
         id: budgets
-        run: echo "evaluators=$(jq -c '.evaluators | keys' infra/docker/langevals-lambda-memory.json)" >> "$GITHUB_OUTPUT"
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BUDGETS: infra/docker/langevals-lambda-memory.json
+        run: |
+          set -euo pipefail
+          if [ -n "${PR_NUMBER}" ]; then
+            git fetch --no-tags --depth=1 origin "refs/pull/${PR_NUMBER}/head"
+            budgets=$(git show "FETCH_HEAD:${BUDGETS}")
+          else
+            budgets=$(cat "${BUDGETS}")
+          fi
+          echo "evaluators=$(printf '%s' "${budgets}" | jq -c '[.evaluators | keys[] | select(test("^[a-z_]+$"))]')" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/detect-changes
         id: detect
         with:
