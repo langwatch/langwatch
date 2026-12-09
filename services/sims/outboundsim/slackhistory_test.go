@@ -253,5 +253,5 @@ func TestSlackConcurrentUpdatesKeepEachOthersFields(t *testing.T) {
 	expect(t, "text", history[0]["text"], "edited")
 	attachments, _ := history[0]["attachments"].([]any)
 	first, _ := attachments[0].(map[string]any)
-	expect(t, "attachment colour", first["color"], "#E01E5A")
+	expect(t, "attachment bar", first["color"], "#E01E5A")
 }
