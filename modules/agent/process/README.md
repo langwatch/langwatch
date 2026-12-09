@@ -463,7 +463,7 @@ Answers at `/api/agents/:id`; also, undocumented, `/api/agents/2026-08-07/:id`, 
 
 ```typescript
 type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-rest.schemas.ts:18
-// Response: archiveResultSchema, ../contract/src/agent-rest.schemas.ts:151
+// Response: archiveResultSchema, ../contract/src/agent-rest.schemas.ts:145
 interface Response {
   id: string;
   name: string;
@@ -476,7 +476,7 @@ interface Response {
 
 |             |                                   |
 | ----------- | --------------------------------- |
-| Declared at | `src/transport/agent.rest.ts:119` |
+| Declared at | `src/transport/agent.rest.ts:117` |
 | Base URL    | `/api/v1/agents`                  |
 | Addressing  | v1-only                           |
 | Credential  | project                           |
@@ -485,26 +485,26 @@ interface Response {
 
 List agents with their current presence and owner
 
-Permission `project:view`. Declared at `src/transport/agent.rest.ts:127`.
+Permission `project:view`. Declared at `src/transport/agent.rest.ts:125`.
 
 Answers at `/api/v1/agents`.
 
 ```typescript
 type Query = z.infer<typeof agentRestQuerySchema>; // ../contract/src/agent-rest.schemas.ts:35
-type Response = z.infer<typeof agentListResponseSchema>; // ../contract/src/agent-rest.schemas.ts:142
+type Response = z.infer<typeof agentListResponseSchema>; // ../contract/src/agent-rest.schemas.ts:136
 ```
 
 #### `POST /` · `createAgent`
 
 Create an authored agent; connected agents register through the SDK
 
-Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:146`.
+Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:144`.
 
 Answers at `/api/v1/agents`.
 
 ```typescript
 type Body = z.infer<typeof createAgentRequestSchema>; // ../contract/src/agent.commands.ts:94
-// Response: agentResponseSchema, ../contract/src/agent-rest.schemas.ts:130
+// Response: agentResponseSchema, ../contract/src/agent-rest.schemas.ts:124
 interface Response {
   id: string;
   name: string;
@@ -520,62 +520,62 @@ interface Response {
 
 Get an agent in the caller's project
 
-Permission `project:view`. Declared at `src/transport/agent.rest.ts:171`.
+Permission `project:view`. Declared at `src/transport/agent.rest.ts:169`.
 
 Answers at `/api/v1/agents/:id`.
 
 ```typescript
 type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-rest.schemas.ts:18
 type Query = z.infer<typeof agentRestGetQuerySchema>; // ../contract/src/agent-rest.schemas.ts:28
-type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-rest.schemas.ts:130
+type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-rest.schemas.ts:124
 ```
 
 #### `PATCH /:id` · `updateAgent`
 
 Update an authored agent
 
-Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:192`.
+Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:190`.
 
 Answers at `/api/v1/agents/:id`.
 
 ```typescript
 type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-rest.schemas.ts:18
 type Body = z.infer<typeof updateAgentRequestSchema>; // ../contract/src/agent.commands.ts:151
-type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-rest.schemas.ts:130
+type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-rest.schemas.ts:124
 ```
 
 #### `PUT /:id` · `replaceAgent`
 
 Update an authored agent; PUT retains partial update semantics
 
-Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:213`.
+Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:211`.
 
 Answers at `/api/v1/agents/:id`.
 
 ```typescript
 type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-rest.schemas.ts:18
 type Body = z.infer<typeof updateAgentRequestSchema>; // ../contract/src/agent.commands.ts:151
-type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-rest.schemas.ts:130
+type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-rest.schemas.ts:124
 ```
 
 #### `DELETE /:id` · `archiveAgent`
 
 Archive an agent while keeping its runs
 
-Permission `project:delete`. Credential `project`. Declared at `src/transport/agent.rest.ts:234`.
+Permission `project:delete`. Credential `project`. Declared at `src/transport/agent.rest.ts:232`.
 
 Answers at `/api/v1/agents/:id`.
 
 ```typescript
 type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-rest.schemas.ts:18
-type Response = z.infer<typeof archiveResultSchema>; // ../contract/src/agent-rest.schemas.ts:151
+type Response = z.infer<typeof archiveResultSchema>; // ../contract/src/agent-rest.schemas.ts:145
 ```
 
 #### `GET /:agentId/versions` · `listAgentVersions`
 
 List an agent's versions
 
-Permission `project:view`. Declared at `src/transport/agent.rest.ts:252`.
+Permission `project:view`. Declared at `src/transport/agent.rest.ts:250`.
 
 Answers at `/api/v1/agents/:agentId/versions`.
 
@@ -584,14 +584,14 @@ Answers at `/api/v1/agents/:agentId/versions`.
 interface Params {
   agentId: string;
 }
-type Response = z.infer<typeof agentVersionListResponseSchema>; // ../contract/src/agent-rest.schemas.ts:162
+type Response = z.infer<typeof agentVersionListResponseSchema>; // ../contract/src/agent-rest.schemas.ts:156
 ```
 
 #### `PUT /:agentId/labels/:label` · `assignAgentLabel`
 
 Point a deploy label at an agent version
 
-Permission `agents:deploy`. Credential `project`. Declared at `src/transport/agent.rest.ts:271`.
+Permission `agents:deploy`. Credential `project`. Declared at `src/transport/agent.rest.ts:269`.
 
 Answers at `/api/v1/agents/:agentId/labels/:label`.
 
@@ -605,7 +605,7 @@ interface Params {
 interface Body {
   version: number;
 }
-// Response: agentLabelResponseSchema, ../contract/src/agent-rest.schemas.ts:173
+// Response: agentLabelResponseSchema, ../contract/src/agent-rest.schemas.ts:167
 interface Response {
   label: string;
   version: number;
@@ -617,13 +617,13 @@ interface Response {
 
 Remove a deploy label from an agent
 
-Permission `agents:deploy`. Declared at `src/transport/agent.rest.ts:295`.
+Permission `agents:deploy`. Declared at `src/transport/agent.rest.ts:293`.
 
 Answers at `/api/v1/agents/:agentId/labels/:label`.
 
 ```typescript
 type Params = z.infer<typeof agentLabelRestParamsSchema>; // ../contract/src/agent-version.ts:175
-// Response: inline, src/transport/agent.rest.ts:305
+// Response: inline, src/transport/agent.rest.ts:303
 interface Response {
   label: string;
   removed: true;
@@ -634,7 +634,7 @@ interface Response {
 
 Send one conversation turn to an online connected agent
 
-Permission `scenarios:create`. Declared at `src/transport/agent.rest.ts:313`.
+Permission `scenarios:create`. Declared at `src/transport/agent.rest.ts:311`.
 
 Answers at `/api/v1/agents/:id/call`.
 
@@ -681,7 +681,7 @@ interface Input {
   id: string;
   projectId: string;
 }
-type Output = z.infer<typeof agentWithLegacyCopyCountSchema>; // ../contract/src/agent.queries.ts:203
+type Output = z.infer<typeof agentWithLegacyCopyCountSchema>; // ../contract/src/agent.queries.ts:200
 
 // agents.create
 type Input = z.infer<typeof createAgentCommandSchema>; // ../contract/src/agent.commands.ts:136
@@ -701,12 +701,12 @@ interface Input {
 type Output = z.infer<typeof agentWithFieldsSchema>; // ../contract/src/agent.ts:135
 
 // agents.deriveConnectorInputSchema
-type Input = z.infer<typeof deriveConnectorInputSchemaInputSchema>; // ../contract/src/config/connector.ts:517
-type Output = z.infer<typeof connectorInputSchemaDerivationSchema>; // ../contract/src/config/connector.ts:503
+type Input = z.infer<typeof deriveConnectorInputSchemaInputSchema>; // ../contract/src/config/connector.ts:122
+type Output = z.infer<typeof connectorInputSchemaDerivationSchema>; // ../contract/src/config/connector.ts:108
 
 // agents.cascadeArchive
 type Input = z.infer<typeof agentApiAgentInputSchema>; // ../contract/src/agent.schemas.ts:23
-type Output = z.infer<typeof agentCascadeArchiveSchema>; // ../contract/src/agent.queries.ts:214
+type Output = z.infer<typeof agentCascadeArchiveSchema>; // ../contract/src/agent.queries.ts:211
 
 // agents.delete
 type Input = z.infer<typeof agentApiAgentInputSchema>; // ../contract/src/agent.schemas.ts:23
@@ -733,7 +733,7 @@ interface Input {
   agentId: string;
   copyIds?: string[];
 }
-// Output: agentPushToCopiesSchema, ../contract/src/agent.queries.ts:232
+// Output: agentPushToCopiesSchema, ../contract/src/agent.queries.ts:229
 interface Output {
   pushedTo: number;
   selectedCopies: number;
@@ -741,7 +741,7 @@ interface Output {
 
 // agents.syncFromSource
 type Input = z.infer<typeof agentApiAgentReferenceInputSchema>; // ../contract/src/agent.schemas.ts:38
-// Output: agentSyncFromSourceSchema, ../contract/src/agent.queries.ts:240
+// Output: agentSyncFromSourceSchema, ../contract/src/agent.queries.ts:237
 interface Output {
   ok: true;
 }
