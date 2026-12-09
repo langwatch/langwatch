@@ -9,6 +9,8 @@ import type {
   RecordEvaluationLifecycleCompletedCommandData,
   RecordEvaluationRanCommandData,
   RecordMonitorErrorRateExceededCommandData,
+  RecordTraceRowsErasedCommandData,
+  RecordTraceRowsEraseFailedCommandData,
 } from "../../eventing/evaluation-lifecycle.events.ts";
 import { EvaluationLifecycleService } from "../evaluation-lifecycle.service.ts";
 
@@ -39,6 +41,8 @@ function connectedService() {
     recordEvaluationRan: recorder<RecordEvaluationRanCommandData>([]),
     recordEvaluationLifecycleCompleted: recorder(completed),
     recordMonitorErrorRateExceeded: recorder<RecordMonitorErrorRateExceededCommandData>([]),
+    recordTraceRowsErased: recorder<RecordTraceRowsErasedCommandData>([]),
+    recordTraceRowsEraseFailed: recorder<RecordTraceRowsEraseFailedCommandData>([]),
   });
   return { service, completed };
 }

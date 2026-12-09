@@ -1,4 +1,5 @@
 import {
+  type TraceClusteringLabelWeekRow,
   type TraceClusteringSampleCounts,
   TraceClusteringSampleRepository,
   type TraceClusteringSampleRow,
@@ -19,6 +20,10 @@ export class MemoryNullTraceClusteringSampleRepository extends TraceClusteringSa
   }
 
   async findPageRows(): Promise<TraceClusteringSampleRow[]> {
+    return [];
+  }
+
+  async countLabelsByWeek(): Promise<TraceClusteringLabelWeekRow[]> {
     return [];
   }
 }

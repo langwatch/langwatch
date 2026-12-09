@@ -4,14 +4,15 @@
  * (how the member's own agent makes the widget), with Langy's suggestions above the tabs.
  */
 
+import { useInPlaceDrawer } from "@langwatch/browser-host/drawer";
 import { Box, Text, VStack } from "@langwatch/design-system/primitives";
-import { LANGY_DOCK_WIDTH_PX } from "@langwatch/langy-contract";
 import { useState } from "react";
 
 import type { DashboardWidgetDraft } from "../../../../model/dashboard-widget-draft.ts";
 import { DashboardWidgetEditDrawer } from "../../../dashboard-widget/ui/sections/dashboard-widget-edit-drawer.tsx";
 import { SandboxedChartFrame } from "../../../dashboard-widget/ui/sections/sandboxed-chart-frame.tsx";
 import { useBoardWidgetEditor } from "../../behavior/use-board-widget-editor.ts";
+import { useFloatingLangyAtOpen } from "../../langy/behavior/use-floating-langy-at-open.ts";
 import type { WidgetAsk } from "../../langy/model/board-langy.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
 import type { BoardWidget } from "../../model/board-widgets.ts";
@@ -23,9 +24,6 @@ import { WidgetLangyAsks } from "../blocks/widget-langy-asks.tsx";
 
 /** The preview is not grid-constrained in the drawer: a fixed, generous height. */
 const PREVIEW_HEIGHT_PX = 320;
-
-/** Langy's dock plus the drawer's own inset and a gap, so the two sit side by side. */
-const BESIDE_LANGY_PX = LANGY_DOCK_WIDTH_PX + 24;
 
 // The drawer shows frame output in the chart itself; no log panel.
 const noLog = () => void 0;
@@ -57,6 +55,9 @@ export function BoardWidgetEditor({
   onClose: () => void;
   onSave: (edited: DashboardWidgetDraft) => void;
 }) {
+  // Langy rides beside the editor as it does beside the trace drawer.
+  useInPlaceDrawer({ open: true });
+  const waitForFloatingLangy = useFloatingLangyAtOpen();
   const [tab, setTab] = useState<EditorTab>("code");
   const editor = useBoardWidgetEditor({ widget, projectId, projectSlug, dashboardId, period });
   const ref = widget && { projectId, dashboardId, widgetId: widget.id };
@@ -78,9 +79,7 @@ export function BoardWidgetEditor({
       isSaving={isSaving}
       onClose={onClose}
       onSave={() => onSave(editor.edited)}
-      // From the left and stopping short of Langy's dock, so the two never overlap.
-      placement="start"
-      {...(asks ? { reserveEndPx: BESIDE_LANGY_PX } : {})}
+      companionMotion={waitForFloatingLangy ? "wait" : "follow"}
       activeTab={tab}
       onTabChange={setTab}
       assist={asks && asks.length > 0 && <WidgetLangyAsks asks={asks} onAsk={onAsk} />}

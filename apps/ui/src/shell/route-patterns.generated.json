@@ -115,6 +115,7 @@
   "/settings/data-retention",
   "/settings/integrations",
   "/settings/data-privacy",
+  "/settings/data-deletion",
   "/settings/audit-log",
   "/settings/authentication",
   "/settings/authentication/provider",

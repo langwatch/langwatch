@@ -37,6 +37,7 @@ import {
   type SignInHintSealer,
 } from "../rules/sign-in-hint.rules.ts";
 import { findConnectionIdsInPath } from "../rules/sso-request-target.rules.ts";
+import { HumanCheckService, type HumanCheckDeps } from "./human-check.service.ts";
 import { RefusedSignInLandingService } from "./refused-sign-in-landing.service.ts";
 import { SignInHintService } from "./sign-in-hint.service.ts";
 
@@ -91,6 +92,8 @@ export interface AuthDoorDeps {
   }>;
   /** A reference for a refusal no trace was active for. */
   newReferenceId(): string;
+  /** The Turnstile check a social or OAuth sign-in start passes; null without both keys. */
+  humanCheck: HumanCheckDeps["challenge"];
 }
 
 /** The `/api/auth` door: Better Auth's handshake, the browser's session poll and its sign-out. */
@@ -101,10 +104,12 @@ export class AuthDoorService {
 
   readonly #hints: SignInHintService;
   readonly #refusals: RefusedSignInLandingService;
+  readonly #humanCheck: HumanCheckService;
 
   private constructor(private readonly deps: AuthDoorDeps) {
     this.#hints = SignInHintService.create(deps);
     this.#refusals = RefusedSignInLandingService.create(deps);
+    this.#humanCheck = HumanCheckService.create({ challenge: deps.humanCheck });
   }
 
   async getSessionByCookie(input: { cookie: string | undefined }): Promise<AuthSessionPoll> {
@@ -262,6 +267,7 @@ export class AuthDoorService {
   async betterAuthHandshake(request: Request): Promise<Response> {
     const refused = this.refuseForeignOrigin(request);
     if (refused) return refused;
+    await this.#humanCheck.assertProviderSignInPassed({ request });
     const baseUrl = this.deps.baseUrl();
 
     if (

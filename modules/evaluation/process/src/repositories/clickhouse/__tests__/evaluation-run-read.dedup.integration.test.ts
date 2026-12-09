@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ownProof } from "../../../__tests__/support/authorization-proofs.fixture.ts";
 import { EvaluationRunClickHouseReadRepository } from "../evaluation-run-read.repository.ts";
 import { authorizedClickHouseFor } from "./support/authorized-clickhouse.support.ts";
+import { createTraceRemovalsTable } from "./support/trace-removals-table.fixture.ts";
 
 const TENANT = "tenant_dedup";
 const TRACE_ID = "trace_dedup_1";
@@ -82,6 +83,7 @@ describe("given an evaluation whose row was rewritten as it progressed", () => {
     // The endpoint is reused across runs, so start from an empty table.
     await client.command({ query: "DROP TABLE IF EXISTS evaluation_runs SYNC" });
     await client.command({ query: CREATE_TABLE });
+    await createTraceRemovalsTable(client);
     await client.insert({
       table: "evaluation_runs",
       format: "JSONEachRow",

@@ -7,6 +7,7 @@ package nlpgo
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 
@@ -184,8 +185,26 @@ func LoadConfig(ctx context.Context) (Config, error) {
 	if err := cfg.OTel.Resolve(); err != nil {
 		return Config{}, err
 	}
+	if err := validateHostedEgress(cfg); err != nil {
+		return Config{}, err
+	}
 	if err := config.Validate(ctx, cfg); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// validateHostedEgress refuses a deployed environment that leaves the outbound
+// address fence open, as the AI gateway's validateHostedEgressSecurity does: a
+// missing BLOCK_LOCAL_HTTP_CALLS must not open the private network to workflow
+// HTTP calls. Local and test runs, the set staged_payload.go reads, keep the default.
+func validateHostedEgress(cfg Config) error {
+	switch strings.ToLower(strings.TrimSpace(cfg.Environment)) {
+	case "", "local", "development", "test":
+		return nil
+	}
+	if !cfg.BlockLocalHTTPCalls {
+		return fmt.Errorf("a deployed NLP service (ENVIRONMENT=%q) requires BLOCK_LOCAL_HTTP_CALLS=true", cfg.Environment)
+	}
+	return nil
 }

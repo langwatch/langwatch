@@ -70,6 +70,38 @@ export class CodingAgentSessionPeriodUsageService {
     return filled.flat();
   }
 
+  /**
+   * Each row's lifetime tokens and cost, read from the same model calls a period sums, so no
+   * period shows more than the whole life. Every field is the larger of the stored row and the
+   * calls, which keeps a session older than its call log whole.
+   */
+  async withLifetimeUsage({
+    rows,
+    toMs,
+  }: {
+    rows: CodingAgentSession[];
+    toMs: number;
+  }): Promise<CodingAgentSession[]> {
+    const startedAts = rows.map((row) => row.startedAtMs).filter((ms) => ms > 0);
+    if (startedAts.length === 0) return rows;
+    const lifetime = await this.withModelCalls({
+      rows,
+      period: { fromMs: Math.min(...startedAts) - METRIC_BASELINE_PADDING_MS, toMs },
+    });
+
+    return rows.map((row, index) => {
+      const calls = lifetime[index] ?? row;
+      return {
+        ...row,
+        costUsd: Math.max(row.costUsd, calls.costUsd),
+        inputTokens: Math.max(row.inputTokens, calls.inputTokens),
+        outputTokens: Math.max(row.outputTokens, calls.outputTokens),
+        cacheReadTokens: Math.max(row.cacheReadTokens, calls.cacheReadTokens),
+        cacheCreationTokens: Math.max(row.cacheCreationTokens, calls.cacheCreationTokens),
+      };
+    });
+  }
+
   /** The rows' model calls inside the period, in one grouped read. */
   private async withModelCalls({
     rows,

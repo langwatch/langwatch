@@ -674,3 +674,14 @@ condition = "AND"
 targetRules = ["github-pat", "generic-api-key"]
 paths = ['''^services/aigateway/adapters/a2aproxy/scan_test\.go$''']
 regexes = ['''^ghp_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5$''']
+
+# The sealed config answer fixture the Go gateway's test opens. Its X25519
+# private key was generated for this fixture alone by the control plane's own
+# sealer (write-sealed-fixture.ts beside the TS tests), opens only the envelope
+# in the same file, and no deployment holds it: a real gateway reads its key
+# from LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY. Scoped to `generic-api-key` and
+# to this one file.
+[[allowlists]]
+description = "Test-only X25519 key that opens the sealed config answer fixture beside it"
+targetRules = ["generic-api-key"]
+paths = ['''services/aigateway/adapters/controlplane/testdata/sealed_config_answer\.json$''']

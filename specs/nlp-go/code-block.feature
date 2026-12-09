@@ -315,6 +315,14 @@ Feature: Code block — execute user Python with isolated subprocess and structu
     # every execution still running, which is the moment it is older than all
     # of them: killing a live tenant's helper would be worse than sweeping one
     # process late.
+    #
+    # An engine that is its container's PID 1 (the shipped k8s and compose
+    # images start no init) adopts every orphan in the container, an exec
+    # session's included. There an orphan is tied only by the run's marks or,
+    # for a fork that never exec'd, the interpreter's command line it kept.
+    # Such an engine confines each run to its process group where the platform
+    # allows the filter; only where it refuses it can a process that left the
+    # group, exec'd and erased both marks outlive its run.
 
     @unit
     Scenario: no process an execution started is left running
@@ -644,9 +652,11 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       And the engine and the interpreter are files their user can execute but not read
       When a trivial code block runs
       Then it returns its value
-      And the runner finds itself hidden by exec and continues
+      And the runner finds itself hidden by exec, without loading ctypes, and continues
+      And user code finds a value a readable process holds under a name the check ignores, and is refused that process's memory and its own by the path, a doubled slash, an alias through /proc/self/root, a pathlib path, a directory descriptor, an opener on one, a /proc/self/fd path to one, a bytes path, a relative path, a symlink and a symlink to its /proc directory
+      And user code still reads and writes its own files by str or pathlib, one named mem among them
 
-    @integration
+    @regression @integration
     Scenario: a platform that refuses the hide step serves no code blocks when the engine's binary is readable
       Given the platform refuses PR_SET_DUMPABLE
       And the engine's binary is readable
@@ -654,13 +664,37 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Then the result carries an error saying the engine's process files are readable by user code
       And the other block types keep working
 
-    @integration
+    @regression @integration
     Scenario: a platform that refuses the hide step serves no code blocks when the interpreter is readable
       Given the platform refuses PR_SET_DUMPABLE
       And the engine is execute-only but the interpreter is readable
       When a code block runs
       Then the result carries an error saying the interpreter cannot hide a run
       And the runner on its own still fails its hide step
+
+    @integration
+    Scenario: a platform that refuses the hide step and PR_GET_DUMPABLE still tells a hidden process from a readable one
+      Given the platform refuses PR_SET_DUMPABLE and PR_GET_DUMPABLE
+      When the engine and the runner check their outcome by who owns their /proc files
+      Then an execute-only engine and interpreter run code blocks in strict mode
+      And a readable engine disables code blocks, and a readable runner fails its run
+
+    # A shell or IDE that exports AWS_* is readable to code blocks too, and no
+    # execute-only binary fixes that, so the reason says what does.
+    @regression @integration
+    Scenario: a credential in the environment that starts the engine disables code blocks with advice to start it without one
+      Given the platform accepts PR_SET_DUMPABLE
+      And the process that started the engine holds a cloud credential in its environment
+      When a code block runs
+      Then the result carries an error naming that process and the variable
+      And the advice is to stop that process and start the engine from a process started without the variable, since unsetting it there leaves it in that process's /proc environment
+
+    @regression @integration
+    Scenario: a credential held in another PID namespace disables code blocks with advice that fits it
+      Given a readable process in another PID namespace holds a cloud credential in its environment
+      When a code block runs
+      Then the result carries an error naming that process and the variable
+      And the advice is to stop it, or run the engine in a PID namespace of its own with its own /proc mounted
 
     @integration
     Scenario: the engine reports its hide mode once at start-up
@@ -681,20 +715,20 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When a code block lists its own environment
       Then it finds no AWS_ variable and no credential value
 
-    @integration
+    @regression @integration
     Scenario: on AWS Lambda, user code cannot read the runner's process files
       Given the engine runs on AWS Lambda from a readable binary
       When the code block executor is built
       Then code blocks refuse to run, so no code reads the engine's environment or memory
 
-    @integration
+    @regression @integration
     Scenario: on AWS Lambda, user code cannot read another process that holds the credentials
       Given the engine and python are execute-only
       And the web adapter runs beside the engine from a readable binary with the role's credentials
       When the code block executor is built
       Then code blocks refuse to run, naming the process and the variable it holds
 
-    @unit
+    @regression @unit
     Scenario: on AWS Lambda, the web adapter starts without the role's credentials
       Given the image starts the web adapter through a readable launcher in /opt/extensions
       When Lambda starts the extension with the role's credentials in its environment
@@ -703,22 +737,74 @@ Feature: Code block — execute user Python with isolated subprocess and structu
     # Lambda also refuses PR_SET_CHILD_SUBREAPER, so an orphan lands on PID 1
     # and the sweep cannot claim one that scrubbed the run's marks; the run is
     # kept in its process group instead.
-    @integration
+    @regression @integration
     Scenario: on AWS Lambda, nothing user code starts outlives its run
       Given the platform refuses PR_SET_CHILD_SUBREAPER
-      When user code starts a process in a session of its own, or double forks one
-      Then the new session is refused
+      When user code starts a process in a session of its own, in a process group of its own, or double forks one
+      Then the new session and the new process group are refused
       And the process is gone once the run returns
+      And a runner on a machine it has no syscall table for refuses to confine the run rather than guess
 
     # AWS Lambda also refuses PR_SET_NO_NEW_PRIVS, so the runner cannot install
     # the filter; the engine probes this once at start-up and sweeps instead.
-    @integration
+    @regression @integration
     Scenario: on AWS Lambda, a run the platform will not confine still leaves nothing behind
       Given the platform refuses PR_SET_CHILD_SUBREAPER, PR_SET_NO_NEW_PRIVS and the seccomp filter
       When user code starts a process in a session of its own, with no mark of the run it can be read by
       Then the run still runs and the new session is allowed
       And the process is gone once the run returns, and once it times out
-      And user code still reads no process that holds the role's credentials
+      And user code still reads no process that holds the role's credentials, though it reads one that holds the value under another name
+
+    # A sweep kills orphans by age, which is safe only in a sandbox that holds
+    # nothing else of this user's, as Lambda's does.
+    @regression @unit
+    Scenario: off AWS Lambda, teardown never sweeps for strays
+      Given the platform refuses both adopting orphans and confining a run
+      When the engine runs anywhere but AWS Lambda
+      Then runs are torn down by their process group alone, never by a sweep
+
+    @regression @unit
+    Scenario: off AWS Lambda, an engine that is its container's PID 1 claims no orphan by adoption alone
+      Given the engine is its container's PID 1 and the subreaper flag took
+      When teardown finds an orphan that carries neither the run's token nor its directory
+      Then the orphan is left running
+      And an orphan still running the run's interpreter command line, a fork that never exec'd, is claimed
+      And a child of the engine that has exited is collected, unless it is a running execution's interpreter
+      And an engine that is not PID 1 still claims an orphan it adopted
+      And on AWS Lambda the stray sweep still claims an orphan of init
+
+    # PID 1 adopts every orphan in the container, so an escapee that exec'd
+    # with neither mark is tied to no run: the run is kept in its group instead.
+    @regression @unit
+    Scenario: an engine that is its container's PID 1 confines each run where the platform allows it
+      Given the engine is its container's PID 1, the subreaper flag took and the interpreter is readable
+      When the engine chooses how runs are torn down
+      Then the process group alone is not enough
+      And each run is confined to its process group where the platform allows a seccomp filter
+
+    @regression @unit
+    Scenario: teardown signals a swept process only while its pid still names it
+      Given teardown read a process to kill
+      When that pid now names a process that started at another time
+      Then teardown does not signal it
+      And where the platform refuses pidfds it checks the start time again just before a plain kill, which narrows the window to that one call but cannot close it
+
+    @unit
+    Scenario: the start-up record names what the platform refused
+      When the code block executor is built
+      Then nlpgo_code_block_hide_mode names the answer to PR_SET_DUMPABLE, PR_SET_CHILD_SUBREAPER and the prctl that refused confinement
+
+    @regression @unit
+    Scenario: the web adapter launcher strips every credential the exposure check looks for
+      Given the variables the engine counts as a workload credential
+      When the launcher starts the adapter with each of them set
+      Then the adapter gets none of them
+
+    @regression @unit
+    Scenario: only the Lambda image ships the code-block interpreter execute-only
+      Given infra/docker/Dockerfile.go-services
+      Then the lambda stage copies python3.11 with a mode that leaves others no read
+      And no other stage does, so user code keeps setsid and setpgid where the engine runs below an init that let it adopt orphans
 
     @integration
     Scenario: a run from an execute-only interpreter leaves nothing behind while an older run is live
@@ -728,9 +814,55 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Then the run is kept in its process group
       And the process is gone once the run returns, and the older run finishes untouched
 
+    # A second layer: the boundary is that an invocation carries only the
+    # project's own run. The hook shares the interpreter with user code, so
+    # code that runs while it judges and holds a frame gets past it (contract §7).
+    @regression @integration
+    Scenario: on AWS Lambda, the runner refuses user code the usual routes to the Lambda runtime API
+      Given AWS_LAMBDA_RUNTIME_API names a listener on this machine
+      When user code tries urllib, a socket by address and by name, TCP fast open, the unspecified address, a link-local address, a socket subclass that lies about its family, a patched address parser, ctypes and a pointer built from its types, another program, a shell, a forked, multiprocessing or spawned child, a sub-interpreter and the unaudited fork_exec (also from a re-created built-in, a renamed extension module or a re-created _imp)
+      And user code edits what the runner's guards close over, reads each guard's code, defaults or closure, takes the module creator or the judge from a refused call's traceback, walks the garbage collector or installs a tracer
+      And user code hands the module creator a spec whose name property walks to the guard's frame, and calls the judge from a refused call's traceback with its own callable or argument sequence
+      And user code gives the signal relay code that would hand its handler the frame
+      And another thread's judgement in progress refuses nothing on this one
+      Then every route is refused and the listener sees no connection
+      And an ordinary loopback service stays reachable
+
+    @regression @integration
+    Scenario: on AWS Lambda, user code cannot run bytecode it supplies
+      Given AWS_LAMBDA_RUNTIME_API names a listener on this machine
+      When user code builds or replaces a code object, unmarshals one from bytes or a file, imports a cached module file it wrote, or hands crafted bytes to the frozen-module loader
+      And a signal handler or a finaliser tries to unmarshal code while library modules load
+      Then each is refused, the signal handler is handed no frame, and the frozen-module loader ignores the bytes
+      And a cached file it wrote beside its own source is ignored and the source is compiled
+      And library and frozen modules still import, and asyncio runs and puts its SIGINT handler back
+      And types.coroutine leaves an async def as it is, and wraps a generator function, which then cannot yield from a native coroutine
+
+    @unit
+    Scenario: the egress proxy never dials the Lambda runtime API, whatever the allow-list admits
+      Given AWS_LAMBDA_RUNTIME_API names a loopback address and the operator allows loopback destinations
+      When a run asks the egress proxy for the API's port at a loopback, unspecified or mapped address, or by a name that resolves there
+      Then the proxy refuses it before it dials
+      And a connection that lands on the API anyway is closed unused
+      And every other destination is left to the operator's policy
+
+    @unit
+    Scenario: a runtime API endpoint given by name is fenced at the address it resolves to
+      Given AWS_LAMBDA_RUNTIME_API names its host by name
+      When the code block executor is built
+      Then the runner is handed the address that name resolves to
+
+    @regression @unit
+    Scenario: on AWS Lambda, a readable interpreter disables code blocks
+      Given AWS_LAMBDA_RUNTIME_API is set and the interpreter is readable
+      When the code block executor is built
+      Then code blocks are disabled, naming the interpreter, since a runner that loads ctypes to hide itself cannot be fenced
+      And an execute-only interpreter is not refused for it
+
     @integration
     Scenario: on AWS Lambda, the runner's loopback listener serves no credential and no debug route
       Given the engine serves its routes on loopback
-      When a code block requests /env, /debug/pprof/, /metrics and every health and version route
+      When a code block requests /env, /debug/pprof/, /metrics, /healthz, /readyz, /startupz and /go/version
       Then no response carries a credential
       And /env, /debug/pprof/ and /metrics are not served
+      And /healthz, /readyz, /startupz and /go/version each reach their handler

@@ -8,14 +8,15 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { ProcessStore } from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
-import type {
-  InsightEntry,
-  InsightRunBoard,
-  InsightRunFailureReason,
-  InsightRunOutcome,
-  InsightRunReason,
-  InsightScheduleOffReason,
-  InsightSource,
+import {
+  INSIGHT_DAILY_RUN_HELD_KEY_MIN_REMAINING_MS,
+  type InsightEntry,
+  type InsightRunBoard,
+  type InsightRunFailureReason,
+  type InsightRunOutcome,
+  type InsightRunReason,
+  type InsightScheduleOffReason,
+  type InsightSource,
 } from "@langwatch/insight-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
@@ -39,11 +40,13 @@ import {
   dailyRunReplay,
   dailyRunWindows,
   decideRunFindings,
+  insightBoardPointerId,
   matchableInsightsOfBoard,
   openInsightsOfBoard,
+  runFindingPointer,
   runInsightId,
 } from "../rules/insight-daily-run.rules.ts";
-import { isLastSkippedDay } from "../rules/insight-daily-skip-streak.rules.ts";
+import { turnsScheduleOff } from "../rules/insight-daily-skip-streak.rules.ts";
 import type { InsightCommandsService } from "./insight-commands.service.ts";
 import type { InsightDailyRunCommandsService } from "./insight-daily-run-commands.service.ts";
 import type { InsightDailyRunMetricsService } from "./insight-daily-run-metrics.service.ts";
@@ -84,6 +87,8 @@ type StartedTurn = Readonly<{ conversationId: string; turnId: string }>;
 
 type RunOwner = "held" | "handed_on" | "unread";
 
+type SettleInput = Readonly<{ input: RunInput; end: RunEnd; startedAt: number }>;
+
 /** What a run that wrote nothing counts, whatever ended it. */
 const NOTHING_WRITTEN = { filedCount: 0, renewedCount: 0 } as const;
 
@@ -109,22 +114,6 @@ function codeOf(error: unknown): string {
 
 function failed(reason: InsightRunFailureReason, conversationId: string | null): RunEnd {
   return { outcome: "failed", reason, ...NOTHING_WRITTEN, conversationId };
-}
-
-/**
- * Whether a run's end turns its schedule off: the board is gone for this person, or this
- * skipped day is one too many in a row. Only a scheduled run carries the days before it.
- */
-function turnsScheduleOff({
-  end,
-  skippedDaysBefore,
-}: {
-  end: Pick<RunEnd, "outcome" | "reason">;
-  skippedDaysBefore: number | undefined;
-}): boolean {
-  if (end.reason === "board_deleted") return true;
-  if (end.outcome !== "skipped" || skippedDaysBefore === undefined) return false;
-  return isLastSkippedDay({ skippedDaysBefore });
 }
 
 type InsightDailyRunMembers = Readonly<{
@@ -246,19 +235,21 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
   private async askLangy(input: RunInput, { gate, windows }: ReadyRun) {
     const { projectId, userId, scheduleId, runId, slot, maxInsights } = input;
     const entries = await this.insightsOf(input);
+    const boardId = insightBoardPointerId(input.board);
     try {
       return await this.members.langy.startUnattendedTurn({
         projectId,
         userId,
         // The run is the key: a repeat with the same brief is answered with the same turn.
         idempotencyKey: `insight-daily-run:${scheduleId}:${runId}`,
+        heldKeyMinRemainingMs: INSIGHT_DAILY_RUN_HELD_KEY_MIN_REMAINING_MS,
         text: buildDailyRunBrief({
           projectId,
           board: gate.board,
           widgets: gate.widgets,
           windows,
           maxInsights,
-          openInsights: openInsightsOfBoard({ entries, boardId: gate.board.id, slot }),
+          openInsights: openInsightsOfBoard({ entries, boardId, slot }),
         }),
         title: dailyRunConversationTitle({
           boardName: gate.board.name,
@@ -321,7 +312,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     // Read again: what the person marked done while Langy read is not found again for them.
     const insights = matchableInsightsOfBoard({
       entries: await this.insightsOf(input),
-      boardId: ready.gate.board.id,
+      boardId: insightBoardPointerId(input.board),
       slot,
     });
     const acts = decideRunFindings({ findings, insights });
@@ -366,7 +357,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
       ...words,
       replay: words.lwql === null ? null : dailyRunReplay({ window: ready.windows.window }),
       source,
-      board: { ...ready.gate.board, widget },
+      board: runFindingPointer({ board: input.board, name: ready.gate.board.name, widget }),
       filedVia: "run",
       ownerUserId: userId,
       filedByUserId: null,
@@ -459,15 +450,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
    * Records how the run ended, and turns its schedule off when that end leaves it nothing to
    * run for. A run the outbox carries out twice is counted twice; its outcome is recorded once.
    */
-  private async settle({
-    input,
-    end,
-    startedAt,
-  }: {
-    input: RunInput;
-    end: RunEnd;
-    startedAt: number;
-  }): Promise<void> {
+  private async settle({ input, end, startedAt }: SettleInput): Promise<void> {
     if ((await this.ownerOf(input)) === "handed_on") return;
     const { projectId, scheduleId, userId, runId, slot, since, skippedDaysBefore } = input;
     const { board = input.board, ...result } = end;

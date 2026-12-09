@@ -51,6 +51,10 @@ export interface RegisterAgent {
   timeoutMs?: number;
   sticky?: boolean;
   hooks?: AgentHooks;
+  /** The agent's setup inputs as one JSON Schema object (ADR-226). */
+  inputSchema?: JsonSchemaObject;
+  /** A hash of `inputSchema`, a hint that it changed. */
+  inputSchemaHash?: string;
 }
 
 export interface RegisterFrame {
@@ -132,10 +136,15 @@ export interface RefusedFrame {
   meta?: Record<string, unknown>;
 }
 
+/** A scenario's fixture parameters by name: one entity object, or a list of them. */
+export type ScenarioFixtures = Record<string, Record<string, unknown> | Record<string, unknown>[]>;
+
 export interface CallRun {
   scenarioRunId?: string;
   scenarioName?: string;
   batchRunId?: string;
+  /** The run's fixtures, as the scenario set them; `{"$ref": ...}` links arrive unresolved. */
+  fixtures?: ScenarioFixtures;
 }
 
 export interface CallFrame {
@@ -279,6 +288,7 @@ const readCall = (frame: Record<string, unknown>): CallFrame | null => {
       ...(isString(run.scenarioRunId) ? { scenarioRunId: run.scenarioRunId } : {}),
       ...(isString(run.scenarioName) ? { scenarioName: run.scenarioName } : {}),
       ...(isString(run.batchRunId) ? { batchRunId: run.batchRunId } : {}),
+      ...(isRecord(run.fixtures) ? { fixtures: run.fixtures as ScenarioFixtures } : {}),
     },
   };
 };

@@ -304,6 +304,33 @@ describe("GroupQueueProcessor - listed runs beside a backlog", () => {
     });
   });
 
+  describe("given a queue that carries no context", () => {
+    /** @scenario "A listed run on a queue that carries no context is refused" */
+    it("refuses before any work is sent", async () => {
+      const queue = new GroupQueueProcessor<TestPayload>(
+        { name: queueName, process: async () => {}, groupKey: (payload) => payload.groupId },
+        redis,
+        { consumerEnabled: false },
+      );
+      queues.push(queue);
+      const sent: string[] = [];
+
+      const refusal = await refusalOf(
+        queue.runListedWork({
+          name: "upgrade-step:c:contextless",
+          timeoutMs: 300,
+          work: async () => {
+            sent.push("job");
+          },
+        }),
+      );
+
+      expect(refusal).toMatchObject({ operation: "runListedWork" });
+      expect(String((refusal as Error).message)).toContain("carries no context");
+      expect(sent).toEqual([]);
+    });
+  });
+
   describe("given a run that sends many pages, waiting for room for its own jobs", () => {
     /** @scenario "A listed run waits for room counting only its own jobs" */
     it("never has more than a page and the bound of its own jobs outstanding, whatever the backlog", async () => {

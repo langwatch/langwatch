@@ -17,6 +17,7 @@ Time spans are a plain count of seconds on a `_SECONDS` or `_S` variable: `300`,
 | `LW_GATEWAY_BASE_URL`        | Base URL of the LangWatch control plane. Default `http://localhost:5560`. When neither this nor its legacy alias is set, the gateway starts on the default and logs `aigateway_control_plane_base_url_not_explicit` |
 | `LW_GATEWAY_INTERNAL_SECRET` | HMAC secret that signs every `/api/internal/gateway/*` call and the spend ingest. The same value must be set on the control plane                                                                                   |
 | `LW_GATEWAY_JWT_SECRET`      | HS256 secret that verifies the JWT the control plane issues for a resolved virtual key. The same value must be set on the control plane                                                                             |
+| `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY` | Optional. Base64 of a raw 32-byte X25519 private key. The gateway offers its id on every control plane call and opens the config and Codex refresh answers the control plane seals to it. Empty: the gateway reads plain answers, which the control plane refuses once `LW_GATEWAY_INTERNAL_STRICT` is on. `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` is also held while the key rotates. See [Helm chart](/ai-gateway/self-hosting/helm#seal-control-plane-answers) |
 
 ## Server
 

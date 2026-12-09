@@ -67,6 +67,13 @@ const RESULT = {
   diagnostics: [],
 };
 
+/** The note a slow run answers with, as the server words it. */
+const SLOW_QUERY_NOTE = {
+  code: "SLOW_QUERY",
+  message:
+    "Slow query: the database spent 12.4 s on it and read 4.2 GB in 310,000,000 rows. The likely heavy part: it reads spans.CapturedInput. To make it faster: 1) Leave spans.CapturedInput out until other filters have narrowed the rows.",
+};
+
 /**
  * A keyset page, which projects its two ordering columns under the cursor
  * parameters' own names. That aliasing is what the walk reads the next page's
@@ -281,6 +288,24 @@ describe("runQueryCommand", () => {
         after_ts: "2026-09-02 00:00:00.000",
         after_id: "t2",
       });
+    });
+
+    it("keeps the diagnostics of every page, the later ones included", async () => {
+      mockQuery
+        .mockResolvedValueOnce(KEYSET_RESULT)
+        .mockResolvedValueOnce({
+          ...KEYSET_RESULT,
+          rows: [KEYSET_RESULT.rows[0]],
+          diagnostics: [SLOW_QUERY_NOTE],
+        })
+        .mockResolvedValue({ ...KEYSET_RESULT, rows: [] });
+      const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+      await runQueryCommand(KEYSET_SQL, { pageBy: "keyset", format: "jsonl" });
+
+      expect(stderr).toHaveBeenCalledWith(
+        `${JSON.stringify({ diagnostics: [SLOW_QUERY_NOTE] })}\n`,
+      );
     });
 
     it("sends the identical statement on every page", async () => {
@@ -550,8 +575,30 @@ describe("runQueryCommand with machine output", () => {
     expect(stderr).toHaveBeenCalledWith(`${JSON.stringify({ params: PARAMS })}\n`);
   });
 
+  it("puts the diagnostics on stderr for CSV and JSON lines", async () => {
+    mockQuery.mockResolvedValue({ ...RESULT, diagnostics: [SLOW_QUERY_NOTE] });
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    await runQueryCommand("SELECT 1", { projects: "A", format: "csv" });
+
+    expect(stderr).toHaveBeenCalledWith(`${JSON.stringify({ diagnostics: [SLOW_QUERY_NOTE] })}\n`);
+  });
+
   it("refuses a blank --projects or --sources rather than reading the default", async () => {
     await expect(runQueryCommand("SELECT 1", { projects: "," })).rejects.toThrow(ProcessExitError);
     await expect(runQueryCommand("SELECT 1", { sources: "" })).rejects.toThrow(ProcessExitError);
+  });
+});
+
+describe("runQueryCommand when the server says the query was slow", () => {
+  /** @scenario "The CLI prints the SLOW_QUERY note verbatim" */
+  it("prints the note's code and message, fixes included, after the table", async () => {
+    mockQuery.mockResolvedValue({ ...RESULT, diagnostics: [SLOW_QUERY_NOTE] });
+
+    const result = await runQueryCommand("SELECT 1", { projects: "A" });
+    (result as { table: () => void }).table();
+
+    const printed = vi.mocked(console.log).mock.calls.flat().join("\n");
+    expect(printed).toContain(`SLOW_QUERY: ${SLOW_QUERY_NOTE.message}`);
   });
 });

@@ -11,7 +11,12 @@ import {
   type PiiDetectionRequest,
 } from "@langwatch/evaluation-contract";
 
-import type { ModelCallContext } from "../rules/pii-redaction-model.rules.ts";
+import {
+  httpStatusDetailOf,
+  invokeFailureDetailOf,
+  type ModelCallContext,
+  withErrorDetail,
+} from "../rules/pii-redaction-model.rules.ts";
 import {
   PII_DETECTION_PATH,
   presidioDetectionBody,
@@ -49,18 +54,27 @@ export class AwsPiiRedactionModelChannel implements SplittingPresidioChannel {
       body: presidioDetectionBody(input),
     });
 
-    const response = await this.lambda.send(
-      new InvokeCommand({
-        FunctionName: this.functionArn,
-        InvocationType: "RequestResponse",
-        Payload: payload,
-      }),
-      { abortSignal: input.signal },
-    );
+    const response = await this.lambda
+      .send(
+        new InvokeCommand({
+          FunctionName: this.functionArn,
+          InvocationType: "RequestResponse",
+          Payload: payload,
+        }),
+        { abortSignal: input.signal },
+      )
+      .catch((error: unknown) => {
+        // Marked only: a timeout or a throttle is still told apart by its class name.
+        if (!(error instanceof Error)) throw error;
+        throw withErrorDetail({ error, detail: invokeFailureDetailOf(error) });
+      });
     if (response.FunctionError) {
-      throw new LangevalsPiiDetectionError(
-        `PII redaction model failed with ${response.FunctionError}`,
-      );
+      throw withErrorDetail({
+        error: new LangevalsPiiDetectionError(
+          `PII redaction model failed with ${response.FunctionError}`,
+        ),
+        detail: "function_error",
+      });
     }
 
     const { status, body } = readLwaResponsePayload(response.Payload);
@@ -68,7 +82,10 @@ export class AwsPiiRedactionModelChannel implements SplittingPresidioChannel {
       throw new LangevalsPiiDetectionError("PII redaction model answered with no status prelude");
     }
     if (status < 200 || status >= 300) {
-      throw new LangevalsPiiDetectionError(`PII redaction model answered ${status}`);
+      throw withErrorDetail({
+        error: new LangevalsPiiDetectionError(`PII redaction model answered ${status}`),
+        detail: httpStatusDetailOf(status),
+      });
     }
 
     return {

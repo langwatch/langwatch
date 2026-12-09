@@ -83,7 +83,9 @@ async function doors() {
         findById: (id) => Promise.resolve({ id, kind: "application" } as Project),
       }),
       plans: createApiFixture<EntitlementApi>(),
-      traces: createApiFixture<TraceApi>(),
+      traces: createApiFixture<TraceApi>({
+        findProjectsHoldingRemovedTraces: () => Promise.resolve([]),
+      }),
       retention: createApiFixture<DataRetentionApi>({
         getPlatformDefaultRetentionDays: () => 30,
       }),
