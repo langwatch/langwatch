@@ -7553,6 +7553,10 @@ const presentations = {
     title: "The run couldn't be set up",
     describe: () => "Check the workflow and its dataset, then try again.",
   },
+  evaluation_results_not_saved: {
+    title: "The evaluation's results could not be saved",
+    describe: () => "Run or stop the evaluation again in a moment.",
+  },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",
     describe: () =>
