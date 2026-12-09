@@ -161,8 +161,8 @@ function readJson(raw: string): unknown {
 
 /**
  * The judge's or PII model's request key: fresh for every call and namespaced by operation and
- * project, so every call runs and is charged once. Idempotency-Key is not honoured until replays
- * have a stored answer (follow-up); see specs/ai-gateway/systemone-langwatch-models.feature.
+ * project, so every call runs and is charged once. The gateway refuses Idempotency-Key until
+ * replays have a stored answer; see specs/ai-gateway/systemone-langwatch-models.feature.
  */
 function getRequestKey({
   operation,

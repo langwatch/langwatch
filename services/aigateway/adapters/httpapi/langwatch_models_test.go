@@ -345,6 +345,49 @@ func TestSystemOne_Stream_IsRefusedAsOperationUnsupported(t *testing.T) {
 	assert.Empty(t, hosted.calls)
 }
 
+// assertIdempotencyKeyRefused checks a LangWatch models call carrying an
+// Idempotency-Key is refused by name and never reaches the door.
+func assertIdempotencyKeyRefused(t *testing.T, path, body string) {
+	t.Helper()
+	hosted := ok200()
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted})
+
+	rec := lwCall(router, http.MethodPost, path, body, "Idempotency-Key", "order-4711")
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, "%s: %s", path, rec.Body.String())
+	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), path)
+	assert.Contains(t, rec.Body.String(), "Idempotency-Key", "the refusal names the header")
+	assert.Empty(t, hosted.calls, "%s: the door is not asked, so nothing is charged", path)
+}
+
+// @scenario "A System One call carrying an Idempotency-Key is refused before it runs"
+func TestSystemOne_IdempotencyKey_IsRefusedBeforeTheDoor(t *testing.T) {
+	assertIdempotencyKeyRefused(t, "/v1/systemone", systemOneBody)
+}
+
+// @scenario "A PII call carrying an Idempotency-Key is refused before it runs"
+func TestPII_IdempotencyKey_IsRefusedBeforeTheDoor(t *testing.T) {
+	assertIdempotencyKeyRefused(t, "/v1/pii/detect", `{"text":"Call Ada on 555-0100"}`)
+	assertIdempotencyKeyRefused(t, "/v1/pii/redact", `{"text":"Call Ada on 555-0100"}`)
+}
+
+// @scenario "A virtual key's System One call on a provider model keeps working with an Idempotency-Key"
+func TestSystemOne_VirtualKeyWithIdempotencyKey_IsStillRelayed(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{typeSafeCred(vendor.server.URL)}})
+	req := httptest.NewRequest(http.MethodPost, "/v1/systemone", strings.NewReader(systemOneRequest))
+	req.Header.Set("Authorization", "Bearer vk-lw-test")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", "order-4711")
+	rec := httptest.NewRecorder()
+
+	gw.router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	_, _, _, hits := vendor.snapshot()
+	assert.Equal(t, 1, hits, "the TypeSafe provider answers")
+}
+
 // @scenario "A virtual key cannot call System One on a LangWatch model"
 func TestSystemOne_VirtualKey_IsRefusedAsModelNotAllowed(t *testing.T) {
 	hosted := ok200()
