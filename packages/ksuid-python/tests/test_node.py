@@ -59,19 +59,23 @@ class TestInterfaceAddresses:
 
 
 class TestDetectionNeverBreaksImport:
-    def test_short_address_from_any_platform_falls_back_to_random(self, monkeypatch):
+    def test_windows_with_only_a_short_address_falls_back_to_random(self, monkeypatch):
+        class Result:
+            stdout = "   Physical Address. . . . . . . . . : 00-00-00-00\n"
+
         monkeypatch.setattr(Node, "_get_docker_instance", lambda self: None)
-        monkeypatch.setattr(Node, "_get_mac_address_unix", lambda self: SIT0)
-        monkeypatch.setattr(Node, "_get_mac_address_windows", lambda self: SIT0)
+        monkeypatch.setattr(node_module.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(node_module.subprocess, "run", lambda *a, **k: Result())
 
         assert Node().instance.scheme == InstanceScheme.RANDOM
 
-    def test_unexpected_detection_error_falls_back_to_random(self, monkeypatch):
-        def boom(self):
-            raise IndexError("unexpected")
+    def test_unexpected_os_error_type_falls_back_to_random(self, monkeypatch):
+        def listdir(_path):
+            raise RuntimeError("sysfs went away")
 
         monkeypatch.setattr(Node, "_get_docker_instance", lambda self: None)
-        monkeypatch.setattr(Node, "_get_mac_pid_instance", boom)
+        monkeypatch.setattr(node_module.platform, "system", lambda: "Linux")
+        monkeypatch.setattr(node_module.os, "listdir", listdir)
 
         assert Node().instance.scheme == InstanceScheme.RANDOM
 
