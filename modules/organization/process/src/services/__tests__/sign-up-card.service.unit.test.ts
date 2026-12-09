@@ -353,10 +353,15 @@ describe("SignUpCardService", () => {
   it("adopts the fresh card it posted for a deleted message when the save after it failed", async () => {
     await world.happen(allowed);
     world.channel.deleteMessage({ ts: world.channel.posted[0]!.ts });
-    world.cards.failNextSave = true;
+    // The save right after Slack accepted the replacement fails, as a crash there would leave it.
+    world.channel.afterNextPost = async () => {
+      world.cards.failNextSave = true;
+    };
     await expect(world.happen(companyHeld)).rejects.toMatchObject({ code: "test_save_failed" });
-    await world.replayLast();
     expect(world.channel.posted).toHaveLength(1);
+    const replacement = world.channel.posted[0]!.ts;
+    await world.replayLast();
+    expect(world.channel.posted.map((one) => one.ts)).toEqual([replacement]);
     expect(shown(world.channel.posted[0]!.message)).toContain("*Held*");
   });
 
