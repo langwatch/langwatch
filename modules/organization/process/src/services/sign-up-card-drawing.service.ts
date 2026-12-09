@@ -154,8 +154,8 @@ export class SignUpCardDrawingService {
     let current = state;
     for (const line of linesToPost({ state, posted })) {
       const lineKey = slackLineKey({ messageKey: state.messageKey, lineKey: line.key });
-      const already =
-        pending === line.key && (await this.#hasLine({ run, ref, lineKey, state: current }));
+      // Around the pending line's own saved attempt, not a time an earlier line set this run.
+      const already = pending === line.key && (await this.#hasLine({ run, ref, lineKey, state }));
       if (!already) {
         current = { ...current, lineSince: this.deps.now().epochMilliseconds };
         // The guarded save is the erasure check right before the post.

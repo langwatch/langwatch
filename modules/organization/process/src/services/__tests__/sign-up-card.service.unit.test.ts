@@ -109,6 +109,26 @@ describe("SignUpCardService", () => {
     expect(search.until.since(search.since).total("minutes")).toBeLessThanOrEqual(15);
   });
 
+  /** @scenario "A crash after Slack's OK does not leave a second message" */
+  it("adopts a crashed line when a backdated refusal's line is posted before it", async () => {
+    world.channel.afterNextLine = async () => {
+      world.cards.failNextSave = true;
+    };
+    await expect(world.happen(allowed)).rejects.toMatchObject({ code: "test_save_failed" });
+    world.now = START.add({ hours: 3 });
+    await world.happen({
+      email: JORDAN,
+      event: {
+        eventKey: "refused:email:invite_only:1",
+        kind: "refused",
+        door: "email",
+        refusal: "invite_only",
+        occurredAt: START.subtract({ hours: 1 }).epochMilliseconds,
+      },
+    });
+    expect(world.channel.posted[0]!.lines).toHaveLength(2);
+  });
+
   /** @scenario "Every event for one person edits one message and adds one thread line" */
   it("searches Slack for nothing before a card's first post, however old its row", async () => {
     await world.service.recordAccount({ userId: "user_jordan", email: JORDAN });
