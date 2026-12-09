@@ -1,7 +1,6 @@
 package providers
 
 import (
-	"bufio"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -13,7 +12,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -23,6 +21,7 @@ import (
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/services/aigateway/adapters/egress"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -226,7 +225,7 @@ func (p *privateEndpointProxy) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		_ = upstream.Close()
 		return
 	}
-	splice(client, buf.Reader, upstream)
+	egress.Pipe(client, buf.Reader, upstream)
 }
 
 // authenticate checks a Basic Proxy-Authorization value and returns the
@@ -248,33 +247,6 @@ func (p *privateEndpointProxy) authenticate(header string) (string, bool) {
 		return "", false
 	}
 	return user, true
-}
-
-// splice copies both directions until either side closes.
-func splice(client net.Conn, clientReader *bufio.Reader, upstream net.Conn) {
-	done := make(chan struct{}, 2)
-	go func() {
-		_, _ = io.Copy(upstream, clientReader)
-		closeWrite(upstream)
-		done <- struct{}{}
-	}()
-	go func() {
-		_, _ = io.Copy(client, upstream)
-		closeWrite(client)
-		done <- struct{}{}
-	}()
-	<-done
-	<-done
-	_ = client.Close()
-	_ = upstream.Close()
-}
-
-func closeWrite(c net.Conn) {
-	if tc, ok := c.(interface{ CloseWrite() error }); ok {
-		_ = tc.CloseWrite()
-		return
-	}
-	_ = c.Close()
 }
 
 // privateEndpointClients holds one net/http client per binding for the
