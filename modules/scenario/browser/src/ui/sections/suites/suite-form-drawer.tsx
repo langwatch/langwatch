@@ -70,7 +70,7 @@ function buildMutationPayload(data: SuiteFormData, projectId: string) {
     labels: data.labels,
     simulatorModel: data.simulatorModel,
     judgeModel: data.judgeModel,
-    maxParallel: data.maxParallel,
+    maxParallel: maxParallelOf(data.maxParallel),
     ...judgeTraceWaitMsOf(data.traceWait),
   };
 }
@@ -341,12 +341,12 @@ export function SuiteFormDrawer(props: SuiteFormDrawerProps) {
 
             {/* Execution Options */}
             <Collapsible.Root
-              open={suiteForm.executionOptionsOpen}
+              open={suiteForm.executionOptionsOpen || !!errors.maxParallel}
               onOpenChange={(d) => suiteForm.setExecutionOptionsOpen(d.open)}
             >
               <Collapsible.Trigger asChild>
                 <HStack cursor="pointer" gap={2}>
-                  {suiteForm.executionOptionsOpen ? (
+                  {suiteForm.executionOptionsOpen || errors.maxParallel ? (
                     <ChevronDown size={14} />
                   ) : (
                     <ChevronRight size={14} />
@@ -392,37 +392,7 @@ export function SuiteFormDrawer(props: SuiteFormDrawerProps) {
                         {errors.repeatCount.message}
                       </Text>
                     )}
-                    <VStack align="start" gap={0.5} paddingTop={2}>
-                      <HStack gap={2} align="center">
-                        <Text fontSize="sm">Max parallel runs</Text>
-                        <Controller
-                          control={form.control}
-                          name="maxParallel"
-                          render={({ field }) => (
-                            <Input
-                              type="number"
-                              size="sm"
-                              width="80px"
-                              min={1}
-                              placeholder="No limit"
-                              aria-label="Max parallel runs"
-                              aria-describedby="suite-max-parallel-help"
-                              name={field.name}
-                              ref={field.ref}
-                              onBlur={field.onBlur}
-                              value={field.value ?? ""}
-                              onChange={(event) =>
-                                field.onChange(maxParallelOf(event.target.value))
-                              }
-                            />
-                          )}
-                        />
-                      </HStack>
-                      <Text id="suite-max-parallel-help" fontSize="xs" color="fg.muted">
-                        Leave empty to run every scenario at once. 1 runs them one at a time, for
-                        scenarios that share test data.
-                      </Text>
-                    </VStack>
+                    <MaxParallelField form={form} error={errors.maxParallel?.message} />
                   </VStack>
                 </Box>
               </Collapsible.Content>
@@ -438,6 +408,39 @@ export function SuiteFormDrawer(props: SuiteFormDrawerProps) {
 }
 
 type SuiteForm = ReturnType<typeof useSuiteForm>["form"];
+
+/** The most runs in flight at once; an error shows under the field in place of its help. */
+function MaxParallelField({ form, error }: { form: SuiteForm; error: string | undefined }) {
+  return (
+    <VStack align="start" gap={0.5} paddingTop={2}>
+      <HStack gap={2} align="center">
+        <Text fontSize="sm">Max parallel runs</Text>
+        <Controller
+          control={form.control}
+          name="maxParallel"
+          render={({ field }) => (
+            <Input
+              type="number"
+              size="sm"
+              width="80px"
+              min={1}
+              placeholder="No limit"
+              aria-label="Max parallel runs"
+              aria-describedby="suite-max-parallel-help"
+              aria-invalid={error ? true : undefined}
+              borderColor={error ? "red.fg" : undefined}
+              {...field}
+            />
+          )}
+        />
+      </HStack>
+      <Text id="suite-max-parallel-help" fontSize="xs" color={error ? "red.fg" : "fg.muted"}>
+        {error ??
+          "Leave empty to run every scenario at once. 1 runs them one at a time, for scenarios that share test data."}
+      </Text>
+    </VStack>
+  );
+}
 
 /** Create or update the run plan, and optionally run it once it is saved. */
 function useSuiteSave({

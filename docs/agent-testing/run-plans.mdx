@@ -106,7 +106,13 @@ The run opens as soon as it starts. Each row shows `Running` until the judge is 
 
 ## Max parallel runs
 
-By default every run of a plan starts at once. When your scenarios share test data in your own environment, such as a seeded account that one scenario changes and another reads, runs side by side can interfere. Choose **Max parallel runs** under **Customize your run** in the run dialog, or set it when you edit the plan, and the plan starts that many runs only, then each next run once a run in flight finished. Set it to 1 to run the scenarios one at a time; leave it empty for no limit.
+By default every run of a plan starts at once.
+
+When your scenarios share test data in your own environment, such as a seeded account that one scenario changes and another reads, runs side by side can interfere.
+
+Choose **Max parallel runs** under **Customize your run** in the run dialog, or set it when you edit the plan. The plan then starts that many runs only, and each next run once a run in flight finished.
+
+Set it to 1 to run the scenarios one at a time. Leave it empty for no limit.
 
 The plan keeps the setting for its next runs until you remove the block or clear the field.
 

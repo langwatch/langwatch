@@ -67,7 +67,7 @@ function AddedBlocks({ form, isBusy }: { form: RunDialogForm; isBusy: boolean })
           onChange={form.setMaxParallel}
           onRemove={() => {
             form.setShowMaxParallel(false);
-            form.setMaxParallel(null);
+            form.setMaxParallel("");
           }}
         />
       )}

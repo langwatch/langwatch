@@ -278,6 +278,14 @@ Feature: The run dialog
     And removing the block saves the plan with no limit
 
   @integration
+  Scenario: A max parallel runs that is not a whole number holds the run
+    Given the run dialog with the "Max parallel runs" block open
+    When 0 is typed in its place and the run is pressed
+    Then the field says "Enter a whole number of 1 or more, or leave it empty"
+    And no run starts
+    But an empty field runs with no limit
+
+  @integration
   Scenario: A stored plan with a limit opens with its max parallel runs
     Given a run plan saved with at most 2 runs in flight
     When the run dialog opens on it

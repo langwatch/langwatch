@@ -852,7 +852,7 @@ function buildCustomizeRunChips({
       // Opens on one at a time, the limit a plan sharing test data most often needs.
       onAdd: () => {
         planFields.setShowMaxParallel(true);
-        planFields.setMaxParallel(1);
+        planFields.setMaxParallel("1");
       },
     });
   }

@@ -505,6 +505,45 @@ describe("<SuiteFormDrawer/>", () => {
     });
   });
 
+  describe("given a run plan saved to run one at a time and a limit typed that is not a whole number", () => {
+    beforeEach(() => {
+      mocks.mockDrawerParams = { suiteId: "suite_1" };
+      mocks.mockGetByIdData = makeSuiteConfig({ maxParallel: 1 });
+    });
+
+    /** @scenario "A max parallel runs that is not a whole number holds the save" */
+    it.each(["0", "-1", "1.5"])("refuses %s and says why under the field", async (typed) => {
+      const user = userEvent.setup();
+      renderWithDesignSystem(<SuiteFormDrawer />);
+
+      await user.click(screen.getByText("Execution options"));
+      const field = screen.getByRole("spinbutton", { name: "Max parallel runs" });
+      await user.clear(field);
+      await user.type(field, typed);
+      await user.click(screen.getByRole("button", { name: /^Save$/i }));
+
+      expect(mocks.mockUpdateMutate).not.toHaveBeenCalled();
+      expect(field).toHaveValue(Number(typed));
+      expect(field).toHaveAccessibleDescription(
+        "Enter a whole number of 1 or more, or leave it empty",
+      );
+    });
+
+    /** @scenario "A max parallel runs that is not a whole number holds the save" */
+    it("holds Run now the same way", async () => {
+      const user = userEvent.setup();
+      renderWithDesignSystem(<SuiteFormDrawer />);
+
+      await user.click(screen.getByText("Execution options"));
+      const field = screen.getByRole("spinbutton", { name: "Max parallel runs" });
+      await user.clear(field);
+      await user.type(field, "0");
+      await user.click(screen.getByRole("button", { name: /Run now/i }));
+
+      expect(mocks.mockUpdateMutate).not.toHaveBeenCalled();
+    });
+  });
+
   describe("given the scenario search box", () => {
     describe("when a search query is typed", () => {
       it("filters the visible scenarios", async () => {

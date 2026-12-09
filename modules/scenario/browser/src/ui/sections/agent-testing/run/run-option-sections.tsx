@@ -11,7 +11,7 @@ import {
   type JudgeTraceWaitInput,
   judgeTraceWaitErrorsOf,
 } from "../../../../model/judge-trace-wait.ts";
-import { maxParallelOf } from "../../../../model/max-parallel.ts";
+import { maxParallelError } from "../../../../model/max-parallel.ts";
 import {
   DIALOG_FIELD_STYLE,
   FieldLabel,
@@ -124,10 +124,11 @@ export function RunMaxParallelSection({
   onChange,
   onRemove,
 }: {
-  maxParallel: number | null;
-  onChange: (maxParallel: number | null) => void;
+  maxParallel: string;
+  onChange: (maxParallel: string) => void;
   onRemove: () => void;
 }) {
+  const error = maxParallelError(maxParallel);
   return (
     <VStack align="stretch" gap={0} data-testid="run-dialog-max-parallel">
       <FieldLabel>
@@ -137,7 +138,7 @@ export function RunMaxParallelSection({
       <HStack
         gap={2}
         borderWidth="1px"
-        borderColor="border"
+        borderColor={error ? "red.fg" : "border"}
         borderRadius="lg"
         paddingX={3}
         paddingY={2.5}
@@ -152,12 +153,13 @@ export function RunMaxParallelSection({
           aria-label="Max parallel runs"
           aria-describedby="run-dialog-max-parallel-help"
           placeholder="No limit"
+          aria-invalid={error ? true : undefined}
           min={1}
-          value={maxParallel ?? ""}
-          onChange={(event) => onChange(maxParallelOf(event.target.value))}
+          value={maxParallel}
+          onChange={(event) => onChange(event.target.value)}
         />
-        <Text id="run-dialog-max-parallel-help" color="fg.muted">
-          Leave empty to run every scenario at once. 1 runs them one at a time.
+        <Text id="run-dialog-max-parallel-help" color={error ? "red.fg" : "fg.muted"}>
+          {error ?? "Leave empty to run every scenario at once. 1 runs them one at a time."}
         </Text>
       </HStack>
     </VStack>

@@ -103,3 +103,11 @@ Feature: A suite run that caps how many runs are in flight at once
     And I save the plan
     Then the plan runs at most 2 of its scenarios at once
     And clearing the field saves the plan with no limit
+
+  @integration
+  Scenario: A max parallel runs that is not a whole number holds the save
+    Given I am editing a run plan
+    When I set "Max parallel runs" to 0 and save the plan
+    Then the field says "Enter a whole number of 1 or more, or leave it empty"
+    And the plan is not saved
+    But an empty field saves the plan with no limit

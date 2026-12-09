@@ -14,6 +14,7 @@ import {
   type JudgeTraceWaitInput,
   judgeTraceWaitInputOf,
 } from "../../../../model/judge-trace-wait.ts";
+import { maxParallelInputOf } from "../../../../model/max-parallel.ts";
 import type { CompareRow } from "../run-compare/compare-rows.ts";
 import type { RunScope } from "./run-configuration.ts";
 import type { RunDialogSubject } from "./run-dialog-types.ts";
@@ -39,9 +40,9 @@ function initialTraceWaitOf(subject: RunDialogSubject | null): JudgeTraceWaitInp
   return judgeTraceWaitInputOf(subject?.kind === "suite" ? subject : {});
 }
 
-/** The most runs in flight a stored plan the subject names already holds; null for no limit. */
-function initialMaxParallelOf(subject: RunDialogSubject | null): number | null {
-  return subject?.kind === "suite" ? (subject.maxParallel ?? null) : null;
+/** The limit, as typed, a stored plan the subject names already holds; empty for no limit. */
+function initialMaxParallelOf(subject: RunDialogSubject | null): string {
+  return maxParallelInputOf(subject?.kind === "suite" ? subject.maxParallel : null);
 }
 
 /** True for the one entry point where the scope is still being chosen. */
@@ -78,7 +79,7 @@ export function useRunPlanFields({
   const [repeatCount, setRepeatCount] = useState(1);
   const [maxParallel, setMaxParallel] = useState(() => initialMaxParallelOf(subject));
   const [showMaxParallel, setShowMaxParallel] = useState(
-    () => initialMaxParallelOf(subject) !== null,
+    () => initialMaxParallelOf(subject) !== "",
   );
   // The plan's own evaluators, beside the ones the suites in scope attach.
   const [evaluators, setEvaluators] = useState<EvaluatorAttachment[]>(() =>
@@ -99,7 +100,7 @@ export function useRunPlanFields({
     setShowRepeat(false);
     setRepeatCount(1);
     setMaxParallel(initialMaxParallelOf(subject));
-    setShowMaxParallel(initialMaxParallelOf(subject) !== null);
+    setShowMaxParallel(initialMaxParallelOf(subject) !== "");
     const initialEvaluators = initialEvaluatorsOf(subject);
     setEvaluators(initialEvaluators);
     setShowEvaluators(initialEvaluators.length > 0);

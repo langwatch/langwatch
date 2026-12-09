@@ -10,6 +10,7 @@ import { useCallback, useState } from "react";
 
 import { useVoiceAgentsEnabled } from "../../../../behavior/use-voice-agents-enabled.ts";
 import { judgeTraceWaitMsOf, judgeTraceWaitProblemOf } from "../../../../model/judge-trace-wait.ts";
+import { maxParallelError, maxParallelOf } from "../../../../model/max-parallel.ts";
 import { isNoteTooLong } from "../../../elements/agent-testing/run/run-note-field.tsx";
 import { OpenListContext } from "../../../elements/agent-testing/shared/open-list-context.ts";
 import { RUN_MISSING_MAPPINGS_TOOLTIP } from "../run-evaluators/run-evaluators.ts";
@@ -132,7 +133,7 @@ function useRunDialogState({
     scope: form.runScope,
     scopedScenarioIds: form.scopedScenarioIds,
     repeatCount: form.repeatCount,
-    maxParallel: form.maxParallel,
+    maxParallel: maxParallelOf(form.maxParallel),
     simulatorModel: form.simulatorModel,
     judgeModel: form.judgeModel,
     traceWait: judgeTraceWaitMsOf(form.traceWait),
@@ -160,6 +161,8 @@ function useRunDialogState({
     if (offender) return form.openOffender();
     // The refused input says why under itself; the section is open while it does.
     if (judgeTraceWaitProblemOf(form.traceWait)) return form.setShowModels(true);
+    // The field says why under itself; nothing is queued with a limit it cannot read.
+    if (maxParallelError(form.maxParallel)) return;
     if (isTargetMissing) return setHasTriedWithoutTarget(true);
     void controller.run();
   };
