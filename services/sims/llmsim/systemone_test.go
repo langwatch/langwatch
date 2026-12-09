@@ -68,3 +68,24 @@ func TestSystemOneAllowsByDefault(t *testing.T) {
 		t.Fatalf("answer %v", answer)
 	}
 }
+
+// @scenario "llmsim answers a System One classify call with the refuse probability the settings name"
+func TestSystemOneRecordsItsAnswerForTheCallDetail(t *testing.T) {
+	srv := newTestServer(t)
+	postSystemOne(t, srv.URL, screeningCall)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/_sim/api/calls/1", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var detail struct {
+		Response *reply `json:"response"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&detail)
+	if detail.Response == nil || detail.Response.Mode != "systemone" ||
+		!strings.Contains(detail.Response.Text, `"choice":"allow"`) ||
+		!strings.Contains(detail.Response.Text, `"sign_up_identity"`) {
+		t.Fatalf("call detail reply %+v", detail.Response)
+	}
+}

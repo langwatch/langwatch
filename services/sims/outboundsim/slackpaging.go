@@ -16,6 +16,10 @@ func parseSlackTS(s string) (slackTime, bool) {
 	if err != nil {
 		return slackTime{}, false
 	}
+	// Every fraction digit is checked before the cut, so "1.000001junk" stays malformed.
+	if strings.TrimLeft(frac, "0123456789") != "" {
+		return slackTime{}, false
+	}
 	if len(frac) > 6 {
 		frac = frac[:6]
 	}

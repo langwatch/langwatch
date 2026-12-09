@@ -33,8 +33,12 @@ func (s *Server) writeSystemOne(pc *providerCall, body map[string]json.RawMessag
 	pc.rec.Dialect, pc.rec.Mode, pc.rec.InputTokens, pc.rec.OutputTokens = "systemone", "systemone", in, 1
 	var model string
 	_ = json.Unmarshal(body["model"], &model)
-	writeJSON(pc.w, map[string]any{
+	out := map[string]any{
 		"model": model, "answers": answers,
 		"usage": map[string]int{"input_tokens": in, "output_tokens": 1},
-	})
+	}
+	// The console's call detail shows the reply; System One's is JSON, so it goes in as text.
+	text, _ := json.Marshal(out)
+	pc.rec.Response = &reply{Mode: "systemone", Text: string(text), Finish: "stop", In: in, Out: 1}
+	writeJSON(pc.w, out)
 }

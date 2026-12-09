@@ -21,7 +21,7 @@ import {
   modelProviders,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 import { aesEncryption, type Encryption } from "@langwatch/process-stores";
 import { ROLE_KIND } from "@langwatch/role-contract";
 import { SecretsResolver } from "@langwatch/secrets";
@@ -737,6 +737,12 @@ function missingProviderKeys({
     : [...withoutEndpoints, endpointNames.join(" or ")];
 }
 
+/** The two tables the model provider seed writes, so a test can hand it an in-memory pair. */
+export type ModelProviderSeedStore = {
+  modelProvider: { upsert(args: Prisma.ModelProviderUpsertArgs): PromiseLike<{ id: string }> };
+  modelProviderScope: { upsert(args: Prisma.ModelProviderScopeUpsertArgs): PromiseLike<unknown> };
+};
+
 async function seedModelProviderFromEnv({
   prisma,
   provider,
@@ -747,7 +753,7 @@ async function seedModelProviderFromEnv({
   allowLoopback,
   simKeys,
 }: {
-  prisma: PrismaClient;
+  prisma: ModelProviderSeedStore;
   provider: string;
   def: ModelProviderDefinition;
   envMap: Readonly<Record<string, string | undefined>>;
@@ -817,13 +823,13 @@ async function seedModelProviderFromEnv({
   logger.info({ provider }, "model provider seeded from the environment");
 }
 
-async function seedModelProvidersFromEnv({
+export async function seedModelProvidersFromEnv({
   prisma,
   environment,
   organizationId,
   encryption,
 }: {
-  prisma: PrismaClient;
+  prisma: ModelProviderSeedStore;
   environment: Readonly<Record<string, string | undefined>>;
   organizationId: string;
   encryption: Encryption;

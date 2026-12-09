@@ -78,16 +78,19 @@ func TestSlackPostMessageKeepsMessagesAndThreads(t *testing.T) {
 func TestSlackWritesRefuseUnknownMessages(t *testing.T) {
 	g := newRig(t, Config{})
 	for name, c := range map[string]struct{ method, body, want string }{
-		"reply to no thread":   {"chat.postMessage", `{"channel":"C0SIGNUPS","text":"x","thread_ts":"1.000001"}`, "thread_not_found"},
-		"update no message":    {"chat.update", `{"channel":"C0SIGNUPS","ts":"1.000001","text":"x"}`, "message_not_found"},
-		"delete no message":    {"chat.delete", `{"channel":"C0SIGNUPS","ts":"1.000001"}`, "message_not_found"},
-		"update no channel":    {"chat.update", `{"channel":"C0NOPE","ts":"1.000001","text":"x"}`, "channel_not_found"},
-		"bad metadata":         {"chat.postMessage", `{"channel":"C0SIGNUPS","text":"x","metadata":{"event_payload":{}}}`, "invalid_metadata_format"},
-		"blocks not a list":    {"chat.postMessage", `{"channel":"C0SIGNUPS","blocks":{"type":"section"}}`, "invalid_blocks"},
-		"replies of no thread": {"conversations.replies", `{"channel":"C0SIGNUPS","ts":"1.000001"}`, "thread_not_found"},
-		"history no channel":   {"conversations.history", `{"channel":"C0NOPE"}`, "channel_not_found"},
-		"history bad cursor":   {"conversations.history", `{"channel":"C0SIGNUPS","cursor":"nope"}`, "invalid_cursor"},
-		"history bad oldest":   {"conversations.history", `{"channel":"C0SIGNUPS","oldest":"soon"}`, "invalid_ts_oldest"},
+		"reply to no thread":     {"chat.postMessage", `{"channel":"C0SIGNUPS","text":"x","thread_ts":"1.000001"}`, "thread_not_found"},
+		"update no message":      {"chat.update", `{"channel":"C0SIGNUPS","ts":"1.000001","text":"x"}`, "message_not_found"},
+		"delete no message":      {"chat.delete", `{"channel":"C0SIGNUPS","ts":"1.000001"}`, "message_not_found"},
+		"update no channel":      {"chat.update", `{"channel":"C0NOPE","ts":"1.000001","text":"x"}`, "channel_not_found"},
+		"bad metadata":           {"chat.postMessage", `{"channel":"C0SIGNUPS","text":"x","metadata":{"event_payload":{}}}`, "invalid_metadata_format"},
+		"blocks not a list":      {"chat.postMessage", `{"channel":"C0SIGNUPS","blocks":{"type":"section"}}`, "invalid_blocks"},
+		"replies of no thread":   {"conversations.replies", `{"channel":"C0SIGNUPS","ts":"1.000001"}`, "thread_not_found"},
+		"history no channel":     {"conversations.history", `{"channel":"C0NOPE"}`, "channel_not_found"},
+		"history bad cursor":     {"conversations.history", `{"channel":"C0SIGNUPS","cursor":"nope"}`, "invalid_cursor"},
+		"history bad oldest":     {"conversations.history", `{"channel":"C0SIGNUPS","oldest":"soon"}`, "invalid_ts_oldest"},
+		"oldest trailing junk":   {"conversations.history", `{"channel":"C0SIGNUPS","oldest":"1796810400.000001garbage"}`, "invalid_ts_oldest"},
+		"latest trailing junk":   {"conversations.history", `{"channel":"C0SIGNUPS","latest":"1796810400.0000019x"}`, "invalid_ts_latest"},
+		"oldest signed fraction": {"conversations.history", `{"channel":"C0SIGNUPS","oldest":"1796810400.-1"}`, "invalid_ts_oldest"},
 	} {
 		reply := g.slackCall(c.method, c.body)
 		expect(t, name+" ok", reply["ok"], false)
