@@ -174,10 +174,11 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
     text: string;
   }): Promise<SignUpCardMessageRef[]> {
     this.#up();
+    const parent = this.posted.find((posted) => posted.ts === ref.ts);
+    // As Slack: a reply to a card deleted meanwhile is refused, never answered as posted.
+    if (!parent) throw Object.assign(new Error("thread_not_found"), { code: "thread_not_found" });
     const ts = `${++this.#ts}.000`;
-    this.posted
-      .find((posted) => posted.ts === ref.ts)
-      ?.lines.push({ key: lineKey, text, ts, at: this.now().epochMilliseconds });
+    parent.lines.push({ key: lineKey, text, ts, at: this.now().epochMilliseconds });
     const after = this.afterNextLine;
     this.afterNextLine = null;
     await after?.();
