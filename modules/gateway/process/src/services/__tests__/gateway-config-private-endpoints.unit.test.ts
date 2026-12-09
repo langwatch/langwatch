@@ -128,7 +128,8 @@ function materialiserWith(bindings: () => (typeof INFERENCE)[]) {
     budgetDecisions: memoryGatewayService({ store: MemoryGatewayStore.create({}), projects })
       .service,
     modelProviders: createApiFixture<ModelProviderApi>({
-      getCustomKeys: async () => ({
+      getGatewayKeysEpoch: () => "",
+      getGatewayCustomKeys: async () => ({
         id: customerProvider.id,
         provider: "openai",
         organizationId: ORGANIZATION_ID,

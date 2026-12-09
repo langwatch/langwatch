@@ -127,7 +127,11 @@ async function lambdaApp() {
   const app = await WorkflowModule.create({
     dependencies: {
       modelProviders: createApiFixture<ModelProviderApi>(
-        { getForProject: async () => ({}), getExecutionProviders: async () => ({}) },
+        {
+          getForProject: async () => ({}),
+          getExecutionProviders: async () => ({}),
+          privateEndpointsHeadersForProject: async () => ({}),
+        },
         "ModelProviderApi",
       ),
       agents: createApiFixture<AgentApi>({}, "AgentApi"),

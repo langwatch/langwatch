@@ -112,13 +112,7 @@ export class ModelProviderCommandService {
     });
     this.credentials.assertCanBeSwitchedOn({ provider, existing });
     // Before the write and outside any transaction: this asks the provider over the network.
-    const imported = await this.options.modelImport?.importIntoSave({
-      provider,
-      existing,
-      privateEndpoints: await this.options.privateEndpoints.bindingsForOrganization({
-        organizationId,
-      }),
-    });
+    const imported = await this.importModels({ provider, existing, organizationId });
     const saved = await this.saveProvider(imported?.provider ?? provider, lineage, routingHandle);
 
     await this.seedOnboardingDefaults(existing, saved);
@@ -453,6 +447,20 @@ export class ModelProviderCommandService {
     });
     await this.options.catalog.assertEndpointAllowed(input.provider, merged, privateEndpoints);
     return merged;
+  }
+
+  /** The models the provider lists, asked over the organization's bindings; none without import. */
+  private async importModels(input: {
+    provider: ModelProvider;
+    existing: ModelProvider | null;
+    organizationId: string;
+  }) {
+    const modelImport = this.options.modelImport;
+    if (!modelImport) return undefined;
+    const privateEndpoints = await this.options.privateEndpoints.bindingsForOrganization({
+      organizationId: input.organizationId,
+    });
+    return modelImport.importIntoSave({ ...input, privateEndpoints });
   }
 
   /** No lineage means the row exists: an update never writes lineage again. */

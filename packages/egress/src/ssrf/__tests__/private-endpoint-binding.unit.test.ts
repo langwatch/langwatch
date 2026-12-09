@@ -83,9 +83,9 @@ describe("the address policy with private endpoint bindings", () => {
   describe("given what a binding can never admit", () => {
     /** @scenario "An IP-literal base URL is never treated as bound" */
     it("refuses an IP-literal base URL as a private address", async () => {
-      await expect(strict("https://10.20.1.21/v1", { privateEndpoints: BINDINGS })).rejects.toThrow(
-        /private or localhost IP/,
-      );
+      await expect(
+        strict("https://10.20.1.21/v1", { privateEndpoints: BINDINGS }),
+      ).rejects.toMatchObject({ reason: "private_address" });
     });
 
     it("never binds an IP literal, even when a binding names one", async () => {
@@ -93,7 +93,7 @@ describe("the address policy with private endpoint bindings", () => {
         strict("https://10.20.1.21/v1", {
           privateEndpoints: [{ hostname: "10.20.1.21", addresses: REGISTERED, port: 443 }],
         }),
-      ).rejects.toThrow(/private or localhost IP/);
+      ).rejects.toMatchObject({ reason: "private_address" });
     });
 
     it("refuses a binding whose addresses include a metadata address", async () => {
@@ -154,12 +154,14 @@ describe("the address policy with private endpoint bindings", () => {
     it("resolves it as usual and refuses a private answer", async () => {
       const resolve = dnsAnswers("10.20.1.21");
 
-      await expect(strict(`https://${HOSTNAME}/v1`)).rejects.toThrow(/private or localhost IP/);
+      await expect(strict(`https://${HOSTNAME}/v1`)).rejects.toMatchObject({
+        reason: "private_address",
+      });
       await expect(
         strict(`https://${HOSTNAME}/v1`, {
           privateEndpoints: [{ hostname: "other.acme.test", addresses: REGISTERED, port: 443 }],
         }),
-      ).rejects.toThrow(/private or localhost IP/);
+      ).rejects.toMatchObject({ reason: "private_address" });
       expect(resolve).toHaveBeenCalled();
     });
 
