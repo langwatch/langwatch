@@ -13,6 +13,8 @@ import { isAnsweredAsAlone } from "../rules/pii-redaction-split.rules.ts";
 export const PII_REDACTION_REPEAT_MIN_CHARACTERS = 2_000;
 const REPEAT_TTL_MS = 10 * 60_000;
 const REPEAT_MAX_ENTRIES = 256;
+/** Most characters of masked text held, so a few very long texts cannot fill the process. */
+export const PII_REDACTION_REPEAT_MAX_CHARACTERS = 8_000_000;
 
 /** Everything the model's answer for one text depends on, besides the text itself. */
 type RepeatScope = Readonly<{
@@ -38,6 +40,8 @@ export class PiiRedactionRepeatsService {
   }
 
   readonly #entries = new Map<string, Remembered>();
+  /** Characters of masked text in `#entries`. */
+  #characters = 0;
 
   private constructor(private readonly now: () => number) {}
 
@@ -81,24 +85,41 @@ export class PiiRedactionRepeatsService {
     texts.forEach((text, index) => {
       if (!isHeld(text) || !isAnsweredAsAlone({ text, batchCharacters })) return;
       const key = keyOf({ scope, text, index });
-      this.#entries.delete(key);
-      this.#entries.set(key, {
-        cleared: cleared[index] ?? null,
-        expiresAt: this.now() + REPEAT_TTL_MS,
+      this.#drop(key);
+      this.#hold({
+        key,
+        entry: { cleared: cleared[index] ?? null, expiresAt: this.now() + REPEAT_TTL_MS },
       });
-      if (this.#entries.size > REPEAT_MAX_ENTRIES) {
-        const oldest = this.#entries.keys().next().value;
-        if (oldest !== undefined) this.#entries.delete(oldest);
+      for (const oldest of this.#entries.keys()) {
+        if (!this.#isOverLimit()) break;
+        this.#drop(oldest);
       }
     });
+  }
+
+  #isOverLimit(): boolean {
+    return (
+      this.#entries.size > REPEAT_MAX_ENTRIES ||
+      this.#characters > PII_REDACTION_REPEAT_MAX_CHARACTERS
+    );
+  }
+
+  #hold({ key, entry }: { key: string; entry: Remembered }): void {
+    this.#entries.set(key, entry);
+    this.#characters += entry.cleared?.length ?? 0;
+  }
+
+  #drop(key: string): void {
+    this.#characters -= this.#entries.get(key)?.cleared?.length ?? 0;
+    this.#entries.delete(key);
   }
 
   #hit(key: string): Remembered | undefined {
     const hit = this.#entries.get(key);
     if (!hit) return undefined;
-    this.#entries.delete(key);
+    this.#drop(key);
     if (hit.expiresAt <= this.now()) return undefined;
-    this.#entries.set(key, hit);
+    this.#hold({ key, entry: hit });
     return hit;
   }
 }

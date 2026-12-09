@@ -60,6 +60,11 @@ const (
 	// gateway proxies directly (no Bifrost enum) and refreshes a 401'd
 	// token once via the control plane. See adapters/providers/codex.go.
 	ProviderOpenAICodex ProviderID = "openai_codex"
+	// ProviderTypeSafe serves TypeSafe's Jev decision model on its System One
+	// wire. Not a Bifrost provider: the gateway relays POST /v1/systemone to
+	// it directly and serves it no other route. See
+	// adapters/providers/typesafe_systemone.go.
+	ProviderTypeSafe ProviderID = "typesafe"
 )
 
 // RequestType classifies the inbound endpoint.
@@ -97,6 +102,18 @@ const (
 	// typed questions over an input, answered with probabilities.
 	// Non-streaming only.
 	RequestTypeDecisions RequestType = "decisions"
+	// RequestTypeSystemOne is POST /v1/systemone (TypeSafe Jev's System One
+	// wire): a state text and named questions, answered with probabilities.
+	// Non-streaming only.
+	RequestTypeSystemOne RequestType = "systemone"
+)
+
+// A key's trace content (specs/ai-gateway/trace-content.feature): full keeps
+// the message bodies on its spans, structural keeps timings, usage, cost,
+// status and model but no bodies. Empty reads as full.
+const (
+	TraceContentFull       = "content"
+	TraceContentStructural = "structural"
 )
 
 // Params holds data for a customer AI trace.
@@ -166,4 +183,7 @@ type Params struct {
 	// MirrorSourceOrgID is the customer organization the mirrored call belongs
 	// to, stamped on the mirror copy for per-customer attribution (ADR-061 §5).
 	MirrorSourceOrgID string
+	// TraceContent is the key's trace content setting; structural leaves the
+	// message bodies off the span, and so off its mirror copy too.
+	TraceContent string
 }

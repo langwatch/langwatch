@@ -156,7 +156,7 @@ Three changes make a result expire with its trace. Each follows a pattern alread
 
 Enrolment also adds the table to the storage meter (`PRODUCTION_STORAGE_METER_TABLES`, `retention-tables.ts:120-122`), which sums `_size_bytes`. We list `eval_results` in `TABLES_WITHOUT_SIZE_COLUMN` (`retention-tables.ts:110-118`), as the analytics tables are. So `eval_results` is not counted by the storage meter. That is accepted: a row holds a verdict and the question text, not the judged trace text, so it is small next to the trace it belongs to.
 
-Purge and erase: user erase today touches Postgres only (`prisma.user-data-erase.repository.ts`) and reaches no ClickHouse table, `instant_eval_judgments` included. Organization purge and erase move to the owner shape of `dev/docs/ARCHITECTURE.md` section 9.1; when they do, instant-eval removes its own `eval_results` rows, `Question` text included. Until then a row expires by retention, like its trace.
+Purge and erase: user erase today touches Postgres only (`prisma.user-data-erase.repository.ts`) and reaches no ClickHouse table, `instant_eval_judgments` included. Organization purge and erase move to the owner shape of `dev/docs/ARCHITECTURE.md` section 9.1; when they do, instant-eval removes its own `eval_results` rows, `Question` text included. Until then a row expires by retention, like its trace. A trace deleted forever takes its rows with it: instant-eval erases them, and the drawer's read hides them as soon as the trace is removed ([ADR-217](./217-archive-traces-and-erase-them-on-request.md)).
 
 ### 5. Monitors stay separate; their Instant Evals judgments land here too
 

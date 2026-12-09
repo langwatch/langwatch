@@ -264,7 +264,10 @@ function endpointRefusedFailure(err: unknown, context: ProbeContext, egress: Mod
   const reason = egress.endpointRefusal(err);
   if (reason === "not_refused") return undefined;
   return refusal(
-    new ProviderEndpointRefusedError({ provider: context.provider, refusal: reason }),
+    new ProviderEndpointRefusedError({
+      provider: context.provider,
+      ...(reason === "invalid_url" ? { refusal: reason } : {}),
+    }),
     FAILURE_RANK.definitive,
   );
 }

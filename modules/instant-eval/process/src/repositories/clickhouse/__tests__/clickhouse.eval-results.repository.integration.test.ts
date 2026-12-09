@@ -26,6 +26,7 @@ const tenant = `${tag}-tenant`;
 const other = `${tag}-other`;
 const drawer = `${tag}-drawer`;
 const tied = `${tag}-tied`;
+const removal = `${tag}-removal`;
 const now = Date.now();
 const occurredAt = now - 2 * DAY_MS;
 const JUDGE = "langwatch/instant-evals";
@@ -65,7 +66,17 @@ function row(overrides: Partial<EvalResultRecord> = {}): EvalResultRecord {
 describe.skipIf(!clickHouseUrl)("eval_results (real ClickHouse)", () => {
   beforeAll(async () => {
     ch = createTestClickHouseClient(clickHouseUrl as URL);
-    results = ClickHouseEvalResultsRepository.create({ resolveClient: async () => ch });
+    results = ClickHouseEvalResultsRepository.create({
+      resolveClient: async () => ch,
+      clickhouse: {
+        command: async ({ sql, params, settings }) =>
+          ch.command({
+            query: sql,
+            ...(params ? { query_params: params } : {}),
+            ...(settings ? { clickhouse_settings: settings } : {}),
+          }),
+      },
+    });
     await results.insert([
       row({ SourceId: "run-a", JudgedAt: now - 3 * DAY_MS, Probability: 0.1 }),
       row({ SourceId: "run-b", JudgedAt: now - DAY_MS, UpdatedAt: now - DAY_MS, Probability: 0.2 }),
@@ -218,6 +229,65 @@ describe.skipIf(!clickHouseUrl)("eval_results (real ClickHouse)", () => {
           }),
         ]);
       });
+    });
+  });
+
+  describe("given a project with a result on two traces and a result on each in another project", () => {
+    const erased = { traceId: `${tag}-erased` };
+    const kept = { traceId: `${tag}-kept` };
+    const elsewhere = `${removal}-other`;
+    const read = ({ tenantId, traceId }: { tenantId: string; traceId: string }) =>
+      results.findLatestByTrace({
+        tenantId,
+        traceId,
+        keyVersion: EVAL_RESULTS_KEY_VERSION,
+        occurredFrom: occurredAt - DAY_MS,
+        occurredUntil: occurredAt + DAY_MS,
+      });
+
+    beforeAll(async () => {
+      for (const tenantId of [removal, elsewhere]) {
+        await results.insert([
+          row({ TenantId: tenantId, TraceId: erased.traceId }),
+          row({ TenantId: tenantId, TraceId: kept.traceId }),
+        ]);
+      }
+    });
+
+    afterAll(async () => {
+      await ch.command({
+        query: "ALTER TABLE eval_results DELETE WHERE TenantId IN {tenants:Array(String)}",
+        query_params: { tenants: [removal, elsewhere] },
+      });
+      await ch.command({
+        query: "ALTER TABLE trace_removals DELETE WHERE TenantId = {tenant:String}",
+        query_params: { tenant: removal },
+      });
+    });
+
+    /** @scenario An archived trace's Instant Evals results are hidden with it */
+    it("hides a removed trace's results before they are erased", async () => {
+      const traceId = `${tag}-archived`;
+      await results.insert([row({ TenantId: removal, TraceId: traceId })]);
+      expect(await read({ tenantId: removal, traceId })).toHaveLength(1);
+
+      await ch.insert({
+        table: "trace_removals",
+        values: [{ TenantId: removal, TraceId: traceId, State: "archived" }],
+        format: "JSONEachRow",
+      });
+
+      expect(await read({ tenantId: removal, traceId })).toEqual([]);
+    });
+
+    /** @scenario The background job erases the trace's rows from storage */
+    it("erases only that trace's results in that project, and again without failing", async () => {
+      await results.eraseTraces({ tenantId: removal, traceIds: [erased.traceId] });
+      await results.eraseTraces({ tenantId: removal, traceIds: [erased.traceId] });
+
+      expect(await read({ tenantId: removal, ...erased })).toEqual([]);
+      expect(await read({ tenantId: removal, ...kept })).toHaveLength(1);
+      expect(await read({ tenantId: elsewhere, ...erased })).toHaveLength(1);
     });
   });
 });

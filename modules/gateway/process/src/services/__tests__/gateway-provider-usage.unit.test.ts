@@ -9,6 +9,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { ModelCatalogGatewaySpendRatingService } from "../../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import {
   GatewayInternalProtocolService,
   type GatewayInternalProtocolMembers,
@@ -71,10 +72,12 @@ function serviceOver({
   withPipeline = true,
   project = PROJECT,
   servingRowId = "mp_serving",
+  rating,
 }: {
   withPipeline?: boolean;
   project?: typeof PROJECT | null;
   servingRowId?: string | null;
+  rating?: GatewayInternalSpendPipeline["rating"];
 } = {}) {
   const sent: Record<string, unknown>[] = [];
   const rated: { model: string; usage: SpendUsage }[] = [];
@@ -86,7 +89,7 @@ function serviceOver({
         },
       },
     },
-    rating: {
+    rating: rating ?? {
       rate: ({ model, usage }) => {
         rated.push({ model, usage });
         return { costNanoUsd: 130_000_000, rateVersion: "registry@test" };
@@ -173,5 +176,25 @@ describe("recordProviderUsage", () => {
 
     expect(await service.recordProviderUsage(EMBEDDINGS)).toEqual({ status: "unavailable" });
     expect(sent).toEqual([]);
+  });
+});
+
+describe("given an entry summing an evaluator run's Claude Haiku 5.5 calls to 150,000 input tokens", () => {
+  /** @scenario "A provider usage entry summing several calls is priced at the base rates" */
+  it("rates it at the base input rate, because the entry cannot say one call's prompt", async () => {
+    const { sent, service } = serviceOver({
+      rating: ModelCatalogGatewaySpendRatingService.create(),
+    });
+
+    await service.recordProviderUsage({
+      ...EMBEDDINGS,
+      requestId: "langevals:run-1:0",
+      model: "anthropic/claude-haiku-5-5",
+      requestType: "evaluation",
+      usage: { input_tokens: 150_000 },
+    });
+
+    // 150,000 x $0.10 per million = $0.015, never the long-context $0.075.
+    expect(sent[0]).toMatchObject({ cost_nano_usd: 15_000_000 });
   });
 });

@@ -88,7 +88,8 @@ import {
 
 export const experimentRunProcessingEventing = defineEventingModule({
   pipeline: "experiment_run_processing",
-  build: ({ app }: EventingSetup<never, ExperimentModule>) => app.eventingPipeline(),
+  build: ({ app, eventStore }: EventingSetup<never, ExperimentModule>) =>
+    app.eventingPipeline({ eventStore }),
   connect: ({ app, commands }) => app.connectCommands(commands),
 });
 

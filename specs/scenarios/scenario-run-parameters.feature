@@ -67,7 +67,7 @@ Feature: Scenario run parameters
     Given a run supplying values for more than fifty names
     When the run is requested
     Then the request is rejected before any job is scheduled
-    And a payload whose values together exceed sixteen kilobytes is rejected the same way
+    And a payload whose values together exceed 64 KiB (65,536 bytes) is rejected the same way
 
   # --- Rendering the scenario's own text ---
 
@@ -448,6 +448,12 @@ Feature: Scenario run parameters
     Then it declares only "world", and its runs go on without the unreadable one
 
   @unit
+  Scenario: An authored agent's stored fixture default hides only that entry
+    Given an authored agent whose stored "runParameters" hold "customers" with an entity default and "world"
+    When the agent's declared parameters are read
+    Then it declares only "world"
+
+  @unit
   Scenario: An agent's config cannot declare a secret parameter
     Given an agent config declaring "api_token" as secret
     When the config is saved
@@ -632,6 +638,13 @@ Feature: Scenario run parameters
     And the HTTP agent's runs carry no "world"
 
   @unit
+  Scenario: A suite run carries a fixture value to each scenario run unchanged
+    Given a run plan whose scenario declares "customers"
+    When the plan is run with "customers" as a list of entities, one holding a "$ref"
+    Then the values are accepted
+    And the queued run's parameters hold "customers" exactly as sent, the "$ref" unresolved
+
+  @unit
   Scenario: A suite run checks each target's names against its own agent
     Given a run against a Scenario Connector declaring "world" and an HTTP agent declaring nothing
     When the HTTP target carries a value for "world"
@@ -691,3 +704,116 @@ Feature: Scenario run parameters
     Then the stored target carries no override
     And the run target carries no override
     And the scenario runs with "world" set to "a"
+
+  # Decision 2026-12-02, scenario params as fixtures: a connector's fixture type is a JSON Schema
+  # whose defaults are the factory. A field the scenario sets is fixed; one it leaves out is filled.
+  Rule: Fixture types a connector declares
+
+    @unit
+    Scenario: A fixture field the scenario leaves out takes the default the connector's schema gives it
+      Given a connector declaring a "users" list type whose "role" defaults to "MEMBER"
+      And a scenario whose "users" fixture is one user with only an email
+      When the run's parameters are resolved
+      Then the user reaches setup with the email and the role "MEMBER"
+      And a role the scenario sets is kept
+
+    @unit
+    Scenario: A fixture that breaks its connector's schema refuses the run with the path
+      Given a connector declaring a "users" list type whose "role" is one of "ADMIN" and "MEMBER"
+      When the run sets the second user's role to "OWNER"
+      Then the run is refused with scenario_parameter_fixture_schema_invalid at "users[1].role"
+      And the refusal names the connector
+
+    @unit
+    Scenario: A list fixture type takes a list of objects and a single type one object
+      Given a connector declaring "users" as a list type and "project" as a single type
+      When the run sets "users" to one object, or "project" to a list, or a user to a string
+      Then the run is refused with scenario_parameter_fixture_schema_invalid at that fixture
+
+    @unit
+    Scenario: A $ref passes in place of any field of a declared fixture
+      Given a connector declaring an "orders" type whose "customer" is an object with a required id
+      When the run sets an order's customer to {"$ref": "users[0].id"}
+      Then the order reaches setup with the $ref unchanged and nothing filled inside it
+
+    @unit
+    Scenario: A required field with a default is satisfied when the scenario leaves it out
+      Given a connector declaring a "project" type whose required "plan" defaults to "free"
+      When the run sets "project" to an empty object
+      Then the project reaches setup with the plan "free"
+
+    @unit
+    Scenario: A required field with no default that the scenario leaves out refuses the run with its path
+      Given a connector declaring a "users" list type whose "email" is required with no default
+      When the run sets a user without an email
+      Then the run is refused with scenario_parameter_fixture_schema_invalid at "users[0].email"
+
+    @unit
+    Scenario: A field the scenario leaves out with no default reaches setup absent
+      Given a connector declaring a "users" list type whose "name" has no default
+      When the run sets a user without a name
+      Then the user reaches setup without a name, for setup to generate
+
+    @unit
+    Scenario: Fields a declared entity's schema does not list reach setup untouched
+      Given a connector declaring a "users" list type that lists only "role"
+      When the run sets a user with a "nickname" too
+      Then the user reaches setup with the nickname unchanged
+
+    @unit
+    Scenario: A declared fixture type the run does not set adds nothing
+      Given a connector declaring "users" and "project" fixture types
+      When the run sets only "users"
+      Then no "project" reaches setup
+
+    @unit
+    Scenario: A fixture name the connector does not declare reaches setup untouched
+      Given a connector declaring a "users" fixture type
+      And a scenario declaring an "invoices" fixture
+      When the run's parameters are resolved
+      Then the invoices reach setup exactly as the scenario set them
+
+    @unit
+    Scenario: A connector with no fixture types leaves fixtures untouched
+      Given a connector declaring no fixture types
+      And a scenario declaring a "users" fixture
+      When the run's parameters are resolved
+      Then the users reach setup exactly as the scenario set them
+
+    @unit
+    Scenario: Declared fixture types reach setup in the order the connector declares them
+      Given a connector declaring "project", then "users", then "orders"
+      And a scenario declaring "orders", then "users", then "project"
+      When the run's parameters are resolved
+      Then setup receives "project", then "users", then "orders"
+
+    @unit
+    Scenario: Filled fixture defaults count toward the 64 KiB cap
+      Given a connector whose "users" type fills a default note of 40 KiB
+      When the run sets two users that fit the cap without their defaults
+      Then the run is refused with scenario_parameter_values_too_large
+
+    @unit
+    Scenario: A suite run fills each target's fixture defaults
+      Given a suite run against a connector declaring a "users" type with a role default and an HTTP agent declaring none
+      When the scenario's users fixture leaves out the role
+      Then the connector's run gets the role default and the HTTP agent's run gets the users untouched
+
+    @unit
+    Scenario: A scenario whose fixture default no declaring connector accepts is refused when saved
+      Given a project connector whose "users" type needs an email
+      When a scenario is created, updated or restored with a "users" default that has no email
+      Then it is refused with scenario_parameter_fixture_schema_invalid naming the connector
+      And nothing is stored
+
+    @unit
+    Scenario: A scenario's fixture default is saved when any connector declaring it accepts it
+      Given two project connectors declaring "users", one needing an email and one not
+      When a scenario is saved with a "users" default that has no email
+      Then it is saved
+
+    @unit
+    Scenario: A fixture default no connector declares is saved with only the usual checks
+      Given no project connector declaring "invoices"
+      When a scenario is saved with an "invoices" default
+      Then it is saved without the project's agents shaping it
