@@ -263,10 +263,13 @@ export class AgentTestService {
       throw new AgentTestRefusedError({ reason: prefetch.error });
     }
 
+    // Only a workflow agent's model calls honour bindings (ADR-203).
     const privateEndpointsHeaders =
-      await this.options.modelProviders.privateEndpointsHeadersForProject({
-        projectId: input.projectId,
-      });
+      target.type === "workflow"
+        ? await this.options.modelProviders.privateEndpointsHeadersForProject({
+            projectId: input.projectId,
+          })
+        : {};
     const answer = await this.options.turns.run({
       job: {
         kind: "agent-test-turn",

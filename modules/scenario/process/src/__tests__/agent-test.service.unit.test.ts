@@ -308,14 +308,26 @@ describe("AgentTestService.sendTurn", () => {
         "X-LangWatch-Project-Id": "proj_1",
       };
       const { service } = serviceFor({ privateEndpointsHeaders: signed });
+      const agent = httpAgent({ type: "workflow", workflowId: "workflow_1" });
 
-      await service.sendTurn({ projectId: "proj_1", agent: httpAgent(), message: "ping", actor });
+      await service.sendTurn({ projectId: "proj_1", agent, message: "ping", actor });
 
       expect(runTurn).toHaveBeenCalledWith(
         expect.objectContaining({
           job: expect.objectContaining({ privateEndpointsHeaders: signed }),
         }),
       );
+    });
+
+    it("signs nothing for an HTTP agent, whose calls stay on the global policy", async () => {
+      runTurn.mockResolvedValue({ success: true, output: "pong", durationMs: 12 });
+      const { service } = serviceFor({
+        privateEndpointsHeaders: { "X-LangWatch-Project-Id": "x" },
+      });
+
+      await service.sendTurn({ projectId: "proj_1", agent: httpAgent(), message: "ping", actor });
+
+      expect(runTurn.mock.calls[0]?.[0].job).not.toHaveProperty("privateEndpointsHeaders");
     });
   });
 

@@ -156,33 +156,48 @@ describe("given an agent test turn prepared for a code agent", () => {
 });
 
 describe("given an agent test for an organization with bound private endpoints", () => {
-  /** @scenario "An agent test turn carries the organization's signed bindings" */
-  it("carries the bindings signed for the run, so a workflow turn reaches the bound endpoint", async () => {
-    const signed = {
-      "X-LangWatch-Private-Endpoints": "payload.signature",
-      "X-LangWatch-Project-Id": "proj_1",
-    };
+  const signed = {
+    "X-LangWatch-Private-Endpoints": "payload.signature",
+    "X-LangWatch-Project-Id": "proj_1",
+  };
+  const context = {
+    projectId: "proj_1",
+    scenarioId: AGENT_TEST_SCENARIO_ID,
+    setId: "__internal__proj_1__agent-test",
+    batchRunId: "batch_1",
+  };
+  const readsSigning = (privateEndpointsHeaders: () => Promise<Record<string, string>>) => ({
+    project: () => Promise.resolve({ success: true as const, data: { organizationId: "org_1" } }),
+    adapter: () => Promise.resolve(httpAdapterData),
+    agentName: () => Promise.resolve("ACME Support Agent"),
+    runKey: () => Promise.resolve("run-key"),
+    privateEndpointsHeaders,
+  });
 
+  /** @scenario "An agent test turn carries the organization's signed bindings" */
+  it("carries the bindings signed for a workflow agent's run", async () => {
     const result = await prefetcher().prefetch({
-      context: {
-        projectId: "proj_1",
-        scenarioId: AGENT_TEST_SCENARIO_ID,
-        setId: "__internal__proj_1__agent-test",
-        batchRunId: "batch_1",
-      },
-      target: { type: "http", referenceId: "agent_http" },
-      reads: {
-        project: () => Promise.resolve({ success: true, data: { organizationId: "org_1" } }),
-        adapter: () => Promise.resolve(httpAdapterData),
-        agentName: () => Promise.resolve("ACME Support Agent"),
-        runKey: () => Promise.resolve("run-key"),
-        privateEndpointsHeaders: () => Promise.resolve(signed),
-      },
+      context,
+      target: { type: "workflow", referenceId: "agent_workflow" },
+      reads: readsSigning(() => Promise.resolve(signed)),
       config,
     });
 
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.privateEndpointsHeaders).toEqual(signed);
+  });
+
+  it("never asks to sign for an HTTP agent, whose calls stay on the global policy", async () => {
+    const result = await prefetcher().prefetch({
+      context,
+      target: { type: "http", referenceId: "agent_http" },
+      reads: readsSigning(() => Promise.reject(new Error("this deployment cannot sign"))),
+      config,
+    });
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.privateEndpointsHeaders).toBeUndefined();
   });
 });

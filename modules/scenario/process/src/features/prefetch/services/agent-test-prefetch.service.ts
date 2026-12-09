@@ -113,7 +113,8 @@ export class AgentTestPrefetchService {
       reads.project(),
       reads.adapter(),
       reads.agentName(),
-      reads.privateEndpointsHeaders(),
+      // Only a workflow agent's model calls honour bindings; HTTP and code keep the global policy.
+      target.type === "workflow" ? reads.privateEndpointsHeaders() : Promise.resolve({}),
     ]);
 
     if (!project.success) {
