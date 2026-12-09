@@ -1,9 +1,11 @@
 import { DASHBOARD_SRCDOC_CHART_KIND } from "@langwatch/analytics-contract";
 import {
   boardSchema,
+  dashboardDataFromSchema,
   DashboardNotFoundError,
   dashboardHomeProductSchema,
   DEFAULT_DASHBOARD_HOME_PRODUCT,
+  type DashboardDataFrom,
   type DashboardHomeProduct,
   type DashboardScope,
   type DashboardSidebarPlacement,
@@ -72,6 +74,13 @@ const memberStars = (input: MemberStars): Prisma.DashboardFavouriteWhereInput =>
 const homeProductOf = (stored: string): DashboardHomeProduct =>
   dashboardHomeProductSchema.catch(DEFAULT_DASHBOARD_HOME_PRODUCT).parse(stored);
 
+/** A Data from this release cannot read (a newer one wrote it) reads as never picked. */
+const parseDataFrom = (stored: DashboardsV2["dataFrom"]): DashboardDataFrom | undefined =>
+  dashboardDataFromSchema
+    .optional()
+    .catch(void 0)
+    .parse(stored ?? void 0);
+
 const boardRow = (row: DashboardsV2): BoardRecord =>
   boardSchema.parse({
     id: row.id,
@@ -84,6 +93,7 @@ const boardRow = (row: DashboardsV2): BoardRecord =>
     organizationId: row.organizationId,
     homeProduct: homeProductOf(row.homeProduct),
     myDashboardOfUserId: row.myDashboardOfUserId,
+    dataFrom: parseDataFrom(row.dataFrom),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   });

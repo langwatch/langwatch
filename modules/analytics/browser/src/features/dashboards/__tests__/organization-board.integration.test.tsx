@@ -346,7 +346,10 @@ describe("a board opened at /dashboards/<id>", () => {
         expect(
           await screen.findByRole("heading", { name: "Everyone's board" }),
         ).toBeInTheDocument();
-        expect(screen.queryByLabelText(/^Data from /)).not.toBeInTheDocument();
+        // Its Data from was never picked: no project is named (dashboards-v4.feature).
+        for (const project of [SHOP, OPS]) {
+          expect(screen.queryByLabelText(`Data from ${project.name}`)).not.toBeInTheDocument();
+        }
         expect(listReadProjects(calls)).toEqual([SHOP.id]);
       });
     },

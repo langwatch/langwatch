@@ -908,6 +908,7 @@ export interface LwqlPrismaRows {
     readonly homeProduct: "String";
     readonly myDashboardOfUserId: "String?";
     readonly excludedOrigins: "Json?";
+    readonly dataFrom: "Json?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

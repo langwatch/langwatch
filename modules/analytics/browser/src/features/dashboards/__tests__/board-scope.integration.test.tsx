@@ -647,7 +647,8 @@ describe("a board's scope in the browser", () => {
       open({ server });
       await screen.findByRole("button", { name: "Scope: Organization" });
 
-      expect(screen.queryByLabelText(/^Data from /)).toBeNull();
+      // Its Data from was never picked: the header names no project (dashboards-v4.feature).
+      expect(screen.queryByLabelText("Data from Test Project")).toBeNull();
       expect(await widgetRuns(server)).toContainEqual(expect.objectContaining({ projects: "all" }));
     });
 

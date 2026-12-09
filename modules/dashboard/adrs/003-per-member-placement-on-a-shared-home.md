@@ -175,3 +175,21 @@ still read `DashboardFavourite`. Keeping stars where they are is expand-only wit
 Placements read oldest first (`updatedAt`, so a re-star goes last); stars read oldest first
 (`createdAt`). The member's drag order is `DashboardSidebarOrder`, keyed `dashboards` for the
 Dashboards sidebar.
+
+### Data from as built (build, 9 Dec 2026)
+
+Decision 5 is stored on the board: `DashboardsV2.dataFrom`, a nullable JSON column (expand-only)
+holding `{ kind: "project", projectId }`, `{ kind: "coding-agents", userId }`, `{ kind: "gateway" }`
+or `{ kind: "governance" }`. Null is a board whose Data from was never picked; it reads exactly
+as before. `boards.setDataFrom` is an edit (`analytics:update` in the owning project) and changes
+nothing else; `boards.dataFromSources` names what the member may pick. The server refuses
+another member's coding agents, a project the member does not read (personal projects are never
+offered), and Gateway or Governance without `virtualKeys:view` or `governance:view` in the
+organization, with `dashboard_data_from_refused`.
+
+R9 takes the narrowing path: a widget naming no projects reads the whole Data from, a widget
+naming projects inside it reads those alone, and one naming any outside it runs nothing and its
+card says so. Gateway traffic is not a set of projects, so a widget naming any reads past it.
+Until the governance-project read of ADR-002 decision 11 is built, "Gateway traffic" reads what a
+Gateway board read before: every project the member reads. Coding agents read the member's own
+personal project; a reader who is not the source's member runs nothing and is offered a copy.

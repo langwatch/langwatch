@@ -379,7 +379,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   # ---- Item 8: Data from picks the board's source, and sharing warns ----
   # Data from is one setting of the board, the same for everyone who opens it; each reader still
   # reads it under their own permissions (ADR-003, decision 5).
-  @integration @unimplemented
+  @integration
   Scenario: Data from is a picker grouped by product
     Given a board I may edit
     When I click its header's "Data from"
@@ -393,7 +393,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And the source the board reads now is ticked
     # Evidence: screenshots of the open picker, light and dark
 
-  @integration @unimplemented
+  @integration
   Scenario: Typing in Data from finds any project I read
     Given I read 50 projects
     When I type "sho" in the picker
@@ -401,7 +401,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And it never lists a project I cannot read or another member's personal project
     # Evidence: a screenshot of the search, and the listed names against my readable projects
 
-  @integration @unimplemented
+  @integration
   Scenario: Picking a source makes the board read it
     Given a board reading "Shop", whose widgets name no projects
     When I pick "Ops" in Data from
@@ -421,14 +421,14 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then that widget reads nothing and says its data is outside this board's Data from
     # Evidence: the runs' params per widget, and a screenshot of the error card
 
-  @integration @unimplemented
+  @integration
   Scenario: Picking a source never changes who can see the board
     Given my Only me board
     When I pick any source in Data from
     Then it stays Only me
     # Evidence: the board read before and after
 
-  @integration @unimplemented
+  @integration
   Scenario: Coding agents offers only my own, to every member
     Given I am an organization admin
     When I open Data from
@@ -436,7 +436,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And a Data from change that names another member's coding agents is refused, and the board is unchanged
     # Evidence: the picker as the admin, and the quoted refusal
 
-  @integration @unimplemented
+  @integration
   Scenario: Gateway and Governance are offered only to a member who may open them
     Given I may open neither Gateway nor Governance in "Acme"
     When I open Data from
@@ -444,20 +444,20 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And a Data from change to either is refused, and the board is unchanged
     # Evidence: the picker as that member, and the quoted refusals
 
-  @integration @unimplemented
+  @integration
   Scenario: Only a member who may edit the board can change Data from
     Given a board I may only view
     Then its header shows "Data from <source>" as text, with no picker
     And a Data from change I send is refused with "permission_denied", and the board is unchanged
     # Evidence: a screenshot of the header, and the quoted refusal
 
-  @integration @unimplemented
+  @integration
   Scenario: A failed Data from change leaves the board as it was
     When I pick a source and the save fails
     Then the header and the widgets keep the old source, and an error says the change was not saved
     # Evidence: a screenshot with the call blocked
 
-  @integration @unimplemented
+  @integration
   Scenario: A board stored before Data from could be picked reads as before
     Given boards of every home product and scope, stored before this change
     Then each reads what it read before, and its header names the same source as before
@@ -480,7 +480,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then its widgets read the Gateway traffic of the virtual keys I can see, by the rules of "An org-level board reads Gateway traces in the governance project, for the keys I can see"
     # Evidence: as that scenario names
 
-  @integration @unimplemented
+  @integration
   Scenario: Sharing a board that reads my coding agents warns first
     Given my Only me board whose Data from is "Your coding agents"
     When I pick Organization in its "Who can see it" control
@@ -496,14 +496,14 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then the board becomes Organization, and its Data from is unchanged
     # Evidence: screenshots of the dialog and of the board after each choice
 
-  @integration @unimplemented
+  @integration
   Scenario: Sharing a board whose data others can read does not warn
     Given my Only me board whose Data from is "Shop"
     When I pick Organization in its "Who can see it" control
     Then it becomes Organization with no warning
     # Evidence: the board read after, and no dialog in the screenshot
 
-  @integration @unimplemented
+  @integration
   Scenario: A colleague who opens a board on my coding agents sees why it is empty
     Given my Organization board whose Data from is "Your coding agents"
     When the colleague opens it

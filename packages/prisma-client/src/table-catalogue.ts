@@ -1305,6 +1305,7 @@ export const prismaModelFieldCatalogue = {
     "homeProduct",
     "myDashboardOfUserId",
     "excludedOrigins",
+    "dataFrom",
     "createdAt",
     "updatedAt"
   ],

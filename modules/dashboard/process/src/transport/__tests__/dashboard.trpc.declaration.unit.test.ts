@@ -91,6 +91,8 @@ describe("the dashboard tRPC declarations", () => {
         ["move", "mutation", "analytics:update"],
         ["delete", "mutation", "analytics:delete"],
         ["setScope", "mutation", "analytics:update"],
+        ["dataFromSources", "query", "organization:view"],
+        ["setDataFrom", "mutation", "analytics:update"],
         ["scopeImpact", "query", "analytics:view"],
         ["scopeProjects", "query", "analytics:view"],
         ["listStarred", "query", "analytics:view"],

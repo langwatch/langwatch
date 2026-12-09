@@ -1,7 +1,7 @@
 /**
  * The server half of `boards.*`, the Dashboards area's boards. Reading and starring take
- * `analytics:view`, a member's own sidebar order and placements `organization:view`; creating
- * `analytics:create`, editing, scope and moving `analytics:update`, removing `analytics:delete`.
+ * `analytics:view`, own sidebars `organization:view`; creating `analytics:create`, editing,
+ * scope, Data from and moving `analytics:update`, removing `analytics:delete`.
  */
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
 import { DashboardApi, boardTrpc } from "@langwatch/dashboard-contract";
@@ -130,6 +130,29 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
         projectId: input.projectId,
         dashboardId: input.dashboardId,
         scope: input.scope,
+        viewer: { userId: actor.id },
+      }),
+    )
+
+    // Asked of the organization like the library; the service names only what the member reads.
+    .procedure("dataFromSources")
+    .withPermission("organization:view")
+    .handle(async ({ app, input, actor }) =>
+      app.findDataFromSources({
+        organizationId: input.organizationId,
+        viewer: { userId: actor.id },
+      }),
+    )
+
+    // An edit of the board, asked in its owning project; the service asks what depends on the
+    // source picked (ADR-003, decision 5).
+    .procedure("setDataFrom")
+    .withPermission("analytics:update")
+    .handle(async ({ app, input, actor }) =>
+      app.setBoardDataFrom({
+        projectId: input.projectId,
+        dashboardId: input.dashboardId,
+        dataFrom: input.dataFrom,
         viewer: { userId: actor.id },
       }),
     )

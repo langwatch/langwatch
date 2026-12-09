@@ -251,6 +251,7 @@ export const APP_ERROR_CODES = [
   "custom_role_name_taken",
   "custom_role_not_assignable",
   "custom_role_not_found",
+  "dashboard_data_from_refused",
   "dashboard_home_needs_org_scope",
   "dashboard_not_found",
   "dashboard_read_only_here",

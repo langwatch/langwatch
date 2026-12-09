@@ -30,6 +30,8 @@ import {
   type Dashboard,
   type Board,
   type BoardSummary,
+  type DashboardDataFrom,
+  type DashboardDataFromSources,
   type DashboardHomeProduct,
   type DashboardProject,
   type DashboardScope,
@@ -71,6 +73,7 @@ import {
   DashboardAccessService,
   type DashboardsRollout,
 } from "../services/dashboard-access.service.ts";
+import { DashboardDataFromService } from "../services/dashboard-data-from.service.ts";
 import { DashboardScopeService } from "../services/dashboard-scope.service.ts";
 import { DashboardSidebarOrderService } from "../services/dashboard-sidebar-order.service.ts";
 import { DashboardSidebarPlacementService } from "../services/dashboard-sidebar-placement.service.ts";
@@ -170,6 +173,7 @@ export class DashboardModule implements DashboardApi {
   #sidebarOrders: DashboardSidebarOrderService;
   #sidebarPlacements: DashboardSidebarPlacementService;
   #scopes: DashboardScopeService;
+  #dataFrom: DashboardDataFromService;
   #charts: SavedWorkbenchChartService;
   #savedViews: SavedViewService;
   #widgets: DashboardWidgetService;
@@ -197,6 +201,7 @@ export class DashboardModule implements DashboardApi {
       sidebarOrders: DashboardSidebarOrderService;
       sidebarPlacements: DashboardSidebarPlacementService;
       scopes: DashboardScopeService;
+      dataFrom: DashboardDataFromService;
       charts: SavedWorkbenchChartService;
       savedViews: SavedViewService;
       widgets: DashboardWidgetService;
@@ -218,6 +223,7 @@ export class DashboardModule implements DashboardApi {
     this.#sidebarOrders = services.sidebarOrders;
     this.#sidebarPlacements = services.sidebarPlacements;
     this.#scopes = services.scopes;
+    this.#dataFrom = services.dataFrom;
     this.#charts = services.charts;
     this.#savedViews = services.savedViews;
     this.#widgets = services.widgets;
@@ -260,6 +266,7 @@ export class DashboardModule implements DashboardApi {
           library: organizationBoards,
         }),
         scopes: DashboardScopeService.create({ repository: boards, access, projects, authz }),
+        dataFrom: DashboardDataFromService.create({ repository: boards, access, projects, authz }),
         charts: SavedWorkbenchChartService.create({
           repository: setup.repositories.dashboards,
           policy: SavedWorkbenchChartPolicyService.create({ analytics }),
@@ -597,6 +604,25 @@ export class DashboardModule implements DashboardApi {
   }): Promise<Board> {
     await this.#requireDashboardsEnabled(input.projectId);
     return this.#scopes.setScope(input);
+  }
+
+  /** What the member may pick in a board's Data from, in this organization. */
+  findDataFromSources(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+  }): Promise<DashboardDataFromSources> {
+    return this.#dataFrom.findSources(input);
+  }
+
+  /** Where a board's widgets read, for every reader, set in the project that owns it. */
+  async setBoardDataFrom(input: {
+    projectId: string;
+    dashboardId: string;
+    dataFrom: DashboardDataFrom;
+    viewer: DashboardViewer;
+  }): Promise<Board> {
+    await this.#requireDashboardsEnabled(input.projectId);
+    return this.#dataFrom.setDataFrom(input);
   }
 
   /** How many other members starred the author's board, for the confirmation that asks first. */

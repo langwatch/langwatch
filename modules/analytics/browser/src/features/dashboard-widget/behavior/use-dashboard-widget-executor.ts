@@ -30,6 +30,12 @@ import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import type { ChartFrameExecuteQuery } from "../../../behavior/frame-bridge.ts";
 import { createLangWatchQLExecute } from "../../../behavior/lwql-execute.ts";
 import type { LangWatchQLParameterValue } from "../../../model/lwql-request-state.ts";
+import {
+  type DataFromReads,
+  dataFromRunProjects,
+  OUTSIDE_DATA_FROM,
+  OUTSIDE_DATA_FROM_ERROR,
+} from "../../dashboards/model/board-data-from.ts";
 import { runSources } from "../../dashboards/model/widget-sources.ts";
 
 /**
@@ -53,6 +59,41 @@ export function cardLimitMessages(
  */
 export const WidgetReadsEveryProjectContext = createContext(false);
 
+/**
+ * What a board's Data from lets its widgets read (ADR-003, Revisions R9); undefined on a board
+ * whose Data from was never picked, which reads as before.
+ */
+export const BoardDataFromContext = createContext<DataFromReads | undefined>(void 0);
+
+/**
+ * The `projects` a query's run sends under the board's Data from; none leaves it to the bound
+ * project, or "all" where the board reads every project. Throws, so nothing is read, for a query
+ * naming data past the board's Data from: the card says so instead (Revisions R9).
+ */
+function runProjectsField({
+  query,
+  dataFrom,
+}: {
+  query: Pick<DashboardWidgetQuery, "projects">;
+  dataFrom: DataFromReads | undefined;
+}): { projects?: readonly string[] } {
+  const named = query.projects ?? void 0;
+  const projects = dataFrom ? dataFromRunProjects({ reads: dataFrom, named }) : named;
+  if (projects === OUTSIDE_DATA_FROM) throw OUTSIDE_DATA_FROM_ERROR;
+  return projects ? { projects } : {};
+}
+
+/** Whether a run naming no projects reads every project: an org-wide board or Data from. */
+function readsEveryProjectUnder({
+  readsOrganization,
+  dataFrom,
+}: {
+  readsOrganization: boolean;
+  dataFrom: DataFromReads | undefined;
+}): boolean {
+  return readsOrganization || dataFrom?.projects === "all";
+}
+
 /** Widgets run against the last 24 hours at an hourly step — no toolbar. */
 const DEFAULT_GRANULARITY: LangWatchQLGranularityStep = 3600;
 
@@ -64,6 +105,7 @@ export interface QueryLastRun {
 
 /** Maps whatever `execute` throws to the same shape a declared-param rejection carries. */
 function toChartQueryError(error: unknown): ChartQueryError {
+  if (error === OUTSIDE_DATA_FROM_ERROR) return OUTSIDE_DATA_FROM_ERROR;
   // ADR-045: registry copy only, with the lwql_* code riding along.
   const explained = explainAnyError(error);
   const handled = readHandledError(error);
@@ -130,7 +172,9 @@ export function useDashboardWidgetExecutor(
     overrides?.granularitySeconds ?? DEFAULT_GRANULARITY;
   // By value, not by object: a caller that builds the ids afresh each render keeps one run.
   const { dashboardId, widgetId, templateId } = telemetryIdsOf(overrides);
-  const readsEveryProject = useContext(WidgetReadsEveryProjectContext);
+  const dataFrom = useContext(BoardDataFromContext);
+  const readsOrganization = useContext(WidgetReadsEveryProjectContext);
+  const readsEveryProject = readsEveryProjectUnder({ readsOrganization, dataFrom });
   const execute = useMemo(
     () =>
       createLangWatchQLExecute({
@@ -167,6 +211,7 @@ export function useDashboardWidgetExecutor(
       params: Readonly<Record<string, LangWatchQLParameterValue>>,
       signal?: AbortSignal,
     ): Promise<ChartQueryResult> => {
+      const projects = runProjectsField({ query, dataFrom });
       const result = await execute(
         {
           sql: query.sql,
@@ -174,7 +219,7 @@ export function useDashboardWidgetExecutor(
           timeWindow: pageWindow,
           granularitySeconds,
           sources: runSources(query),
-          ...(query.projects ? { projects: query.projects } : {}),
+          ...projects,
           telemetry: runTelemetryOf({ dashboardId, widgetId, templateId }),
         },
         // `execute` requires a signal; callers without one (e.g. `runStandalone`)
@@ -184,7 +229,16 @@ export function useDashboardWidgetExecutor(
       noteLimits({ query: query.sql, result });
       return toChartQueryResult(result);
     },
-    [execute, pageWindow, granularitySeconds, noteLimits, dashboardId, widgetId, templateId],
+    [
+      execute,
+      pageWindow,
+      granularitySeconds,
+      noteLimits,
+      dashboardId,
+      widgetId,
+      templateId,
+      dataFrom,
+    ],
   );
 
   const executeQuery: ChartFrameExecuteQuery = useCallback(

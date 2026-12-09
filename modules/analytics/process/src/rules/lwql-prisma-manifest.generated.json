@@ -9797,6 +9797,15 @@
           "documentation": "Deprecated: unused since each widget query names its own sources (dashboards-v2 AC200,\n2026-10-28); dropped in a later migration, once no serving release reads it."
         },
         {
+          "name": "dataFrom",
+          "columnName": "dataFrom",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Where every widget reads (ADR-003, decision 5): a project, a member's coding agents,\nGateway or Governance, as JSON; null on a board whose Data from was never picked."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

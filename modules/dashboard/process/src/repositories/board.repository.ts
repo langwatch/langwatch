@@ -1,5 +1,6 @@
 import type {
   Board,
+  DashboardDataFrom,
   DashboardHomeProduct,
   DashboardScope,
   DashboardSidebarArea,
@@ -21,7 +22,7 @@ export type BoardRecord = Board;
 
 /** The stored summary: `graphCount` is its widgets; stars and the owner are per reader. */
 export type BoardSummaryRecord = DashboardSummary &
-  Pick<Board, "homeProduct" | "myDashboardOfUserId">;
+  Pick<Board, "homeProduct" | "myDashboardOfUserId" | "dataFrom">;
 
 /** The editable fields of a stored board; an absent key is left as it is. */
 export type BoardUpdate = Readonly<{
@@ -33,6 +34,8 @@ export type BoardUpdate = Readonly<{
   homeProduct?: DashboardHomeProduct;
   /** Marks the board as this member's own My dashboard. */
   myDashboardOfUserId?: string;
+  /** Where its widgets read; once picked, a board always has one. */
+  dataFrom?: DashboardDataFrom;
 }>;
 
 /**

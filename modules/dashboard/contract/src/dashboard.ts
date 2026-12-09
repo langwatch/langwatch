@@ -148,6 +148,21 @@ export const dashboardSidebarPlacementsSchema: DashboardSidebarPlacementsSchema 
 export type DashboardSidebarPlacements = z.infer<typeof dashboardSidebarPlacementsSchema>;
 export type DashboardSidebarPlacing = DashboardSidebarPlacements["sidebars"][number];
 
+/**
+ * Where a board's widgets read, one setting of the board for every reader (ADR-003, decision 5):
+ * a project, one member's own coding agents, Gateway traffic or Governance. Each reader reads it
+ * under their own permissions; null or absent, the board reads what it read before.
+ */
+const dashboardDataFromSchemaDefinition = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("project"), projectId: projectIdSchema }).strict(),
+  z.object({ kind: z.literal("coding-agents"), userId: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal("gateway") }).strict(),
+  z.object({ kind: z.literal("governance") }).strict(),
+]);
+export interface DashboardDataFromSchema extends Named<typeof dashboardDataFromSchemaDefinition> {}
+export const dashboardDataFromSchema: DashboardDataFromSchema = dashboardDataFromSchemaDefinition;
+export type DashboardDataFrom = z.infer<typeof dashboardDataFromSchema>;
+
 const dashboardSchemaDefinition = z
   .object({
     id: dashboardIdSchema,
@@ -175,6 +190,8 @@ const boardSchemaDefinition = z
     homeProduct: dashboardHomeProductSchema,
     /** The member whose own My dashboard this is; null or absent on every other board. */
     myDashboardOfUserId: z.string().nullish(),
+    /** Where its widgets read; null or absent where Data from was never picked. */
+    dataFrom: dashboardDataFromSchema.nullish(),
   })
   .strict();
 export interface BoardSchema extends Named<typeof boardSchemaDefinition> {}
@@ -204,6 +221,8 @@ const boardSummarySchemaDefinition = z
     homeProduct: dashboardHomeProductSchema,
     /** The member whose own My dashboard this is; null or absent on every other board. */
     myDashboardOfUserId: z.string().nullish(),
+    /** Where its widgets read; null or absent where Data from was never picked. */
+    dataFrom: dashboardDataFromSchema.nullish(),
     /** Whether the member reading the list has starred this board. */
     isStarred: z.boolean(),
     /** The project that owns an Organization board listed in another project; null at home. */
@@ -240,6 +259,24 @@ const organizationBoardSchemaDefinition = z
 export interface OrganizationBoardSchema extends Named<typeof organizationBoardSchemaDefinition> {}
 export const organizationBoardSchema: OrganizationBoardSchema = organizationBoardSchemaDefinition;
 export type OrganizationBoard = z.infer<typeof organizationBoardSchema>;
+
+/**
+ * What a member may pick in Data from: the projects they read by name (never a personal one),
+ * and whether they may open Gateway and Governance. Their own coding agents are always offered.
+ */
+const dashboardDataFromSourcesSchemaDefinition = z
+  .object({
+    projects: z.array(dashboardProjectSchema),
+    gateway: z.boolean(),
+    governance: z.boolean(),
+  })
+  .strict();
+export interface DashboardDataFromSourcesSchema extends Named<
+  typeof dashboardDataFromSourcesSchemaDefinition
+> {}
+export const dashboardDataFromSourcesSchema: DashboardDataFromSourcesSchema =
+  dashboardDataFromSourcesSchemaDefinition;
+export type DashboardDataFromSources = z.infer<typeof dashboardDataFromSourcesSchema>;
 
 /** What a narrower scope takes from other members, for the confirmation that asks first. */
 const dashboardScopeImpactSchemaDefinition = z

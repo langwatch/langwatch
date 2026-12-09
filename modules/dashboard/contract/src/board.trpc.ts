@@ -12,6 +12,8 @@ import {
   dashboardReorderResponseSchema,
 } from "./dashboard.responses.ts";
 import {
+  dashboardDataFromSchema,
+  dashboardDataFromSourcesSchema,
   dashboardDescriptionSchema,
   dashboardHomeProductSchema,
   dashboardNameSchema,
@@ -135,6 +137,20 @@ export const boardTrpc = defineTrpcContract("boards")
   /** Only the board's author changes its scope, in the project that owns it. */
   .mutation("setScope")
   .withInput(z.object({ ...boardRefSchema.shape, scope: dashboardScopeSchema }))
+  .withOutput(boardTrpcRowSchema)
+
+  /** What the member may pick in Data from in this organization (ADR-003, decision 5). */
+  .query("dataFromSources")
+  .withInput(organizationScopeSchema)
+  .withOutput(dashboardDataFromSourcesSchema)
+
+  /**
+   * Where the board's widgets read, for every reader; asked as `update` is, in the owning
+   * project. A source the member may not pick is `dashboard_data_from_refused`, and nothing
+   * else about the board changes.
+   */
+  .mutation("setDataFrom")
+  .withInput(z.object({ ...boardRefSchema.shape, dataFrom: dashboardDataFromSchema }))
   .withOutput(boardTrpcRowSchema)
 
   /** What a narrower scope takes from other members; the author's to read. */

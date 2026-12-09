@@ -14,6 +14,8 @@ import type {
   Board,
   BoardSummary,
   Dashboard,
+  DashboardDataFrom,
+  DashboardDataFromSources,
   DashboardHomeProduct,
   DashboardProject,
   DashboardScope,
@@ -250,6 +252,21 @@ export interface DashboardApi {
     projectId: string;
     dashboardId: string;
     scope: DashboardScope;
+    viewer: DashboardViewer;
+  }): Promise<Board>;
+  /** Dashboards area: what the member may pick in a board's Data from (ADR-003, decision 5). */
+  findDataFromSources(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+  }): Promise<DashboardDataFromSources>;
+  /**
+   * Dashboards area: where a board's widgets read, set by a member who may edit it. A source
+   * they may not pick is refused, and the board is left as it was.
+   */
+  setBoardDataFrom(input: {
+    projectId: string;
+    dashboardId: string;
+    dataFrom: DashboardDataFrom;
     viewer: DashboardViewer;
   }): Promise<Board>;
   /** Dashboards area: how many other members starred the author's board. */

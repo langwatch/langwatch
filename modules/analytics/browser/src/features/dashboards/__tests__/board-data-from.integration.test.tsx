@@ -1,0 +1,386 @@
+/**
+ * @vitest-environment jsdom
+ * A board's Data from in the browser over the real tRPC hooks: the picker, a change the server
+ * refuses, the warning before sharing a board on my coding agents, and a colleague's copy.
+ * @see modules/dashboard/specs/dashboards-v4.feature
+ */
+
+import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
+import type { DashboardScope } from "@langwatch/dashboard-contract";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { StubAnalyticsHost } from "../../../testing.tsx";
+import { useBoardDataFrom, useShareDataWarning } from "../behavior/use-board-data-from.ts";
+import { useBoardFromTemplate } from "../behavior/use-board-from-template.ts";
+import type { SavedBoard } from "../behavior/use-saved-dashboards.ts";
+import { dataFromGroups } from "../model/board-data-from.ts";
+import { BoardDataFromPicker } from "../ui/blocks/board-data-source-label.tsx";
+import { BoardDataUnreadable } from "../ui/blocks/board-data-unreadable.tsx";
+import { ShareDataWarningDialog } from "../ui/blocks/share-data-warning-dialog.tsx";
+import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
+
+const ME = "user-1";
+const COLLEAGUE = "user-colleague";
+const SOURCES = {
+  projects: [
+    { id: "proj-1", name: "Test Project", slug: "test-project" },
+    { id: "ops", name: "Ops", slug: "ops" },
+    { id: "shop", name: "Shop", slug: "shop" },
+    { id: "workshop", name: "Workshop", slug: "workshop" },
+  ],
+  gateway: true,
+  governance: true,
+};
+
+const BOARD: SavedBoard = {
+  id: "board-1",
+  projectId: "proj-1",
+  name: "Agent health",
+  description: null,
+  createdById: ME,
+  scope: "PRIVATE",
+  homeProduct: "llm-ops",
+  organizationId: null,
+  ownerProject: null,
+  isStarred: false,
+  updatedAt: "2026-12-09T10:00:00.000Z",
+};
+
+/** The server: what I may pick, my own personal project, and the change, stored or refused. */
+function server({ refuseChange = false }: { refuseChange?: boolean } = {}) {
+  const calls: UiProcedureCall[] = [];
+  const answer = (call: UiProcedureCall): Promise<unknown> => {
+    calls.push(call);
+    switch (call.path) {
+      case "boards.dataFromSources":
+        return Promise.resolve(SOURCES);
+      case "organization.getScopeGraph":
+        return Promise.resolve([
+          {
+            id: "org-1",
+            teams: [{ isPersonal: true, personalOf: ME, projects: [{ id: "personal-me" }] }],
+          },
+        ]);
+      case "boards.setDataFrom":
+        return refuseChange
+          ? Promise.reject(new UiProcedureRefusal("dashboard_data_from_refused", 403))
+          : Promise.resolve({ ...BOARD, dataFrom: (call.input as { dataFrom: unknown }).dataFrom });
+      case "boards.getAll":
+        return Promise.resolve([]);
+      default:
+        return NO_PROCEDURES(call);
+    }
+  };
+  const inputsTo = (path: string) =>
+    calls.filter((call) => call.path === path).map(({ input }) => input);
+  return { answer, inputsTo };
+}
+
+/** The header's Data from as the board screen wires it. */
+function Picker({ board }: { board: SavedBoard }) {
+  const dataFrom = useBoardDataFrom({ board });
+  return (
+    <BoardDataFromPicker
+      label={dataFrom.label}
+      current={dataFrom.current}
+      currentKey={dataFrom.currentKey}
+      groupsFor={(search) =>
+        dataFrom.sources
+          ? dataFromGroups({
+              sources: dataFrom.sources,
+              userId: dataFrom.userId,
+              lastUsedProjectId: dataFrom.lastUsedProjectId,
+              search,
+            })
+          : []
+      }
+      isOpen={dataFrom.isOpen}
+      isSaving={dataFrom.isSaving}
+      onOpenChange={dataFrom.setOpen}
+      onPick={dataFrom.pick}
+    />
+  );
+}
+
+function renderPicker({
+  board = BOARD,
+  refuseChange = false,
+}: { board?: SavedBoard; refuseChange?: boolean } = {}) {
+  const host = new StubAnalyticsHost({ flags: { release_dashboards: true } });
+  const backend = server({ refuseChange });
+  renderDashboards({ element: <Picker board={board} />, host, answer: backend.answer });
+  return { host, backend };
+}
+
+afterEach(cleanup);
+
+describe("the Data from picker", () => {
+  /** @scenario "Data from is a picker grouped by product" */
+  it("opens a search over the sources I read, by product, the current one ticked", async () => {
+    const user = userEvent.setup();
+    renderPicker();
+
+    await user.click(screen.getByRole("button", { name: "Data from Test Project" }));
+
+    const list = await screen.findByRole("group", { name: "Data from" });
+    expect(screen.getByRole("searchbox", { name: "Search projects and products" })).toBeVisible();
+    await waitFor(() => expect(within(list).getByText("4 projects")).toBeVisible());
+    for (const product of ["Coding agents", "LLM Ops", "Gateway", "Governance"]) {
+      expect(within(list).getAllByText(product).length).toBeGreaterThan(0);
+    }
+    expect(within(list).getByRole("button", { name: "Your coding agents" })).toBeVisible();
+    expect(within(list).getByRole("button", { name: "Gateway traffic" })).toBeVisible();
+    expect(within(list).getByText("4 projects")).toBeVisible();
+    expect(within(list).getByText("Type to search all 4 projects")).toBeVisible();
+    expect(within(list).getByText("Last used")).toBeVisible();
+    expect(within(list).getByRole("button", { name: "Test Project" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(list).getByRole("button", { name: "Ops" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("reads what may be picked only once the picker opens, and no personal project", async () => {
+    const user = userEvent.setup();
+    const { backend } = renderPicker();
+    const trigger = await screen.findByRole("button", { name: "Data from Test Project" });
+
+    expect(backend.inputsTo("boards.dataFromSources")).toEqual([]);
+    await user.click(trigger);
+    await screen.findByRole("group", { name: "Data from" });
+
+    await waitFor(() => expect(backend.inputsTo("boards.dataFromSources")).toHaveLength(1));
+    expect(backend.inputsTo("organization.getScopeGraph")).toEqual([]);
+  });
+
+  /** @scenario "Typing in Data from finds any project I read" */
+  it("lists the projects whose name holds what I type, whatever the case", async () => {
+    const user = userEvent.setup();
+    renderPicker();
+
+    await user.click(screen.getByRole("button", { name: "Data from Test Project" }));
+    const list = await screen.findByRole("group", { name: "Data from" });
+    await waitFor(() => expect(within(list).getByText("4 projects")).toBeVisible());
+    await user.type(screen.getByRole("searchbox", { name: "Search projects and products" }), "SHO");
+
+    expect(within(list).getByText("2 of 4")).toBeVisible();
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Shop", "Workshop"]);
+  });
+
+  /** @scenario "Picking a source makes the board read it" */
+  it('stores the pick and says "Data from Ops"', async () => {
+    const user = userEvent.setup();
+    const { host, backend } = renderPicker();
+
+    await user.click(screen.getByRole("button", { name: "Data from Test Project" }));
+    const list = await screen.findByRole("group", { name: "Data from" });
+    await user.click(await within(list).findByRole("button", { name: "Ops" }));
+
+    await waitFor(() => expect(host.successes).toEqual([{ title: "Data from Ops" }]));
+    expect(backend.inputsTo("boards.setDataFrom")).toEqual([
+      {
+        projectId: "proj-1",
+        dashboardId: "board-1",
+        dataFrom: { kind: "project", projectId: "ops" },
+      },
+    ]);
+  });
+
+  /** @scenario "A failed Data from change leaves the board as it was" */
+  it("keeps the old source and says the change was not saved", async () => {
+    const user = userEvent.setup();
+    const { host } = renderPicker({ refuseChange: true });
+
+    await user.click(screen.getByRole("button", { name: "Data from Test Project" }));
+    const list = await screen.findByRole("group", { name: "Data from" });
+    await user.click(await within(list).findByRole("button", { name: "Ops" }));
+
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(host.failures[0]?.fallbackTitle).toBe("The Data from change was not saved");
+    expect(host.successes).toEqual([]);
+    expect(screen.getByRole("button", { name: "Data from Test Project" })).toBeVisible();
+  });
+
+  /** @scenario "A colleague who opens a board on my coding agents sees why it is empty" */
+  it("names another member's coding agents as its owner's", async () => {
+    renderPicker({ board: { ...BOARD, dataFrom: { kind: "coding-agents", userId: COLLEAGUE } } });
+
+    expect(
+      await screen.findByRole("button", { name: "Data from Its owner's coding agents" }),
+    ).toBeVisible();
+  });
+});
+
+/** Who can see it, as the header's control asks it, with the warning in front. */
+function ShareControl({
+  board,
+  picked,
+  changedData,
+}: {
+  board: SavedBoard;
+  picked: DashboardScope[];
+  changedData: string[];
+}) {
+  const warning = useShareDataWarning({
+    board,
+    pickScope: (to) => picked.push(to),
+    onChangeData: () => changedData.push("opened"),
+  });
+  return (
+    <>
+      <button type="button" onClick={() => warning.pickScope("ORGANIZATION")}>
+        Organization
+      </button>
+      <ShareDataWarningDialog
+        audience={warning.asked && "Acme"}
+        onCancel={warning.cancel}
+        onChangeData={warning.changeData}
+        onShareAnyway={warning.shareAnyway}
+      />
+    </>
+  );
+}
+
+function renderShare(board: SavedBoard) {
+  const picked: DashboardScope[] = [];
+  const changedData: string[] = [];
+  renderDashboards({
+    element: <ShareControl board={board} picked={picked} changedData={changedData} />,
+    host: new StubAnalyticsHost({ flags: { release_dashboards: true } }),
+  });
+  return { picked, changedData };
+}
+
+describe("sharing a board", () => {
+  const onMyAgents = { ...BOARD, dataFrom: { kind: "coding-agents", userId: ME } } as const;
+
+  /** @scenario "Sharing a board that reads my coding agents warns first" */
+  it("asks first, and Cancel keeps it Only me", async () => {
+    const user = userEvent.setup();
+    const { picked } = renderShare(onMyAgents);
+
+    await user.click(screen.getByRole("button", { name: "Organization" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Share with everyone in Acme?" });
+
+    expect(dialog).toHaveTextContent("The charts read your coding agents. Only you can read them.");
+    expect(dialog).toHaveTextContent(
+      "Other members see the layout with no data. Pick data they can read to show them the charts.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(picked).toEqual([]);
+  });
+
+  /** @scenario "Sharing a board that reads my coding agents warns first" */
+  it('opens Data from on "Change data", and the board stays Only me', async () => {
+    const user = userEvent.setup();
+    const { picked, changedData } = renderShare(onMyAgents);
+
+    await user.click(screen.getByRole("button", { name: "Organization" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Change data" }));
+
+    expect(changedData).toEqual(["opened"]);
+    expect(picked).toEqual([]);
+  });
+
+  /** @scenario "Sharing a board that reads my coding agents warns first" */
+  it('shares it on "Share anyway"', async () => {
+    const user = userEvent.setup();
+    const { picked } = renderShare(onMyAgents);
+
+    await user.click(screen.getByRole("button", { name: "Organization" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Share anyway" }));
+
+    expect(picked).toEqual(["ORGANIZATION"]);
+  });
+
+  /** @scenario "Sharing a board whose data others can read does not warn" */
+  it("shares a board reading a project at once, with no dialog", async () => {
+    const user = userEvent.setup();
+    const { picked } = renderShare({ ...BOARD, dataFrom: { kind: "project", projectId: "shop" } });
+
+    await user.click(screen.getByRole("button", { name: "Organization" }));
+
+    expect(picked).toEqual(["ORGANIZATION"]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+/** In place of the charts, as the board screen shows it to the colleague. */
+function Unreadable({ board }: { board: SavedBoard }) {
+  const copies = useBoardFromTemplate();
+  return (
+    <BoardDataUnreadable
+      isDuplicating={copies.creatingId !== void 0}
+      onDuplicate={() =>
+        void copies.duplicateBoard({
+          board,
+          existingNames: [],
+          asMine: { dataFrom: { kind: "coding-agents", userId: COLLEAGUE } },
+        })
+      }
+    />
+  );
+}
+
+describe("a colleague on a board that reads my coding agents", () => {
+  /** @scenario "A colleague who opens a board on my coding agents sees why it is empty" */
+  it("says why, and makes an Only me copy on their own coding agents", async () => {
+    const user = userEvent.setup();
+    const calls: UiProcedureCall[] = [];
+    const answer = (call: UiProcedureCall): Promise<unknown> => {
+      calls.push(call);
+      switch (call.path) {
+        case "boards.createAtScope":
+          return Promise.resolve({ ...BOARD, id: "copy-1", name: "Agent health copy" });
+        case "dashboardWidgets.list":
+          return Promise.resolve([]);
+        case "boards.update":
+        case "boards.setDataFrom":
+        case "dashboardWidgets.batchUpdateLayouts":
+          return Promise.resolve({ success: true });
+        default:
+          return NO_PROCEDURES(call);
+      }
+    };
+    const host = new StubAnalyticsHost({ userId: COLLEAGUE, flags: { release_dashboards: true } });
+    const shared = {
+      ...BOARD,
+      scope: "ORGANIZATION",
+      homeProduct: "me",
+      dataFrom: { kind: "coding-agents", userId: ME },
+    } as const;
+    renderDashboards({ element: <Unreadable board={shared} />, host, answer });
+
+    expect(screen.getByText("You can't read this dashboard's data")).toBeVisible();
+    expect(
+      screen.getByText(/^It reads its owner's coding agents, which only they can read\./),
+    ).toHaveTextContent("Duplicate it to use your own.");
+    await user.click(screen.getByRole("button", { name: "Duplicate with my data" }));
+
+    await waitFor(() => expect(host.navigations).toHaveLength(1));
+    const inputs = (path: string) =>
+      calls.filter((call) => call.path === path).map(({ input }) => input);
+    expect(inputs("boards.createAtScope")).toEqual([
+      expect.objectContaining({ scope: "PRIVATE", homeProduct: "me" }),
+    ]);
+    expect(inputs("boards.setDataFrom")).toEqual([
+      {
+        projectId: "proj-1",
+        dashboardId: "copy-1",
+        dataFrom: { kind: "coding-agents", userId: COLLEAGUE },
+      },
+    ]);
+    expect(host.failures).toEqual([]);
+  });
+});
