@@ -42,15 +42,18 @@ describe("SignUpCardService erasure", () => {
     expect(world.tombstonesOnly()).toBe(true);
     const attempts = MemorySignUpAttemptRepository.create();
     world.service.useScreening({ attempts, companySeriesWindowHours: 48, mode: "watch" });
+    // A fresh address: JORDAN's inbox is tombstoned above, so a card for it would never exist.
+    const late = "late.screening@acme.example";
     await world.happen({
       ...allowed,
+      email: late,
       details: {},
       event: { ...allowed.event, eventKey: "screened:s9" },
     });
     await attempts.create({
       row: {
         screeningId: "s9",
-        email: JORDAN,
+        email: late,
         name: null,
         door: "email",
         decision: "allow",
@@ -61,6 +64,10 @@ describe("SignUpCardService erasure", () => {
         createdAt: START,
       },
     });
+    // Live and linked to no account: only the attempt's address can find it.
+    expect([...world.cards.rows.values()].filter((row) => !row.erased)).toMatchObject([
+      { email: late, userIds: [] },
+    ]);
     await world.service.eraseForPerson({ userId: "user_late", email: null });
     expect(world.tombstonesOnly()).toBe(true);
     await world.happen({
