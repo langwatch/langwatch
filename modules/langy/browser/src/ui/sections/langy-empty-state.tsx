@@ -89,6 +89,8 @@ export function EmptyState({
           letterSpacing="-0.02em"
           color="fg"
           textAlign="center"
+          // A board's name is any length: balanced, a long one never leaves one word alone.
+          textWrap="balance"
           marginTop={`${metrics.heroGapTop}px`}
         >
           {opening ? `New chat: ${opening.title}` : greeting}
@@ -142,9 +144,10 @@ export function EmptyState({
           <Text
             textStyle="2xs"
             fontWeight="600"
-            letterSpacing="0.08em"
-            textTransform="uppercase"
-            color="fg.subtle"
+            // A started chat's heading names its subject in a sentence, not as a tracked label.
+            letterSpacing={opening ? void 0 : "0.08em"}
+            textTransform={opening ? void 0 : "uppercase"}
+            color={opening ? "fg.muted" : "fg.subtle"}
             paddingX="2.5"
             paddingBottom={1.5}
           >
@@ -179,6 +182,8 @@ function EarlierChatLink({ title, onOpen }: { title: string; onOpen: () => void 
       gap={1.5}
       marginTop={4}
       paddingX={2.5}
+      // Room around one line of small text, so the way back is easy to hit.
+      paddingY={1.5}
       textStyle="xs"
       color="fg.muted"
       textAlign="left"
