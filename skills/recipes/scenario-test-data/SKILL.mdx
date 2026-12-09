@@ -127,6 +127,10 @@ def delete_world(state: dict | None, *, org_id: str) -> dict:
         for item in reversed(value if isinstance(value, list) else [value]):
             records.delete(name, item["id"], org_id=org_id)
             deleted[name] = deleted.get(name, 0) + 1
+    # Records a turn made on its own: each entry names its type and id.
+    for entry in reversed((state or {}).get("agent_records", [])):
+        records.delete(entry["type"], entry["id"], org_id=org_id)
+        deleted[entry["type"]] = deleted.get(entry["type"], 0) + 1
     return {"deleted": deleted}
 ```
 
@@ -340,10 +344,11 @@ REFUND_CASE = {
 @pytest.fixture
 def world(request):
     state = create_world(request.param, org_id=ORG_ID)
+    state["agent_records"] = []  # the agent appends the records it creates, even in a turn that raises
     try:
         yield state
     finally:
-        delete_world(state, org_id=ORG_ID)
+        delete_world(state, org_id=ORG_ID)  # deletes setup's records and agent_records
 
 
 @pytest.mark.parametrize("world", [REFUND_CASE], indirect=True)
@@ -353,7 +358,12 @@ async def test_refund_for_a_delivered_order(world):
 
     class SupportAdapter(scenario.AgentAdapter):
         async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
-            return await run_support_agent(input.messages, org_id=ORG_ID, customer_id=customer["id"])
+            return await run_support_agent(
+                input.messages,
+                org_id=ORG_ID,
+                customer_id=customer["id"],
+                created=world["agent_records"],  # each entry: {"type": ..., "id": ...}
+            )
 
     result = await scenario.run(
         name="refund for a delivered order",
@@ -369,6 +379,7 @@ async def test_refund_for_a_delivered_order(world):
 ```
 
 - A new test adds a new dict and one `parametrize` line, never a new pytest fixture.
+- The agent's own records go in `agent_records`, not only in setup's lists. A turn that creates a record and then raises would otherwise leave it behind, because the fixture only deletes what setup made. `run_support_agent` appends one `{"type": ..., "id": ...}` entry per record as it creates it, and `delete_world` deletes each entry by type and id, after the setup lists. This is the pytest form of the connected-agent rule above.
 - The criteria and the description carry the created ids and values, so the judge checks the agent against the real data, and LangWatch shows them on the run. This works on every published Scenario SDK.
 - The LangWatch docs (`langwatch docs agent-testing/scenarios-in-code`, section 6) also describe `state=` on `scenario.run` and a `@pytest.mark.scenario` marker that reports setup and teardown to LangWatch. Neither is in `langwatch-scenario` 2.0.0 or `@langwatch/scenario` 2.0.0, the latest releases. Use them only once the project's installed version has them.
 - In TypeScript, vitest `beforeEach` and `afterEach` play the pytest fixture's part: read `langwatch docs cookbooks/scenario-testing-in-code`.
