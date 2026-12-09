@@ -366,7 +366,8 @@ export class SignUpCardService {
     await this.record({
       email: blocked.email,
       event: {
-        eventKey: `blocked:${blockId}`,
+        // The same refusal repeated in one bucket is one line, as at the front door.
+        eventKey: `blocked:${blocked.door}:${blocked.reason}:${Math.floor(blocked.occurredAt / REFUSAL_BUCKET_MS)}`,
         kind: "refused",
         door: blocked.door,
         refusal: blocked.reason,

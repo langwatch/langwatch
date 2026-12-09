@@ -196,6 +196,29 @@ describe("applyCardEvent", () => {
     expect(state.lines.at(-1)?.words).toBe("Joined ACME");
   });
 
+  /** @scenario "A join through SSO is a line on the person's card" */
+  it("shows a card a flood held once single sign-on admits the person, with both lines", () => {
+    const refusal = event({
+      eventKey: "refused:email:disposable_email:0",
+      kind: "refused",
+      door: "email",
+      refusal: "disposable_email",
+    });
+    const held = applyCardEvent({ state: null, event: refusal, flooding: true }).state;
+    const joined = event({
+      eventKey: "joined:org_acme:user_jordan",
+      kind: "joined",
+      organizationId: "org_acme",
+      occurredAt: T0 + 9_000,
+      details: { email: JORDAN, organisationName: "ACME" },
+    });
+    const after = applyCardEvent({ state: held, event: joined, flooding: true }).state;
+
+    expect(after.announcement).toBe("card");
+    expect(after.lines.map((line) => line.words)).toHaveLength(2);
+    expect(after.lines.at(-1)?.words).toBe("Joined ACME");
+  });
+
   it("keeps an organisation event that arrives first, without showing the card yet", () => {
     const org = event({
       eventKey: "company:lw#",

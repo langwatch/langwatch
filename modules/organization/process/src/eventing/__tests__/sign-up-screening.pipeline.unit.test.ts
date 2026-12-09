@@ -216,7 +216,7 @@ describe("organization's signup_screening pipeline", () => {
     expect(JSON.stringify(event)).not.toContain("sam@mail.example");
   });
 
-  /** @scenario "A company series holds the card with the pattern count, never the names" */
+  /** @scenario "A company check that lets the company through names no fake pattern" */
   it("names no fake pattern for a company the series check let through", async () => {
     const { attempts, channel, definition } = built();
     const company = { door: "company" as const, companySeriesKey: "acme#" };
@@ -255,7 +255,7 @@ describe("organization's signup_screening pipeline", () => {
     expect(drawn).not.toContain("fake pattern");
   });
 
-  /** @scenario "A company series holds the card with the pattern count, never the names" */
+  /** @scenario "A company check that lets the company through names no fake pattern" */
   it("drops the fake pattern once a later check lets the same company through", async () => {
     const { attempts, channel, definition } = built();
     const company = { door: "company" as const, companySeriesKey: "acme#" };
@@ -277,34 +277,37 @@ describe("organization's signup_screening pipeline", () => {
       row: attempt({ ...acme2, screeningId: "screening_2", createdAt: NOW.add({ minutes: 5 }) }),
     });
     const card = definition.eventSubscribers.get("signUpScreenedCard");
-    // The person's own sign-up, the series check holding acme2, then a later check allowing it.
-    for (const [screeningId, data] of [
-      ["screening_s", { ...SCREENED, screeningId: "screening_s", decision: "allow" }],
-      ["screening_1", { ...SCREENED, door: "company", decidedBy: "series" }],
-      [
-        "screening_2",
-        {
-          ...SCREENED,
-          screeningId: "screening_2",
-          door: "company",
-          decision: "allow",
-          decidedBy: "series",
-          occurredAt: SCREENED.occurredAt + 300_000,
-        },
-      ],
-    ] as const) {
+    const deliver = async (screeningId: string, data: typeof SCREENED) => {
       const [event] = new RecordSignUpScreenedCommand().handle({
         tenantId: createTenantId("platform"),
         aggregateId: screeningId,
         type: RecordSignUpScreenedCommand.schema.type,
-        data: { ...data, underReview: false },
+        data,
       });
       await card?.handle(event as never, { tenantId: "platform", aggregateId: screeningId });
-    }
+      return JSON.stringify(channel.posted.at(-1)?.message.blocks);
+    };
+    const own = { ...SCREENED, screeningId: "screening_s", decision: "allow", underReview: false };
+    await deliver("screening_s", own as typeof SCREENED);
+    const held = await deliver("screening_1", {
+      ...SCREENED,
+      door: "company",
+      decidedBy: "series",
+      underReview: true,
+    });
+    expect(held).toContain("acme2 · fake pattern ×1");
 
-    const drawn = JSON.stringify(channel.posted.at(-1)?.message.blocks);
-    expect(drawn).toContain("acme2");
-    expect(drawn).not.toContain("fake pattern");
+    const allowed = await deliver("screening_2", {
+      ...SCREENED,
+      screeningId: "screening_2",
+      door: "company",
+      decision: "allow",
+      decidedBy: "series",
+      underReview: false,
+      occurredAt: SCREENED.occurredAt + 300_000,
+    });
+    expect(allowed).toContain("acme2");
+    expect(allowed).not.toContain("fake pattern");
   });
 
   /** @scenario "The screening's outcome is recorded on its gateway trace in the screening prompt project" */

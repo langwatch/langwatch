@@ -23,6 +23,14 @@ Feature: One sign-up card per person in #new-signups
     And no earlier company name appears on it
 
   @unit
+  Scenario: A company check that lets the company through names no fake pattern
+    Given "sam@mail.example" was allowed and their company "acme2" follows an earlier pattern
+    When the series check lets "acme2" through
+    Then the card names "acme2" with no fake pattern count
+    When an earlier check of "acme2" held it with a count and a later check lets it through
+    Then the count is gone from the card
+
+  @unit
   Scenario: When the AI judge decided, the card names it with its confidence
     When the AI judge refuses "dana.pierce.88@acme.example" at the Google door with a refuse probability of 0.93
     Then the card reads "⛔ *Refused* · dana.pierce.88@acme.example" then "Google · AI 93% fake · No account"

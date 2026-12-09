@@ -226,7 +226,8 @@ function announcementAfter({
   if (state.announcement === "card" || !opens(event)) return state.announcement;
   const refusal =
     state.verdict !== null && ["refused", "would_be_refused"].includes(state.verdict.word);
-  if (refusal && flooding) return "held";
+  // A confirmed join shows the card: the person is in, so the flood no longer speaks for them.
+  if (refusal && flooding && event.kind !== "joined") return "held";
   return "card";
 }
 
