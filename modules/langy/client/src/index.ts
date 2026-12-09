@@ -29,3 +29,5 @@ export type LangyAsk = {
 };
 
 export const LangyAskToken = uiTokens("langy").operations<LangyAsk>("langyAsk");
+
+export { useFloatingLangyAtOpen } from "./use-floating-langy-at-open.ts";

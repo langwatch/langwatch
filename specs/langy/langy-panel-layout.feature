@@ -103,6 +103,14 @@ Feature: Langy panel layout modes
     And the drawer's entrance is held back briefly so the panel clears out first
     And the panel keeps its own Close, the two cards being far apart
 
+  @integration
+  Scenario: A drawer waits only for a Langy that was floating when it opened
+    Given a drawer is about to open
+    When Langy was open as a FLOATING card as the drawer mounted
+    Then the drawer waits for the card to move aside before it slides in
+    But when Langy was docked, closed or not installed as the drawer mounted, it does not wait
+    And a change to Langy after the drawer has mounted does not change that
+
   @unit
   Scenario: The floating panel returns to the right only after the drawer has left
     Given the floating panel is dodging an open drawer on the left
