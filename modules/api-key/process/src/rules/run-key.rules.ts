@@ -83,3 +83,13 @@ export function scenarioRunBindingOf({
     binding: { runId: row.scenarioRunId, targetType: row.scenarioRunTargetType },
   };
 }
+
+/** The run a resolved credential names, which trace ingest marks the key's spans with. */
+export function scenarioRunIdOf({
+  row,
+}: {
+  row: Pick<ApiKey, "isSystemManaged" | "scenarioRunId" | "scenarioRunTargetType"> | null;
+}): { scenarioRunId: string } | Record<string, never> {
+  const read = scenarioRunBindingOf({ row });
+  return read.kind === "bound" ? { scenarioRunId: read.binding.runId } : {};
+}

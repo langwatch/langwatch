@@ -14,6 +14,7 @@ import {
   runKeyCacheKey,
   runKeyLifetimeMs,
   scenarioRunBindingOf,
+  scenarioRunIdOf,
 } from "../run-key.rules.ts";
 
 const LAMBDA_FLOOR_MS = 960_000;
@@ -116,5 +117,18 @@ describe("runKeyCacheKey for a scenario run", () => {
     expect(runKeyCacheKey({ ...shared, scenarioRun: { runId: "scenariorun_1" } })).not.toBe(
       runKeyCacheKey({ ...shared, scenarioRun: { runId: "scenariorun_2" } }),
     );
+  });
+});
+
+describe("scenarioRunIdOf", () => {
+  it("names the run of a key bound to one, and nothing for any other key", () => {
+    const bound = {
+      isSystemManaged: true,
+      scenarioRunId: "scenariorun_1",
+      scenarioRunTargetType: "http",
+    };
+
+    expect(scenarioRunIdOf({ row: bound })).toEqual({ scenarioRunId: "scenariorun_1" });
+    expect(scenarioRunIdOf({ row: { ...bound, isSystemManaged: false } })).toEqual({});
   });
 });

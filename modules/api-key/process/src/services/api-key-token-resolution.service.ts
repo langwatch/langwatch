@@ -37,7 +37,7 @@ import {
   publicApiKey,
   shared,
 } from "../rules/api-key-held-answer.rules.ts";
-import { scenarioRunBindingOf } from "../rules/run-key.rules.ts";
+import { scenarioRunIdOf } from "../rules/run-key.rules.ts";
 import { ApiKeyGrantsService } from "./api-key-grants.service.ts";
 import { ApiKeyLastUsedService } from "./api-key-last-used.service.ts";
 import { ApiKeyLineageService } from "./api-key-lineage.service.ts";
@@ -489,14 +489,4 @@ export class ApiKeyTokenResolutionService {
   tokenHash({ token }: { token: string }): string {
     return createHash("sha256").update(token).digest("hex");
   }
-}
-
-/** The run a scenario run's key was minted for, which trace ingest marks its spans with. */
-function scenarioRunIdOf({
-  row,
-}: {
-  row: Parameters<typeof scenarioRunBindingOf>[0]["row"];
-}): { scenarioRunId: string } | Record<string, never> {
-  const read = scenarioRunBindingOf({ row });
-  return read.kind === "bound" ? { scenarioRunId: read.binding.runId } : {};
 }
