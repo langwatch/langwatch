@@ -485,7 +485,7 @@ export interface ModelProviderApi {
   rebindPrivateEndpointHostname(
     input: PrivateModelEndpointRebindInput,
   ): Promise<PrivateModelEndpointBinding>;
-  unbindPrivateEndpointHostname(input: PrivateModelEndpointUnbindInput): Promise<void>;
+  unbindPrivateEndpointHostname(input: PrivateModelEndpointUnbindInput): Promise<{ id: string }>;
   /** Ops: one organization's endpoints with their addresses. */
   listPrivateEndpointsForStaff(input: {
     organizationId: string;
@@ -496,7 +496,7 @@ export interface ModelProviderApi {
   ): Promise<StaffPrivateModelEndpoint>;
   updatePrivateEndpoint(input: PrivateModelEndpointUpdateInput): Promise<StaffPrivateModelEndpoint>;
   /** Removes the endpoint and every binding to it. */
-  removePrivateEndpoint(input: PrivateModelEndpointRemoveInput): Promise<void>;
+  removePrivateEndpoint(input: PrivateModelEndpointRemoveInput): Promise<{ id: string }>;
 }
 
 export const ModelProviderApi = moduleApi<ModelProviderApi>()("model-provider");

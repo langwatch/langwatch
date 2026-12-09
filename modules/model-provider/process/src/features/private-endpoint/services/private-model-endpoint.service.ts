@@ -176,12 +176,13 @@ export class PrivateModelEndpointService {
     return bindingView(saved);
   }
 
-  async unbind(input: PrivateModelEndpointUnbindInput): Promise<void> {
+  async unbind(input: PrivateModelEndpointUnbindInput): Promise<{ id: string }> {
     const binding = await this.#requireBinding({
       organizationId: input.organizationId,
       id: input.bindingId,
     });
     await this.#repository.removeBinding({ organizationId: input.organizationId, id: binding.id });
+    return { id: binding.id };
   }
 
   // ── staff ─────────────────────────────────────────────────────────────────
@@ -218,7 +219,7 @@ export class PrivateModelEndpointService {
     return staffView(saved, bindings);
   }
 
-  async remove(input: PrivateModelEndpointRemoveInput): Promise<void> {
+  async remove(input: PrivateModelEndpointRemoveInput): Promise<{ id: string }> {
     const endpoint = await this.#requireEndpoint({
       organizationId: input.organizationId,
       id: input.endpointId,
@@ -227,6 +228,7 @@ export class PrivateModelEndpointService {
       organizationId: input.organizationId,
       id: endpoint.id,
     });
+    return { id: endpoint.id };
   }
 
   // ── internals ─────────────────────────────────────────────────────────────

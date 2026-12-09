@@ -1051,7 +1051,7 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#privateEndpoints.rebind(input);
   }
 
-  unbindPrivateEndpointHostname(input: PrivateModelEndpointUnbindInput): Promise<void> {
+  unbindPrivateEndpointHostname(input: PrivateModelEndpointUnbindInput): Promise<{ id: string }> {
     return this.#privateEndpoints.unbind(input);
   }
 
@@ -1074,7 +1074,7 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#privateEndpoints.update(input);
   }
 
-  removePrivateEndpoint(input: PrivateModelEndpointRemoveInput): Promise<void> {
+  removePrivateEndpoint(input: PrivateModelEndpointRemoveInput): Promise<{ id: string }> {
     return this.#privateEndpoints.remove(input);
   }
 

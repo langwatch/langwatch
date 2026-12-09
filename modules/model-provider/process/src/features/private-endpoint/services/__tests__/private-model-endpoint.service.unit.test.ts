@@ -269,7 +269,9 @@ describe("PrivateModelEndpointService", () => {
     /** @scenario "Removing a binding closes the path for the next call" */
     it("leaves the next call with no binding for that hostname", async () => {
       const [endpoint] = await service.listForOrganization({ organizationId: ACME });
-      await service.unbind({ organizationId: ACME, bindingId: endpoint!.bindings[0]!.id });
+      const bindingId = endpoint!.bindings[0]!.id;
+      // The answer names what was removed, so the audit row records its target.
+      expect(await service.unbind({ organizationId: ACME, bindingId })).toEqual({ id: bindingId });
 
       expect(await service.bindingsForProject({ projectId: "acme-prod" })).toEqual([]);
       expect((await service.listForOrganization({ organizationId: ACME }))[0]?.status).toBe(
@@ -288,7 +290,9 @@ describe("PrivateModelEndpointService", () => {
         actorId: MANAGER,
       });
 
-      await service.remove({ organizationId: ACME, endpointId: inferenceId });
+      expect(await service.remove({ organizationId: ACME, endpointId: inferenceId })).toEqual({
+        id: inferenceId,
+      });
 
       expect(await service.bindingsForProject({ projectId: "acme-prod" })).toEqual([]);
       expect(await service.listForStaff({ organizationId: ACME })).toEqual([]);
