@@ -150,6 +150,9 @@ describe("given a scenario child whose agent declared hooks", () => {
         projectId: "proj_hooks",
         scenarioRunId: "scenariorun_hooks",
         hooks: HOOKS,
+        scenarioId: "scen_hooks",
+        batchRunId: "batch_hooks",
+        scenarioSetId: "set_hooks",
       });
       expect(finishUnsuccessfulRun).not.toHaveBeenCalled();
     }, 30_000);
@@ -184,6 +187,9 @@ describe("given a scenario child whose agent declared hooks", () => {
         projectId: "proj_hooks",
         scenarioRunId: "scenariorun_hooks",
         hooks,
+        scenarioId: "scen_hooks",
+        batchRunId: "batch_hooks",
+        scenarioSetId: "set_hooks",
       });
     }, 30_000);
   });

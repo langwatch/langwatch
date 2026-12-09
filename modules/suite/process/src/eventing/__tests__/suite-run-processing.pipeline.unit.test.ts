@@ -95,6 +95,7 @@ describe("ClickHouseSuiteRunProcessingAdapter", () => {
         "recordSuiteRunItemStarted",
         "completeSuiteRunItem",
         "regradeSuiteRunItem",
+        "recordSuiteRunItemTeardown",
       ]);
       expect([...pipeline.foldProjections.keys()]).toEqual(["suiteRunState"]);
     });
@@ -105,7 +106,7 @@ describe("ClickHouseSuiteRunProcessingAdapter", () => {
 
       expect(
         pipeline.commands.map((command) => Boolean(command.definition.options?.deduplication)),
-      ).toEqual([true, true, true, true]);
+      ).toEqual([true, true, true, true, true]);
     });
   });
 

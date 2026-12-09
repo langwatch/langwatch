@@ -112,7 +112,8 @@ The plan keeps the setting for its next runs until you remove the block.
 
 - The order is the plan's: each scenario against each target, each repeat in turn.
 - A run that fails, errors or cannot be queued does not hold up the rest; the next run starts.
-- Stopping the run in progress stops the plan: no further run starts, and the runs not yet started are recorded as cancelled.
+- Cancelling a run stops the plan, unlike a failure: the runs not yet started are recorded as cancelled. A run already being queued when the cancellation arrives can still start.
+- During a rolling deploy, a worker still on the previous version may ignore the setting and queue every run at once. Do not rely on isolation while an upgrade is in progress.
 
 From the CLI, `--one-at-a-time` runs one batch this way without changing the plan; in the API it is `runOneAtATime: true` on the run request.
 

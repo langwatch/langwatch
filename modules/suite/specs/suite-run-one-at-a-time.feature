@@ -3,8 +3,8 @@ Feature: A suite run that goes one scenario at a time
   Scenarios that share seeded test data in the customer's own environments
   interfere when they run side by side. A run plan can run one at a time: the
   suite queues its first run only, and each next run once the one before it
-  finished, whatever its outcome. The order is the plan's own: each scenario
-  against each target, each repeat, in turn.
+  finished, whatever its outcome, its teardown included. The order is the
+  plan's own: each scenario against each target, each repeat, in turn.
 
   The suite run's own events carry the order, so a worker restart or several
   workers never lose or double a run: the start carries every run in plan
@@ -40,10 +40,19 @@ Feature: A suite run that goes one scenario at a time
   @unit
   Scenario: A run that cannot be queued closes as an error and the next one goes
     Given a suite run going one at a time
-    When the plan's run cap refuses a run, or its last attempt to queue fails
+    When the plan's run cap refuses a run, a refusal that can never pass refuses it, such as its agent being offline, or its last attempt to queue fails
     Then that run closes as an error
     And the next run is queued
     But an earlier failed attempt is tried again
+
+  @unit
+  Scenario: The next run waits for the previous run's teardown
+    Given a suite run going one at a time against a target that declares a teardown hook
+    When a run finishes before its teardown has reported
+    Then the next run is not queued yet
+    And it is queued once that teardown reports, whatever its outcome
+    But a teardown that never reports holds the next run up for twice the hook timeout at most
+    And a run against a target that declares no teardown frees the next run as soon as it finishes
 
   @unit
   Scenario: Repeats and several targets go one at a time in plan order

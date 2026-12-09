@@ -6,6 +6,7 @@ import { buildIntentAccessor } from "@langwatch/eventing";
 import {
   suiteRunQueuedRunSchema,
   type SuiteRunItemCompletedEventData,
+  type SuiteRunItemTeardownRecordedEventData,
   type SuiteRunQueuedRun,
   type SuiteRunStartedEventData,
 } from "@langwatch/suite-contract";
@@ -14,8 +15,11 @@ import { describe, expect, it } from "vitest";
 import {
   closeSuiteRunItemIntentSchema,
   SUITE_RUN_ONE_AT_A_TIME_INITIAL_STATE,
+  SUITE_RUN_TEARDOWN_WAIT_MS,
   suiteRunOneAtATimeItemCompleted,
   suiteRunOneAtATimeStarted,
+  suiteRunOneAtATimeTeardownRecorded,
+  suiteRunOneAtATimeWake,
   type SuiteRunOneAtATimeState,
 } from "../suite-run-one-at-a-time.process.ts";
 
@@ -25,8 +29,13 @@ const intent = buildIntentAccessor({
 });
 const context = { at: 1_000, now: 1_000, key: "batch_1", projectId: "project_1", intent };
 
-function queuedRun(scenarioRunId: string, scenarioId = "scenario_1"): SuiteRunQueuedRun {
+function queuedRun(
+  scenarioRunId: string,
+  scenarioId = "scenario_1",
+  teardown?: boolean,
+): SuiteRunQueuedRun {
   return {
+    ...(teardown ? { teardown } : {}),
     projectId: "project_1",
     scenarioId,
     scenarioRunId,
@@ -76,6 +85,24 @@ function startOneAtATime(runs = RUNS) {
 function finish(state: SuiteRunOneAtATimeState, scenarioRunId: string, status?: string) {
   return suiteRunOneAtATimeItemCompleted(state, completed(scenarioRunId, status), context);
 }
+
+function tornDown(scenarioRunId: string): SuiteRunItemTeardownRecordedEventData {
+  return { batchRunId: "batch_1", scenarioRunId, scenarioId: "scenario_1" };
+}
+
+function reportTeardown(state: SuiteRunOneAtATimeState, scenarioRunId: string) {
+  return suiteRunOneAtATimeTeardownRecorded(state, tornDown(scenarioRunId), context);
+}
+
+function wakeAt(state: SuiteRunOneAtATimeState, now: number) {
+  return suiteRunOneAtATimeWake(state, { ...context, at: now, now });
+}
+
+/** Two runs against a target that declares a teardown. */
+const TEARDOWN_RUNS = [
+  queuedRun("run_a", "scenario_1", true),
+  queuedRun("run_b", "scenario_1", true),
+];
 
 describe("the one-at-a-time suite run manager", () => {
   describe("given a start that carries no order of runs", () => {
@@ -219,6 +246,81 @@ describe("the one-at-a-time suite run manager", () => {
       expect(closedB.intents ?? []).toEqual([]);
       expect(closedC.intents ?? []).toEqual([]);
       expect(closedC.state.status).toBe("done");
+    });
+  });
+
+  describe("given runs against a target that declares a teardown", () => {
+    /** @scenario "The next run waits for the previous run's teardown" */
+    it("queues nothing when the run finishes, and the next run once its teardown reports", () => {
+      const first = startOneAtATime(TEARDOWN_RUNS);
+
+      const finished = finish(first.state, "run_a");
+
+      expect(finished.intents ?? []).toEqual([]);
+      expect(finished.nextWakeAt).toBe(context.now + SUITE_RUN_TEARDOWN_WAIT_MS);
+
+      const reported = reportTeardown(finished.state, "run_a");
+
+      expect(queuedIds(reported)).toEqual(["run_b"]);
+      expect(reported.nextWakeAt).toBeNull();
+    });
+
+    /** @scenario "The next run waits for the previous run's teardown" */
+    it("queues the next run on the finish when the teardown reported first", () => {
+      const first = startOneAtATime(TEARDOWN_RUNS);
+
+      const reported = reportTeardown(first.state, "run_a");
+      expect(reported.intents ?? []).toEqual([]);
+
+      expect(queuedIds(finish(reported.state, "run_a"))).toEqual(["run_b"]);
+    });
+
+    /** @scenario "The next run waits for the previous run's teardown" */
+    it("keeps the wait armed when a finish arrives again, and queues nothing twice", () => {
+      const finished = finish(startOneAtATime(TEARDOWN_RUNS).state, "run_a");
+
+      const repeated = finish(finished.state, "run_a");
+
+      expect(repeated.intents ?? []).toEqual([]);
+      expect(repeated.nextWakeAt).toBe(finished.nextWakeAt);
+      expect(queuedIds(reportTeardown(repeated.state, "run_a"))).toEqual(["run_b"]);
+    });
+
+    /** @scenario "The next run waits for the previous run's teardown" */
+    it("queues the next run once the wait is over when the teardown never reports", () => {
+      const finished = finish(startOneAtATime(TEARDOWN_RUNS).state, "run_a");
+      const dueAt = context.now + SUITE_RUN_TEARDOWN_WAIT_MS;
+
+      const early = wakeAt(finished.state, dueAt - 1);
+      expect(early.intents ?? []).toEqual([]);
+      expect(early.nextWakeAt).toBe(dueAt);
+
+      const due = wakeAt(early.state, dueAt);
+      expect(queuedIds(due)).toEqual(["run_b"]);
+
+      const late = reportTeardown(due.state, "run_a");
+      expect(late.intents ?? []).toEqual([]);
+    });
+
+    /** @scenario "The next run waits for the previous run's teardown" */
+    it("is done once the last run finished, without waiting for its teardown", () => {
+      let evolution = startOneAtATime(TEARDOWN_RUNS);
+      evolution = reportTeardown(finish(evolution.state, "run_a").state, "run_a");
+
+      const last = finish(evolution.state, "run_b");
+
+      expect(last.state).toMatchObject({ status: "done", runs: [] });
+      expect(last.nextWakeAt).toBeNull();
+    });
+  });
+
+  describe("given runs against a target that declares no teardown", () => {
+    /** @scenario "The next run waits for the previous run's teardown" */
+    it("queues the next run as soon as the run finishes, with no wait armed", () => {
+      const finished = finish(startOneAtATime().state, "run_a");
+
+      expect(queuedIds(finished)).toEqual(["run_b"]);
+      expect(finished.nextWakeAt).toBeNull();
     });
   });
 });

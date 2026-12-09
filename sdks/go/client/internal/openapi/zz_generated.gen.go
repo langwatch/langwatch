@@ -61308,7 +61308,7 @@ type RunRunPlanJSONBody struct {
 	// Parameters Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
 	Parameters *map[string]RunRunPlanJSONBody_Parameters_AdditionalProperties `json:"parameters,omitempty"`
 
-	// RunOneAtATime True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.
+	// RunOneAtATime True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome except cancellation, which stops the runs not yet started. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.
 	RunOneAtATime *bool `json:"runOneAtATime,omitempty"`
 }
 
@@ -61707,7 +61707,7 @@ type RerunRunPlanJSONBody struct {
 	// Parameters Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
 	Parameters *map[string]RerunRunPlanJSONBody_Parameters_AdditionalProperties `json:"parameters,omitempty"`
 
-	// RunOneAtATime True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.
+	// RunOneAtATime True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome except cancellation, which stops the runs not yet started. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.
 	RunOneAtATime *bool `json:"runOneAtATime,omitempty"`
 }
 
@@ -65313,7 +65313,7 @@ type RunTestSuiteJSONBody struct {
 	// RepeatCount How many times each scenario and target pairing runs. Between 1 and 5; defaults to 1.
 	RepeatCount *int `json:"repeatCount,omitempty"`
 
-	// RunOneAtATime True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.
+	// RunOneAtATime True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome except cancellation, which stops the runs not yet started. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.
 	RunOneAtATime *bool `json:"runOneAtATime,omitempty"`
 
 	// SimulatorModel The model that plays the user for every scenario in this run. Leave it out for the scenario or project default.

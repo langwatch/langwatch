@@ -1,5 +1,5 @@
 import { LimitExceededError } from "@langwatch/enterprise-licensing-contract";
-import type { IntentContext } from "@langwatch/eventing";
+import { type IntentContext, isOutboxRetryRefused } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { type ScenarioApi, ScenarioRunStatus } from "@langwatch/scenario-contract";
 import type { SuiteRunQueuedRun } from "@langwatch/suite-contract";
@@ -38,8 +38,9 @@ export class SuiteRunOneAtATimeService {
   ) {}
 
   /**
-   * Queues one run. The run cap refusing it, or the last attempt failing, closes it as an error
-   * so the next run still goes; an earlier failure is retried.
+   * Queues one run. The run cap refusing it, a refusal that fails the same way on every attempt
+   * (an agent gone offline), or the last attempt failing, closes it as an error so the next run
+   * still goes; an earlier failure is retried.
    */
   readonly queueRun = async (
     run: SuiteRunQueuedRun,
@@ -54,7 +55,8 @@ export class SuiteRunOneAtATimeService {
       });
     } catch (error) {
       const refusedByCap = error instanceof LimitExceededError;
-      if (!refusedByCap && context.attempt < SUITE_RUN_QUEUE_ATTEMPTS) throw error;
+      const final = context.attempt >= SUITE_RUN_QUEUE_ATTEMPTS || isOutboxRetryRefused(error);
+      if (!refusedByCap && !final) throw error;
       logger.error(
         { batchRunId: run.batchRunId, scenarioRunId: run.scenarioRunId, error },
         "Could not queue a run of a suite run going one at a time; closed it so the next one goes",

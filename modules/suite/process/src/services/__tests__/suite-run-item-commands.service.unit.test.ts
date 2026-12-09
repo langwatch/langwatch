@@ -1,6 +1,7 @@
 import type {
   CompleteSuiteRunItemCommandData,
   RecordSuiteRunItemStartedCommandData,
+  RecordSuiteRunItemTeardownCommandData,
   RegradeSuiteRunItemCommandData,
   StartSuiteRunCommandData,
 } from "@langwatch/suite-contract";
@@ -13,11 +14,13 @@ function recordingSenders() {
   const started: RecordSuiteRunItemStartedCommandData[] = [];
   const completed: CompleteSuiteRunItemCommandData[] = [];
   const regraded: RegradeSuiteRunItemCommandData[] = [];
+  const tornDown: RecordSuiteRunItemTeardownCommandData[] = [];
   return {
     runs,
     started,
     completed,
     regraded,
+    tornDown,
     senders: {
       startSuiteRun: {
         send: async (payload: StartSuiteRunCommandData) => {
@@ -37,6 +40,11 @@ function recordingSenders() {
       regradeSuiteRunItem: {
         send: async (payload: RegradeSuiteRunItemCommandData) => {
           regraded.push(payload);
+        },
+      },
+      recordSuiteRunItemTeardown: {
+        send: async (payload: RecordSuiteRunItemTeardownCommandData) => {
+          tornDown.push(payload);
         },
       },
     },

@@ -97,6 +97,19 @@ describe("SuiteRunOneAtATimeService", () => {
     });
 
     /** @scenario "A run that cannot be queued closes as an error and the next one goes" */
+    it("closes it as an error at once when the refusal can never pass", async () => {
+      const { service, closed } = harness(async () => {
+        throw Object.assign(new Error("agent offline"), { retryable: false, fault: "customer" });
+      });
+
+      await service.queueRun(RUN, { attempt: 1 });
+
+      expect(closed).toEqual([
+        expect.objectContaining({ scenarioRunId: "run_a", status: "ERROR" }),
+      ]);
+    });
+
+    /** @scenario "A run that cannot be queued closes as an error and the next one goes" */
     it("closes it as an error on the last attempt", async () => {
       const { service, closed } = harness(async () => {
         throw new Error("queue unavailable");

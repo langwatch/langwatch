@@ -46,8 +46,9 @@ class RunTestSuiteBody:
         note (str | Unset): One short line describing why this batch was run, e.g. a commit hash or what you changed. It
             is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
         run_one_at_a_time (bool | Unset): True runs this batch one scenario at a time: each run is queued only once the
-            one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the
-            run plan's own setting; it never turns that setting off.
+            one before it finished, whatever its outcome except cancellation, which stops the runs not yet started. Use it
+            when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting
+            off.
     """
 
     targets: list[RunTestSuiteBodyTargetsItem]

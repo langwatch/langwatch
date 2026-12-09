@@ -16,6 +16,7 @@ import {
   SIMULATION_RUN_EVENT_TYPES,
   simulationRunEvaluatedEventDataSchema,
   simulationRunFinishedEventDataSchema,
+  simulationRunHooksRecordedEventDataSchema,
   simulationRunStartedEventDataSchema,
 } from "@langwatch/scenario-contract";
 import type { SuiteRunStateData } from "@langwatch/suite-contract";
@@ -24,6 +25,7 @@ import {
   SuiteRunItemStartedEventSchema,
   SuiteRunItemCompletedEventSchema,
   SuiteRunItemRegradedEventSchema,
+  SuiteRunItemTeardownRecordedEventSchema,
 } from "@langwatch/suite-contract";
 
 import type { SuiteModule } from "../app/suite.app.ts";
@@ -41,6 +43,7 @@ import { SuiteRunStateFoldProjection } from "./suite-run-state.projection.ts";
 import {
   CompleteSuiteRunItemCommand,
   RecordSuiteRunItemStartedCommand,
+  RecordSuiteRunItemTeardownCommand,
   RegradeSuiteRunItemCommand,
   StartSuiteRunCommand,
 } from "./suite-run.commands.ts";
@@ -104,6 +107,7 @@ const defineSuiteRunProcessingPipeline = (deps: SuiteRunProcessingPipelineDeps) 
     recordSuiteRunItemStarted: RecordSuiteRunItemStartedCommand,
     completeSuiteRunItem: CompleteSuiteRunItemCommand,
     regradeSuiteRunItem: RegradeSuiteRunItemCommand,
+    recordSuiteRunItemTeardown: RecordSuiteRunItemTeardownCommand,
   };
 
   const pipeline = definePipeline({
@@ -117,6 +121,7 @@ const defineSuiteRunProcessingPipeline = (deps: SuiteRunProcessingPipelineDeps) 
       SuiteRunItemStartedEventSchema,
       SuiteRunItemCompletedEventSchema,
       SuiteRunItemRegradedEventSchema,
+      SuiteRunItemTeardownRecordedEventSchema,
     ])
     .withClickHouseFoldProjection(
       SuiteRunStateFoldProjection.create({
@@ -155,6 +160,12 @@ const defineSuiteRunProcessingPipeline = (deps: SuiteRunProcessingPipelineDeps) 
         ttlMs: SUITE_COMMAND_DEDUP_TTL_MS,
       },
     })
+    .withCommand("recordSuiteRunItemTeardown", commands.recordSuiteRunItemTeardown, {
+      deduplication: {
+        makeId: jobId("recordSuiteRunItemTeardown", commands.recordSuiteRunItemTeardown.makeJobId),
+        ttlMs: SUITE_COMMAND_DEDUP_TTL_MS,
+      },
+    })
     .withPeerSubscriber("scenarioRunStarted", {
       eventType: SIMULATION_RUN_EVENT_TYPES.STARTED,
       data: simulationRunStartedEventDataSchema,
@@ -172,6 +183,17 @@ const defineSuiteRunProcessingPipeline = (deps: SuiteRunProcessingPipelineDeps) 
       data: simulationRunEvaluatedEventDataSchema,
       options: { enqueue: { filter: (data) => SuiteRunScenarioFactsService.belongsToSuite(data) } },
       handle: (data, context) => deps.scenarioRunFacts.recordEvaluated(data, factContext(context)),
+    })
+    .withPeerSubscriber("scenarioRunHooksRecorded", {
+      eventType: SIMULATION_RUN_EVENT_TYPES.HOOKS_RECORDED,
+      data: simulationRunHooksRecordedEventDataSchema,
+      options: {
+        enqueue: {
+          filter: (data) =>
+            SuiteRunScenarioFactsService.belongsToSuite(data) && data.hooks.teardown !== undefined,
+        },
+      },
+      handle: (data, context) => deps.scenarioRunFacts.recordHooks(data, factContext(context)),
     })
     .withLaneAliases(MAIN_SUITE_RUN_SYNC_ALIASES);
   return (deps.retention ? pipeline.withRetention(deps.retention) : pipeline).build();

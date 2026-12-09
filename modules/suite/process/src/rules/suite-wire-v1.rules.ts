@@ -126,7 +126,7 @@ const runValuesShape = {
     .boolean()
     .optional()
     .describe(
-      "True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.",
+      "True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome except cancellation, which stops the runs not yet started. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.",
     ),
 };
 

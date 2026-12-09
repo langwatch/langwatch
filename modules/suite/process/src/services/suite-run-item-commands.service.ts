@@ -1,6 +1,7 @@
 import type {
   CompleteSuiteRunItemCommandData,
   RecordSuiteRunItemStartedCommandData,
+  RecordSuiteRunItemTeardownCommandData,
   RegradeSuiteRunItemCommandData,
   StartSuiteRunCommandData,
 } from "@langwatch/suite-contract";
@@ -13,6 +14,7 @@ type SuiteRunItemCommandSenders = {
   recordSuiteRunItemStarted: CommandSender<RecordSuiteRunItemStartedCommandData>;
   completeSuiteRunItem: CommandSender<CompleteSuiteRunItemCommandData>;
   regradeSuiteRunItem: CommandSender<RegradeSuiteRunItemCommandData>;
+  recordSuiteRunItemTeardown: CommandSender<RecordSuiteRunItemTeardownCommandData>;
 };
 
 /**
@@ -46,6 +48,10 @@ export class SuiteRunItemCommandsService {
 
   async regradeSuiteRunItem(data: RegradeSuiteRunItemCommandData): Promise<void> {
     await this.#connected().regradeSuiteRunItem.send(data);
+  }
+
+  async recordSuiteRunItemTeardown(data: RecordSuiteRunItemTeardownCommandData): Promise<void> {
+    await this.#connected().recordSuiteRunItemTeardown.send(data);
   }
 
   #connected(): SuiteRunItemCommandSenders {

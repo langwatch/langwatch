@@ -49,6 +49,8 @@ const suiteRunQueuedRunSchemaDefinition = z.object({
   traceQuietPeriodMs: z.number().nullish(),
   traceWaitTimeoutMs: z.number().nullish(),
   evaluators: runEvaluatorsSchema.optional(),
+  /** The target declares a teardown hook, so the next run waits for its teardown to report. */
+  teardown: z.boolean().optional(),
 });
 export interface SuiteRunQueuedRunSchema extends Named<typeof suiteRunQueuedRunSchemaDefinition> {}
 export const suiteRunQueuedRunSchema: SuiteRunQueuedRunSchema = suiteRunQueuedRunSchemaDefinition;
@@ -186,10 +188,45 @@ export const SuiteRunItemRegradedEventSchema: SuiteRunItemRegradedEventSchema =
 export type SuiteRunItemRegradedEvent = z.infer<typeof SuiteRunItemRegradedEventSchema>;
 
 /**
+ * SuiteRunItemTeardownRecorded: an item's teardown hook reported, whatever its outcome. Arrives
+ * after the item completed; a suite run going one at a time queues the next run only then.
+ * @see modules/suite/specs/suite-run-one-at-a-time.feature
+ */
+const suiteRunItemTeardownRecordedEventDataSchemaDefinition = z.object({
+  batchRunId: z.string(),
+  scenarioRunId: z.string(),
+  scenarioId: z.string(),
+});
+export interface SuiteRunItemTeardownRecordedEventDataSchema extends Named<
+  typeof suiteRunItemTeardownRecordedEventDataSchemaDefinition
+> {}
+export const suiteRunItemTeardownRecordedEventDataSchema: SuiteRunItemTeardownRecordedEventDataSchema =
+  suiteRunItemTeardownRecordedEventDataSchemaDefinition;
+export type SuiteRunItemTeardownRecordedEventData = z.infer<
+  typeof suiteRunItemTeardownRecordedEventDataSchema
+>;
+
+const SuiteRunItemTeardownRecordedEventSchemaDefinition = z.object({
+  ...suiteRunEventSchema.shape,
+  type: z.literal(SUITE_RUN_EVENT_TYPES.ITEM_TEARDOWN_RECORDED),
+  version: z.literal(SUITE_RUN_EVENT_VERSIONS.ITEM_TEARDOWN_RECORDED),
+  data: suiteRunItemTeardownRecordedEventDataSchema,
+});
+export interface SuiteRunItemTeardownRecordedEventSchema extends Named<
+  typeof SuiteRunItemTeardownRecordedEventSchemaDefinition
+> {}
+export const SuiteRunItemTeardownRecordedEventSchema: SuiteRunItemTeardownRecordedEventSchema =
+  SuiteRunItemTeardownRecordedEventSchemaDefinition;
+export type SuiteRunItemTeardownRecordedEvent = z.infer<
+  typeof SuiteRunItemTeardownRecordedEventSchema
+>;
+
+/**
  * Union of all suite run processing event types.
  */
 export type SuiteRunProcessingEvent =
   | SuiteRunStartedEvent
   | SuiteRunItemStartedEvent
   | SuiteRunItemCompletedEvent
-  | SuiteRunItemRegradedEvent;
+  | SuiteRunItemRegradedEvent
+  | SuiteRunItemTeardownRecordedEvent;

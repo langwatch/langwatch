@@ -9,13 +9,19 @@ import type {
   ScenarioRunConfig,
   ScenarioApi,
 } from "@langwatch/scenario-contract";
-import type { SuiteRunParameters, SuiteRunResult, SuiteTarget } from "@langwatch/suite-contract";
+import type {
+  SuiteRunParameters,
+  SuiteRunQueuedRun,
+  SuiteRunResult,
+  SuiteTarget,
+} from "@langwatch/suite-contract";
 import { getSuiteSetId, hasParameterOverrides, targetKeyOf } from "@langwatch/suite-contract";
 import { nowInstant } from "@langwatch/time";
 
 import { type SuiteExecution, type SuiteRunCommands } from "../app/suite.app.ts";
 import { deriveBatchRunId, deriveScenarioRunId } from "../rules/suite-run-identity.rules.ts";
 import type { SuiteRunModelsResolver } from "./suite-run-models.service.ts";
+import type { SuiteRunTeardownResolver } from "./suite-run-teardown.service.ts";
 
 const logger = createLogger("langwatch:suite-run:service");
 
@@ -98,6 +104,8 @@ export class SuiteExecutionService implements SuiteExecution {
     resolveRunModels?: SuiteRunModelsResolver;
     /** Pins each run's evaluators as it is queued; absent, scenario reads them when it queues. */
     resolveRunEvaluators?: SuiteRunEvaluatorsResolver;
+    /** Reads which targets declare a teardown; absent, no run going one at a time waits for one. */
+    resolveTeardowns?: SuiteRunTeardownResolver;
   }): SuiteExecutionService {
     return new SuiteExecutionService(input);
   }
@@ -106,17 +114,20 @@ export class SuiteExecutionService implements SuiteExecution {
   private readonly scenarios: SuiteExecutionScenarios;
   private readonly resolveRunModels: SuiteRunModelsResolver | undefined;
   private readonly resolveRunEvaluators: SuiteRunEvaluatorsResolver | undefined;
+  private readonly resolveTeardowns: SuiteRunTeardownResolver | undefined;
 
   private constructor(input: {
     commands: SuiteRunCommands;
     scenarios: SuiteExecutionScenarios;
     resolveRunModels?: SuiteRunModelsResolver;
     resolveRunEvaluators?: SuiteRunEvaluatorsResolver;
+    resolveTeardowns?: SuiteRunTeardownResolver;
   }) {
     this.commands = input.commands;
     this.scenarios = input.scenarios;
     this.resolveRunModels = input.resolveRunModels;
     this.resolveRunEvaluators = input.resolveRunEvaluators;
+    this.resolveTeardowns = input.resolveTeardowns;
   }
 
   async execute(input: SuiteExecutionRequest): Promise<SuiteRunResult> {
@@ -139,7 +150,7 @@ export class SuiteExecutionService implements SuiteExecution {
     // One at a time, every run travels whole on the start and the suite run's
     // own events queue each next one, so nothing is queued from here.
     const oneAtATime = input.runOneAtATime
-      ? await this.queueRequests({ input, items, batchRunId, setId, parameters, secrets })
+      ? await this.planOneAtATime({ input, items, batchRunId, setId, parameters, secrets })
       : undefined;
 
     await this.commands.startSuiteRun({
@@ -293,6 +304,18 @@ export class SuiteExecutionService implements SuiteExecution {
     }
 
     return items.filter((_, index) => enqueued[index]?.status === "fulfilled");
+  }
+
+  /** Every run in plan order, marked when its target declares a teardown the next run waits for. */
+  private async planOneAtATime(request: QueueRequestsInput): Promise<SuiteRunQueuedRun[]> {
+    const { projectId, activeTargets } = request.input;
+    const [runs, tearingDown] = await Promise.all([
+      this.queueRequests(request),
+      this.resolveTeardowns?.({ projectId, targets: activeTargets }) ?? new Set<string>(),
+    ]);
+    return runs.map((run) =>
+      tearingDown.has(run.target.referenceId) ? { ...run, teardown: true } : run,
+    );
   }
 
   /** What the scenario owner is asked to queue for each item, in plan order. */

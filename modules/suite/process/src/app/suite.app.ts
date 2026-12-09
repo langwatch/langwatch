@@ -99,6 +99,10 @@ import {
 } from "../services/suite-run-models.service.ts";
 import { SuiteRunOneAtATimeService } from "../services/suite-run-one-at-a-time.service.ts";
 import { SuiteRunScenarioFactsService } from "../services/suite-run-scenario-facts.service.ts";
+import {
+  SuiteRunTeardownService,
+  type SuiteRunTeardownResolver,
+} from "../services/suite-run-teardown.service.ts";
 import { SuiteService } from "../services/suite.service.ts";
 
 /**
@@ -168,6 +172,7 @@ export class SuiteModule implements SuiteApi {
           scenarioId,
           planId,
         }),
+      resolveTeardowns: SuiteRunTeardownService.create(dependencies.agents).resolve,
       publicBaseUrl: config.publicBaseUrl,
     });
     const defaultRetentionDays = () => dependencies.retention.getPlatformDefaultRetentionDays();
@@ -248,6 +253,7 @@ export class SuiteModule implements SuiteApi {
     commands: SuiteRunCommands;
     resolveRunModels?: SuiteRunModelsResolver;
     resolveRunEvaluators?: SuiteRunEvaluatorsResolver;
+    resolveTeardowns?: SuiteRunTeardownResolver;
     publicBaseUrl: string | undefined;
   }): SuiteAppInfrastructure {
     return {
@@ -256,6 +262,7 @@ export class SuiteModule implements SuiteApi {
         scenarios: input.scenarios,
         ...(input.resolveRunModels ? { resolveRunModels: input.resolveRunModels } : {}),
         ...(input.resolveRunEvaluators ? { resolveRunEvaluators: input.resolveRunEvaluators } : {}),
+        ...(input.resolveTeardowns ? { resolveTeardowns: input.resolveTeardowns } : {}),
       }),
       connectedPresence: (presenceInput) => input.agents.getPresence(presenceInput),
       publicBaseUrl: input.publicBaseUrl,

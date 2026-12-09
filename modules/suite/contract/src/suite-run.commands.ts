@@ -76,3 +76,19 @@ export interface RegradeSuiteRunItemCommandDataSchema extends Named<
 export const regradeSuiteRunItemCommandDataSchema: RegradeSuiteRunItemCommandDataSchema =
   regradeSuiteRunItemCommandDataSchemaDefinition;
 export type RegradeSuiteRunItemCommandData = z.infer<typeof regradeSuiteRunItemCommandDataSchema>;
+
+const recordSuiteRunItemTeardownCommandDataSchemaDefinition = z.object({
+  tenantId: z.string(),
+  batchRunId: z.string(),
+  scenarioRunId: z.string(),
+  scenarioId: z.string(),
+  occurredAt: z.number(),
+});
+export interface RecordSuiteRunItemTeardownCommandDataSchema extends Named<
+  typeof recordSuiteRunItemTeardownCommandDataSchemaDefinition
+> {}
+export const recordSuiteRunItemTeardownCommandDataSchema: RecordSuiteRunItemTeardownCommandDataSchema =
+  recordSuiteRunItemTeardownCommandDataSchemaDefinition;
+export type RecordSuiteRunItemTeardownCommandData = z.infer<
+  typeof recordSuiteRunItemTeardownCommandDataSchema
+>;

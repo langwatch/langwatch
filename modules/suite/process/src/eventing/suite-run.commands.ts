@@ -3,6 +3,7 @@ import {
   suiteRunItemCompletedEventDataSchema,
   suiteRunItemRegradedEventDataSchema,
   suiteRunItemStartedEventDataSchema,
+  suiteRunItemTeardownRecordedEventDataSchema,
   suiteRunStartedEventDataSchema,
 } from "@langwatch/suite-contract";
 
@@ -79,4 +80,20 @@ export const CompleteSuiteRunItemCommand = defineCommand({
     "payload.status": d.status,
   }),
   makeJobId: (d) => `${d.tenantId}:${d.batchRunId}:${d.scenarioRunId}:itemCompleted`,
+});
+
+/** An item's teardown reported; one per item, so a repeated report records nothing twice. */
+export const RecordSuiteRunItemTeardownCommand = defineCommand({
+  commandType: "lw.suite_run.record_item_teardown",
+  eventType: "lw.suite_run.item_teardown_recorded",
+  eventVersion: "2026-12-09",
+  aggregateType: "suite_run",
+  schema: suiteRunItemTeardownRecordedEventDataSchema,
+  aggregateId: (d) => d.batchRunId,
+  idempotencyKey: (d) => `${d.tenantId}:${d.batchRunId}:${d.scenarioRunId}:itemTeardownRecorded`,
+  spanAttributes: (d) => ({
+    "payload.batchRun.id": d.batchRunId,
+    "payload.scenarioRun.id": d.scenarioRunId,
+  }),
+  makeJobId: (d) => `${d.tenantId}:${d.batchRunId}:${d.scenarioRunId}:itemTeardownRecorded`,
 });

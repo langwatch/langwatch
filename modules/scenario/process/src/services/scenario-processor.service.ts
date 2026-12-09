@@ -399,13 +399,16 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     result: ScenarioExecutionResult;
     jobLogger?: Logger;
   }): Promise<void> {
-    const { projectId, scenarioRunId } = input.jobData;
+    const { projectId, scenarioRunId, scenarioId, batchRunId, setId } = input.jobData;
     if (!hasHookResults(input.result.hooks)) return;
     try {
       await this.options.execution.recordHooks({
         projectId,
         scenarioRunId,
         hooks: capRunHooks(input.result.hooks),
+        scenarioId,
+        batchRunId,
+        scenarioSetId: setId,
       });
     } catch (error) {
       const runLogger = input.jobLogger ?? logger;

@@ -8,11 +8,12 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { SuiteExecutionService } from "../suite-execution.service.ts";
+import type { SuiteRunTeardownResolver } from "../suite-run-teardown.service.ts";
 
 const AGENT: SuiteTarget = { type: "http", referenceId: "agent_1" };
 const OTHER_AGENT: SuiteTarget = { type: "http", referenceId: "agent_2" };
 
-function harness() {
+function harness(resolveTeardowns?: SuiteRunTeardownResolver) {
   const started: StartSuiteRunCommandData[] = [];
   const queued: QueueSimulationRunInput[] = [];
   const service = SuiteExecutionService.create({
@@ -35,6 +36,7 @@ function harness() {
         queued.push(input);
       },
     }),
+    ...(resolveTeardowns ? { resolveTeardowns } : {}),
   });
   return { service, started, queued };
 }
@@ -132,6 +134,26 @@ describe("SuiteExecutionService, one at a time", () => {
       ]);
       const runIds = started[0]?.oneAtATime?.map((run) => run.scenarioRunId) ?? [];
       expect(new Set(runIds).size).toBe(8);
+    });
+
+    /** @scenario "The next run waits for the previous run's teardown" */
+    it("marks the runs against a target that declares a teardown, and only those", async () => {
+      const { service, started } = harness(async () => new Set(["agent_1"]));
+
+      await service.execute(request({ runOneAtATime: true }));
+
+      expect(
+        started[0]?.oneAtATime?.map((run) => `${run.target.referenceId}:${run.teardown === true}`),
+      ).toEqual([
+        "agent_1:true",
+        "agent_1:true",
+        "agent_2:false",
+        "agent_2:false",
+        "agent_1:true",
+        "agent_1:true",
+        "agent_2:false",
+        "agent_2:false",
+      ]);
     });
   });
 });

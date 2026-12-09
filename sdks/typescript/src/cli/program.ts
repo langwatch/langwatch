@@ -137,7 +137,7 @@ const TRIGGER_FILTERS_HELP =
 
 const REPEAT_FLAG_HELP = "How many times to run each scenario against each target, from 1 to 5.";
 const ONE_AT_A_TIME_FLAG_HELP =
-  "Run the scenarios one at a time: each starts only once the one before it finished, whatever its outcome. Use it when scenarios share test data. Applies to this run only; a plan set to run one at a time always does.";
+  "Run the scenarios one at a time: each starts only once the one before it finished, whatever its outcome except cancellation, which stops the rest. Use it when scenarios share test data. Applies to this run only; a plan set to run one at a time always does.";
 const EXPERIMENT_REPEAT_FLAG_HELP =
   "How many times to run each dataset row against each target, from 1 to 5. With --wait, the output adds each row's pass rate over its runs.";
 
