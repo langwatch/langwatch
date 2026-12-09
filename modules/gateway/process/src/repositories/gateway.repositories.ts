@@ -8,6 +8,7 @@ import type { GatewayCacheRuleRepository } from "./gateway-cache-rule.repository
 import type { GatewayChangeEventsRepository } from "./gateway-change-event.repository.ts";
 import type { GatewayConnectUpstreamRepository } from "./gateway-connect-upstream.repository.ts";
 import type { GatewayGuardrailRepository } from "./gateway-guardrail.repository.ts";
+import type { GatewayInternalNonceRepository } from "./gateway-internal-nonce.repository.ts";
 import type { GatewayInternalStoreRepository } from "./gateway-internal-store.repository.ts";
 import type { GatewayKeyBudgetRepository } from "./gateway-key-budget.repository.ts";
 import type { GatewayOpenAdmissionsRepository } from "./gateway-open-admissions.repository.ts";
@@ -75,4 +76,6 @@ export interface GatewayRepositories {
   readonly spendFoldCache: GatewaySpendFoldCacheRepository;
   /** The advisory window that keeps a busy project from a BUDGET_UPDATED per debit. */
   readonly budgetChangeDedupe: GatewayBudgetChangeDedupeRepository;
+  /** The one-time values signed internal calls carry (ADR-224 decision 8). */
+  readonly internalNonces: GatewayInternalNonceRepository;
 }

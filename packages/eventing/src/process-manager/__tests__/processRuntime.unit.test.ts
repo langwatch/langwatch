@@ -52,6 +52,8 @@ function makeStubStore(overrides: Partial<ProcessStore> = {}): ProcessStore {
     deleteDispatchedOutboxBatch: async () => 0,
     deleteDeadOutboxBatch: async () => 0,
     deleteConsumedInboxBatch: async () => 0,
+    rewriteInstanceStates: async () => ({ rewritten: 0 }),
+    rewriteOutboxPayloads: async () => ({ rewritten: 0, leased: 0 }),
     ...overrides,
   };
 }

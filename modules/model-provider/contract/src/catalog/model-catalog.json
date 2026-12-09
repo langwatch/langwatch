@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-04T09:20:04.975Z",
+  "updatedAt": "2026-12-04T11:46:59.000Z",
   "modelCount": 602,
   "models": {
     "minimax/minimax-m4": {
@@ -711,7 +711,16 @@
         "outputCostPerToken": 0.00004,
         "inputCacheReadPerToken": 4e-7,
         "inputCacheWritePerToken": 0.00001,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000016,
+            "outputCostPerToken": 0.00006,
+            "inputCacheReadPerToken": 8e-7,
+            "inputCacheWritePerToken": 0.00002
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -747,7 +756,16 @@
         "outputCostPerToken": 0.00002,
         "inputCacheReadPerToken": 2e-7,
         "inputCacheWritePerToken": 0.000005,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000008,
+            "outputCostPerToken": 0.00003,
+            "inputCacheReadPerToken": 4e-7,
+            "inputCacheWritePerToken": 0.00001
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -782,7 +800,16 @@
         "outputCostPerToken": 0.00004,
         "inputCacheReadPerToken": 4e-7,
         "inputCacheWritePerToken": 0.00001,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000016,
+            "outputCostPerToken": 0.00006,
+            "inputCacheReadPerToken": 8e-7,
+            "inputCacheWritePerToken": 0.00002
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -818,7 +845,16 @@
         "outputCostPerToken": 0.00002,
         "inputCacheReadPerToken": 2e-7,
         "inputCacheWritePerToken": 0.000005,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000008,
+            "outputCostPerToken": 0.00003,
+            "inputCacheReadPerToken": 4e-7,
+            "inputCacheWritePerToken": 0.00001
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -853,7 +889,16 @@
         "outputCostPerToken": 0.00001,
         "inputCacheReadPerToken": 1e-7,
         "inputCacheWritePerToken": 0.0000025,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000015,
+            "inputCacheReadPerToken": 2e-7,
+            "inputCacheWritePerToken": 0.000005
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -889,7 +934,16 @@
         "outputCostPerToken": 0.000005,
         "inputCacheReadPerToken": 5e-8,
         "inputCacheWritePerToken": 0.00000125,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.0000075,
+            "inputCacheReadPerToken": 1e-7,
+            "inputCacheWritePerToken": 0.0000025
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -924,7 +978,16 @@
         "outputCostPerToken": 0.00001,
         "inputCacheReadPerToken": 1e-7,
         "inputCacheWritePerToken": 0.0000025,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000015,
+            "inputCacheReadPerToken": 2e-7,
+            "inputCacheWritePerToken": 0.000005
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -960,7 +1023,16 @@
         "outputCostPerToken": 0.000005,
         "inputCacheReadPerToken": 5e-8,
         "inputCacheWritePerToken": 0.00000125,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.0000075,
+            "inputCacheReadPerToken": 1e-7,
+            "inputCacheWritePerToken": 0.0000025
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -1766,7 +1838,16 @@
         "outputCostPerToken": 0.000005,
         "inputCacheReadPerToken": 5e-8,
         "inputCacheWritePerToken": 0.00000125,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.0000075,
+            "inputCacheReadPerToken": 1e-7,
+            "inputCacheWritePerToken": 0.0000025
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -1806,7 +1887,16 @@
         "outputCostPerToken": 0.0000025,
         "inputCacheReadPerToken": 2.5e-8,
         "inputCacheWritePerToken": 6.25e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000001,
+            "outputCostPerToken": 0.00000375,
+            "inputCacheReadPerToken": 5e-8,
+            "inputCacheWritePerToken": 0.00000125
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -1845,7 +1935,16 @@
         "outputCostPerToken": 0.000005,
         "inputCacheReadPerToken": 5e-8,
         "inputCacheWritePerToken": 0.00000125,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.0000075,
+            "inputCacheReadPerToken": 1e-7,
+            "inputCacheWritePerToken": 0.0000025
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -1888,7 +1987,16 @@
         "outputCostPerToken": 0.0000025,
         "inputCacheReadPerToken": 2.5e-8,
         "inputCacheWritePerToken": 6.25e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000001,
+            "outputCostPerToken": 0.00000375,
+            "inputCacheReadPerToken": 5e-8,
+            "inputCacheWritePerToken": 0.00000125
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -2591,7 +2699,17 @@
         "inputCacheReadPerToken": 1e-8,
         "inputCacheWritePerToken": 1.25e-7,
         "inputCacheWrite1hPerToken": 2e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 100000,
+            "inputCostPerToken": 5e-7,
+            "outputCostPerToken": 0.0000025,
+            "inputCacheReadPerToken": 5e-8,
+            "inputCacheWritePerToken": 6.25e-7,
+            "inputCacheWrite1hPerToken": 0.000001
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 128000,
@@ -2627,7 +2745,17 @@
         "inputCacheReadPerToken": 5e-9,
         "inputCacheWritePerToken": 6.25e-8,
         "inputCacheWrite1hPerToken": 1e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 100000,
+            "inputCostPerToken": 2.5e-7,
+            "outputCostPerToken": 0.00000125,
+            "inputCacheReadPerToken": 2.5e-8,
+            "inputCacheWritePerToken": 3.125e-7,
+            "inputCacheWrite1hPerToken": 5e-7
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 128000,
@@ -2771,7 +2899,16 @@
         "outputCostPerToken": 0.00001,
         "inputCacheReadPerToken": 1e-7,
         "inputCacheWritePerToken": 0.0000025,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000015,
+            "inputCacheReadPerToken": 2e-7,
+            "inputCacheWritePerToken": 0.000005
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -2811,7 +2948,16 @@
         "outputCostPerToken": 0.000005,
         "inputCacheReadPerToken": 5e-8,
         "inputCacheWritePerToken": 0.00000125,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.0000075,
+            "inputCacheReadPerToken": 1e-7,
+            "inputCacheWritePerToken": 0.0000025
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -2850,7 +2996,16 @@
         "outputCostPerToken": 0.00001,
         "inputCacheReadPerToken": 1e-7,
         "inputCacheWritePerToken": 0.0000025,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000015,
+            "inputCacheReadPerToken": 2e-7,
+            "inputCacheWritePerToken": 0.000005
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -2893,7 +3048,16 @@
         "outputCostPerToken": 0.000005,
         "inputCacheReadPerToken": 5e-8,
         "inputCacheWritePerToken": 0.00000125,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.0000075,
+            "inputCacheReadPerToken": 1e-7,
+            "inputCacheWritePerToken": 0.0000025
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -3257,7 +3421,16 @@
         "outputCostPerToken": 5e-7,
         "inputCacheReadPerToken": 1e-8,
         "inputCacheWritePerToken": 1.25e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 2e-7,
+            "outputCostPerToken": 7.5e-7,
+            "inputCacheReadPerToken": 2e-8,
+            "inputCacheWritePerToken": 2.5e-7
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -3297,7 +3470,16 @@
         "outputCostPerToken": 2.5e-7,
         "inputCacheReadPerToken": 5e-9,
         "inputCacheWritePerToken": 6.25e-8,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 1e-7,
+            "outputCostPerToken": 3.75e-7,
+            "inputCacheReadPerToken": 1e-8,
+            "inputCacheWritePerToken": 1.25e-7
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -3336,7 +3518,16 @@
         "outputCostPerToken": 5e-7,
         "inputCacheReadPerToken": 1e-8,
         "inputCacheWritePerToken": 1.25e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 2e-7,
+            "outputCostPerToken": 7.5e-7,
+            "inputCacheReadPerToken": 2e-8,
+            "inputCacheWritePerToken": 2.5e-7
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -3383,7 +3574,16 @@
         "outputCostPerToken": 2.5e-7,
         "inputCacheReadPerToken": 5e-9,
         "inputCacheWritePerToken": 6.25e-8,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 1e-7,
+            "outputCostPerToken": 3.75e-7,
+            "inputCacheReadPerToken": 1e-8,
+            "inputCacheWritePerToken": 1.25e-7
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -3429,7 +3629,16 @@
         "outputCostPerToken": 0.00001,
         "inputCacheReadPerToken": 2e-7,
         "inputCacheWritePerToken": 0.0000025,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000015,
+            "inputCacheReadPerToken": 4e-7,
+            "inputCacheWritePerToken": 0.000005
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -3469,7 +3678,16 @@
         "outputCostPerToken": 0.000005,
         "inputCacheReadPerToken": 1e-7,
         "inputCacheWritePerToken": 0.00000125,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.0000075,
+            "inputCacheReadPerToken": 2e-7,
+            "inputCacheWritePerToken": 0.0000025
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -3508,7 +3726,16 @@
         "outputCostPerToken": 0.00001,
         "inputCacheReadPerToken": 2e-7,
         "inputCacheWritePerToken": 0.0000025,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000015,
+            "inputCacheReadPerToken": 4e-7,
+            "inputCacheWritePerToken": 0.000005
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -3555,7 +3782,16 @@
         "outputCostPerToken": 0.000005,
         "inputCacheReadPerToken": 1e-7,
         "inputCacheWritePerToken": 0.00000125,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.0000075,
+            "inputCacheReadPerToken": 2e-7,
+            "inputCacheWritePerToken": 0.0000025
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -3802,7 +4038,15 @@
         "outputCostPerToken": 0.000006,
         "inputCacheReadPerToken": 5e-7,
         "webSearchCostPerQuery": 0.005,
-        "imageCostPerToken": 0.000002
+        "imageCostPerToken": 0.000002,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCacheReadPerToken": 0.000001,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000012
+          }
+        ]
       },
       "contextLength": 500000,
       "maxCompletionTokens": 450000,
@@ -3843,7 +4087,15 @@
         "inputCostPerToken": 0.0000016,
         "outputCostPerToken": 0.0000048,
         "inputCacheReadPerToken": 4e-7,
-        "webSearchCostPerQuery": 0.005
+        "webSearchCostPerQuery": 0.005,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.0000032,
+            "outputCostPerToken": 0.0000096,
+            "inputCacheReadPerToken": 8e-7
+          }
+        ]
       },
       "contextLength": 500000,
       "maxCompletionTokens": 450000,
@@ -4191,7 +4443,16 @@
         "inputCostPerToken": 0.000008,
         "outputCostPerToken": 0.00004,
         "inputCacheReadPerToken": 4e-7,
-        "inputCacheWritePerToken": 0.00001
+        "inputCacheWritePerToken": 0.00001,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000016,
+            "outputCostPerToken": 0.00006,
+            "inputCacheReadPerToken": 8e-7,
+            "inputCacheWritePerToken": 0.00002
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -4225,7 +4486,16 @@
         "inputCostPerToken": 0.000002,
         "outputCostPerToken": 0.00001,
         "inputCacheReadPerToken": 1e-7,
-        "inputCacheWritePerToken": 0.0000025
+        "inputCacheWritePerToken": 0.0000025,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000015,
+            "inputCacheReadPerToken": 2e-7,
+            "inputCacheWritePerToken": 0.000005
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -4259,7 +4529,16 @@
         "inputCostPerToken": 0.000001,
         "outputCostPerToken": 0.000005,
         "inputCacheReadPerToken": 5e-8,
-        "inputCacheWritePerToken": 0.00000125
+        "inputCacheWritePerToken": 0.00000125,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.0000075,
+            "inputCacheReadPerToken": 1e-7,
+            "inputCacheWritePerToken": 0.0000025
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -4293,7 +4572,16 @@
         "inputCostPerToken": 1e-7,
         "outputCostPerToken": 5e-7,
         "inputCacheReadPerToken": 1e-8,
-        "inputCacheWritePerToken": 1.25e-7
+        "inputCacheWritePerToken": 1.25e-7,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 2e-7,
+            "outputCostPerToken": 7.5e-7,
+            "inputCacheReadPerToken": 2e-8,
+            "inputCacheWritePerToken": 2.5e-7
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -4331,7 +4619,15 @@
         "inputCostPerToken": 0.000005,
         "outputCostPerToken": 0.00003,
         "inputCacheReadPerToken": 5e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.00001,
+            "outputCostPerToken": 0.000045,
+            "inputCacheReadPerToken": 0.000001
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 128000,
@@ -4525,7 +4821,16 @@
         "outputCostPerToken": 0.00005,
         "inputCacheReadPerToken": 0.000001,
         "inputCacheWritePerToken": 0.0000125,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.00002,
+            "outputCostPerToken": 0.000075,
+            "inputCacheReadPerToken": 0.000002,
+            "inputCacheWritePerToken": 0.000025
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -4568,7 +4873,16 @@
         "outputCostPerToken": 0.000025,
         "inputCacheReadPerToken": 5e-7,
         "inputCacheWritePerToken": 0.00000625,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.00001,
+            "outputCostPerToken": 0.0000375,
+            "inputCacheReadPerToken": 0.000001,
+            "inputCacheWritePerToken": 0.0000125
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -4610,7 +4924,16 @@
         "outputCostPerToken": 0.00005,
         "inputCacheReadPerToken": 0.000001,
         "inputCacheWritePerToken": 0.0000125,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.00002,
+            "outputCostPerToken": 0.000075,
+            "inputCacheReadPerToken": 0.000002,
+            "inputCacheWritePerToken": 0.000025
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -4646,7 +4969,16 @@
         "outputCostPerToken": 0.000025,
         "inputCacheReadPerToken": 5e-7,
         "inputCacheWritePerToken": 0.00000625,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.00001,
+            "outputCostPerToken": 0.0000375,
+            "inputCacheReadPerToken": 0.000001,
+            "inputCacheWritePerToken": 0.0000125
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -5854,7 +6186,15 @@
         "inputCostPerToken": 0.000002,
         "outputCostPerToken": 0.000006,
         "inputCacheReadPerToken": 5e-7,
-        "webSearchCostPerQuery": 0.005
+        "webSearchCostPerQuery": 0.005,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000012,
+            "inputCacheReadPerToken": 0.000001
+          }
+        ]
       },
       "contextLength": 500000,
       "maxCompletionTokens": 450000,
@@ -5890,7 +6230,15 @@
         "inputCostPerToken": 0.0000016,
         "outputCostPerToken": 0.0000048,
         "inputCacheReadPerToken": 4e-7,
-        "webSearchCostPerQuery": 0.005
+        "webSearchCostPerQuery": 0.005,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.0000032,
+            "outputCostPerToken": 0.0000096,
+            "inputCacheReadPerToken": 8e-7
+          }
+        ]
       },
       "contextLength": 500000,
       "maxCompletionTokens": 450000,
@@ -6341,7 +6689,23 @@
         "inputCostPerToken": 3e-8,
         "outputCostPerToken": 1.3e-7,
         "inputCacheReadPerToken": 6e-9,
-        "inputCacheWritePerToken": 3.8e-8
+        "inputCacheWritePerToken": 3.8e-8,
+        "tiers": [
+          {
+            "promptTokensAbove": 32000,
+            "inputCostPerToken": 1e-7,
+            "outputCostPerToken": 4e-7,
+            "inputCacheReadPerToken": 2e-8,
+            "inputCacheWritePerToken": 1.25e-7
+          },
+          {
+            "promptTokensAbove": 256000,
+            "inputCostPerToken": 2e-7,
+            "outputCostPerToken": 8e-7,
+            "inputCacheReadPerToken": 4e-8,
+            "inputCacheWritePerToken": 2.5e-7
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 65536,
@@ -6856,7 +7220,16 @@
         "outputCostPerToken": 0.0000012,
         "inputCacheReadPerToken": 2e-8,
         "inputCacheWritePerToken": 2.5e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 4e-7,
+            "outputCostPerToken": 0.0000018,
+            "inputCacheReadPerToken": 4e-8,
+            "inputCacheWritePerToken": 5e-7
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -6895,7 +7268,15 @@
         "inputCostPerToken": 1e-7,
         "outputCostPerToken": 6e-7,
         "inputCacheReadPerToken": 1e-8,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 2e-7,
+            "outputCostPerToken": 9e-7,
+            "inputCacheReadPerToken": 2e-8
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -6934,7 +7315,16 @@
         "outputCostPerToken": 0.0000012,
         "inputCacheReadPerToken": 2e-8,
         "inputCacheWritePerToken": 2.5e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 4e-7,
+            "outputCostPerToken": 0.0000018,
+            "inputCacheReadPerToken": 4e-8,
+            "inputCacheWritePerToken": 5e-7
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -6980,7 +7370,15 @@
         "inputCostPerToken": 1e-7,
         "outputCostPerToken": 6e-7,
         "inputCacheReadPerToken": 1e-8,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 2e-7,
+            "outputCostPerToken": 9e-7,
+            "inputCacheReadPerToken": 2e-8
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -7026,7 +7424,16 @@
         "outputCostPerToken": 0.000012,
         "inputCacheReadPerToken": 2e-7,
         "inputCacheWritePerToken": 0.0000025,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000018,
+            "inputCacheReadPerToken": 4e-7,
+            "inputCacheWritePerToken": 0.000005
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -7065,7 +7472,15 @@
         "inputCostPerToken": 0.000001,
         "outputCostPerToken": 0.000006,
         "inputCacheReadPerToken": 1e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.000009,
+            "inputCacheReadPerToken": 2e-7
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -7104,7 +7519,16 @@
         "outputCostPerToken": 0.000012,
         "inputCacheReadPerToken": 2e-7,
         "inputCacheWritePerToken": 0.0000025,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000018,
+            "inputCacheReadPerToken": 4e-7,
+            "inputCacheWritePerToken": 0.000005
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -7150,7 +7574,15 @@
         "inputCostPerToken": 0.000001,
         "outputCostPerToken": 0.000006,
         "inputCacheReadPerToken": 1e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.000009,
+            "inputCacheReadPerToken": 2e-7
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -7196,7 +7628,16 @@
         "outputCostPerToken": 0.00003,
         "inputCacheReadPerToken": 5e-7,
         "inputCacheWritePerToken": 0.00000625,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.00001,
+            "outputCostPerToken": 0.000045,
+            "inputCacheReadPerToken": 0.000001,
+            "inputCacheWritePerToken": 0.0000125
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -7236,7 +7677,16 @@
         "outputCostPerToken": 0.000015,
         "inputCacheReadPerToken": 2.5e-7,
         "inputCacheWritePerToken": 0.000003125,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000005,
+            "outputCostPerToken": 0.0000225,
+            "inputCacheReadPerToken": 5e-7,
+            "inputCacheWritePerToken": 0.00000625
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -7275,7 +7725,16 @@
         "outputCostPerToken": 0.00003,
         "inputCacheReadPerToken": 5e-7,
         "inputCacheWritePerToken": 0.00000625,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCacheWritePerToken": 0.0000125,
+            "inputCacheReadPerToken": 0.000001,
+            "inputCostPerToken": 0.00001,
+            "outputCostPerToken": 0.000045
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -7322,7 +7781,16 @@
         "outputCostPerToken": 0.000015,
         "inputCacheReadPerToken": 2.5e-7,
         "inputCacheWritePerToken": 0.000003125,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000005,
+            "outputCostPerToken": 0.0000225,
+            "inputCacheReadPerToken": 5e-7,
+            "inputCacheWritePerToken": 0.00000625
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -7367,7 +7835,15 @@
         "inputCostPerToken": 0.000002,
         "outputCostPerToken": 0.000006,
         "inputCacheReadPerToken": 3e-7,
-        "webSearchCostPerQuery": 0.005
+        "webSearchCostPerQuery": 0.005,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000012,
+            "inputCacheReadPerToken": 6e-7
+          }
+        ]
       },
       "contextLength": 500000,
       "maxCompletionTokens": 450000,
@@ -7402,7 +7878,15 @@
       "pricing": {
         "inputCostPerToken": 0.000002,
         "outputCostPerToken": 0.000006,
-        "inputCacheReadPerToken": 5e-7
+        "inputCacheReadPerToken": 5e-7,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000012,
+            "inputCacheReadPerToken": 0.000001
+          }
+        ]
       },
       "contextLength": 500000,
       "maxCompletionTokens": 450000,
@@ -7614,7 +8098,15 @@
         "inputCostPerToken": 0.000005,
         "outputCostPerToken": 0.00003,
         "inputCacheReadPerToken": 5e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.00001,
+            "outputCostPerToken": 0.000045,
+            "inputCacheReadPerToken": 0.000001
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 128000,
@@ -7946,7 +8438,16 @@
         "inputCostPerToken": 3.2e-7,
         "outputCostPerToken": 0.00000128,
         "inputCacheReadPerToken": 6.4e-8,
-        "inputCacheWritePerToken": 4e-7
+        "inputCacheWritePerToken": 4e-7,
+        "tiers": [
+          {
+            "promptTokensAbove": 256000,
+            "inputCostPerToken": 9.6e-7,
+            "outputCostPerToken": 0.00000384,
+            "inputCacheReadPerToken": 1.92e-7,
+            "inputCacheWritePerToken": 0.0000012
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 131072,
@@ -8500,7 +9001,15 @@
         "inputCostPerToken": 0.00000125,
         "outputCostPerToken": 0.0000025,
         "inputCacheReadPerToken": 2e-7,
-        "webSearchCostPerQuery": 0.005
+        "webSearchCostPerQuery": 0.005,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.0000025,
+            "outputCostPerToken": 0.000005,
+            "inputCacheReadPerToken": 4e-7
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 900000,
@@ -8540,7 +9049,15 @@
         "inputCostPerToken": 0.000001,
         "outputCostPerToken": 0.000002,
         "inputCacheReadPerToken": 1.6e-7,
-        "webSearchCostPerQuery": 0.005
+        "webSearchCostPerQuery": 0.005,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.000004,
+            "inputCacheReadPerToken": 3.2e-7
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 900000,
@@ -8660,7 +9177,17 @@
         "inputCacheReadPerToken": 1e-8,
         "inputCacheWritePerToken": 1.25e-7,
         "inputCacheWrite1hPerToken": 2e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 100000,
+            "inputCostPerToken": 5e-7,
+            "outputCostPerToken": 0.0000025,
+            "inputCacheReadPerToken": 5e-8,
+            "inputCacheWritePerToken": 6.25e-7,
+            "inputCacheWrite1hPerToken": 0.000001
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 128000,
@@ -8898,7 +9425,15 @@
       "pricing": {
         "inputCostPerToken": 3e-7,
         "outputCostPerToken": 0.0000018,
-        "inputCacheWritePerToken": 3.75e-7
+        "inputCacheWritePerToken": 3.75e-7,
+        "tiers": [
+          {
+            "promptTokensAbove": 256000,
+            "inputCostPerToken": 3.75e-7,
+            "outputCostPerToken": 0.00000225,
+            "inputCacheWritePerToken": 4.6875e-7
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 65536,
@@ -8936,7 +9471,15 @@
       "pricing": {
         "inputCostPerToken": 1.875e-7,
         "outputCostPerToken": 0.000001125,
-        "inputCacheWritePerToken": 2.34375e-7
+        "inputCacheWritePerToken": 2.34375e-7,
+        "tiers": [
+          {
+            "promptTokensAbove": 256000,
+            "inputCostPerToken": 7.5e-7,
+            "outputCostPerToken": 0.000003,
+            "inputCacheWritePerToken": 9.375e-7
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 65536,
@@ -9064,7 +9607,14 @@
       "pricing": {
         "inputCostPerToken": 0.00003,
         "outputCostPerToken": 0.00018,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.00006,
+            "outputCostPerToken": 0.00027
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -9109,7 +9659,15 @@
         "inputCostPerToken": 0.000005,
         "outputCostPerToken": 0.00003,
         "inputCacheReadPerToken": 5e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.00001,
+            "outputCostPerToken": 0.000045,
+            "inputCacheReadPerToken": 0.000001
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -9540,7 +10098,15 @@
       "pricing": {
         "inputCostPerToken": 3.25e-7,
         "outputCostPerToken": 0.00000195,
-        "inputCacheWritePerToken": 4.0625e-7
+        "inputCacheWritePerToken": 4.0625e-7,
+        "tiers": [
+          {
+            "promptTokensAbove": 256000,
+            "inputCostPerToken": 0.0000013,
+            "outputCostPerToken": 0.0000039,
+            "inputCacheWritePerToken": 0.000001625
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 65536,
@@ -9618,7 +10184,15 @@
         "inputCostPerToken": 0.00000125,
         "outputCostPerToken": 0.0000025,
         "inputCacheReadPerToken": 2e-7,
-        "webSearchCostPerQuery": 0.005
+        "webSearchCostPerQuery": 0.005,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.0000025,
+            "outputCostPerToken": 0.000005,
+            "inputCacheReadPerToken": 4e-7
+          }
+        ]
       },
       "contextLength": 2000000,
       "maxCompletionTokens": 1800000,
@@ -9656,7 +10230,15 @@
         "inputCostPerToken": 0.00000125,
         "outputCostPerToken": 0.0000025,
         "inputCacheReadPerToken": 2e-7,
-        "webSearchCostPerQuery": 0.005
+        "webSearchCostPerQuery": 0.005,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.0000025,
+            "outputCostPerToken": 0.000005,
+            "inputCacheReadPerToken": 4e-7
+          }
+        ]
       },
       "contextLength": 2000000,
       "maxCompletionTokens": 1800000,
@@ -10063,7 +10645,14 @@
       "provider": "bytedance-seed",
       "pricing": {
         "inputCostPerToken": 2.5e-7,
-        "outputCostPerToken": 0.000002
+        "outputCostPerToken": 0.000002,
+        "tiers": [
+          {
+            "promptTokensAbove": 128000,
+            "inputCostPerToken": 5e-7,
+            "outputCostPerToken": 0.000004
+          }
+        ]
       },
       "contextLength": 262144,
       "maxCompletionTokens": 131072,
@@ -10147,7 +10736,14 @@
       "pricing": {
         "inputCostPerToken": 0.00003,
         "outputCostPerToken": 0.00018,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.00006,
+            "outputCostPerToken": 0.00027
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -10193,7 +10789,15 @@
         "inputCostPerToken": 0.0000025,
         "outputCostPerToken": 0.000015,
         "inputCacheReadPerToken": 2.5e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000005,
+            "outputCostPerToken": 0.0000225,
+            "inputCacheReadPerToken": 5e-7
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -10286,7 +10890,14 @@
       "provider": "bytedance-seed",
       "pricing": {
         "inputCostPerToken": 1e-7,
-        "outputCostPerToken": 4e-7
+        "outputCostPerToken": 4e-7,
+        "tiers": [
+          {
+            "promptTokensAbove": 128000,
+            "inputCostPerToken": 2e-7,
+            "outputCostPerToken": 8e-7
+          }
+        ]
       },
       "contextLength": 262144,
       "maxCompletionTokens": 131072,
@@ -10541,7 +11152,16 @@
         "imageCostPerToken": 0.000002,
         "audioCostPerToken": 0.000002,
         "internalReasoningCostPerToken": 0.000012,
-        "webSearchCostPerQuery": 0.014
+        "webSearchCostPerQuery": 0.014,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000018,
+            "inputCacheReadPerToken": 4e-7,
+            "audioCostPerToken": 0.000004
+          }
+        ]
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 65536,
@@ -10670,7 +11290,16 @@
         "imageCostPerToken": 0.000002,
         "audioCostPerToken": 0.000002,
         "internalReasoningCostPerToken": 0.000012,
-        "webSearchCostPerQuery": 0.014
+        "webSearchCostPerQuery": 0.014,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.000004,
+            "outputCostPerToken": 0.000018,
+            "inputCacheReadPerToken": 4e-7,
+            "audioCostPerToken": 0.000004
+          }
+        ]
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 65536,
@@ -10718,7 +11347,15 @@
         "imageCostPerToken": 0.000001,
         "audioCostPerToken": 0.000001,
         "internalReasoningCostPerToken": 0.000006,
-        "webSearchCostPerQuery": 0.014
+        "webSearchCostPerQuery": 0.014,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.000002,
+            "outputCostPerToken": 0.000009,
+            "audioCostPerToken": 0.000002
+          }
+        ]
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 65536,
@@ -10801,7 +11438,14 @@
       "provider": "qwen",
       "pricing": {
         "inputCostPerToken": 2.6e-7,
-        "outputCostPerToken": 0.00000156
+        "outputCostPerToken": 0.00000156,
+        "tiers": [
+          {
+            "promptTokensAbove": 256000,
+            "inputCostPerToken": 3.25e-7,
+            "outputCostPerToken": 0.00000195
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 65536,
@@ -12673,7 +13317,17 @@
         "inputCacheReadPerToken": 3e-7,
         "inputCacheWritePerToken": 0.00000375,
         "inputCacheWrite1hPerToken": 0.000006,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.000006,
+            "outputCostPerToken": 0.0000225,
+            "inputCacheReadPerToken": 6e-7,
+            "inputCacheWritePerToken": 0.0000075,
+            "inputCacheWrite1hPerToken": 0.000012
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 64000,
@@ -12890,7 +13544,23 @@
         "inputCostPerToken": 1.95e-7,
         "outputCostPerToken": 9.75e-7,
         "inputCacheReadPerToken": 3.9e-8,
-        "inputCacheWritePerToken": 2.4375e-7
+        "inputCacheWritePerToken": 2.4375e-7,
+        "tiers": [
+          {
+            "promptTokensAbove": 32000,
+            "inputCostPerToken": 3.25e-7,
+            "outputCostPerToken": 0.000001625,
+            "inputCacheReadPerToken": 6.5e-8,
+            "inputCacheWritePerToken": 4.0625e-7
+          },
+          {
+            "promptTokensAbove": 128000,
+            "inputCostPerToken": 5.2e-7,
+            "outputCostPerToken": 0.0000026,
+            "inputCacheReadPerToken": 1.04e-7,
+            "inputCacheWritePerToken": 6.5e-7
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 65536,
@@ -14094,7 +14764,16 @@
         "imageCostPerToken": 0.00000125,
         "audioCostPerToken": 0.00000125,
         "internalReasoningCostPerToken": 0.00001,
-        "webSearchCostPerQuery": 0.014
+        "webSearchCostPerQuery": 0.014,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.0000025,
+            "outputCostPerToken": 0.000015,
+            "inputCacheReadPerToken": 2.5e-7,
+            "audioCostPerToken": 0.0000025
+          }
+        ]
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 65536,
@@ -15023,7 +15702,16 @@
         "inputCostPerToken": 2.6e-7,
         "outputCostPerToken": 7.8e-7,
         "inputCacheReadPerToken": 5.2e-8,
-        "inputCacheWritePerToken": 3.25e-7
+        "inputCacheWritePerToken": 3.25e-7,
+        "tiers": [
+          {
+            "promptTokensAbove": 256000,
+            "inputCostPerToken": 7.8e-7,
+            "outputCostPerToken": 0.00000234,
+            "inputCacheReadPerToken": 1.56e-7,
+            "inputCacheWritePerToken": 9.75e-7
+          }
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 32768,
@@ -19353,7 +20041,14 @@
       "pricing": {
         "inputCostPerToken": 0.000015,
         "outputCostPerToken": 0.00009,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.00003,
+            "outputCostPerToken": 0.000135
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -19398,7 +20093,15 @@
         "inputCostPerToken": 0.0000025,
         "outputCostPerToken": 0.000015,
         "inputCacheReadPerToken": 2.5e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000005,
+            "outputCostPerToken": 0.0000225,
+            "inputCacheReadPerToken": 5e-7
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -19687,7 +20390,14 @@
       "pricing": {
         "inputCostPerToken": 0.000015,
         "outputCostPerToken": 0.00009,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.00003,
+            "outputCostPerToken": 0.000135
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -19732,7 +20442,15 @@
         "inputCostPerToken": 0.00000125,
         "outputCostPerToken": 0.0000075,
         "inputCacheReadPerToken": 1.25e-7,
-        "webSearchCostPerQuery": 0.01
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.0000025,
+            "outputCostPerToken": 0.00001125,
+            "inputCacheReadPerToken": 2.5e-7
+          }
+        ]
       },
       "contextLength": 1050000,
       "maxCompletionTokens": 128000,
@@ -21067,7 +21785,16 @@
         "imageCostPerToken": 0.00000125,
         "audioCostPerToken": 0.00000125,
         "internalReasoningCostPerToken": 0.00001,
-        "webSearchCostPerQuery": 0.014
+        "webSearchCostPerQuery": 0.014,
+        "tiers": [
+          {
+            "promptTokensAbove": 200000,
+            "inputCostPerToken": 0.0000025,
+            "outputCostPerToken": 0.000015,
+            "inputCacheReadPerToken": 2.5e-7,
+            "audioCostPerToken": 0.0000025
+          }
+        ]
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 65536,

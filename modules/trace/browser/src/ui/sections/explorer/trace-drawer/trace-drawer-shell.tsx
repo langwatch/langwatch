@@ -4,6 +4,7 @@ import {
 } from "../../../../behavior/drawer-chrome.store.ts";
 import { useFittedDrawerWidth } from "../../../../behavior/explorer/trace-drawer/use-fitted-drawer-width.ts";
 import { useTraceDrawer } from "../../../../behavior/trace-drawer.ts";
+import { RemovedTraceGate } from "../../../../features/removal/ui/sections/removed-trace-gate.tsx";
 import { Drawer } from "../../drawer.tsx";
 import { DrawerSpotlights } from "../onboarding/spotlights/drawer-spotlights.tsx";
 import { KeyboardShortcutsHelp } from "./keyboard-shortcuts-help.tsx";
@@ -76,13 +77,19 @@ export function TraceV2DrawerShell(_props: TraceV2DrawerShellProps) {
       <Drawer.Root open={true} placement="end" size="lg" onOpenChange={() => handleClose()}>
         <Drawer.Content bg="bg">
           <Drawer.Body padding={0}>
-            <TraceDrawerEmptyState
-              error={headerQuery.error}
+            <RemovedTraceGate
               traceId={traceId}
               onClose={handleClose}
-              onRetry={() => void headerQuery.refetch()}
-              canGoBack={canGoBack}
-              onGoBack={goBackInTraceHistory}
+              fallback={
+                <TraceDrawerEmptyState
+                  error={headerQuery.error}
+                  traceId={traceId}
+                  onClose={handleClose}
+                  onRetry={() => void headerQuery.refetch()}
+                  canGoBack={canGoBack}
+                  onGoBack={goBackInTraceHistory}
+                />
+              }
             />
           </Drawer.Body>
         </Drawer.Content>

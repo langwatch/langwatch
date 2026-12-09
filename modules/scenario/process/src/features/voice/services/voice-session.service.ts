@@ -24,6 +24,7 @@ import {
   voiceCallMaxSeconds,
   VoiceAgentsGateDisabledError,
   VoiceRecordingKeyMissingError,
+  VoiceRecordingUnavailableError,
   VoiceSessionInvalidError,
 } from "@langwatch/scenario-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
@@ -31,6 +32,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import type { VoiceRecordingChannel } from "../../../channels/voice-recording.channel.ts";
 import { createVoiceTransportRegistry } from "../../../channels/voice-transport.channels.ts";
 import { twilioBasicAuthHeader } from "../../../rules/twilio-auth.rules.ts";
+import { scenarioRunIdForConversation } from "../../../rules/voice-call-record.rules.ts";
 import { voicePermissionsFor } from "../../../rules/voice-permissions.rules.ts";
 import {
   signVoiceSessionToken,
@@ -70,6 +72,8 @@ type VoiceSessionOptions = {
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   recordings: VoiceRecordingChannel;
   wholeCallAudio: WholeCallAudioInfrastructure;
+  /** Whether an archived or deleted trace is part of the run, and so of its recording. */
+  hasRemovedTrace: (input: { projectId: string; scenarioRunId: string }) => Promise<boolean>;
   auditLog: Pick<AuditLogApi, "record">;
   twilioCredentials: {
     getForProject(input: { projectId: string }): Promise<{ accountSid: string; authToken: string }>;
@@ -162,6 +166,7 @@ export class VoiceSessionService {
         traces: peers.traces,
         authz: peers.authz,
       }),
+      hasRemovedTrace: (run) => input.simulations.hasRemovedTrace(run),
       auditLog: peers.auditLog,
       twilioCredentials: {
         async getForProject({ projectId }) {
@@ -236,6 +241,10 @@ export class VoiceSessionService {
       projectId: input.projectId,
       permissions: ["scenarios:view"],
     });
+    await this.#assertRecordingShown({
+      projectId: input.projectId,
+      scenarioRunId: scenarioRunIdForConversation(input.conversationId),
+    });
     const credential = await VoiceCallService.create(
       this.options.infrastructure,
     ).authorizeRecordingPlayback({
@@ -258,6 +267,7 @@ export class VoiceSessionService {
       projectId: input.projectId,
       permissions: ["scenarios:view"],
     });
+    await this.#assertRecordingShown(input);
     const handle = await WholeCallAudioService.create(this.options.wholeCallAudio).getHandle({
       projectId: input.projectId,
       scenarioRunId: input.scenarioRunId,
@@ -289,6 +299,19 @@ export class VoiceSessionService {
       mediaType: "audio/wav",
       signal: input.signal,
     });
+  }
+
+  /** One recording holds the whole call, so one removed exchange shuts all of it (ADR-217). */
+  async #assertRecordingShown({
+    projectId,
+    scenarioRunId,
+  }: {
+    projectId: string;
+    scenarioRunId: string;
+  }): Promise<void> {
+    if (await this.options.hasRemovedTrace({ projectId, scenarioRunId })) {
+      throw new VoiceRecordingUnavailableError();
+    }
   }
 
   async #relay<M extends VoiceRunRecordingStream["mediaType"]>(input: {

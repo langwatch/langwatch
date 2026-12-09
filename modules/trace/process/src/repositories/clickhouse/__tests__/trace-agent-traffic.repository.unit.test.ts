@@ -1,5 +1,5 @@
 /** Spec: modules/trace/specs/trace-agent-traffic.feature */
-import type { QueryRequest } from "@langwatch/clickhouse-client";
+import { type QueryRequest, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { describe, expect, it } from "vitest";
 
@@ -66,7 +66,9 @@ describe("TraceAgentTrafficClickHouseRepository", () => {
       ]);
       expect(queries[0]?.tenantId).toBe("project-1");
       expect(queries[0]?.table).toBe("stored_spans");
-      expect(queries[0]?.sql).toMatch(
+      const fence = `AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}`;
+      expect(queries[0]?.sql).toContain(fence);
+      expect(queries[0]?.sql.replace(fence, "")).toMatch(
         /WHERE TenantId = \{tenantId:String\}\s+AND StartTime >= fromUnixTimestamp64Milli/,
       );
       expect(queries[0]?.params).toEqual({ tenantId: "project-1", since: 1_000, limit: 50 });

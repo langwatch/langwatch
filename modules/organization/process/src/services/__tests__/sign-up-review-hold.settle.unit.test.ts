@@ -1,0 +1,165 @@
+/**
+ * @vitest-environment node
+ * @see specs/auth/sign-up-screening.feature
+ * What lifts or keeps the review hold (ADR-223 decision 3): staff's accept, a paid seat, a review
+ * store that fails, and erasure.
+ */
+import { signUpScreeningAcceptedEventDataSchema } from "@langwatch/organization-contract";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { PrismaSignUpReviewRepository } from "../../repositories/prisma/prisma.sign-up-review.repository.ts";
+import { holdWorld, START, type HoldWorld } from "./support/sign-up-review-hold-world.ts";
+import { unreachableDatabase } from "./support/unreachable-database.ts";
+
+describe("SignUpReviewHoldService", () => {
+  let w: HoldWorld;
+  beforeEach(() => {
+    w = holdWorld();
+  });
+
+  describe("when an operator accepts the account", () => {
+    /** @scenario "Accept lifts the review hold, even when the attempt was already swept" */
+    it("clears the hold, records the accepted fact once, and a repeat changes nothing", async () => {
+      await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+      w.clock = START.add({ minutes: 5 });
+
+      await expect(w.accept({ userId: "user_unsure" })).resolves.toEqual({ accepted: 1 });
+      await expect(w.accept({ userId: "user_unsure" })).resolves.toEqual({ accepted: 0 });
+
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(false);
+      expect(w.reviews.rows.get("user_unsure")?.settledAt).toEqual(w.clock);
+      expect(w.accepted).toHaveLength(1);
+      const { tenantId, ...fact } = w.accepted[0]!;
+      expect(tenantId).toBe("platform");
+      expect(Object.keys(signUpScreeningAcceptedEventDataSchema.parse(fact)).toSorted()).toEqual([
+        "occurredAt",
+        "operatorId",
+        "screeningId",
+        "userId",
+      ]);
+      expect(fact).toEqual({
+        screeningId: "screening_1",
+        userId: "user_unsure",
+        operatorId: "user_ops",
+        occurredAt: w.clock.epochMilliseconds,
+      });
+    });
+
+    it("accepts nothing for an account with no review", async () => {
+      await expect(w.accept({ userId: "user_unknown" })).resolves.toEqual({ accepted: 0 });
+      expect(w.accepted).toEqual([]);
+    });
+
+    /** @scenario "Accept lifts the review hold, even when the attempt was already swept" */
+    it("clears a hold whose attempt was already swept, with its accepted fact", async () => {
+      await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+      w.clock = START.add({ hours: 91 * 24 });
+      await expect(w.screening().sweep()).resolves.toBe(1);
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(true);
+
+      await expect(w.accept({ userId: "user_unsure" })).resolves.toEqual({ accepted: 1 });
+
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(false);
+      expect(w.accepted.map((fact) => fact.screeningId)).toEqual(["screening_1"]);
+    });
+
+    /** @scenario "The hold outlives the 90-day attempt sweep" */
+    it("keeps the accepted account free after its attempt is swept, with no new screening", async () => {
+      await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+      await w.accept({ userId: "user_unsure" });
+      w.clock = START.add({ hours: 91 * 24 });
+      const readsAtSignUp = w.accountReads;
+
+      await expect(w.screening().sweep()).resolves.toBe(1);
+
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(false);
+      expect(w.screened).toHaveLength(1);
+      expect(w.accountReads).toBe(readsAtSignUp);
+    });
+  });
+
+  describe("when an account under review takes a seat in a paying organization", () => {
+    /** @scenario "A member who joins a paying organization after sign-up is not held" */
+    it("lets the member through while the paid seat lasts, and holds them again once it goes", async () => {
+      await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+      w.member({ userId: "user_unsure", organizationId: "org_paid" });
+      w.paidOrganizations.add("org_paid");
+
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(false);
+
+      w.paidOrganizations.delete("org_paid");
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(true);
+    });
+
+    /** @scenario "A member who joins a paying organization after sign-up is not held" */
+    it("holds no key of a free organization for that member", async () => {
+      await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+      w.member({ userId: "user_unsure", organizationId: "org_free" });
+      w.member({ userId: "user_unsure", organizationId: "org_paid" });
+      w.paidOrganizations.add("org_paid");
+
+      await expect(
+        w.hold().isOrganizationUnderReview({ organizationId: "org_free" }),
+      ).resolves.toBe(false);
+    });
+
+    /** @scenario "A member who joins a paying organization after sign-up is not held" */
+    it("keeps the hold, and reports it, when the paid seat cannot be read", async () => {
+      await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+      w.member({ userId: "user_unsure", organizationId: "org_paid" });
+      const service = w.hold();
+      w.paidOrganizations = new (class extends Set<string> {
+        override has(): boolean {
+          throw new Error("plans are unreachable");
+        }
+      })();
+
+      await expect(service.isUnderReview({ userId: "user_unsure" })).resolves.toBe(true);
+      expect(w.reported).toHaveLength(1);
+    });
+  });
+
+  describe("when the review store fails", () => {
+    /** @scenario "A review read that fails holds a credential mint and lets spending and sending through" */
+    it("lets spending and sending through, holds a credential mint, and reports each", async () => {
+      const service = w.hold({ store: w.failingReviews() });
+
+      await expect(service.isUnderReview({ userId: "user_x" })).resolves.toBe(false);
+      await expect(service.isUnderReview({ userId: "user_x", failClosed: true })).resolves.toBe(
+        true,
+      );
+      expect(w.reported).toHaveLength(2);
+    });
+
+    /** @scenario "A review read that fails holds a credential mint and lets spending and sending through" */
+    it("holds nothing outside enforce, a credential mint included", async () => {
+      const watching = w.hold({ mode: "watch", store: w.failingReviews() });
+
+      await expect(watching.isUnderReview({ userId: "user_x", failClosed: true })).resolves.toBe(
+        false,
+      );
+    });
+
+    /** @scenario "A review read that fails holds a credential mint and lets spending and sending through" */
+    it("answers the same on Postgres when the database is unreachable", async () => {
+      const unreachable = PrismaSignUpReviewRepository.create(unreachableDatabase());
+
+      await expect(
+        w.hold({ store: unreachable }).isUnderReview({ userId: "user_x" }),
+      ).resolves.toBe(false);
+      expect(w.reported).toHaveLength(1);
+    });
+  });
+
+  describe("when the account is erased", () => {
+    /** @scenario "Erasing an account deletes its review" */
+    it("deletes its review with its attempts", async () => {
+      await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+
+      await w.screening().eraseForUser({ userId: "user_unsure" });
+
+      expect(w.reviews.rows.has("user_unsure")).toBe(false);
+      expect(w.attempts.rows).toEqual([]);
+    });
+  });
+});

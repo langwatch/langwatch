@@ -272,6 +272,12 @@ Feature: IngestionSource — admin configuration of cross-platform feeds
       When its once-shown secret offers the test command
       Then the command's body is one shell argument holding that name
 
+    @unit
+    Scenario: The Claude Code setup turns on the spans its session cost is computed from
+      Given a new Claude Code source
+      When its once-shown secret offers the shell setup
+      Then the setup sets CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 beside CLAUDE_CODE_ENABLE_TELEMETRY=1
+
   Rule: Notes about why a field is locked sit behind the title, not above the fields
 
     @integration

@@ -33,7 +33,7 @@ const NONE_OPEN: OpenBlocks = {
 /** The blocks a draft already needs, so editing a scenario opens them. */
 function blocksOf(draft: CaseDraft): OpenBlocks {
   return {
-    parameters: draft.parameters.trim() !== "",
+    parameters: draft.parameters.length > 0,
     turns: draft.maxTurns !== null || draft.minTurns !== null,
     models:
       draft.simulatorModel !== null ||
@@ -88,7 +88,7 @@ export function useCaseCustomizeBlocks({
 
   const removeParameters = useCallback(() => {
     setOpen((current) => ({ ...current, parameters: false }));
-    setDraft({ parameters: "" });
+    setDraft({ parameters: [], parametersJson: null });
   }, [setDraft]);
 
   const removeTurns = useCallback(() => {

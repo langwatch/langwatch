@@ -7,7 +7,10 @@
 import { describe, expect, it } from "vitest";
 
 import { flooredViewName } from "../../../../rules/lwql-dedup-floor.rules.ts";
-import { pickLwqlViewByName } from "../../../../rules/lwql-view-catalog.rules.ts";
+import {
+  LWQL_VIEW_CATALOG,
+  pickLwqlViewByName,
+} from "../../../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLClickHouseDriftService } from "../langwatch-ql-clickhouse-drift.service.ts";
 
 const drift = LangWatchQLClickHouseDriftService.create();
@@ -39,5 +42,20 @@ describe("given a floored twin beside its view", () => {
   it("leaves a twin alone when its view holds every catalog column", () => {
     expect(COLUMNS.length).toBeGreaterThan(1);
     expect(rebuilt({ [VIEW]: COLUMNS })).toEqual([]);
+  });
+});
+
+describe("given a pushed server, which holds no view over a PostgreSQL engine table", () => {
+  const resident = LWQL_VIEW_CATALOG.find((view) => view.postgres !== undefined);
+  const catalog = LWQL_VIEW_CATALOG.filter((view) => view.postgres === undefined);
+
+  it("rebuilds neither that view nor its engine table when the view is named as drifted", () => {
+    expect(resident).toBeDefined();
+    const named = [resident?.name ?? "", resident?.sourceTable ?? ""];
+
+    const { engineTables, views } = drift.driftedViews({ only: named, catalog });
+
+    expect(engineTables).toEqual([]);
+    expect(views.map((view) => view.name)).not.toContain(resident?.name);
   });
 });

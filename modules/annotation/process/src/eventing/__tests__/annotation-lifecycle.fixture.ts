@@ -5,6 +5,8 @@ import {
   type AnnotationLifecycleEvent,
   RecordAnnotationCreatedCommand,
   RecordAnnotationDeletedCommand,
+  RecordAnnotationTraceRowsEraseFailedCommand,
+  RecordAnnotationTraceRowsErasedCommand,
   RecordAnnotationUpdatedCommand,
   RecordScoreDefinedCommand,
   RecordScoreRenamedCommand,
@@ -64,6 +66,13 @@ export function recordingLifecycleSenders(): {
       ),
       recordScoreRenamed: sender(new RecordScoreRenamedCommand(), (data) =>
         RecordScoreRenamedCommand.getAggregateId(data),
+      ),
+      recordTraceRowsErased: sender(new RecordAnnotationTraceRowsErasedCommand(), (data) =>
+        RecordAnnotationTraceRowsErasedCommand.getAggregateId(data),
+      ),
+      recordTraceRowsEraseFailed: sender(
+        new RecordAnnotationTraceRowsEraseFailedCommand(),
+        (data) => RecordAnnotationTraceRowsEraseFailedCommand.getAggregateId(data),
       ),
     },
     events: () => [...log.values()],

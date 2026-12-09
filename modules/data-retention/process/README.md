@@ -395,11 +395,14 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `data_retention_facts` (aggregate `data_retention_project`)
 
-Declared at `src/eventing/data-retention-facts.pipeline.ts:25`. Events: `retentionAppliedToExistingDataEventSchema`.
+Declared at `src/eventing/data-retention-facts.pipeline.ts:74`. Events: `retentionAppliedToExistingDataEventSchema`, `dataRetentionTraceRowsErasedEventSchema`, `dataRetentionTraceRowsEraseFailedEventSchema`.
 
-| Kind    | Name                                   | Handles | Declared at                                        |
-| ------- | -------------------------------------- | ------- | -------------------------------------------------- |
-| command | `recordRetentionAppliedToExistingData` | –       | `src/eventing/data-retention-facts.pipeline.ts:30` |
+| Kind            | Name                                   | Handles                                                              | Declared at                                        |
+| --------------- | -------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------- |
+| command         | `recordRetentionAppliedToExistingData` | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:83` |
+| command         | `recordTraceRowsErased`                | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:87` |
+| command         | `recordTraceRowsEraseFailed`           | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:88` |
+| peer subscriber | `eraseTraceRows`                       | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/data-retention-facts.pipeline.ts:89` |
 
 ### Pipeline `data_retention_seat_policy` (aggregate `global`)
 

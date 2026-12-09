@@ -532,6 +532,7 @@ export function createSuitesAliasRest(): Readonly<{
       // and its targets are left exactly as they were.
       .post("/:id/run", "postApiSuitesByIdRun")
       .spends()
+      .runsCode()
       .keepsRecords()
       .withParams(suiteAliasIdParamsSchema)
       .withInput(runSuiteInputSchema)

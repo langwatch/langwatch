@@ -17,6 +17,7 @@ import {
   cloneClickHouseTemplate,
   testClickHouseProfilePins,
 } from "@langwatch/clickhouse-client/testing";
+import { TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
 import { ClickHouseMigrateTask, shippedMigrationsDigest } from "@langwatch/clickhouse-migrations";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -81,7 +82,7 @@ export const ADMIN_PASSWORD = "test";
 /** The 26.2 setting behind NAMED_COLLECTION_IS_USED; absent on older servers. */
 const NAMED_COLLECTION_DEPENDENCY_CHECK = "check_named_collection_dependencies";
 
-/** Password of the restricted identity. Never leaves the harness. */
+/** Password of the restricted identity, for tests only. */
 const RESTRICTED_PASSWORD = "lwql-reader-test-password";
 
 /**
@@ -221,6 +222,12 @@ const HARNESS_NAMED_COLLECTION_STUB = {
 /** The sha256 hex the restricted user is identified by (never the plaintext). */
 const RESTRICTED_PASSWORD_SHA256_HEX = (): string =>
   createHash("sha256").update(RESTRICTED_PASSWORD).digest("hex");
+
+/** What a test that provisions its own reader names it by, and signs in with. */
+export const restrictedReaderCredentials = (): { password: string; passwordSha256Hex: string } => ({
+  password: RESTRICTED_PASSWORD,
+  passwordSha256Hex: RESTRICTED_PASSWORD_SHA256_HEX(),
+});
 
 /**
  * Where the fact tables the proof reads come from.
@@ -2332,6 +2339,10 @@ export async function mapPostgresIntoClickHouse({
     sourceDatabase: harness.names.database,
   });
   await harness.applyAsAdmin([
+    // Views over a trace id leave removed traces out, so they read this table beside the others.
+    `CREATE TABLE IF NOT EXISTS ${harness.factDatabase}.${TRACE_REMOVALS_TABLE} ` +
+      "(TenantId String, TraceId String, State LowCardinality(String), UpdatedAt DateTime64(3)) " +
+      "ENGINE = ReplacingMergeTree(UpdatedAt) ORDER BY (TenantId, TraceId, State)",
     ...accessModelDefinition.renderNamedCollectionDdl(pgDefinition),
     ...lwqlTables.map(
       (lwqlTable) => `DROP TABLE IF EXISTS ${harness.names.database}.${lwqlTable.table}`,

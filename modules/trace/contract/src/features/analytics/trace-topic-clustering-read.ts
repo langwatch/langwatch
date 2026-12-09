@@ -34,3 +34,33 @@ export interface TraceTopicClusteringPage {
   /** Traces whose stored label names a topic that no longer exists, by which side is missing. */
   danglingByTraceId: Record<string, { topic: boolean; subtopic: boolean }>;
 }
+
+/** The stored topic and subtopic ids a label count classifies against; topic owns them. */
+export interface TraceTopicLabelCountsInput {
+  projectId: string;
+  topicIds: readonly string[];
+  subtopicIds: readonly string[];
+}
+
+/**
+ * Conversations by their latest topic label. `dangling` names a topic or subtopic not stored,
+ * `empty` is the mark a repair leaves when it could not place one, `unlabelled` carries none.
+ */
+export interface TraceTopicLabelTally {
+  resolved: number;
+  dangling: number;
+  empty: number;
+  unlabelled: number;
+}
+
+/** One UTC week, Monday first, of the hot-tier window. */
+export interface TraceTopicLabelWeek extends TraceTopicLabelTally {
+  weekStartMs: number;
+}
+
+/** The label counts over clustering's 49-day hot tier, `[windowStartMs, windowEndMs)`. */
+export interface TraceTopicLabelCounts {
+  windowStartMs: number;
+  windowEndMs: number;
+  weeks: TraceTopicLabelWeek[];
+}
