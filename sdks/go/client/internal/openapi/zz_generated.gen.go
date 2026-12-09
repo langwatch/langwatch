@@ -61307,6 +61307,9 @@ type RunRunPlanJSONBody struct {
 
 	// Parameters Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
 	Parameters *map[string]RunRunPlanJSONBody_Parameters_AdditionalProperties `json:"parameters,omitempty"`
+
+	// RunOneAtATime True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.
+	RunOneAtATime *bool `json:"runOneAtATime,omitempty"`
 }
 
 // RunRunPlanJSONBodyConfigEvaluatorsMappings0 defines parameters for RunRunPlan.
@@ -61703,6 +61706,9 @@ type RerunRunPlanJSONBody struct {
 
 	// Parameters Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
 	Parameters *map[string]RerunRunPlanJSONBody_Parameters_AdditionalProperties `json:"parameters,omitempty"`
+
+	// RunOneAtATime True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.
+	RunOneAtATime *bool `json:"runOneAtATime,omitempty"`
 }
 
 // RerunRunPlanJSONBodyParameters0 defines parameters for RerunRunPlan.
@@ -65306,6 +65312,9 @@ type RunTestSuiteJSONBody struct {
 
 	// RepeatCount How many times each scenario and target pairing runs. Between 1 and 5; defaults to 1.
 	RepeatCount *int `json:"repeatCount,omitempty"`
+
+	// RunOneAtATime True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.
+	RunOneAtATime *bool `json:"runOneAtATime,omitempty"`
 
 	// SimulatorModel The model that plays the user for every scenario in this run. Leave it out for the scenario or project default.
 	SimulatorModel *RunTestSuiteJSONBody_SimulatorModel `json:"simulatorModel,omitempty"`
@@ -206244,6 +206253,9 @@ type ListRunPlansResponse struct {
 		// RepeatCount How many times each scenario and target pairing runs.
 		RepeatCount float32 `json:"repeatCount"`
 
+		// RunOneAtATime Whether the plan runs its scenarios one at a time, each queued once the one before it finished. Absent on servers that predate the setting.
+		RunOneAtATime *bool `json:"runOneAtATime,omitempty"`
+
 		// ScenarioIds The scenarios the last run of this plan covered.
 		ScenarioIds []string `json:"scenarioIds"`
 
@@ -206466,6 +206478,9 @@ type GetRunPlanResponse struct {
 
 		// RepeatCount How many times each scenario and target pairing runs.
 		RepeatCount float32 `json:"repeatCount"`
+
+		// RunOneAtATime Whether the plan runs its scenarios one at a time, each queued once the one before it finished. Absent on servers that predate the setting.
+		RunOneAtATime *bool `json:"runOneAtATime,omitempty"`
 
 		// ScenarioIds The scenarios the last run of this plan covered.
 		ScenarioIds []string `json:"scenarioIds"`
@@ -247012,6 +247027,9 @@ func ParseListRunPlansResponse(rsp *http.Response) (*ListRunPlansResponse, error
 			// RepeatCount How many times each scenario and target pairing runs.
 			RepeatCount float32 `json:"repeatCount"`
 
+			// RunOneAtATime Whether the plan runs its scenarios one at a time, each queued once the one before it finished. Absent on servers that predate the setting.
+			RunOneAtATime *bool `json:"runOneAtATime,omitempty"`
+
 			// ScenarioIds The scenarios the last run of this plan covered.
 			ScenarioIds []string `json:"scenarioIds"`
 
@@ -247228,6 +247246,9 @@ func ParseGetRunPlanResponse(rsp *http.Response) (*GetRunPlanResponse, error) {
 
 			// RepeatCount How many times each scenario and target pairing runs.
 			RepeatCount float32 `json:"repeatCount"`
+
+			// RunOneAtATime Whether the plan runs its scenarios one at a time, each queued once the one before it finished. Absent on servers that predate the setting.
+			RunOneAtATime *bool `json:"runOneAtATime,omitempty"`
 
 			// ScenarioIds The scenarios the last run of this plan covered.
 			ScenarioIds []string `json:"scenarioIds"`

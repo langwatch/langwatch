@@ -136732,6 +136732,10 @@
                           }
                         ]
                       },
+                      "runOneAtATime": {
+                        "description": "Whether the plan runs its scenarios one at a time, each queued once the one before it finished. Absent on servers that predate the setting.",
+                        "type": "boolean"
+                      },
                       "labels": {
                         "type": "array",
                         "items": {
@@ -137632,6 +137636,10 @@
                     "description": "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "runOneAtATime": {
+                    "description": "True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -137926,6 +137934,10 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "runOneAtATime": {
+                      "description": "Whether the plan runs its scenarios one at a time, each queued once the one before it finished. Absent on servers that predate the setting.",
+                      "type": "boolean"
                     },
                     "labels": {
                       "type": "array",
@@ -138559,6 +138571,10 @@
                     "description": "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "runOneAtATime": {
+                    "description": "True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.",
+                    "type": "boolean"
                   }
                 }
               }
@@ -140872,6 +140888,10 @@
                     "description": "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "runOneAtATime": {
+                    "description": "True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off.",
+                    "type": "boolean"
                   }
                 },
                 "required": [

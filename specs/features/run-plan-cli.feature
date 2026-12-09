@@ -121,6 +121,13 @@ Feature: Run Plan CLI Commands
     Then the configuration carries the repeat count and both models
 
   @unit
+  Scenario: Run one scenario at a time
+    When I run "langwatch run-plan run --all --target http:agent_abc --one-at-a-time"
+    Then this run asks for its scenarios to go one at a time, each after the one before it finished
+    And the plan's own setting is left as it is
+    And the help for run-plan run lists --one-at-a-time
+
+  @unit
   Scenario: Run with parameters
     When I run "langwatch run-plan run --all --target http:agent_abc --param account_tier=gold --param seats=12"
     Then the run carries both parameter values

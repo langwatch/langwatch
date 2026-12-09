@@ -1889,6 +1889,7 @@ export interface LwqlPrismaRows {
     readonly judgeModel: "String?";
     readonly traceQuietPeriodMs: "Int?";
     readonly traceWaitTimeoutMs: "Int?";
+    readonly runOneAtATime: "Boolean";
     readonly kind: "String";
     readonly scope: "Json?";
     readonly fields: "Json?";

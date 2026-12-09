@@ -453,6 +453,12 @@ const runPlanWireSchemaDefinition = z.object({
     .describe(
       "Milliseconds the judge waits for the agent's trace before a verdict, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings.",
     ),
+  runOneAtATime: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether the plan runs its scenarios one at a time, each queued once the one before it finished. Absent on servers that predate the setting.",
+    ),
   labels: z.array(z.string()).describe("The labels the plan carries."),
   evaluators: evaluatorAttachmentsWireSchema
     .optional()

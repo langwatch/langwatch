@@ -676,3 +676,71 @@ describe("given a run supplying a value for a parameter its agent defaults", () 
     });
   });
 });
+
+describe("SuiteService.runPlan, one at a time", () => {
+  type ExecuteInput = Parameters<SuiteExecution["execute"]>[0];
+
+  function recordingExecution(executed: ExecuteInput[]): SuiteExecution {
+    return {
+      execute: async (input) => {
+        executed.push(input);
+        return {
+          batchRunId: "batch-1",
+          setId: `suiteset_${input.suiteId}`,
+          jobCount: 1,
+          skippedArchived: input.skippedArchived,
+          items: [],
+        };
+      },
+    };
+  }
+
+  const run = { projectId, organizationId: "org-1", name: "Refunds prod-agent", config };
+
+  describe("when the run asks to go one at a time and the plan does not", () => {
+    /** @scenario "A run request can ask for one at a time when the plan does not" */
+    it("runs it one at a time and writes nothing of it onto the plan", async () => {
+      const executed: ExecuteInput[] = [];
+      const { service, findOrCreatePlanByName } = buildService({
+        execution: recordingExecution(executed),
+      });
+
+      await service.runPlan({ ...run, idempotencyKey: "idem-1", runOneAtATime: true });
+
+      expect(executed[0]?.runOneAtATime).toBe(true);
+      expect(findOrCreatePlanByName.mock.calls[0]?.[0].config).not.toHaveProperty("runOneAtATime");
+    });
+  });
+
+  describe("when neither the run nor the plan asks", () => {
+    /** @scenario "With the switch off, every run is queued at once" */
+    it("runs everything at once", async () => {
+      const executed: ExecuteInput[] = [];
+      const { service } = buildService({ execution: recordingExecution(executed) });
+
+      await service.runPlan({ ...run, idempotencyKey: "idem-1" });
+
+      expect(executed[0]?.runOneAtATime).toBe(false);
+    });
+  });
+
+  describe("when the plan is set to run one at a time", () => {
+    /** @scenario "With the switch on, only the first run is queued" */
+    it("runs one at a time without the run asking", async () => {
+      const executed: ExecuteInput[] = [];
+      const { service } = buildService({
+        execution: recordingExecution(executed),
+        repository: {
+          findOrCreatePlanByName: async ({ id, projectId: pid, name, scope, targets }) => ({
+            suite: baseSuite({ id, projectId: pid, name, scope, targets, runOneAtATime: true }),
+            created: false,
+          }),
+        },
+      });
+
+      await service.runPlan({ ...run, idempotencyKey: "idem-1" });
+
+      expect(executed[0]?.runOneAtATime).toBe(true);
+    });
+  });
+});

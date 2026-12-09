@@ -24,6 +24,7 @@ const suiteDefinitionFieldsSchema = z
     judgeModel: z.string().nullable().optional(),
     traceQuietPeriodMs: traceQuietPeriodMsSchema.nullable().optional(),
     traceWaitTimeoutMs: traceWaitTimeoutMsSchema.nullable().optional(),
+    runOneAtATime: z.boolean().optional(),
   })
   .strict();
 

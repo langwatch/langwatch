@@ -60,6 +60,17 @@ describe("the run plan and test suite commands, given the CLI command tree", () 
     expect(run.helpInformation()).not.toContain("--suite ");
   });
 
+  /** @scenario "Run one scenario at a time" */
+  it("reads --one-at-a-time on run-plan run as a switch and lists it in the help", () => {
+    const run = groupNamed("run-plan")!.commands.find((command) => command.name() === "run")!;
+
+    expect(run.helpInformation()).toContain("--one-at-a-time");
+    const flag = run.options.find((option) => option.long === "--one-at-a-time");
+    expect(flag?.description).toContain("one at a time");
+    run.parseOptions(["--one-at-a-time"]);
+    expect(run.opts().oneAtATime).toBe(true);
+  });
+
   /** @scenario "The test suite group holds no nested group" */
   it("registers the test-suite group with no nested group", () => {
     const testSuite = groupNamed("test-suite");

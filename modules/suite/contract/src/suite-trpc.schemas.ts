@@ -54,6 +54,8 @@ const suiteDefinitionShape = {
   // The plan-wide judge trace wait in ms; null = the scenario's, else the project's.
   traceQuietPeriodMs: traceQuietPeriodMsSchema.nullish(),
   traceWaitTimeoutMs: traceWaitTimeoutMsSchema.nullish(),
+  // Queue each run only once the one before it finished, for scenarios sharing test data.
+  runOneAtATime: z.boolean().optional(),
 };
 
 /** A run plan is created with the rule it covers, the scenarios it names, or both. */

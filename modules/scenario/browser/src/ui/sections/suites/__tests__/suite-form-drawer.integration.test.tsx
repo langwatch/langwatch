@@ -445,6 +445,53 @@ describe("<SuiteFormDrawer/>", () => {
     });
   });
 
+  describe("given a run plan that runs everything at once", () => {
+    beforeEach(() => {
+      mocks.mockDrawerParams = { suiteId: "suite_1" };
+      mocks.mockGetByIdData = makeSuiteConfig();
+    });
+
+    describe("when Run one at a time is switched on and saved", () => {
+      /** @scenario "The run plan form switches one at a time on" */
+      it("explains the switch and sends it on with the plan", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<SuiteFormDrawer />);
+
+        await user.click(screen.getByText("Execution options"));
+        const toggle = screen.getByRole("checkbox", { name: "Run one at a time" });
+        expect(toggle).not.toBeChecked();
+        expect(
+          screen.getByText(
+            "Waits for each scenario to finish before starting the next. Use when scenarios share test data.",
+          ),
+        ).toBeInTheDocument();
+
+        await user.click(toggle);
+        await user.click(screen.getByRole("button", { name: /^Save$/i }));
+
+        expect(mocks.mockUpdateMutate).toHaveBeenCalledTimes(1);
+        expect(mocks.mockUpdateMutate.mock.calls[0]![0].runOneAtATime).toBe(true);
+      });
+    });
+  });
+
+  describe("given a run plan saved to run one at a time", () => {
+    beforeEach(() => {
+      mocks.mockDrawerParams = { suiteId: "suite_1" };
+      mocks.mockGetByIdData = makeSuiteConfig({ runOneAtATime: true });
+    });
+
+    /** @scenario "The run plan form switches one at a time on" */
+    it("opens with the switch on", async () => {
+      const user = userEvent.setup();
+      renderWithDesignSystem(<SuiteFormDrawer />);
+
+      await user.click(screen.getByText("Execution options"));
+
+      expect(screen.getByRole("checkbox", { name: "Run one at a time" })).toBeChecked();
+    });
+  });
+
   describe("given the scenario search box", () => {
     describe("when a search query is typed", () => {
       it("filters the visible scenarios", async () => {

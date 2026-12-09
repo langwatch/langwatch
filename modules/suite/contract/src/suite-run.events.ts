@@ -1,4 +1,11 @@
 import type { Named } from "@langwatch/module";
+import {
+  runActorSchema,
+  runEvaluatorsSchema,
+  runParameterValuesSchema,
+  runSecretCiphertextSchema,
+  simulationQueuedTargetSchema,
+} from "@langwatch/scenario-contract";
 import { z } from "zod";
 
 import { SUITE_RUN_EVENT_TYPES, SUITE_RUN_EVENT_VERSIONS } from "./suite-run.constants.ts";
@@ -18,6 +25,36 @@ const suiteRunEventSchema = z.object({
 });
 
 /**
+ * One run of a suite run that goes one at a time, whole as the scenario owner queues it, so
+ * the run can be queued later from the suite run's own events. Secrets are the ciphertext.
+ */
+const suiteRunQueuedRunSchemaDefinition = z.object({
+  projectId: z.string(),
+  scenarioId: z.string(),
+  scenarioRunId: z.string(),
+  batchRunId: z.string(),
+  setId: z.string(),
+  name: z.string().optional(),
+  target: simulationQueuedTargetSchema,
+  parameters: runParameterValuesSchema,
+  secretParameters: runSecretCiphertextSchema,
+  note: z.string().optional(),
+  scenarioVersion: z.number().optional(),
+  actor: runActorSchema.optional(),
+  resolvedModels: z.object({ simulatorModel: z.string(), judgeModel: z.string() }).nullish(),
+  targetKey: z.string().optional(),
+  targetParameters: runParameterValuesSchema.optional(),
+  simulatorModel: z.string().nullish(),
+  judgeModel: z.string().nullish(),
+  traceQuietPeriodMs: z.number().nullish(),
+  traceWaitTimeoutMs: z.number().nullish(),
+  evaluators: runEvaluatorsSchema.optional(),
+});
+export interface SuiteRunQueuedRunSchema extends Named<typeof suiteRunQueuedRunSchemaDefinition> {}
+export const suiteRunQueuedRunSchema: SuiteRunQueuedRunSchema = suiteRunQueuedRunSchemaDefinition;
+export type SuiteRunQueuedRun = z.infer<typeof suiteRunQueuedRunSchema>;
+
+/**
  * SuiteRunStarted event - emitted when a suite run begins.
  */
 const suiteRunStartedEventDataSchemaDefinition = z.object({
@@ -27,6 +64,11 @@ const suiteRunStartedEventDataSchemaDefinition = z.object({
   total: z.number(),
   scenarioIds: z.array(z.string()),
   targetIds: z.array(z.string()),
+  /**
+   * Present when the run goes one at a time: every run in plan order, none queued yet.
+   * @see modules/suite/specs/suite-run-one-at-a-time.feature
+   */
+  oneAtATime: z.array(suiteRunQueuedRunSchema).optional(),
 });
 export interface SuiteRunStartedEventDataSchema extends Named<
   typeof suiteRunStartedEventDataSchemaDefinition

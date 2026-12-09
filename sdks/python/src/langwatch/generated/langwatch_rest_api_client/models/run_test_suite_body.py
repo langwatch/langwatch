@@ -45,6 +45,9 @@ class RunTestSuiteBody:
             that names the same parameter in its runParameters overrides it for that target.
         note (str | Unset): One short line describing why this batch was run, e.g. a commit hash or what you changed. It
             is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
+        run_one_at_a_time (bool | Unset): True runs this batch one scenario at a time: each run is queued only once the
+            one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the
+            run plan's own setting; it never turns that setting off.
     """
 
     targets: list[RunTestSuiteBodyTargetsItem]
@@ -57,6 +60,7 @@ class RunTestSuiteBody:
     idempotency_key: str | Unset = UNSET
     parameters: RunTestSuiteBodyParameters | Unset = UNSET
     note: str | Unset = UNSET
+    run_one_at_a_time: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -101,6 +105,8 @@ class RunTestSuiteBody:
 
         note = self.note
 
+        run_one_at_a_time = self.run_one_at_a_time
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -126,6 +132,8 @@ class RunTestSuiteBody:
             field_dict["parameters"] = parameters
         if note is not UNSET:
             field_dict["note"] = note
+        if run_one_at_a_time is not UNSET:
+            field_dict["runOneAtATime"] = run_one_at_a_time
 
         return field_dict
 
@@ -193,6 +201,8 @@ class RunTestSuiteBody:
 
         note = d.pop("note", UNSET)
 
+        run_one_at_a_time = d.pop("runOneAtATime", UNSET)
+
         run_test_suite_body = cls(
             targets=targets,
             name=name,
@@ -204,6 +214,7 @@ class RunTestSuiteBody:
             idempotency_key=idempotency_key,
             parameters=parameters,
             note=note,
+            run_one_at_a_time=run_one_at_a_time,
         )
 
         run_test_suite_body.additional_properties = d

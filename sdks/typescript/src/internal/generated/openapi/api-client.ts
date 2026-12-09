@@ -14712,6 +14712,8 @@ export interface operations {
                         traceQuietPeriodMs?: number | null;
                         /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings. */
                         traceWaitTimeoutMs?: number | null;
+                        /** @description Whether the plan runs its scenarios one at a time, each queued once the one before it finished. Absent on servers that predate the setting. */
+                        runOneAtATime?: boolean;
                         /** @description The labels the plan carries. */
                         labels: string[];
                         /** @description The plan's own evaluators. Absent on servers that predate evaluators on this family. */
@@ -14857,6 +14859,8 @@ export interface operations {
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
+                    /** @description True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off. */
+                    runOneAtATime?: boolean;
                 };
             };
         };
@@ -15013,6 +15017,8 @@ export interface operations {
                         traceQuietPeriodMs?: number | null;
                         /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings. */
                         traceWaitTimeoutMs?: number | null;
+                        /** @description Whether the plan runs its scenarios one at a time, each queued once the one before it finished. Absent on servers that predate the setting. */
+                        runOneAtATime?: boolean;
                         /** @description The labels the plan carries. */
                         labels: string[];
                         /** @description The plan's own evaluators. Absent on servers that predate evaluators on this family. */
@@ -15134,6 +15140,8 @@ export interface operations {
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
+                    /** @description True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off. */
+                    runOneAtATime?: boolean;
                 };
             };
         };
@@ -15850,6 +15858,8 @@ export interface operations {
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
+                    /** @description True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off. */
+                    runOneAtATime?: boolean;
                 };
             };
         };

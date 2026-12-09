@@ -301,6 +301,7 @@ export class SuiteService {
       judgeModel: source.judgeModel,
       traceQuietPeriodMs: source.traceQuietPeriodMs,
       traceWaitTimeoutMs: source.traceWaitTimeoutMs,
+      runOneAtATime: source.runOneAtATime,
       id: this.newSuiteId(),
       slug,
     });

@@ -20050,6 +20050,15 @@
           "documentation": ""
         },
         {
+          "name": "runOneAtATime",
+          "columnName": "runOneAtATime",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
           "name": "kind",
           "columnName": "kind",
           "type": "String",

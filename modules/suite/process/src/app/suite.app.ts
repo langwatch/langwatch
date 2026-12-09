@@ -73,6 +73,7 @@ import {
 } from "@langwatch/suite-contract";
 import type { Instant } from "@langwatch/time";
 
+import type { SuiteRunOneAtATimeEffects } from "../eventing/suite-run-one-at-a-time.process.ts";
 import {
   buildSuiteRunProcessingPipeline,
   type SuiteRunProcessingPipeline,
@@ -96,6 +97,7 @@ import {
   SuiteRunModelsService,
   type SuiteRunModelsResolver,
 } from "../services/suite-run-models.service.ts";
+import { SuiteRunOneAtATimeService } from "../services/suite-run-one-at-a-time.service.ts";
 import { SuiteRunScenarioFactsService } from "../services/suite-run-scenario-facts.service.ts";
 import { SuiteService } from "../services/suite.service.ts";
 
@@ -200,6 +202,10 @@ export class SuiteModule implements SuiteApi {
             dependencies.retention.getResolvedForProject({ projectId: tenantId }),
         },
         scenarioRunFacts: SuiteRunScenarioFactsService.create(runItems),
+        oneAtATime: SuiteRunOneAtATimeService.create({
+          scenarios: dependencies.scenarios,
+          runItems,
+        }),
       }),
     });
   }
@@ -209,6 +215,7 @@ export class SuiteModule implements SuiteApi {
     suiteRunStateFoldStore: FoldProjectionStore<SuiteRunStateData>;
     retention: RetentionPolicyResolver;
     scenarioRunFacts: SuiteRunScenarioFactsService;
+    oneAtATime: SuiteRunOneAtATimeEffects;
   }) {
     return buildSuiteRunProcessingPipeline(options);
   }
@@ -662,6 +669,7 @@ const EXECUTION_FIELD_REFUSALS = {
   judgeModel: "A test suite has no judge model; it travels with each run",
   traceQuietPeriodMs: "A test suite has no trace quiet period; it travels with each run",
   traceWaitTimeoutMs: "A test suite has no trace wait; it travels with each run",
+  runOneAtATime: "A test suite has no run order; it travels with each run",
 } as const;
 
 function refuseExecutionSettings(input: UpdateSuiteCommand): void {
@@ -709,6 +717,8 @@ export interface SuiteExecution {
     /** The plan's judge trace wait in ms, stamped on every run; it wins over the scenario's. */
     traceQuietPeriodMs?: number | null;
     traceWaitTimeoutMs?: number | null;
+    /** Queue the first run only; each next one once the one before it finished. */
+    runOneAtATime?: boolean;
   }): Promise<SuiteRunResult>;
 }
 

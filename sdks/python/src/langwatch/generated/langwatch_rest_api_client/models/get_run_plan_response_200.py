@@ -48,6 +48,8 @@ class GetRunPlanResponse200:
         trace_wait_timeout_ms (int | None | Unset): Milliseconds the judge waits for the agent's trace before a verdict,
             or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace
             settings.
+        run_one_at_a_time (bool | Unset): Whether the plan runs its scenarios one at a time, each queued once the one
+            before it finished. Absent on servers that predate the setting.
         evaluators (list[GetRunPlanResponse200EvaluatorsItem] | Unset): The plan's own evaluators. Absent on servers
             that predate evaluators on this family.
     """
@@ -73,6 +75,7 @@ class GetRunPlanResponse200:
     platform_url: str
     trace_quiet_period_ms: int | None | Unset = UNSET
     trace_wait_timeout_ms: int | None | Unset = UNSET
+    run_one_at_a_time: bool | Unset = UNSET
     evaluators: list[GetRunPlanResponse200EvaluatorsItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
@@ -134,6 +137,8 @@ class GetRunPlanResponse200:
         else:
             trace_wait_timeout_ms = self.trace_wait_timeout_ms
 
+        run_one_at_a_time = self.run_one_at_a_time
+
         evaluators: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.evaluators, Unset):
             evaluators = []
@@ -165,6 +170,8 @@ class GetRunPlanResponse200:
             field_dict["traceQuietPeriodMs"] = trace_quiet_period_ms
         if trace_wait_timeout_ms is not UNSET:
             field_dict["traceWaitTimeoutMs"] = trace_wait_timeout_ms
+        if run_one_at_a_time is not UNSET:
+            field_dict["runOneAtATime"] = run_one_at_a_time
         if evaluators is not UNSET:
             field_dict["evaluators"] = evaluators
 
@@ -284,6 +291,8 @@ class GetRunPlanResponse200:
 
         trace_wait_timeout_ms = _parse_trace_wait_timeout_ms(d.pop("traceWaitTimeoutMs", UNSET))
 
+        run_one_at_a_time = d.pop("runOneAtATime", UNSET)
+
         _evaluators = d.pop("evaluators", UNSET)
         evaluators: list[GetRunPlanResponse200EvaluatorsItem] | Unset = UNSET
         if _evaluators is not UNSET:
@@ -310,6 +319,7 @@ class GetRunPlanResponse200:
             platform_url=platform_url,
             trace_quiet_period_ms=trace_quiet_period_ms,
             trace_wait_timeout_ms=trace_wait_timeout_ms,
+            run_one_at_a_time=run_one_at_a_time,
             evaluators=evaluators,
         )
 

@@ -35,6 +35,8 @@ export const suiteFormSchema = z.object({
     .max(MAX_REPEAT_COUNT, `Repeat count must be between 1 and ${MAX_REPEAT_COUNT}`),
   simulatorModel: z.string().nullable(),
   judgeModel: z.string().nullable(),
+  /** Queue each run only once the one before it finished, for scenarios sharing test data. */
+  runOneAtATime: z.boolean().default(false),
   /** The judge's trace wait in seconds as typed; blank leaves it to the scenario or project. */
   traceWait: z.object({
     quietPeriodSeconds: z.string().superRefine((raw, ctx) => {
@@ -128,6 +130,8 @@ export interface SuiteFormSuite {
   judgeModel: string | null;
   traceQuietPeriodMs?: number | null;
   traceWaitTimeoutMs?: number | null;
+  /** Absent on a plan read before the setting existed, which runs everything at once. */
+  runOneAtATime?: boolean;
   /** Test-suite-only configuration retained while the shared editor ignores it. */
   fields?: unknown;
   evaluators?: unknown;
@@ -156,5 +160,6 @@ export const suiteFormDefaultValues: SuiteFormData = {
   repeatCount: 1,
   simulatorModel: null,
   judgeModel: null,
+  runOneAtATime: false,
   traceWait: EMPTY_JUDGE_TRACE_WAIT_INPUT,
 };

@@ -1,0 +1,137 @@
+/**
+ * How the execution port starts a suite run that goes one at a time, beside one that does not.
+ * Spec: modules/suite/specs/suite-run-one-at-a-time.feature
+ */
+import type { QueueSimulationRunInput, ScenarioApi } from "@langwatch/scenario-contract";
+import type { StartSuiteRunCommandData, SuiteTarget } from "@langwatch/suite-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
+
+import { SuiteExecutionService } from "../suite-execution.service.ts";
+
+const AGENT: SuiteTarget = { type: "http", referenceId: "agent_1" };
+const OTHER_AGENT: SuiteTarget = { type: "http", referenceId: "agent_2" };
+
+function harness() {
+  const started: StartSuiteRunCommandData[] = [];
+  const queued: QueueSimulationRunInput[] = [];
+  const service = SuiteExecutionService.create({
+    commands: {
+      startSuiteRun: async (data) => {
+        started.push(data);
+      },
+      completeSuiteRunItem: async () => {},
+    },
+    scenarios: createApiFixture<ScenarioApi>({
+      resolveRunParametersForScenarios: async (input) =>
+        input.scenarios.map((scenario) => ({
+          scenarioId: scenario.id,
+          scenarioVersion: 1,
+          parameters: { tier: "gold" },
+          secretParameters: {},
+        })),
+      assertSimulationRunAllowed: async () => {},
+      queueSimulationRun: async (input) => {
+        queued.push(input);
+      },
+    }),
+  });
+  return { service, started, queued };
+}
+
+type ExecuteInput = Parameters<SuiteExecutionService["execute"]>[0];
+
+/** Two scenarios against two agents, each pairing twice. */
+function request(overrides: Partial<ExecuteInput> = {}): ExecuteInput {
+  const activeScenarioIds = ["scenario_1", "scenario_2"];
+  return {
+    suiteId: "suite_1",
+    projectId: "project_1",
+    activeScenarioIds,
+    scenarioNames: new Map(activeScenarioIds.map((id) => [id, `Scenario ${id}`])),
+    scenarioVersions: new Map(activeScenarioIds.map((id) => [id, 1])),
+    scenarioConfigs: activeScenarioIds.map((id) => ({
+      id,
+      name: `Scenario ${id}`,
+      version: 1,
+      situation: "A situation",
+      criteria: [],
+      parameters: {},
+    })),
+    activeTargets: [AGENT, OTHER_AGENT],
+    repeatCount: 2,
+    skippedArchived: { scenarios: [], targets: [] },
+    idempotencyKey: "request_1",
+    ...overrides,
+  };
+}
+
+describe("SuiteExecutionService, one at a time", () => {
+  describe("given the switch off", () => {
+    /** @scenario "With the switch off, every run is queued at once" */
+    it("queues every run straight away and starts with no order of runs", async () => {
+      const { service, started, queued } = harness();
+
+      const result = await service.execute(request());
+
+      expect(queued).toHaveLength(8);
+      expect(started[0]).not.toHaveProperty("oneAtATime");
+      expect(result.jobCount).toBe(8);
+    });
+  });
+
+  describe("given the switch on", () => {
+    /** @scenario "With the switch on, only the first run is queued" */
+    it("queues nothing itself and starts with every run, whole", async () => {
+      const { service, started, queued } = harness();
+
+      const result = await service.execute(request({ runOneAtATime: true, note: "seeded data" }));
+
+      expect(queued).toEqual([]);
+      expect(started[0]?.oneAtATime).toHaveLength(8);
+      expect(started[0]?.oneAtATime?.[0]).toMatchObject({
+        projectId: "project_1",
+        scenarioId: "scenario_1",
+        batchRunId: result.batchRunId,
+        setId: result.setId,
+        target: { type: "http", referenceId: "agent_1" },
+        parameters: { tier: "gold" },
+        note: "seeded data",
+      });
+    });
+
+    /** @scenario "With the switch on, only the first run is queued" */
+    it("answers every run it will queue, under the ids the start carries", async () => {
+      const { service, started } = harness();
+
+      const result = await service.execute(request({ runOneAtATime: true }));
+
+      expect(result.jobCount).toBe(8);
+      expect(result.items.map((item) => item.scenarioRunId)).toEqual(
+        started[0]?.oneAtATime?.map((run) => run.scenarioRunId),
+      );
+    });
+
+    /** @scenario "Repeats and several targets go one at a time in plan order" */
+    it("orders the runs scenario by scenario, each target in turn, each repeat in turn", async () => {
+      const { service, started } = harness();
+
+      await service.execute(request({ runOneAtATime: true }));
+
+      expect(
+        started[0]?.oneAtATime?.map((run) => `${run.scenarioId}:${run.target.referenceId}`),
+      ).toEqual([
+        "scenario_1:agent_1",
+        "scenario_1:agent_1",
+        "scenario_1:agent_2",
+        "scenario_1:agent_2",
+        "scenario_2:agent_1",
+        "scenario_2:agent_1",
+        "scenario_2:agent_2",
+        "scenario_2:agent_2",
+      ]);
+      const runIds = started[0]?.oneAtATime?.map((run) => run.scenarioRunId) ?? [];
+      expect(new Set(runIds).size).toBe(8);
+    });
+  });
+});

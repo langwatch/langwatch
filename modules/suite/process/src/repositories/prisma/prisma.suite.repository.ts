@@ -119,6 +119,7 @@ export class PrismaSuiteRepository extends SuiteRepository {
         judgeModel: input.judgeModel ?? null,
         traceQuietPeriodMs: input.traceQuietPeriodMs ?? null,
         traceWaitTimeoutMs: input.traceWaitTimeoutMs ?? null,
+        runOneAtATime: input.runOneAtATime ?? false,
       },
     });
     return mapSuite(row);

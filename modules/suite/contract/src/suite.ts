@@ -138,6 +138,8 @@ const suiteSchemaDefinition = z
     // The plan-wide judge trace wait in ms; optional so pre-column rows still parse.
     traceQuietPeriodMs: z.number().int().nullish(),
     traceWaitTimeoutMs: z.number().int().nullish(),
+    /** Queues each run only once the one before it finished; optional so pre-column rows parse. */
+    runOneAtATime: z.boolean().optional(),
     archivedAt: z.date().nullable(),
     createdAt: z.date(),
     updatedAt: z.date(),
@@ -188,6 +190,8 @@ const suiteRunInputSchemaDefinition = z
      * @see specs/scenarios/run-actor-on-runs.feature
      */
     actor: runActorSchema.optional(),
+    /** True runs this batch one at a time whatever the plan holds; false never turns that off. */
+    runOneAtATime: z.boolean().optional(),
   })
   .strict();
 export interface SuiteRunInputSchema extends Named<typeof suiteRunInputSchemaDefinition> {}

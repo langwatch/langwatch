@@ -451,6 +451,24 @@ describe("runRunPlanCommand()", () => {
     });
   });
 
+  describe("when --one-at-a-time is given", () => {
+    /** @scenario "Run one scenario at a time" */
+    it("asks for this run to go one at a time, outside the configuration", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"], oneAtATime: true });
+
+      const body = runSpy.mock.calls[0]![0];
+      expect(body).toMatchObject({ runOneAtATime: true });
+      expect(body.config).not.toHaveProperty("runOneAtATime");
+    });
+
+    /** @scenario "Run one scenario at a time" */
+    it("leaves the plan's own setting alone when the flag is absent", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"] });
+
+      expect(runSpy.mock.calls[0]![0]).not.toHaveProperty("runOneAtATime");
+    });
+  });
+
   describe("when a repeat count and models are given", () => {
     /** @scenario "Run with a repeat count and models" */
     it("carries all three in the configuration", async () => {

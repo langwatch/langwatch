@@ -33,6 +33,7 @@ function lanes(): { sent: Sent[]; lane: (name: keyof typeof LANES) => EventSubsc
   const pipeline = buildSuiteRunProcessingPipeline({
     suiteRunStateFoldStore: createApiFixture(),
     scenarioRunFacts: SuiteRunScenarioFactsService.create(runItems),
+    oneAtATime: { queueRun: async () => {}, closeRun: async () => {} },
   });
   const registered = new Map<string, EventSubscriberDefinition>();
   const registry = createApiFixture<

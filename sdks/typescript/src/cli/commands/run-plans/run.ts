@@ -28,6 +28,8 @@ export interface RunPlanRunOptions extends ScopeOptions, RawOutputFlags {
   note?: string;
   idempotencyKey?: string;
   wait?: boolean | string;
+  /** `--one-at-a-time`: queue each run only once the one before it finished, for this run. */
+  oneAtATime?: boolean;
   /** `--evaluator <id|slug>`, in the order written, each with its gate flag. */
   evaluators?: EvaluatorFlagRef[];
   /** `--evaluators-json <file|json>`: the plan's full attachment list. */
@@ -72,6 +74,7 @@ export const runRunPlanCommand = async (options: RunPlanRunOptions): Promise<voi
       ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
       ...(parameters ? { parameters } : {}),
       ...(note ? { note } : {}),
+      ...(options.oneAtATime ? { runOneAtATime: true } : {}),
     };
 
     const result = await service.run(body);

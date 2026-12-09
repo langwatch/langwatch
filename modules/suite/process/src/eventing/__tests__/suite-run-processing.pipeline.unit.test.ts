@@ -63,6 +63,7 @@ function compose(
   const pipeline: SuiteRunProcessingPipeline = buildSuiteRunProcessingPipeline({
     suiteRunStateFoldStore,
     scenarioRunFacts: SuiteRunScenarioFactsService.create(SuiteRunItemCommandsService.create()),
+    oneAtATime: { queueRun: async () => {}, closeRun: async () => {} },
   });
 
   return { pipeline, suiteRunStateFoldStore, insert, clickhouse, redis, set };

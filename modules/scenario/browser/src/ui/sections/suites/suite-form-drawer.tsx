@@ -20,6 +20,7 @@ import {
   Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
+import { Switch } from "@langwatch/design-system/switch";
 import { toaster } from "@langwatch/design-system/toaster";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { generate } from "@langwatch/ksuid";
@@ -69,6 +70,7 @@ function buildMutationPayload(data: SuiteFormData, projectId: string) {
     labels: data.labels,
     simulatorModel: data.simulatorModel,
     judgeModel: data.judgeModel,
+    runOneAtATime: data.runOneAtATime,
     ...judgeTraceWaitMsOf(data.traceWait),
   };
 }
@@ -390,6 +392,26 @@ export function SuiteFormDrawer(props: SuiteFormDrawerProps) {
                         {errors.repeatCount.message}
                       </Text>
                     )}
+                    <Controller
+                      control={form.control}
+                      name="runOneAtATime"
+                      render={({ field }) => (
+                        <VStack align="start" gap={0.5} paddingTop={2}>
+                          <Switch
+                            size="sm"
+                            checked={field.value ?? false}
+                            onCheckedChange={({ checked }) => field.onChange(checked)}
+                            inputProps={{ "aria-describedby": "suite-run-one-at-a-time-help" }}
+                          >
+                            <Text fontSize="sm">Run one at a time</Text>
+                          </Switch>
+                          <Text id="suite-run-one-at-a-time-help" fontSize="xs" color="fg.muted">
+                            Waits for each scenario to finish before starting the next. Use when
+                            scenarios share test data.
+                          </Text>
+                        </VStack>
+                      )}
+                    />
                   </VStack>
                 </Box>
               </Collapsible.Content>

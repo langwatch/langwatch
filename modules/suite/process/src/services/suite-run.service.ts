@@ -348,10 +348,17 @@ export class SuiteRunService {
       | "judgeModel"
       | "traceQuietPeriodMs"
       | "traceWaitTimeoutMs"
+      | "runOneAtATime"
     >;
     parsed: Pick<
       SuiteRunInput,
-      "projectId" | "idempotencyKey" | "batchRunId" | "parameters" | "note" | "actor"
+      | "projectId"
+      | "idempotencyKey"
+      | "batchRunId"
+      | "parameters"
+      | "note"
+      | "actor"
+      | "runOneAtATime"
     >;
     scenarioResolution: { active: string[]; archived: string[] };
     targetResolution: {
@@ -384,6 +391,7 @@ export class SuiteRunService {
       judgeModel: suite.judgeModel,
       traceQuietPeriodMs: suite.traceQuietPeriodMs,
       traceWaitTimeoutMs: suite.traceWaitTimeoutMs,
+      runOneAtATime: parsed.runOneAtATime === true || suite.runOneAtATime === true,
     });
   }
 
@@ -433,6 +441,7 @@ export class SuiteRunService {
       parameters: parsed.parameters,
       note: parsed.note,
       actor: parsed.actor,
+      ...(parsed.runOneAtATime === true && { runOneAtATime: true }),
     });
 
     return { ...result, suiteId: suite.id };

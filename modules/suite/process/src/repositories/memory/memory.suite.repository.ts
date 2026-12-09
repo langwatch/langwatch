@@ -79,6 +79,7 @@ export class MemorySuiteRepository extends SuiteRepository {
       judgeModel: input.judgeModel ?? null,
       traceQuietPeriodMs: input.traceQuietPeriodMs ?? null,
       traceWaitTimeoutMs: input.traceWaitTimeoutMs ?? null,
+      runOneAtATime: input.runOneAtATime ?? false,
       archivedAt: null,
       createdAt: now,
       updatedAt: now,
