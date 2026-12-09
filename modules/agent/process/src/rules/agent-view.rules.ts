@@ -1,7 +1,6 @@
 import {
   agentInputSchemaOf,
   findLinkedWorkflowIds,
-  inputSchemaFixtureTypes,
   inputSchemaParameters,
   type Agent,
   type AgentInputSchema,
@@ -9,11 +8,9 @@ import {
   type AgentWithFields,
   type ConnectedAgentConfig,
   type ConnectedParameterDefinition,
-  type ConnectorFixtureType,
   type InputSchemaDocument,
   type RegisteredInputSchema,
   type WorkflowAgentConfig,
-  readConnectorFixtureTypes,
   registeredInputSchemaOf,
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
@@ -26,8 +23,8 @@ import {
 type StoredAgent = { type?: AgentType | null; config: unknown };
 
 /**
- * Every input an agent declares, as one schema (ADR-226): a connected agent's or a typed
- * connector's as its code declares it, else its run parameters and a connector's fixture types.
+ * Every input an agent declares, as one schema (ADR-226): a connected agent's or a connector's
+ * as its code declares it, else the run parameters its config declares.
  * @see modules/agent/specs/agent-input-schema.feature
  */
 export function readAgentInputSchema(agent: StoredAgent): InputSchemaDocument {
@@ -35,14 +32,10 @@ export function readAgentInputSchema(agent: StoredAgent): InputSchemaDocument {
   return fromCode.registered ? fromCode.schema : declaredInputSchema(agent);
 }
 
-/** What the SDK registered, or what a connector's typed blocks derived on save. */
+/** What the SDK registered, or what a connector's blocks derived on save. */
 function codeInputSchemaOf(agent: StoredAgent): RegisteredInputSchema {
   if (agent.type !== "connected" && agent.type !== "connector") return { registered: false };
   return registeredInputSchemaOf(agent.config);
-}
-
-function typedConnectorSchemaOf(agent: StoredAgent): RegisteredInputSchema {
-  return agent.type === "connector" ? codeInputSchemaOf(agent) : { registered: false };
 }
 
 /**
@@ -61,28 +54,27 @@ function typedConnectorParameters(schema: InputSchemaDocument): ConnectedParamet
   );
 }
 
-/** Today's declarations as one input schema, whatever the agent registered. */
+/** The run parameters an agent declares in its config as one input schema. */
 function declaredInputSchema(agent: StoredAgent): AgentInputSchema {
-  return agentInputSchemaOf({
-    parameters: storedAgentParameters(agent),
-    fixtureTypes: agent.type === "connector" ? readConnectorFixtureTypes(agent.config) : [],
-  });
+  return agentInputSchemaOf({ parameters: storedAgentParameters(agent) });
 }
 
 /** The run parameters an agent declares, read through its input schema. */
 export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
-  const typed = typedConnectorSchemaOf(agent);
-  if (typed.registered) return typedConnectorParameters(typed.schema);
+  if (agent.type === "connector") {
+    const fromCode = codeInputSchemaOf(agent);
+    return fromCode.registered ? typedConnectorParameters(fromCode.schema) : [];
+  }
   return inputSchemaParameters(declaredInputSchema(agent));
 }
 
 /**
- * The run parameters as stored: a connected agent's from its code, as stored, an authored agent's
- * from `runParameters` in its config, read per entry: one this version cannot read (its config
- * holds only scalar defaults), a repeated name or a secret is dropped. Voice declares none.
+ * The run parameters as stored: a connected agent's from its code, an authored agent's from its
+ * config's `runParameters` per entry, dropping an unreadable one (only scalar defaults), a repeated
+ * name or a secret. Voice and a connector declare none here.
  */
 function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
-  if (agent.type === "voice" || !isRecord(agent.config)) return [];
+  if (agent.type === "voice" || agent.type === "connector" || !isRecord(agent.config)) return [];
   if (agent.type === "connected") {
     const { parameters } = agent.config as Partial<ConnectedAgentConfig>;
     return Array.isArray(parameters) ? parameters : [];
@@ -99,15 +91,6 @@ function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition
     return [defaultValue === undefined ? definition : { ...definition, defaultValue }];
   });
   return readable.slice(0, MAX_SCENARIO_PARAMETER_DEFINITIONS);
-}
-
-/**
- * The fixture types a Scenario Connector declares, read through its input schema: an unreadable
- * entry, a repeated name or one its run parameters also declare is dropped. Other kinds have none.
- */
-export function declaredAgentFixtureTypes(agent: StoredAgent): ConnectorFixtureType[] {
-  if (typedConnectorSchemaOf(agent).registered) return [];
-  return inputSchemaFixtureTypes(declaredInputSchema(agent));
 }
 
 /**

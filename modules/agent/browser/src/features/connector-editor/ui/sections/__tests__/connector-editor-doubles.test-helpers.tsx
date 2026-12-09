@@ -119,8 +119,16 @@ export const codeEditorDouble = {
     ) : null,
 };
 
+/** The preview's code as plain text, with the Copy button the real one carries. */
 export const codePreviewDouble = {
-  CodePreview: ({ code }: { code: string }) => <pre>{code}</pre>,
+  CodePreview: ({ code, filename }: { code: string; filename?: string }) => (
+    <div>
+      <button type="button" aria-label={`Copy ${filename ?? "code"}`}>
+        Copy
+      </button>
+      <pre>{code}</pre>
+    </div>
+  ),
 };
 
 export const SAVED_CONNECTOR = {
@@ -132,18 +140,6 @@ export const SAVED_CONNECTOR = {
     call: { language: "python", code: "class Code:\n    # call the shop\n" },
     teardown: { language: "python", code: "class Code:\n    # remove the account\n" },
     secretNames: ["SHOP_ADMIN_KEY"],
-    fixtureTypes: [
-      {
-        name: "users",
-        list: true,
-        description: "Shop users",
-        schema: {
-          type: "object",
-          properties: { email: { type: "string" }, role: { type: "string", default: "member" } },
-          required: [],
-        },
-      },
-    ],
     timeoutMs: 30_000,
   },
 };

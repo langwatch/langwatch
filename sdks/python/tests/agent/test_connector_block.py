@@ -4,7 +4,9 @@
 #
 # See modules/agent/specs/scenario-connector-agent.feature
 
+import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +30,15 @@ class Code:
         return {"state": {"tier": tier}}
 """
 
+UNIMPORTED = """class Who(BaseModel):
+    name: str = Field(default="Ada")
+
+
+class Code:
+    def __call__(self, input: dict, tier: Literal["free", "gold"] = "free"):
+        return {"state": {"tier": tier, "name": Who().name}}
+"""
+
 UNTYPED = """class Code:
     def __call__(self, input: dict):
         return {"state": {"params": input["params"]}}
@@ -44,13 +55,29 @@ def typed_block_suffix() -> str:
     return match.group(1)
 
 
+def block_prelude() -> str:
+    """The one line of imports scenario-child puts ahead of every block."""
+    if not RULES_FILE.exists():
+        pytest.skip("runs inside the monorepo, beside apps/scenario-child")
+    match = re.search(
+        r'export const BLOCK_PRELUDE =\s*"(.*?)";', RULES_FILE.read_text(), re.DOTALL
+    )
+    assert match, "BLOCK_PRELUDE is not in connector-block.rules.ts"
+    return match.group(1)
+
+
 def run_block(code: str, params: dict[str, Any]) -> dict[str, Any]:
-    """Runs a block the way the code runner does: its code plus the suffix, then the first class
-    with its own `__call__`, called with `input`."""
+    """Runs a block the way the code runner does: the prelude, its code, then the suffix, then
+    the first class with its own `__call__`, called with `input`."""
     scope: dict[str, Any] = {"__name__": "__user_code__"}
     if params:
         scope["params"] = SimpleNamespace(**params)
-    exec(compile(code + typed_block_suffix(), "<code-block>", "exec"), scope)  # noqa: S102 — runs a block as the code runner does
+    exec(  # noqa: S102 — runs a block as the code runner does
+        compile(
+            f"{block_prelude()}\n{code}{typed_block_suffix()}", "<code-block>", "exec"
+        ),
+        scope,
+    )
     entry = next(
         value
         for value in scope.values()
@@ -80,6 +107,16 @@ class TestTypedBlockAtRunTime:
         assert run_block(UNTYPED, {"tier": "gold"}) == {
             "state": {"params": {"tier": "gold"}}
         }
+
+    # @scenario "A block can use Literal and BaseModel without importing them"
+    def test_a_block_runs_with_the_typing_and_pydantic_names_unimported(self):
+        assert run_block(UNIMPORTED, {"tier": "gold"}) == {
+            "state": {"tier": "gold", "name": "Ada"}
+        }
+        from langwatch.agent import AgentParameterInvalid
+
+        with pytest.raises(AgentParameterInvalid, match="'tier'"):
+            run_block(UNIMPORTED, {"tier": "platinum"})
 
 
 SETUP = """class Code:
@@ -185,6 +222,32 @@ class TestDeriveConnectorSchema:
 
         assert error == {"block": "teardown", "line": 3, "message": "RuntimeError: no"}
 
+    # @scenario "A block can use Literal and BaseModel without importing them"
+    def test_derives_a_block_that_imports_none_of_the_typing_names(self):
+        derived = derive_connector_schema([{"kind": "setup", "code": UNIMPORTED}])
+
+        assert derived["inputSchema"]["properties"] == {
+            "tier": {"type": "string", "enum": ["free", "gold"], "default": "free"}
+        }
+
+    # @scenario "A block can use Literal and BaseModel without importing them"
+    def test_reports_the_users_own_line_with_the_names_in_globals(self):
+        [error] = derive_connector_schema(
+            [{"kind": "call", "code": "import json\n\nMissing\n"}]
+        )["errors"]
+
+        assert error == {
+            "block": "call",
+            "line": 3,
+            "message": "NameError: name 'Missing' is not defined",
+        }
+
+    # @scenario "A block can use Literal and BaseModel without importing them"
+    def test_an_explicit_import_still_works(self):
+        derived = derive_connector_schema([{"kind": "setup", "code": TYPED_SETUP}])
+
+        assert derived["inputSchema"]["properties"]["tier"]["default"] == "free"
+
     # @scenario "A legacy connector keeps its declared parameters"
     def test_an_untyped_connector_derives_an_empty_schema(self):
         derived = derive_connector_schema(
@@ -203,3 +266,39 @@ class TestDeriveConnectorSchema:
         assert derived["inputSchema"]["properties"] == {
             "n": {"type": "integer", "default": 1}
         }
+
+
+# What made one cold import of the SDK take 7 to 10 s: the generated REST client
+# alone is some 6,000 modules, reached through prompts.
+HEAVY_MODULES = (
+    "opentelemetry",
+    "liquid",
+    "langwatch.generated",
+    "langwatch.prompts",
+    "langwatch.telemetry",
+    "langwatch.agent.client",
+)
+
+
+class TestColdImport:
+    # @scenario "Reading a typed block imports only the SDK's connector code"
+    def test_importing_the_connector_block_skips_the_heavy_sdk(self):
+        probe = (
+            "import json, sys\n"
+            "import langwatch.agent._connector_block\n"
+            "print(json.dumps(sorted(sys.modules)))\n"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", probe], capture_output=True, text=True, check=False
+        )
+        assert done.returncode == 0, done.stderr
+
+        loaded = json.loads(done.stdout.splitlines()[-1])
+        heavy = [
+            name
+            for name in loaded
+            if any(
+                name == root or name.startswith(f"{root}.") for root in HEAVY_MODULES
+            )
+        ]
+        assert heavy == []

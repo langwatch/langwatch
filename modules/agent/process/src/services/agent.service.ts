@@ -35,7 +35,6 @@ import type { AgentRepository, AgentPresenceInput } from "../repositories/agent.
 import { nextAgentId } from "../rules/agent-id.rules.ts";
 import { movesStoredSecrets } from "../rules/agent-secrets.rules.ts";
 import {
-  declaredAgentFixtureTypes,
   declaredAgentParameters,
   runParametersKeepingStored,
   workflowFieldsKeepingStored,
@@ -77,7 +76,6 @@ export class AgentService {
     return records.map(({ config, ...state }) => ({
       ...state,
       parameters: declaredAgentParameters({ type: state.type, config }),
-      fixtureTypes: declaredAgentFixtureTypes({ type: state.type, config }),
     }));
   }
 
@@ -151,7 +149,7 @@ export class AgentService {
         incoming: checked.data.config,
       });
     }
-    if (checked.data.type !== "voice") {
+    if (checked.data.type !== "voice" && checked.data.type !== "connector") {
       config = runParametersKeepingStored({ stored: existing.config, incoming: config });
     }
 

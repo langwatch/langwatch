@@ -27,8 +27,11 @@ import { z } from "zod";
 /** The code node's id; its outputs are the derive's answer. */
 export const CONNECTOR_DERIVE_NODE_ID = "connector_derive";
 
-/** How long the code runner may import the blocks for, top-level statements included. */
-const CONNECTOR_DERIVE_TIMEOUT_MS = 10_000;
+/**
+ * How long the code runner may import the blocks for, top-level statements included. Each derive
+ * starts a cold interpreter; the SDK import takes under a second, the rest is margin for load.
+ */
+const CONNECTOR_DERIVE_TIMEOUT_MS = 30_000;
 
 /** The engine's error type for code stopped at its time limit. */
 const CODE_BLOCK_TIMEOUT = "code_block_timeout";

@@ -25,10 +25,6 @@ export type FixtureSchemaType = (typeof FIXTURE_SCHEMA_TYPES)[number];
 
 /** How deep schema nodes nest, the root counted as one. */
 export const MAX_FIXTURE_SCHEMA_DEPTH = 8;
-/** The most fixture types one connector declares. */
-export const MAX_CONNECTOR_FIXTURE_TYPES = 20;
-/** All of a connector's fixture types together, serialized, in bytes. */
-export const CONNECTOR_FIXTURE_TYPES_MAX_BYTES = 64 * 1024;
 const MAX_DESCRIPTION_LENGTH = 500;
 const MAX_ENUM_VALUES = 50;
 const MAX_PROPERTIES = 100;
@@ -208,82 +204,6 @@ export type ConnectorFixtureType = {
   description?: string;
   schema: FixtureJsonSchema;
 };
-
-/** Every node of a schema with a default, and where it sits for a refusal. */
-function nodesWithDefaults(
-  node: FixtureJsonSchema,
-  at: (string | number)[],
-): { node: FixtureJsonSchema; at: (string | number)[] }[] {
-  const own = node.default === undefined ? [] : [{ node, at }];
-  const items = node.items ? nodesWithDefaults(node.items, [...at, "items"]) : [];
-  const properties = Object.entries(node.properties ?? {}).flatMap(([key, child]) =>
-    nodesWithDefaults(child, [...at, "properties", key]),
-  );
-  return [...own, ...items, ...properties];
-}
-
-const connectorFixtureTypesSchemaDefinition = z
-  .array(connectorFixtureTypeSchema)
-  .max(
-    MAX_CONNECTOR_FIXTURE_TYPES,
-    `A connector declares at most ${MAX_CONNECTOR_FIXTURE_TYPES} fixture types`,
-  )
-  .superRefine((types, context) => {
-    if (utf8ByteLength(JSON.stringify(types)) > CONNECTOR_FIXTURE_TYPES_MAX_BYTES) {
-      context.addIssue({
-        code: "custom",
-        message: `A connector's fixture types are at most ${CONNECTOR_FIXTURE_TYPES_MAX_BYTES / 1024} KiB together`,
-      });
-      return;
-    }
-    const names = new Set<string>();
-    for (const [index, type] of types.entries()) {
-      if (names.has(type.name)) {
-        context.addIssue({
-          code: "custom",
-          path: [index, "name"],
-          message: `Duplicate fixture type name "${type.name}"`,
-        });
-      }
-      names.add(type.name);
-      for (const { node, at } of nodesWithDefaults(type.schema, [index, "schema"])) {
-        const budget: FillBudget = { bytes: FIXTURE_FILL_MAX_BYTES };
-        const filled = fillNode({ value: node.default ?? null, node, path: type.name, budget });
-        if (filled.ok) continue;
-        context.addIssue({
-          code: "custom",
-          path: [...at, "default"],
-          message: `The default does not fit its own schema: ${filled.reason}`,
-        });
-      }
-    }
-  });
-/** The fixture types a connector declares: unique names, defaults that fit, at most 64 KiB. */
-export const connectorFixtureTypesSchema: z.ZodType<ConnectorFixtureType[]> =
-  connectorFixtureTypesSchemaDefinition;
-
-/**
- * The fixture types a stored connector config declares, read per entry: an unreadable entry, a
- * repeated name or a name its run parameters also declare is dropped, so one bad entry never
- * hides the rest.
- */
-export function readConnectorFixtureTypes(config: unknown): ConnectorFixtureType[] {
-  if (!isJsonObject(config) || !Array.isArray(config.fixtureTypes)) return [];
-  const runParameterNames = new Set(
-    (Array.isArray(config.runParameters) ? config.runParameters : []).flatMap((entry: unknown) =>
-      isJsonObject(entry) && typeof entry.name === "string" ? [entry.name] : [],
-    ),
-  );
-  const names = new Set<string>();
-  const readable = config.fixtureTypes.flatMap((entry: unknown): ConnectorFixtureType[] => {
-    const parsed = connectorFixtureTypesSchema.safeParse([entry]);
-    const [type] = parsed.success ? parsed.data : [];
-    if (!type || names.has(type.name) || runParameterNames.has(type.name)) return [];
-    names.add(type.name);
-    return [type];
-  });
-  return readable.slice(0, MAX_CONNECTOR_FIXTURE_TYPES);
-}
 
 /**
  * What filling a fixture came to: the value with its defaults, or the first place it broke.
@@ -558,7 +478,7 @@ const connectorInputSchemaUsedBySchema = z.record(
 /**
  * What deriving a connector's blocks found (ADR-226): each block's schema and the merged one, a
  * name two blocks declare unalike, or why it could not be read. `inputSchema` is null when no
- * block takes a parameter after `input`, so the connector keeps its declared parameters.
+ * block takes a parameter after `input`, so the connector declares no inputs.
  */
 const connectorInputSchemaDerivationSchemaDefinition = z.discriminatedUnion("status", [
   z.object({
@@ -597,72 +517,57 @@ export const deriveConnectorInputSchemaInputSchema: DeriveConnectorInputSchemaIn
   deriveConnectorInputSchemaInputSchemaDefinition;
 export type DeriveConnectorInputSchemaInput = z.infer<typeof deriveConnectorInputSchemaInputSchema>;
 
-const connectorAgentConfigSchemaDefinition = z
-  .object({
-    ...baseAgentConfigSchema.shape,
-    /** Runs each turn: sends the scenario's message to the customer's API, returns the reply. */
-    call: connectorBlockSchema,
-    /** Makes the run's test data and returns `{ state, secrets? }`. */
-    setup: connectorBlockSchema.optional(),
-    /** Removes the test data, given the state setup returned. */
-    teardown: connectorBlockSchema.optional(),
-    /** The project secrets the blocks may read; no other secret travels to them. */
-    secretNames: z
-      .array(
-        z
-          .string()
-          .regex(
-            SECRET_NAME_PATTERN,
-            "A secret name is capital letters, digits and underscores, starting with a letter.",
-          ),
-      )
-      .max(
-        CONNECTOR_SECRET_NAMES_MAX,
-        `A connector names at most ${CONNECTOR_SECRET_NAMES_MAX} secrets.`,
-      )
-      .default([]),
-    fixturesDatasetId: z
-      .string()
-      .min(1)
-      .optional()
-      .describe("Deprecated and ignored. Kept so stored configs read and save unchanged."),
-    /** The fixture entity types setup creates; each schema's defaults fill what scenarios omit. */
-    fixtureTypes: connectorFixtureTypesSchema
-      .optional()
-      .describe(
-        "The fixture entity types this connector's setup creates, up to 20: name, list, description and a JSON Schema whose defaults fill the fields a scenario leaves out.",
-      ),
-    /** Derived on save from the blocks' typed `__call__`, never written by hand (ADR-226). */
-    inputSchema: z.record(z.string(), z.unknown()).optional(),
-    inputSchemaHash: z.string().optional(),
-    inputSchemaUsedBy: connectorInputSchemaUsedBySchema.optional(),
-    /** Set when the last save's derive kept the schema before it; cleared by the next good one. */
-    inputSchemaIssue: connectorInputSchemaIssueSchema.optional(),
-    /** The call block's budget per turn, in milliseconds. */
-    timeoutMs: z
-      .number()
-      .int()
-      .min(
-        CONNECTOR_TIMEOUT_MIN_MS,
-        `A connector's call timeout is at least ${CONNECTOR_TIMEOUT_MIN_MS / 1000} seconds.`,
-      )
-      .max(
-        MAX_CALL_TIMEOUT_MS,
-        `A connector's call timeout is at most ${MAX_CALL_TIMEOUT_MS / 1000} seconds.`,
-      )
-      .optional(),
-  })
-  .superRefine((config, context) => {
-    const runParameterNames = new Set((config.runParameters ?? []).map(({ name }) => name));
-    for (const [index, { name }] of (config.fixtureTypes ?? []).entries()) {
-      if (!runParameterNames.has(name)) continue;
-      context.addIssue({
-        code: "custom",
-        path: ["fixtureTypes", index, "name"],
-        message: `"${name}" is declared as both a run parameter and a fixture type`,
-      });
-    }
-  });
+// A connector's inputs come from its blocks' typed code (ADR-226): it declares no run parameters.
+const { runParameters: _declaredElsewhere, ...baseConfigShape } = baseAgentConfigSchema.shape;
+
+const connectorAgentConfigSchemaDefinition = z.object({
+  ...baseConfigShape,
+  /** Runs each turn: sends the scenario's message to the customer's API, returns the reply. */
+  call: connectorBlockSchema,
+  /** Makes the run's test data and returns `{ state, secrets? }`. */
+  setup: connectorBlockSchema.optional(),
+  /** Removes the test data, given the state setup returned. */
+  teardown: connectorBlockSchema.optional(),
+  /** The project secrets the blocks may read; no other secret travels to them. */
+  secretNames: z
+    .array(
+      z
+        .string()
+        .regex(
+          SECRET_NAME_PATTERN,
+          "A secret name is capital letters, digits and underscores, starting with a letter.",
+        ),
+    )
+    .max(
+      CONNECTOR_SECRET_NAMES_MAX,
+      `A connector names at most ${CONNECTOR_SECRET_NAMES_MAX} secrets.`,
+    )
+    .default([]),
+  fixturesDatasetId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Deprecated and ignored. Kept so stored configs read and save unchanged."),
+  /** Derived on save from the blocks' typed `__call__`, never written by hand (ADR-226). */
+  inputSchema: z.record(z.string(), z.unknown()).optional(),
+  inputSchemaHash: z.string().optional(),
+  inputSchemaUsedBy: connectorInputSchemaUsedBySchema.optional(),
+  /** Set when the last save's derive kept the schema before it; cleared by the next good one. */
+  inputSchemaIssue: connectorInputSchemaIssueSchema.optional(),
+  /** The call block's budget per turn, in milliseconds. */
+  timeoutMs: z
+    .number()
+    .int()
+    .min(
+      CONNECTOR_TIMEOUT_MIN_MS,
+      `A connector's call timeout is at least ${CONNECTOR_TIMEOUT_MIN_MS / 1000} seconds.`,
+    )
+    .max(
+      MAX_CALL_TIMEOUT_MS,
+      `A connector's call timeout is at most ${MAX_CALL_TIMEOUT_MS / 1000} seconds.`,
+    )
+    .optional(),
+});
 export interface ConnectorAgentConfigSchema extends Named<
   typeof connectorAgentConfigSchemaDefinition
 > {}

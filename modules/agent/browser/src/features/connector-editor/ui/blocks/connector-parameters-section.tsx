@@ -53,15 +53,10 @@ export function ConnectorParametersSection({
           <Text fontSize="xs">Reading parameters from your code</Text>
         </HStack>
       )}
-      {view.source === "legacy" && (
-        <Text fontSize="sm" color="fg.muted" data-testid="connector-parameters-legacy">
-          Declared in the old editor; add types in code to change them.
-        </Text>
-      )}
       <InputSchemaParameters
         schema={view.schema}
         {...(view.usedBy ? { usedBy: usedByText(view.usedBy) } : {})}
-        empty={<DeclareHint />}
+        empty={view.issue ? null : <DeclareHint />}
       />
     </VStack>
   );

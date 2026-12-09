@@ -238,29 +238,19 @@ describe("given a saved typed connector", () => {
 });
 
 describe("given a connector whose blocks take only input", () => {
-  const WORLD = { name: "world", defaultValue: "quiet", options: ["quiet", "busy"] };
-  const USERS = {
-    name: "users",
-    list: true,
-    schema: { type: "object", properties: { tier: { type: "string", default: "free" } } },
-  };
-
   describe("when it is saved", () => {
-    /** @scenario "A legacy connector keeps its declared parameters" */
-    it("stores no input schema and keeps its run parameters and fixture types", async () => {
+    /** @scenario "A connector whose blocks take only input declares no inputs" */
+    it("stores no input schema and declares no parameters", async () => {
       const fixture = setup({ outputs: UNTYPED_DERIVE_OUTPUTS });
 
-      await createConnector(fixture.app, { runParameters: [WORLD], fixtureTypes: [USERS] });
+      await createConnector(fixture.app);
 
       const config = await storedConfig(fixture);
       expect(config).not.toHaveProperty("inputSchema");
       expect(config).not.toHaveProperty("inputSchemaUsedBy");
-      expect(config.runParameters).toEqual([WORLD]);
-      expect(config.fixtureTypes).toEqual([USERS]);
       const agent = await fixture.app.getById({ id: "agent_connector", projectId: PROJECT_ID });
-      expect(Object.keys(agent.inputSchema?.properties ?? {})).toEqual(["users", "world"]);
-      expect(agent.parameters).toEqual([WORLD]);
-      expect(agent.fixtureTypes).toEqual([USERS]);
+      expect(agent.inputSchema?.properties).toEqual({});
+      expect(agent.parameters).toEqual([]);
     });
   });
 });
@@ -292,7 +282,7 @@ describe("given blocks the editor has not saved", () => {
 describe("given a saved typed connector whose code defaults tier and takes a users list", () => {
   describe("when a run reads what it declares", () => {
     /** @scenario "A typed connector's run gets no defaults from the platform" */
-    it("declares tier and users with no default and no fixture type", async () => {
+    it("declares tier and users with no default", async () => {
       const users = { type: "array", items: { $ref: "#/$defs/User" }, default: [] };
       const tier = { type: "string", enum: ["free", "gold"], default: "free" };
       const fixture = setup({
@@ -321,7 +311,6 @@ describe("given a saved typed connector whose code defaults tier and takes a use
         { name: "tier", type: "string", options: ["free", "gold"] },
         { name: "users" },
       ]);
-      expect(state?.fixtureTypes).toEqual([]);
     });
   });
 });

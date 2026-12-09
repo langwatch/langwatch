@@ -1,6 +1,6 @@
 /**
  * An agent's setup inputs as one object schema, one top-level property per input (ADR-226).
- * Fixture types are `$defs` entities, as pydantic and zod emit them, so they read back unchanged.
+ * Entity inputs are `$defs` schemas, as pydantic and zod emit them, so they read back unchanged.
  * @see modules/agent/specs/agent-input-schema.feature
  */
 
@@ -8,9 +8,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import type { ConnectedParameterDefinition } from "./connected.ts";
-import type { ConnectorFixtureType, FixtureJsonSchema } from "./connector.ts";
-
-const DEFS_POINTER = "#/$defs/";
+import type { FixtureJsonSchema } from "./connector.ts";
 
 /** A link to an entity schema in `$defs`; never a value link, which lives in values. */
 export type InputSchemaReference = { $ref: string };
@@ -63,26 +61,17 @@ export function registeredInputSchemaOf(config: unknown): RegisteredInputSchema 
 }
 
 /**
- * One input schema from today's declarations: fixture types first, in the order declared, then
- * the scalar parameters. A secret is never an agent input, and a repeated name keeps the first.
+ * One input schema from the scalar parameters an agent declares. A secret is never an agent
+ * input, and a repeated name keeps the first.
  */
 export function agentInputSchemaOf({
   parameters = [],
-  fixtureTypes = [],
 }: {
   parameters?: readonly ConnectedParameterDefinition[];
-  fixtureTypes?: readonly ConnectorFixtureType[];
 }): AgentInputSchema {
   const names = new Set<string>();
   const properties: [string, AgentInputProperty][] = [];
-  const defs: [string, FixtureJsonSchema][] = [];
   const required: string[] = [];
-  for (const { name, list, description, schema } of fixtureTypes) {
-    if (names.has(name)) continue;
-    names.add(name);
-    defs.push([name, schema]);
-    properties.push([name, entityProperty({ name, list, description })]);
-  }
   for (const parameter of parameters) {
     if (parameter.secret === true || names.has(parameter.name)) continue;
     names.add(parameter.name);
@@ -94,7 +83,6 @@ export function agentInputSchemaOf({
     type: "object",
     properties: Object.fromEntries(properties),
     ...(required.length > 0 ? { required } : {}),
-    ...(defs.length > 0 ? { $defs: Object.fromEntries(defs) } : {}),
   };
 }
 
@@ -118,37 +106,6 @@ export function inputSchemaParameters(schema: AgentInputSchema): ConnectedParame
       ];
     },
   );
-}
-
-/** The entity inputs, as the fixture types they were declared as; a dangling `$ref` reads none. */
-export function inputSchemaFixtureTypes(schema: AgentInputSchema): ConnectorFixtureType[] {
-  const defs = schema.$defs ?? {};
-  return Object.entries(schema.properties).flatMap(([name, node]): ConnectorFixtureType[] => {
-    const entity = inputKindOf(node);
-    if (entity.kind === "scalar" || !entity.ref.startsWith(DEFS_POINTER)) return [];
-    const key = entity.ref.slice(DEFS_POINTER.length);
-    const defined = Object.hasOwn(defs, key) ? defs[key] : undefined;
-    if (!defined) return [];
-    const { description } = node;
-    return [
-      {
-        name,
-        list: entity.list,
-        ...(description === undefined ? {} : { description }),
-        schema: defined,
-      },
-    ];
-  });
-}
-
-function entityProperty({
-  name,
-  list,
-  description,
-}: Pick<ConnectorFixtureType, "name" | "list" | "description">): AgentInputProperty {
-  const reference: InputSchemaReference = { $ref: `${DEFS_POINTER}${name}` };
-  const described = description === undefined ? {} : { description };
-  return list ? { type: "array", ...described, items: reference } : { ...reference, ...described };
 }
 
 function scalarProperty({

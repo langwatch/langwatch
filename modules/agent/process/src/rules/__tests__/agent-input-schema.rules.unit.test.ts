@@ -5,17 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { declaredAgentParameters, readAgentInputSchema } from "../agent-view.rules.ts";
 
-const CALL_BLOCK = {
-  language: "python",
-  code: "def execute(input):\n    return {'reply': 'hi'}\n",
-} as const;
-
 const WORLD = { name: "world", defaultValue: "busy", options: ["busy", "quiet"] };
-const USERS_SCHEMA = {
-  type: "object",
-  properties: { role: { type: "string", default: "MEMBER" } },
-};
-const ACCOUNT_SCHEMA = { type: "object", properties: { plan: { type: "string" } } };
 
 describe("readAgentInputSchema", () => {
   describe("given a connected agent registered with a required region and a tier with options", () => {
@@ -39,35 +29,6 @@ describe("readAgentInputSchema", () => {
         },
         required: ["region"],
       });
-    });
-  });
-
-  describe("given a connector with a list fixture type, a single one and a run parameter", () => {
-    /** @scenario "A Scenario Connector's fixture types and run parameters read as one input schema" */
-    it("refers to each entity in $defs, fixture types first", () => {
-      const schema = readAgentInputSchema({
-        type: "connector",
-        config: {
-          call: CALL_BLOCK,
-          runParameters: [WORLD],
-          fixtureTypes: [
-            { name: "users", list: true, schema: USERS_SCHEMA },
-            { name: "account", list: false, description: "The merchant", schema: ACCOUNT_SCHEMA },
-          ],
-        },
-      });
-
-      expect(Object.keys(schema.properties)).toEqual(["users", "account", "world"]);
-      expect(schema.properties.users).toEqual({
-        type: "array",
-        items: { $ref: "#/$defs/users" },
-      });
-      expect(schema.properties.account).toEqual({
-        $ref: "#/$defs/account",
-        description: "The merchant",
-      });
-      expect(schema.properties.world).toEqual({ default: "busy", enum: ["busy", "quiet"] });
-      expect(schema.$defs).toEqual({ users: USERS_SCHEMA, account: ACCOUNT_SCHEMA });
     });
   });
 

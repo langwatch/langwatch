@@ -89,7 +89,6 @@ import type { AgentRepositories } from "../repositories/agent.repositories.ts";
 import { agentPlatformUrl } from "../rules/agent-platform-url.rules.ts";
 import {
   agentWithResolvedFields,
-  declaredAgentFixtureTypes,
   declaredAgentParameters,
   readAgentInputSchema,
 } from "../rules/agent-view.rules.ts";
@@ -678,7 +677,6 @@ export class AgentModule implements AgentApi {
       hostLabel: agent.hostLabel ?? null,
       lastSeenAt: agent.lastSeenAt ?? null,
       parameters: declaredAgentParameters(agent),
-      fixtureTypes: declaredAgentFixtureTypes(agent),
       inputSchema: readAgentInputSchema(agent),
       ...this.#presence.agentPresenceView({
         agent,

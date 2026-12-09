@@ -13,7 +13,9 @@ from __future__ import annotations
 import inspect
 import traceback
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal, Optional, TypedDict
+
+from pydantic import BaseModel, Field
 
 from .schema import (
     AgentSignature,
@@ -24,6 +26,18 @@ from .schema import (
     merge_parameters,
 )
 
+# The names a block may use with no import (the run-time prelude in scenario-child's
+# connector-block.rules.ts is the same list). Globals here, not a source line, so a
+# reported line is the user's own.
+BLOCK_GLOBALS: dict[str, Any] = {
+    "Any": Any,
+    "Literal": Literal,
+    "Optional": Optional,
+    "TypedDict": TypedDict,
+    "BaseModel": BaseModel,
+    "Field": Field,
+}
+
 
 class _NoAgentCall:
     """A block's first parameter is never an `AgentCall`: `input` is the platform's dict."""
@@ -31,7 +45,9 @@ class _NoAgentCall:
 
 def block_class(scope: Mapping[str, Any]) -> type | None:
     """The class the code runner calls: the first one that defines `__call__` itself."""
-    for value in list(scope.values()):
+    for name, value in list(scope.items()):
+        if BLOCK_GLOBALS.get(name) is value:
+            continue
         if inspect.isclass(value) and callable(value.__dict__.get("__call__")):
             return value
     return None
@@ -126,7 +142,7 @@ def _read_block(
 ) -> tuple[AgentSignature, dict[str, Any]] | dict[str, Any]:
     """The block's signature and input schema, or why not, with its line where known."""
     filename = f"<{kind} block>"
-    scope: dict[str, Any] = {"__name__": f"connector_{kind}"}
+    scope: dict[str, Any] = {"__name__": f"connector_{kind}", **BLOCK_GLOBALS}
     try:
         exec(compile(code, filename, "exec", dont_inherit=True), scope)  # noqa: S102 — the sandbox imports the user's own block
     except SyntaxError as error:

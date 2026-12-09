@@ -5,7 +5,7 @@ import { CONNECTOR_SECRET_NAMES_MAX } from "@langwatch/agent-contract";
 import { describe, expect, it } from "vitest";
 
 import { checkConnectorForm, formFromAgent } from "../connector-form.ts";
-import { CALL_STARTER } from "../connector-starters.ts";
+import { CALL_STARTER, SETUP_STARTER, TEARDOWN_STARTER } from "../connector-starters.ts";
 
 describe("formFromAgent", () => {
   describe("given a saved config the schema now refuses", () => {
@@ -43,58 +43,67 @@ describe("formFromAgent", () => {
   });
 });
 
+describe("formFromAgent without setup or teardown", () => {
+  /** @scenario "Setup and teardown are always there as pass-throughs" */
+  it("seeds the pass-through starters", () => {
+    const form = formFromAgent({
+      name: "Shop connector",
+      config: { call: { language: "python", code: "call()" }, secretNames: [] },
+    });
+
+    expect(form.setupCode).toBe(SETUP_STARTER);
+    expect(form.teardownCode).toBe(TEARDOWN_STARTER);
+  });
+});
+
 describe("checkConnectorForm", () => {
   const call = { language: "python", code: "call()" };
 
-  describe("given a saved connector's run parameters", () => {
-    /** @scenario "Saving an agent editor without touching its run parameters keeps the stored list" */
-    it("leaves runParameters out of the config, so the stored list is kept", () => {
+  describe("given the setup and teardown are still the pass-through starters", () => {
+    /** @scenario "An untouched setup or teardown does not run" */
+    it("saves neither block, so a run starts no sandbox for them", () => {
+      const check = checkConnectorForm(formFromAgent({ name: "New", config: { call } }));
+
+      expect(check).toEqual({ ok: true, config: { call, secretNames: [] } });
+    });
+
+    /** @scenario "An untouched setup or teardown does not run" */
+    it("saves a blank setup or teardown as absent too", () => {
+      const form = { ...formFromAgent({ name: "New", config: { call } }), setupCode: "  \n" };
+
+      expect(checkConnectorForm(form)).toEqual({ ok: true, config: { call, secretNames: [] } });
+    });
+  });
+
+  describe("given a setup or teardown the user wrote", () => {
+    /** @scenario "An untouched setup or teardown does not run" */
+    it("saves it", () => {
+      const setup = { language: "python", code: "setup()" };
+      const form = { ...formFromAgent({ name: "New", config: { call } }), setupCode: "setup()" };
+
+      expect(checkConnectorForm(form)).toEqual({
+        ok: true,
+        config: { call, setup, secretNames: [] },
+      });
+    });
+  });
+
+  describe("given a saved connector's run parameters and fixture types", () => {
+    /** @scenario "The connector editor form no longer carries run parameters or fixture types" */
+    it("neither reads nor saves them", () => {
       const saved = {
         name: "Shop connector",
-        config: { call, secretNames: [], runParameters: [{ name: "world" }] },
+        config: {
+          call,
+          secretNames: [],
+          runParameters: [{ name: "world" }],
+          fixtureTypes: [{ name: "users", schema: { type: "object", properties: {} } }],
+        },
       };
 
       const check = checkConnectorForm(formFromAgent(saved));
 
       expect(check).toEqual({ ok: true, config: { call, secretNames: [] } });
-    });
-  });
-
-  describe("given a connector's fixture types and derived input schema", () => {
-    const users = {
-      name: "users",
-      list: true,
-      description: "Shop users",
-      schema: {
-        type: "object",
-        properties: { role: { type: "string", default: "member" } },
-        required: [],
-      },
-    };
-    const saved = {
-      name: "Shop connector",
-      config: {
-        call,
-        secretNames: [],
-        fixtureTypes: [users],
-        fixturesDatasetId: "dataset_1",
-        inputSchema: { type: "object", properties: { tier: { type: "string" } } },
-        inputSchemaUsedBy: { tier: ["call"] },
-      },
-    };
-
-    /** @scenario "The connector editor form keeps a saved connector's fixture types" */
-    it("writes them back unchanged, since the editor shows them read only", () => {
-      const check = checkConnectorForm(formFromAgent(saved));
-
-      expect(check).toEqual({ ok: true, config: saved.config });
-    });
-
-    /** @scenario "The connector editor form keeps a saved connector's fixture types" */
-    it("saves no fixtureTypes key for a new connector that declares none", () => {
-      const check = checkConnectorForm(formFromAgent({ name: "New", config: { call } }));
-
-      expect(check.ok && "fixtureTypes" in check.config).toBe(false);
     });
   });
 });

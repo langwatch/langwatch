@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 import { agentFixture } from "../../app/__tests__/agent.fixture.ts";
 import {
   agentWithResolvedFields,
-  declaredAgentFixtureTypes,
   declaredAgentParameters,
   runParametersKeepingStored,
 } from "../agent-view.rules.ts";
@@ -43,28 +42,30 @@ const WORLD = {
   options: ["no-recent-traces", "busy-project"],
 };
 
+const HTTP_URL = "https://agent.test/chat";
+
 const CALL_BLOCK = {
   language: "python",
   code: "def execute(input):\n    return {'reply': 'hi'}\n",
 } as const;
 
 describe("declaredAgentParameters", () => {
-  describe("given a Scenario Connector whose config declares world", () => {
-    /** @scenario "A Scenario Connector declares run parameters in its config" */
-    it("reads world with its options and its default", () => {
-      const agent = agentFixture({
-        type: "connector",
-        config: { call: CALL_BLOCK, secretNames: [], runParameters: [WORLD] },
-      });
-
-      expect(declaredAgentParameters(agent)).toEqual([WORLD]);
+  describe("given a Scenario Connector whose stored config holds run parameters", () => {
+    /** @scenario "A Scenario Connector declares no run parameters in its config" */
+    it("declares none", () => {
+      expect(
+        declaredAgentParameters({
+          type: "connector",
+          config: { call: CALL_BLOCK, secretNames: [], runParameters: [WORLD] },
+        }),
+      ).toEqual([]);
     });
   });
 
   describe("given each authored agent type declaring world", () => {
     /** @scenario "Every authored agent type but voice reads its declared parameters from its config" */
     it.each([
-      { type: "http", config: { url: "https://agent.test/chat", runParameters: [WORLD] } },
+      { type: "http", config: { url: HTTP_URL, runParameters: [WORLD] } },
       {
         type: "code",
         config: {
@@ -108,9 +109,9 @@ describe("declaredAgentParameters", () => {
     it("drops that entry and keeps the rest", () => {
       expect(
         declaredAgentParameters({
-          type: "connector",
+          type: "http",
           config: {
-            call: CALL_BLOCK,
+            url: HTTP_URL,
             runParameters: [{ name: "not a name" }, { name: "world", defaultValue: "busy" }],
           },
         }),
@@ -126,9 +127,9 @@ describe("declaredAgentParameters", () => {
     ])("drops the entry holding $shape and keeps the rest", ({ defaultValue }) => {
       expect(
         declaredAgentParameters({
-          type: "connector",
+          type: "http",
           config: {
-            call: CALL_BLOCK,
+            url: HTTP_URL,
             runParameters: [{ name: "customers", defaultValue }, WORLD],
           },
         }),
@@ -154,8 +155,8 @@ describe("declaredAgentParameters", () => {
     it("declares none", () => {
       expect(
         declaredAgentParameters({
-          type: "connector",
-          config: { call: CALL_BLOCK, runParameters: {} },
+          type: "http",
+          config: { url: HTTP_URL, runParameters: {} },
         }),
       ).toEqual([]);
     });
@@ -183,41 +184,6 @@ describe("runParametersKeepingStored", () => {
       const incoming = { call: CALL_BLOCK, secretNames: [], runParameters: [] };
 
       expect(runParametersKeepingStored({ stored, incoming })).toEqual(incoming);
-    });
-  });
-});
-
-describe("declaredAgentFixtureTypes", () => {
-  const users = {
-    name: "users",
-    list: true,
-    schema: { type: "object", properties: { role: { type: "string", default: "MEMBER" } } },
-  };
-
-  describe("given a stored connector config with readable, unreadable, repeated and clashing types", () => {
-    /** @scenario "A connector's declared fixture types are read per entry" */
-    it("returns only the readable one", () => {
-      const config = {
-        call: { language: "python", code: "def execute(input):\n    return {}\n" },
-        runParameters: [{ name: "world" }],
-        fixtureTypes: [
-          users,
-          { name: "broken", list: "yes", schema: { type: "object" } },
-          { ...users, description: "a second users" },
-          { name: "world", list: false, schema: { type: "object" } },
-        ],
-      };
-
-      expect(declaredAgentFixtureTypes({ type: "connector", config })).toEqual([users]);
-    });
-  });
-
-  describe("given an agent that is not a connector", () => {
-    /** @scenario "A connector's declared fixture types are read per entry" */
-    it("declares none, whatever its config holds", () => {
-      expect(
-        declaredAgentFixtureTypes({ type: "code", config: { fixtureTypes: [users] } }),
-      ).toEqual([]);
     });
   });
 });

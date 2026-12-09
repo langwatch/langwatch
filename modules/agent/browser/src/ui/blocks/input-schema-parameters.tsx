@@ -13,11 +13,6 @@ import { inputSchemaRows, type InputSchemaRow } from "../../model/input-schema-r
 
 const COLUMNS = ["Name", "Type", "Options", "Default"] as const;
 
-/** Names, not labels: sentence case reads calmer than the table's all-caps header here. */
-const SENTENCE_CASE_HEADERS = {
-  "& thead th": { textTransform: "none", letterSpacing: "normal" },
-} as const;
-
 const DEFAULT_EMPTY = (
   <Text fontSize="sm" color="fg.muted">
     This agent declares no run parameters.
@@ -51,53 +46,51 @@ export function InputSchemaParameters({
   if (rows.length === 0) return empty;
 
   return (
-    <Box css={SENTENCE_CASE_HEADERS}>
-      <ListTable density="compact" scroll="x" scrollLabel="Parameters">
-        <ListTable.Header>
-          <ListTable.Row>
-            {expandable && <ListTable.ColumnHeader label="Fields" width="40px" />}
-            {COLUMNS.map((column) => (
-              <ListTable.ColumnHeader key={column}>{column}</ListTable.ColumnHeader>
-            ))}
-            {usedBy && <ListTable.ColumnHeader>Used by</ListTable.ColumnHeader>}
-          </ListTable.Row>
-        </ListTable.Header>
-        <ListTable.Body>
-          {rows.map((row) => {
-            const isOpen = open.has(row.name);
-            const panelId = `input-schema-fields-${row.name}`;
-            return (
-              <Fragment key={row.name}>
-                <ListTable.Row expanded={isOpen}>
-                  {expandable &&
-                    (row.fields.length > 0 ? (
-                      <ListTable.ExpandCell
-                        expanded={isOpen}
-                        onToggle={() => toggle(row.name)}
-                        label={`Fields of ${row.name}`}
-                        panelId={panelId}
-                      />
-                    ) : (
-                      <ListTable.Cell />
-                    ))}
-                  <RowCells row={row} />
-                  {usedBy && (
-                    <ListTable.Cell tone={usedBy[row.name] ? "default" : "muted"}>
-                      {usedBy[row.name] ?? "none"}
-                    </ListTable.Cell>
-                  )}
-                </ListTable.Row>
-                {isOpen && (
-                  <ListTable.SpanRow columns={columnCount} id={panelId}>
-                    <FieldsTable name={row.name} fields={row.fields} />
-                  </ListTable.SpanRow>
+    <ListTable density="compact" headerCase="sentence" scroll="x" scrollLabel="Parameters">
+      <ListTable.Header>
+        <ListTable.Row>
+          {expandable && <ListTable.ColumnHeader label="Fields" width="40px" />}
+          {COLUMNS.map((column) => (
+            <ListTable.ColumnHeader key={column}>{column}</ListTable.ColumnHeader>
+          ))}
+          {usedBy && <ListTable.ColumnHeader>Used by</ListTable.ColumnHeader>}
+        </ListTable.Row>
+      </ListTable.Header>
+      <ListTable.Body>
+        {rows.map((row) => {
+          const isOpen = open.has(row.name);
+          const panelId = `input-schema-fields-${row.name}`;
+          return (
+            <Fragment key={row.name}>
+              <ListTable.Row expanded={isOpen}>
+                {expandable &&
+                  (row.fields.length > 0 ? (
+                    <ListTable.ExpandCell
+                      expanded={isOpen}
+                      onToggle={() => toggle(row.name)}
+                      label={`Fields of ${row.name}`}
+                      panelId={panelId}
+                    />
+                  ) : (
+                    <ListTable.Cell />
+                  ))}
+                <RowCells row={row} />
+                {usedBy && (
+                  <ListTable.Cell tone={usedBy[row.name] ? "default" : "muted"}>
+                    {usedBy[row.name] ?? "none"}
+                  </ListTable.Cell>
                 )}
-              </Fragment>
-            );
-          })}
-        </ListTable.Body>
-      </ListTable>
-    </Box>
+              </ListTable.Row>
+              {isOpen && (
+                <ListTable.SpanRow columns={columnCount} id={panelId}>
+                  <FieldsTable name={row.name} fields={row.fields} />
+                </ListTable.SpanRow>
+              )}
+            </Fragment>
+          );
+        })}
+      </ListTable.Body>
+    </ListTable>
   );
 }
 
@@ -105,7 +98,12 @@ export function InputSchemaParameters({
 function FieldsTable({ name, fields }: { name: string; fields: readonly InputSchemaRow[] }) {
   return (
     <Box paddingLeft={10} paddingRight={3} paddingY={2} data-testid={`input-schema-fields-${name}`}>
-      <ListTable density="compact" scroll="x" scrollLabel={`Fields of ${name}`}>
+      <ListTable
+        density="compact"
+        headerCase="sentence"
+        scroll="x"
+        scrollLabel={`Fields of ${name}`}
+      >
         <ListTable.Header>
           <ListTable.Row>
             {COLUMNS.map((column) => (

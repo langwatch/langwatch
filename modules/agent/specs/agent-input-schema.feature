@@ -11,10 +11,8 @@ Feature: An agent's setup inputs read as one input schema
 
   Background: how today's declarations map.
     A scalar run parameter is a property with its type, description, default and options
-    (as "enum"); a required one is listed in "required". A connector's fixture type is an
-    entity schema in "$defs", named after the type, which its property refers to with "$ref":
-    directly for a single entity, as "items" of an array for a list. The type's description
-    sits on the property. Fixture types come first, in the order declared.
+    (as "enum"); a required one is listed in "required". A connected agent or typed connector
+    may also register entity schemas in "$defs", which its properties refer to with "$ref".
 
   @unit
   Scenario: A connected agent's registered parameters read as one input schema
@@ -23,15 +21,6 @@ Feature: An agent's setup inputs read as one input schema
     Then it is one object schema with "region" and "tier" as properties
     And "region" is listed as required
     And "tier" lists its options as "enum"
-
-  @unit
-  Scenario: A Scenario Connector's fixture types and run parameters read as one input schema
-    Given a connector declaring a list fixture type "users", a single fixture type "account" and a run parameter "world"
-    When its input schema is read
-    Then "users" is an array whose items refer to the "users" entity in "$defs"
-    And "account" refers to the "account" entity in "$defs"
-    And "world" is a scalar property after them
-    And each fixture type's schema sits in "$defs" as stored
 
   @unit
   Scenario: An authored agent's run parameters read as one input schema
@@ -47,9 +36,9 @@ Feature: An agent's setup inputs read as one input schema
 
   @unit
   Scenario: Declarations read back unchanged through the input schema
-    Given run parameters and fixture types as an agent declares them today
+    Given run parameters as an agent declares them today
     When they are mapped into an input schema and read back
-    Then the parameters and fixture types are the same as declared
+    Then the parameters are the same as declared
 
   @unit
   Scenario: Register stores the input schema and its hash as the SDK sent them

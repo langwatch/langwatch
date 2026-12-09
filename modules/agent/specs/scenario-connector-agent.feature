@@ -5,7 +5,7 @@ Feature: Scenario Connector agent
 
   @integration
   Scenario: A connector agent is created through the agent REST API
-    Given a call block, a setup block, a teardown block, two secret names and a fixture type
+    Given a call block, a setup block, a teardown block and two secret names
     When a connector agent is created through POST /api/v1/agents
     Then it answers 201 with type "connector" and the config as sent
     And a read of the agent answers the same config
@@ -42,63 +42,21 @@ Feature: Scenario Connector agent
 
   @unit
   Scenario: A connector config keeps every field it is saved with
-    Given a connector config with setup, call, teardown, secret names, fixture types and a timeout
+    Given a connector config with setup, call, teardown, secret names and a timeout
     When it is parsed for the connector agent type
     Then every field is kept
 
-  # Fixture types (decision 2026-12-02, scenario params as fixtures): each schema's defaults are the
-  # factory that fills the fields a scenario leaves out. They replace the fixtures dataset.
-  Rule: Fixture types a connector declares
+  @unit
+  Scenario: A stored connector config with a fixtures dataset still parses and keeps it
+    Given a connector config stored with a fixturesDatasetId
+    When it is read
+    Then the fixturesDatasetId is kept, so a save writes it back unchanged
 
-    @unit
-    Scenario: A connector declares fixture entity types, each with a JSON Schema
-      Given a connector config declaring a "users" list type and a "project" single type
-      When it is parsed
-      Then both types are kept with their names, list flags, descriptions and schemas
-
-    @unit
-    Scenario: A fixture schema uses only the supported JSON Schema keywords
-      Given a fixture schema with a keyword outside type, description, default, enum, properties, required and items
-      And other schemas with properties on a non-object, items on a non-array, a required name they do not list, or more than 8 levels
-      When the config is parsed
-      Then it is refused
-
-    @unit
-    Scenario: A fixture schema's default fits its own schema
-      Given a fixture schema whose "role" default is a number where the schema says string
-      When the config is parsed
-      Then it is refused at that default
-
-    @unit
-    Scenario: A fixture type cannot share a name with a run parameter
-      Given a connector config declaring "users" as both a run parameter and a fixture type
-      When it is parsed
-      Then it is refused
-
-    @unit
-    Scenario: A connector declares at most 20 fixture types and 64 KiB of them
-      Given a connector config with 21 fixture types, or fixture types over 64 KiB together, or two of one name
-      When it is parsed
-      Then it is refused
-
-    @unit
-    Scenario: Filling a fixture copies at most 64 KiB of defaults
-      Given a fixture type whose nested list defaults multiply as they fill
-      When the config is parsed, or a fixture is filled from that type
-      Then it is refused once the copied defaults pass 64 KiB, before the fill is built
-
-    @unit
-    Scenario: A stored connector config with a fixtures dataset still parses and keeps it
-      Given a connector config stored with a fixturesDatasetId
-      When it is read
-      Then the fixturesDatasetId is kept, so a save writes it back unchanged
-
-    @unit
-    Scenario: A connector's declared fixture types are read per entry
-      Given a stored connector config with one readable fixture type, one unreadable, one repeated and one named like a run parameter
-      When its declared fixture types are read
-      Then only the readable one is returned
-      And an agent that is not a connector declares none
+  @unit
+  Scenario: A connector config declares no run parameters or fixture types
+    Given a connector config stored with run parameters and fixture types
+    When it is parsed for the connector agent type
+    Then neither is kept, since a connector's inputs come from its blocks' typed code
 
   # The editor (ADR-194 phase 2) sits behind the release_scenario_connector_steps flag, which runs
   # check too; on by default, kept as an operator's kill switch.
@@ -127,7 +85,7 @@ Feature: Scenario Connector agent
     @integration
     Scenario: A user writes a connector's blocks, picks its secrets and timeout, and creates it
       Given a project with the secrets SHOP_ADMIN_KEY and OTHER_KEY
-      When a user names a new connector, writes its call block, adds a setup and a teardown block
+      When a user names a new connector and writes its call, setup and teardown blocks
       And picks SHOP_ADMIN_KEY and a 30 second timeout
       And creates it
       Then a connector agent is created with that call, setup and teardown code
@@ -135,9 +93,9 @@ Feature: Scenario Connector agent
 
     @integration
     Scenario: Reopening a connector loads its saved config
-      Given a saved connector with setup, call and teardown code, a secret, a fixture type and a timeout
+      Given a saved connector with setup, call and teardown code, a secret and a timeout
       When a user opens it from the Agents page
-      Then the editor shows each block's code, the picked secret, the fixture type read only and the timeout
+      Then the editor shows each block's code, the picked secret and the timeout
       And saving it unchanged updates the agent with the same config
 
     @integration
@@ -148,11 +106,10 @@ Feature: Scenario Connector agent
       And saving it writes the fixturesDatasetId back unchanged
 
     @unit
-    Scenario: The connector editor form keeps a saved connector's fixture types
-      Given a saved connector with fixture types
+    Scenario: The connector editor form no longer carries run parameters or fixture types
+      Given a saved connector stored with run parameters and fixture types
       When its editor form is seeded from it and saved
-      Then the save writes the stored fixture types back unchanged
-      And a new connector with none saves no fixtureTypes key
+      Then the save writes neither run parameters nor fixture types
 
     @unit
     Scenario: Reopening a connector whose saved config no longer parses keeps its blocks
@@ -187,19 +144,48 @@ Feature: Scenario Connector agent
 
     @integration
     Scenario: Every block collapses to its title, Call open by default
-      Given a saved connector with a setup block and no teardown block
+      Given a saved connector with a written setup block and no teardown block
       When a user opens it in the connector editor
-      Then each block shows its step, name and purpose on one header row, its actions on the right
-      And Setup shows collapsed and Call shows open with its code
-      And Call has no Remove action
-      And opening Setup shows its code preview and collapsing Call hides its code
+      Then each block shows its step, name and purpose on one header row, with Edit and a collapse chevron
+      And Call and the written Setup show open with their code, and Teardown shows collapsed
+      And opening Teardown shows its starter and collapsing Call hides its code
+
+    @unit
+    @integration
+    Scenario: A trimmed preview says how many lines are hidden and expands in place
+      Given a saved connector whose call block has imports above its __call__ and more lines below it
+      When a user opens it in the connector editor
+      Then the call block's preview shows a row "Show N lines above" and a row "Show N more lines"
+      And each row names the call block in its accessible name
+      When the user clicks "Show N lines above"
+      Then those lines appear in place above the snippet and that row is gone
+      And the row below is still there until it is clicked too
+      And a block that fits its preview shows neither row
+      And editing the block's code folds the preview back to its trimmed window
 
     @integration
-    Scenario: A block not added offers only its Add action
-      Given a saved connector with a setup block and no teardown block
+    Scenario: Clicking a block's code opens its editor
+      Given a saved connector with a call block
+      When a user clicks the call block's code
+      Then the call block's code editor opens, the same as its Edit action
+      But clicking the preview's Copy button does not open the editor
+      And selecting text in the code does not open the editor
+
+    @integration
+    Scenario: Setup and teardown are always there as pass-throughs
+      Given a saved connector with no teardown block
       When a user opens it in the connector editor
-      Then Teardown shows its title and an "Add teardown" action
-      And no "Added" or "Not added" badge is shown
+      Then Teardown shows its pass-through starter code with an Edit action
+      And no block offers an Add or a Remove action
+      And a new connector starts Setup and Teardown on their pass-through starters, typed per block
+
+    @unit
+    @integration
+    Scenario: An untouched setup or teardown does not run
+      Given a connector whose setup and teardown are still their pass-through starters, or blank
+      When it is saved
+      Then the stored config has no setup and no teardown block, so a run starts no sandbox for them
+      And a setup or teardown the user wrote is saved as written
 
     # Parameters come from the blocks' typed code (ADR-226): the editor shows them, never edits them.
     @integration
@@ -220,12 +206,20 @@ Feature: Scenario Connector agent
       And the parameters read last are still listed
 
     @integration
-    Scenario: A legacy connector's parameters show read-only
-      Given a saved connector with a run parameter "tier" with options gold and silver, a list fixture type "users" and blocks that take only input
-      When a user opens it in the connector editor
-      Then the Parameters section lists "users" as a list of objects and "tier" with its options, read only
-      And it says they were declared in the old editor and that adding types in code changes them
-      And saving without an edit writes the fixture types back as stored and leaves the run parameters out, so the stored list is kept
+    Scenario: A code error with no earlier parameters says only the error
+      Given a user writing a new connector whose blocks have declared no parameters yet
+      When they close the code editor on a block with a code error
+      Then an error above the parameters names the block and line, with a "Fix in editor" action
+      And it does not say that the last parameters read are shown
+      And the section does not say there are no parameters yet
+
+    @unit
+    Scenario: A block can use Literal and BaseModel without importing them
+      Given a block that uses Any, Literal, Optional, TypedDict, BaseModel and Field with no import
+      When its parameters are derived
+      Then the derive reads them, and an error in the block names the user's own line
+      And at run time the block runs, its traceback lines the user's own
+      And a block that imports them itself still works
 
     @integration
     Scenario: No hand-written schema editor
@@ -268,8 +262,16 @@ Feature: Scenario Connector agent
     Scenario: An untyped block runs as before
       Given a block whose __call__ takes only input
       When it runs
-      Then the code runner gets the block's code unchanged, line for line, with the typed-block check after it
+      Then the code runner gets the block's code unchanged after one prelude line, with the typed-block check after it
       And that check leaves the block as written without importing the SDK
+
+    # The code runner starts a fresh interpreter for every derive and block run, so the whole SDK
+    # (its tracing, REST client and prompts) once took 7 to 10 s to import and ran a derive out of time.
+    @unit
+    Scenario: Reading a typed block imports only the SDK's connector code
+      Given a fresh interpreter
+      When it imports the SDK's connector block module
+      Then no tracing, REST client, prompt or connected-agent client module is imported
 
     @unit
     Scenario: Saving typed blocks stores the merged schema
@@ -305,11 +307,10 @@ Feature: Scenario Connector agent
       Then the last input schema is kept and the config flags that the derive timed out
 
     @unit
-    Scenario: A legacy connector keeps its declared parameters
-      Given a connector whose blocks take only input, with run parameters and fixture types
+    Scenario: A connector whose blocks take only input declares no inputs
+      Given a connector whose blocks take only input
       When it is saved
-      Then no input schema is stored and its run parameters and fixture types are kept
-      And the agent's input schema reads from them
+      Then no input schema is stored and the agent declares no inputs
 
     @unit
     Scenario: The editor derives the schema of blocks it has not saved
@@ -322,4 +323,4 @@ Feature: Scenario Connector agent
       Given a saved typed connector whose code defaults tier to "free" and takes a users list
       When a run reads what it declares
       Then tier and users are declared with their types and options but no default
-      And no fixture type is declared, so only the block's code fills what the scenario left out
+      And only the block's code fills what the scenario left out

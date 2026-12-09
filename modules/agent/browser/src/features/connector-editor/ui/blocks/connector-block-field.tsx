@@ -8,12 +8,12 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
+import { type MouseEvent, useState } from "react";
 
-import { previewWindow } from "../../model/connector-code-preview.ts";
+import { expandLabel, previewWindow } from "../../model/connector-code-preview.ts";
 import { BLOCK_TITLE_BY_KIND } from "../../model/connector-parameters.ts";
-import type { ConnectorBlockKind } from "../../model/connector-starters.ts";
+import { isUntouchedBlock, type ConnectorBlockKind } from "../../model/connector-starters.ts";
 
 /** A block's place in the run, so the numbers read as the order blocks run in. */
 const STEP_BY_KIND: Record<ConnectorBlockKind, number> = { setup: 1, call: 2, teardown: 3 };
@@ -24,52 +24,17 @@ const PURPOSE_BY_KIND: Record<ConnectorBlockKind, string> = {
   teardown: "Cleans up after the run",
 };
 
-/** About six lines of code: enough to recognise a block, short enough to keep the drawer calm. */
-const PREVIEW_MAX_HEIGHT = "132px";
+/** Caps an opened-up block, so a long block scrolls instead of stretching the drawer. */
+const EXPANDED_MAX_HEIGHT = "420px";
 
 type ConnectorBlockFieldProps = {
   kind: ConnectorBlockKind;
-  code: string | null;
-  isOptional: boolean;
+  code: string;
   error: string | undefined;
   /** The line of this block's code the latest read of the parameters failed on. */
   errorLine?: number | undefined;
-  onAdd: () => void;
-  onRemove: () => void;
   onEdit: () => void;
 };
-
-/**
- * One block on one header row: its step, name and purpose, with its actions on the right. Call
- * opens by default, a freshly added block opens, a saved optional one stays closed, and any block
- * opens on an error. A block not added offers only its Add action.
- */
-export function ConnectorBlockField(props: ConnectorBlockFieldProps) {
-  const { kind, code, isOptional, onAdd } = props;
-  // The block's own state, so a freshly added block opens while a saved optional one stays closed.
-  const [openChoice, setOpenChoice] = useState(!isOptional);
-  if (isOptional && code === null) {
-    return (
-      <HStack gap={3} justify="space-between" data-testid={`connector-block-${kind}`}>
-        <BlockHeading kind={kind} />
-        <Button
-          size="xs"
-          variant="outline"
-          aria-label={`Add ${kind}`}
-          onClick={() => {
-            setOpenChoice(true);
-            onAdd();
-          }}
-        >
-          <Plus size={14} /> Add
-        </Button>
-      </HStack>
-    );
-  }
-  return (
-    <AddedBlock {...props} code={code ?? ""} isOpen={openChoice} onOpenChange={setOpenChoice} />
-  );
-}
 
 function BlockHeading({ kind }: { kind: ConnectorBlockKind }) {
   return (
@@ -94,29 +59,121 @@ function BlockHeading({ kind }: { kind: ConnectorBlockKind }) {
   );
 }
 
-function AddedBlock({
+/** A slim full-width row above or below the snippet that opens the lines hidden on that side. */
+function ExpandRow({
+  hidden,
+  side,
+  kind,
+  onClick,
+}: {
+  hidden: number;
+  side: "above" | "below";
+  kind: ConnectorBlockKind;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="2xs"
+      width="full"
+      justifyContent="flex-start"
+      color="fg.muted"
+      fontWeight="normal"
+      aria-label={`${expandLabel({ hidden, side })} in ${kind} code`}
+      onClick={onClick}
+    >
+      {side === "above" ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+      {expandLabel({ hidden, side })}
+    </Button>
+  );
+}
+
+/**
+ * The block's trimmed code with GitHub-style expand rows, and a click on the code opens the editor.
+ * Keyed by the code at the call site, so a changed or saved block starts trimmed again.
+ */
+function BlockPreview({
   kind,
   code,
-  isOptional,
+  errorLine,
+  onEdit,
+}: Pick<ConnectorBlockFieldProps, "kind" | "code" | "errorLine" | "onEdit">) {
+  const [showAbove, setShowAbove] = useState(false);
+  const [showBelow, setShowBelow] = useState(false);
+  const preview = previewWindow({ code, errorLine, showAbove, showBelow });
+  const isExpanded = showAbove || showBelow;
+
+  // Copy and the expand rows are buttons; a drag-select ends in a click too. Neither opens it.
+  const openEditorOnCodeClick = (event: MouseEvent<HTMLElement>) => {
+    if ((event.target as HTMLElement).closest("button")) return;
+    if (window.getSelection()?.toString()) return;
+    onEdit();
+  };
+
+  return (
+    <Box minWidth={0}>
+      {preview.hiddenAbove > 0 && (
+        <ExpandRow
+          hidden={preview.hiddenAbove}
+          side="above"
+          kind={kind}
+          onClick={() => setShowAbove(true)}
+        />
+      )}
+      <Box
+        data-testid={`connector-block-code-${kind}`}
+        cursor="pointer"
+        borderRadius="md"
+        _hover={{ outline: "1px solid", outlineColor: "border.emphasized" }}
+        onClick={openEditorOnCodeClick}
+      >
+        <CodePreview
+          code={preview.code}
+          firstLine={preview.firstLine}
+          copyText={code}
+          {...(errorLine ? { highlightLine: errorLine } : {})}
+          language="python"
+          filename={`${kind}.py`}
+          lineNumbers
+          compact
+          {...(isExpanded ? { maxHeight: EXPANDED_MAX_HEIGHT } : {})}
+        />
+      </Box>
+      {preview.hiddenBelow > 0 && (
+        <ExpandRow
+          hidden={preview.hiddenBelow}
+          side="below"
+          kind={kind}
+          onClick={() => setShowBelow(true)}
+        />
+      )}
+    </Box>
+  );
+}
+
+/**
+ * One block on one header row: its step, name and purpose, with Edit and a collapse chevron. Every
+ * block is always there. Call opens by default; Setup and Teardown open only once they hold more
+ * than their pass-through starter. Any block opens on an error.
+ */
+export function ConnectorBlockField({
+  kind,
+  code,
   error,
   errorLine,
-  onRemove,
   onEdit,
-  isOpen: isOpenChoice,
-  onOpenChange,
-}: Omit<ConnectorBlockFieldProps, "code" | "onAdd"> & {
-  code: string;
-  isOpen: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const isOpen = Boolean(error) || isOpenChoice;
+}: ConnectorBlockFieldProps) {
+  // Unset until the reader opens or closes the block, so a block seeded or written after mount
+  // still opens; once set, the reader's choice outlives edits to the code.
+  const [openChoice, setOpenChoice] = useState<boolean | undefined>(undefined);
+  const isOpen =
+    Boolean(error) || (openChoice ?? (kind === "call" || !isUntouchedBlock({ kind, code })));
   const title = BLOCK_TITLE_BY_KIND[kind];
-  const preview = previewWindow({ code, errorLine });
 
   return (
     <Collapsible.Root
       open={isOpen}
-      onOpenChange={({ open }) => onOpenChange(open)}
+      onOpenChange={({ open }) => setOpenChoice(open)}
       data-testid={`connector-block-${kind}`}
     >
       <HStack gap={3} justify="space-between">
@@ -125,17 +182,6 @@ function AddedBlock({
           <Button size="xs" variant="outline" aria-label={`Edit ${kind} code`} onClick={onEdit}>
             Edit
           </Button>
-          {isOptional && (
-            <Button
-              size="xs"
-              variant="ghost"
-              color="fg.muted"
-              aria-label={`Remove ${kind}`}
-              onClick={onRemove}
-            >
-              Remove
-            </Button>
-          )}
           <Collapsible.Trigger asChild>
             <IconButton size="xs" variant="ghost" aria-label={`${title} code`}>
               {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -145,19 +191,7 @@ function AddedBlock({
       </HStack>
       <Collapsible.Content>
         <VStack align="stretch" gap={2} paddingTop={2} paddingStart={5}>
-          <Box minWidth={0}>
-            <CodePreview
-              code={preview.code}
-              firstLine={preview.firstLine}
-              copyText={code}
-              {...(errorLine ? { highlightLine: errorLine } : {})}
-              language="python"
-              filename={`${kind}.py`}
-              lineNumbers
-              compact
-              maxHeight={PREVIEW_MAX_HEIGHT}
-            />
-          </Box>
+          <BlockPreview key={code} kind={kind} code={code} errorLine={errorLine} onEdit={onEdit} />
           {error && (
             <Text fontSize="sm" color="fg.error" role="alert">
               {error}
