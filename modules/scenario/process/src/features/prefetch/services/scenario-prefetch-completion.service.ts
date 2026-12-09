@@ -180,10 +180,6 @@ export class ScenarioPrefetchCompletionService {
       "Prefetch complete",
     );
 
-    const privateEndpointsHeaders = await this.options.modelParameters.privateEndpointsHeadersFor(
-      input.context.projectId,
-    );
-
     return this.successResult({
       context: input.context,
       target: input.target,
@@ -192,7 +188,9 @@ export class ScenarioPrefetchCompletionService {
       prepared,
       traceWait,
       runKey,
-      privateEndpointsHeaders,
+      privateEndpointsHeaders: await this.options.modelParameters.privateEndpointsHeadersFor(
+        input.context.projectId,
+      ),
     });
   }
 

@@ -25,6 +25,7 @@ import {
   type ModelProviderDeleteInput,
   type ModelProviderTestConnectionInput,
   type ModelProviderWriteInput,
+  type PrivateEndpointBindingWire,
 } from "@langwatch/model-provider-contract";
 import { nowInstant, toDate } from "@langwatch/time";
 
@@ -100,6 +101,7 @@ export class ModelProviderCommandService {
     const scopes = this.scopesForWrite(parsed, existing);
     await this.authorizeWrite(parsed.actorId, existing?.scopes, scopes);
     const organizationId = await this.resolveOrganizationId(parsed, existing, scopes);
+    const privateEndpoints = await this.bindingsOf(organizationId);
     const lineage = existing
       ? null
       : await this.lineages.lineageForCreate({ input: parsed, organizationId });
@@ -109,10 +111,15 @@ export class ModelProviderCommandService {
       scopes,
       organizationId,
       routingHandle,
+      privateEndpoints,
     });
     this.credentials.assertCanBeSwitchedOn({ provider, existing });
     // Before the write and outside any transaction: this asks the provider over the network.
-    const imported = await this.importModels({ provider, existing, organizationId });
+    const imported = await this.options.modelImport?.importIntoSave({
+      provider,
+      existing,
+      privateEndpoints,
+    });
     const saved = await this.saveProvider(imported?.provider ?? provider, lineage, routingHandle);
 
     await this.seedOnboardingDefaults(existing, saved);
@@ -217,9 +224,7 @@ export class ModelProviderCommandService {
 
     await this.options.connectionRateLimiter.assertAvailable({ organizationId });
 
-    const privateEndpoints = await this.options.privateEndpoints.bindingsForOrganization({
-      organizationId,
-    });
+    const privateEndpoints = await this.bindingsOf(organizationId);
     const credential = await this.options.catalog.testConnection(
       provider.provider,
       provider.customKeys ?? {},
@@ -377,10 +382,12 @@ export class ModelProviderCommandService {
     scopes: ModelDefaultScope[];
     organizationId: string;
     routingHandle: string | null | undefined;
+    privateEndpoints: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProvider> {
-    const { parsed, existing, scopes, organizationId, routingHandle } = input;
-    const customKeys = await this.credentialsForWrite({ input: parsed, existing, organizationId });
-    const extraHeaders = this.credentials.headersForWrite({ input: parsed, existing });
+    const { parsed, existing, scopes, organizationId, routingHandle, privateEndpoints } = input;
+    const write = { input: parsed, existing };
+    const { customKeys } = await this.credentials.keysForWrite({ ...write, privateEndpoints });
+    const extraHeaders = this.credentials.headersForWrite(write);
     const models = modelsForWrite(parsed, existing);
     const rateLimits = rateLimitsForWrite(parsed, existing);
     const now = toDate(nowInstant());
@@ -410,57 +417,9 @@ export class ModelProviderCommandService {
     });
   }
 
-  private async credentialsForWrite({
-    input,
-    existing,
-    organizationId,
-  }: {
-    input: ModelProviderWriteInput;
-    existing: ModelProvider | null;
-    organizationId: string;
-  }): Promise<Record<string, unknown> | null> {
-    if (input.customKeys === undefined) {
-      return existing?.customKeys ?? null;
-    }
-
-    const normalized = this.options.credentialPolicy.normalizeKeys(
-      input.provider,
-      input.customKeys,
-    );
-    const storedCredentialsAreUnreadable =
-      existing &&
-      existing.customKeys === null &&
-      (await this.options.repository.hasStoredCredentials(existing.id));
-    this.options.credentialPolicy.assertCredentialsCanBeSaved({
-      provider: input.provider,
-      incoming: normalized,
-      stored: existing?.customKeys ?? null,
-      storedCredentialsUnreadable: Boolean(storedCredentialsAreUnreadable),
-    });
-
-    const merged = this.options.credentialPolicy.merge({
-      incoming: normalized,
-      stored: existing?.customKeys ?? null,
-    });
-    const privateEndpoints = await this.options.privateEndpoints.bindingsForOrganization({
-      organizationId,
-    });
-    await this.options.catalog.assertEndpointAllowed(input.provider, merged, privateEndpoints);
-    return merged;
-  }
-
-  /** The models the provider lists, asked over the organization's bindings; none without import. */
-  private async importModels(input: {
-    provider: ModelProvider;
-    existing: ModelProvider | null;
-    organizationId: string;
-  }) {
-    const modelImport = this.options.modelImport;
-    if (!modelImport) return undefined;
-    const privateEndpoints = await this.options.privateEndpoints.bindingsForOrganization({
-      organizationId: input.organizationId,
-    });
-    return modelImport.importIntoSave({ ...input, privateEndpoints });
+  /** The organization's bound hostnames (ADR-203). */
+  private bindingsOf(organizationId: string): Promise<PrivateEndpointBindingWire[]> {
+    return this.options.privateEndpoints.bindingsForOrganization({ organizationId });
   }
 
   /** No lineage means the row exists: an update never writes lineage again. */

@@ -3,8 +3,6 @@
  * model provider absorbed the old gateway credential's fields, and a key's eligible-provider set
  * computes from its scope graph plus the optional routing policy's ordering.
  */
-import { createHash } from "node:crypto";
-
 import {
   type GatewayConnectUpstream,
   type GatewayKeyDispatchChain,
@@ -20,7 +18,6 @@ import {
   ModelProviderCustomKeysMissingError,
   ModelProviderNotFoundError,
   PLATFORM_PROVIDER_ID_PREFIX,
-  type PrivateEndpointBindingWire,
   privateEndpointsField,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
@@ -43,6 +40,7 @@ import {
   routingModeToWire,
   type GatewayConfigPayload,
 } from "../rules/gateway-config-wire.rules.ts";
+import { privateEndpointsVersion } from "../rules/gateway-private-endpoints-version.rules.ts";
 import { ownsProviderCredential } from "../rules/virtual-key-provider-credential.rules.ts";
 import type { GatewayA2aTargetService } from "./gateway-a2a-target.service.ts";
 import { GatewayConnectUpstreamService } from "./gateway-connect-upstream.service.ts";
@@ -64,10 +62,7 @@ const logger = createLogger("langwatch:gateway:config-materialiser");
  */
 export const CONFIG_SPEND_READ_TIMEOUT_MS = 2_000;
 
-/**
- * Model provider reads: a row's keys for the bundle, its keys window for the version token, and
- * the organization's bound hostnames (ADR-203).
- */
+/** Model provider reads: a row's keys, its keys window, and the bound hostnames (ADR-203). */
 export type GatewayCustomKeys = Pick<
   ModelProviderApi,
   "getGatewayCustomKeys" | "getGatewayKeysEpoch" | "privateEndpointBindingsForOrganization"
@@ -190,14 +185,9 @@ export class GatewayConfigMaterialiserService {
       ? await this.a2aTargets.bundleFingerprint(this.a2aScopeOf(vk, traceProject))
       : "";
     const epoch = this.modelProviders.getGatewayKeysEpoch({ organizationId: vk.organizationId });
-    const bindings = await this.privateEndpointsOf(vk.organizationId);
-    const parts = [
-      token,
-      ...keyIds,
-      ...(a2a ? [a2a] : []),
-      ...(epoch ? [epoch] : []),
-      ...privateEndpointsVersion(bindings),
-    ];
+    const bindings = await this.bindingsOf(vk.organizationId);
+    const parts = [token, ...keyIds, ...(a2a ? [a2a] : []), ...(epoch ? [epoch] : [])];
+    parts.push(...privateEndpointsVersion(bindings));
     return [...parts, ...langwatchModelsVersionParts({ vkId: vk.id })].join(".");
   }
 
@@ -228,8 +218,7 @@ export class GatewayConfigMaterialiserService {
     };
   }
 
-  /** The organization's bound hostnames (ADR-203); the gateway pins model calls to them. */
-  private privateEndpointsOf(organizationId: string): Promise<PrivateEndpointBindingWire[]> {
+  private bindingsOf(organizationId: string) {
     return this.modelProviders.privateEndpointBindingsForOrganization({ organizationId });
   }
 
@@ -320,7 +309,7 @@ export class GatewayConfigMaterialiserService {
       metadata: config.metadata ?? {},
       vk_tags: config.metadata?.tags ?? [],
       expires_at: toExpiresAtWire(vk.expiresAt),
-      ...privateEndpointsField(await this.privateEndpointsOf(vk.organizationId)),
+      ...privateEndpointsField(await this.bindingsOf(vk.organizationId)),
     };
     return confineToLangwatchModels({ vkId: vk.id, payload });
   }
@@ -506,16 +495,4 @@ async function settleBefore<T>({
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
-}
-
-/**
- * The bindings' share of the ETag: none adds nothing, so a bundle without bindings keeps the
- * token it had. Any change to a hostname, address or port moves it, and the gateway refetches.
- */
-function privateEndpointsVersion(bindings: readonly PrivateEndpointBindingWire[]): string[] {
-  if (bindings.length === 0) return [];
-  const digest = createHash("sha256")
-    .update(JSON.stringify(privateEndpointsField(bindings)))
-    .digest("base64url");
-  return [`pe-${digest.slice(0, 16)}`];
 }

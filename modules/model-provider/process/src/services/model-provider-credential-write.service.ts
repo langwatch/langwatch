@@ -2,17 +2,20 @@ import {
   ModelProviderCredentialsRequiredError,
   type ModelProvider,
   type ModelProviderWriteInput,
+  type PrivateEndpointBindingWire,
 } from "@langwatch/model-provider-contract";
 
+import type { ModelProviderRepository } from "../repositories/model-provider.repository.ts";
 import type { ModelProviderCredentialPolicy } from "./model-provider-keys.service.ts";
 import type { ModelProviderCatalog } from "./registry-model-provider-catalog.service.ts";
 
 type ModelProviderCredentialWriteOptions = {
   credentialPolicy: ModelProviderCredentialPolicy;
   catalog: ModelProviderCatalog;
+  repository: Pick<ModelProviderRepository, "hasStoredCredentials">;
 };
 
-/** The credential rules of a provider write: the headers it stores, and whether it may be on. */
+/** The credential rules of a write: the keys and headers it stores, and whether it may be on. */
 export class ModelProviderCredentialWriteService {
   private constructor(private readonly options: ModelProviderCredentialWriteOptions) {}
 
@@ -67,5 +70,42 @@ export class ModelProviderCredentialWriteService {
       stored: existing?.extraHeaders ?? [],
       endpointMoved,
     });
+  }
+
+  /** The keys a write stores, merged with the stored ones; the endpoint checked over bindings. */
+  async keysForWrite({
+    input,
+    existing,
+    privateEndpoints,
+  }: {
+    input: ModelProviderWriteInput;
+    existing: ModelProvider | null;
+    privateEndpoints: readonly PrivateEndpointBindingWire[];
+  }): Promise<{ customKeys: Record<string, unknown> | null }> {
+    if (input.customKeys === undefined) {
+      return { customKeys: existing?.customKeys ?? null };
+    }
+
+    const normalized = this.options.credentialPolicy.normalizeKeys(
+      input.provider,
+      input.customKeys,
+    );
+    const storedCredentialsAreUnreadable =
+      existing &&
+      existing.customKeys === null &&
+      (await this.options.repository.hasStoredCredentials(existing.id));
+    this.options.credentialPolicy.assertCredentialsCanBeSaved({
+      provider: input.provider,
+      incoming: normalized,
+      stored: existing?.customKeys ?? null,
+      storedCredentialsUnreadable: Boolean(storedCredentialsAreUnreadable),
+    });
+
+    const merged = this.options.credentialPolicy.merge({
+      incoming: normalized,
+      stored: existing?.customKeys ?? null,
+    });
+    await this.options.catalog.assertEndpointAllowed(input.provider, merged, privateEndpoints);
+    return { customKeys: merged };
   }
 }
