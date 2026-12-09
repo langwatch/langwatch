@@ -63,6 +63,18 @@ describe("SignUpCardService erasure and Slack", () => {
   });
 
   /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
+  it("takes back an edit whose save threw while the card was erased", async () => {
+    await world.happen(allowed);
+    world.channel.afterNextUpdate = async () => {
+      await world.service.eraseForPerson({ userId: null, email: JORDAN });
+      world.cards.failNextSave = true;
+    };
+    await world.happen(companyCreated).catch(() => undefined);
+    await world.replayLast().catch(() => undefined);
+    expect(world.channel.posted).toEqual([]);
+  });
+
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("deletes the message a crashed post left when the card was erased before the retry", async () => {
     world.channel.afterNextPost = async () => {
       world.cards.failNextSave = true;

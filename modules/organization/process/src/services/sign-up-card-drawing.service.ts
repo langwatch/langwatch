@@ -285,7 +285,13 @@ export class SignUpCardDrawingService {
     posted: readonly string[];
     pending: string | null;
   }): Promise<boolean> {
-    if (await this.#save({ row: run.row, ...save })) return true;
+    // A save that throws while an erasure commits: once the card reads erased, this run's writes
+    // are taken back like a refused save's. A live card's error is only rethrown.
+    const saved = await this.#save({ row: run.row, ...save }).catch(async (error: unknown) => {
+      if (await this.#live(run.row).catch(() => true)) throw error;
+      return false;
+    });
+    if (saved) return true;
     // A failure fails the run, and is kept, so its retry cleans up.
     const failed = await this.#cleanup.removeEach({
       channel: run.channel,
