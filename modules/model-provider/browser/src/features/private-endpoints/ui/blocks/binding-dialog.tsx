@@ -16,6 +16,7 @@ export function BindingDialog({
   errors,
   loading,
   onSubmit,
+  onEdit,
   onClose,
 }: {
   open: boolean;
@@ -26,6 +27,8 @@ export function BindingDialog({
   errors: BindingFieldErrors;
   loading: boolean;
   onSubmit: (draft: BindingDraft) => void;
+  /** The draft changed, so a refusal of the previous one no longer applies. */
+  onEdit: () => void;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState<BindingDraft>(initial);
@@ -33,6 +36,11 @@ export function BindingDialog({
   useEffect(() => {
     if (open) setDraft(initial);
   }, [open, initial]);
+
+  const edit = (next: BindingDraft) => {
+    setDraft(next);
+    onEdit();
+  };
 
   return (
     <Dialog
@@ -51,7 +59,7 @@ export function BindingDialog({
           <NativeSelect.Root size="sm" width="full">
             <NativeSelect.Field
               value={draft.endpointId}
-              onChange={(event) => setDraft({ ...draft, endpointId: event.target.value })}
+              onChange={(event) => edit({ ...draft, endpointId: event.target.value })}
             >
               {endpoints.map((endpoint) => (
                 <option key={endpoint.id} value={endpoint.id}>
@@ -66,7 +74,7 @@ export function BindingDialog({
           <Field.Label>Hostname</Field.Label>
           <Input
             value={draft.hostname}
-            onChange={(event) => setDraft({ ...draft, hostname: event.target.value })}
+            onChange={(event) => edit({ ...draft, hostname: event.target.value })}
             placeholder="llm.internal.example.com"
             autoComplete="off"
           />

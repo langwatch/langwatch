@@ -39,6 +39,7 @@ export function useBindingEditor() {
 
   const save = (draft: BindingDraft) => {
     if (!editing) return;
+    setErrors({});
     const done = () => {
       host.succeeded({ title: "Hostname saved" });
       setEditing(null);
@@ -80,6 +81,7 @@ export function useBindingEditor() {
     removingPending: unbind.isPending,
     open,
     save,
+    clearErrors: () => setErrors({}),
     close: () => setEditing(null),
     askRemove: setRemoving,
     cancelRemove: () => setRemoving(null),

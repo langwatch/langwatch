@@ -30,12 +30,16 @@ export function usePrivateEndpointsEditor({ organizationId }: { organizationId: 
   const utils = api.useUtils();
   const endpoints = api.privateModelEndpoint.listForStaff.useQuery({ organizationId });
   const cache: ListCache = {
-    put: (endpoint) =>
-      utils.privateModelEndpoint.listForStaff.setData({ organizationId }, (prev) =>
+    put: (endpoint) => {
+      const list = utils.privateModelEndpoint.listForStaff;
+      // With no full list held, one row would hide the rest: read the whole list instead.
+      if (!list.getData({ organizationId })) return void list.invalidate({ organizationId });
+      list.setData({ organizationId }, (prev) =>
         prev?.some((row) => row.id === endpoint.id)
           ? prev.map((row) => (row.id === endpoint.id ? endpoint : row))
           : [...(prev ?? []), endpoint],
-      ),
+      );
+    },
     drop: (endpointId) =>
       utils.privateModelEndpoint.listForStaff.setData({ organizationId }, (prev) =>
         prev?.filter((row) => row.id !== endpointId),

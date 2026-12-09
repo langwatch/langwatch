@@ -52,6 +52,7 @@ export default function PrivateEndpointsScreen() {
         errors={editor.errors}
         loading={editor.saving}
         onSubmit={editor.save}
+        onEdit={editor.clearErrors}
         onClose={editor.close}
       />
 

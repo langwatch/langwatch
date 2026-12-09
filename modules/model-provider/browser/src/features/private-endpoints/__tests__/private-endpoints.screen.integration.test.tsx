@@ -147,5 +147,19 @@ describe("Feature: Private model endpoints in organization settings", () => {
 
       expect(screen.getByText("Enter a full hostname, such as llm.example.com.")).toBeVisible();
     });
+
+    it("clears the refusal once the hostname is edited", async () => {
+      await addHostname("acme");
+      act(() => {
+        bind.mock.calls[0]?.[1].onError({
+          code: "validation_error",
+          meta: { fieldErrors: { hostname: ["Enter a full hostname, such as llm.example.com."] } },
+        });
+      });
+
+      fireEvent.change(screen.getByLabelText("Hostname"), { target: { value: "llm.acme.test" } });
+
+      expect(screen.queryByText("Enter a full hostname, such as llm.example.com.")).toBeNull();
+    });
   });
 });
