@@ -1938,6 +1938,7 @@
     "evaluation_log_results_too_large",
     "evaluation_not_found",
     "evaluation_report_unavailable",
+    "evaluation_results_not_saved",
     "evaluation_trace_not_evaluatable",
     "evaluator_config_error",
     "evaluator_deployed_label_protected",
