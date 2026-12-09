@@ -60,6 +60,7 @@ describe("given the agent test scenario id and an http agent", () => {
         adapter,
         agentName,
         runKey: () => Promise.resolve("run-key"),
+        privateEndpointsHeaders: () => Promise.resolve({}),
       },
       config,
     });
@@ -93,6 +94,7 @@ describe("given the agent test scenario id and a voice target", () => {
         adapter,
         agentName: () => Promise.resolve("Support line"),
         runKey: () => Promise.resolve("run-key"),
+        privateEndpointsHeaders: () => Promise.resolve({}),
       },
       config,
     });
@@ -124,6 +126,7 @@ describe("given an agent test turn prepared for a code agent", () => {
         adapter: () => Promise.resolve(codeAdapterData),
         agentName: () => Promise.resolve("Code agent"),
         runKey: () => Promise.resolve("run-key"),
+        privateEndpointsHeaders: () => Promise.resolve({}),
       },
       config: { ...config, publicBaseUrl: "https://app.langwatch.example" },
     });
@@ -149,5 +152,37 @@ describe("given an agent test turn prepared for a code agent", () => {
         nlpServiceUrl: "http://nlp:5561",
       });
     });
+  });
+});
+
+describe("given an agent test for an organization with bound private endpoints", () => {
+  /** @scenario "An agent test turn carries the organization's signed bindings" */
+  it("carries the bindings signed for the run, so a workflow turn reaches the bound endpoint", async () => {
+    const signed = {
+      "X-LangWatch-Private-Endpoints": "payload.signature",
+      "X-LangWatch-Project-Id": "proj_1",
+    };
+
+    const result = await prefetcher().prefetch({
+      context: {
+        projectId: "proj_1",
+        scenarioId: AGENT_TEST_SCENARIO_ID,
+        setId: "__internal__proj_1__agent-test",
+        batchRunId: "batch_1",
+      },
+      target: { type: "http", referenceId: "agent_http" },
+      reads: {
+        project: () => Promise.resolve({ success: true, data: { organizationId: "org_1" } }),
+        adapter: () => Promise.resolve(httpAdapterData),
+        agentName: () => Promise.resolve("ACME Support Agent"),
+        runKey: () => Promise.resolve("run-key"),
+        privateEndpointsHeaders: () => Promise.resolve(signed),
+      },
+      config,
+    });
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.privateEndpointsHeaders).toEqual(signed);
   });
 });
