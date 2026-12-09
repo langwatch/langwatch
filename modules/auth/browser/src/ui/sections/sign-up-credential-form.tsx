@@ -2,7 +2,7 @@ import "../../model/ambient.d.ts";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Text, VStack } from "@langwatch/design-system/primitives";
 import { PASSWORD_REQUIREMENTS_HINT, describePasswordProblem } from "@langwatch/identity-contract";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -120,12 +120,12 @@ export function SignUpCredentialForm({
   const offersPasskeys = addressConfirmed && publicEnv.data?.PASSKEYS_ENABLED === true;
   // Signing the new account in is a password sign-in, so it carries its own token (ADR-211 v6).
   const humanCheck = useAuthHumanCheck();
+  // The password the account was created with; a retry after a refused sign-in signs in with it.
+  const registeredPassword = useRef<string | null>(null);
 
-  const onSubmit = async (values: SignUpValues) => {
-    setSubmitError(null);
-    setServerErrorIsOnTheForm(false);
+  const createAccount = async (password: string): Promise<string | null> => {
     try {
-      await register.mutateAsync({ email, password: values.password, addressProof });
+      await register.mutateAsync({ email, password, addressProof });
     } catch (error) {
       // An address that already has an account is a wrong door, not a bad
       // field: the way on is to log in, with the address carried, and the
@@ -135,15 +135,24 @@ export function SignUpCredentialForm({
         readHandledError(error)?.code === "email_already_registered"
       ) {
         onAddressAlreadyRegistered();
-        return;
+        return null;
       }
       // A rejected field belongs next to that field. Anything the form has no
       // input for falls through to the alert below.
       setServerErrorIsOnTheForm(applyHandledErrorToForm({ error, form, hasFormErrorSlot: true }));
-      return;
+      return null;
     }
     // Registering spent the proof: a reload has no step left to resume.
     forgetHeldAddressProof();
+    registeredPassword.current = password;
+    return password;
+  };
+
+  const onSubmit = async (values: SignUpValues) => {
+    setSubmitError(null);
+    setServerErrorIsOnTheForm(false);
+    const password = registeredPassword.current ?? (await createAccount(values.password));
+    if (password === null) return;
 
     setIsSigningIn(true);
     let message: string | null = null;
@@ -151,7 +160,7 @@ export function SignUpCredentialForm({
     try {
       const response = await signIn("credentials", {
         email,
-        password: values.password,
+        password,
         callbackUrl,
         challengeToken: await humanCheck.takeToken(),
       });

@@ -212,4 +212,38 @@ describe("given the sign-up's password step on a deployment with a Turnstile sit
       expect(sentTokens()[0]).toMatch(/^dummy-token-\d+$/);
     });
   });
+
+  describe("when the new account's first sign-in is refused and they press Create account again", () => {
+    /** @scenario "A new account whose first sign-in was refused retries only the sign-in" */
+    it("registers once and retries the sign-in with a fresh token", async () => {
+      renderWithDesignSystem(
+        <SignUpCredentialForm
+          email="sam@acme.test"
+          addressProof="proof"
+          addressConfirmed={false}
+          callbackUrl="/"
+          onUseDifferentEmail={() => undefined}
+        />,
+      );
+      const [password] = document.querySelectorAll('input[type="password"]');
+      await userEvent.type(password!, "a-Strong-password-1");
+      const [, confirm] = document.querySelectorAll('input[type="password"]');
+      await userEvent.type(confirm!, "a-Strong-password-1");
+      const createAccount = () =>
+        userEvent.click(screen.getByRole("button", { name: /create account/i }));
+
+      await createAccount();
+      await waitFor(() => expect(sentTokens()).toHaveLength(1));
+      emailSpy.mockResolvedValue({ data: { token: "session" }, error: null });
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /create account/i })).toBeEnabled(),
+      );
+      await createAccount();
+
+      await waitFor(() => expect(sentTokens()).toHaveLength(2));
+      expect(registerMock).toHaveBeenCalledTimes(1);
+      expect(sentTokens()[1]).toMatch(/^dummy-token-\d+$/);
+      expect(sentTokens()[1]).not.toBe(sentTokens()[0]);
+    });
+  });
 });

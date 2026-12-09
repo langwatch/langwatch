@@ -90,6 +90,14 @@ Feature: A human check before a password sign-in
     When somebody creates their account with a password
     Then the sign-in that follows carries a token the challenge issued
 
+  @integration
+  Scenario: A new account whose first sign-in was refused retries only the sign-in
+    Given the page carries a Turnstile site key
+    And somebody created their account but its first sign-in was refused its human check
+    When they press Create account again
+    Then the account is not registered a second time
+    And the sign-in is tried again with a fresh challenge token
+
   @unit
   Scenario: The auth client sends a password sign-in's token in the challenge header
     When a password sign-in is started with a challenge token, and another without one
