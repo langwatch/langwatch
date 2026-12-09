@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,6 +38,24 @@ func (m *slackMessage) clone() *slackMessage {
 		out.Replies[i] = r.clone()
 	}
 	return &out
+}
+
+// insertByTS places m by its timestamp: two posts built at once can reach the store out of order.
+func insertByTS(list []*slackMessage, m *slackMessage) []*slackMessage {
+	at, _ := parseSlackTS(m.TS)
+	i := len(list)
+	for i > 0 {
+		prev, _ := parseSlackTS(list[i-1].TS)
+		if !at.before(prev) {
+			break
+		}
+		i--
+	}
+	list = slices.Insert(list, i, m)
+	if len(list) > slackMaxMessages {
+		list = list[len(list)-slackMaxMessages:]
+	}
+	return list
 }
 
 func boundedAppend(list []*slackMessage, m *slackMessage) []*slackMessage {
@@ -109,11 +128,11 @@ func (w *slackWorkspace) store(channel string, m *slackMessage) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if m.ThreadTS == "" {
-		w.history[channel] = boundedAppend(w.history[channel], m)
+		w.history[channel] = insertByTS(w.history[channel], m)
 		return
 	}
 	if parent, _ := w.findLocked(channel, m.ThreadTS); parent != nil {
-		parent.Replies = boundedAppend(parent.Replies, m)
+		parent.Replies = insertByTS(parent.Replies, m)
 	}
 }
 

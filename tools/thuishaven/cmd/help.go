@@ -206,7 +206,8 @@ var envHelpText = `Environment variables.
                                  the seed script's header comment.
 
   Outbound
-    LANGWATCH_HAVEN_SLACK_BOT=0  Leave the sign-up card bot unset, so cards use the webhook.
+    LANGWATCH_HAVEN_SLACK_BOT=0  Leave the sim bot token and card channel unset: sign-up cards
+                                 use the webhook and the ops bug-report alert stays off.
 
   ClickHouse
     LANGWATCH_HAVEN_CH=0         Do not manage ClickHouse (use .env CLICKHOUSE_URL).

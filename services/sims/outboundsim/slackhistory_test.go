@@ -224,3 +224,16 @@ func TestSlackChannelsControlAPI(t *testing.T) {
 	decode(t, g.do(http.MethodGet, "/_sim/api/slack/channels/C0SIGNUPS", nil, "").body, &one)
 	expect(t, "after clear", len(one.Messages), 0)
 }
+
+// Two posts built at once can reach the store out of order; history still reads them by ts.
+func TestSlackStoreKeepsMessagesInTimestampOrder(t *testing.T) {
+	var list []*slackMessage
+	for _, ts := range []string{"1796811265.000003", "1796811265.000001", "1796811265.000002"} {
+		list = insertByTS(list, &slackMessage{TS: ts})
+	}
+	got := []string{list[0].TS, list[1].TS, list[2].TS}
+	want := []string{"1796811265.000001", "1796811265.000002", "1796811265.000003"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+}
