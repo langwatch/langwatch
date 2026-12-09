@@ -293,10 +293,6 @@ def resolve(value, created):
     return value
 
 
-def plain(item):
-    return item.model_dump(exclude_none=True) if isinstance(item, BaseModel) else dict(item)
-
-
 class Code:
     def __call__(
         self,
@@ -310,7 +306,7 @@ class Code:
         for name, items in {"customers": customers, "orders": orders}.items():  # in dependency order
             created[name] = []
             for index, item in enumerate(items):
-                body = resolve(plain(item), created)
+                body = resolve(item.model_dump(exclude_none=True), created)
                 if name == "customers":
                     body.setdefault("email", f"test-{run_id}-{index}@example.com")
                 record = api("POST", f"/orgs/{org_id}{PATHS[name]}", body)

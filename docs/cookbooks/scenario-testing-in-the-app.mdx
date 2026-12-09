@@ -101,11 +101,6 @@ def resolve(value, created):
     return value
 
 
-def plain(item):
-    """The item as a plain dict, whether the run hands it over as a model or as JSON."""
-    return item.model_dump(exclude_none=True) if isinstance(item, BaseModel) else dict(item)
-
-
 class Code:
     def __call__(
         self,
@@ -120,7 +115,7 @@ class Code:
 
         def create(entity, item, suffix):
             path = PATHS[entity]
-            body = resolve(plain(item), created)
+            body = resolve(item.model_dump(exclude_none=True), created)
             if entity == "customers":
                 # A field the fixtures never set, so a run's leftovers can be found
                 body["externalRef"] = run_id
