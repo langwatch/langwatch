@@ -13,6 +13,7 @@ import type {
   CreateUserInput,
   CreatedUser,
   CredentialAccountInput,
+  InboxHolder,
   PasswordHolder,
   RemoveUserAvatarInput,
   RotateUserPasswordInput,
@@ -88,6 +89,11 @@ export interface UserApi {
   searchForOperators(input: { query: string; limit: number }): Promise<UserProfile[]>;
   /** The account holding an address, matched on its stored lower-cased form, however typed. */
   findByEmail(input: UserEmailInput): Promise<UserProfile | null>;
+  /**
+   * The accounts stored under any spelling of one inbox (`inboxOf` in
+   * organization-contract), oldest first.
+   */
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]>;
   /**
    * The accounts behind one address, matched the way sign-in matches it, as ids, method codes,
    * flags and times only (ADR-202). Empty when there is none or the text is no address.

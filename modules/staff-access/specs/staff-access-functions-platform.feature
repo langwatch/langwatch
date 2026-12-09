@@ -1,8 +1,9 @@
 Feature: Platform ops functions
   Platform functions answer facts that span organizations or the deployment itself: which
   release each service runs, which upgrade steps fail and on which tenants, and which evaluators
-  run across the platform and in which projects, and how often Strict PII redaction fell back to
-  Presidio. The org function org.retention reads one approved organization.
+  run across the platform and in which projects, how often Strict PII redaction fell back to
+  Presidio, and how public bug reports were screened. The org function org.retention reads one
+  approved organization.
   Outputs carry ids, counts, states, codes and times only. ADR-202, amendment 2026-11-25.
 
   Background:
@@ -209,5 +210,28 @@ Feature: Platform ops functions
   @integration
   Scenario: pii.redaction_fallbacks refuses a range over 31 days
     Given a redeemed "ops:read" session naming "pii.redaction_fallbacks"
+    When the agent calls it with a range of 40 days
+    Then it is refused 422 with "staff_function_bad_input"
+
+  @integration
+  Scenario: platform.bug_reports answers screening counts, busiest callers and repeated titles
+    Given a redeemed "ops:read" session naming "platform.bug_reports"
+    And one caller flooded the bug report intake with one title shape beside two ordinary reports
+    When the agent calls "platform.bug_reports" over the last 7 days
+    Then it answers the reports by verdict and reason, and how many were linked and unlinked
+    And the callers as hashes and the title shapes as fingerprints, most reports first
+    And no report text, contact or address
+
+  @integration
+  Scenario: platform.bug_reports pages callers over the window the first page read
+    Given a redeemed "ops:read" session naming "platform.bug_reports"
+    And the agent read the first callers page without an end to the range
+    When it asks for the next page after time has moved on
+    Then the next page counts the same window as the first
+    And a cursor sent with a different range end is refused with "staff_function_bad_cursor"
+
+  @integration
+  Scenario: platform.bug_reports refuses a range over 31 days
+    Given a redeemed "ops:read" session naming "platform.bug_reports"
     When the agent calls it with a range of 40 days
     Then it is refused 422 with "staff_function_bad_input"

@@ -8,6 +8,7 @@ import {
   useWorkflowAgentEditor,
   type WorkflowAgentEditorOptions,
 } from "../../behavior/use-workflow-agent-editor.ts";
+import { AGENT_EDITOR_WIDTH_KEY } from "../../model/get-agent-editor-drawer.ts";
 import { RunParametersEditor } from "../blocks/run-parameters-editor.tsx";
 
 /** What agent's workflow editor hands the caller's mapping section. */
@@ -63,6 +64,8 @@ export function AgentWorkflowEditorDrawer(props: AgentWorkflowEditorDrawerProps)
       onBack={props.onGoBack}
       backButtonTestId="back-button"
       size="lg"
+      resizable
+      widthKey={AGENT_EDITOR_WIDTH_KEY}
       title="Edit Workflow Agent"
       loading={props.isLoading}
       footer={{

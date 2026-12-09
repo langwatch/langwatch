@@ -48,13 +48,12 @@ import { TagList } from "../../../elements/tag-list.tsx";
 import { EFFECT_LABELS } from "../../scenarios/caller-voice-group.tsx";
 import { CallerVoiceModelSelect } from "../../scenarios/caller-voice-model-select.tsx";
 import { SimulationModelSelect } from "../../scenarios/simulation-model-select.tsx";
-import { ParameterLineField } from "../run-parameters/parameter-line-field.tsx";
-import { parameterPlaceholder } from "../run-parameters/parameter-suggestions.ts";
 import { useAgentDeclaredParameters } from "../run-parameters/use-agent-declared-parameters.ts";
 import { CaseRecentRunsButton } from "./case-recent-runs-button.tsx";
 import { CaseVersionHistoryPopover } from "./case-version-history-popover.tsx";
 import { InlineParameterList } from "./inline-parameter-list.tsx";
 import { RedTeamConfigBlock } from "./red-team-config-block.tsx";
+import { ScenarioParametersEditor } from "./scenario-parameters-editor.tsx";
 import { SituationInput } from "./situation-input.tsx";
 import {
   criteriaOf,
@@ -389,20 +388,10 @@ function SuiteFieldsBlock({ editor }: { editor: CaseEditorState }) {
 }
 
 /**
- * The declared parameters of the scenario, as one `name=value` line.
+ * The declared parameters of the scenario: a row per scalar, a row per fixture.
  */
-function ParametersBlock({
-  draft,
-  setDraft,
-  inlineDeclarations,
-  onRemove,
-}: {
-  draft: CaseDraft;
-  setDraft: (update: Partial<CaseDraft>) => void;
-  /** Listed under the line; while there are any, the block stays open. */
-  inlineDeclarations: InlineDeclaration[];
-  onRemove: () => void;
-}) {
+function ParametersBlock({ editor, onRemove }: { editor: CaseEditorState; onRemove: () => void }) {
+  const { draft, setDraft, inlineDeclarations } = editor;
   const definitions = useAgentDeclaredParameters();
 
   return (
@@ -420,13 +409,15 @@ function ParametersBlock({
           <RemoveBlockButton label="Remove the parameters" onClick={onRemove} />
         )}
       </FieldLabel>
-      <ParameterLineField
-        ariaLabel="Parameters"
-        placeholder={parameterPlaceholder(definitions)}
-        value={draft.parameters}
-        onChange={(parameters) => setDraft({ parameters })}
+      <ScenarioParametersEditor
+        rows={draft.parameters}
+        json={draft.parametersJson}
+        onChange={setDraft}
+        problems={editor.parameterProblems}
+        jsonProblem={editor.parametersJsonProblem}
+        fixtureTypes={editor.fixtureTypes}
+        existing={editor.existingParameters}
         definitions={definitions}
-        testId="case-parameters-line"
       />
       <InlineParameterList declarations={inlineDeclarations} />
     </Box>
@@ -741,12 +732,7 @@ function CustomizeBlocks({ editor }: { editor: CaseEditorState }) {
   return (
     <VStack align="stretch" gap={4} data-testid="case-customize-blocks">
       {customize.showParameters && (
-        <ParametersBlock
-          draft={draft}
-          setDraft={setDraft}
-          inlineDeclarations={editor.inlineDeclarations}
-          onRemove={customize.removeParameters}
-        />
+        <ParametersBlock editor={editor} onRemove={customize.removeParameters} />
       )}
       {customize.showTurns && (
         <TurnsBlock draft={draft} setDraft={setDraft} onRemove={customize.removeTurns} />

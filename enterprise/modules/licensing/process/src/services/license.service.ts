@@ -8,6 +8,7 @@ import {
   type LicenseStatus,
   type PlanInfo,
   type PlatformLicenseAccess,
+  type PlatformSsoLicence,
   type RemoveLicenseResult,
   type StoreLicenseResult,
 } from "@langwatch/enterprise-licensing-contract";
@@ -135,6 +136,11 @@ export class LicenseService extends LicensingServiceContract {
   /** Whether a signed license on this deployment permits platform single sign-on (ADR-027 v9). */
   isPlatformSsoLicensed(input: { isSaas: boolean }): Promise<boolean> {
     return this.ssoGate.isPlatformSsoLicensed(input);
+  }
+
+  /** Whether platform single sign-on is licensed; throws when the licence cannot be read. */
+  getPlatformSsoLicence(input: { isSaas: boolean }): Promise<PlatformSsoLicence> {
+    return this.ssoGate.getPlatformSsoLicence(input);
   }
 
   /** Changes on every license this process stores or removes. */

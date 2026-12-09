@@ -16,7 +16,9 @@ const policyRepositories = prismaRepositories({
  */
 export const PostgresDataPrivacyRepositories = {
   ...policyRepositories,
-  create: (input: Parameters<typeof policyRepositories.create>[0]): DataPrivacyRepositories => ({
+  create: (
+    input: Parameters<typeof policyRepositories.create>[0],
+  ): Omit<DataPrivacyRepositories, "pieceAnswers"> => ({
     ...policyRepositories.create(input),
     directory: PrismaDataPrivacyDirectoryRepository.create(input.prisma),
     projectScopes: PrismaDataPrivacyProjectScopeRepository.create(input.prisma),

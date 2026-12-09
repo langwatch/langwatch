@@ -144,7 +144,7 @@ func TestChat_RejectsMissingAndWrongSecretWithHerrEnvelope(t *testing.T) {
 	}
 }
 
-const previousInternalSecret = "test-previous-internal-secret"
+const previousInternalSecret = "test-previous-internal-secret-for-rotation"
 
 func newRotatingTestRouter(pool app.WorkerPool, previous string) http.Handler {
 	probes := health.New("test")
@@ -178,6 +178,18 @@ func TestChat_RefusesRetiredSecretWithoutPrevious(t *testing.T) {
 
 	if rec := postChat(t, router, "Bearer "+previousInternalSecret, validBody); rec.Code != http.StatusUnauthorized {
 		t.Errorf("retired secret: status = %d, want 401", rec.Code)
+	}
+}
+
+// @scenario "The agent accepts the previous internal secret while it rotates"
+func TestChat_IgnoresPreviousSecretBelowTheFloor(t *testing.T) {
+	router := newRotatingTestRouter(&stubPool{worker: &stubWorker{claimOK: true}}, "unset")
+
+	if rec := postChat(t, router, "Bearer unset", validBody); rec.Code != http.StatusUnauthorized {
+		t.Errorf("placeholder previous secret: status = %d, want 401", rec.Code)
+	}
+	if rec := postChat(t, router, "Bearer "+internalSecret, validBody); rec.Code != http.StatusAccepted {
+		t.Errorf("current secret: status = %d, want 202", rec.Code)
 	}
 }
 

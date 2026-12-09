@@ -14,6 +14,8 @@ export type CodeStepId =
   | "automation:unwrap-trigger-json-text"
   | "billing:record-usage-billing-catch-up"
   | "billing:fill-seat-change-organizations"
+  | "coding-agent:reprice-long-context-session-costs"
+  | "coding-agent:reprice-long-context-call-costs"
   | "coding-agent:fill-id-indexes"
   | "dashboard:mark-my-dashboards"
   | "data-retention:keep-control-plane-events-forever"

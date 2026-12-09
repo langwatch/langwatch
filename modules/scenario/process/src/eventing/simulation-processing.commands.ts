@@ -15,6 +15,8 @@ import {
   simulationRunStartKey,
 } from "@langwatch/scenario-contract";
 
+import { hooksFingerprint } from "../rules/scenario-run-hooks.rules.ts";
+
 /**
  * The pure simulation-processing commands, defined from event data schemas.
  * queueRun, computeRunMetrics, finishRun and recordEvaluations carry logic or
@@ -150,7 +152,10 @@ const RecordHooksCommand = defineCommand({
   aggregateType: "simulation_run",
   schema: simulationRunHooksRecordedEventDataSchema,
   aggregateId: (d) => d.scenarioRunId,
-  idempotencyKey: (d) => `${d.tenantId}:${d.scenarioRunId}:recordHooks`,
+  // A resend with other results is a new event, stored after the earlier one; an unchanged
+  // retry keeps the same key and collapses onto it.
+  idempotencyKey: (d) =>
+    `${d.tenantId}:${d.scenarioRunId}:recordHooks:${d.occurredAt}:${hooksFingerprint(d.hooks)}`,
   spanAttributes: (d) => ({
     "payload.scenarioRun.id": d.scenarioRunId,
     "payload.hooks.setup.status": d.hooks.setup?.status ?? "none",

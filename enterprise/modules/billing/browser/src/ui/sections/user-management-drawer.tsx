@@ -3,6 +3,7 @@
  * the confirm invites into Free or is the upgrade; on Growth it changes the seats in place.
  * @see specs/licensing/seat-buying.feature
  */
+import type { HumanCheckWidgetProps } from "@langwatch/auth-client";
 import { describeError } from "@langwatch/browser-host/errors";
 import { Banner } from "@langwatch/design-system/banner";
 import { Drawer } from "@langwatch/design-system/drawer";
@@ -21,6 +22,7 @@ import {
 } from "@langwatch/design-system/primitives";
 import { StatusChip } from "@langwatch/design-system/settings-card";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
+import { TurnstileChallenge } from "@langwatch/design-system/turnstile-challenge";
 import type { DeveloperSeats } from "@langwatch/enterprise-billing-contract";
 import type { MemberType } from "@langwatch/enterprise-licensing-contract";
 import { nowInstant } from "@langwatch/time";
@@ -28,6 +30,7 @@ import { ChevronDown, ChevronRight, Clock, Info, Plus, Trash2 } from "lucide-rea
 import { useEffect, useState } from "react";
 
 import { billingApi } from "../../behavior/billing-api.ts";
+import { useOpenSessionGuard } from "../../behavior/use-open-session-guard.ts";
 import { seatQuoteOf } from "../../model/seat-change-summary.ts";
 import {
   billingDayOrUndefined,
@@ -216,6 +219,8 @@ export function UserManagementDrawer({
   onOpenMember,
   isUpgradeLoading,
   organizationName,
+  humanCheck,
+  onBeforeConfirm = holdNothing,
 }: {
   organizationName: string;
   open: boolean;
@@ -237,12 +242,20 @@ export function UserManagementDrawer({
   /** Opens a member, so a refused address leads to changing their role. */
   onOpenMember?: (userId: string) => void;
   isUpgradeLoading: boolean;
+  /** Auth's invisible check, shown in the drawer so an interaction it asks for stays in reach. */
+  humanCheck?: HumanCheckWidgetProps | null;
+  /** Holds the check's token before the confirm dialog covers the widget; false stops there. */
+  onBeforeConfirm?: (emails: string[]) => Promise<boolean>;
 }) {
   const isGrowth = mode.kind === "growth";
+  // A token that arrives after the drawer closed must not bring its confirm dialog back.
+  const inThisSession = useOpenSessionGuard(open);
   const { rows, setRows, emailErrors, setEmailErrors, memberErrors, emails, validateRows } =
     useInviteRows({ open, isGrowth, users });
   const [isInviting, setIsInviting] = useState(false);
   const [isCommitting, setIsCommitting] = useState(false);
+  // While the token is awaited the plan stays as pressed, so the confirm shows what it commits.
+  const [isHolding, setIsHolding] = useState(false);
   const [addedNotice, setAddedNotice] = useState<AddedNotice | undefined>(undefined);
   useEffect(() => {
     if (open) setAddedNotice(undefined);
@@ -280,6 +293,14 @@ export function UserManagementDrawer({
       inviteNow,
       onUpgrade,
       openConfirm: growth?.openConfirm,
+      beforeConfirm: async (emails: string[]) => {
+        setIsHolding(true);
+        try {
+          return await inThisSession(onBeforeConfirm)(emails);
+        } finally {
+          setIsHolding(false);
+        }
+      },
     });
 
   const commit = async () => {
@@ -337,7 +358,7 @@ export function UserManagementDrawer({
           primaryAction: {
             label: primary.label,
             onClick: () => void (primary.isDone ? onClose() : choose()),
-            loading: isInviting || isUpgradeLoading,
+            loading: isInviting || isUpgradeLoading || isHolding,
             disabledReason: primary.isDone ? undefined : disabledReason,
           },
         }}
@@ -352,7 +373,9 @@ export function UserManagementDrawer({
             users={users}
             pendingInvitesWithMemberType={pendingInvitesWithMemberType}
             price={price}
+            frozen={isHolding}
             invite={{
+              frozen: isHolding,
               rows,
               setRows,
               emailErrors: rowErrorsOf({ emailErrors, memberErrors }),
@@ -361,7 +384,7 @@ export function UserManagementDrawer({
               onOpenMember,
               rowInvite: isGrowth
                 ? {
-                    enabled: action.kind === "invite" && !isInviting,
+                    enabled: action.kind === "invite" && !isInviting && !isHolding,
                     loading: isInviting,
                     onInvite: () => void choose(),
                   }
@@ -369,6 +392,7 @@ export function UserManagementDrawer({
             }}
           />
         )}
+        <SeatHumanCheck widget={humanCheck} />
       </Drawer>
       {growth && (
         <SeatConfirmDialog
@@ -383,6 +407,14 @@ export function UserManagementDrawer({
   );
 }
 
+/** Without a human check there is nothing to hold before the confirm dialog opens. */
+const holdNothing = async (): Promise<boolean> => true;
+
+/** Auth's invisible check, inside the drawer so an interaction Cloudflare asks for is in reach. */
+function SeatHumanCheck({ widget }: { widget: HumanCheckWidgetProps | null | undefined }) {
+  return widget ? <TurnstileChallenge key={widget.round} {...widget} /> : null;
+}
+
 /** Runs the footer's or the row's action once every address is valid. */
 async function chooseAction({
   action,
@@ -391,6 +423,7 @@ async function chooseAction({
   inviteNow,
   onUpgrade,
   openConfirm,
+  beforeConfirm,
 }: {
   action: SeatAction;
   emails: string[];
@@ -398,11 +431,15 @@ async function chooseAction({
   inviteNow: () => Promise<void>;
   onUpgrade: (input: { seats: number; emails: string[] }) => Promise<void>;
   openConfirm: ((emails: string[]) => void) | undefined;
+  /** Holds the human check's token before the confirm dialog covers the drawer's widget. */
+  beforeConfirm: ((emails: string[]) => Promise<boolean>) | undefined;
 }) {
   if (!validate()) return;
   if (action.kind === "invite") return inviteNow();
   if (action.kind === "upgrade") return onUpgrade({ seats: action.seats, emails });
-  if (action.kind === "change") openConfirm?.(emails);
+  if (action.kind !== "change" || !openConfirm) return;
+  if (beforeConfirm && !(await beforeConfirm(emails))) return;
+  openConfirm(emails);
 }
 
 /** The addresses typed into the drawer, their errors, and the ones that are real invites. */
@@ -474,6 +511,8 @@ function rowErrorsOf({
 }
 
 type InviteRowsState = {
+  /** The human check is being awaited: the addresses stay as they were pressed. */
+  frozen: boolean;
   rows: InviteRow[];
   setRows: (update: (rows: InviteRow[]) => InviteRow[]) => void;
   emailErrors: Record<string, string>;
@@ -491,6 +530,7 @@ function SeatDrawerBody({
   users,
   pendingInvitesWithMemberType,
   price,
+  frozen,
   invite,
 }: {
   growth: GrowthSeats | undefined;
@@ -499,6 +539,8 @@ function SeatDrawerBody({
   users: SubscriptionUser[];
   pendingInvitesWithMemberType: PendingInviteWithMemberType[];
   price: SeatPrice;
+  /** The human check is being awaited: no seat count changes under the confirm it opens. */
+  frozen: boolean;
   invite: InviteRowsState;
 }) {
   // A price that did not load leaves nothing to total, so the lines are left out.
@@ -510,7 +552,7 @@ function SeatDrawerBody({
           {addedNotice.body}
         </Banner>
       )}
-      <FullSeatsHeader view={view} growth={growth} />
+      <FullSeatsHeader view={view} growth={growth} frozen={frozen} />
       {growth?.view.changed && !priceFailed && <SeatSummaryLines lines={growth.view.summary} />}
       {growth && <SeatMinimumHint hint={GROWTH_SEATS_HINT} testId="seat-drawer-hint" />}
       <SeatDrawerNote priceFailed={priceFailed} priceError={growth?.priceError} note={view?.note} />
@@ -523,7 +565,7 @@ function SeatDrawerBody({
         />
       )}
       <InviteSection single={growth !== undefined} chip={view?.rowChip ?? ""} {...invite} />
-      {growth && <OtherSeatTypes growth={growth} price={price} />}
+      {growth && <OtherSeatTypes growth={growth} price={price} frozen={frozen} />}
     </VStack>
   );
 }
@@ -602,9 +644,11 @@ function SeatDrawerNote({
 function FullSeatsHeader({
   view,
   growth,
+  frozen,
 }: {
   view: { heading: string } | undefined;
   growth: GrowthSeats | undefined;
+  frozen: boolean;
 }) {
   const freeSeats = growth?.view.freeSeats ?? 0;
   return (
@@ -634,6 +678,7 @@ function FullSeatsHeader({
             value={growth.seats}
             minimum={growth.minimum}
             onChange={growth.setRequested}
+            disabled={frozen}
             label="Full seats"
             testId="drawer-seats-stepper"
           />
@@ -660,6 +705,7 @@ function SeatMinimumHint({ hint, testId }: { hint: string; testId: string }) {
 type RowInvite = { enabled: boolean; loading: boolean; onInvite: () => void };
 
 function InviteSection({
+  frozen,
   single,
   rows,
   setRows,
@@ -713,6 +759,7 @@ function InviteSection({
           onRemove={() => setRows((prev) => prev.filter((r) => r.id !== row.id))}
           onOpenMember={onOpenMember}
           invite={rowInvite}
+          frozen={frozen}
         />
       ))}
     </VStack>
@@ -730,6 +777,7 @@ function InviteRowField({
   onRemove,
   onOpenMember,
   invite,
+  frozen,
 }: {
   row: InviteRow;
   index: number;
@@ -741,6 +789,7 @@ function InviteRowField({
   onRemove: () => void;
   onOpenMember: ((userId: string) => void) | undefined;
   invite: RowInvite | undefined;
+  frozen: boolean;
 }) {
   const filled = row.email.trim() !== "";
   const showChip = filled && !refusal && !error;
@@ -762,6 +811,7 @@ function InviteRowField({
           size="sm"
           flex={1}
           value={row.email}
+          disabled={frozen}
           onChange={(event) => onEmail(event.target.value)}
         />
         <Badge colorPalette="blue" variant="outline">
@@ -842,7 +892,15 @@ function InviteRowError({
   );
 }
 
-function OtherSeatTypes({ growth, price }: { growth: GrowthSeats; price: SeatPrice }) {
+function OtherSeatTypes({
+  growth,
+  price,
+  frozen,
+}: {
+  growth: GrowthSeats;
+  price: SeatPrice;
+  frozen: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const developer = growth.developer;
   return (
@@ -883,6 +941,7 @@ function OtherSeatTypes({ growth, price }: { growth: GrowthSeats; price: SeatPri
                 value={developer.target}
                 minimum={growth.developerMinimum}
                 onChange={growth.setDeveloperTarget}
+                disabled={frozen}
                 label="Developer seats"
                 testId="developer-seats-stepper"
               />

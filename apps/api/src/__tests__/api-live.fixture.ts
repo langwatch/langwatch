@@ -312,8 +312,10 @@ async function removeOrganizationRows({
   await prisma.grant.deleteMany({ where });
   await prisma.roleBinding.deleteMany({ where });
   await prisma.project.deleteMany({ where: { teamId: { in: teams.map(({ id }) => id) } } });
+  await prisma.teamUser.deleteMany({ where: { teamId: { in: teams.map(({ id }) => id) } } });
   await prisma.team.deleteMany({ where });
   await prisma.organizationUser.deleteMany({ where });
+  await prisma.organizationInvite.deleteMany({ where });
   await prisma.organization.deleteMany({ where: { id: { in: [...organizationIds] } } });
 }
 

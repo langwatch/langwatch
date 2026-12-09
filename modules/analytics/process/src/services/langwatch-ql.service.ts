@@ -21,6 +21,7 @@ import {
   type LangWatchQLTimeWindow,
   type TraceSource,
 } from "@langwatch/analytics-contract";
+import type { LangWatchQLSlowQueryThresholds } from "@langwatch/analytics-contract/langwatch-ql-limits";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
@@ -98,6 +99,8 @@ export interface LangWatchQLServiceDependencies {
   readonly judging?: Pick<InstantEvalApi, "judgeQuery" | "getJudgeLimits">;
   /** Milliseconds on a monotonic clock, for the elapsed time hydration and judging add. */
   readonly stopwatch?: () => number;
+  /** When a run earns the `SLOW_QUERY` note; the shipped thresholds unless a test lowers them. */
+  readonly slowQueryThresholds?: LangWatchQLSlowQueryThresholds;
   /** Counts each answered run: the instance the app's doors count refused runs on. */
   readonly runTelemetry: Pick<LangWatchQLRunTelemetryService, "recordAnswered" | "fieldsFor">;
 }
@@ -130,6 +133,7 @@ export class LangWatchQLService {
         judging: deps.judging,
       }),
       runTelemetry: deps.runTelemetry,
+      ...(deps.slowQueryThresholds ? { slowQueryThresholds: deps.slowQueryThresholds } : {}),
     });
   }
 

@@ -104,6 +104,18 @@ describe.each(ARRIVALS)("given a gen_ai.evaluation.result %s", (_arrival, hear) 
     });
   });
 
+  describe("when its trace was deleted forever before it arrived", () => {
+    /** @scenario An evaluation that finishes after its trace was deleted stores nothing */
+    it("stores no evaluation", async () => {
+      const evaluation = await installedEvaluation();
+      evaluation.deleteTraceForever();
+
+      await hear(evaluation, RESULT);
+
+      expect(await evaluation.runs()).toEqual([]);
+    });
+  });
+
   describe("when it has no evaluation name", () => {
     /** @scenario "A result without the required name is no evaluation" */
     it("stores nothing", async () => {

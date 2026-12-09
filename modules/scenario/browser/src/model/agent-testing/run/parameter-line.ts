@@ -7,9 +7,12 @@ import {
   displayOptionalValue,
   displayTypedValue,
   serializeOptionalTypedScalarValue,
-  serializeScalarValue,
 } from "@langwatch/design-system/json-value-text";
-import type { RunParameterValues, ScenarioParameterDefinition } from "@langwatch/scenario-contract";
+import {
+  isFixtureValue,
+  type RunParameterValues,
+  type ScenarioParameterDefinition,
+} from "@langwatch/scenario-contract";
 
 /** The declared type of each named parameter, for reading typed values. */
 export function parameterTypes(
@@ -46,10 +49,14 @@ export function formatStoredParameterLine(values: RunParameterValues): string {
     .join(", ");
 }
 
-/** The line a set of declared parameters starts on: every default, in order. */
+/**
+ * The line a set of declared parameters starts on: every default, in order. A fixture default is
+ * left out: the line is text, and the run takes the scenario's own fixture on the server.
+ */
 export function formatParameterLine(definitions: readonly ScenarioParameterDefinition[]): string {
   return definitions
     .filter((definition) => definition.secret !== true)
+    .filter(({ defaultValue }) => defaultValue === undefined || !isFixtureValue(defaultValue))
     .map(
       (definition) =>
         `${definition.name}=${displayTypedValue({
@@ -93,58 +100,4 @@ export function toLineRunParameters({
   }
 
   return Object.keys(parameters).length > 0 ? parameters : undefined;
-}
-
-/**
- * The declarations a line stands for, keeping every secret the case already declares.
- */
-export function toParameterDefinitions({
-  line,
-  existing,
-}: {
-  line: string;
-  /** What the case declares today, for the secrets and the descriptions. */
-  existing: ScenarioParameterDefinition[];
-}): ScenarioParameterDefinition[] {
-  const secrets = existing.filter((definition) => definition.secret === true);
-  const secretNames = new Set(secrets.map((definition) => definition.name));
-  const known = new Map(existing.map((definition) => [definition.name, definition]));
-
-  const declared = parseParameterLine(line)
-    .filter(([name]) => !secretNames.has(name))
-    .map(([name, raw]) => declarationOf({ name, raw, known: known.get(name) }));
-
-  return [...declared, ...secrets];
-}
-
-/**
- * One declaration read off the line. The line carries the name and the
- * default alone; what else the case already said about the name, its
- * description, type and options, stays.
- */
-function declarationOf({
-  name,
-  raw,
-  known,
-}: {
-  name: string;
-  raw: string;
-  known: ScenarioParameterDefinition | undefined;
-}): ScenarioParameterDefinition {
-  const { description, type, options } = known ?? {};
-  let defaultValue: string | number | boolean | undefined;
-  if (raw === "") {
-    defaultValue = undefined;
-  } else if (type) {
-    defaultValue = serializeOptionalTypedScalarValue({ raw, type });
-  } else {
-    defaultValue = serializeScalarValue(raw);
-  }
-  return {
-    name,
-    ...(description ? { description } : {}),
-    ...(type ? { type } : {}),
-    ...(options ? { options } : {}),
-    ...(defaultValue === undefined ? {} : { defaultValue }),
-  };
 }

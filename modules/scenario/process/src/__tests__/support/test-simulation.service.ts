@@ -50,6 +50,10 @@ export class TestSimulationService extends SimulationService {
     return this.options.run ?? null;
   }
 
+  async hasRemovedTrace(): Promise<boolean> {
+    return false;
+  }
+
   async getBatchHistoryForScenarioSet(): Promise<SimulationBatchHistory> {
     return { batches: [], hasMore: false, lastUpdatedAt: 0, totalCount: 0 };
   }

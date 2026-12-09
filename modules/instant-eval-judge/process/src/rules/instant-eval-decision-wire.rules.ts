@@ -211,13 +211,22 @@ export type DecisionFailure =
 export function decisionFailureOf({
   status,
   isOwnModel,
+  isGatewayMetered = false,
+  isBudgetExceeded = false,
 }: {
   status: number;
   isOwnModel: boolean;
+  /** The gateway's 404 is a route or alias it lacks, a fault, never a model the account lacks. */
+  isGatewayMetered?: boolean;
+  /** The gateway's own 402 `budget_exceeded` is a cap; a 402 it relays stays a refusal. */
+  isBudgetExceeded?: boolean;
 }): DecisionFailure {
   if (status === 401 || status === 403) return { kind: "final", reason: "classifier_key_invalid" };
+  if (status === 402 && isGatewayMetered && isBudgetExceeded)
+    return { kind: "final", reason: "classifier_rate_limited" };
   if (status === 402) return { kind: "final", reason: "classifier_key_invalid" };
-  if (status === 404 && isOwnModel) return { kind: "final", reason: "classifier_not_configured" };
+  if (status === 404 && isOwnModel && !isGatewayMetered)
+    return { kind: "final", reason: "classifier_not_configured" };
   if (status === 413) return { kind: "final", reason: "classifier_input_too_large" };
   if (status === 429) return { kind: "retry", reason: "classifier_rate_limited" };
   if (status >= 500) return { kind: "retry", reason: "classifier_provider_unavailable" };

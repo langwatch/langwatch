@@ -102,6 +102,31 @@ function mergeLangwatchNamespace(metadata: string | null, fields: Record<string,
   });
 }
 
+/**
+ * The stored metadata with the started event's fields added where missing; the stored
+ * values win, one level into `langwatch` too.
+ */
+function withStartedMetadata({
+  stored,
+  started,
+}: {
+  stored: string;
+  started: Record<string, unknown> | undefined;
+}): string {
+  if (!started) return stored;
+  const current = parseMetadataObject(stored);
+  const { secretParameters: _secretParameters, ...rest } = started;
+  const langwatch = {
+    ...(isRecord(rest.langwatch) ? rest.langwatch : {}),
+    ...(isRecord(current.langwatch) ? current.langwatch : {}),
+  };
+  return JSON.stringify({
+    ...rest,
+    ...current,
+    ...(Object.keys(langwatch).length > 0 ? { langwatch } : {}),
+  });
+}
+
 function parseMetadataObject(metadata: string | null): Record<string, unknown> {
   if (!metadata) return {};
   try {
@@ -524,7 +549,12 @@ export class SimulationRunStateFoldProjection
       ScenarioSetId: state.ScenarioSetId || event.data.scenarioSetId,
       Name: state.Name ?? event.data.name ?? null,
       Description: state.Description ?? event.data.description ?? null,
-      Metadata: state.Metadata ?? serializeStoredMetadata(event.data.metadata),
+      // The first queued or started event's metadata wins (#7973); before either, only
+      // namespace writes such as hooks are stored, and the started fields fill around them.
+      Metadata:
+        state.ScenarioId || state.Metadata === null
+          ? (state.Metadata ?? serializeStoredMetadata(event.data.metadata))
+          : withStartedMetadata({ stored: state.Metadata, started: event.data.metadata }),
       Status: statusAfter({ state, candidate: "IN_PROGRESS" }),
       StartedAt: event.occurredAt,
     };

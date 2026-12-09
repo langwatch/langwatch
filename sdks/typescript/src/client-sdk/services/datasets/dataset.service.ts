@@ -1,5 +1,7 @@
+import { parseHandledError } from "@langwatch/handled-error/langwatch-handled-error";
 import { z } from "zod";
 
+import { isFailedResponse } from "@/client-sdk/services/_shared/failed-response";
 import { formatApiErrorMessage } from "@/client-sdk/services/_shared/format-api-error";
 import { createTracingProxy } from "@/client-sdk/tracing/create-tracing-proxy";
 import { type LangwatchApiClient } from "@/internal/api/client";
@@ -80,6 +82,17 @@ function toApiColumnTypes(
   });
 }
 
+/** The codes a plan-limit refusal carries: the legacy body's `error`, and the platform's own. */
+const PLAN_LIMIT_CODES = new Set(["limit_exceeded", "resource_limit_exceeded"]);
+
+/**
+ * A 403 is a plan limit only when its body says so; otherwise it is missing access (tasks#1132).
+ */
+function namesPlanLimit({ body }: { body: unknown }): boolean {
+  const { code, meta } = parseHandledError({ status: 403, body });
+  return PLAN_LIMIT_CODES.has(code) || typeof meta.limitType === "string";
+}
+
 /** Rows sent per batch create by an upsert: the smallest batch any plan accepts. */
 const CREATE_BATCH_SIZE = 1000;
 
@@ -121,7 +134,7 @@ export class DatasetService {
       throw new DatasetNotFoundError(slugOrId);
     }
 
-    if (status === 403) {
+    if (status === 403 && namesPlanLimit({ body: error })) {
       const errorMessage = this.extractErrorMessage(error, status);
       throw new DatasetPlanLimitError(errorMessage, error);
     }
@@ -161,11 +174,12 @@ export class DatasetService {
    * Centralizes the repeated `if (error) handleApiError; return data` pattern.
    */
   private unwrapResponse<T>(
-    response: { data?: unknown; error?: unknown; response: { status: number } },
+    response: { data?: unknown; error?: unknown; response: { status: number; ok?: boolean } },
     operation: string,
     slugOrId?: string,
   ): T {
-    if (response.error) {
+    // A body-less refusal leaves `error` empty, so the response status decides too.
+    if (isFailedResponse({ error: response.error, response: response.response })) {
       this.handleApiError(operation, response.error, response.response.status, slugOrId);
     }
     if (response.data === undefined) {
@@ -287,7 +301,10 @@ export class DatasetService {
         params: { path: { slugOrId }, query: { page, limit } },
       }),
     );
-    if (!response.error && response.data !== undefined) {
+    if (
+      !isFailedResponse({ error: response.error, response: response.response }) &&
+      response.data !== undefined
+    ) {
       return response.data as ListRecordsApiResponse;
     }
 

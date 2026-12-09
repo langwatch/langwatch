@@ -85,6 +85,7 @@ function service(clock = new TestClock()): ScenarioServiceContract {
   const simulations = {
     getScenarioSetsData: async () => [],
     findScenarioRunData: async () => null,
+    hasRemovedTrace: async () => false,
     getBatchHistoryForScenarioSet: async () => ({
       batches: [],
       hasMore: false,

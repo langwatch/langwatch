@@ -114,6 +114,7 @@
                 "group": "Connect your agent",
                 "pages": [
                   "agent-testing/connect-your-agent",
+                  "agent-testing/scenario-connector",
                   "agent-testing/targets",
                   "agent-testing/environments",
                   "agent-testing/linking-your-traces",
@@ -138,6 +139,16 @@
                   "agent-testing/results",
                   "agent-testing/compare-agents",
                   "agent-testing/run-from-ci"
+                ]
+              },
+              {
+                "group": "Scenario testing best practices",
+                "pages": [
+                  "agent-testing/best-practices/overview",
+                  "agent-testing/best-practices/writing-scenarios",
+                  "agent-testing/best-practices/test-data",
+                  "agent-testing/best-practices/parameters-and-suites",
+                  "agent-testing/best-practices/running-and-ci"
                 ]
               },
               {
@@ -321,6 +332,7 @@
                   "platform/audit-log",
                   "platform/data-privacy",
                   "platform/data-retention",
+                  "platform/data-deletion",
                   "platform/secrets",
                   "platform/scim",
                   "platform/scim-groups",
@@ -340,7 +352,15 @@
                   "cookbooks/vector-vs-hybrid-search",
                   "cookbooks/tool-selection",
                   "cookbooks/finetuning-agents",
-                  "cookbooks/evaluating-multi-turn-conversations"
+                  "cookbooks/evaluating-multi-turn-conversations",
+                  {
+                    "group": "Scenario testing",
+                    "pages": [
+                      "cookbooks/scenario-testing-in-code",
+                      "cookbooks/scenario-testing-hybrid",
+                      "cookbooks/scenario-testing-in-the-app"
+                    ]
+                  }
                 ]
               },
               {

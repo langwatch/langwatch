@@ -88,6 +88,8 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
       }),
       defineRole,
       attachBindings,
+      resolveGrantId: async ({ principal, scope, resourceToken }) =>
+        `grant:${principal.id}:${scope.type}:${scope.id}:${resourceToken}`,
       listApiKeyBindings: async ({ apiKeyIds }) =>
         apiKeyIds.map((apiKeyId): AuthzAccessBinding => ({
           id: `grant-${apiKeyId}`,
@@ -120,6 +122,7 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
         answers: MemoryApiKeyAnswerCacheRepository.create(),
         sandboxKeys: MemorySharedCredentialStore.create(),
         runKeys: MemorySharedCredentialStore.create(),
+        heldKeys: MemorySharedCredentialStore.create(),
         signingKeys: MemorySigningKeyRepository.create(),
         signingKeyUsage: MemorySigningKeyUsageRepository.create(),
       },
