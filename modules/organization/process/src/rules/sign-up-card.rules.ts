@@ -238,16 +238,29 @@ function companyAfter({
     counts[companyKey(name)] = { seriesCount: measured, at };
   }
   const keepsName =
-    before.company !== null &&
-    (at < before.company.at || (at === before.company.at && name < before.company.name));
+    before.company !== null && showsOver({ one: before.company, than: { name, at } });
   const shown = keepsName && before.company ? before.company : { name, at };
+  const seen = before.company?.names?.[companyKey(name)];
+  const names = {
+    ...before.company?.names,
+    ...(seen && showsOver({ one: seen, than: { name, at } })
+      ? {}
+      : { [companyKey(name)]: { name, at } }),
+  };
   return {
     name: shown.name,
     at: shown.at,
     seriesCount: counts[companyKey(shown.name)]?.seriesCount ?? 0,
     counts,
+    names,
   };
 }
+
+type Named = { name: string; at: number };
+
+/** Whether the chip shows `one` over `than`: the later by its own time, a tie to the larger name. */
+export const showsOver = ({ one, than }: { one: Named; than: Named }): boolean =>
+  one.at > than.at || (one.at === than.at && one.name > than.name);
 
 const companyKey = (name: string): string => name.trim().toLowerCase();
 

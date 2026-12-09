@@ -147,6 +147,75 @@ describe("scrubAccount", () => {
     });
   });
 
+  describe("what the remaining account's card shows", () => {
+    /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+    it("shows the remaining account's company when the erased one's was on the chip", () => {
+      const scrubbed = scrubAccount({
+        card: {
+          ...card,
+          details: {
+            ...card.details,
+            "a-org": { email: A.email, userId: A.userId, organisationName: "A Labs" },
+          },
+          state: {
+            ...state,
+            company: {
+              name: "B Labs",
+              seriesCount: 4,
+              at: 2,
+              counts: { "b labs": { seriesCount: 4, at: 2 }, "a labs": { seriesCount: 1, at: 1 } },
+              names: { "b labs": { name: "B Labs", at: 2 }, "a labs": { name: "A Labs", at: 1 } },
+            },
+          },
+        },
+        userId: B.userId,
+        emails: [],
+      });
+      if (scrubbed.kind !== "scrub") throw new Error("expected a scrub");
+      expect(scrubbed.state.company).toEqual({
+        name: "A Labs",
+        seriesCount: 1,
+        at: 1,
+        counts: { "a labs": { seriesCount: 1, at: 1 } },
+        names: { "a labs": { name: "A Labs", at: 1 } },
+      });
+    });
+
+    /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
+    it("shows the card when the erased account's refusal was all that held it", () => {
+      const refusal = { ...state.moves![1]!, word: "would_be_refused" as const };
+      const scrubbed = scrubAccount({
+        card: {
+          ...card,
+          state: {
+            ...state,
+            verdict: { word: "would_be_refused", at: 3, rank: 1, key: "b-held", userId: B.userId },
+            moves: [state.moves![0]!, refusal],
+            announcement: "held",
+          },
+        },
+        userId: B.userId,
+        emails: [],
+      });
+      if (scrubbed.kind !== "scrub") throw new Error("expected a scrub");
+      expect(scrubbed.state).toMatchObject({ verdict: { word: "allowed" }, announcement: "card" });
+    });
+
+    it("keeps a card held while the remaining account's own refusal holds it", () => {
+      const own = { ...state.moves![0]!, word: "refused" as const };
+      const scrubbed = scrubAccount({
+        card: {
+          ...card,
+          state: { ...state, moves: [own, state.moves![1]!], announcement: "held" },
+        },
+        userId: B.userId,
+        emails: [],
+      });
+      if (scrubbed.kind !== "scrub") throw new Error("expected a scrub");
+      expect(scrubbed.state).toMatchObject({ verdict: { word: "refused" }, announcement: "held" });
+    });
+  });
+
   describe("when no other account keeps the card", () => {
     /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
     it("tombstones the card of its only account, or of an erasure that names no account", () => {

@@ -1,14 +1,14 @@
-import {
-  blankCardState,
-  type SignUpCardDetails,
-  type SignUpCardState,
-} from "./sign-up-card-state.rules.ts";
 /**
  * Erasing one account from a card its inbox shares with others (ADR-228 v4 bot review): the
  * account's details, lines and addresses leave the card, which stays live for the rest. The
  * card's only account tombstones it instead. Spec: sign-up-cards.feature
  */
-import { decisionOf } from "./sign-up-card.rules.ts";
+import {
+  blankCardState,
+  type SignUpCardDetails,
+  type SignUpCardState,
+} from "./sign-up-card-state.rules.ts";
+import { decisionOf, showsOver } from "./sign-up-card.rules.ts";
 
 /** What the scrub reads of a live card. */
 export type CardForScrub = Readonly<{
@@ -43,7 +43,10 @@ const namesOf = (entries: readonly SignUpCardDetails[]): Set<string> =>
     ),
   );
 
-/** The company chip without a name only the erased account brought. */
+const without = <T>(record: Record<string, T>, gone: ReadonlySet<string>): Record<string, T> =>
+  Object.fromEntries(Object.entries(record).filter(([name]) => !gone.has(name)));
+
+/** The company chip without a name only the erased account brought: the next one shows. */
 function companyWithout({
   company,
   gone,
@@ -51,11 +54,31 @@ function companyWithout({
   company: SignUpCardState["company"];
   gone: ReadonlySet<string>;
 }): SignUpCardState["company"] {
-  if (company === null || gone.has(folded(company.name))) return null;
-  const counts = Object.fromEntries(
-    Object.entries(company.counts).filter(([name]) => !gone.has(name)),
+  if (company === null) return null;
+  const counts = without(company.counts, gone);
+  const names = company.names && without(company.names, gone);
+  const kept = { counts, ...(names ? { names } : {}) };
+  if (!gone.has(folded(company.name))) return { ...company, ...kept };
+  const next = Object.values(names ?? {}).reduce<{ name: string; at: number } | null>(
+    (best, one) => (best && showsOver({ one: best, than: one }) ? best : one),
+    null,
   );
-  return { ...company, counts };
+  if (!next) return null;
+  return { ...next, seriesCount: counts[folded(next.name)]?.seriesCount ?? 0, ...kept };
+}
+
+/** A card held for the flood shows once no refusal holds it (ADR-228: anything else is shown). */
+function announcementAfter({
+  announcement,
+  verdict,
+}: {
+  announcement: SignUpCardState["announcement"];
+  verdict: SignUpCardState["verdict"];
+}): SignUpCardState["announcement"] {
+  const refusal = verdict !== null && ["refused", "would_be_refused"].includes(verdict.word);
+  return (announcement === "held" || announcement === "digest") && verdict !== null && !refusal
+    ? "card"
+    : announcement;
 }
 
 type Entry = readonly [string, SignUpCardDetails];
@@ -136,9 +159,14 @@ function stateWithout({
   swap: (email: string) => string;
 }): SignUpCardState {
   const moves = (state.moves ?? []).filter((move) => !gone.has(move.key) && move.userId !== userId);
+  const decision = decisionOf({ moves });
   return {
     ...state,
-    ...decisionOf({ moves }),
+    ...decision,
+    announcement: announcementAfter({
+      announcement: state.announcement,
+      verdict: decision.verdict,
+    }),
     moves,
     ...(state.links ? { links: linksWithout({ links: state.links, userId }) } : {}),
     email: swap(state.email),

@@ -78,6 +78,8 @@ export const signUpCardStateSchema = z.object({
       at: z.number(),
       /** Each company's latest measured count, by folded name, so any order shows the same. */
       counts: z.record(z.string(), z.object({ seriesCount: z.number().int(), at: z.number() })),
+      /** Each company's name as first seen, by folded name: an erasure picks the chip again. */
+      names: z.record(z.string(), z.object({ name: z.string(), at: z.number() })).optional(),
     })
     .nullable(),
   userId: z.string().nullable(),

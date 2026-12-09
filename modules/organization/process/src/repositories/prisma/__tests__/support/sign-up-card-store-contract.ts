@@ -143,3 +143,5 @@ export function cardsIn({
 
   return { scope, keyOf, card };
 }
+
+export type ContractCards = ReturnType<typeof cardsIn>;
