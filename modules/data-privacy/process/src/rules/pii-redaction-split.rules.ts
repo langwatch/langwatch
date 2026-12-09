@@ -47,7 +47,10 @@ const CHECK_PIECES: PieceSize = {
 /** A slice of one text, `[start, end)` in UTF-16; `whole` when it is the entire text. */
 type SplitPiece = Readonly<{ text: number; start: number; end: number; whole: boolean }>;
 
-/** One split call to the model: one or more pieces, at most one piece's characters in all. */
+/**
+ * One split call to the model: one or more pieces, at most one piece's characters in all, but for a
+ * whole text of 4,001 to 8,000 characters alone in its call (ADR-207 v12).
+ */
 export type SplitCall = Readonly<{ pieces: readonly SplitPiece[] }>;
 
 /** How a span batch reaches the model: one call, split, or not at all where it may not split. */
@@ -87,12 +90,14 @@ export function planSpan({
   if (isTooLongForModel({ characters, splitting })) return { kind: "too_long" };
   if (characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) return { kind: "single" };
   // A text that fits one call goes whole (v12), so its answer is the one it gets alone and the
-  // process can hold it (decision 14); only a text over 8,000 is cut, the same way as alone.
-  const pieces = texts.flatMap((text, index) =>
-    text.length <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS
+  // process can hold it (decision 14); only a text over 8,000 is cut, the same way as alone. A
+  // text of only whitespace is not sent: the model would trim it away, so it stays as it was.
+  const pieces = texts.flatMap((text, index) => {
+    if (isBlankText(text)) return [];
+    return text.length <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS
       ? [{ text: index, start: 0, end: text.length, whole: true }]
-      : cutText({ text, index, size: SPAN_PIECES }),
-  );
+      : cutText({ text, index, size: SPAN_PIECES });
+  });
   return { kind: "split", calls: packCalls(pieces) };
 }
 

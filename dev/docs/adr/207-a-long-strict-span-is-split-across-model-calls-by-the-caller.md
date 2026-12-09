@@ -54,7 +54,8 @@ and 12) so a split span stays one priced fact.
 3. **Pieces.** A text over 8,000 characters (v12; 4,000 before) is cut at whitespace into pieces
    of at most 4,000 with 200 characters of overlap; a piece never starts or ends on a Python
    whitespace character. Texts of 4,000 or less are packed whole into calls of at most 4,000
-   characters; a text of 4,001 to 8,000 goes whole in a call of its own (v12).
+   characters; a text of 4,001 to 8,000 goes whole in a call of its own (v12). A text of only
+   whitespace is not sent, as the model would trim it away; the span still bills on it.
 4. **A whole text keeps today's handling.** For a text sent whole in a split call, the model's
    own masked text is used, as in a single call, so JSON texts and spared texts behave as today.
 5. **A piece is placed by offsets only when the model cannot have reshaped it.** The piece has

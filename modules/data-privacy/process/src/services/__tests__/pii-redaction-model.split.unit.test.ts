@@ -132,6 +132,25 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(usage.map((line) => line.outcome)).toEqual(["ok", "ok"]);
   });
 
+  /** @scenario "A long batch of only whitespace is cleared without a call" */
+  it("sends no call for 5,000 spaces beside a 9,000-character text, priced on all 14,000", async () => {
+    const { clear, priced, splitModel } = setup();
+    const spaces = " ".repeat(5_000);
+    const text = filler(9_000);
+
+    const cleared = await clear([text, spaces]);
+
+    expect(cleared).toEqual([null, null]);
+    expect(splitModel.calls.flat().some((piece) => piece.trim() === "")).toBe(false);
+    expect(splitModel.calls.flat().join("").length).toBe(
+      planSpanCalls([text])
+        .flatMap((call) => call.pieces)
+        .reduce((total, piece) => total + piece.end - piece.start, 0),
+    );
+    expect(planSpanCalls([text, spaces])).toEqual(planSpanCalls([text]));
+    expect(priced.map((fact) => fact.characters)).toEqual([14_000]);
+  });
+
   /** @scenario "The whole span passes the size limits before held texts are left out" */
   it("prices a held text beside new whitespace on the whole span, calling no model", async () => {
     const { clear, priced, splitModel } = setup();
