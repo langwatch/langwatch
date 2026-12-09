@@ -95,13 +95,15 @@ X-Langwatch-Route: decision
 
 `verdicts` holds an entry for each question the model answered, in the order asked, each with the question's `id`. A question the model left unanswered has no entry and the call is still `200`, so match verdicts to questions by `id` and do not index by position. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars.
 
-`X-Langwatch-Route` says which model answered: `decision` for Instant, `llm` for Evals, which asks an LLM judge each question on its own.
+`X-Langwatch-Route` names the route of the model you called: `decision` for Instant, `llm` for Evals.
 
 ### What a call is charged
 
 Each call is charged once, on the project that owns the key, at the prices on [Models](/ai-gateway/api/models#langwatch-models). The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
 
-Replay with Idempotency-Key is not supported yet: every call runs on its own.
+Replay with Idempotency-Key is not supported yet.
+
+A text too long for the model is cut to fit, and the call answers `200` and is charged; the response does not say it was cut. Send shorter texts when every word matters.
 
 A refusal before the model runs is not charged: a bad body, a model the key cannot call, a spent budget. When the model could not answer, the response says whether the call was charged:
 
@@ -110,7 +112,7 @@ A refusal before the model runs is not charged: a bad body, a model the key cann
 | `422 model_call_incomplete`                                | Yes. The model was paid for and gave no answer. `usage` beside `error` shows the charge. |
 | `503 hosted_service_unavailable`, "did not answer in time" | Possibly. The gateway stopped waiting, so check your usage before you retry.             |
 | `503 hosted_service_unavailable`, any other message        | No. Retry the call.                                                                      |
-| `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, or the text is too long for it.                                   |
+| `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, or the questions alone leave no room for any text.                                   |
 
 A charged refusal:
 
@@ -137,7 +139,7 @@ A charged refusal:
 | `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key named a `langwatch/*` model.                                              |
 | `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                         |
 | `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent, or the organization used its free LangWatch models allowance.                                 |
-| `payload_too_large`          | 413  | The body is over 2 MiB, or the text is too long for the model.                                                                                   |
+| `payload_too_large`          | 413  | The body is over 2 MiB, or the questions alone leave no room for the text.                                                                                   |
 | `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                             |
 | `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                           |
 | `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may have been charged.                                 |
