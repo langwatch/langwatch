@@ -144,7 +144,13 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     }
   }
 
-  async clearErasedPost({ cardKey, handled }: { cardKey: string; handled: ErasedPost }): Promise<void> {
+  async clearErasedPost({
+    cardKey,
+    handled,
+  }: {
+    cardKey: string;
+    handled: ErasedPost;
+  }): Promise<void> {
     const row = this.rows.get(cardKey);
     if (!row) return;
     const [left] = erasedPostsAfter({ kept: row.erasedPost, handled });

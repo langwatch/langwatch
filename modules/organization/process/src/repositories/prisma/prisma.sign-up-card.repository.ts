@@ -61,7 +61,9 @@ async function mergeDetails({
   const [addressErased, accountErased] = await Promise.all([
     markers.length > 0 ? transaction.signUpCard.count({ where: { inbox: { in: markers } } }) : 0,
     userId
-      ? transaction.signUpCard.count({ where: { userIds: { has: userId }, erasedAt: { not: null } } })
+      ? transaction.signUpCard.count({
+          where: { userIds: { has: userId }, erasedAt: { not: null } },
+        })
       : 0,
   ]);
   if (addressErased > 0 || accountErased > 0) return "refused";
@@ -210,7 +212,13 @@ export class PrismaSignUpCardRepository
     );
   }
 
-  async clearErasedPost({ cardKey, handled }: { cardKey: string; handled: ErasedPost }): Promise<void> {
+  async clearErasedPost({
+    cardKey,
+    handled,
+  }: {
+    cardKey: string;
+    handled: ErasedPost;
+  }): Promise<void> {
     await this.serializableTransaction((transaction) =>
       changeErasedPost({
         transaction,

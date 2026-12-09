@@ -180,7 +180,14 @@ describe("SignUpCardService binding a late account to its screening", () => {
     } as const;
     for (const screeningId of ["s4", "s5"]) {
       await attempts.create({
-        row: { ...fact, screeningId, email: FIRST.email, name: null, userId: null, createdAt: START },
+        row: {
+          ...fact,
+          screeningId,
+          email: FIRST.email,
+          name: null,
+          userId: null,
+          createdAt: START,
+        },
       });
     }
     const before = world.sent.length;
