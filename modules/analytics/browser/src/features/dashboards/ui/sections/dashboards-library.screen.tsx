@@ -297,6 +297,7 @@ function LibraryDialogs({
         <NewDashboardDialog
           takenNamesIn={(product) => namesInProduct({ boards: library.boards, product })}
           projectName={storeProject.name}
+          isStoreMyPersonalProject={library.isMyPersonalProject(storeProject.id)}
           organizationName={organizationName}
           mayShare={library.mayShare}
           projectChoice={{ projects: library.storeProjects, initial: storeProject }}

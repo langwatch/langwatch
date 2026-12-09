@@ -55,7 +55,7 @@ order per organisation and product.
      owning project, which keeps ADR-002's "Favourites stay per project". A second star table
      would hold the same fact twice. The org-level read of a member's stars across the projects
      they read is new; template stars are not listed there.
-   - **Add existing** lists a board in one area's sidebar (Coding agents or LLM Ops) for that
+   - **Add existing** lists a board in one area's sidebar (every area, by Revisions R6) for that
      member. **Remove from <area>** takes a board out of it for that member, until they add it
      back. A member's area is: boards homed there that they may see (ADR-002), less their
      removals, plus their additions they may still see. These are new per-member facts, keyed by

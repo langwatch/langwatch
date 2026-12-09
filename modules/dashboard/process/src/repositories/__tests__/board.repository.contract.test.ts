@@ -6,7 +6,11 @@
  */
 import { randomUUID } from "node:crypto";
 
-import { DashboardNotFoundError, type DashboardStar } from "@langwatch/dashboard-contract";
+import {
+  type DashboardDataFrom,
+  DashboardNotFoundError,
+  type DashboardStar,
+} from "@langwatch/dashboard-contract";
 import { describe, expect, it } from "vitest";
 
 import type { BoardReach } from "../board.repository.ts";
@@ -23,6 +27,49 @@ import {
 const LAYOUT = { gridColumn: 0, gridRow: 0, colSpan: 1, rowSpan: 1 };
 
 const boardStar = (dashboardId: string): DashboardStar => ({ kind: "board", dashboardId });
+
+/** Each Data from kind stored and read back alike, on any backend. */
+function dataFromCases(backend: DashboardBackend): void {
+  describe("when a board's Data from is set", () => {
+    /** @scenario "The memory and Postgres dashboard repositories answer alike" */
+    it("stores each kind and every read answers it unchanged", async () => {
+      const boards = backend.boards();
+      const projectId = backend.projectId();
+      const kinds: DashboardDataFrom[] = [
+        { kind: "all" },
+        { kind: "project", projectId: backend.otherProjectId() },
+        { kind: "coding-agents", userId: "author" },
+        { kind: "gateway" },
+        { kind: "governance" },
+      ];
+      const set: [string, DashboardDataFrom | null | undefined][] = [];
+      for (const dataFrom of kinds) {
+        const made = await boards.createBoard({
+          id: id("dash"),
+          projectId,
+          name: `Reads ${dataFrom.kind}`,
+          createdById: "author",
+        });
+        const updated = await boards.updateBoard({
+          projectId,
+          dashboardId: made.id,
+          data: { dataFrom },
+        });
+        set.push([updated.id, updated.dataFrom]);
+      }
+      const ids = set.map(([dashboardId]) => dashboardId);
+      const dataFromOf = (rows: readonly { id: string; dataFrom?: unknown }[]) =>
+        ids.map((dashboardId) => rows.find((row) => row.id === dashboardId)?.dataFrom);
+
+      expect({
+        updated: set.map(([, dataFrom]) => dataFrom),
+        byIds: dataFromOf(await boards.findBoardsByIds({ projectId, dashboardIds: ids })),
+        listed: dataFromOf(await boards.findBoards({ projectId })),
+        inProjects: dataFromOf(await boards.findBoardsInProjects({ projectIds: [projectId] })),
+      }).toEqual({ updated: kinds, byIds: kinds, listed: kinds, inProjects: kinds });
+    });
+  });
+}
 
 function contractCases(backend: DashboardBackend): void {
   const board = async (name = "Board", projectId = backend.projectId()) =>
@@ -107,6 +154,8 @@ function contractCases(backend: DashboardBackend): void {
       });
     });
   });
+
+  dataFromCases(backend);
 
   describe("when a widget is placed on a board the project does not own", () => {
     /** @scenario "The memory and Postgres dashboard repositories answer alike" */
@@ -895,6 +944,30 @@ describe("given the memory board repository", () => {
 describe.skipIf(!databaseUrl)("given the Postgres board repository", () => {
   const backend = postgresBackend(`board-contract-${randomUUID()}`);
   contractCases(backend);
+
+  // Postgres only: the memory store holds parsed boards, so it cannot hold an unknown kind.
+  /** @scenario "A board stored before Data from could be picked reads as before" */
+  it("reads a Data from of a kind this release does not know as never picked", async () => {
+    const projectId = backend.projectId();
+    const boards = backend.boards();
+    const made = await boards.createBoard({ id: id("dash"), projectId, name: "From later" });
+    await database().dashboardsV2.updateMany({
+      where: { id: made.id, projectId },
+      data: { dataFrom: { kind: "warehouse", warehouseId: "wh-1" } },
+    });
+    // Throws on a missing row, so an absent board never passes for an unset Data from.
+    const dataFromOf = (rows: readonly { id: string; dataFrom?: unknown }[]) => {
+      const row = rows.find(({ id: rowId }) => rowId === made.id);
+      if (!row) throw new Error(`board ${made.id} was not read`);
+      return row.dataFrom;
+    };
+
+    expect({
+      byIds: dataFromOf(await boards.findBoardsByIds({ projectId, dashboardIds: [made.id] })),
+      listed: dataFromOf(await boards.findBoards({ projectId })),
+      inProjects: dataFromOf(await boards.findBoardsInProjects({ projectIds: [projectId] })),
+    }).toEqual({ byIds: undefined, listed: undefined, inProjects: undefined });
+  });
 
   /** @scenario "AC199b Split: a Dashboards delete removes the board and its stale copy, and keeps every Reports chart" */
   it("leaves the Reports chart's Trigger and its sent alert untouched when a mixed board is deleted", async () => {

@@ -15,7 +15,7 @@ import { useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
-import { isPersonalProject } from "../../../model/analytics-personal-project.ts";
+import { isPersonalProject, personalProjectOf } from "../../../model/analytics-personal-project.ts";
 import { dashboardsPath, organizationBoardPath } from "../model/boards.ts";
 import { dashboardCreated, dashboardDeleted } from "../model/dashboard-usage-events.ts";
 import type { LibraryBoard } from "../model/organization-library.ts";
@@ -98,7 +98,21 @@ export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
     }
   };
 
-  return { createBoard, isCreating };
+  const myPersonalProjectId =
+    scopeGraph.data &&
+    personalProjectOf({
+      graph: scopeGraph.data,
+      organizationId: host.organizationId(),
+      userId: host.userId(),
+    });
+  /**
+   * Whether a project is the member's own personal one, where a Coding agents board never picked
+   * reads their coding agents; undefined until the graph answers, as the board itself says.
+   */
+  const isMyPersonalProject = (projectId: string): boolean | undefined =>
+    myPersonalProjectId === void 0 ? void 0 : myPersonalProjectId === projectId;
+
+  return { createBoard, isCreating, isMyPersonalProject };
 }
 
 /**

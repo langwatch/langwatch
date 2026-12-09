@@ -4,6 +4,7 @@
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
+import { areaBoardPath } from "@langwatch/analytics-client";
 import type { DashboardSidebarArea } from "@langwatch/dashboard-contract";
 
 import { isOwnMyDashboard, type LibraryBoard, libraryBoardPath } from "./organization-library.ts";
@@ -88,6 +89,27 @@ export function nextSidebarOrder({
     return next === void 0 ? [] : [next];
   });
   return [...kept, ...queue];
+}
+
+/**
+ * A sidebar row's address: its area's (ADR-003, Revisions R4). In LLM Ops the project in view's
+ * address opens only its own boards and, as a guest, Organization boards; any other board, an
+ * Only me or Project board of another project, opens at `/dashboards/<id>`.
+ */
+export function sidebarBoardPath({
+  area,
+  board,
+  inView,
+}: {
+  area: DashboardSidebarArea;
+  board: Pick<LibraryBoard, "id" | "scope" | "project">;
+  /** The project in view, whose address an LLM Ops board it may open opens at. */
+  inView: { id: string; slug: string } | undefined;
+}): string {
+  const opensInView =
+    inView !== void 0 && (board.project?.id === inView.id || board.scope === "ORGANIZATION");
+  const projectSlug = opensInView ? inView.slug : void 0;
+  return areaBoardPath({ area, dashboardId: board.id, projectSlug });
 }
 
 /** Who sees a board, as its row's icon says on hover. */

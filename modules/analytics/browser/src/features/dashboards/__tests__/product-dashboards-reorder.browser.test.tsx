@@ -299,17 +299,20 @@ describe("the Dashboards sidebar's starred boards", () => {
   const STAR_ORDER = ["answer-quality", "agent-health", "team-spend"];
 
   /** Every write lands in `server`, so a second render reads what the first one stored. */
-  function renderStars(server: { order: readonly string[]; calls: UiProcedureCall[] }) {
+  function renderStars(
+    server: { order: readonly string[]; calls: UiProcedureCall[] },
+    { listed = STARRED, starOrder = STAR_ORDER }: { listed?: unknown; starOrder?: string[] } = {},
+  ) {
     const answer = (call: UiProcedureCall): Promise<unknown> => {
       server.calls.push(call);
-      if (call.path === "boards.listInOrganization") return Promise.resolve(STARRED);
+      if (call.path === "boards.listInOrganization") return Promise.resolve(listed);
       if (call.path === "boards.storeProjects") return Promise.resolve([IN_VIEW]);
       if (call.path === "boards.sidebarOrder") {
         return Promise.resolve({ dashboardIds: server.order });
       }
       if (call.path === "boards.sidebarPlacements") {
         const sidebar = { area: "dashboards" };
-        return Promise.resolve({ sidebars: [{ sidebar, addedIds: STAR_ORDER, removedIds: [] }] });
+        return Promise.resolve({ sidebars: [{ sidebar, addedIds: starOrder, removedIds: [] }] });
       }
       if (call.path === "boards.reorderSidebar") {
         server.order = (call.input as { dashboardIds: readonly string[] }).dashboardIds;
@@ -371,5 +374,54 @@ describe("the Dashboards sidebar's starred boards", () => {
     await waitFor(async () =>
       expect(await starredNames()).toEqual(["Team spend", "Answer quality", "Agent health"]),
     );
+  });
+
+  /** @scenario "Starred boards list oldest star first, and I can drag them" */
+  it("drags my starred My dashboard like any star and saves an order that includes it", async () => {
+    const myDashboard = {
+      ...board({ id: "mine", name: "My dashboard", createdById: "user-1" }),
+      myDashboardOfUserId: "user-1",
+      isStarred: true,
+    };
+    const server: { order: readonly string[]; calls: UiProcedureCall[] } = {
+      order: [],
+      calls: [],
+    };
+    const user = renderStars(server, {
+      listed: [...STARRED.slice(0, 2), myDashboard],
+      starOrder: ["answer-quality", "agent-health", "mine"],
+    });
+    await waitFor(async () =>
+      expect(await starredNames()).toEqual(["Answer quality", "Agent health", "My dashboard"]),
+    );
+    expect(screen.getByRole("button", { name: "Reorder My dashboard" })).toBeVisible();
+
+    const mine = screen.getByRole("link", { name: "My dashboard" });
+    const first = screen.getByRole("link", { name: "Answer quality" }).getBoundingClientRect();
+    const from = mine.getBoundingClientRect();
+    const start = { x: from.left + 40, y: from.top + from.height / 2 };
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: mine, coords: start },
+      { target: mine, coords: { x: start.x, y: start.y - 10 } },
+      { target: mine, coords: { x: start.x, y: first.top + 2 } },
+      { target: mine, coords: { x: start.x, y: first.top + 1 } },
+    ]);
+    await user.pointer({
+      keys: "[/MouseLeft]",
+      target: mine,
+      coords: { x: start.x, y: first.top + 1 },
+    });
+
+    await waitFor(async () =>
+      expect(await starredNames()).toEqual(["My dashboard", "Answer quality", "Agent health"]),
+    );
+    const saves = server.calls.filter((call) => call.path === "boards.reorderSidebar");
+    expect(saves.map((call) => call.input)).toEqual([
+      {
+        organizationId: "org-1",
+        homeProduct: "dashboards",
+        dashboardIds: ["mine", "answer-quality", "agent-health"],
+      },
+    ]);
   });
 });

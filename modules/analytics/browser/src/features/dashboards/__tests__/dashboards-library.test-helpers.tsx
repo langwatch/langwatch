@@ -23,11 +23,13 @@ export const PERSONAL = {
   slug: "personal-ada-abc123",
   name: "Personal Workspace",
 };
-const SCOPE_GRAPH = [
+/** The organization's teams: Personal Workspace is the stub host's member's ("user-1"). */
+export const SCOPE_GRAPH = [
   {
+    id: "org-1",
     teams: [
-      { isPersonal: false, projects: [SHOP, IN_VIEW, ALPHA] },
-      { isPersonal: true, projects: [PERSONAL] },
+      { isPersonal: false, personalOf: null, projects: [SHOP, IN_VIEW, ALPHA] },
+      { isPersonal: true, personalOf: "user-1", projects: [PERSONAL] },
     ],
   },
 ];

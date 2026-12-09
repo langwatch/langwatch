@@ -300,6 +300,53 @@ describe("each sidebar's rows", () => {
       expect(await href("Dashboards")).toEqual(["/dashboards/board-health"]),
     );
   });
+
+  /** @scenario "A board of another project opens at its own address from a project's sidebar" */
+  it("open another project's Only me and Project boards at /dashboards/<id> from Shop's sidebar", async () => {
+    const onlyMeInOps = board({
+      id: "board-ops-notes",
+      name: "Ops notes",
+      homeProduct: "llm-ops",
+      project: OPS,
+      scope: "PRIVATE",
+      createdById: ME,
+    });
+    const projectInOps = board({
+      id: "board-ops-team",
+      name: "Ops team",
+      homeProduct: "llm-ops",
+      project: OPS,
+      scope: "PROJECT",
+    });
+    const organizationInOps = board({
+      id: "board-ops-org",
+      name: "Ops overview",
+      homeProduct: "llm-ops",
+      project: OPS,
+    });
+    const { host, user } = render({
+      listed: [AGENT_HEALTH, onlyMeInOps, projectInOps, organizationInOps],
+      placements: [
+        {
+          sidebar: { area: "llm-ops", projectId: SHOP.id },
+          addedIds: [projectInOps.id],
+          removedIds: [],
+        },
+      ],
+    });
+    const shop = within(await section("Shop"));
+
+    for (const name of ["Ops notes", "Ops team", "Ops overview", "Agent health"]) {
+      await user.click(await shop.findByRole("link", { name }));
+    }
+
+    expect(host.navigations).toEqual([
+      "/dashboards/board-ops-notes",
+      "/dashboards/board-ops-team",
+      `/${SHOP.slug}/dashboards/board-ops-org`,
+      `/${SHOP.slug}/dashboards/board-health`,
+    ]);
+  });
 });
 
 describe("Add existing", () => {

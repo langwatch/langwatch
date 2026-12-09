@@ -4,7 +4,7 @@
  * offers New dashboard and Add existing; any board, My dashboard too, can be removed.
  */
 
-import { areaBoardPath, NEW_DASHBOARD_PATH } from "@langwatch/analytics-client";
+import { NEW_DASHBOARD_PATH } from "@langwatch/analytics-client";
 import type { ProductDashboardsProps } from "@langwatch/analytics-client";
 import type { DashboardSidebarArea } from "@langwatch/dashboard-contract";
 import { SidebarSectionLabel } from "@langwatch/design-system/app-shell";
@@ -37,7 +37,11 @@ import {
   type SidebarRemoval,
   type SidebarStarring,
 } from "../../model/organization-library.ts";
-import { PRODUCT_BOARDS_SHOWN_MAX, sharingTitle } from "../../model/product-dashboards.ts";
+import {
+  PRODUCT_BOARDS_SHOWN_MAX,
+  sharingTitle,
+  sidebarBoardPath,
+} from "../../model/product-dashboards.ts";
 import { AddDashboardMenu } from "../blocks/add-dashboard-menu.tsx";
 import { BoardMenu } from "../blocks/board-menu.tsx";
 import {
@@ -94,7 +98,8 @@ export function AreaDashboardsSection({
   const [pendingDelete, setPendingDelete] = useState<LibraryBoard | undefined>();
   const { duplicateBoard } = useLibraryDuplicate();
   if (!isLoaded) return null;
-  const projectSlug = host.project()?.slug;
+  const inView = host.project();
+  const projectSlug = inView?.slug;
   const isDraftOpen =
     area !== "dashboards" &&
     projectSlug !== void 0 &&
@@ -135,7 +140,7 @@ export function AreaDashboardsSection({
           label={listLabel}
           emptyText={emptyText}
           openId={host.route().params.dashboardId}
-          hrefOf={(board) => areaBoardPath({ area, dashboardId: board.id, projectSlug })}
+          hrefOf={(board) => sidebarBoardPath({ area, board, inView })}
           icon={area === "dashboards" ? <StarredRowIcon size={SIDEBAR_ROW_ICON_SIZE} /> : void 0}
           pinsMyDashboard={area !== "dashboards"}
           isShowingAll={isShowingAll}
@@ -431,6 +436,7 @@ function ProductNewDashboard({
       product={product}
       takenNamesIn={(home) => namesInProduct({ boards: allBoards, product: home })}
       projectName={store.storeProject.name}
+      isStoreMyPersonalProject={creating.isMyPersonalProject(store.storeProject.id)}
       organizationName={organizationName}
       mayShare={store.mayShare}
       isCreating={creating.isCreating}

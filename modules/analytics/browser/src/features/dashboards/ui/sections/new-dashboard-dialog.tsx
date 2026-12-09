@@ -218,20 +218,23 @@ function SharingFieldset({
 
 /**
  * What a new board in `product` reads once it opens, while no Data from is picked: an LLM Ops
- * board its project, Gateway and Governance all data the member reads (ADR-003, Revisions R1).
+ * board its project, Coding agents the member's own unless stored in another project, Gateway
+ * and Governance all data the member reads (ADR-003, Revisions R1; dashboards-v4.feature).
  */
 function readSource({
   product,
   readProjectName,
+  readsStore,
 }: {
   product: DashboardHomeProduct;
   readProjectName: string;
+  readsStore: boolean;
 }): string {
   switch (product) {
     case "llm-ops":
       return readProjectName;
     case "me":
-      return "your coding agents";
+      return readsStore ? readProjectName : "your coding agents";
     case "gateway":
     case "governance":
       return "all data you can read";
@@ -244,16 +247,21 @@ function PlacementNote({
   scope,
   projectName,
   readProjectName,
+  isStoreMyPersonalProject,
 }: {
   product: DashboardHomeProduct;
   scope: DashboardScope;
   projectName: string;
   /** The project an LLM Ops board reads: the one picked under Project, else the store project. */
   readProjectName: string;
+  isStoreMyPersonalProject: boolean | undefined;
 }) {
-  // A Project board names its project, and an Only me board in Coding agents is personal.
-  const namesStore = product !== "llm-ops" && !(product === "me" && scope === "PRIVATE");
-  const source = readSource({ product, readProjectName });
+  // A Coding agents board stored outside my personal project reads that project, as it says.
+  const readsStore = product === "me" && isStoreMyPersonalProject === false;
+  // A Project board names its project, and so does the source; an Only me one is not shared.
+  const namesStore =
+    product !== "llm-ops" && !readsStore && !(product === "me" && scope === "PRIVATE");
+  const source = readSource({ product, readProjectName, readsStore });
   return (
     <VStack align="start" gap={0.5}>
       <Text textStyle="caption" color="fg.subtle">
@@ -272,6 +280,7 @@ export function NewDashboardDialog({
   product: fixedProduct,
   takenNamesIn,
   projectName,
+  isStoreMyPersonalProject,
   organizationName,
   mayShare,
   projectChoice,
@@ -285,6 +294,11 @@ export function NewDashboardDialog({
   takenNamesIn: (product: DashboardHomeProduct) => readonly string[];
   /** The store project, where the board is kept. */
   projectName: string;
+  /**
+   * Whether the store project is the member's own personal one, so a Coding agents board reads
+   * their coding agents rather than that project; undefined until known.
+   */
+  isStoreMyPersonalProject: boolean | undefined;
   organizationName: string;
   /** Whether the member may make it Only me or Organization there too. */
   mayShare: boolean;
@@ -369,6 +383,7 @@ export function NewDashboardDialog({
           scope={scope}
           projectName={projectName}
           readProjectName={keptIn?.name ?? projectName}
+          isStoreMyPersonalProject={isStoreMyPersonalProject}
         />
       </VStack>
     </Dialog>

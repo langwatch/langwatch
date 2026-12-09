@@ -14,6 +14,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { StubAnalyticsHost } from "../../../testing.tsx";
+import { useBoardDataFrom } from "../behavior/use-board-data-from.ts";
+import type { SavedBoard } from "../behavior/use-saved-dashboards.ts";
+import { BoardDataSourceLabel } from "../ui/blocks/board-data-source-label.tsx";
 import { NewDashboardDialog } from "../ui/sections/new-dashboard-dialog.tsx";
 import {
   ALPHA,
@@ -21,8 +24,9 @@ import {
   inputsTo,
   PERSONAL,
   renderLibrary,
+  SCOPE_GRAPH,
 } from "./dashboards-library.test-helpers.tsx";
-import { renderDashboards } from "./render-dashboards.test-helpers.tsx";
+import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
 
 afterEach(() => {
   toaster.remove();
@@ -38,13 +42,18 @@ async function storedIn(calls: readonly UiProcedureCall[]) {
   return (made.input as { projectId: string }).projectId;
 }
 
-/** The dialog a product's "+" opens, stored in the project in view; returns what it makes. */
+/**
+ * The dialog a product's "+" opens, stored in the project in view, which is my personal one
+ * unless `isStoreMyPersonalProject` says otherwise; returns what it makes.
+ */
 async function openProductDialog({
   product,
   takenNames = [],
+  isStoreMyPersonalProject = true,
 }: {
   product: DashboardHomeProduct;
   takenNames?: readonly string[];
+  isStoreMyPersonalProject?: boolean;
 }) {
   const made: unknown[] = [];
   renderDashboards({
@@ -53,6 +62,7 @@ async function openProductDialog({
         product={product}
         takenNamesIn={() => takenNames}
         projectName={IN_VIEW.name}
+        isStoreMyPersonalProject={isStoreMyPersonalProject}
         organizationName="Acme"
         mayShare
         isCreating={false}
@@ -72,6 +82,56 @@ async function openProductDialog({
 const savedLine = ({ product, source }: { product: string; source: string }) =>
   `Saved in ${product}, reading ${source}. You stay here.`;
 const ALL_DATA = "all data you can read";
+
+/** The opened board's header, "Data from <source>", as the board screen reads it. */
+function OpenedDataFrom({ board }: { board: SavedBoard }) {
+  return <BoardDataSourceLabel name={useBoardDataFrom({ board }).label} />;
+}
+
+/**
+ * Opens the board Create stored, with its project in view as the board page has it; says once
+ * the scope graph, which names my personal project, has been answered.
+ */
+function openStoredBoard({
+  calls,
+  inView,
+}: {
+  calls: readonly UiProcedureCall[];
+  inView: typeof IN_VIEW;
+}) {
+  const [made] = inputsTo(calls, "boards.createAtScope") as {
+    projectId: string;
+    name: string;
+    scope: SavedBoard["scope"];
+    homeProduct: SavedBoard["homeProduct"];
+  }[];
+  if (!made) throw new Error("no board was stored");
+  const board: SavedBoard = {
+    id: "board-new",
+    projectId: made.projectId,
+    name: made.name,
+    description: null,
+    createdById: "user-1",
+    scope: made.scope,
+    homeProduct: made.homeProduct,
+    organizationId: null,
+    ownerProject: null,
+    isStarred: true,
+    updatedAt: "2026-12-09T10:00:00.000Z",
+  };
+  let hasReadGraph = false;
+  const answer = (call: UiProcedureCall): Promise<unknown> => {
+    if (call.path !== "organization.getScopeGraph") return NO_PROCEDURES(call);
+    hasReadGraph = true;
+    return Promise.resolve(SCOPE_GRAPH);
+  };
+  renderDashboards({
+    element: <OpenedDataFrom board={board} />,
+    host: new StubAnalyticsHost({ project: { ...inView, hasFirstMessage: true } }),
+    answer,
+  });
+  return { hasReadGraph: () => hasReadGraph };
+}
 
 describe("the Dashboards library's creation", () => {
   describe("when the member makes a new dashboard", () => {
@@ -356,7 +416,10 @@ describe("the Dashboards library's creation", () => {
 
       expect(line({ product: "LLM Ops", source: IN_VIEW.name })).toBeVisible();
       await user.selectOptions(product, "me");
-      expect(line({ product: "Coding agents", source: "your coding agents" })).toBeVisible();
+      // Stored in Test Project, not my personal project, a Coding agents board reads that project.
+      expect(
+        await dialog.findByText(savedLine({ product: "Coding agents", source: IN_VIEW.name })),
+      ).toBeVisible();
       await user.selectOptions(product, "gateway");
       expect(line({ product: "Gateway", source: ALL_DATA })).toBeVisible();
       await user.selectOptions(product, "governance");
@@ -371,6 +434,36 @@ describe("the Dashboards library's creation", () => {
       await user.click(dialog.getByRole("radio", { name: /Organization/ }));
       expect(line({ product: "LLM Ops", source: IN_VIEW.name })).toBeVisible();
     });
+
+    /** @scenario "The saved line names the board's product and the source it will read" */
+    it.each([
+      { store: IN_VIEW, said: IN_VIEW.name, shown: IN_VIEW.name },
+      { store: PERSONAL, said: "your coding agents", shown: "Your coding agents" },
+    ])(
+      "says a Coding agents board stored in $store.name reads what its Data from then shows",
+      async ({ store, said, shown }) => {
+        const { calls, user } = renderLibrary({
+          storeProjects: [store],
+          project: { ...store, hasFirstMessage: true },
+          projectPermissions: { [store.id]: ["analytics:create", "analytics:update"] },
+        });
+        await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+        const dialog = within(await screen.findByRole("dialog"));
+        await user.selectOptions(dialog.getByRole("combobox", { name: "Product" }), "me");
+        await user.click(dialog.getByRole("radio", { name: /Organization/ }));
+        expect(
+          await dialog.findByText(savedLine({ product: "Coding agents", source: said })),
+        ).toBeVisible();
+
+        await user.click(dialog.getByRole("button", { name: "Create" }));
+        await waitFor(() => expect(inputsTo(calls, "boards.createAtScope")).toHaveLength(1));
+        const opened = openStoredBoard({ calls, inView: store });
+        await waitFor(() => expect(opened.hasReadGraph()).toBe(true));
+
+        expect(await screen.findByLabelText(`Data from ${shown}`)).toBeVisible();
+        expect(shown.toLowerCase()).toBe(said.toLowerCase());
+      },
+    );
   });
 
   describe("given no project where the member may create", () => {

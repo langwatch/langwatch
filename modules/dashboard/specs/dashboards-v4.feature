@@ -50,6 +50,9 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then the line reads "Saved in LLM Ops, reading Ops. You stay here."
     When the dialog's product is Gateway or Governance
     Then the line reads "Saved in <product>, reading all data you can read. You stay here."
+    When the dialog's product is Coding agents and the board is stored in a project that is not my personal one
+    Then the line reads "Saved in Coding agents, reading <that project>. You stay here."
+    And once the board opens its header reads "Data from <that project>"
     # Evidence: screenshots of the dialog for each product, each beside the opened board's Data from
 
   # ---- Item 3: a new board starts a new Langy chat ----
@@ -228,6 +231,14 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then it opens at "/dashboards/<id>" in the Dashboards chrome
     And an area address for a board they may not see answers as not found
     # Evidence: the address bar and a screenshot as the colleague, and the not-found answer
+
+  @integration
+  Scenario: A board of another project opens at its own address from a project's sidebar
+    Given the "Shop" sidebar lists my Only me board of "Ops", and a Project board of "Ops" I starred on Shop
+    When I click either in the Shop sidebar
+    Then it opens at "/dashboards/<its id>", since Shop's address cannot show another project's board
+    And an Organization board of "Ops" and any board of Shop open at "/<shop>/dashboards/<its id>"
+    # Evidence: the address bar after clicking each row
 
   # ---- Item 6: Create stores the board at once ----
   # Owner, approved design: "Create stores it at once and opens it here, already in the sidebar."
