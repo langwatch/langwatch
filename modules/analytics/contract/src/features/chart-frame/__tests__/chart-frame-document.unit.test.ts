@@ -12,6 +12,7 @@ import {
   CHART_FRAME_BASE_STYLE,
 } from "../chart-frame-document.ts";
 import { CHART_FRAME_BUILTIN_MODULES } from "../chart-frame-import-specifier.ts";
+import { CHART_FRAME_STACKED_CLASS } from "../chart-frame-protocol.ts";
 
 const INLINE_SCRIPT = /<script(?![^>]*\bsrc=)([^>]*)>/g;
 
@@ -153,11 +154,12 @@ describe("the chart frame's base style", () => {
     expect(edges("local")).toEqual(["top", "bottom", "left", "right"]);
   });
 
-  /** @scenario "A table in a phone-width card keeps its columns" */
-  it("keeps every table cell on one line only in a phone-width frame, so the body scrolls sideways", () => {
-    expect(CHART_FRAME_BASE_STYLE).toContain(
-      "@media (max-width: 400px) { th, td { white-space: nowrap; } }",
-    );
-    expect(CHART_FRAME_BASE_STYLE.replace(/@media[^\n]*/, "")).not.toContain("nowrap");
+  /** @scenario "A table in a stacked card keeps its columns" */
+  it("keeps table cells on one line only under the stacked root, never by frame width alone", () => {
+    const stackedRule = `html.${CHART_FRAME_STACKED_CLASS} th, html.${CHART_FRAME_STACKED_CLASS} td { white-space: nowrap; }`;
+
+    expect(CHART_FRAME_BASE_STYLE).toContain(stackedRule);
+    expect(CHART_FRAME_BASE_STYLE).not.toContain("@media");
+    expect(CHART_FRAME_BASE_STYLE.replace(stackedRule, "")).not.toContain("nowrap");
   });
 });

@@ -36,10 +36,17 @@ Feature: Dashboards stay readable on a phone or a narrow window
       When it renders in a desktop-width container
       Then every card keeps its stored column, row, width and height
 
-  Rule: Tables in a narrow card scroll sideways
+  Rule: Tables scroll sideways only in a stacked card
 
     @unit
-    Scenario: A table in a phone-width card keeps its columns
+    Scenario: A table in a stacked card keeps its columns
       Given a widget that draws a table
-      When its card is phone-width
+      When the grid stacks its cards
       Then each cell stays on one line and the card scrolls sideways instead of squeezing the columns
+
+    @integration
+    Scenario: The grid tells each card's frame whether it is stacked
+      Given a board with cards side by side
+      When it renders in a phone-width container
+      Then each widget frame is told the grid is stacked
+      And in a desktop-width container no frame is told so, and a narrow card's table wraps as before

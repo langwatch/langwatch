@@ -53,7 +53,12 @@ export interface ChartFrameDashboardContext {
   readonly refreshedAt?: number;
   /** Set when the host takes `LW.askLangy`: only then may a chart make its marks clickable. */
   readonly canAskLangy?: boolean;
+  /** Set while the host's grid shows its cards as one full-width column. */
+  readonly stacked?: boolean;
 }
+
+/** The frame's root carries this class while `stacked` is set, so its style can follow it. */
+export const CHART_FRAME_STACKED_CLASS = "lw-stacked";
 
 /**
  * A snapshot of the widget's author-declared parameters at their current (default) values --

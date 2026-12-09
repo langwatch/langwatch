@@ -41,6 +41,7 @@ vi.mock("../sandboxed-chart-frame.tsx", () => ({
   },
 }));
 
+import { ChartGridStackedContext } from "../../../../../behavior/chart-grid-stacked.ts";
 import type { AnalyticsHostProject } from "../../../../../model/analytics-host.ts";
 import { AnalyticsHostProvider } from "../../../../../model/analytics-host.ts";
 import type { WidgetLimitAudience } from "../../../../../model/dashboard-widget/widget-limit-failure.ts";
@@ -160,6 +161,19 @@ describe("given a placed dashboard widget", () => {
       render(widget(undefined, { ...GRAPH, queries: [{ name: "main", sql }] }));
 
       expect(lastFrameProps().dashboardContext).toMatchObject({ isTimezoneBound });
+    });
+  });
+
+  describe("when the grid around it stacks or keeps its layout", () => {
+    /** @scenario "The grid tells each card's frame whether it is stacked" */
+    it.each([true, false])("tells the frame it is stacked: %s", (stacked) => {
+      render(
+        <ChartGridStackedContext.Provider value={stacked}>
+          {widget()}
+        </ChartGridStackedContext.Provider>,
+      );
+
+      expect(lastFrameProps().dashboardContext.stacked ?? false).toBe(stacked);
     });
   });
 

@@ -10,6 +10,7 @@ import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, fireEvent } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { useChartGridStacked } from "../../../behavior/chart-grid-stacked.ts";
 import type { ChartGridPlacement } from "../../../model/chart-grid.ts";
 import { CHART_GRID_DRAG_HANDLE_CLASS, ChartGrid } from "../chart-grid";
 
@@ -37,8 +38,9 @@ const place = ({
 });
 
 function Card({ id, withIframe = false }: { id: string; withIframe?: boolean }) {
+  const stacked = useChartGridStacked();
   return (
-    <div data-testid={`card-${id}`} style={{ height: "100%" }}>
+    <div data-testid={`card-${id}`} data-stacked={String(stacked)} style={{ height: "100%" }}>
       <div className={CHART_GRID_DRAG_HANDLE_CLASS} data-testid={`handle-${id}`}>
         {id}
       </div>
@@ -509,6 +511,20 @@ describe("chart-grid", () => {
         });
 
         expect(onPlacementsCommit).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when the grid is phone-width or desktop-width", () => {
+      /** @scenario "The grid tells each card's frame whether it is stacked" */
+      it.each([
+        [390, "true"],
+        [1440, "false"],
+      ])("at %ipx tells every card it is stacked: %s", (width, stacked) => {
+        const { getByTestId } = mount({ placements: sideBySide, width });
+
+        for (const graphId of ["left", "right", "below"]) {
+          expect(getByTestId(`card-${graphId}`).dataset.stacked, graphId).toBe(stacked);
+        }
       });
     });
 

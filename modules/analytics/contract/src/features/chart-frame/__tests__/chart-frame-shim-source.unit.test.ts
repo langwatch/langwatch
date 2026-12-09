@@ -7,6 +7,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
+import { CHART_FRAME_STACKED_CLASS } from "../chart-frame-protocol.ts";
 import { buildShimScript } from "../chart-frame-shim-source.ts";
 
 interface FrameWindow {
@@ -47,12 +48,17 @@ function evaluateShim() {
     onmessage: null as ((event: unknown) => void) | null,
     postMessage: (message: unknown) => posted.push(message),
   };
-  const dispatchInit = (source: unknown, widgetSource: string, theme = "light") => {
+  const dispatchInit = (
+    source: unknown,
+    widgetSource: string,
+    theme = "light",
+    context: Record<string, unknown> = {},
+  ) => {
     const event = {
       data: {
         type: "lw:init",
         source: widgetSource,
-        dashboardContext: { theme },
+        dashboardContext: { theme, ...context },
         params: {},
       },
       source,
@@ -102,6 +108,23 @@ describe("given the frame paints its own canvas", () => {
         data: { type: "lw:dashboard-context-change", dashboardContext: { theme: "light" } },
       });
       expect(document.documentElement.style.colorScheme).toBe("light");
+    });
+  });
+});
+
+describe("given the host's grid stacks its cards into one column", () => {
+  describe("when stacking arrives on init and then the grid widens", () => {
+    /** @scenario "A table in a stacked card keeps its columns" */
+    it("marks the document root as stacked only while the host says so", () => {
+      const { parent, port, dispatchInit } = evaluateShim();
+
+      dispatchInit(parent, "export default () => null;", "light", { stacked: true });
+      expect(document.documentElement.classList.contains(CHART_FRAME_STACKED_CLASS)).toBe(true);
+
+      port.onmessage?.({
+        data: { type: "lw:dashboard-context-change", dashboardContext: { theme: "light" } },
+      });
+      expect(document.documentElement.classList.contains(CHART_FRAME_STACKED_CLASS)).toBe(false);
     });
   });
 });

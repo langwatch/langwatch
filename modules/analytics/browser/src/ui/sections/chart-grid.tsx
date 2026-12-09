@@ -9,6 +9,7 @@ import { Box } from "@langwatch/design-system/primitives";
 import { type ReactNode, useCallback } from "react";
 import { GridLayout, type Layout, type LayoutItem, useContainerWidth } from "react-grid-layout";
 
+import { ChartGridStackedContext } from "../../behavior/chart-grid-stacked.ts";
 import {
   CHART_GRID_COLUMNS,
   CHART_GRID_MARGIN_PX,
@@ -130,34 +131,36 @@ export function ChartGrid({
   }));
 
   return (
-    <Box
-      ref={containerRef}
-      width="100%"
-      className="chart-grid"
-      css={stacked ? { [`& .${CHART_GRID_DRAG_HANDLE_CLASS}`]: { cursor: "auto" } } : undefined}
-    >
-      {(mounted || fixedWidth !== undefined) && (
-        <GridLayout
-          width={width}
-          layout={layout}
-          gridConfig={{
-            cols: CHART_GRID_COLUMNS,
-            rowHeight: rowHeightPx,
-            margin: [CHART_GRID_MARGIN_PX, CHART_GRID_MARGIN_PX],
-            containerPadding: [0, 0],
-          }}
-          dragConfig={{ enabled: isEditable, handle: `.${CHART_GRID_DRAG_HANDLE_CLASS}` }}
-          resizeConfig={{ enabled: isEditable, handles: ["se"] }}
-          onDragStop={commit}
-          onResizeStop={commit}
-        >
-          {placements.map((placement) => (
-            <div key={placement.graphId} className="chart-grid-item">
-              {renderCard(placement)}
-            </div>
-          ))}
-        </GridLayout>
-      )}
-    </Box>
+    <ChartGridStackedContext.Provider value={stacked}>
+      <Box
+        ref={containerRef}
+        width="100%"
+        className="chart-grid"
+        css={stacked ? { [`& .${CHART_GRID_DRAG_HANDLE_CLASS}`]: { cursor: "auto" } } : undefined}
+      >
+        {(mounted || fixedWidth !== undefined) && (
+          <GridLayout
+            width={width}
+            layout={layout}
+            gridConfig={{
+              cols: CHART_GRID_COLUMNS,
+              rowHeight: rowHeightPx,
+              margin: [CHART_GRID_MARGIN_PX, CHART_GRID_MARGIN_PX],
+              containerPadding: [0, 0],
+            }}
+            dragConfig={{ enabled: isEditable, handle: `.${CHART_GRID_DRAG_HANDLE_CLASS}` }}
+            resizeConfig={{ enabled: isEditable, handles: ["se"] }}
+            onDragStop={commit}
+            onResizeStop={commit}
+          >
+            {placements.map((placement) => (
+              <div key={placement.graphId} className="chart-grid-item">
+                {renderCard(placement)}
+              </div>
+            ))}
+          </GridLayout>
+        )}
+      </Box>
+    </ChartGridStackedContext.Provider>
   );
 }
