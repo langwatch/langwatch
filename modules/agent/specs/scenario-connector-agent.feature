@@ -315,6 +315,13 @@ Feature: Scenario Connector agent
       Then the last input schema is kept and the config flags that the derive timed out
 
     @unit
+    Scenario: Reading the blocks is limited to 30 seconds
+      Given a saved typed connector
+      When it is saved and the code runner reports the blocks passed their time limit
+      Then the runner was given a 30 second limit
+      And the config says "Reading the blocks did not finish within 30 s."
+
+    @unit
     Scenario: A connector whose blocks take only input declares no inputs
       Given a connector whose blocks take only input
       When it is saved

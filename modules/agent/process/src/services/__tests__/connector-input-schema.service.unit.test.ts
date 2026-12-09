@@ -234,6 +234,42 @@ describe("given a saved typed connector", () => {
       expect(config.inputSchema).toEqual(MERGED_SCHEMA);
       expect(config.inputSchemaIssue).toMatchObject({ reason });
     });
+
+    /** @scenario "Reading the blocks is limited to 30 seconds" */
+    it("asks the code runner for a 30 s limit and tells the user when it is passed", async () => {
+      const fixture = setup();
+      await createConnector(fixture.app);
+      fixture.reply.answer = {
+        status: "error",
+        nodes: {
+          [CONNECTOR_DERIVE_NODE_ID]: { error: { type: "code_block_timeout", message: "slow" } },
+        },
+      };
+
+      await fixture.app.update({
+        id: "agent_connector",
+        projectId: PROJECT_ID,
+        config: { call: CALL, setup: SETUP },
+      });
+
+      const run = fixture.runs.at(-1);
+      if (run?.event.type !== "execute_flow") throw new Error("expected an execute_flow run");
+      const nodes = run.event.payload.workflow.nodes as {
+        id: string;
+        data: { parameters?: unknown[] };
+      }[];
+      const node = nodes.find(({ id }) => id === CONNECTOR_DERIVE_NODE_ID);
+      expect(node?.data.parameters).toContainEqual({
+        identifier: "timeout_ms",
+        type: "int",
+        value: 30000,
+      });
+      const config = await storedConfig(fixture);
+      expect(config.inputSchemaIssue).toMatchObject({
+        reason: "timed_out",
+        message: "Reading the blocks did not finish within 30 s.",
+      });
+    });
   });
 });
 
