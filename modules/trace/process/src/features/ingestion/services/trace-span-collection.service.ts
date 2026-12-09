@@ -32,6 +32,8 @@ export type NormalizedSpanInput = {
   instrumentationScope: OtlpInstrumentationScope | null;
   piiRedactionLevel: PIIRedactionLevel;
   otelSpanRef?: OtelSpan;
+  /** The run whose own key sent the span, as the OTLP door resolved it (ADR-228). */
+  scenarioRunMark?: string;
 };
 
 /** A span's command, and the usage record it claimed, released if the span fails. */
@@ -324,6 +326,7 @@ export class TraceSpanCollectionService {
       instrumentationScope: input.instrumentationScope,
       piiRedactionLevel: input.piiRedactionLevel,
       occurredAt: nowInstant().epochMilliseconds,
+      ...(input.scenarioRunMark === undefined ? {} : { scenarioRunMark: input.scenarioRunMark }),
     };
     try {
       const data = this.options.payloads

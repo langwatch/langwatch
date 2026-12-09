@@ -2,6 +2,7 @@
  * How long a run's key lives and when a held one is handed out again.
  *
  * @see modules/workflow/specs/workflow-service.feature
+ * @see modules/api-key/specs/scenario-run-key-binding.feature
  */
 import { RUN_KEY_LIFETIME_MS } from "@langwatch/api-key-contract";
 import { describe, expect, it } from "vitest";
@@ -12,6 +13,8 @@ import {
   missingRunPermissions,
   runKeyCacheKey,
   runKeyLifetimeMs,
+  scenarioRunBindingOf,
+  scenarioRunIdOf,
 } from "../run-key.rules.ts";
 
 const LAMBDA_FLOOR_MS = 960_000;
@@ -71,5 +74,61 @@ describe("runKeyCacheKey", () => {
     expect(runKeyCacheKey({ ...base, userId: null })).not.toBe(runKeyCacheKey(base));
     expect(runKeyCacheKey({ ...base, projectId: "p2" })).not.toBe(runKeyCacheKey(base));
     expect(runKeyCacheKey({ ...base, permissions: ["a:b"] })).not.toBe(runKeyCacheKey(base));
+  });
+});
+
+describe("scenarioRunBindingOf", () => {
+  const bound = {
+    isSystemManaged: true,
+    scenarioRunId: "scenariorun_1",
+    scenarioRunTargetType: "http",
+  };
+
+  /** @scenario "A scenario run's key records the run it was minted for" */
+  it("answers the run a key LangWatch minted for a scenario run is bound to", () => {
+    expect(scenarioRunBindingOf({ row: bound })).toEqual({
+      kind: "bound",
+      binding: { runId: "scenariorun_1", targetType: "http" },
+    });
+  });
+
+  /** @scenario "A customer's key never carries a scenario run binding" */
+  it("answers no run for a key LangWatch did not mint, whatever its row says", () => {
+    expect(scenarioRunBindingOf({ row: { ...bound, isSystemManaged: false } })).toEqual({
+      kind: "unbound",
+    });
+  });
+
+  it("answers no run for a run key minted for no scenario run, or no key at all", () => {
+    expect(scenarioRunBindingOf({ row: { ...bound, scenarioRunId: null } })).toEqual({
+      kind: "unbound",
+    });
+    expect(scenarioRunBindingOf({ row: null })).toEqual({ kind: "unbound" });
+  });
+});
+
+describe("runKeyCacheKey for a scenario run", () => {
+  it("keeps the shared address of a mint naming no run, and gives each run its own", () => {
+    const shared = { userId: "user-1", projectId: "project-1", permissions: ["traces:view"] };
+
+    expect(runKeyCacheKey(shared)).toBe(
+      JSON.stringify(["user-1", null, "project-1", ["traces:view"]]),
+    );
+    expect(runKeyCacheKey({ ...shared, scenarioRun: { runId: "scenariorun_1" } })).not.toBe(
+      runKeyCacheKey({ ...shared, scenarioRun: { runId: "scenariorun_2" } }),
+    );
+  });
+});
+
+describe("scenarioRunIdOf", () => {
+  it("names the run of a key bound to one, and nothing for any other key", () => {
+    const bound = {
+      isSystemManaged: true,
+      scenarioRunId: "scenariorun_1",
+      scenarioRunTargetType: "http",
+    };
+
+    expect(scenarioRunIdOf({ row: bound })).toEqual({ scenarioRunId: "scenariorun_1" });
+    expect(scenarioRunIdOf({ row: { ...bound, isSystemManaged: false } })).toEqual({});
   });
 });

@@ -37,6 +37,7 @@ import {
   publicApiKey,
   shared,
 } from "../rules/api-key-held-answer.rules.ts";
+import { scenarioRunIdOf } from "../rules/run-key.rules.ts";
 import { ApiKeyGrantsService } from "./api-key-grants.service.ts";
 import { ApiKeyLastUsedService } from "./api-key-last-used.service.ts";
 import { ApiKeyLineageService } from "./api-key-lineage.service.ts";
@@ -401,6 +402,7 @@ export class ApiKeyTokenResolutionService {
         !apiKey.parentApiKeyId &&
         apiKey.name === WORKFLOW_RUN_API_KEY_NAME,
       ...(isStaffAccessApiKey(apiKey) ? { isStaffAccessKey: true } : {}),
+      ...scenarioRunIdOf({ row: apiKey }),
       project,
     });
   }

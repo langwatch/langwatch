@@ -2110,6 +2110,8 @@ export interface LwqlPrismaRows {
     readonly createdByBrowserSessionId: "String?";
     readonly lineageUserId: "String?";
     readonly lineageApiKeyId: "String?";
+    readonly scenarioRunId: "String?";
+    readonly scenarioRunTargetType: "String?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

@@ -27,6 +27,7 @@ export class TestApiKeyService implements ApiKeyApi {
   createHeld = unsupported<ApiKeyApi["createHeld"]>();
   releaseHeld = unsupported<ApiKeyApi["releaseHeld"]>();
   mintRunKey = unsupported<ApiKeyApi["mintRunKey"]>();
+  findScenarioRunBinding = unsupported<ApiKeyApi["findScenarioRunBinding"]>();
   mintAgentSandboxKey = unsupported<ApiKeyApi["mintAgentSandboxKey"]>();
   mintDocsSessionKey = unsupported<ApiKeyApi["mintDocsSessionKey"]>();
   revokeDocsSessionKeys = unsupported<ApiKeyApi["revokeDocsSessionKeys"]>();

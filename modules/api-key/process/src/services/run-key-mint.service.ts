@@ -22,7 +22,7 @@ type HeldRunKey = { token: string; expiresAtMs: number };
 /**
  * The one place a run's key is minted (ARCHITECTURE.md §10): the starter's or the starting key's,
  * capped by what they hold, or ownerless (the system) for a run nobody started. Shared per (user,
- * key, project, permissions) while it covers the caller's floor; the sweep retires it.
+ * key, project, permissions) while it covers the caller's floor, a scenario run's never (ADR-228).
  */
 export class RunKeyMintService {
   static create(options: {
@@ -48,6 +48,8 @@ export class RunKeyMintService {
     const input = mintRunKeyInputSchema.parse(rawInput);
     const organizationId = await this.checkStarter(input);
     const cacheKey = runKeyCacheKey(input);
+    // A scenario run's key is minted once for that run, so holding it here would only grow.
+    if (input.scenarioRun) return (await this.mint({ ...input, organizationId, cacheKey })).token;
     // No await between finding the entry empty and setting it, so runs starting together share
     // one mint.
     for (let existing = this.#held.get(cacheKey); existing; existing = this.#held.get(cacheKey)) {
@@ -130,5 +132,11 @@ function createInput({
     permissions: [...input.permissions],
     bindings: [{ role: "CUSTOM", scopeType: "PROJECT", scopeId: input.projectId }],
     expiresAt: toDate(expiresAt),
+    ...(input.scenarioRun
+      ? {
+          scenarioRunId: input.scenarioRun.runId,
+          scenarioRunTargetType: input.scenarioRun.targetType,
+        }
+      : {}),
   };
 }

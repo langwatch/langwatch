@@ -87,7 +87,7 @@ export interface TraceLegacyRestMembers<TSearchBody, TSearchBodyRaw> {
   shares(): TraceLegacyShare;
   /** The same redactions, for the key the project door resolved. */
   resolveApiKeyProtections(
-    input: Readonly<{ projectId: string; principal: PrincipalRef | null }>,
+    input: Readonly<{ projectId: string; principal: PrincipalRef | null; traceId?: string }>,
   ): Promise<unknown>;
   /**
    * Search body schema: strict parsing (method, not field).
@@ -169,10 +169,20 @@ type LegacyDoor = Readonly<{
   caller: Readonly<{ principal: PrincipalRef | null }>;
 }>;
 
-function protectionsFor({ app, door }: { app: LegacyApp; door: LegacyDoor }): Promise<unknown> {
+function protectionsFor({
+  app,
+  door,
+  traceId,
+}: {
+  app: LegacyApp;
+  door: LegacyDoor;
+  /** The one trace a single-trace read opens (ADR-228); a search names none. */
+  traceId?: string;
+}): Promise<unknown> {
   return app.resolveApiKeyProtections({
     projectId: door.projectId,
     principal: door.caller.principal,
+    ...(traceId === undefined ? {} : { traceId }),
   });
 }
 
@@ -200,7 +210,7 @@ async function readLegacyTrace({
   // Prepared before the read, so the 404 below carries them too.
   const headers = supersededBy(`/api/traces/${traceId}?format=${format}`);
 
-  const protections = await protectionsFor({ app, door });
+  const protections = await protectionsFor({ app, door, traceId });
   // `findTrace` resolves offloaded values in full (#4991) — the same
   // `{ full: true }` this handler used to pass for itself.
   const trace = await app.traces().findTrace({

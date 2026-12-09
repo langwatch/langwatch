@@ -22,6 +22,10 @@
       "types": "./dist/otlp-decoding/index.d.ts",
       "default": "./src/otlp-decoding/index.ts"
     },
+    "./otlp-ingest": {
+      "types": "./dist/otlp-ingest/index.d.ts",
+      "default": "./src/otlp-ingest/index.ts"
+    },
     "./transcript": {
       "types": "./dist/transcript/index.d.ts",
       "default": "./src/transcript/index.ts"

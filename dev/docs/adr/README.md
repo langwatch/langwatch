@@ -126,6 +126,7 @@ Reusable framework decisions live with their packages:
 | [210](./210-credentials-record-their-lineage-and-stop-with-their-person.md)           | Credentials record their lineage and stop with the person they descend from                                                | Accepted                  |
 | [212](./212-one-cli-login-reaches-every-organization.md)                              | One CLI login reaches every organization, one key per organization following its owner                                     | Accepted                  |
 | [213](./213-the-pii-evaluator-runs-on-the-pii-redaction-model.md)                     | The PII evaluator and guardrail run only on the PII model, for paid organizations                                          | Accepted                  |
+| [228](./228-a-scenario-run-key-reads-its-own-runs-restricted-content.md)              | A scenario run's key reads its own run's restricted trace content                                                          | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

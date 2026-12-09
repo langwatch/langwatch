@@ -43,7 +43,7 @@ type SpanAdmission =
   | Readonly<{ result: SpanIngestionResult }>
   | Readonly<{ ingest: NormalizedSpanInput }>;
 
-type TraceRequestCollectionResult = {
+export type TraceRequestCollectionResult = {
   rejectedSpans: number;
   /**
    * The dispatch failures within `rejectedSpans`: transient, so a durable-cursor caller retries.
@@ -167,6 +167,22 @@ export class TraceIngestionService {
     });
   }
 
+  /** A scenario run's own key's export: the same receiver, each span marked with its run. */
+  handleScenarioRunOtlpTraceRequest(
+    input: Readonly<{
+      tenantId: string;
+      traceRequest: IExportTraceServiceRequest;
+      piiRedactionLevel: PIIRedactionLevel;
+      scenarioRunMark: string;
+    }>,
+  ): Promise<TraceRequestCollectionResult> {
+    return this.collectOtlpTraces(input.tenantId, input.traceRequest, {
+      piiRedactionLevel: input.piiRedactionLevel,
+      maxPastMs: SPAN_MAX_PAST_MS,
+      scenarioRunMark: input.scenarioRunMark,
+    });
+  }
+
   /** An in-process backfill: the same receiver, reaching `backfillMaxPastDays` back (Q1 (a)). */
   handleOtlpTraceBackfill(
     input: Readonly<{
@@ -188,7 +204,12 @@ export class TraceIngestionService {
     {
       piiRedactionLevel,
       maxPastMs,
-    }: Readonly<{ piiRedactionLevel: PIIRedactionLevel; maxPastMs: number }>,
+      scenarioRunMark,
+    }: Readonly<{
+      piiRedactionLevel: PIIRedactionLevel;
+      maxPastMs: number;
+      scenarioRunMark?: string;
+    }>,
   ): Promise<TraceRequestCollectionResult> {
     return this.tracer.withActiveSpan(
       "TraceIngestionService.handleOtlpTraceRequest",
@@ -214,6 +235,7 @@ export class TraceIngestionService {
           otelSpanRef,
           helperThreads,
           maxPastMs,
+          scenarioRunMark,
         });
         // Admitted spans are collected together, so their dedup claims share round trips.
         const collected = await this.collection.ingestNormalizedSpans(
@@ -237,6 +259,7 @@ export class TraceIngestionService {
     otelSpanRef,
     helperThreads,
     maxPastMs,
+    scenarioRunMark,
   }: {
     tenantId: string;
     traceRequest: IExportTraceServiceRequest;
@@ -244,6 +267,7 @@ export class TraceIngestionService {
     otelSpanRef: OtelSpan;
     helperThreads: Map<string, string>;
     maxPastMs: number;
+    scenarioRunMark?: string | undefined;
   }): SpanAdmission[] {
     const admissions: SpanAdmission[] = [];
     for (const resourceSpan of traceRequest.resourceSpans ?? []) {
@@ -263,6 +287,7 @@ export class TraceIngestionService {
               otelSpanRef,
               helperThreads,
               maxPastMs,
+              scenarioRunMark,
             }),
           );
         }
@@ -314,6 +339,7 @@ export class TraceIngestionService {
     /** Codex helper threads by request span id; absent, nothing is stamped. */
     helperThreads?: Map<string, string>;
     maxPastMs: number;
+    scenarioRunMark?: string | undefined;
   }): SpanAdmission {
     const spanParseResult = spanSchema.safeParse(input.otelSpan);
     if (!spanParseResult.success) {
@@ -372,6 +398,7 @@ export class TraceIngestionService {
         instrumentationScope: input.scope,
         piiRedactionLevel: input.piiRedactionLevel,
         otelSpanRef: input.otelSpanRef,
+        ...(input.scenarioRunMark === undefined ? {} : { scenarioRunMark: input.scenarioRunMark }),
       },
     };
   }

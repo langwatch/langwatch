@@ -24,6 +24,7 @@ import {
   type RevokeForSuspensionInput,
   type RevokeLegacyProjectKeysInput,
   type RotateApiKeyInput,
+  type ScenarioRunKeyBinding,
   type SuspensionKeysRevoked,
   type UpdateApiKeyInput,
   type CliSessionKeyRevocation,
@@ -250,6 +251,10 @@ export class ApiKeyService {
 
   async findById(input: { id: string }): Promise<ApiKey | null> {
     return this.catalog.findById(input);
+  }
+
+  findScenarioRunBinding(input: { apiKeyId: string }): Promise<ScenarioRunKeyBinding | null> {
+    return this.catalog.findScenarioRunBinding(input);
   }
 
   async getByIdForCaller(input: {

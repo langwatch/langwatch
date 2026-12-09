@@ -24,6 +24,7 @@ import {
   type SpanReceivedEvent,
   type PIIRedactionLevel,
   TRUNCATED_ATTRIBUTES_KEY,
+  SCENARIO_RUN_MARK_ATTRIBUTE,
 } from "@langwatch/trace-contract";
 import { SpanKind } from "@opentelemetry/api";
 import { getLangWatchTracer } from "langwatch";
@@ -287,6 +288,13 @@ export class EventingRecordSpanAdapter implements CommandHandler<
       attributes: span.attributes,
       verified: await verifiedEntries,
     });
+    // ADR-228: the sender's own value was stripped above; only the door's resolved key marks.
+    if (commandData.scenarioRunMark) {
+      span.attributes.push({
+        key: SCENARIO_RUN_MARK_ATTRIBUTE,
+        value: { stringValue: commandData.scenarioRunMark },
+      });
+    }
 
     const spanReceivedEvent = EventUtils.createEvent<SpanReceivedEvent>({
       aggregateType: "trace",

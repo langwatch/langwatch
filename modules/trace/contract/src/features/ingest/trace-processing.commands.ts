@@ -30,6 +30,8 @@ const recordSpanCommandDataSchemaDefinition = z.object({
   piiRedactionLevel: piiRedactionLevelSchema.optional(),
   occurredAt: z.number(),
   spoolRef: z.string().optional(),
+  /** The scenario run whose own key sent the span; only the OTLP door sets it (ADR-228). */
+  scenarioRunMark: z.string().min(1).optional(),
 });
 export interface RecordSpanCommandDataSchema extends Named<
   typeof recordSpanCommandDataSchemaDefinition

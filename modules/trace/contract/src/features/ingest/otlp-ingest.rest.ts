@@ -3,12 +3,12 @@
  * server transport file instead, keeping this contract free of the DOM-lib
  * `Request` dependency neither the browser SDK nor another module needs.
  */
-import type {
-  OtlpIngestCredential,
-  OtlpIngestCredentialInput,
-  OtlpIngestProject,
-} from "@langwatch/otlp/door";
+import type { OtlpIngestCredentialInput, OtlpIngestProject } from "@langwatch/otlp/door";
 import type { IExportTraceServiceRequest } from "@opentelemetry/otlp-transformer";
+
+import type { TraceOtlpIngestCredential } from "../../otlp-ingest/index.ts";
+
+export type { TraceOtlpIngestCredential } from "../../otlp-ingest/index.ts";
 
 export type OtlpTraceCollectionResult = Readonly<{
   rejectedSpans?: number;
@@ -28,10 +28,12 @@ export type OtlpTracesInput = {
    * `SPAN_BACKFILL_MAX_PAST_DAYS`, instead of `SPAN_MAX_PAST_MS`. The OTLP door never sets it.
    */
   backfillMaxPastDays?: number;
+  /** The run whose own key sent the export: each span is marked with it (ADR-228). */
+  scenarioRunMark?: string;
 };
 
 export type TraceOtlpIngestApi = Readonly<{
-  otlpCredential(input: OtlpIngestCredentialInput): Promise<OtlpIngestCredential>;
+  otlpCredential(input: OtlpIngestCredentialInput): Promise<TraceOtlpIngestCredential>;
   otlpMarkCredentialUsed(input: { apiKeyId: string }): void;
   otlpUsageLimit(input: { project: OtlpIngestProject; customerTraceIds: string[] }): Promise<void>;
   otlpTraces(input: OtlpTracesInput): Promise<OtlpTraceCollectionResult>;

@@ -9,7 +9,7 @@ import {
   type AgentApi,
   type AgentOverview,
 } from "@langwatch/agent-contract";
-import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { ApiKeyApi, MintRunKeyInput } from "@langwatch/api-key-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
@@ -48,7 +48,13 @@ const httpAgent: Agent = JSON.parse(
 );
 
 /** A prefetcher whose scenario store throws on any read, so reading a row fails the test. */
-function prefetcher({ agent }: { agent: Agent | "missing" }) {
+function prefetcher({
+  agent,
+  minted = [],
+}: {
+  agent: Agent | "missing";
+  minted?: MintRunKeyInput[];
+}) {
   return ScenarioExecutionPrefetcherService.create({
     judgePreviewAvailability: judgePreviewAvailabilityFixture(),
     runSecretSeal: createApiFixture<ScenarioRunSecretSeal>({}),
@@ -93,7 +99,10 @@ function prefetcher({ agent }: { agent: Agent | "missing" }) {
     }),
     traces: createApiFixture<TraceApi>({}),
     apiKeys: createApiFixture<Pick<ApiKeyApi, "mintRunKey" | "mintAgentSandboxKey">>({
-      mintRunKey: async () => "run-key",
+      mintRunKey: async (mint) => {
+        minted.push(mint);
+        return "run-key";
+      },
     }),
     voiceTargets: null,
     connectorTargets: null,
@@ -136,5 +145,29 @@ describe("given a queued agent test run of an http agent", () => {
       });
       expect(await preparation.childEnvironment).toBeNull();
     });
+  });
+});
+
+describe("given a queued agent test run that names its scenario run", () => {
+  it("mints the run's own key, naming the run and its http target (ADR-228)", async () => {
+    const minted: MintRunKeyInput[] = [];
+    const preparation = prefetcher({ agent: httpAgent, minted }).prepare({
+      ...input,
+      context: { ...input.context, scenarioRunId: "scenariorun_1" },
+    });
+
+    await preparation.result;
+
+    expect(minted.map((mint) => mint.scenarioRun)).toEqual([
+      { runId: "scenariorun_1", targetType: "http" },
+    ]);
+  });
+
+  it("mints a key naming no run for a prefetch that names none", async () => {
+    const minted: MintRunKeyInput[] = [];
+
+    await prefetcher({ agent: httpAgent, minted }).prepare(input).result;
+
+    expect(minted.map((mint) => mint.scenarioRun)).toEqual([undefined]);
   });
 });

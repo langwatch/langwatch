@@ -22239,6 +22239,24 @@
           "documentation": "The API key whose request created this one, else the CLI parent; never cascades (ADR-210)."
         },
         {
+          "name": "scenarioRunId",
+          "columnName": "scenarioRunId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The scenario run a run key was minted for (ADR-228), written once by the run-key mint.\nNULL on every other key. Unindexed: reads go by the key's id."
+        },
+        {
+          "name": "scenarioRunTargetType",
+          "columnName": "scenarioRunTargetType",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "That run's target type (\"http\", \"connected\", ...), written with `scenarioRunId` (ADR-228)."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

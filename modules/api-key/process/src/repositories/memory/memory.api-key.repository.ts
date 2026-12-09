@@ -45,6 +45,8 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
       parentApiKeyId: data.parentApiKeyId ?? null,
       isSystemManaged: data.isSystemManaged ?? false,
       createdByBrowserSessionId: data.createdByBrowserSessionId ?? null,
+      scenarioRunId: data.scenarioRunId ?? null,
+      scenarioRunTargetType: data.scenarioRunTargetType ?? null,
       id: generate(API_KEY_KSUID_RESOURCE).toString(),
       expiresAt: expiresAt ? toDate(expiresAt) : null,
       revokedAt: startsDisabled ? now : null,

@@ -78,6 +78,8 @@ const resolvedApiKeyTokenSchemaDefinition = z.discriminatedUnion("type", [
       isUnattendedRunKey: z.boolean().optional(),
       /** An approved staff agent's key (ADR-202): every request it makes passes the staff gate. */
       isStaffAccessKey: z.boolean().optional(),
+      /** The scenario run a run key was minted for (ADR-228): ingest marks its spans with it. */
+      scenarioRunId: z.string().min(1).optional(),
       ...resolvedApiKeyProjectShape,
     })
     .strict(),

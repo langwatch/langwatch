@@ -10,6 +10,8 @@ type RunKeyRequest = {
   startedByUserId?: string | undefined;
   /** The API key the starter used: the run's key holds no more than it either. */
   startedByApiKeyId?: string | undefined;
+  /** The run the key is for: it is that run's alone and names its target type (ADR-228). */
+  scenarioRun?: { runId: string; targetType: string } | undefined;
 };
 
 /**
@@ -49,6 +51,7 @@ export class ScenarioRunKeyService {
       projectId: input.projectId,
       permissions,
       minRemainingMs: CHILD_PROCESS.TIMEOUT_MS,
+      ...(input.scenarioRun ? { scenarioRun: input.scenarioRun } : {}),
     });
   }
 }

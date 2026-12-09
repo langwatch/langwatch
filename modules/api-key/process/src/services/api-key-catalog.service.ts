@@ -13,11 +13,13 @@ import {
   type ApiKeyTeam,
   type ApiKeyUser,
   isSystemApiKey,
+  type ScenarioRunKeyBinding,
 } from "@langwatch/api-key-contract";
 import { NON_DESTINATION_PROJECT_KINDS } from "@langwatch/project-contract";
 
 import type { ApiKeyRepository, StoredApiKey } from "../repositories/api-key.repository.ts";
 import { apiKeyFactsOf } from "../rules/api-key-facts.rules.ts";
+import { scenarioRunBindingOf } from "../rules/run-key.rules.ts";
 import { ApiKeyGrantsService } from "./api-key-grants.service.ts";
 import type { ApiKeyDependencies } from "./api-key.service.ts";
 
@@ -53,6 +55,16 @@ export class ApiKeyCatalogService {
     const row = await this.repository.findById({ id });
 
     return row ? publicApiKey(await this.bindings.attachOne(row)) : null;
+  }
+
+  /** The scenario run a run key was minted for (ADR-228); null for any other or unknown key. */
+  async findScenarioRunBinding({
+    apiKeyId,
+  }: {
+    apiKeyId: string;
+  }): Promise<ScenarioRunKeyBinding | null> {
+    const read = scenarioRunBindingOf({ row: await this.repository.findById({ id: apiKeyId }) });
+    return read.kind === "bound" ? read.binding : null;
   }
 
   async getByIdForCaller(input: {

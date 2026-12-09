@@ -29,12 +29,13 @@ import {
   decodeOtlpBody,
   OTLP_REFUSED_MEDIA_TYPES,
 } from "@langwatch/otlp";
+import { otlpIngestKeyOf } from "@langwatch/otlp/door";
 import {
-  otlpIngestCredentialSchema,
-  otlpIngestKeyOf,
-  type OtlpIngestCredential,
-} from "@langwatch/otlp/door";
-import { TraceApi, type TraceOtlpIngestApi } from "@langwatch/trace-contract";
+  TraceApi,
+  type TraceOtlpIngestApi,
+  type TraceOtlpIngestCredential,
+} from "@langwatch/trace-contract";
+import { traceOtlpIngestCredentialSchema } from "@langwatch/trace-contract/otlp-ingest";
 import { SpanKind, type Span } from "@opentelemetry/api";
 import type { IExportTraceServiceRequest } from "@opentelemetry/otlp-transformer";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -166,7 +167,7 @@ async function handleTracesRequest({
   span: Span;
   rawBytes: Uint8Array;
   ports: TraceOtlpIngestApi;
-  credential: OtlpIngestCredential;
+  credential: TraceOtlpIngestCredential;
 }): Promise<OtlpAnswer> {
   const { project, identity } = credential;
   logCorrectedOtlpPath({
@@ -234,7 +235,11 @@ async function handleTracesRequest({
     logger: loggerTraces,
   });
 
-  const result = await ports.otlpTraces({ tenantId: project.id, traceRequest: parsed.request });
+  const result = await ports.otlpTraces({
+    tenantId: project.id,
+    traceRequest: parsed.request,
+    ...(credential.scenarioRunId ? { scenarioRunMark: credential.scenarioRunId } : {}),
+  });
 
   // Any failed handoff answers 503 so the sender resends the whole batch: taken
   // spans dedupe (claim held an hour), failed ones had their claim released.
@@ -269,7 +274,7 @@ export const otlpIngestRest = defineRestRouter(TraceApi)
   .post("/api/otel/v1/traces", "ingestOtlpTraces")
   .keepsRecords()
   .withoutAudit("ingestion")
-  .withCredential("otlp_ingest", { session: otlpIngestCredentialSchema })
+  .withCredential("otlp_ingest", { session: traceOtlpIngestCredentialSchema })
   .withRawBody("bytes", { refuses: OTLP_REFUSED_MEDIA_TYPES })
   .withBodyLimit({ maxBytes: (app) => app.otlpTracesMaxBodyBytes() })
   .withAccess(INGEST_ACCESS)
