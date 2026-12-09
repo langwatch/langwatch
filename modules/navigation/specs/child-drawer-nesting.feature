@@ -39,6 +39,12 @@ Feature: A drawer that needs another drawer
       Then the first drawer is on screen again with the parameters it was opened with
       And it holds the result beside them, with no drawer left beneath it
 
+    @integration
+    Scenario: A parameter a drawer set on itself before a sub-flow is there when it comes back
+      Given a drawer that set a parameter on its own address, then opened another drawer over it
+      When the reader goes back from the second drawer, or presses the browser's back button
+      Then the first drawer is on screen again holding that parameter
+
     @integration @unimplemented
     Scenario: A sub-flow is a navigation rather than a second overlay
       Given a drawer with a step that needs another drawer

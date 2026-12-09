@@ -538,6 +538,13 @@ Feature: Instant Evals decision model column in Default models
     Then the drawer still holds the scopes I picked
 
   @integration
+  Scenario: A new config opened later does not bring back edits abandoned at Add key
+    Given I pressed "Add key" on "Inception Mercury Decide" in a new config's Default models drawer
+    And I left the provider form for another page instead of going back to the drawer
+    When I add a new config in Default models
+    Then the drawer starts fresh rather than with the abandoned scopes and models
+
+  @integration
   Scenario: Cancelling the provider form returns to the Default models drawer
     Given I pressed "Add key" on "Inception Mercury Decide" in the Default models drawer
     When I cancel or close the provider form

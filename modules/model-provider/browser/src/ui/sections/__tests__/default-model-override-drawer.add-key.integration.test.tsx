@@ -200,6 +200,25 @@ describe("<DefaultModelOverrideDrawer/> Add key on a decision model", () => {
         config: { DEFAULT: "openai/gpt-5.5" },
       });
     });
+
+    /** @scenario "Edits made before Add key are still there when the drawer comes back" */
+    it("marks its own address as holding a kept draft before the form opens", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
+
+      await user.click(instantEvalsTrigger());
+      await user.click(
+        within(instantEvalsOption("Inception Mercury Decide")).getByRole("button", {
+          name: "Add key",
+          hidden: true,
+        }),
+      );
+
+      expect(mockUpdateDrawerParams).toHaveBeenCalledWith({ draft: "kept" }, { push: false });
+      expect(mockUpdateDrawerParams.mock.invocationCallOrder[0]).toBeLessThan(
+        mockOpenDrawer.mock.invocationCallOrder[0]!,
+      );
+    });
   });
 
   describe("given the drawer comes back from the provider form with a kept draft", () => {
@@ -210,11 +229,12 @@ describe("<DefaultModelOverrideDrawer/> Add key on a decision model", () => {
         scopes: [{ scopeType: "TEAM", scopeId: "team-1" }],
         config: { DEFAULT: "openai/gpt-5.5" },
       });
-      renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
+      renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" draft="kept" />);
 
       const lastInput = mockListDecisionModels.mock.calls.at(-1)?.[0];
       expect(lastInput).toMatchObject({ scopes: [{ scopeType: "TEAM", scopeId: "team-1" }] });
       expect(useDefaultModelsDraftStore.getState().draft).toBeNull();
+      expect(mockUpdateDrawerParams).toHaveBeenCalledWith({ draft: undefined }, { push: false });
     });
 
     it("ignores a draft kept for another config", () => {
@@ -223,12 +243,33 @@ describe("<DefaultModelOverrideDrawer/> Add key on a decision model", () => {
         scopes: [{ scopeType: "TEAM", scopeId: "team-1" }],
         config: {},
       });
-      renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
+      renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" draft="kept" />);
 
       const lastInput = mockListDecisionModels.mock.calls.at(-1)?.[0];
       expect(lastInput).toMatchObject({
         scopes: [{ scopeType: "ORGANIZATION", scopeId: "org-1" }],
       });
+    });
+  });
+
+  describe("given edits were kept at Add key and the form was left for another page", () => {
+    /** @scenario "A new config opened later does not bring back edits abandoned at Add key" */
+    it("starts a later new config fresh and forgets the abandoned draft", () => {
+      useDefaultModelsDraftStore.getState().keep({
+        target: "__create__",
+        scopes: [{ scopeType: "TEAM", scopeId: "team-1" }],
+        config: { INSTANT_EVALS: INCEPTION },
+      });
+      renderWithModelProviderHost(
+        <DefaultModelOverrideDrawer scopeType="ORGANIZATION" scopeId="org-1" />,
+      );
+
+      const lastInput = mockListDecisionModels.mock.calls.at(-1)?.[0];
+      expect(lastInput).toMatchObject({
+        scopes: [{ scopeType: "ORGANIZATION", scopeId: "org-1" }],
+      });
+      expect(instantEvalsTrigger()).toHaveTextContent("Choose a decision model");
+      expect(useDefaultModelsDraftStore.getState().draft).toBeNull();
     });
   });
 

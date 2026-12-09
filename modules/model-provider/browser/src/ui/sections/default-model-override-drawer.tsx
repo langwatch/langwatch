@@ -75,6 +75,9 @@ type ScopeType = "ORGANIZATION" | "TEAM" | "PROJECT";
  *  for create mode. */
 const CREATE_TARGET = "__create__";
 
+/** The `draft` param Add key leaves on this drawer's address; a way back restores the draft. */
+const KEPT_DRAFT_MARK = "kept";
+
 const ROLE_BLURB: Record<ModelRole, string> = {
   DEFAULT:
     "Picked when a prompt or evaluator is created, and any high-stakes call without a specific override.",
@@ -397,6 +400,8 @@ interface Props {
   scopeId?: string;
   /** A decision model handed back by the provider form: picked once it can run. */
   pick?: string;
+  /** Back from Add key's provider form: the edits kept before it are restored. */
+  draft?: string;
 }
 
 function isScopeType(value: string | undefined): value is ScopeType {
@@ -405,18 +410,21 @@ function isScopeType(value: string | undefined): value is ScopeType {
 
 /**
  * The drawer's unsaved scopes and config, hydrated once per target. Coming back from a provider
- * form opened by Add key, the draft kept before it is restored instead.
+ * form opened by Add key, marked by `draft`, the draft kept before it is restored instead; any
+ * other open drops a kept draft, so edits abandoned there never reach a later config.
  */
 function useConfigDraft({
   editing,
   editingId,
   scopeType,
   scopeId,
+  draft,
 }: {
   editing: ConfigRow | undefined;
   editingId: string | undefined;
   scopeType: string | undefined;
   scopeId: string | undefined;
+  draft: string | undefined;
 }) {
   const [scopes, setScopes] = useState<ScopeTriadEntry[]>([]);
   const [config, setConfig] = useState<Record<string, string>>({});
@@ -433,13 +441,15 @@ function useConfigDraft({
     if (!next) return;
 
     const draftStore = useDefaultModelsDraftStore.getState();
-    const restored = draftStore.draft?.target === next.target ? draftStore.draft : next;
+    const isReturn = draft === KEPT_DRAFT_MARK && draftStore.draft?.target === next.target;
+    const restored = isReturn && draftStore.draft ? draftStore.draft : next;
     if (draftStore.draft) draftStore.clear();
+    if (draft !== void 0) updateDrawerParams({ draft: undefined }, { push: false });
     hydratedForRef.current = next.target;
     setAttempted(false);
     setScopes(restored.scopes);
     setConfig(restored.config);
-  }, [editingId, editing, scopeType, scopeId]);
+  }, [editingId, editing, scopeType, scopeId, draft]);
   const keepDraft = () =>
     useDefaultModelsDraftStore.getState().keep({
       target: hydratedForRef.current ?? editingId ?? CREATE_TARGET,
@@ -541,6 +551,7 @@ export function DefaultModelOverrideDrawer({
   scopeType,
   scopeId,
   pick,
+  draft,
 }: Props) {
   const host = useModelProviderHost();
   const { closeDrawer, openDrawer } = useDrawer();
@@ -595,7 +606,7 @@ export function DefaultModelOverrideDrawer({
     setAttempted,
     hydratedForRef,
     keepDraft,
-  } = useConfigDraft({ editing, editingId, scopeType, scopeId });
+  } = useConfigDraft({ editing, editingId, scopeType, scopeId, draft });
   const [expanded, setExpanded] = useState<Record<ModelRole, boolean>>(() => perRole(() => false));
   const [busy, setBusy] = useState(false);
   const scopeRef = useRef<HTMLDivElement>(null);
@@ -643,6 +654,7 @@ export function DefaultModelOverrideDrawer({
   // model as `pick` once the key is saved.
   const openProviderForm = ({ provider, model }: { provider: string; model: string }) => {
     keepDraft();
+    updateDrawerParams({ draft: KEPT_DRAFT_MARK }, { push: false });
     openDrawer(
       "editModelProvider",
       {
