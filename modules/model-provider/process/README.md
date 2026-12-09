@@ -467,7 +467,7 @@ rebindPrivateEndpointHostname(input: PrivateModelEndpointRebindInput): Promise<P
 #### `unbindPrivateEndpointHostname`
 
 ```typescript
-unbindPrivateEndpointHostname(input: PrivateModelEndpointUnbindInput): Promise<void>;
+unbindPrivateEndpointHostname(input: PrivateModelEndpointUnbindInput): Promise<{ id: string }>;
 ```
 
 #### `listPrivateEndpointsForStaff`
@@ -495,7 +495,7 @@ updatePrivateEndpoint(input: PrivateModelEndpointUpdateInput): Promise<StaffPriv
 Removes the endpoint and every binding to it.
 
 ```typescript
-removePrivateEndpoint(input: PrivateModelEndpointRemoveInput): Promise<void>;
+removePrivateEndpoint(input: PrivateModelEndpointRemoveInput): Promise<{ id: string }>;
 ```
 
 ## REST transport
@@ -1072,7 +1072,9 @@ interface Input {
   bindingId: string;
 }
 // Output: inline, ../contract/src/private-model-endpoint.trpc.ts:37
-type Output = unknown;
+interface Output {
+  id: string;
+}
 
 // privateModelEndpoint.listForStaff
 type Input = z.infer<typeof privateModelEndpointOrganizationInputSchema>; // ../contract/src/private-model-endpoint.ts:348
@@ -1108,7 +1110,9 @@ interface Input {
   endpointId: string;
 }
 // Output: inline, ../contract/src/private-model-endpoint.trpc.ts:55
-type Output = unknown;
+interface Output {
+  id: string;
+}
 ```
 
 ### `translate`
