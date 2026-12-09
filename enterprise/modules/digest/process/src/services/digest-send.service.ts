@@ -127,7 +127,8 @@ type Composed = Readonly<{
 /**
  * The weekly send, for each organization its release flag is on for (ADR-006). A plan asks one
  * send per member of each such organization, so a person in three gets three emails, each about
- * that organization's week and naming it; each send picks the member's rows for that organization, renders them through `@langwatch/mail` and sends them through our own mailer
+ * that organization's week and naming it; each send picks the member's rows for that
+ * organization, renders them through `@langwatch/mail` and sends them through our own mailer
  * (`NotificationApi.sendEmail`), with a one-click unsubscribe the digest's own route honours.
  */
 export class DigestSendService {
