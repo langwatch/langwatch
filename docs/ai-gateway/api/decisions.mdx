@@ -141,5 +141,5 @@ How it differs from an OpenAI model:
 - **Usage:** `usage.cost_usd` is what the call was charged. There is no `input_tokens_details`.
 - **Evals:** `langwatch/evals-preview` takes at most 20 questions per call.
 - **Refused before any charge** (`400`): a field the route does not take (`unsupported_parameter`, naming the field), `safety_identifier` or an `X-LangWatch-End-User-Id` header (`unsupported_parameter`: LangWatch models do not attribute calls to an end user yet), `stream` (`operation_unsupported`), and any other LangWatch model (`model_not_allowed`).
-- **A call that could not finish:** when Evals was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`. A call that could not be answered and cost nothing answers `503 hosted_service_unavailable` and can be retried.
+- **A call that could not finish:** when Evals was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`. A call that could not be answered and was not charged answers `503 hosted_service_unavailable` and can be retried.
 - **Spend:** the call is charged once, on the key's project, as a LangWatch models call. A virtual key cannot call a LangWatch model.
