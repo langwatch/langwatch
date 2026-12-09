@@ -2,7 +2,6 @@
 import {
   DigestImpersonationRefusedError,
   type DigestPreference,
-  type DigestSettings,
 } from "@langwatch/enterprise-digest-contract";
 
 import type { DigestAudienceRepository } from "../repositories/digest-audience.repository.ts";
@@ -12,33 +11,13 @@ type Deps = Readonly<{ audience: DigestAudienceRepository; now: () => number }>;
 /** Recorded where an opt-out names the send it came from: this one came from the settings page. */
 export const SETTINGS_OPT_OUT_SOURCE = "settings";
 
-/** The operator's kill switch and its rollout list, and each person's own opt-out. */
+/** Each person's own opt-out, from their settings. */
 export class DigestSettingsService {
   static create(deps: Deps): DigestSettingsService {
     return new DigestSettingsService(deps);
   }
 
   private constructor(private readonly deps: Deps) {}
-
-  async read(): Promise<DigestSettings> {
-    const settings = await this.deps.audience.getSettings();
-    return {
-      armed: settings.armed,
-      organizationIds: settings.organizationIds === null ? null : [...settings.organizationIds],
-    };
-  }
-
-  /** Each call sets the whole switch: one naming no list arms for every organization. */
-  async setArmed({
-    armed,
-    organizationIds,
-  }: {
-    armed: boolean;
-    organizationIds?: readonly string[] | undefined;
-  }): Promise<DigestSettings> {
-    await this.deps.audience.setArmed({ armed, organizationIds: organizationIds ?? null });
-    return this.read();
-  }
 
   /** The same opt-out the unsubscribe link writes, so the two always agree. */
   async preference({ userId }: { userId: string }): Promise<DigestPreference> {

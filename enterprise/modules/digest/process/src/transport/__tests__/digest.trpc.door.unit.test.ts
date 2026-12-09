@@ -13,8 +13,9 @@ import {
   type TrpcRuntimeMembers,
 } from "@langwatch/api/trpc";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DigestApi, DigestSettings } from "@langwatch/enterprise-digest-contract";
+import type { DigestApi } from "@langwatch/enterprise-digest-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { AdminSurfaceHiddenError, type OpsApi, type OpsOperator } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -36,11 +37,9 @@ const GRANTS: Readonly<Record<string, readonly string[]>> = {
   "user-staff": ["ops:view", "ops:manage"],
 };
 
-const ARM = { armed: true };
 const TEST_SEND = { organizationId: "org_acme", userId: "user_member" };
 const TEST_FOR = { email: "member@acme.test", template: "auto" } as const;
 const TESTS_FOR = { person: { name: null, email: TEST_FOR.email }, organizations: [] };
-const SETTINGS: DigestSettings = { armed: false, organizationIds: null };
 
 const root = TrpcRootDefinition.forContext<Context>().create({});
 
@@ -98,12 +97,6 @@ function door(app: DigestApi) {
 function recordingDigest(reached: string[]) {
   return door(
     createApiFixture<DigestApi>({
-      setArmed: async ({ operator, organizationIds }) => {
-        reached.push(
-          `setArmed:${operator?.id}${organizationIds ? `:${organizationIds.join(",")}` : ""}`,
-        );
-        return SETTINGS;
-      },
       sendTest: async ({ operator }) => {
         reached.push(`sendTest:${operator?.id}`);
       },
@@ -151,6 +144,7 @@ async function digestWithCloudOpsOff() {
       projects: createApiFixture<ProjectApi>({}, "ProjectApi"),
       users: createApiFixture<UserApi>({}, "UserApi"),
       entitlement: createApiFixture<EntitlementApi>({}, "EntitlementApi"),
+      featureFlags: createApiFixture<FeatureFlagApi>({}, "FeatureFlagApi"),
     },
     config: {
       publicBaseUrl: "https://app.langwatch.test",
@@ -163,7 +157,7 @@ async function digestWithCloudOpsOff() {
     channels: { mail },
   });
 
-  return { call: door(app), askedOps, repositories, mail };
+  return { call: door(app), askedOps, mail };
 }
 
 function codeOf(failure: unknown): { trpc: string; code: string } {
@@ -181,13 +175,12 @@ describe("the digest's operator controls at the platform door", () => {
 
       const stranger = digest("user-stranger");
       const refusals = await Promise.all([
-        stranger.setArmed(ARM).catch((error: unknown) => error),
         stranger.sendTest(TEST_SEND).catch((error: unknown) => error),
         stranger.sendMyTests({}).catch((error: unknown) => error),
         stranger.sendTestFor(TEST_FOR).catch((error: unknown) => error),
       ]);
       const anonymous = await digest(null)
-        .setArmed(ARM)
+        .sendTest(TEST_SEND)
         .catch((error: unknown) => error);
 
       expect(refusals.map(codeOf)).toEqual(
@@ -205,7 +198,6 @@ describe("the digest's operator controls at the platform door", () => {
       const viewer = recordingDigest(reached)("user-viewer");
 
       const refusals = await Promise.all([
-        viewer.setArmed(ARM).catch((error: unknown) => error),
         viewer.sendTest(TEST_SEND).catch((error: unknown) => error),
         viewer.sendMyTests({}).catch((error: unknown) => error),
         viewer.sendTestFor(TEST_FOR).catch((error: unknown) => error),
@@ -224,28 +216,15 @@ describe("the digest's operator controls at the platform door", () => {
       const reached: string[] = [];
       const staff = recordingDigest(reached)("user-staff");
 
-      await expect(staff.setArmed(ARM)).resolves.toEqual(SETTINGS);
       await expect(staff.sendTest(TEST_SEND)).resolves.toEqual({ ok: true });
       await expect(staff.sendMyTests({})).resolves.toEqual({ organizations: [] });
       await expect(staff.sendTestFor(TEST_FOR)).resolves.toEqual(TESTS_FOR);
 
       expect(reached).toEqual([
-        "setArmed:user-staff",
         "sendTest:user-staff",
         "sendMyTests:user-staff",
         "sendTestFor:user-staff:me",
       ]);
-    });
-
-    /** @scenario "An operator arms the weekly send for a list of organizations" */
-    it("passes a list of organizations through, and refuses an empty one", async () => {
-      const reached: string[] = [];
-      const staff = recordingDigest(reached)("user-staff");
-
-      await staff.setArmed({ armed: true, organizationIds: ["org_langwatch"] });
-      await expect(staff.setArmed({ armed: true, organizationIds: [] })).rejects.toBeDefined();
-
-      expect(reached).toEqual(["setArmed:user-staff:org_langwatch"]);
     });
 
     /** @scenario "Staff send a person's digests to the person, not to themselves" */
@@ -265,11 +244,10 @@ describe("the digest's operator controls at the platform door", () => {
   describe("when staff the door admits use each control where cloud ops is off", () => {
     /** @scenario "The digest asks ops to admit the operator behind every admin control" */
     it("asks ops on every control, refuses each not_found and changes nothing", async () => {
-      const { call, askedOps, repositories, mail } = await digestWithCloudOpsOff();
+      const { call, askedOps, mail } = await digestWithCloudOpsOff();
       const staff = call("user-staff");
 
       const refusals = [
-        await staff.setArmed(ARM).catch((error: unknown) => error),
         await staff.sendTest(TEST_SEND).catch((error: unknown) => error),
         await staff.sendMyTests({}).catch((error: unknown) => error),
         await staff.sendTestFor(TEST_FOR).catch((error: unknown) => error),
@@ -278,8 +256,7 @@ describe("the digest's operator controls at the platform door", () => {
       expect(refusals.map(codeOf)).toEqual(
         refusals.map(() => ({ trpc: "NOT_FOUND", code: "not_found" })),
       );
-      expect(askedOps).toEqual(["user-staff", "user-staff", "user-staff", "user-staff"]);
-      expect((await repositories.audience.getSettings()).armed).toBe(false);
+      expect(askedOps).toEqual(["user-staff", "user-staff", "user-staff"]);
       expect(mail.sent).toEqual([]);
     });
   });

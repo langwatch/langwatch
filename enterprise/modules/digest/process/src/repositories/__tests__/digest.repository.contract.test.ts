@@ -94,17 +94,12 @@ const person = () => {
 };
 
 // The settings row is one per deployment: it is put back as the run found it.
-let settingsBefore: {
-  id: string;
-  armed: boolean;
-  armedOrganizationIds: string[];
-  lastPlannedWeek: string | null;
-}[] = [];
+let settingsBefore: { id: string; armed: boolean; lastPlannedWeek: string | null }[] = [];
 
 beforeAll(async () => {
   if (!connection) return;
   settingsBefore = await connection.client.digestSettings.findMany({
-    select: { id: true, armed: true, armedOrganizationIds: true, lastPlannedWeek: true },
+    select: { id: true, armed: true, lastPlannedWeek: true },
   });
 });
 
@@ -330,40 +325,13 @@ describe.each(backends)("given the $name digest repositories", (backend) => {
   });
 
   describe("given the send's settings", () => {
-    describe("when the send is armed, a week planned, then the send disarmed", () => {
-      it("keeps each switch as set, and the planned week across a change of arming", async () => {
+    describe("when a week is planned", () => {
+      it("keeps the planned week", async () => {
         const audience = backend.audience();
 
-        await audience.setArmed({ armed: true, organizationIds: null });
-        const armed = await audience.getSettings();
         await audience.markPlanned({ isoWeek: "2001-W30" });
-        const planned = await audience.getSettings();
-        await audience.setArmed({ armed: false, organizationIds: null });
 
-        expect(armed.armed).toBe(true);
-        expect(planned).toEqual({
-          armed: true,
-          organizationIds: null,
-          lastPlannedWeek: "2001-W30",
-        });
-        expect(await audience.getSettings()).toEqual({
-          armed: false,
-          organizationIds: null,
-          lastPlannedWeek: "2001-W30",
-        });
-      });
-    });
-
-    describe("when the send is armed for a list of organizations, then for everyone", () => {
-      it("keeps the list as set, and no list once armed without one", async () => {
-        const audience = backend.audience();
-
-        await audience.setArmed({ armed: true, organizationIds: ["org-a", "org-b"] });
-        const listed = await audience.getSettings();
-        await audience.setArmed({ armed: true, organizationIds: null });
-
-        expect(listed.organizationIds).toEqual(["org-a", "org-b"]);
-        expect((await audience.getSettings()).organizationIds).toBeNull();
+        expect(await audience.getSettings()).toEqual({ lastPlannedWeek: "2001-W30" });
       });
     });
   });

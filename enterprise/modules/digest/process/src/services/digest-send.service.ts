@@ -12,6 +12,7 @@ import {
   type DigestTestDelivery,
   type DigestTestTemplate,
 } from "@langwatch/enterprise-digest-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   MemberNotFoundError,
@@ -46,7 +47,6 @@ import {
   type DigestMailRender,
   renderDigestMail,
 } from "../rules/digest-mail.rules.ts";
-import { armedFor } from "../rules/digest-rollout.rules.ts";
 import { plannableWeek, sendableWeek } from "../rules/digest-week.rules.ts";
 import type { DigestUnsubscribeService } from "./digest-unsubscribe.service.ts";
 import type { DigestWeekService } from "./digest-week.service.ts";
@@ -67,6 +67,9 @@ class DigestPlanIncompleteError extends Error {
 const logger = createLogger("langwatch:digest");
 
 const MEMBER_PAGE = 500;
+
+/** The release flag that turns the weekly send on, one organization at a time (ADR-006). */
+export const WEEKLY_DIGEST_FLAG = "release_weekly_digest_enabled";
 
 type Deps = Readonly<{
   audience: DigestAudienceRepository;
@@ -92,6 +95,8 @@ type Deps = Readonly<{
   access: Pick<AuthzApi, "canBatchByIds">;
   /** The address an email goes to, read when it is sent and never stored. */
   users: Pick<UserApi, "findById">;
+  /** Whether the weekly digest is released to an organization (ADR-006). */
+  featureFlags: FeatureFlagApi;
   mail: DigestMailChannel;
   /** The digest templates' renders, injected so react-email stays at the app's composition. */
   renderer: DigestMailRender;
@@ -120,9 +125,9 @@ type Composed = Readonly<{
 }>;
 
 /**
- * The weekly send, on for every organization. A plan asks one send per member of each
- * organization, so a person in three gets three emails, each about that organization's week and
- * naming it; each send picks the member's rows for that organization, renders them through `@langwatch/mail` and sends them through our own mailer
+ * The weekly send, for each organization its release flag is on for (ADR-006). A plan asks one
+ * send per member of each such organization, so a person in three gets three emails, each about
+ * that organization's week and naming it; each send picks the member's rows for that organization, renders them through `@langwatch/mail` and sends them through our own mailer
  * (`NotificationApi.sendEmail`), with a one-click unsubscribe the digest's own route honours.
  */
 export class DigestSendService {
@@ -133,17 +138,16 @@ export class DigestSendService {
   private constructor(private readonly deps: Deps) {}
 
   /**
-   * The hourly wake's plan, after the week service's sweep: for the week the slot may send, armed
-   * and not yet planned, ask one plan per organization, a page of ids at a time. Each plan is its
-   * own intent, so the walk here is short and one organization failing holds up no other. Armed
-   * for a list, only listed organizations are asked; a listed id the walk never meets is ignored.
+   * The hourly wake's plan, after the week service's sweep: for the week the slot may send, not
+   * yet planned, ask one plan per organization the digest is released to, a page of ids at a time.
+   * Each plan is its own intent, so the walk here is short and one organization failing holds up
+   * no other.
    */
   async planWeek({ isoWeek, at }: { isoWeek: string; at: number }): Promise<void> {
     // Only the week the plan's own slot may send: before Monday 08:00 that is none (ADR-001).
     const plannable = plannableWeek(at);
     if (plannable.kind === "closed" || plannable.isoWeek !== isoWeek) return;
     const settings = await this.deps.audience.getSettings();
-    if (!settings.armed) return;
     if (settings.lastPlannedWeek !== null && settings.lastPlannedWeek >= isoWeek) return;
     let after: string | undefined;
     let failed = 0;
@@ -153,9 +157,9 @@ export class DigestSendService {
         limit: ORGANIZATION_ID_PAGE_LIMIT,
       });
       for (const organizationId of page.ids) {
-        if (!armedFor({ settings, organizationId })) continue;
         // One organization failing must not keep the rest from being asked.
         try {
+          if (!(await this.#released({ organizationId }))) continue;
           await this.deps.requestOrganizationPlan({ organizationId, isoWeek, occurredAt: at });
         } catch (error) {
           failed += 1;
@@ -202,8 +206,8 @@ export class DigestSendService {
    */
   async sendDigest({ userId, organizationId, isoWeek }: DigestSendRequest): Promise<void> {
     const sendKey = { userId, organizationId, isoWeek };
-    const [settings, unsubscribed, sent] = await Promise.all([
-      this.deps.audience.getSettings(),
+    const [released, unsubscribed, sent] = await Promise.all([
+      this.#released({ organizationId }),
       this.deps.audience.findUnsubscribed({ userIds: [userId] }),
       this.deps.sends.isSent(sendKey),
     ]);
@@ -211,10 +215,8 @@ export class DigestSendService {
     // Never the address: logs outlive the email.
     const skip = (reason: string) =>
       logger.info({ reason, userId, organizationId, isoWeek }, "the digest skipped a send");
-    if (!settings.armed) return skip("digest is not armed");
-    // A send asked before the list was narrowed is dropped here, not mailed.
-    if (!armedFor({ settings, organizationId }))
-      return skip("organization is not on the armed list");
+    // Read again here, so switching the flag off stops the sends already asked.
+    if (!released) return skip("digest is not released to this organization");
     if (unsubscribed.length > 0) return skip("member opted out");
     if (sent) return skip("week already sent to this member");
     const membership = await this.#membership({ organizationId, userId });
@@ -343,6 +345,14 @@ export class DigestSendService {
       total = page.members.length < MEMBER_PAGE ? offset : page.totalCount;
     }
     return members;
+  }
+
+  /** Whether the weekly digest is released to the organization, read from its flag now. */
+  #released({ organizationId }: { organizationId: string }): Promise<boolean> {
+    return this.deps.featureFlags.isEnabled(WEEKLY_DIGEST_FLAG, {
+      kind: "organization",
+      organizationId,
+    });
   }
 
   /** The member's standing now; a member removed since the plan answers not-found. */

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
-import type { DigestArmedSwitch } from "../rules/digest-rollout.rules.ts";
+/** The last week the plan walked; whom it sends to is each organization's release flag (ADR-006). */
+export type DigestSettingsRecord = Readonly<{ lastPlannedWeek: string | null }>;
 
-export type DigestSettingsRecord = DigestArmedSwitch & Readonly<{ lastPlannedWeek: string | null }>;
-
-/** Who is sent to: everyone but the people who opted out, behind the operator's switch. */
+/** Who is sent to: everyone but the people who opted out, and which week was last planned. */
 export interface DigestAudienceRepository {
   /** The subset of these people who opted out of the digest. */
   findUnsubscribed(input: { userIds: readonly string[] }): Promise<string[]>;
@@ -14,7 +13,5 @@ export interface DigestAudienceRepository {
   /** Deletes the person's subscription row; a second call finds nothing and changes nothing. */
   forgetUser(input: { userId: string }): Promise<void>;
   getSettings(): Promise<DigestSettingsRecord>;
-  /** Sets the whole switch: a null list arms for every organization. */
-  setArmed(input: DigestArmedSwitch): Promise<void>;
   markPlanned(input: { isoWeek: string }): Promise<void>;
 }

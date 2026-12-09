@@ -6,9 +6,7 @@ import type {
   DigestMyTests,
   DigestSendTestForInput,
   DigestSendTestInput,
-  DigestSetArmedInput,
   DigestPreference,
-  DigestSettings,
   DigestTestsFor,
   DigestTokenCall,
 } from "./digest.ts";
@@ -16,16 +14,11 @@ import type {
 type Operated = Readonly<{ operator: OpsOperator | null }>;
 
 /**
- * The weekly digest, sent to every organization's members. The operator controls admit Cloud admin staff through
+ * The weekly digest, sent to the members of each organization its release flag is on for (ADR-006). The operator controls admit Cloud admin staff through
  * `OpsApi.admitCloudAdmin`, so they answer not_found where cloud ops is off (§3.5); the token
  * operations serve the public unsubscribe address, whose signed token is the authorization.
  */
 export interface DigestApi {
-  /**
-   * Arms or disarms the weekly send, for every organization or, with `organizationIds`, for those
-   * alone (ADR-006); an id no organization has is ignored. Answers the settings as they now stand.
-   */
-  setArmed(input: DigestSetArmedInput & Operated): Promise<DigestSettings>;
   /** Mails the member's week to the operator alone; no send is recorded. */
   sendTest(input: DigestSendTestInput & Operated): Promise<void>;
   /**

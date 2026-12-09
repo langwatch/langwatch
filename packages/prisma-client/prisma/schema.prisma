@@ -8608,14 +8608,11 @@ model DigestSend {
 }
 
 /// The digest's one settings row. `armed` is the weekly send's master switch; it starts off.
-/// `armedOrganizationIds` limits the armed send to those organizations while it rolls out; empty
-/// is every organization (digest ADR-006).
 model DigestSettings {
-  id                   String   @id @default("singleton")
-  armed                Boolean  @default(false)
-  armedOrganizationIds String[] @default([])
-  lastPlannedWeek      String?
-  updatedAt            DateTime @updatedAt
+  id              String   @id @default("singleton")
+  armed           Boolean  @default(false)
+  lastPlannedWeek String?
+  updatedAt       DateTime @updatedAt
 }
 
 /// The organization copy ledger (staff-access module ADR-002): which source object a copy made

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-import type { DigestArmedSwitch } from "../../rules/digest-rollout.rules.ts";
 import type {
   DigestAudienceRepository,
   DigestSettingsRecord,
@@ -12,7 +11,7 @@ export class MemoryDigestAudienceRepository implements DigestAudienceRepository 
 
   /** Each opted-out person, with the send their unsubscribe came from. */
   readonly #unsubscribed = new Map<string, string>();
-  #settings: DigestSettingsRecord = { armed: false, organizationIds: null, lastPlannedWeek: null };
+  #settings: DigestSettingsRecord = { lastPlannedWeek: null };
 
   private constructor() {}
 
@@ -44,17 +43,8 @@ export class MemoryDigestAudienceRepository implements DigestAudienceRepository 
     return Promise.resolve(this.#settings);
   }
 
-  setArmed({ armed, organizationIds }: DigestArmedSwitch): Promise<void> {
-    this.#settings = {
-      ...this.#settings,
-      armed,
-      organizationIds: organizationIds === null ? null : [...organizationIds],
-    };
-    return Promise.resolve();
-  }
-
   markPlanned({ isoWeek }: { isoWeek: string }): Promise<void> {
-    this.#settings = { ...this.#settings, lastPlannedWeek: isoWeek };
+    this.#settings = { lastPlannedWeek: isoWeek };
     return Promise.resolve();
   }
 }
