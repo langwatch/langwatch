@@ -104,4 +104,49 @@ describe("the LangWatch models door", () => {
       });
     });
   });
+
+  describe("when a decisions call on Instant is answered", () => {
+    // supports: "A decisions call on Instant answers each question on the Decisions wire"
+    it("answers 200 with the Decisions answers, the route header and the cost, over the door", async () => {
+      const judge = vi.fn<InstantEvalJudgeApi["judge"]>(async () => ({
+        outcome: "judged",
+        judgement: {
+          verdicts: [{ questionId: "polite", probability: 0.9 }],
+          inputTokens: 600,
+          isTextTruncated: false,
+        },
+        priceUsd: 0.0000429,
+      }));
+      const modelsDoor = LangwatchModelsDoorService.create({
+        judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
+        pii: createApiFixture<DataPrivacyApi>({}),
+      });
+      const app = mountGatewayInternalRest({}, { modelsDoor });
+
+      const response = await app.request(
+        signedGatewayRequest({
+          method: "POST",
+          path: "/api/internal/gateway/models/decisions",
+          body: {
+            virtual_key_id: "vk-models-1",
+            organization_id: "org-1",
+            project_id: "project-1",
+            payload: {
+              model: "langwatch/instant-preview",
+              input: "Thanks so much!",
+              questions: [{ type: "predicate", name: "polite", instructions: "Is it polite?" }],
+            },
+          },
+        }),
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-langwatch-route")).toBe("decision");
+      expect(await response.json()).toEqual({
+        model: "langwatch/instant-preview",
+        answers: [{ type: "predicate", name: "polite", probability: 0.9 }],
+        usage: { input_tokens: 600, output_tokens: 0, cost_usd: 0.0000429 },
+      });
+    });
+  });
 });
