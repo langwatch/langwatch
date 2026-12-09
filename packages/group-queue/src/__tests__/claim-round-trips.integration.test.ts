@@ -1,4 +1,5 @@
 import net from "node:net";
+import tls from "node:tls";
 
 import IORedis, { type Redis } from "ioredis";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -431,8 +432,10 @@ async function openMonitor({
 }: {
   onCommand: (args: string[]) => void;
 }): Promise<net.Socket> {
-  const { host, port, username, password, db } = redis.options;
-  const socket = net.connect({ host, port });
+  const { host, port, username, password, db, tls: tlsOptions } = redis.options;
+  const socket = tlsOptions
+    ? tls.connect({ ...tlsOptions, host, port })
+    : net.connect({ host, port });
   const setup = [
     ...(password ? [username ? `AUTH ${username} ${password}` : `AUTH ${password}`] : []),
     ...(db ? [`SELECT ${db}`] : []),

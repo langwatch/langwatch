@@ -2,7 +2,7 @@ import "../../model/ambient.d.ts";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Text, VStack } from "@langwatch/design-system/primitives";
 import { PASSWORD_REQUIREMENTS_HINT, describePasswordProblem } from "@langwatch/identity-contract";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -121,7 +121,7 @@ export function SignUpCredentialForm({
   // Signing the new account in is a password sign-in, so it carries its own token (ADR-211 v6).
   const humanCheck = useAuthHumanCheck();
   // The password the account was created with; a retry after a refused sign-in signs in with it.
-  const registeredPassword = useRef<string | null>(null);
+  const [registeredPassword, setRegisteredPassword] = useState<string | null>(null);
 
   const createAccount = async (password: string): Promise<string | null> => {
     try {
@@ -144,14 +144,14 @@ export function SignUpCredentialForm({
     }
     // Registering spent the proof: a reload has no step left to resume.
     forgetHeldAddressProof();
-    registeredPassword.current = password;
+    setRegisteredPassword(password);
     return password;
   };
 
   const onSubmit = async (values: SignUpValues) => {
     setSubmitError(null);
     setServerErrorIsOnTheForm(false);
-    const password = registeredPassword.current ?? (await createAccount(values.password));
+    const password = registeredPassword ?? (await createAccount(values.password));
     if (password === null) return;
 
     setIsSigningIn(true);
@@ -241,6 +241,7 @@ export function SignUpCredentialForm({
             <PasswordInput
               id={id}
               autoComplete="new-password"
+              readOnly={registeredPassword !== null}
               registration={form.register("password", {
                 ...blurJudged("password"),
                 // The second half of the form arrives the moment somebody
@@ -267,6 +268,7 @@ export function SignUpCredentialForm({
               <PasswordInput
                 id={id}
                 autoComplete="new-password"
+                readOnly={registeredPassword !== null}
                 registration={form.register("confirmPassword", {
                   ...blurJudged("confirmPassword"),
                   onChange: () => form.clearErrors("confirmPassword"),

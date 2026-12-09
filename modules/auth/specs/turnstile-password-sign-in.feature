@@ -96,6 +96,7 @@ Feature: A human check before a password sign-in
     And somebody created their account but its first sign-in was refused its human check
     When they press Create account again
     Then the account is not registered a second time
+    And the password fields can no longer be changed
     And the sign-in is tried again with a fresh challenge token
 
   @unit

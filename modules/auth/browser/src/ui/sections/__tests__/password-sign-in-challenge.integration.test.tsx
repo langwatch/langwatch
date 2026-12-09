@@ -238,6 +238,9 @@ describe("given the sign-up's password step on a deployment with a Turnstile sit
       await waitFor(() =>
         expect(screen.getByRole("button", { name: /create account/i })).toBeEnabled(),
       );
+      for (const field of document.querySelectorAll('input[type="password"]')) {
+        expect(field).toHaveAttribute("readonly");
+      }
       await createAccount();
 
       await waitFor(() => expect(sentTokens()).toHaveLength(2));
