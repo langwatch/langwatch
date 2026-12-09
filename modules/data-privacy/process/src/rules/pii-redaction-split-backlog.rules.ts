@@ -61,20 +61,28 @@ export function finishesWithin({
 }
 
 /**
- * The characters one organization may hold on `slots` slots while `organizations` (2 or more)
- * have spans on them: 1/N of the backlog, which is 85% of what the process clears in a span's
- * `deadlineMs`. It caps an organization's further spans, never its only one.
+ * The room kept for each other organization with a span on the slots, past what it holds: one
+ * more long span of about 100,000 characters, so a flood of one organization leaves it that.
  */
-export function organizationCapOf({
+export const PII_REDACTION_SPLIT_ORGANIZATION_RESERVE = 100_000;
+
+/**
+ * The characters one organization may hold on `slots` slots: the backlog (85% of what the
+ * process clears in a span's `deadlineMs`) less what the `others` organizations with spans on
+ * the slots hold and the reserve kept for each of them. It caps further spans, never the only one.
+ */
+export function organizationRoomOf({
   slots,
   deadlineMs,
-  organizations,
+  others,
+  othersHeld,
 }: {
   slots: number;
   deadlineMs: number;
-  organizations: number;
+  others: number;
+  othersHeld: number;
 }): number {
   const backlog =
     (deadlineMs * PII_REDACTION_SPLIT_BACKLOG_SHARE * slots) / PII_REDACTION_MODEL_MS_PER_CHARACTER;
-  return backlog / Math.max(2, organizations);
+  return backlog - othersHeld - others * PII_REDACTION_SPLIT_ORGANIZATION_RESERVE;
 }

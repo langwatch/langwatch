@@ -3,7 +3,7 @@ import { AcquireAbortedError } from "@langwatch/limiter";
 import {
   charactersAheadOf,
   finishesWithin,
-  organizationCapOf,
+  organizationRoomOf,
   type QueuedSpan,
   splitCallCharactersOf,
 } from "../rules/pii-redaction-split-backlog.rules.ts";
@@ -73,8 +73,8 @@ export class PiiRedactionSplitTurnsService {
 
   /**
    * A redaction span on the split slots (`queue` given, on those slots), or `backlog` when what
-   * waits before it leaves it no time to finish, or its organization holds its share while
-   * another was seen within a deadline; none for an evaluator's text.
+   * waits before it leaves it no time to finish, or it would eat into the room kept for another
+   * organization with a span on the slots, running or waiting; none for an evaluator's text.
    */
   admit({
     onSplitSlots,
@@ -100,25 +100,32 @@ export class PiiRedactionSplitTurnsService {
   }
 
   /**
-   * Whether the span would take its organization past 1/N of the backlog, N the organizations
-   * with a span on the slots, running or waiting, its own included. No cap while no other
-   * organization has one, and never on an organization's only span: it is on its further spans.
+   * Whether the span would eat into the room kept for the other organizations with a span on the
+   * slots, running or waiting: what each holds and a reserve of about one more long span. No cap
+   * while no other organization has one, nor on an organization's only span.
    */
   #overCap({ span, deadlineMs }: { span: SpanTurns; deadlineMs: number }): boolean {
     const others = new Set<string>();
     let held = span.remaining;
+    let othersHeld = 0;
     let holdsOne = false;
     for (const one of this.spans) {
       if (one.organizationId !== span.organizationId) {
         others.add(one.organizationId);
+        othersHeld += one.remaining;
         continue;
       }
       held += one.remaining;
       holdsOne = true;
     }
     if (!holdsOne || others.size === 0) return false;
-    const organizations = others.size + 1;
-    return held > organizationCapOf({ slots: this.slots, deadlineMs, organizations });
+    const room = organizationRoomOf({
+      slots: this.slots,
+      deadlineMs,
+      others: others.size,
+      othersHeld,
+    });
+    return held > room;
   }
 
   /** Whether the span still finishes in `withinMs`, behind the spans it waits for. */

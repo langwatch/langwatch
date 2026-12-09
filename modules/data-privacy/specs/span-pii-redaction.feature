@@ -836,13 +836,14 @@ Feature: Redacting personal data out of a span at ingestion
     Then the new span runs eight calls at once and is answered
 
   @unit
-  Scenario: Each organization sending spans holds at most its share of a process's backlog
-    Given N organizations, 2 or more, have split spans on the process's slots, running or waiting
-    When one organization's split spans would hold more than 1/N of the backlog, which is 85% of what the process clears in 15 minutes
-    Then its spans past that share go to Presidio as busy with the detail backlog, before any call
-    But an organization with no span on the slots may admit one span over its share when it fits the backlog
-    And another of those organizations' next span is answered by the model within its 15 minutes, even while two others flood
-    But with no other organization's span on the slots, one organization may use the whole backlog
+  Scenario: One organization's spans leave each other organization on the slots its spans and a reserve
+    Given other organizations have split spans on the process's slots, running or waiting
+    When one organization's next split span would eat into the room kept for them: what each holds and a reserve of 100,000 characters
+    Then that span goes to Presidio as busy with the detail backlog, before any call
+    And each of those organizations' next span of up to the reserve is answered by the model within its 15 minutes, even while the other floods
+    But a span that leaves them their room is admitted whenever it fits the backlog, however far past an even share
+    And an organization with no span on the slots may admit one span past its room when it fits the backlog
+    And with no other organization's span on the slots, one organization may use the whole backlog
     And spans other organizations sent lately that already ended never cap it, so idle slots shed no span that fits
 
   @unit

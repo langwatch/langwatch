@@ -311,85 +311,101 @@ describe("given a span whose calls never answer until it ends", () => {
 
 describe("given one organization flooding the split slots while another has a span on them", () => {
   describe("when the other organization's next span arrives", () => {
-    /** @scenario "Each organization sending spans holds at most its share of a process's backlog" */
-    it("sheds the flood past half the backlog and answers the other organization's span", async () => {
+    /** @scenario "One organization's spans leave each other organization on the slots its spans and a reserve" */
+    it("sheds the flood that would eat into the other organization's reserve, and answers its span", async () => {
       const process = processOverModel();
       const running = process.span(filler(200_000, 9_000_000), "org-b");
 
-      // Six spans of 315,000 characters a call set; with two organizations on the slots, each
-      // may hold half the backlog, 1,224,000.
-      const flood = Array.from({ length: 6 }, (_, at) =>
+      // Eight spans of 315,000 characters a call set. Org B holds about 210,000 and keeps a
+      // reserve of 100,000, so org A has room for six of them in the 2,448,000 backlog.
+      const flood = Array.from({ length: 8 }, (_, at) =>
         process.span(filler(300_000, (at + 1) * 1_000_000), "org-a"),
       );
-      const other = process.span(filler(100_000, 8_000_000), "org-b");
+      const other = process.span(filler(100_000, 12_000_000), "org-b");
       await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
 
       expect((await running).outcome.kind).toBe("answered");
       const outcomes = (await Promise.all(flood)).map(({ outcome }) => outcome);
-      expect(outcomes.filter((outcome) => outcome.kind === "answered")).toHaveLength(3);
-      expect(outcomes.filter((outcome) => outcome.kind === "failed")).toEqual([shed, shed, shed]);
+      expect(outcomes.filter((outcome) => outcome.kind === "answered")).toHaveLength(6);
+      expect(outcomes.filter((outcome) => outcome.kind === "failed")).toEqual([shed, shed]);
       const { outcome, endedMs } = await other;
       expect(outcome.kind).toBe("answered");
       expect(endedMs).toBeLessThan(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
     });
   });
 
-  describe("when two organizations flood while a third has a span on the slots", () => {
-    /** @scenario "Each organization sending spans holds at most its share of a process's backlog" */
-    it("keeps each flood to a third of the backlog and answers the third organization's span", async () => {
+  describe("when the flood arrives while two other organizations have a span on the slots", () => {
+    /** @scenario "One organization's spans leave each other organization on the slots its spans and a reserve" */
+    it("keeps a reserve for each of them and answers both their next spans", async () => {
       const process = processOverModel();
-      const running = process.span(filler(200_000, 9_000_000), "org-c");
+      const running = [
+        process.span(filler(50_000, 9_000_000), "org-b"),
+        process.span(filler(50_000, 10_000_000), "org-c"),
+      ];
 
-      // Spans of about 399,000 characters a call set: two fit in a third of the backlog.
-      const floods = [0, 1, 2].flatMap((at) => [
-        process.span(filler(380_000, (at + 1) * 1_000_000), "org-a"),
-        process.span(filler(380_000, (at + 4) * 1_000_000), "org-b"),
-      ]);
-      const third = process.span(filler(300_000, 8_000_000), "org-c");
-      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
-
-      expect((await running).outcome.kind).toBe("answered");
-      const outcomes = (await Promise.all(floods)).map(({ outcome }) => outcome.kind);
-      expect(outcomes).toEqual([
-        "answered",
-        "answered",
-        "answered",
-        "answered",
-        "failed",
-        "failed",
-      ]);
-      const { outcome, endedMs } = await third;
-      expect(outcome.kind).toBe("answered");
-      expect(endedMs).toBeLessThan(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
-    });
-  });
-
-  describe("when an organization with no span on the slots sends one over its share", () => {
-    /** @scenario "Each organization sending spans holds at most its share of a process's backlog" */
-    it("admits that one span, and the other organization's next span within its share", async () => {
-      const process = processOverModel();
-      const running = ["org-b", "org-c", "org-d"].map((organizationId, at) =>
-        process.span(filler(100_000, (at + 9) * 1_000_000), organizationId),
+      // Org B and C hold about 52,500 each and keep 100,000 each: org A has room for six.
+      const flood = Array.from({ length: 8 }, (_, at) =>
+        process.span(filler(300_000, (at + 1) * 1_000_000), "org-a"),
       );
-
-      // About 1,050,000 characters a call set: over org A's quarter of the backlog (612,000) with
-      // three other organizations on the slots, yet it fits the backlog.
-      const lone = process.span(filler(1_000_000, 1_000_000), "org-a");
-      const second = process.span(filler(1_000_000, 3_000_000), "org-a");
-      const other = process.span(filler(300_000, 13_000_000), "org-b");
+      const next = [
+        process.span(filler(100_000, 11_000_000), "org-b"),
+        process.span(filler(100_000, 12_000_000), "org-c"),
+      ];
       await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
 
       await Promise.all(running);
-      expect((await lone).outcome.kind).toBe("answered");
-      expect((await second).outcome).toEqual(shed);
-      const { outcome, endedMs } = await other;
+      const outcomes = (await Promise.all(flood)).map(({ outcome }) => outcome.kind);
+      expect(outcomes).toEqual([...Array(6).fill("answered"), "failed", "failed"]);
+      const answers = await Promise.all(next);
+      expect(answers.map(({ outcome }) => outcome.kind)).toEqual(["answered", "answered"]);
+    });
+  });
+
+  describe("when another organization holds one small span and everything fits", () => {
+    /** @scenario "One organization's spans leave each other organization on the slots its spans and a reserve" */
+    it("answers every span of the flood, and the other organization's next span", async () => {
+      const process = processOverModel();
+      const small = process.span(filler(20_000, 9_000_000), "org-b");
+
+      // Five spans of 315,000 characters a call set: with org B's span and reserve, all fit.
+      const flood = Array.from({ length: 5 }, (_, at) =>
+        process.span(filler(300_000, (at + 1) * 1_000_000), "org-a"),
+      );
+      const next = process.span(filler(100_000, 12_000_000), "org-b");
+      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
+
+      expect((await small).outcome.kind).toBe("answered");
+      const outcomes = (await Promise.all(flood)).map(({ outcome }) => outcome.kind);
+      expect(outcomes).toEqual(Array(5).fill("answered"));
+      expect((await next).outcome.kind).toBe("answered");
+    });
+  });
+
+  describe("when an organization with no span on the slots sends one past its room", () => {
+    /** @scenario "One organization's spans leave each other organization on the slots its spans and a reserve" */
+    it("admits that one span, and sheds the organization's next one that would eat a reserve", async () => {
+      const process = processOverModel();
+      const running = ["org-b", "org-c", "org-d"].map((organizationId, at) =>
+        process.span(filler(50_000, (at + 9) * 1_000_000), organizationId),
+      );
+
+      // About 2,050,000 characters a call set: past org A's room (the backlog less about
+      // 157,000 held and 300,000 kept for the other three), yet it fits the backlog.
+      const lone = process.span(filler(1_950_000, 1_000_000), "org-a");
+      // The next one fits the backlog, but not org A's room.
+      const second = process.span(filler(100_000, 4_000_000), "org-a");
+      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
+
+      await Promise.all(running);
+      const { outcome, endedMs } = await lone;
       expect(outcome.kind).toBe("answered");
       expect(endedMs).toBeLessThan(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
+      expect((await second).outcome).toEqual(shed);
     });
   });
 
   describe("when other organizations sent spans lately that already ended", () => {
-    /** @scenario "Each organization sending spans holds at most its share of a process's backlog" */
+    /** @scenario "One organization's spans leave each other organization on the slots its spans and a reserve" */
     it("does not cap the organization on idle slots", async () => {
       const process = processOverModel();
       const lately = ["org-b", "org-c", "org-d"].map((organizationId, at) =>
@@ -410,7 +426,7 @@ describe("given one organization flooding the split slots while another has a sp
   });
 
   describe("when no other organization has a span on the slots", () => {
-    /** @scenario "Each organization sending spans holds at most its share of a process's backlog" */
+    /** @scenario "One organization's spans leave each other organization on the slots its spans and a reserve" */
     it("lets the one organization use the whole backlog", async () => {
       const process = processOverModel();
       const flood = Array.from({ length: 6 }, (_, at) =>
