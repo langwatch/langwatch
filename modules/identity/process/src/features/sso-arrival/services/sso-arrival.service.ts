@@ -34,7 +34,6 @@ interface SsoArrivalServiceDeps {
   memberships: SsoArrivalMemberships;
   authz: AuthzApi;
   adoption: SsoArrivalIdentityAdoption;
-<<<<<<< HEAD
   /** user's adoption: a connection on a domain its organization proved vouches for the address. */
   addresses: Pick<
     UserApi,
@@ -44,11 +43,8 @@ interface SsoArrivalServiceDeps {
   waysIn: Pick<IdentityProofAdoptionService, "retireWaysIn" | "verifyProvedAddress">;
   /** auth's sessions, through identity's bound channel: ended around an adoption that drops. */
   sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
-||||||| parent of df0852b748 (fix(sign-up-cards): second review batch: tombstone-first claims, erasure-safe Slack writes, durable joins and sends)
-=======
   /** Where a landed join is recorded as identity's fact, for the sign-up card (ADR-228). */
   joins: SsoArrivalJoinFacts;
->>>>>>> df0852b748 (fix(sign-up-cards): second review batch: tombstone-first claims, erasure-safe Slack writes, durable joins and sends)
   /** Where a connection that ASKS raises its request. Absent, an arrival on
    *  such a connection admits nobody and says so, which is the safe
    *  direction for an unwired collaborator. */
