@@ -5,6 +5,7 @@ import (
 	"context"
 	cryptorand "crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	mathrand "math/rand"
@@ -352,7 +353,7 @@ func (e *Engine) executeEvaluationStream(ctx context.Context, req ExecuteRequest
 		return
 	}
 	total := len(entries)
-	runCtx, endRun := e.registerEvaluationRun(ctx, req.RunID)
+	runCtx, endRun := e.registerEvaluationRun(ctx, req)
 	defer endRun()
 
 	reporter := newEvaluationReporter(req, total, e.langwatchBaseURL, newHTTPEvalLogResultsClient(), e.logger)
@@ -452,54 +453,78 @@ func (e *Engine) executeEvaluationStream(ctx context.Context, req ExecuteRequest
 	close(jobs)
 	wg.Wait()
 
-	// A stopped or disconnected run still posts its partial results, so the
-	// final flush must not ride the cancelled context; Python stamped both.
+	e.finishEvaluation(ctx, runCtx, evaluationEnd{req: req, reporter: reporter, traceID: traceID, started: started, out: out})
+}
+
+// evaluationEnd is what finishEvaluation needs from the run it closes.
+type evaluationEnd struct {
+	req      ExecuteRequest
+	reporter *evaluationReporter
+	traceID  string
+	started  time.Time
+	out      chan<- StreamEvent
+}
+
+// finishEvaluation posts the final batch and emits the run's one terminal
+// state. A stopped or disconnected run still posts its partial results, so the
+// flush never rides the cancelled context; Python stamped both timestamps.
+func (e *Engine) finishEvaluation(ctx, runCtx context.Context, end evaluationEnd) {
+	req, reporter, traceID, started, out := end.req, end.reporter, end.traceID, end.started, end.out
 	canceled := runCtx.Err() != nil
-	finalFlushCtx := ctx
-	if canceled {
-		finalFlushCtx = context.WithoutCancel(ctx)
-	}
-	if err := reporter.flush(finalFlushCtx, true, canceled); err != nil {
+	err := reporter.flush(context.WithoutCancel(ctx), true, canceled)
+	if err != nil {
 		e.logger.Warn("evaluation: final batch post failed, closing the run without its results", "err", err)
-		// The rows were refused, so close the run on its own; a run closes
-		// only on a batch carrying finished_at or stopped_at.
+		// A run closes only on a batch carrying finished_at or stopped_at.
 		if closeErr := reporter.flush(context.WithoutCancel(ctx), true, true); closeErr != nil {
 			e.logger.Warn("evaluation: closing batch post failed, the run stays open", "err", closeErr)
 		}
-		if !canceled {
-			emit(ctx, out, workflowErrorEvent(req, traceID, &NodeError{
-				Type:    "evaluation_results_not_saved",
-				Message: "evaluation results could not be saved: " + err.Error(),
-			}, true))
-			emit(ctx, out, doneEvent(traceID, newRunState(req.Workflow), started))
-			return
-		}
 	}
-	if canceled {
+	// A stop may land while the final batch is in flight; it wins over success.
+	switch {
+	case canceled || runCtx.Err() != nil:
 		emit(ctx, out, stoppedEvaluationEvent(req, traceID))
-		emit(ctx, out, doneEvent(traceID, newRunState(req.Workflow), started))
-		return
+	case err != nil:
+		emit(ctx, out, workflowErrorEvent(req, traceID, resultsNotSavedError(err), true))
+	default:
+		emit(ctx, out, workflowSuccessEvent(req, traceID, newRunState(req.Workflow), started, true))
 	}
-	emit(ctx, out, workflowSuccessEvent(req, traceID, newRunState(req.Workflow), started, true))
 	emit(ctx, out, doneEvent(traceID, newRunState(req.Workflow), started))
+}
+
+func resultsNotSavedError(err error) *NodeError {
+	return &NodeError{
+		Type:    "evaluation_results_not_saved",
+		Message: "evaluation results could not be saved: " + err.Error(),
+	}
 }
 
 // evaluationRun is one evaluation running in this process, by run id, so a
 // stop_evaluation_execution event landing here can cancel it.
 type evaluationRun struct{ cancel context.CancelFunc }
 
+// evaluationRunKey scopes a run id to the project the control plane stamped on
+// the workflow, so a stop from one project never reaches another's run.
+func evaluationRunKey(wf *dsl.Workflow, runID string) string {
+	project := ""
+	if wf != nil && wf.ProjectID != nil {
+		project = *wf.ProjectID
+	}
+	return project + "\x00" + runID
+}
+
 // registerEvaluationRun derives the context an evaluation's rows run under and
-// records it by run id; the returned func cancels it and forgets it.
-func (e *Engine) registerEvaluationRun(ctx context.Context, runID string) (context.Context, func()) {
+// records it by project and run id; the returned func cancels it and forgets it.
+func (e *Engine) registerEvaluationRun(ctx context.Context, req ExecuteRequest) (context.Context, func()) {
 	runCtx, cancel := context.WithCancel(ctx)
-	if runID == "" {
+	if req.RunID == "" {
 		return runCtx, cancel
 	}
+	key := evaluationRunKey(req.Workflow, req.RunID)
 	run := &evaluationRun{cancel: cancel}
-	e.evalRuns.Store(runID, run)
+	e.evalRuns.Store(key, run)
 	return runCtx, func() {
 		cancel()
-		e.evalRuns.CompareAndDelete(runID, run)
+		e.evalRuns.CompareAndDelete(key, run)
 	}
 }
 
@@ -511,19 +536,30 @@ func (e *Engine) stopEvaluationStream(ctx context.Context, req ExecuteRequest, t
 	go func() {
 		defer close(out)
 		started := time.Now()
-		if run, ok := e.evalRuns.Load(req.RunID); ok {
-			run.(*evaluationRun).cancel()
-		}
-		reporter := newEvaluationReporter(req, 0, e.langwatchBaseURL, newHTTPEvalLogResultsClient(), e.logger)
-		if req.RunID == "" {
-			e.logger.Warn("evaluation: stop event names no run, nothing to close")
-		} else if err := reporter.flush(ctx, true, true); err != nil {
-			e.logger.Warn("evaluation: stop batch post failed, the run stays open", "err", err, "run_id", req.RunID)
-		}
-		emit(ctx, out, stoppedEvaluationEvent(req, traceID))
+		emit(ctx, out, e.stopEvaluation(ctx, req, traceID))
 		emit(ctx, out, doneEvent(traceID, newRunState(req.Workflow), started))
 	}()
 	return out
+}
+
+// stopEvaluation cancels the run when it runs here and posts the stop batch.
+// It answers "stopped" only when the run was stopped here or the batch landed;
+// otherwise the Studio is told the stop was not saved, so it can try again.
+func (e *Engine) stopEvaluation(ctx context.Context, req ExecuteRequest, traceID string) StreamEvent {
+	stoppedHere := false
+	if run, ok := e.evalRuns.Load(evaluationRunKey(req.Workflow, req.RunID)); ok && req.RunID != "" {
+		run.(*evaluationRun).cancel()
+		stoppedHere = true
+	}
+	if req.RunID == "" {
+		return workflowErrorEvent(req, traceID, resultsNotSavedError(errors.New("the stop names no run")), true)
+	}
+	reporter := newEvaluationReporter(req, 0, e.langwatchBaseURL, newHTTPEvalLogResultsClient(), e.logger)
+	if err := reporter.flush(ctx, true, true); err != nil && !stoppedHere {
+		e.logger.Warn("evaluation: stop batch post failed, the run stays open", "err", err, "run_id", req.RunID)
+		return workflowErrorEvent(req, traceID, resultsNotSavedError(err), true)
+	}
+	return stoppedEvaluationEvent(req, traceID)
 }
 
 // stoppedEvaluationEvent is the terminal state of a stopped evaluation.

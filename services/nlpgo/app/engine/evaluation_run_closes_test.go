@@ -268,3 +268,50 @@ func TestExecuteStream_StopEvaluationExecutionClosesARunRunningElsewhere(t *test
 	require.NotEmpty(t, states)
 	assert.Equal(t, "error", states[len(states)-1]["status"])
 }
+
+// @scenario "Stopping an evaluation closes the run as stopped"
+func TestExecuteStream_StopEvaluationExecutionNeverCancelsAnotherProjectsRun(t *testing.T) {
+	rec := &batchRecorder{}
+	srv := rec.serve(t)
+	eng := New(Options{LangWatchBaseURL: srv.URL})
+	cancelled := false
+	ours, theirs := "project_a", "project_b"
+	running := entryToEndWorkflow()
+	running.ProjectID = &ours
+	_, endRun := eng.registerEvaluationRun(context.Background(), ExecuteRequest{Workflow: running, RunID: "run_shared"})
+	t.Cleanup(endRun)
+	eng.evalRuns.Range(func(_, v any) bool {
+		run := v.(*evaluationRun)
+		inner := run.cancel
+		run.cancel = func() { cancelled = true; inner() }
+		return true
+	})
+
+	stopper := entryToEndWorkflow()
+	stopper.ProjectID = &theirs
+	stop, err := eng.ExecuteStream(context.Background(), ExecuteRequest{
+		Workflow: stopper, Type: "stop_evaluation_execution", RunID: "run_shared",
+	}, ExecuteStreamOptions{})
+	require.NoError(t, err)
+	drain(stop)
+
+	assert.False(t, cancelled, "a stop from another project must not cancel this project's run")
+}
+
+// @scenario "Stopping an evaluation closes the run as stopped"
+func TestExecuteStream_StopWhoseBatchIsRefusedSaysSoInsteadOfStopped(t *testing.T) {
+	rec := &batchRecorder{answer: func(map[string]any) int { return http.StatusBadGateway }}
+	srv := rec.serve(t)
+	eng := New(Options{LangWatchBaseURL: srv.URL})
+
+	stop, err := eng.ExecuteStream(context.Background(), ExecuteRequest{
+		Workflow: entryToEndWorkflow(), Type: "stop_evaluation_execution", RunID: "run_elsewhere",
+	}, ExecuteStreamOptions{})
+	require.NoError(t, err)
+	states := evaluationStates(drain(stop))
+
+	require.NotEmpty(t, states)
+	last := states[len(states)-1]
+	assert.Equal(t, "evaluation_results_not_saved", last["error_type"], "a stop that saved nothing must not claim the run stopped")
+	assert.NotContains(t, last["timestamps"], "stopped_at")
+}

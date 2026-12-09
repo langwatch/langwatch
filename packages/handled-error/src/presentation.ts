@@ -7550,8 +7550,8 @@ const presentations = {
     describe: () => "Check the workflow and its dataset, then try again.",
   },
   evaluation_results_not_saved: {
-    title: "The evaluation ran, but its results could not be saved",
-    describe: () => "The run was closed so it does not stay open. Run the evaluation again.",
+    title: "The evaluation's results could not be saved",
+    describe: () => "Run or stop the evaluation again in a moment.",
   },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",
