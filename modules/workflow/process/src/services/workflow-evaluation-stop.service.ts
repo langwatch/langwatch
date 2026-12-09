@@ -31,10 +31,15 @@ export class WorkflowEvaluationStopService {
       await this.record({ projectId, runId: event.payload.run_id });
       return input;
     }
-    if (event.type !== "execute_evaluation" || input.isAborted) return input;
+    if (event.type !== "execute_evaluation") return input;
 
     const run = { projectId, runId: event.payload.run_id };
-    return { ...input, isAborted: () => this.stops.isStopped(run) };
+    const ownCheck = input.isAborted;
+    return {
+      ...input,
+      isAborted: async () =>
+        (ownCheck !== undefined && (await ownCheck())) || this.stops.isStopped(run),
+    };
   }
 
   /** A stop that cannot be recorded still goes to the engine, which closes the run. */

@@ -117,54 +117,71 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** An evaluation started on a replica, and the moment its first frame arrived. */
+function startEvaluation(input: { replica: WorkflowModule; isAborted?: () => Promise<boolean> }): {
+  run: Promise<void>;
+  streaming: Promise<void>;
+} {
+  let streamed: () => void = () => void 0;
+  const streaming = new Promise<void>((resolve) => {
+    streamed = resolve;
+  });
+  const run = input.replica.postStudioEvent({
+    projectId: "project_1",
+    event: evaluate("run_1"),
+    onEvent: () => streamed(),
+    ...(input.isAborted ? { isAborted: input.isAborted } : {}),
+  });
+  return { run, streaming };
+}
+
+const stopThrough = (replica: WorkflowModule, projectId: string) =>
+  replica.postStudioEvent({ projectId, event: stop("run_1"), onEvent: () => void 0 });
+
 describe("given an evaluation streaming through one API replica", () => {
   describe("when its Stop is posted through another API replica", () => {
     /** @scenario "Stop cancels the rows on the engine that runs them, wherever it lands" */
     it("closes the owning replica's request to the engine, which cancels the rows", async () => {
       const shared = MemoryWorkflowRepositories.create();
-      const streaming = await apiReplica(shared);
-      const other = await apiReplica(shared);
+      const evaluation = startEvaluation({ replica: await apiReplica(shared) });
+      await evaluation.streaming;
 
-      const run = streaming.postStudioEvent({
-        projectId: "project_1",
-        event: evaluate("run_1"),
-        onEvent: () => void 0,
-      });
-      await other.postStudioEvent({
-        projectId: "project_1",
-        event: stop("run_1"),
-        onEvent: () => void 0,
-      });
+      await stopThrough(await apiReplica(shared), "project_1");
 
       await vi.waitFor(() => expect(running.closedRuns).toEqual(["run_1"]), { timeout: 3000 });
-      await run;
+      await evaluation.run;
+    });
+  });
+
+  describe("when the caller watches a stop of its own as well", () => {
+    it("still closes the request on a Stop posted through another API replica", async () => {
+      const shared = MemoryWorkflowRepositories.create();
+      const evaluation = startEvaluation({
+        replica: await apiReplica(shared),
+        isAborted: async () => false,
+      });
+      await evaluation.streaming;
+
+      await stopThrough(await apiReplica(shared), "project_1");
+
+      await vi.waitFor(() => expect(running.closedRuns).toEqual(["run_1"]), { timeout: 3000 });
+      await evaluation.run;
     });
   });
 
   describe("when a Stop names another project's run with the same id", () => {
     it("leaves the evaluation running", async () => {
       const shared = MemoryWorkflowRepositories.create();
-      const streaming = await apiReplica(shared);
-      const other = await apiReplica(shared);
+      const streamingReplica = await apiReplica(shared);
+      const evaluation = startEvaluation({ replica: streamingReplica });
+      await evaluation.streaming;
 
-      void streaming.postStudioEvent({
-        projectId: "project_1",
-        event: evaluate("run_1"),
-        onEvent: () => void 0,
-      });
-      await other.postStudioEvent({
-        projectId: "project_2",
-        event: stop("run_1"),
-        onEvent: () => void 0,
-      });
+      await stopThrough(await apiReplica(shared), "project_2");
       await new Promise((resolve) => setTimeout(resolve, 1500));
 
       expect(running.closedRuns).toEqual([]);
-      await streaming.postStudioEvent({
-        projectId: "project_1",
-        event: stop("run_1"),
-        onEvent: () => void 0,
-      });
+      await stopThrough(streamingReplica, "project_1");
+      await evaluation.run;
     });
   });
 });
