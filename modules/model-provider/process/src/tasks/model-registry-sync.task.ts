@@ -35,6 +35,7 @@ import {
   mapLitellmModels,
   type UnrepresentableModel,
 } from "../rules/litellm-prices.rules.ts";
+import { pricingTiersOfOpenRouterOverrides } from "../rules/openrouter-pricing-tiers.rules.ts";
 import { pickOutputTokensParameter } from "../rules/output-tokens-parameter.rules.ts";
 import {
   extractProvider,
@@ -65,8 +66,8 @@ const BASELINE_PATH = fileURLToPath(
   new URL("./model-registry-audit-baseline.json", import.meta.url),
 );
 
-/** Raw pricing keys the OpenRouter SDK's generated schema drops. */
-type RawPricing = Record<string, string | number | undefined>;
+/** Raw pricing keys the OpenRouter SDK's generated schema drops, `overrides` among them. */
+type RawPricing = Record<string, unknown>;
 
 const MODELS_ENDPOINT = "https://openrouter.ai/api/v1/models";
 const EMBEDDINGS_ENDPOINT = "https://openrouter.ai/api/v1/embeddings/models";
@@ -169,7 +170,12 @@ function transformPricing(pricing: Model["pricing"], raw?: RawPricing): LLMModel
 
   // The hour-long prompt-cache write rate. Without it the catalog falls back
   // to a hardcoded 2x-of-input derivation that only covers Anthropic ids.
-  const inputCacheWrite1h = parsePrice(raw?.input_cache_write_1h);
+  const cacheWrite1hRaw = raw?.input_cache_write_1h;
+  const inputCacheWrite1h = parsePrice(
+    typeof cacheWrite1hRaw === "string" || typeof cacheWrite1hRaw === "number"
+      ? cacheWrite1hRaw
+      : undefined,
+  );
   if (inputCacheWrite1h > 0) result.inputCacheWrite1hPerToken = inputCacheWrite1h;
 
   const imageCost = parsePrice(pricing.image);
@@ -186,6 +192,10 @@ function transformPricing(pricing: Model["pricing"], raw?: RawPricing): LLMModel
 
   const webSearch = parsePrice(pricing.webSearch);
   if (webSearch > 0) result.webSearchCostPerQuery = webSearch;
+
+  // Long-context rates ride the raw `overrides` list, which the SDK's schema drops.
+  const tiers = pricingTiersOfOpenRouterOverrides(raw?.overrides);
+  if (tiers.length > 0) result.tiers = tiers;
 
   return result;
 }

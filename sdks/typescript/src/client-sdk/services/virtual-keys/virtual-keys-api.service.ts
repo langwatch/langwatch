@@ -11,6 +11,7 @@ import {
   type MutationOptions,
   type ObservedRequestInit,
 } from "@/client-sdk/services/_shared/mutation-options";
+import { readFailedBody } from "@/client-sdk/services/_shared/read-failed-body";
 import { throwIfHandledError } from "@/client-sdk/services/_shared/throw-handled-error";
 import { buildSdkIdentityHeaders } from "@/internal/api/request-headers";
 import { requestedProject, scopedApiKey, scopedProjectId } from "@/internal/credentialContext";
@@ -70,7 +71,62 @@ export interface VirtualKey {
    * the date, so read this field to tell an expired key apart, not status.
    */
   expires_at: string | null;
+  /**
+   * The key's own provider credential, or null. Write-only: reads show its kind,
+   * base URL and models, never the secret.
+   */
+  provider_credential?: VirtualKeyProviderCredentialSummary | null;
 }
+
+export type VirtualKeyProviderCredentialKind =
+  | "anthropic"
+  | "openai"
+  | "gemini"
+  | "openrouter"
+  | "azure-openai"
+  | "bedrock"
+  | "anthropic-compatible"
+  | "openai-compatible";
+
+export interface VirtualKeyProviderCredentialSummary {
+  kind: VirtualKeyProviderCredentialKind;
+  base_url: string | null;
+  models: string[] | null;
+  updated_at: string;
+}
+
+/**
+ * A key's own provider credential. The key then routes only to it, never to
+ * the project, team or organization model providers.
+ */
+export type VirtualKeyProviderCredentialInput =
+  | {
+      kind: "anthropic" | "openai" | "gemini" | "openrouter";
+      api_key: string;
+      models?: string[];
+    }
+  | {
+      kind: "azure-openai";
+      api_key: string;
+      endpoint: string;
+      api_version: string;
+      api_gateway_base_url?: string;
+      models?: string[];
+    }
+  | {
+      kind: "bedrock";
+      region: string;
+      access_key_id: string;
+      secret_access_key: string;
+      session_token?: string;
+      models?: string[];
+    }
+  | {
+      kind: "anthropic-compatible" | "openai-compatible";
+      base_url: string;
+      api_key?: string;
+      models?: string[];
+    };
 
 /**
  * The cap a key carries on itself, created atomically with the key. Only
@@ -123,6 +179,8 @@ export interface CreateVirtualKeyInput {
    * the caller never holds it.
    */
   reveal_once?: boolean;
+  /** The key's own provider credential: the key then routes only to it. */
+  provider_credential?: VirtualKeyProviderCredentialInput;
 }
 
 export interface UpdateVirtualKeyInput {
@@ -153,6 +211,8 @@ export interface UpdateVirtualKeyInput {
    * `{}` clears it.
    */
   metadata?: Record<string, string>;
+  /** Undefined keeps the key's own credential; a value replaces it in place; null clears it. */
+  provider_credential?: VirtualKeyProviderCredentialInput | null;
 }
 
 export interface VirtualKeyWithSecret {
@@ -193,6 +253,8 @@ export class VirtualKeysApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "VirtualKeysApiError";
@@ -253,12 +315,7 @@ export class VirtualKeysApiService {
       headers: this.mergedHeaders(init?.headers),
     });
     if (!response.ok) {
-      let parsedBody: unknown;
-      try {
-        parsedBody = await response.json();
-      } catch {
-        parsedBody = await response.text();
-      }
+      const parsedBody = await readFailedBody(response);
       const message = formatApiErrorForOperation({
         operation,
         error: parsedBody,
@@ -270,7 +327,7 @@ export class VirtualKeysApiService {
         status: response.status,
         message,
       });
-      throw new VirtualKeysApiError(message, operation, parsedBody);
+      throw new VirtualKeysApiError(message, operation, parsedBody, response.status);
     }
     init?.onResponse?.(response);
     return (await response.json()) as T;

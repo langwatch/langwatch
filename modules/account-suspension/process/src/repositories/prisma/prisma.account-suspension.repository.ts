@@ -57,6 +57,14 @@ export class PrismaAccountSuspensionRepository
     return rows.map(rowOf);
   }
 
+  async findForUser({ userId }: { userId: string }): Promise<AccountSuspensionRow[]> {
+    const rows = await this.database.accountSuspension.findMany({
+      where: { userId },
+      orderBy: [{ suspendedAt: "desc" }, { id: "desc" }],
+    });
+    return rows.map(rowOf);
+  }
+
   async findById({ id }: { id: string }): Promise<AccountSuspensionRow[]> {
     const rows = await this.database.accountSuspension.findMany({ where: { id } });
     return rows.map(rowOf);

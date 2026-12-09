@@ -6,23 +6,28 @@ export function spendSteps({
   projectId,
   requestId,
   admittedAt,
+  traceId = "trace-1",
+  caller = { endUserId: "", labels: [], metadata: "" },
 }: {
   organizationId: string;
   projectId: string;
   requestId: string;
   admittedAt: number;
+  traceId?: string;
+  /** What the caller sent about its end user. */
+  caller?: { endUserId: string; labels: string[]; metadata: string };
 }): { admitted: WebhookSpendDeliveryRequest; confirmed: WebhookSpendDeliveryRequest } {
   const attribution = {
     organization_id: organizationId,
     virtual_key_id: "virtual-key-1",
     principal_user_id: "user-1",
-    end_user_id: "",
+    end_user_id: caller.endUserId,
     model: "gpt-5-mini",
     model_provider_id: "provider-1",
-    trace_id: "trace-1",
+    trace_id: traceId,
     request_type: "chat",
-    labels: [],
-    metadata: "",
+    labels: caller.labels,
+    metadata: caller.metadata,
   };
 
   return {

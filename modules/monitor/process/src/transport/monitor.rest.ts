@@ -135,6 +135,7 @@ export function createMonitorsRest(): Readonly<{
       // `:manage` below, where the destructive line sits.
       .post("/", "postApiMonitors")
       .spends()
+      .runsCode()
       .keepsRecords()
       .withAudit("monitors.create")
       .withInput(monitorRestCreateInputSchema)
@@ -172,6 +173,7 @@ export function createMonitorsRest(): Readonly<{
 
       .patch("/:id", "patchApiMonitorsById")
       .spends()
+      .runsCode()
       .withAudit("monitors.update")
       .withParams(monitorRestIdParamsSchema)
       .withInput(monitorRestUpdateInputSchema)
@@ -198,6 +200,7 @@ export function createMonitorsRest(): Readonly<{
       // Enabling or disabling changes the monitor that already exists — an `:update`.
       .post("/:id/toggle", "postApiMonitorsByIdToggle")
       .spends()
+      .runsCode()
       .withAudit("monitors.toggle")
       .withParams(monitorRestIdParamsSchema)
       .withInput(monitorRestToggleInputSchema)

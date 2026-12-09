@@ -16,12 +16,14 @@ import type { GatewayKeyBudgetRepository } from "../../../repositories/gateway-k
 import type { GatewayTransactionRepository } from "../../../repositories/gateway-transaction.repository.ts";
 import type {
   GatewayLicensedKey,
+  GatewayVirtualKeyOpsRow,
   GatewayVirtualKeyRepository,
 } from "../../../repositories/gateway-virtual-key.repository.ts";
 import type { GatewayGovernanceSignals } from "../../../services/gateway-governance-events.service.ts";
 import type { GatewayScopeResolutionService } from "../../../services/gateway-scope-resolution.service.ts";
 import { VirtualKeyBudgetService } from "./virtual-key-budget.service.ts";
 import type { GatewayVirtualKeyCrypto } from "./virtual-key-crypto.service.ts";
+import { VirtualKeyLangwatchModelsService } from "./virtual-key-langwatch-models.service.ts";
 import { VirtualKeyLineageService } from "./virtual-key-lineage.service.ts";
 import { VirtualKeyProvisioningService } from "./virtual-key-provisioning.service.ts";
 import { VirtualKeyRotationService } from "./virtual-key-rotation.service.ts";
@@ -41,6 +43,7 @@ export class VirtualKeyService {
   private readonly provisioning: VirtualKeyProvisioningService;
   private readonly rotation: VirtualKeyRotationService;
   private readonly status: VirtualKeyStatusService;
+  private readonly langwatchModels: VirtualKeyLangwatchModelsService;
 
   private constructor({
     repository,
@@ -48,13 +51,16 @@ export class VirtualKeyService {
     provisioning,
     rotation,
     status,
+    langwatchModels,
   }: {
     repository: GatewayVirtualKeyRepository;
     crypto: GatewayVirtualKeyCrypto;
     provisioning: VirtualKeyProvisioningService;
     rotation: VirtualKeyRotationService;
     status: VirtualKeyStatusService;
+    langwatchModels: VirtualKeyLangwatchModelsService;
   }) {
+    this.langwatchModels = langwatchModels;
     this.repository = repository;
     this.crypto = crypto;
     this.provisioning = provisioning;
@@ -76,11 +82,14 @@ export class VirtualKeyService {
     standing: Pick<AuthzApi, "getStanding">;
     /** The requesting key a new key's person is read from (ADR-210). */
     apiKeys: Pick<ApiKeyApi, "findById">;
+    /** The outbound address policy a credential's endpoint is checked against at write. */
+    destinationPolicy?: Readonly<{ blockLocal: boolean; allowedHosts: readonly string[] }>;
   }): VirtualKeyService {
     const validation = VirtualKeyValidationService.create({
       repository: input.repository,
       scopeResolution: input.scopeResolution,
       projects: input.projects,
+      ...(input.destinationPolicy ? { destinationPolicy: input.destinationPolicy } : {}),
     });
     const budgets = VirtualKeyBudgetService.create({
       keyBudgets: input.keyBudgets,
@@ -115,6 +124,13 @@ export class VirtualKeyService {
         governanceSignals: input.governanceSignals,
       }),
       status: VirtualKeyStatusService.create(shared),
+      langwatchModels: VirtualKeyLangwatchModelsService.create({
+        transactions: input.transactions,
+        repository: input.repository,
+        changeEvents: input.changeEvents,
+        auditLog: input.auditLog,
+        crypto: input.crypto,
+      }),
     });
   }
 
@@ -190,6 +206,11 @@ export class VirtualKeyService {
     return this.repository.findRefsForProject(input);
   }
 
+  /** The keys among these ids in any organization, no key material: staff reads only. */
+  findOpsRowsByIdsInternal(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsRow[]> {
+    return this.repository.findOpsRowsByIds(input);
+  }
+
   /** Used by the `/resolve-key` hot path — do not expose on public tRPC. */
   async findByHashedSecretInternal(hashedSecret: string): Promise<VirtualKeyWithScopes | null> {
     return this.repository.findByHashedSecret(hashedSecret);
@@ -241,6 +262,15 @@ export class VirtualKeyService {
     actorUserId: string;
   }): Promise<{ revoked: number }> {
     return this.status.revokeOfUser(input);
+  }
+
+  /** The project's managed model key a LangWatch API key resolves to, made once (ruling 8). */
+  async ensureLangwatchModelsKeyInternal(input: {
+    id: string;
+    organizationId: string;
+    projectId: string;
+  }): Promise<VirtualKeyWithScopes> {
+    return this.langwatchModels.ensure(input);
   }
 
   /** Ends a product-managed key for the feature that owns it. Safe to repeat. */
