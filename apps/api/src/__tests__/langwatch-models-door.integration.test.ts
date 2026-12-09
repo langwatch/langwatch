@@ -316,7 +316,7 @@ describe.skipIf(!stores)("given a LangWatch key on the live api's gateway doors"
       expect(await pricedFactCount()).toBe(chargedBefore);
     });
 
-    // supports: "The same PII call sent twice without an Idempotency-Key runs and is charged twice"
+    // supports: "A PII call is refused until the price is accepted"
     it("refuses a PII call until an admin accepted the price, and charges nothing", async () => {
       const chargedBefore = await pricedFactCount();
       const call = await signedPost({
