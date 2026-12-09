@@ -52,24 +52,11 @@ jobs:
             infra/docker
           # No token left on disk: every fetch in this job is anonymous.
           persist-credentials: false
-      # On a pull request the list is the pull request's own budget file,
-      # downloaded as data and read with jq: nothing of the pull request is
-      # checked out or run here. Under pull_request_target the checkout above
-      # is the base branch.
+      # The checkout above is the revision lambda-boot builds: the merge commit
+      # on a pull request (lambda-boot skips pull_request_target).
       - name: Read the evaluator memory budgets
         id: budgets
-        env:
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BUDGETS: infra/docker/langevals-lambda-memory.json
-        run: |
-          set -euo pipefail
-          if [ -n "${HEAD_SHA}" ]; then
-            budgets=$(curl -sSfL --retry 3 "https://raw.githubusercontent.com/${HEAD_REPO}/${HEAD_SHA}/${BUDGETS}")
-          else
-            budgets=$(cat "${BUDGETS}")
-          fi
-          echo "evaluators=$(printf '%s' "${budgets}" | jq -c '[.evaluators | keys[] | select(test("^[a-z_]+$"))]')" >> "$GITHUB_OUTPUT"
+        run: echo "evaluators=$(jq -c '[.evaluators | keys[] | select(test("^[a-z_]+$"))]' infra/docker/langevals-lambda-memory.json)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/detect-changes
         id: detect
         with:
