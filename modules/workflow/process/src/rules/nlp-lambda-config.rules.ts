@@ -199,11 +199,15 @@ export function withoutRemovedEnvironment(
   return { kept, carriedRemoved: carried.length > 0 };
 }
 
-/** The fence settings this code owns on a function: one the deployment stops naming is removed. */
+/**
+ * The fence settings this code owns on a function: one the deployment stops naming is removed. A
+ * retired verify key goes too, or envelopes it signed would still verify (ADR-203).
+ */
 const STUDIO_LAMBDA_FENCE_ENVIRONMENT = [
   "BLOCK_LOCAL_HTTP_CALLS",
   "ALLOWED_PROXY_HOSTS",
   "ENVIRONMENT",
+  "LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY",
 ] as const;
 
 /** A function's variables without the fence settings `desired` no longer names. */
