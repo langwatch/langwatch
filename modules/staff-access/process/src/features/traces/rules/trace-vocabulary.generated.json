@@ -5482,7 +5482,6 @@
     "digest.sendMyTests",
     "digest.sendTest",
     "digest.sendTestFor",
-    "digest.setArmed",
     "digest.setMyPreference",
     "emailSuppression.confirmUnsubscribe",
     "emailSuppression.getAll",
