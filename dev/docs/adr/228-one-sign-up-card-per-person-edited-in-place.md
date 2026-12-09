@@ -64,9 +64,9 @@
    backoff without blocking other cards (record §9). The handler: read the card row; skip a key already in
    `appliedKeys` (ADR-179 decision 3, the accumulating form); fold; post or `chat.update` the render; post the
    thread lines not yet in `postedLineKeys`; save. Slack down throws, and the queue retries. A crash after Slack's
-   OK and before the save is the one case the queue cannot see: before a first post the handler looks back from
-   the row's `createdAt` through `conversations.history` for a message whose metadata carries this card's key and
-   adopts it; a line is written to `pendingLineKey` before it is posted, and a `pendingLineKey` left behind is
+   OK and before the save is the one case the queue cannot see: before a first post the handler saves the time of
+   that attempt (`postingSince`) and looks back from it, less 5 minutes, through `conversations.history` for a
+   message whose metadata carries this card's key and adopts it; a line is written to `pendingLineKey` before it is posted, and a `pendingLineKey` left behind is
    first looked up in `conversations.replies`. The command carries the event key as its idempotency key
    (`packages/eventing/src/services/commands/commandDispatcher.ts:56-64`); the store collapses duplicates only on
    read (`eventStoreUtils.ts:114`), so a second `checkSignUp` for one sign-up may still reach the subscriber, and
