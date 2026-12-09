@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable capability exposed by the composed Agent application.
 
-Peers call these through the token, declared at `../contract/src/agent.api.ts:47`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/agent.api.ts:51`; nothing else in this package is public.
 
 #### `listWorkflowConfigs`
 
@@ -166,6 +166,14 @@ Appends a version authored by `caller`; the row stays the latest.
 
 ```typescript
 update(input: UpdateAgentCommand & { caller?: AgentCaller }): Promise<AgentWithFields>;
+```
+
+#### `deriveConnectorInputSchema`
+
+A connector's input schema from its blocks' typed code, saved or not; stores nothing.
+
+```typescript
+deriveConnectorInputSchema(input: DeriveConnectorInputSchemaInput): Promise<ConnectorInputSchemaDerivation>;
 ```
 
 #### `archive`
@@ -640,23 +648,24 @@ type Response = z.infer<typeof relayCallResponseSchema>; // ../contract/src/conn
 
 ### `agents`
 
-Contract `../contract/src/agent.trpc.ts:27`, router `src/transport/agent.trpc.ts:18`.
+Contract `../contract/src/agent.trpc.ts:31`, router `src/transport/agent.trpc.ts:18`.
 
-| Procedure               | Kind     | Gate                            | Input                               | Output                           |
-| ----------------------- | -------- | ------------------------------- | ----------------------------------- | -------------------------------- |
-| `agents.getAll`         | query    | Permission `evaluations:view`   | `agentApiProjectInputSchema`        | inline                           |
-| `agents.getById`        | query    | Permission `evaluations:view`   | `agentApiAgentInputSchema`          | `agentWithLegacyCopyCountSchema` |
-| `agents.create`         | mutation | Permission `evaluations:manage` | `createAgentCommandSchema`          | `agentWithFieldsSchema`          |
-| `agents.update`         | mutation | Permission `evaluations:manage` | `updateAgentCommandSchema`          | `agentWithFieldsSchema`          |
-| `agents.cascadeArchive` | mutation | Permission `evaluations:manage` | `agentApiAgentInputSchema`          | `agentCascadeArchiveSchema`      |
-| `agents.delete`         | mutation | Permission `evaluations:manage` | `agentApiAgentInputSchema`          | `agentSchema`                    |
-| `agents.getCopies`      | query    | Permission `evaluations:view`   | `agentApiAgentReferenceInputSchema` | inline                           |
-| `agents.pushToCopies`   | mutation | Permission `evaluations:manage` | `agentApiPushToCopiesInputSchema`   | `agentPushToCopiesSchema`        |
-| `agents.syncFromSource` | mutation | Permission `evaluations:manage` | `agentApiAgentReferenceInputSchema` | `agentSyncFromSourceSchema`      |
-| `agents.getHistory`     | query    | Permission `evaluations:view`   | `agentApiAgentReferenceInputSchema` | inline                           |
-| `agents.listVersions`   | query    | Permission `evaluations:view`   | `agentApiAgentReferenceInputSchema` | `agentVersionsSchema`            |
-| `agents.assignLabel`    | mutation | Permission `agents:deploy`      | `assignAgentLabelInputSchema`       | `agentLabelSchema`               |
-| `agents.removeLabel`    | mutation | Permission `agents:deploy`      | `removeAgentLabelInputSchema`       | inline                           |
+| Procedure                           | Kind     | Gate                            | Input                                   | Output                                 |
+| ----------------------------------- | -------- | ------------------------------- | --------------------------------------- | -------------------------------------- |
+| `agents.getAll`                     | query    | Permission `evaluations:view`   | `agentApiProjectInputSchema`            | inline                                 |
+| `agents.getById`                    | query    | Permission `evaluations:view`   | `agentApiAgentInputSchema`              | `agentWithLegacyCopyCountSchema`       |
+| `agents.create`                     | mutation | Permission `evaluations:manage` | `createAgentCommandSchema`              | `agentWithFieldsSchema`                |
+| `agents.update`                     | mutation | Permission `evaluations:manage` | `updateAgentCommandSchema`              | `agentWithFieldsSchema`                |
+| `agents.deriveConnectorInputSchema` | mutation | Permission `evaluations:manage` | `deriveConnectorInputSchemaInputSchema` | `connectorInputSchemaDerivationSchema` |
+| `agents.cascadeArchive`             | mutation | Permission `evaluations:manage` | `agentApiAgentInputSchema`              | `agentCascadeArchiveSchema`            |
+| `agents.delete`                     | mutation | Permission `evaluations:manage` | `agentApiAgentInputSchema`              | `agentSchema`                          |
+| `agents.getCopies`                  | query    | Permission `evaluations:view`   | `agentApiAgentReferenceInputSchema`     | inline                                 |
+| `agents.pushToCopies`               | mutation | Permission `evaluations:manage` | `agentApiPushToCopiesInputSchema`       | `agentPushToCopiesSchema`              |
+| `agents.syncFromSource`             | mutation | Permission `evaluations:manage` | `agentApiAgentReferenceInputSchema`     | `agentSyncFromSourceSchema`            |
+| `agents.getHistory`                 | query    | Permission `evaluations:view`   | `agentApiAgentReferenceInputSchema`     | inline                                 |
+| `agents.listVersions`               | query    | Permission `evaluations:view`   | `agentApiAgentReferenceInputSchema`     | `agentVersionsSchema`                  |
+| `agents.assignLabel`                | mutation | Permission `agents:deploy`      | `assignAgentLabelInputSchema`           | `agentLabelSchema`                     |
+| `agents.removeLabel`                | mutation | Permission `agents:deploy`      | `removeAgentLabelInputSchema`           | inline                                 |
 
 ```typescript
 // agents.getAll
@@ -664,7 +673,7 @@ Contract `../contract/src/agent.trpc.ts:27`, router `src/transport/agent.trpc.ts
 interface Input {
   projectId: string;
 }
-// Output: agentWithLegacyCopyCountSchema.array() (inline, ../contract/src/agent.trpc.ts:30)
+// Output: agentWithLegacyCopyCountSchema.array() (inline, ../contract/src/agent.trpc.ts:34)
 
 // agents.getById
 // Input: agentApiAgentInputSchema, ../contract/src/agent.schemas.ts:23
@@ -691,6 +700,10 @@ interface Input {
 }
 type Output = z.infer<typeof agentWithFieldsSchema>; // ../contract/src/agent.ts:135
 
+// agents.deriveConnectorInputSchema
+type Input = z.infer<typeof deriveConnectorInputSchemaInputSchema>; // ../contract/src/config/connector.ts:517
+type Output = z.infer<typeof connectorInputSchemaDerivationSchema>; // ../contract/src/config/connector.ts:503
+
 // agents.cascadeArchive
 type Input = z.infer<typeof agentApiAgentInputSchema>; // ../contract/src/agent.schemas.ts:23
 type Output = z.infer<typeof agentCascadeArchiveSchema>; // ../contract/src/agent.queries.ts:214
@@ -705,7 +718,7 @@ interface Input {
   projectId: string;
   agentId: string;
 }
-// Output: inline, ../contract/src/agent.trpc.ts:54
+// Output: inline, ../contract/src/agent.trpc.ts:63
 type Output = {
   id: string;
   name: string;
@@ -735,7 +748,7 @@ interface Output {
 
 // agents.getHistory
 type Input = z.infer<typeof agentApiAgentReferenceInputSchema>; // ../contract/src/agent.schemas.ts:38
-// Output: inline, ../contract/src/agent.trpc.ts:66
+// Output: inline, ../contract/src/agent.trpc.ts:75
 type Output = {
   id: string;
   action: string;
@@ -776,7 +789,7 @@ interface Input {
   agentId: string;
   label: string;
 }
-// Output: inline, ../contract/src/agent.trpc.ts:78
+// Output: inline, ../contract/src/agent.trpc.ts:87
 type Output = unknown;
 ```
 
