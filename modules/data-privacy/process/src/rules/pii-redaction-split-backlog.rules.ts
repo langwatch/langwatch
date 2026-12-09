@@ -66,10 +66,13 @@ export function finishesWithin({
  */
 export const PII_REDACTION_SPLIT_ORGANIZATION_RESERVE = 100_000;
 
+/** The most of the backlog the reserves of all other organizations together may keep. */
+export const PII_REDACTION_SPLIT_RESERVES_SHARE = 0.5;
+
 /**
  * The characters one organization may hold on `slots` slots: the backlog (85% of what the
- * process clears in a span's `deadlineMs`) less what the `others` organizations with spans on
- * the slots hold and the reserve kept for each of them. It caps further spans, never the only one.
+ * process clears in `deadlineMs`) less what the `others` organizations with spans on the slots
+ * hold and their reserves, at most half the backlog in all. It caps further spans, not the only.
  */
 export function organizationRoomOf({
   slots,
@@ -84,5 +87,9 @@ export function organizationRoomOf({
 }): number {
   const backlog =
     (deadlineMs * PII_REDACTION_SPLIT_BACKLOG_SHARE * slots) / PII_REDACTION_MODEL_MS_PER_CHARACTER;
-  return backlog - othersHeld - others * PII_REDACTION_SPLIT_ORGANIZATION_RESERVE;
+  const reserves = Math.min(
+    others * PII_REDACTION_SPLIT_ORGANIZATION_RESERVE,
+    backlog * PII_REDACTION_SPLIT_RESERVES_SHARE,
+  );
+  return backlog - othersHeld - reserves;
 }

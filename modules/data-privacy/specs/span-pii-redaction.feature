@@ -858,13 +858,14 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: One organization's spans leave each other organization on the slots its spans and a reserve
     Given other organizations have split spans on the process's slots, running or waiting
-    When one organization's next split span would eat into the room kept for them: what each holds and a reserve of 100,000 characters
+    When one organization's next split span would eat into the room kept for them: what each holds and a reserve of 100,000 characters, the reserves together at most half the backlog
     Then that span goes to Presidio as busy with the detail backlog, before any call
     And each of those organizations' next span of up to the reserve is answered by the model within its 15 minutes, even while the other floods
     But a span that leaves them their room is admitted whenever it fits the backlog, however far past an even share
     And an organization with no span on the slots may admit one span past its room when it fits the backlog
     And with no other organization's span on the slots, one organization may use the whole backlog
     And spans other organizations sent lately that already ended never cap it, so idle slots shed no span that fits
+    And many other organizations with one small span each never keep more than half the backlog from it
 
   @unit
   Scenario: A waiting span is shed at its first turn when the spans before it took longer than estimated

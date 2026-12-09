@@ -129,8 +129,8 @@ organization.
   first turn if the batches before it ran slower than that, as `busy` with the detail `backlog`,
   before any call is spent on it; a short batch behind a long backlog is shed so too. While other
   organizations have batches on the slots, a batch that would eat into the room kept for them
-  (what each holds and a reserve of 100,000 characters, out of 85% of what the process clears in
-  15 minutes) is shed the same way. An organization with no batch on the slots may always admit
+  (what each holds and a reserve of 100,000 characters, the reserves together at most half of
+  the backlog, which is 85% of what the process clears in 15 minutes) is shed the same way. An organization with no batch on the slots may always admit
   one that fits the backlog, however long, and an organization alone on the slots is not capped. The estimate is per process: throttles
   caused by other pods on the same model can still make an admitted batch run out of time. A piece that times out or is refused
   is sent again by itself, three tries in all; a throttle uses up none of them (below). A batch has

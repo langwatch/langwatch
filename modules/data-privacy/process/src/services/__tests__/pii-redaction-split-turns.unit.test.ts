@@ -404,6 +404,26 @@ describe("given one organization flooding the split slots while another has a sp
     });
   });
 
+  describe("when twenty other organizations each have one small span on the slots", () => {
+    /** @scenario "One organization's spans leave each other organization on the slots its spans and a reserve" */
+    it("keeps at most half the backlog in reserves and answers the organization's second span", async () => {
+      const process = processOverModel();
+      const others = Array.from({ length: 20 }, (_, at) =>
+        process.span(filler(10_000, (at + 20) * 1_000_000), `org-${at}`),
+      );
+      const running = process.span(filler(300_000, 1_000_000), "org-a");
+
+      // Twenty reserves of 100,000 would leave org A about 238,000; capped at half the backlog,
+      // they leave it about 1,014,000, and the queue uses about a third of the backlog.
+      const second = process.span(filler(300_000, 3_000_000), "org-a");
+      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
+
+      await Promise.all(others);
+      expect((await running).outcome.kind).toBe("answered");
+      expect((await second).outcome.kind).toBe("answered");
+    });
+  });
+
   describe("when other organizations sent spans lately that already ended", () => {
     /** @scenario "One organization's spans leave each other organization on the slots its spans and a reserve" */
     it("does not cap the organization on idle slots", async () => {
