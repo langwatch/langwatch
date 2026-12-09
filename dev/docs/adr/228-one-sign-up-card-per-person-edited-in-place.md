@@ -324,3 +324,6 @@ model SignUpCard {
 - v4 fourth CodeRabbit round (2026-12-09, judge_vendor: none): the account link claims its address's card row
   with the account id even when no card exists yet. The row is shown on no card, erased with the account and
   swept at 90 days, so a refusal card that arrives later already carries the account id and erasure finds it.
+- v4 fifth CodeRabbit round (2026-12-09, judge_vendor: none): because a claimed row can be days older than its
+  first post, the bot's look-back after a crash starts at the card's first post attempt (`postingSince` in the
+  state, saved before Slack is called, less a 5-minute clock margin), never at the row's `createdAt`.

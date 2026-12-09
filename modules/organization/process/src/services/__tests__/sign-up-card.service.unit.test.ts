@@ -59,11 +59,35 @@ describe("SignUpCardService", () => {
 
   /** @scenario "A crash after Slack's OK does not leave a second message" */
   it("adopts the message and the line Slack already has after a crash before the save", async () => {
-    world.cards.failNextSave = true;
+    world.cards.failSaveIn = 2;
     await expect(world.happen(allowed)).rejects.toThrow("save failed");
     await world.replayLast();
     expect(world.channel.posted).toHaveLength(1);
     expect(world.channel.posted[0]!.lines).toHaveLength(1);
+  });
+
+  /** @scenario "A crash after Slack's OK does not leave a second message" */
+  it("looks back from the first post attempt when a crash is retried later", async () => {
+    world.cards.failSaveIn = 2;
+    await expect(world.happen(allowed)).rejects.toThrow("save failed");
+    world.now = START.add({ hours: 1 });
+    await world.replayLast();
+    expect(world.channel.posted).toHaveLength(1);
+    const since = world.channel.searchedSince.at(-1)!;
+    expect(since.epochMilliseconds).toBeLessThanOrEqual(START.epochMilliseconds);
+  });
+
+  /** @scenario "Every event for one person edits one message and adds one thread line" */
+  it("looks back from the first post, not from an account claimed days before", async () => {
+    await world.service.recordAccount({ userId: "user_jordan", email: JORDAN });
+    for (const { tenantId: _, ...event } of world.sent) await world.service.sync({ event });
+    world.now = START.add({ hours: 24 * 5 });
+    await world.happen(allowed);
+    expect(world.channel.posted).toHaveLength(1);
+    expect(world.channel.searchedSince).not.toHaveLength(0);
+    for (const since of world.channel.searchedSince) {
+      expect(since.epochMilliseconds).toBeGreaterThan(START.add({ hours: 24 }).epochMilliseconds);
+    }
   });
 
   /** @scenario "A crash after Slack's OK does not leave a second message" */

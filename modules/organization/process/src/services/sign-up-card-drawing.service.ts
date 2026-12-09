@@ -8,7 +8,7 @@ import {
   signUpCardNotice,
   type SlackNoticeMessage,
 } from "@langwatch/internal-slack";
-import type { Instant } from "@langwatch/time";
+import { type Instant, Temporal } from "@langwatch/time";
 
 import type { SignUpCardChannel, SignUpCardMessageRef } from "../channels/sign-up-card.channel.ts";
 import type {
@@ -22,6 +22,9 @@ import {
   linesToPost,
   type SignUpCardState,
 } from "../rules/sign-up-card.rules.ts";
+
+/** Slack's clock and ours may differ a little: the look-back starts this much earlier. */
+const LOOK_BACK_MARGIN_MINUTES = 5;
 
 type SignUpCardDrawingDependencies = Readonly<{
   cards: SignUpCardRepository;
@@ -54,14 +57,14 @@ export class SignUpCardDrawingService {
 
   async #syncBot({
     row,
-    state,
+    state: folded,
     channel,
   }: {
     row: SignUpCardRow;
     state: SignUpCardState;
     channel: SignUpCardChannel;
   }): Promise<void> {
-    const message = this.#render(state);
+    const message = this.#render(folded);
     let ref: SignUpCardMessageRef | undefined =
       row.slackChannel && row.slackTs ? { channel: row.slackChannel, ts: row.slackTs } : undefined;
     let posted = [...row.postedLineKeys];
@@ -71,12 +74,8 @@ export class SignUpCardDrawingService {
       [ref] = await channel.update({ ref, message });
       if (!ref) [posted, pending] = [[], null];
     }
-    // No message yet, or a deleted one: a card posted before a failed save is found, not twinned.
-    if (!ref) {
-      [ref] = await channel.findCard({ cardKey: row.cardKey, since: row.createdAt });
-      if (ref) [ref] = await channel.update({ ref, message });
-    }
-    if (!ref) [ref] = await channel.post({ message, cardKey: row.cardKey });
+    const state = ref ? folded : await this.#markPosting({ row, state: folded });
+    ref ??= await this.#adoptOrPost({ row, state, channel, message });
     if (!ref) throw new Error("Slack answered a sign-up card post without its message id");
     await this.#save({ row, state, ref, posted, pending });
     for (const line of linesToPost({ state, posted })) {
@@ -121,6 +120,42 @@ export class SignUpCardDrawingService {
       environment: new URL(this.deps.appUrl).host,
       sentAt: this.deps.now().epochMilliseconds,
     };
+  }
+
+  /** No message yet, or a deleted one: a card posted before a failed save is found, not twinned. */
+  async #adoptOrPost({
+    row,
+    state,
+    channel,
+    message,
+  }: {
+    row: SignUpCardRow;
+    state: SignUpCardState;
+    channel: SignUpCardChannel;
+    message: SlackNoticeMessage;
+  }): Promise<SignUpCardMessageRef | undefined> {
+    const since = Temporal.Instant.fromEpochMilliseconds(
+      state.postingSince ?? this.deps.now().epochMilliseconds,
+    ).subtract({ minutes: LOOK_BACK_MARGIN_MINUTES });
+    const [found] = await channel.findCard({ cardKey: row.cardKey, since });
+    const [adopted] = found ? await channel.update({ ref: found, message }) : [];
+    if (adopted) return adopted;
+    const [ref] = await channel.post({ message, cardKey: row.cardKey });
+    return ref;
+  }
+
+  /** The first post attempt's time, saved before Slack is called: a crash's look-back bound. */
+  async #markPosting({
+    row,
+    state,
+  }: {
+    row: SignUpCardRow;
+    state: SignUpCardState;
+  }): Promise<SignUpCardState> {
+    if (state.postingSince !== undefined) return state;
+    const marked = { ...state, postingSince: this.deps.now().epochMilliseconds };
+    await this.#save({ row, state: marked });
+    return marked;
   }
 
   async #save({

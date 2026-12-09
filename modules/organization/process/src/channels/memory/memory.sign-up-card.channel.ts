@@ -1,4 +1,5 @@
 import type { SlackNoticeMessage } from "@langwatch/internal-slack";
+import type { Instant } from "@langwatch/time";
 
 import { SignUpCardChannel, type SignUpCardMessageRef } from "../sign-up-card.channel.ts";
 
@@ -16,6 +17,8 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   outage: Error | null = null;
   /** Every call Slack received, answered or not. */
   calls = 0;
+  /** The look-back bound of every card search, oldest first in the order asked. */
+  readonly searchedSince: Instant[] = [];
   #ts = 0;
 
   private constructor(readonly edits: boolean) {
@@ -64,8 +67,15 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
     return [ref];
   }
 
-  async findCard({ cardKey }: { cardKey: string }): Promise<SignUpCardMessageRef[]> {
+  async findCard({
+    cardKey,
+    since,
+  }: {
+    cardKey: string;
+    since: Instant;
+  }): Promise<SignUpCardMessageRef[]> {
     this.#up();
+    this.searchedSince.push(since);
     return this.posted
       .filter((posted) => this.edits && posted.cardKey === cardKey)
       .map(({ ts }) => ({ channel: "C_SIGNUPS", ts }));

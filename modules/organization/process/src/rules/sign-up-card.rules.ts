@@ -76,6 +76,8 @@ export const signUpCardStateSchema = z.object({
   announcedAt: z.number().optional(),
   /** The event that last turned it shown or held: each hold's own name, for its digest mark. */
   announcedBy: z.string().optional(),
+  /** When the bot first tried to post the card, saved before Slack: a crash's look-back bound. */
+  postingSince: z.number().optional(),
 });
 export type SignUpCardState = z.infer<typeof signUpCardStateSchema>;
 
