@@ -73,7 +73,7 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
       },
     });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("commits nothing when a claim dies after its insert, inside its transaction", async () => {
     const inbox = inboxFor("crash");
     const crashing = PrismaSignUpCardRepository.create(connection!.client, {
@@ -88,7 +88,7 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
     expect(await liveRows({ inbox })).toBe(0);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("never writes a live row for an erased inbox", async () => {
     const inbox = inboxFor("tomb");
     await plain().eraseForPerson({
@@ -106,7 +106,7 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
     expect(await liveRows({ inbox })).toBe(0);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("leaves no live card when an inbox erasure commits between a claim's check and its insert", async () => {
     const inbox = inboxFor("race");
     let erasures = 0;
@@ -176,7 +176,7 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
     expect(await liveRows({ inbox })).toBe(0);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("keeps the messages a lane failed to remove on the tombstone only, until cleared", async () => {
     const inbox = inboxFor("left");
     const [cardKey] = await plain().claimCard({

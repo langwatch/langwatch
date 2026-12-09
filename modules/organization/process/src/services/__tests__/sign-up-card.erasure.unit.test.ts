@@ -21,7 +21,7 @@ import {
 describe("SignUpCardService erasure", () => {
   const world = cardWorld();
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("deletes an erased person's card and sweeps cards older than 90 days", async () => {
     await world.happen(allowed);
     await world.service.eraseForPerson({ userId: "user_jordan", email: null });
@@ -74,7 +74,7 @@ describe("SignUpCardService erasure", () => {
     expect(world.cards.rows.size).toBe(0);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("never brings an erased person's card back from a late event or a late lane run", async () => {
     await world.happen(allowed);
     await world.service.record(companyHeld);
@@ -95,7 +95,7 @@ describe("SignUpCardService erasure", () => {
     expect(world.tombstonesOnly()).toBe(true);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("links a new account to the refusal card its address already has, so erasing it finds the card", async () => {
     await world.happen({
       email: "sam@acme.example",
@@ -114,7 +114,7 @@ describe("SignUpCardService erasure", () => {
     expect(world.tombstonesOnly()).toBe(true);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("finds a refusal card that arrives after the account was linked, shown on no card", async () => {
     await world.service.recordAccount({ userId: "user_late", email: "late@acme.example" });
     expect(world.channel.posted).toEqual([]);
@@ -178,7 +178,7 @@ describe("SignUpCardService erasure", () => {
     expect(JSON.stringify(world.sent)).not.toContain("user_jordan");
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("finds a card linked to a new account even before its lane ran", async () => {
     await world.happen({
       email: "sam@acme.example",
@@ -194,7 +194,7 @@ describe("SignUpCardService erasure", () => {
     expect(world.tombstonesOnly()).toBe(true);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("keeps the account link when a refusal is drawn before the link event", async () => {
     await world.happen({
       email: "sam@acme.example",
@@ -219,7 +219,7 @@ describe("SignUpCardService erasure", () => {
     expect(world.tombstonesOnly()).toBe(true);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("keeps no details a late request writes onto a card erased since it was claimed", async () => {
     await world.happen(allowed);
     const [row] = [...world.cards.rows.values()];
@@ -231,7 +231,7 @@ describe("SignUpCardService erasure", () => {
     });
     expect(world.tombstonesOnly()).toBe(true);
   });
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("sends nothing when the card is erased between its claim and its details", async () => {
     await world.happen({ ...allowed, email: "sam@acme.example", details: { userId: "user_sam" } });
     const claim = world.cards.claimCard.bind(world.cards);

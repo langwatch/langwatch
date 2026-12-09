@@ -19,7 +19,7 @@ export function sweepContract({
   keyOf,
   card,
 }: { repository: SignUpCardRepository } & ContractCards): void {
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("turns an erased person's cards into tombstones that refuse a new card, and sweeps them", async () => {
     const userId = `user_${scope}`;
     const linked = await card({

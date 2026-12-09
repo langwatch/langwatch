@@ -204,7 +204,7 @@ Feature: llmsim, a local LLM provider stand-in run by haven
     Given a stack that runs the llm lane and names no TypeSafe key
     When haven runs the storage seed for it
     Then a TypeSafe provider row points at llmsim and offers the model "sign-up-screening"
-    So that a gateway key on that organisation reaches llmsim for the sign-up AI judge
+    And the sign-up AI judge reaches llmsim once SIGN_UP_SCREENING_GATEWAY_KEY and SIGN_UP_SCREENING_PROMPT_PROJECT name that organisation's gateway key and prompt project
 
   @unit
   Scenario: The seeded OpenAI provider offers llmsim's error models

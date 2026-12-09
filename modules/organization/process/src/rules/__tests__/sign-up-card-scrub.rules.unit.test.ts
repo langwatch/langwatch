@@ -217,7 +217,7 @@ describe("scrubAccount", () => {
   });
 
   describe("when no other account keeps the card", () => {
-    /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+    /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
     it("tombstones the card of its only account, or of an erasure that names no account", () => {
       expect(
         scrubAccount({ card: { ...card, userIds: [B.userId] }, userId: B.userId, emails: [] }),

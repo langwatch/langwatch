@@ -17,14 +17,14 @@ import {
 describe("SignUpCardService erasure and Slack", () => {
   const world = cardWorld();
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("posts nothing for a card erased after its lane read it", async () => {
     world.cards.afterNextRead = () => world.service.eraseForPerson({ userId: null, email: JORDAN });
     await world.happen(allowed);
     expect(world.channel.posted).toEqual([]);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("takes back the card it posted when the card was erased during the post", async () => {
     world.channel.afterNextPost = () =>
       world.service.eraseForPerson({ userId: null, email: JORDAN });
@@ -32,7 +32,7 @@ describe("SignUpCardService erasure and Slack", () => {
     expect(world.channel.posted).toEqual([]);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("fails the run when taking back an erased card's post fails, so its retry removes it", async () => {
     world.channel.afterNextPost = async () => {
       world.channel.failNextRemove = true;
@@ -43,7 +43,7 @@ describe("SignUpCardService erasure and Slack", () => {
     expect(world.channel.posted).toEqual([]);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("keeps what a failed take-back left of an edited card, so its retry removes it", async () => {
     await world.happen(allowed);
     world.channel.afterNextUpdate = async () => {
@@ -55,7 +55,7 @@ describe("SignUpCardService erasure and Slack", () => {
     expect(world.channel.posted).toEqual([]);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("deletes the message a crashed post left when the card was erased before the retry", async () => {
     world.channel.afterNextPost = async () => {
       world.cards.failNextSave = true;
@@ -67,7 +67,7 @@ describe("SignUpCardService erasure and Slack", () => {
     expect(world.channel.posted).toEqual([]);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("deletes a crashed post when the card was erased before its retry ran", async () => {
     world.channel.afterNextPost = async () => {
       world.cards.failNextSave = true;
@@ -78,7 +78,7 @@ describe("SignUpCardService erasure and Slack", () => {
     expect(world.channel.posted).toEqual([]);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("keys the Slack message with its own random key, never the card key in the event log", async () => {
     await world.happen(allowed);
     const [card] = world.channel.posted;

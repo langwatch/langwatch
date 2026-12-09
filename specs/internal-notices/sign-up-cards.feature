@@ -170,10 +170,11 @@ Feature: One sign-up card per person in #new-signups
     And no thread line is posted
 
   @integration
-  Scenario: Erasing a person deletes their card, and cards are swept with the attempts
+  Scenario: Erasing a person tombstones their card, and cards are swept with the attempts
     Given a card for "user_sam"
     When the account is erased
-    Then the card row is gone
+    Then the card is a tombstone with no address, details or message
+    And a late claim for its inbox or its account is refused
     And a card older than 90 days is swept
 
   @unit

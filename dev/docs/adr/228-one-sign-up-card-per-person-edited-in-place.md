@@ -104,8 +104,8 @@
    - a fold that would show a card not yet posted (`null`, `held`, `digest`): a refusal while more than 10 cards
      turned visible-or-held by refusals in the last 15 minutes → `held`; anything else → `card` (the handler posts
      it, refusal lines included);
-   - the digest, a scheduled process manager on `signup_card` (the one on the screening pipeline moves here):
-     every `held` → `digest`, one message;
+   - the digest, the scheduled process manager that stays on `signup_screening`
+     (`sign-up-screening.pipeline.ts`, v3): every `held` → `digest`, one message;
    - `card` never moves back.
      `SignUpAttempt.announcement` is no longer written (column kept, expand only; dropped in a follow-up), so
      "was this person announced" has one answer. Auth's per-minute Redis tally and its summary card are deleted.
@@ -115,14 +115,14 @@
 
 ## Constants
 
-| name                         | value                                        | purpose                                                            |
-| ---------------------------- | -------------------------------------------- | ------------------------------------------------------------------ |
-| `SIGN_UP_CARD_PIPELINE_NAME` | `"signup_card"`                              | the card's pipeline and aggregate type                             |
-| front-door refusal key       | `refused:<door>:<reason>:<10-minute bucket>` | `checkSignUp` asked several times for one sign-up appends one line |
-| blocked address kept by auth | 24 hours                                     | long enough for the peer subscriber's retries                      |
-| `SIGN_UP_CARD_METADATA_TYPE` | `"signup_card"`                              | Slack message metadata event type carrying the card key            |
-| flood                        | > 10 refusals in 15 min                      | unchanged from ADR-223                                             |
-| card retention               | 90 days: rows with the sweep, events by TTL  | the card's state holds the address                                 |
+| name                         | value                                        | purpose                                                                   |
+| ---------------------------- | -------------------------------------------- | ------------------------------------------------------------------------- |
+| `SIGN_UP_CARD_PIPELINE_NAME` | `"signup_card"`                              | the card's pipeline and aggregate type                                    |
+| front-door refusal key       | `refused:<door>:<reason>:<10-minute bucket>` | `checkSignUp` asked several times for one sign-up appends one line        |
+| blocked address kept by auth | 24 hours                                     | long enough for the peer subscriber's retries                             |
+| `SIGN_UP_CARD_METADATA_TYPE` | `"signup_card"`                              | Slack message metadata event type carrying the card's random `messageKey` |
+| flood                        | > 10 refusals in 15 min                      | unchanged from ADR-223                                                    |
+| card retention               | 90 days: rows with the sweep, events by TTL  | the card's state holds the address                                        |
 
 ## Invariants
 
@@ -138,7 +138,7 @@
 | crash leaves no twin              | a crash after Slack's OK and before the save adopts the posted message or line                                                                                                                                                                                      | unit: Slack OK then throw, retry finds it by metadata                                                             |
 | words once                        | no visible top-level text on a coloured card                                                                                                                                                                                                                        | render unit test                                                                                                  |
 | refusal text unchanged            | a banned domain refuses with the "permanent address" words                                                                                                                                                                                                          | spec `sign-up-banned-domains.feature`                                                                             |
-| no personal data in events        | `SignUpCardEventRecorded` carries the random card key, a hashed event key and enums, no account or organisation id (v4); `sign_up_blocked` carries a `blockId` and enums; the Slack metadata key is the card key                                                    | schema test on both events; unit: no `userId` in any sent command                                                 |
+| no personal data in events        | `SignUpCardEventRecorded` carries the random card key, a hashed event key and enums, no account or organisation id (v4); `sign_up_blocked` carries a `blockId` and enums; the Slack metadata key is the card's separate random `messageKey`, never the card key     | schema test on both events; unit: no `userId` in any sent command                                                 |
 | erased means gone                 | erasing a user leaves only a tombstone (no address, no details, no state) that refuses a new card for that inbox or account until the 90-day sweep (v4); on a card other accounts share, only that account's details, lines and address go, and a marker refuses it | unit: a late event and a late lane run after erasure post and send nothing; store contract on memory and Postgres |
 
 ## Assumptions
@@ -400,3 +400,14 @@ model SignUpCard {
   afresh, and the lane deletes any posted reply the scrubbed state no longer holds; (4) details
   naming an erased account are refused in the same serializable write; (5) a tombstone refuses
   only the erased account and its inbox, never the others that shared the card.
+- v5 CodeRabbit review (2026-12-09, captain: the parent session acting as owner): (1) each card
+  event keeps its screening id in its details and a door's link binds that screening's verdict and
+  moves to the account, in either delivery order (`links` in the state); a screening verdict no
+  link named yet shows no review buttons, because on a shared inbox the card's first account may
+  be another person's; (2) details under one event key only gain the fields they lacked, so the
+  door's provider no longer hides the screening's account; (3) a card erased between its claim and
+  its details sends nothing (the erased lane's cleanup is driven by the crashed lane's own retry);
+  (4) a scrub keeps each scrubbed card's cleanup event unsent in its own transaction and writes the
+  indexed verdict and announcement columns from its state, shows a card the erased refusal held
+  once the remaining verdict is no refusal, and keeps each company's name so the remaining one
+  takes the chip; (5) a first fold starts from the address that claimed the row.

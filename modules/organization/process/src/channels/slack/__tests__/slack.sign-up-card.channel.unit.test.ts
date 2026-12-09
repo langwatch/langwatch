@@ -141,7 +141,7 @@ describe("SlackBotSignUpCardChannel", () => {
     expect(history?.query.get("latest")).toBe(String(until.epochMilliseconds / 1_000));
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("deletes a message it posted, and takes one already gone as done", async () => {
     const slack = await fakeSlack();
     const channel = SlackBotSignUpCardChannel.create({
