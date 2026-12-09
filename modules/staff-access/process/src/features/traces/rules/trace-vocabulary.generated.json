@@ -1180,6 +1180,7 @@
     "ShutdownPhaseTimeoutError",
     "SignInLockedOutError",
     "SignInRefusal",
+    "SignUpCardError",
     "SignUpChallengeFailedError",
     "SignUpChallengeUnavailableError",
     "SignUpClosedError",
