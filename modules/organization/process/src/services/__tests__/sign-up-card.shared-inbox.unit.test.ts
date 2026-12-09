@@ -99,6 +99,29 @@ describe("SignUpCardService with two accounts on one inbox", () => {
   });
 
   /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+  it("edits Slack from no snapshot a scrub overtook, and redraws from the scrubbed card", async () => {
+    await firstAllowedSecondLinked();
+    await world.happen(screenedFor({ account: SECOND, key: "screened:second", held: true }));
+    const drawn = world.channel.posted[0]!.message;
+    // The lane reads the card, then the second account is scrubbed off it before Slack is edited.
+    const before = world.sent.length;
+    world.cards.afterNextRead = () =>
+      world.service.eraseForPerson({ userId: SECOND.userId, email: null });
+    await expect(
+      world.happen({
+        email: FIRST.email,
+        details: { userId: FIRST.userId, organizationId: "org_acme", organisationName: "ACME" },
+        event: { eventKey: "joined:org_acme:first", kind: "joined" },
+      }),
+    ).rejects.toMatchObject({ code: "sign_up_card_scrubbed" });
+    expect(world.channel.posted[0]!.message).toBe(drawn);
+
+    await runLanes(before);
+    await world.replayLast();
+    expectNothingOfSecond();
+  });
+
+  /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
   it("erasing the second account leaves the card live for the first, with nothing of the second", async () => {
     await firstAllowedSecondLinked();
     await world.happen(screenedFor({ account: SECOND, key: "screened:second", held: true }));

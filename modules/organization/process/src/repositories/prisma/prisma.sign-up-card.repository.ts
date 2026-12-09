@@ -16,7 +16,11 @@ import {
   erasedInboxOf,
   isRefusal,
 } from "../../rules/sign-up-card.rules.ts";
-import type { SignUpCardRepository, SignUpCardRow } from "../sign-up-card.repository.ts";
+import {
+  SignUpCardError,
+  type SignUpCardRepository,
+  type SignUpCardRow,
+} from "../sign-up-card.repository.ts";
 import { changeErasedPost, eraseCards } from "./prisma.sign-up-card-erasure.store.ts";
 import { findUnsentEvents, mergeUnsent } from "./prisma.sign-up-card-unsent.store.ts";
 import {
@@ -306,8 +310,7 @@ export class PrismaSignUpCardRepository
     });
     if (count === 1) return true;
     const live = await this.prisma.signUpCard.count({ where: { cardKey, erasedAt: null } });
-    if (live > 0)
-      throw new Error(`Sign-up card ${cardKey} was scrubbed since its lane read it; retry`);
+    if (live > 0) throw SignUpCardError.scrubbedSinceRead({ cardKey });
     return false;
   }
 

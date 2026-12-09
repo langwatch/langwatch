@@ -6,11 +6,12 @@
 import type { Logger } from "@langwatch/observability";
 
 import type { SignUpCardChannel, SignUpCardMessageRef } from "../channels/sign-up-card.channel.ts";
-import type {
-  SignUpCardRepository,
-  SignUpCardRow,
+import {
+  SignUpCardError,
+  type SignUpCardRepository,
+  type SignUpCardRow,
 } from "../repositories/sign-up-card.repository.ts";
-import { lookBackWindow, notRemoved, removalOutcome } from "../rules/sign-up-card-slack.rules.ts";
+import { lookBackWindow, removalOutcome } from "../rules/sign-up-card-slack.rules.ts";
 
 type SignUpCardCleanupDependencies = Readonly<{
   logger: Pick<Logger, "error">;
@@ -55,7 +56,7 @@ export class SignUpCardCleanupService {
       handled: { search: searched, leftovers: removed },
     });
     if ("error" in lookup) throw lookup.error;
-    if (failed.length > 0) throw notRemoved({ failed });
+    if (failed.length > 0) throw SignUpCardError.notRemoved({ count: failed.length });
   }
 
   /** Removes each message, each tried even when another fails; answers the ones not removed. */

@@ -10,15 +10,15 @@ import type { Logger } from "@langwatch/observability";
 import type { Instant } from "@langwatch/time";
 
 import type { SignUpCardChannel, SignUpCardMessageRef } from "../channels/sign-up-card.channel.ts";
-import type {
-  SignUpCardRepository,
-  SignUpCardRow,
+import {
+  SignUpCardError,
+  type SignUpCardRepository,
+  type SignUpCardRow,
 } from "../repositories/sign-up-card.repository.ts";
 import { cardNoticeProps, isShown, linesToPost } from "../rules/sign-up-card-notice.rules.ts";
 import {
   cardNotice,
   lookBackWindow,
-  notRemoved,
   slackLineKey,
   staleLineKeys,
   withoutLines,
@@ -264,7 +264,12 @@ export class SignUpCardDrawingService {
   /** Erased or swept since the lane read it: nothing more goes to Slack. */
   async #live(row: SignUpCardRow): Promise<boolean> {
     const [now] = await this.deps.cards.findCard({ cardKey: row.cardKey });
-    return now !== undefined && !now.erased;
+    if (now === undefined || now.erased) return false;
+    // Scrubbed since the read: this snapshot still names the erased account, so Slack is not
+    // written from it; the retry draws from the scrubbed row. A later scrub fails the save.
+    if (now.scrubs !== row.scrubs)
+      throw SignUpCardError.scrubbedSinceRead({ cardKey: row.cardKey });
+    return true;
   }
 
   /** A save that finds the card erased takes back what this run put in Slack. */
@@ -286,7 +291,7 @@ export class SignUpCardDrawingService {
     });
     if (failed.length > 0) {
       await this.deps.cards.keepLeftovers({ cardKey: run.row.cardKey, refs: failed });
-      throw notRemoved({ failed });
+      throw SignUpCardError.notRemoved({ count: failed.length });
     }
     this.deps.logger.warn(
       { removed: run.wrote.length },

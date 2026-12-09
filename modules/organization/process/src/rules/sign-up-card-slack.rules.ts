@@ -100,11 +100,6 @@ export function removalOutcome({
   };
 }
 
-/** Why a run fails when messages of an erased card stay in Slack: its retry removes them. */
-export function notRemoved({ failed }: { failed: readonly MessageRef[] }): Error {
-  return new Error(`${failed.length} message(s) of an erased sign-up card were not removed`);
-}
-
 /** Where and when a notice was drawn, for its footer. */
 export function noticeOrigin({ appUrl, at }: { appUrl: string; at: Instant }): {
   environment: string;

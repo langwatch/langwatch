@@ -16,7 +16,11 @@ import {
   erasedInboxOf,
   isRefusal,
 } from "../../rules/sign-up-card.rules.ts";
-import { SignUpCardRepository, type SignUpCardRow } from "../sign-up-card.repository.ts";
+import {
+  SignUpCardError,
+  SignUpCardRepository,
+  type SignUpCardRow,
+} from "../sign-up-card.repository.ts";
 import {
   blankRow,
   leaveTombstones,
@@ -184,7 +188,7 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     const row = this.rows.get(input.cardKey);
     if (!row || row.erased) return false;
     if (row.scrubs !== input.scrubs) {
-      throw new Error(`Sign-up card ${input.cardKey} was scrubbed since its lane read it; retry`);
+      throw SignUpCardError.scrubbedSinceRead({ cardKey: input.cardKey });
     }
     // A copy, as a database would keep it: the caller's arrays may change after the save.
     const {
