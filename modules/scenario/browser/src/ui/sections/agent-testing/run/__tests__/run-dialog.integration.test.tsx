@@ -565,7 +565,7 @@ describe("<RunDialog/>", () => {
         casesDeclaring([
           {
             name: "prompts",
-            defaultValue: [{ model: "openai/gpt-4.1" }, { model: "openai/gpt-5-mini" }],
+            defaultValue: [{ model: "openai/gpt-5" }, { model: "openai/gpt-5-mini" }],
           },
         ]),
       );

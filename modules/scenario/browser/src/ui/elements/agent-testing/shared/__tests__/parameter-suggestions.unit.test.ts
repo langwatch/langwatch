@@ -361,7 +361,7 @@ describe("parameterPlaceholder", () => {
     it("reads every agent default as a pair and skips the fixture", () => {
       const prompts: DeclaredParameter = {
         name: "prompts",
-        defaultValue: [{ model: "openai/gpt-4.1" }],
+        defaultValue: [{ model: "openai/gpt-5" }],
         source: "scenario",
       };
       const region: DeclaredParameter = { ...MODEL, name: "region", defaultValue: "eu" };
