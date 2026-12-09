@@ -126,7 +126,7 @@ export function cardWorld(): CardWorld {
 
   beforeEach(() => {
     world.cards = MemorySignUpCardRepository.create();
-    world.channel = MemorySignUpCardChannel.create();
+    world.channel = MemorySignUpCardChannel.create({ now: () => world.now });
     world.blocked = MemoryBlockedSignUpChannel.create();
     world.sent = [];
     world.now = START;

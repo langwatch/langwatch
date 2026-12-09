@@ -1,10 +1,12 @@
 import type { SlackNoticeMessage } from "@langwatch/internal-slack";
-import type { Instant } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
 
 import { SignUpCardChannel, type SignUpCardMessageRef } from "../sign-up-card.channel.ts";
 
 type Posted = {
   ts: string;
+  /** When Slack took the post (epoch ms), by the twin's clock. */
+  at: number;
   messageKey: string | null;
   message: SlackNoticeMessage;
   lines: { key: string; text: string; ts: string }[];
@@ -21,14 +23,22 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   readonly searches: { since: Instant; until: Instant }[] = [];
   /** Set, it runs once right after the next card post lands: a test's erasure mid-lane. */
   afterNextPost: (() => Promise<void>) | null = null;
+  /** Set, the next card post fails once, as Slack would in a blip. */
+  failNextPost = false;
   #ts = 0;
 
-  private constructor(readonly edits: boolean) {
+  private constructor(
+    readonly edits: boolean,
+    private readonly now: () => Instant,
+  ) {
     super();
   }
 
-  static create({ edits = true }: { edits?: boolean } = {}): MemorySignUpCardChannel {
-    return new MemorySignUpCardChannel(edits);
+  static create({
+    edits = true,
+    now = nowInstant,
+  }: { edits?: boolean; now?: () => Instant } = {}): MemorySignUpCardChannel {
+    return new MemorySignUpCardChannel(edits, now);
   }
 
   #up(): void {
@@ -50,8 +60,18 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
     messageKey?: string;
   }): Promise<SignUpCardMessageRef[]> {
     this.#up();
+    if (this.failNextPost) {
+      this.failNextPost = false;
+      throw new Error("slack down");
+    }
     const ts = `${++this.#ts}.000`;
-    this.posted.push({ ts, messageKey: messageKey ?? null, message, lines: [] });
+    this.posted.push({
+      ts,
+      at: this.now().epochMilliseconds,
+      messageKey: messageKey ?? null,
+      message,
+      lines: [],
+    });
     const after = this.afterNextPost;
     this.afterNextPost = null;
     await after?.();
@@ -92,7 +112,13 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
     this.#up();
     this.searches.push({ since, until });
     return this.posted
-      .filter((posted) => this.edits && posted.messageKey === messageKey)
+      .filter(
+        (posted) =>
+          this.edits &&
+          posted.messageKey === messageKey &&
+          posted.at >= since.epochMilliseconds &&
+          posted.at <= until.epochMilliseconds,
+      )
       .map(({ ts }) => ({ channel: "C_SIGNUPS", ts }));
   }
 

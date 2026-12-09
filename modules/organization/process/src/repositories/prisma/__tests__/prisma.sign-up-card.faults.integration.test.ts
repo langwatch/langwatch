@@ -1,0 +1,160 @@
+/**
+ * @vitest-environment node
+ * The card store's faults on real Postgres (ADR-228): a claim that dies inside its transaction, and
+ * a claim and an erasure driven step by step through the claim's seams so they truly interleave.
+ * @see specs/internal-notices/sign-up-cards.feature
+ */
+import { createLogger } from "@langwatch/observability";
+import {
+  PrismaConfigService,
+  PrismaConnectionService,
+  PrismaShutdownService,
+  PrismaTenancyGuardService,
+} from "@langwatch/prisma-client";
+import { Temporal } from "@langwatch/time";
+import { nanoid } from "nanoid";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { erasedInboxOf } from "../../../rules/sign-up-card.rules.ts";
+import { PrismaSignUpCardRepository } from "../prisma.sign-up-card.repository.ts";
+
+const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
+const AT = Temporal.Instant.from("2001-03-01T12:00:00Z");
+const namespace = nanoid(8)
+  .toLowerCase()
+  .replace(/[^a-z0-9]/g, "x");
+
+const connection = DB_URL
+  ? PrismaConnectionService.create({
+      guard: PrismaTenancyGuardService.create(),
+      logger: createLogger("langwatch:organization:test:sign-up-card-faults"),
+    }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL, log: ["error"] }))
+  : null;
+
+/** Every inbox and user this suite made, with its marker and tombstone inboxes, for cleanup. */
+const inboxesMade: string[] = [];
+const usersMade: string[] = [];
+
+afterAll(async () => {
+  if (!connection) return;
+  try {
+    const inboxes = [...inboxesMade, ...usersMade.map((userId) => `account:${userId}`)].flatMap(
+      (inbox) => [inbox, erasedInboxOf({ inbox })],
+    );
+    await connection.client.signUpCard.deleteMany({
+      where: { OR: [{ inbox: { in: inboxes } }, { userId: { in: usersMade } }] },
+    });
+  } finally {
+    await PrismaShutdownService.create().shutdown(connection);
+  }
+});
+
+const key = (name: string) => `${name}${namespace}${nanoid(6).toLowerCase()}`.padEnd(64, "0");
+const inboxFor = (name: string) => {
+  const inbox = `${name}-${namespace}-${nanoid(4).toLowerCase()}@acme.example`;
+  inboxesMade.push(inbox);
+  return inbox;
+};
+const userFor = (name: string) => {
+  const userId = `user_${name}_${namespace}`;
+  usersMade.push(userId);
+  return userId;
+};
+
+describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
+  const plain = () => PrismaSignUpCardRepository.create(connection!.client);
+  const liveRows = (where: { inbox?: string; userId?: string }) =>
+    connection!.client.signUpCard.count({ where: { ...where, erasedAt: null } });
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("commits nothing when a claim dies after its insert, inside its transaction", async () => {
+    const inbox = inboxFor("crash");
+    const crashing = PrismaSignUpCardRepository.create(connection!.client, {
+      afterInsert: async () => {
+        throw new Error("crashed");
+      },
+    });
+
+    await expect(
+      crashing.claimCard({ inbox, userId: null, email: inbox, newCardKey: key("c"), at: AT }),
+    ).rejects.toThrow("crashed");
+    expect(await liveRows({ inbox })).toBe(0);
+  });
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("never writes a live row for an erased inbox", async () => {
+    const inbox = inboxFor("tomb");
+    await plain().eraseForPerson({
+      userId: null,
+      inboxes: [inbox],
+      newCardKeys: () => key("t"),
+      at: AT,
+    });
+
+    await expect(
+      plain().claimCard({ inbox, userId: null, email: inbox, newCardKey: key("l"), at: AT }),
+    ).resolves.toEqual([]);
+    expect(await liveRows({ inbox })).toBe(0);
+  });
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("leaves no live card when an inbox erasure commits between a claim's check and its insert", async () => {
+    const inbox = inboxFor("race");
+    let erasures = 0;
+    const racing = PrismaSignUpCardRepository.create(connection!.client, {
+      // The claim has found no tombstone; the erasure runs to its commit before the insert.
+      afterTombstoneCheck: async () => {
+        if (erasures++ > 0) return;
+        await expect(
+          plain().eraseForPerson({
+            userId: null,
+            inboxes: [inbox],
+            newCardKeys: () => key("e"),
+            at: AT,
+          }),
+        ).resolves.toBe(0);
+      },
+    });
+
+    const claimed = await racing.claimCard({
+      inbox,
+      userId: null,
+      email: inbox,
+      newCardKey: key("r"),
+      at: AT,
+    });
+
+    expect(erasures).toBeGreaterThan(0);
+    expect(
+      await connection!.client.signUpCard.count({ where: { inbox: erasedInboxOf({ inbox }) } }),
+    ).toBe(1);
+    expect(await liveRows({ inbox })).toBe(0);
+    expect(claimed).toEqual([]);
+  });
+
+  /** @scenario "Erasing an account finds its refusal card even when screening was off" */
+  it("leaves no live card linked to an account erased between a claim's check and its insert", async () => {
+    const inbox = inboxFor("acct");
+    const userId = userFor("acct");
+    let erasures = 0;
+    const racing = PrismaSignUpCardRepository.create(connection!.client, {
+      afterTombstoneCheck: async () => {
+        if (erasures++ > 0) return;
+        await plain().eraseForPerson({ userId, inboxes: [], newCardKeys: () => key("m"), at: AT });
+      },
+    });
+
+    const [cardKey] = await racing.claimCard({
+      inbox,
+      userId,
+      email: inbox,
+      newCardKey: key("a"),
+      at: AT,
+    });
+    if (cardKey)
+      await plain().keepDetails({ cardKey, eventKey: "joined", details: { email: inbox, userId } });
+
+    expect(await liveRows({ userId })).toBe(0);
+    expect(await liveRows({ inbox })).toBe(0);
+  });
+});

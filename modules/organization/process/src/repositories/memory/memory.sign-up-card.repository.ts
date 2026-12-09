@@ -1,6 +1,7 @@
 import type { SignUpCardEventRecordedData } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
+import { erasedPostsOf } from "../../rules/sign-up-card-notice.rules.ts";
 import {
   erasedInboxOf,
   isRefusal,
@@ -29,6 +30,7 @@ const blankRow = ({
   slackTs: null,
   userId: null,
   erased: false,
+  erasedPost: null,
   createdAt: at,
 });
 
@@ -75,8 +77,11 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
       return [];
     }
     const kept = rows.find((row) => row.inbox === inbox);
-    if (kept) return [kept.cardKey];
-    this.rows.set(newCardKey, { ...blankRow({ cardKey: newCardKey, inbox, at }), email });
+    if (kept) {
+      if (userId !== null && kept.userId === null) this.rows.set(kept.cardKey, { ...kept, userId });
+      return [kept.cardKey];
+    }
+    this.rows.set(newCardKey, { ...blankRow({ cardKey: newCardKey, inbox, at }), email, userId });
     return [newCardKey];
   }
 
@@ -128,6 +133,11 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
       .flatMap(([cardKey, kept]) =>
         [...kept.entries()].map(([eventKey, data]) => ({ cardKey, eventKey, data })),
       );
+  }
+
+  async clearErasedPost({ cardKey }: { cardKey: string }): Promise<void> {
+    const row = this.rows.get(cardKey);
+    if (row) this.rows.set(cardKey, { ...row, erasedPost: null });
   }
 
   async clearUnsent({ cardKey, eventKey }: { cardKey: string; eventKey: string }): Promise<void> {
@@ -204,14 +214,19 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
       const linked = userId !== null && row.userId === userId;
       if (!linked && !inboxes.includes(row.inbox)) continue;
       seen.add(row.inbox);
+      this.unsent.delete(key);
       this.rows.set(key, {
         ...blankRow({ cardKey: key, inbox: erasedInboxOf({ inbox: row.inbox }), at }),
         userId: row.userId,
         erased: true,
+        erasedPost: erasedPostsOf(row)[0] ?? null,
       });
       erased++;
     }
-    for (const inbox of inboxes.filter((one) => !seen.has(one))) {
+    // An account with no card yet still gets a marker, so a later claim for it is refused.
+    const linked = [...this.rows.values()].some((row) => row.erased && row.userId === userId);
+    const markers = userId !== null && !linked ? [`account:${userId}`] : [];
+    for (const inbox of [...inboxes.filter((one) => !seen.has(one)), ...markers]) {
       const tomb = erasedInboxOf({ inbox });
       if ([...this.rows.values()].some((row) => row.inbox === tomb)) continue;
       const cardKey = newCardKeys();
@@ -225,6 +240,7 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     for (const [key, row] of this.rows) {
       if (row.createdAt.epochMilliseconds < before.epochMilliseconds) {
         this.rows.delete(key);
+        this.unsent.delete(key);
         deleted++;
       }
     }

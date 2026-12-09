@@ -5,16 +5,21 @@
  */
 import { createHash } from "node:crypto";
 
-import type { SignUpCardNoticeProps } from "@langwatch/internal-slack";
 import {
   inboxOf,
   type SignUpCardEventRecordedData,
   signUpCardDoorSchema,
-  type SignUpCardRefusal,
   signUpSignalIdSchema,
 } from "@langwatch/organization-contract";
 import { z } from "zod";
 
+import {
+  type CardVerdict,
+  DOOR_WORDS,
+  REFUSAL_WORDS,
+  VERDICT_WORDS,
+  verdictSchema,
+} from "./sign-up-card-words.rules.ts";
 import { reasonOf } from "./sign-up-screening-reason.rules.ts";
 
 /** The personal words one event brings, kept on the card row and never in the event. */
@@ -34,17 +39,6 @@ export type SignUpCardDetails = z.infer<typeof signUpCardDetailsSchema>;
 /** A recorded card event with the details its producer kept for it. */
 export type SignUpCardEvent = SignUpCardEventRecordedData &
   Readonly<{ details: SignUpCardDetails }>;
-
-const verdictSchema = z.enum([
-  "allowed",
-  "held",
-  "held_red",
-  "refused",
-  "would_be_refused",
-  "accepted",
-  "switched_off",
-]);
-type CardVerdict = z.infer<typeof verdictSchema>;
 
 const decidedBySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("rule"), words: z.string().min(1) }),
@@ -99,37 +93,6 @@ export function cardInboxOf({ email }: { email: string }): string {
   return inbox.kind === "inbox" ? inbox.inbox : email.trim().toLowerCase();
 }
 
-const REFUSAL_WORDS: Readonly<Record<SignUpCardRefusal, string>> = {
-  disposable_email: "Trash email",
-  banned_domain: "Banned domain",
-  invite_only: "Invite only",
-  domain_not_allowed: "Domain not allowed",
-  caller_rate_limited: "Too many from one network",
-  all_callers_rate_limited: "Hourly ceiling reached",
-  address_rate_limited: "Too many links to one address",
-  challenge_failed: "Failed the human check",
-};
-
-const DOOR_WORDS: Readonly<Record<z.infer<typeof signUpCardDoorSchema>, string>> = {
-  email: "Email",
-  google: "Google",
-  github: "GitHub",
-  sso: "SSO",
-  social: "Social",
-  passkey: "Passkey",
-  existing: "Old account",
-};
-
-const VERDICT_WORDS: Readonly<Record<CardVerdict, string>> = {
-  allowed: "Allowed",
-  held: "Held",
-  held_red: "Held",
-  refused: "Refused",
-  would_be_refused: "Would be refused",
-  accepted: "Accepted",
-  switched_off: "Switched off",
-};
-
 /** Same moment: a review beats a company check, which beats a screening, which beats a refusal. */
 const RANK = { refused: 0, screened: 1, company: 2, review: 3 } as const;
 
@@ -158,6 +121,10 @@ function verdictMoveOf(event: SignUpCardEvent): VerdictMove {
       return screenedMove(event);
     case "company":
       if (!event.underReview) return UNCHANGED;
+      // Watch holds nobody: a company refusal there only would be refused.
+      if (event.decision === "refuse" && event.mode === "watch") {
+        return { word: "would_be_refused", rank: RANK.company };
+      }
       return { word: event.decision === "refuse" ? "held_red" : "held", rank: RANK.company };
     case "accepted":
       return { word: "accepted", rank: RANK.review };
@@ -315,8 +282,16 @@ function companyAfter({
   if (event.kind !== "company" && event.kind !== "organisation") return before.company;
   const name = event.details.companyName ?? event.details.organisationName;
   const at = event.occurredAt;
-  if (!name || (before.company !== null && at < before.company.at)) return before.company;
-  return { name, seriesCount: event.companySeriesCount ?? before.company?.seriesCount ?? 0, at };
+  if (!name) return before.company;
+  // A series count belongs to the company it was measured for, whatever the arrival order.
+  const same = before.company?.name === name ? before.company : null;
+  if (before.company !== null && at < before.company.at) {
+    const count = event.companySeriesCount;
+    return same && count !== undefined && same.seriesCount === 0
+      ? { ...same, seriesCount: count }
+      : before.company;
+  }
+  return { name, seriesCount: event.companySeriesCount ?? same?.seriesCount ?? 0, at };
 }
 
 /** Folds one event; a key already folded changes nothing. */
@@ -379,44 +354,6 @@ export function applyCardEvent({
     changed: true,
   };
 }
-
-/** What the card template draws from the state. */
-export function cardNoticeProps({
-  state,
-  appUrl,
-}: {
-  state: SignUpCardState;
-  appUrl: string;
-}): SignUpCardNoticeProps {
-  const aliasTries = state.lines.filter((line) => line.words.startsWith("Same inbox: ")).length;
-  return {
-    verdict: state.verdict?.word ?? "allowed",
-    email: state.email,
-    doors: state.doors.length > 0 ? state.doors.map((one) => one.door) : ["email"],
-    decidedBy: state.decidedBy,
-    company: state.company
-      ? { name: state.company.name, seriesCount: state.company.seriesCount }
-      : null,
-    aliasTries,
-    userId: state.userId,
-    appUrl,
-  };
-}
-
-/** The thread lines Slack does not have yet, in their own time order. */
-export function linesToPost({
-  state,
-  posted,
-}: {
-  state: SignUpCardState;
-  posted: readonly string[];
-}): SignUpCardState["lines"] {
-  const have = new Set(posted);
-  return state.lines.filter((line) => !have.has(line.key)).toSorted((a, b) => a.at - b.at);
-}
-
-/** Whether the card is shown in the channel now. */
-export const isShown = (state: SignUpCardState): boolean => state.announcement === "card";
 
 /** Whether a refusal holds the card's verdict, for the flood count. */
 export const isRefusal = (state: SignUpCardState): boolean =>

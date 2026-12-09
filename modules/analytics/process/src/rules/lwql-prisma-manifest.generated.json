@@ -33440,6 +33440,15 @@
           "documentation": "Events whose send failed in their request, by event key: the digest run sends them again."
         },
         {
+          "name": "erasedPost",
+          "columnName": "erasedPost",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "On a tombstone: the message key and attempt time of a post whose id was never saved, so a\nretried lane can find that message and delete it."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

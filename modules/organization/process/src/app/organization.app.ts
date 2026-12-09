@@ -1069,17 +1069,15 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   /** One screening per sign-up; never a refusal in watch mode. */
   async screenSignUp(input: SignUpScreeningRequest): Promise<SignUpScreeningResult> {
-    const result = (await this.#signUpScreening?.screen(input)) ?? { outcome: "off" };
-    if (result.outcome === "screened" && input.provider) {
-      await this.#signUpCards
-        ?.keepScreeningDoor({
-          email: input.email,
-          screeningId: result.screening.screeningId,
-          door: input.provider,
-        })
-        .catch((error: unknown) => this.#infrastructure.signals.reportError(error));
-    }
-    return result;
+    const { provider } = input;
+    const cards = this.#signUpCards;
+    // ADR-228: the card keeps the provider before screening publishes its fact.
+    const beforePublish =
+      provider && cards
+        ? ({ screeningId }: { screeningId: string }) =>
+            cards.keepScreeningDoor({ email: input.email, screeningId, door: provider })
+        : undefined;
+    return (await this.#signUpScreening?.screen(input, { beforePublish })) ?? { outcome: "off" };
   }
 
   async checkSignUpScreeningGatewayKeys(): Promise<SignUpScreeningGatewayKeysCheck> {

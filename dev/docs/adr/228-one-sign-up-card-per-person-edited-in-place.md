@@ -337,6 +337,17 @@ model SignUpCard {
   is kept on the row (`unsent`) before the error goes up, and the digest run sends it again; auth tries its
   address write twice, then reports at error. (G) An SSO join is a fact, not an Api call: identity records `lw.identity.sso_joined` (ids only) and auth's `lw.auth.sso_auto_added` already stands; organization's peer subscribers put the Joined line and throw so the lane redelivers. `OrganizationApi.announceSsoJoin` is deleted. (H) A search returns as soon as a
   page has a match, and a crash's search covers only the last attempt's window (its saved `postingSince`,
-  plus or minus 5 minutes, saved again before each new post), so a busy channel cannot push it past the
-  page cap. Accepted as written, no change: the flood race across lanes, partial digest marks, and no line
+  plus or minus 5 minutes, saved again before each new post). The page cap still holds inside that window: more than 50 pages
+  of messages in those 10 minutes throws, and the retry searches the same window (accepted: #new-signups
+  never sees thousands of messages in 10 minutes). Accepted as written, no change: the flood race across lanes, partial digest marks, and no line
   for an allowed company check.
+
+- v4 sixth CodeRabbit round (2026-12-09, judge_vendor: none): a claim stores the account link in its own
+  serializable transaction, and erasing an account with no card leaves an account marker that refuses a
+  later claim; fault tests drive a claim and an erasure step by step through the claim's seams on real
+  Postgres, and fail with the serializable erasure or the in-claim link taken out. A tombstone keeps a
+  post attempt whose Slack id was never saved (`erasedPost`), and the erased card's retried lane finds
+  that message in its window and deletes it. A deleted card's reset is saved before its replacement post.
+  A series count stays with the company it was measured for; a company refusal in watch reads Would be
+  refused. Screening keeps a social door's provider on the card before it publishes its fact. An SSO
+  sign-in waits at most 3 seconds for its join fact. The memory twins honour the search window.

@@ -1639,6 +1639,25 @@ describe("the join fact the person's sign-up card is drawn from (ADR-228, ADR-17
     expect(parts.recordJoined).toHaveBeenCalledExactlyOnceWith(SSO_JOIN);
   });
 
+  /** @scenario "A join through SSO is a line on the person's card" */
+  it("finishes the sign-in within a bounded time when the join fact never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+      parts.recordJoined.mockReturnValue(new Promise<void>(() => {}));
+
+      let done = false;
+      void admit(parts).then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("records a join through a waiting invitation as one fact", async () => {
     const parts = serviceOver({
       row: connection({ arrivalPolicy: "admit" }),

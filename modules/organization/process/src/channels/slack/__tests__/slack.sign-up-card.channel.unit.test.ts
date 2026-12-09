@@ -37,6 +37,21 @@ afterEach(async () => {
   );
 });
 
+/** Top-level messages inside the asked `oldest` to `latest` window, as Slack's history answers. */
+function historyOf({
+  messages,
+  query,
+}: {
+  messages: Message[];
+  query: URLSearchParams;
+}): Message[] {
+  const oldest = Number(query.get("oldest") ?? "0");
+  const latest = Number(query.get("latest") ?? "Infinity");
+  return messages.filter(
+    (one) => !one.thread_ts && Number(one.ts) >= oldest && Number(one.ts) <= latest,
+  );
+}
+
 /** A stand-in Slack: keeps every post as a message, answers history and replies from them. */
 async function fakeSlack(): Promise<{ base: string; seen: Seen[]; messages: Message[] }> {
   const seen: Seen[] = [];
@@ -76,7 +91,7 @@ async function fakeSlack(): Promise<{ base: string; seen: Seen[]; messages: Mess
         return answer({ ok: true });
       }
       if (url.pathname.endsWith("/conversations.history")) {
-        return answer({ ok: true, messages: messages.filter((one) => !one.thread_ts) });
+        return answer({ ok: true, messages: historyOf({ messages, query: url.searchParams }) });
       }
       if (url.pathname.endsWith("/conversations.replies")) {
         const thread = url.searchParams.get("ts");
@@ -111,10 +126,13 @@ describe("SlackBotSignUpCardChannel", () => {
     const [ref] = await channel.post({ message: card, messageKey: MESSAGE_KEY });
     await channel.postLine({ ref: ref!, lineKey: "screened:s1", text: "Allowed" });
 
-    const since = Temporal.Instant.from("2026-12-08T17:00:00Z");
+    // The stand-in posts at 17:15 UTC: inside 17:10 to 17:20, outside 17:00 to 17:10.
+    const since = Temporal.Instant.from("2026-12-08T17:10:00Z");
     const until = since.add({ minutes: 10 });
     expect(await channel.findCard({ messageKey: MESSAGE_KEY, since, until })).toEqual([ref]);
     expect(await channel.findCard({ messageKey: "b".repeat(64), since, until })).toEqual([]);
+    const before = { since: since.subtract({ minutes: 10 }), until: since };
+    expect(await channel.findCard({ messageKey: MESSAGE_KEY, ...before })).toEqual([]);
     expect(await channel.hasLine({ ref: ref!, lineKey: "screened:s1" })).toBe(true);
     expect(await channel.hasLine({ ref: ref!, lineKey: "company:acme" })).toBe(false);
     const history = slack.seen.find((one) => one.path.endsWith("/conversations.history"));

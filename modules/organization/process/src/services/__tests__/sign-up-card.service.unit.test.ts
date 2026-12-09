@@ -6,7 +6,7 @@
  * @see specs/internal-notices/sign-up-cards.feature
  */
 import { createTestLogger } from "@langwatch/test-harness";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { MemorySignUpCardChannel } from "../../channels/memory/memory.sign-up-card.channel.ts";
 import { OrganizationSignalsService } from "../organization-signals.service.ts";
@@ -92,66 +92,20 @@ describe("SignUpCardService", () => {
     expect(world.channel.searches).toEqual([]);
   });
 
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
-  it("posts nothing for a card erased after its lane read it", async () => {
-    world.cards.afterNextRead = () => world.service.eraseForPerson({ userId: null, email: JORDAN });
+  /** @scenario "Every event for one person edits one message and adds one thread line" */
+  it("posts a deleted card again on retry when its first replacement post failed", async () => {
     await world.happen(allowed);
-    expect(world.channel.posted).toEqual([]);
-  });
-
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
-  it("takes back the card it posted when the card was erased during the post", async () => {
-    world.channel.afterNextPost = () =>
-      world.service.eraseForPerson({ userId: null, email: JORDAN });
-    await world.happen(allowed);
-    expect(world.channel.posted).toEqual([]);
-  });
-
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
-  it("deletes the message a crashed post left when the card was erased before the retry", async () => {
-    world.channel.afterNextPost = async () => {
-      world.cards.failNextSave = true;
+    world.channel.deleteMessage({ ts: world.channel.posted[0]!.ts });
+    world.channel.failNextPost = true;
+    const linked = {
+      email: JORDAN,
+      details: { userId: "user_jordan" },
+      event: { eventKey: "linked:x", kind: "linked" as const },
     };
-    await expect(world.happen(allowed)).rejects.toThrow("save failed");
-    // The retry's lane reads the card live, then the person is erased.
-    world.cards.afterNextRead = () => world.service.eraseForPerson({ userId: null, email: JORDAN });
+    await expect(world.happen(linked)).rejects.toThrow("slack down");
     await world.replayLast();
-    expect(world.channel.posted).toEqual([]);
-  });
-
-  /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
-  it("still posts the digest when an unsent event keeps failing to send", async () => {
-    let down = true;
-    const quiet = SignUpCardService.create({
-      cards: world.cards,
-      channel: world.channel,
-      blockedSignUps: world.blocked,
-      appUrl: "https://app.langwatch.ai",
-      now: () => world.now,
-      logger: { warn: () => {}, error: () => {} },
-    });
-    quiet.connect({
-      send: async (data) => {
-        if (down && data.kind !== "digested") throw new Error("event store down");
-        world.sent.push(data);
-      },
-    });
-    await quiet.recordQuietly(aliasTry);
-    const findHeld = vi.spyOn(world.cards, "findHeld");
-    await quiet.digest();
-    expect(findHeld).toHaveBeenCalledTimes(1);
-    down = false;
-  });
-
-  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
-  it("keys the Slack message with its own random key, never the card key in the event log", async () => {
-    await world.happen(allowed);
-    const [card] = world.channel.posted;
-    expect(card!.messageKey).toMatch(/^[0-9a-f]{64}$/);
-    const log = JSON.stringify(world.sent);
-    expect(log).not.toContain(card!.messageKey!);
-    for (const line of card!.lines) expect(log).not.toContain(line.key);
-    expect(card!.messageKey).not.toBe(world.sent[0]!.cardKey);
+    expect(world.channel.posted).toHaveLength(1);
+    expect(world.channel.posted[0]!.lines).toHaveLength(1);
   });
 
   /** @scenario "A crash after Slack's OK does not leave a second message" */
@@ -359,36 +313,6 @@ describe("SignUpCardService", () => {
     failures = 2;
     await quiet.recordQuietly({ ...aliasTry, event: { ...aliasTry.event, eventKey: "alias:j2" } });
     expect(errors).toHaveLength(1);
-  });
-
-  /** @scenario "Slack down never touches the sign-up, and the card is posted once it is back" */
-  it("sends a refusal whose two sends failed in the request on the next digest run", async () => {
-    let down = true;
-    const quiet = SignUpCardService.create({
-      cards: world.cards,
-      channel: world.channel,
-      blockedSignUps: world.blocked,
-      appUrl: "https://app.langwatch.ai",
-      now: () => world.now,
-      logger: { warn: () => {}, error: () => {} },
-    });
-    quiet.connect({
-      send: async (data) => {
-        if (down) throw new Error("event store down");
-        world.sent.push(data);
-      },
-    });
-    await quiet.recordQuietly(aliasTry);
-    expect(world.sent).toHaveLength(0);
-
-    down = false;
-    world.now = START.add({ minutes: 5 });
-    await quiet.digest();
-    for (const { tenantId: _, ...event } of world.sent) await quiet.sync({ event });
-    expect(world.sent).toHaveLength(1);
-    expect(world.channel.posted).toHaveLength(1);
-    await quiet.digest();
-    expect(world.sent).toHaveLength(1);
   });
 
   /** @scenario "A rate limit or a failed human check reaches the person's card" */

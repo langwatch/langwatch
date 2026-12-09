@@ -3940,6 +3940,7 @@ export const prismaModelFieldCatalogue = {
     "erasedAt",
     "announcedAt",
     "unsent",
+    "erasedPost",
     "createdAt",
     "updatedAt"
   ],

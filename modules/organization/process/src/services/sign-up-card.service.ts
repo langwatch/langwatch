@@ -22,12 +22,11 @@ import type { SignUpCardChannel } from "../channels/sign-up-card.channel.ts";
 import type { RecordSignUpCardEventCommandData } from "../eventing/sign-up-card.events.ts";
 import type { SignUpAttemptRepository } from "../repositories/sign-up-attempt.repository.ts";
 import type { SignUpCardRepository } from "../repositories/sign-up-card.repository.ts";
+import { isShown, linesToPost } from "../rules/sign-up-card-notice.rules.ts";
 import {
   applyCardEvent,
   cardInboxOf,
   hashedKey,
-  isShown,
-  linesToPost,
   needsFloodCount,
   type SignUpCardDetails,
   type SignUpCardState,
@@ -376,7 +375,8 @@ export class SignUpCardService {
   /** The card lane: one event per card at a time, in order, retried by the queue on a throw. */
   async sync({ event }: { event: SignUpCardEventRecordedData }): Promise<void> {
     const [row] = await this.deps.cards.findCard({ cardKey: event.cardKey });
-    if (!row || row.erased) return;
+    if (!row) return;
+    if (row.erased) return this.#drawing.removeErasedPost(row);
     const details = row.details[event.eventKey] ?? { email: row.email };
     const carded = { ...event, details };
     const flooding = needsFloodCount({ state: row.state, event: carded })

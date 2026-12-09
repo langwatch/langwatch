@@ -5,9 +5,10 @@
  * digest.
  * @see specs/internal-notices/sign-up-cards.feature
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { START, cardWorld, shown } from "./support/sign-up-card-service-world.ts";
+import { SignUpCardService } from "../sign-up-card.service.ts";
+import { START, aliasTry, cardWorld, shown } from "./support/sign-up-card-service-world.ts";
 
 describe("SignUpCardService digest", () => {
   const world = cardWorld();
@@ -143,5 +144,59 @@ describe("SignUpCardService digest", () => {
       });
     }
     expect(world.channel.posted).toHaveLength(10);
+  });
+
+  /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
+  it("still posts the digest when an unsent event keeps failing to send", async () => {
+    let down = true;
+    const quiet = SignUpCardService.create({
+      cards: world.cards,
+      channel: world.channel,
+      blockedSignUps: world.blocked,
+      appUrl: "https://app.langwatch.ai",
+      now: () => world.now,
+      logger: { warn: () => {}, error: () => {} },
+    });
+    quiet.connect({
+      send: async (data) => {
+        if (down && data.kind !== "digested") throw new Error("event store down");
+        world.sent.push(data);
+      },
+    });
+    await quiet.recordQuietly(aliasTry);
+    const findHeld = vi.spyOn(world.cards, "findHeld");
+    await quiet.digest();
+    expect(findHeld).toHaveBeenCalledTimes(1);
+    down = false;
+  });
+
+  /** @scenario "Slack down never touches the sign-up, and the card is posted once it is back" */
+  it("sends a refusal whose two sends failed in the request on the next digest run", async () => {
+    let down = true;
+    const quiet = SignUpCardService.create({
+      cards: world.cards,
+      channel: world.channel,
+      blockedSignUps: world.blocked,
+      appUrl: "https://app.langwatch.ai",
+      now: () => world.now,
+      logger: { warn: () => {}, error: () => {} },
+    });
+    quiet.connect({
+      send: async (data) => {
+        if (down) throw new Error("event store down");
+        world.sent.push(data);
+      },
+    });
+    await quiet.recordQuietly(aliasTry);
+    expect(world.sent).toHaveLength(0);
+
+    down = false;
+    world.now = START.add({ minutes: 5 });
+    await quiet.digest();
+    for (const { tenantId: _, ...event } of world.sent) await quiet.sync({ event });
+    expect(world.sent).toHaveLength(1);
+    expect(world.channel.posted).toHaveLength(1);
+    await quiet.digest();
+    expect(world.sent).toHaveLength(1);
   });
 });

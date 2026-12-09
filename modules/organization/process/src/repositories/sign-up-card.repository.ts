@@ -6,6 +6,7 @@
 import type { SignUpCardEventRecordedData } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
+import type { ErasedPost } from "../rules/sign-up-card-notice.rules.ts";
 import type { SignUpCardDetails, SignUpCardState } from "../rules/sign-up-card.rules.ts";
 
 export type SignUpCardRow = Readonly<{
@@ -26,6 +27,8 @@ export type SignUpCardRow = Readonly<{
   userId: string | null;
   /** Erased: no address, no details, no message; a new card for its inbox or account is refused. */
   erased: boolean;
+  /** On a tombstone: a post whose id was never saved, to find and delete; none otherwise. */
+  erasedPost: ErasedPost | null;
   createdAt: Instant;
 }>;
 
@@ -54,6 +57,8 @@ export abstract class SignUpCardRepository {
   abstract findUnsent(input: {
     limit: number;
   }): Promise<{ cardKey: string; eventKey: string; data: SignUpCardEventRecordedData }[]>;
+  /** Forgets a tombstone's crashed post once it is deleted or found absent. */
+  abstract clearErasedPost(input: { cardKey: string }): Promise<void>;
   /** Forgets an unsent event once it went out. */
   abstract clearUnsent(input: { cardKey: string; eventKey: string }): Promise<void>;
   /** The card, or none. */

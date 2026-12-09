@@ -7,6 +7,7 @@ import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { fromDate, type Instant, toDate } from "@langwatch/time";
 import { z } from "zod";
 
+import { erasedPostsOf } from "../../rules/sign-up-card-notice.rules.ts";
 import {
   erasedInboxOf,
   isRefusal,
@@ -40,9 +41,15 @@ function rowOf(card: StoredCard): SignUpCardRow {
     slackTs: card.slackTs,
     userId: card.userId,
     erased: card.erasedAt !== null,
+    erasedPost: erasedPostSchema.catch(null).parse(card.erasedPost),
     createdAt: fromDate(card.createdAt),
   };
 }
+
+/** The inbox an account's marker tombstone stands on: never a real inbox. */
+const accountMarkerOf = ({ userId }: { userId: string }): string => `account:${userId}`;
+
+const erasedPostSchema = z.object({ messageKey: z.string(), postingSince: z.number() }).nullable();
 
 const unsentSchema = z.record(z.string(), signUpCardEventRecordedDataSchema);
 const unsentEntriesSchema = z.record(z.string(), z.unknown()).catch({});
@@ -54,6 +61,7 @@ const tombstone = ({ inbox, at }: { inbox: string; at: Instant }) => ({
   details: {},
   state: Prisma.DbNull,
   unsent: Prisma.DbNull,
+  erasedPost: Prisma.DbNull,
   verdict: null,
   announcement: null,
   postedLineKeys: [],
@@ -64,16 +72,53 @@ const tombstone = ({ inbox, at }: { inbox: string; at: Instant }) => ({
   createdAt: toDate(at),
 });
 
+/** Fault-test hooks inside a claim's transaction; production passes none. */
+type ClaimSeams = Readonly<{
+  afterTombstoneCheck?: () => Promise<void>;
+  afterInsert?: () => Promise<void>;
+}>;
+
+type StoredForErasure = Pick<StoredCard, "cardKey" | "inbox" | "userId" | "state" | "slackTs">;
+
+/** Each card in place as a tombstone, keeping a post attempt whose Slack id was never saved. */
+async function tombstoneCards({
+  transaction,
+  cards,
+  at,
+}: {
+  transaction: Pick<PrismaClient, "signUpCard">;
+  cards: readonly StoredForErasure[];
+  at: Instant;
+}): Promise<void> {
+  for (const card of cards) {
+    // A state this release cannot read keeps no post to clean up; it never blocks the erasure.
+    const parsed = signUpCardStateSchema.safeParse(card.state);
+    const state = parsed.success ? parsed.data : null;
+    const [erasedPost] = erasedPostsOf({ state, slackTs: card.slackTs });
+    await transaction.signUpCard.updateMany({
+      where: { cardKey: card.cardKey },
+      data: { ...tombstone({ inbox: card.inbox, at }), ...(erasedPost ? { erasedPost } : {}) },
+    });
+  }
+}
+
 export class PrismaSignUpCardRepository
   extends PrismaRepository.transactionalFor("SignUpCard")
   implements SignUpCardRepository
 {
-  private constructor(prisma: PrismaSignUpCardDatabase) {
+  private constructor(
+    prisma: PrismaSignUpCardDatabase,
+    private readonly seams: ClaimSeams,
+  ) {
     super(prisma);
   }
 
-  static create(prisma: PrismaSignUpCardDatabase): PrismaSignUpCardRepository {
-    return new PrismaSignUpCardRepository(prisma);
+  /** `seams` are for the fault tests only: they run inside a claim's transaction. */
+  static create(
+    prisma: PrismaSignUpCardDatabase,
+    seams: ClaimSeams = {},
+  ): PrismaSignUpCardRepository {
+    return new PrismaSignUpCardRepository(prisma, seams);
   }
 
   /** Insert-if-missing and not erased, on the unique inbox; two first events share one key. */
@@ -90,21 +135,23 @@ export class PrismaSignUpCardRepository
     newCardKey: string;
     at: Instant;
   }): Promise<string[]> {
-    // The tombstone look and the insert are one transaction: a tombstoned inbox or account never
-    // gets a row, and a crash in between commits nothing. Erasure still deletes a live card a
-    // claim committed before its tombstone landed.
+    // The tombstone look, the insert and the account link are one serializable transaction, as
+    // erasure is: a tombstoned inbox or account never gets a row, a crash in between commits
+    // nothing, and a claim racing an erasure is run again and sees its tombstone.
     const claimed = await this.serializableTransaction(async (transaction) => {
       const [inboxErased, accountErased] = await Promise.all([
         transaction.signUpCard.count({ where: { inbox: erasedInboxOf({ inbox }) } }),
         userId ? transaction.signUpCard.count({ where: { userId, erasedAt: { not: null } } }) : 0,
       ]);
       if (inboxErased > 0 || accountErased > 0) return false;
+      await this.seams.afterTombstoneCheck?.();
       await transaction.signUpCard.createMany({
         data: [
           {
             cardKey: newCardKey,
             inbox,
             email,
+            userId,
             details: {},
             postedLineKeys: [],
             createdAt: toDate(at),
@@ -112,6 +159,13 @@ export class PrismaSignUpCardRepository
         ],
         skipDuplicates: true,
       });
+      if (userId) {
+        await transaction.signUpCard.updateMany({
+          where: { inbox, userId: null, erasedAt: null },
+          data: { userId },
+        });
+      }
+      await this.seams.afterInsert?.();
       return true;
     });
     if (!claimed) return [];
@@ -159,6 +213,13 @@ export class PrismaSignUpCardRepository
     data: SignUpCardEventRecordedData;
   }): Promise<void> {
     await this.#mergeUnsent({ cardKey, change: (kept) => ({ ...kept, [eventKey]: data }) });
+  }
+
+  async clearErasedPost({ cardKey }: { cardKey: string }): Promise<void> {
+    await this.prisma.signUpCard.updateMany({
+      where: { cardKey },
+      data: { erasedPost: Prisma.DbNull },
+    });
   }
 
   async findUnsent({
@@ -291,16 +352,14 @@ export class PrismaSignUpCardRepository
     return this.serializableTransaction(async (transaction) => {
       const cards = await transaction.signUpCard.findMany({
         where: { erasedAt: null, OR: either },
-        select: { cardKey: true, inbox: true },
+        select: { cardKey: true, inbox: true, userId: true, state: true, slackTs: true },
       });
-      for (const card of cards) {
-        await transaction.signUpCard.updateMany({
-          where: { cardKey: card.cardKey },
-          data: tombstone({ inbox: card.inbox, at }),
-        });
-      }
+      await tombstoneCards({ transaction, cards, at });
+      // An account with no card yet still gets a marker, so a later claim for it is refused.
+      const linked = cards.some((card) => card.userId === userId);
+      const markers = userId && !linked ? [accountMarkerOf({ userId })] : [];
       const covered = new Set(cards.map((card) => card.inbox));
-      const fresh = inboxes.filter((inbox) => !covered.has(inbox));
+      const fresh = [...inboxes.filter((inbox) => !covered.has(inbox)), ...markers];
       if (fresh.length > 0) {
         await transaction.signUpCard.createMany({
           data: fresh.map((inbox) => ({

@@ -18,13 +18,8 @@ import type {
   SignUpCardRepository,
   SignUpCardRow,
 } from "../repositories/sign-up-card.repository.ts";
-import {
-  cardNoticeProps,
-  hashedKey,
-  isShown,
-  linesToPost,
-  type SignUpCardState,
-} from "../rules/sign-up-card.rules.ts";
+import { cardNoticeProps, isShown, linesToPost } from "../rules/sign-up-card-notice.rules.ts";
+import { hashedKey, type SignUpCardState } from "../rules/sign-up-card.rules.ts";
 
 /** Slack's clock and ours may differ a little: the look-back starts this much earlier. */
 const LOOK_BACK_MARGIN_MINUTES = 5;
@@ -66,6 +61,21 @@ export class SignUpCardDrawingService {
     await this.#syncBot({ row, state, channel });
   }
 
+  /** A tombstone's crashed post (its id never saved) is found in its window and deleted. */
+  async removeErasedPost(row: SignUpCardRow): Promise<void> {
+    const channel = this.deps.channel;
+    if (!row.erasedPost || !channel?.edits) return;
+    const at = Temporal.Instant.fromEpochMilliseconds(row.erasedPost.postingSince);
+    const margin = { minutes: LOOK_BACK_MARGIN_MINUTES };
+    const found = await channel.findCard({
+      messageKey: row.erasedPost.messageKey,
+      since: at.subtract(margin),
+      until: at.add(margin),
+    });
+    for (const ref of found) await channel.remove({ ref });
+    await this.deps.cards.clearErasedPost({ cardKey: row.cardKey });
+  }
+
   async #syncBot({
     row,
     state: folded,
@@ -88,7 +98,18 @@ export class SignUpCardDrawingService {
       // Deleted in Slack (`message_not_found`): a fresh card with its whole thread.
       [ref] = await channel.update({ ref, message });
       if (ref) run.wrote.push(ref);
-      else [posted, pending] = [[], null];
+      else {
+        // Saved before the replacement is posted, so a failed post is retried, not settled.
+        [posted, pending] = [[], null];
+        run.row = {
+          ...run.row,
+          slackChannel: null,
+          slackTs: null,
+          postedLineKeys: [],
+          pendingLineKey: null,
+        };
+        if (!(await this.#save({ row: run.row, state: keyed }))) return;
+      }
     }
     const drawn = ref
       ? { ref, state: keyed }

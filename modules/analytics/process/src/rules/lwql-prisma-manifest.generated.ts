@@ -3365,6 +3365,7 @@ export interface LwqlPrismaRows {
     readonly erasedAt: "DateTime?";
     readonly announcedAt: "DateTime?";
     readonly unsent: "Json?";
+    readonly erasedPost: "Json?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
