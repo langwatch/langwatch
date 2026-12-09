@@ -407,7 +407,7 @@ export class PiiRedactionModelService {
 
     const startedAt = performance.now();
     // The oldest span first, or shed when it cannot finish (ADR-207 v14).
-    const queue = { organizationId, withinMs: PII_REDACTION_MODEL_SPAN_DEADLINE_MS };
+    const queue = { organizationId, deadlineMs: PII_REDACTION_MODEL_SPAN_DEADLINE_MS, startedAt };
     const result = await withDeadline({
       ms: PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
       run: (deadline) =>

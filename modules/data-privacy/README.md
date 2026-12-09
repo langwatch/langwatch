@@ -128,10 +128,11 @@ organization.
   ms a character on eight slots with 15% to spare, goes to Presidio when it arrives, or at its
   first turn if the batches before it ran slower than that, as `busy` with the detail `backlog`,
   before any call is spent on it; a short batch behind a long backlog is shed so too. While N
-  organizations, 2 or more, sent batches within 15 minutes, each may hold at most 1/N of the
+  organizations, 2 or more, have batches on the slots, each may hold at most 1/N of the
   backlog, which is 85% of what the process clears in 15 minutes; its further batches past that
   are shed the same way. An organization with no batch on the slots may always admit one that
-  fits the backlog, however long, and one organization alone is not capped. A piece that times out or is refused
+  fits the backlog, however long, and an organization alone on the slots is not capped. The estimate is per process: throttles
+  caused by other pods on the same model can still make an admitted batch run out of time. A piece that times out or is refused
   is sent again by itself, three tries in all; a throttle uses up none of them (below). A batch has
   15 minutes (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its waits and calls. It goes to Presidio
   whole when a piece uses up its tries, or at the deadline: `throttled` when a piece is still

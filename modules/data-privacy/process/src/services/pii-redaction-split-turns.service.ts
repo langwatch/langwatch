@@ -17,7 +17,12 @@ export type SpanTurns = { -readonly [K in keyof QueuedSpan]: QueuedSpan[K] } & {
 };
 
 /** A redaction span's place on the split slots: its organization and the time it has left. */
-export type SpanQueue = Readonly<{ organizationId: string; withinMs: number }>;
+export type SpanQueue = Readonly<{
+  organizationId: string;
+  /** The span's whole deadline, and when the caller started it on `performance.now()`'s clock. */
+  deadlineMs: number;
+  startedAt: number;
+}>;
 
 /** A slot an aborted call still holds, until `until` on `performance.now()`'s clock. */
 type SlotHold = Readonly<{ until: number }>;
@@ -59,8 +64,6 @@ export class PiiRedactionSplitTurnsService {
   private admitted = 0;
   /** Slots aborted calls still hold: the estimate counts what they keep from the work. */
   private readonly holds = new Set<SlotHold>();
-  /** When each organization last sent a span, to cap one while another is about. */
-  private readonly lastSeen = new Map<string, number>();
   /** The slots the spans share. */
   private readonly slots: number;
 
@@ -83,41 +86,39 @@ export class PiiRedactionSplitTurnsService {
     calls: readonly SplitCall[];
   }): Admission {
     if (!onSplitSlots || !queue) return { kind: "admitted", span: undefined };
-    const { organizationId, withinMs } = queue;
+    const { organizationId, deadlineMs, startedAt } = queue;
     const characters = calls.reduce((sum, call) => sum + splitCallCharactersOf(call), 0);
-    const now = performance.now();
-    const span = { organizationId, order: this.admitted, remaining: characters };
-    const admissible = { ...span, deadlineAt: now + withinMs };
-    const overCap = this.#overCap({ span: admissible, withinMs, now });
-    this.lastSeen.set(organizationId, now);
-    if (overCap || !this.fits({ span: admissible, withinMs })) return { kind: "backlog" };
+    // The caller's deadline, which started before any earlier answers were read.
+    const deadlineAt = startedAt + deadlineMs;
+    const span = { organizationId, order: this.admitted, remaining: characters, deadlineAt };
+    const withinMs = deadlineAt - performance.now();
+    const overCap = this.#overCap({ span, deadlineMs });
+    if (overCap || !this.fits({ span, withinMs })) return { kind: "backlog" };
     this.admitted++;
-    this.spans.add(admissible);
-    return { kind: "admitted", span: admissible };
+    this.spans.add(span);
+    return { kind: "admitted", span };
   }
 
   /**
    * Whether the span would take its organization past 1/N of the backlog, N the organizations
-   * that sent a span within a deadline (`withinMs`) of now, its own included; none while alone.
-   * An organization's only span is never over: the cap is on its further spans.
+   * with a span on the slots, running or waiting, its own included. No cap while no other
+   * organization has one, and never on an organization's only span: it is on its further spans.
    */
-  #overCap({ span, withinMs, now }: { span: SpanTurns; withinMs: number; now: number }): boolean {
-    let others = 0;
-    for (const [organizationId, seenAt] of this.lastSeen) {
-      if (now - seenAt > withinMs) this.lastSeen.delete(organizationId);
-      else if (organizationId !== span.organizationId) others++;
-    }
-    if (others === 0) return false;
+  #overCap({ span, deadlineMs }: { span: SpanTurns; deadlineMs: number }): boolean {
+    const others = new Set<string>();
     let held = span.remaining;
     let holdsOne = false;
     for (const one of this.spans) {
-      if (one.organizationId !== span.organizationId) continue;
+      if (one.organizationId !== span.organizationId) {
+        others.add(one.organizationId);
+        continue;
+      }
       held += one.remaining;
       holdsOne = true;
     }
-    if (!holdsOne) return false;
-    const organizations = others + 1;
-    return held > organizationCapOf({ slots: this.slots, deadlineMs: withinMs, organizations });
+    if (!holdsOne || others.size === 0) return false;
+    const organizations = others.size + 1;
+    return held > organizationCapOf({ slots: this.slots, deadlineMs, organizations });
   }
 
   /** Whether the span still finishes in `withinMs`, behind the spans it waits for. */

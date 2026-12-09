@@ -62,8 +62,8 @@ export function finishesWithin({
 
 /**
  * The characters one organization may hold on `slots` slots while `organizations` (2 or more)
- * sent spans within a span's `deadlineMs`: 1/N of the backlog, which is 85% of what the process
- * clears in that time. It caps an organization's further spans, never its only one.
+ * have spans on them: 1/N of the backlog, which is 85% of what the process clears in a span's
+ * `deadlineMs`. It caps an organization's further spans, never its only one.
  */
 export function organizationCapOf({
   slots,

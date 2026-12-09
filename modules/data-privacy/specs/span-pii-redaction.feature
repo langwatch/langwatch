@@ -837,12 +837,13 @@ Feature: Redacting personal data out of a span at ingestion
 
   @unit
   Scenario: Each organization sending spans holds at most its share of a process's backlog
-    Given N organizations, 2 or more, sent split spans to the process within the last 15 minutes
+    Given N organizations, 2 or more, have split spans on the process's slots, running or waiting
     When one organization's split spans would hold more than 1/N of the backlog, which is 85% of what the process clears in 15 minutes
     Then its spans past that share go to Presidio as busy with the detail backlog, before any call
     But an organization with no span on the slots may admit one span over its share when it fits the backlog
     And another of those organizations' next span is answered by the model within its 15 minutes, even while two others flood
-    But with no other organization seen within 15 minutes, one organization may use the whole backlog
+    But with no other organization's span on the slots, one organization may use the whole backlog
+    And spans other organizations sent lately that already ended never cap it, so idle slots shed no span that fits
 
   @unit
   Scenario: A waiting span is shed at its first turn when the spans before it took longer than estimated
