@@ -6,6 +6,7 @@
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import { EventSourcing } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
@@ -44,8 +45,21 @@ function worker() {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
-        signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },
+        signUp: {
+          mode: "open",
+          allowedDomains: [],
+          adminEmails: [],
+          disposableEmails: undefined,
+          screening: undefined,
+          screeningModel: undefined,
+          screeningPromptProject: undefined,
+          companySeriesWindowHours: 48,
+          companySeriesMinMatches: 2,
+          runnerGate: true,
+          restrictEmailAliases: false,
+        },
         publicBaseUrl: undefined,
+        gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },
         isSaas: false,
       },
     })
@@ -56,6 +70,7 @@ function worker() {
         getActivePlan: async () => createApiFixture<Plan>({ maxMembers: 50, maxMembersLite: 10 }),
       }),
       identity: createApiFixture<IdentityApi>(),
+      licensing: createApiFixture<LicensingApi>(),
       notification: createApiFixture<NotificationService>(),
       role: createApiFixture<RoleApi>(),
       user: createApiFixture<UserApi>({ getProfiles: async () => [] }),

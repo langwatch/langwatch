@@ -227,7 +227,7 @@ func ResolveEndUser(ctx context.Context, call *Call) string {
 		}
 		return customertracebridge.DecisionsEndUserIDFromBody(call.Request.Body)
 	case domain.RequestTypePassthrough, domain.RequestTypeTranscription,
-		domain.RequestTypeRealtimeSession:
+		domain.RequestTypeRealtimeSession, domain.RequestTypeSystemOne:
 		// Passthrough carries a provider-native body shape, transcription is
 		// multipart form, not JSON, and a session mint declares a socket
 		// rather than a completion: none exposes the OpenAI `user` field

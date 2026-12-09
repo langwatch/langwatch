@@ -388,6 +388,11 @@
           "name": "AccountLimitedUntil",
           "type": "Nullable(DateTime64(3))",
           "comment": ""
+        },
+        {
+          "name": "Attributes",
+          "type": "Map(LowCardinality(String), String)",
+          "comment": ""
         }
       ]
     },
@@ -7014,6 +7019,58 @@
         {
           "name": "_retention_days",
           "type": "UInt16",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "name": "trace_removals",
+      "engine": "ReplacingMergeTree",
+      "sortingKey": "TenantId, TraceId, State",
+      "columns": [
+        {
+          "name": "TenantId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "TraceId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "State",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "OccurredAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "RemovedAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "RemovedByUserId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "EraseAt",
+          "type": "Nullable(DateTime64(3))",
+          "comment": ""
+        },
+        {
+          "name": "RequestId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "UpdatedAt",
+          "type": "DateTime64(3)",
           "comment": ""
         }
       ]

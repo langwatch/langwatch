@@ -4,7 +4,44 @@ import {
   modelCostEstimateInputSchema,
   type ModelCostEstimateInput,
   type ModelCostRate,
+  type ModelCostRateTier,
 } from "./model-provider.ts";
+
+/** The rate tiers leave base: everything but the tier list itself. */
+type BaseRate = Omit<ModelCostRate, "tiers">;
+
+/**
+ * The rates one call is priced at: the base rate overlaid by the highest tier its prompt passes.
+ * Spec: modules/model-provider/specs/model-price-long-context-tiers.feature
+ */
+function rateForPromptSize({
+  rate,
+  promptTokens,
+}: {
+  rate: ModelCostRate;
+  promptTokens: number;
+}): BaseRate {
+  const { tiers, ...base } = rate;
+  const tier = (tiers ?? []).reduce<ModelCostRateTier | undefined>(
+    (highest, candidate) =>
+      promptTokens > candidate.promptTokensAbove &&
+      (!highest || candidate.promptTokensAbove > highest.promptTokensAbove)
+        ? candidate
+        : highest,
+    undefined,
+  );
+  if (!tier) return base;
+  return {
+    ...base,
+    inputCostPerToken: tier.inputCostPerToken ?? base.inputCostPerToken,
+    outputCostPerToken: tier.outputCostPerToken ?? base.outputCostPerToken,
+    cacheReadCostPerToken: tier.cacheReadCostPerToken ?? base.cacheReadCostPerToken,
+    cacheCreationCostPerToken: tier.cacheCreationCostPerToken ?? base.cacheCreationCostPerToken,
+    cacheCreation1hCostPerToken:
+      tier.cacheCreation1hCostPerToken ?? base.cacheCreation1hCostPerToken,
+    inputAudioCostPerToken: tier.inputAudioCostPerToken ?? base.inputAudioCostPerToken,
+  };
+}
 
 const ATTR = {
   cacheReadTokens: "gen_ai.usage.cache_read.input_tokens",
@@ -64,8 +101,19 @@ export const computeCost = (input: {
   audioSeconds?: number;
   /** Web search tool calls, each billed a flat rate on top of the tokens. */
   webSearchRequests?: number;
+  /** One call's prompt size when the counts sum calls sharing a tier; 0 prices base. */
+  promptTokensForTier?: number;
 }): number | undefined => {
-  const rate = input.rate;
+  const cacheWrite1h = Math.max(0, input.cacheCreation1hTokens);
+  const cacheWriteTotal = Math.max(Math.max(0, input.cacheCreationTokens), cacheWrite1h);
+  const promptTokens =
+    input.promptTokensForTier ??
+    input.inputTokens +
+      input.cacheReadTokens +
+      cacheWriteTotal +
+      input.inputAudioTokens +
+      (input.inputImageTokens ?? 0);
+  const rate = rateForPromptSize({ rate: input.rate, promptTokens });
   const hasAnyRate =
     !!rate.inputCostPerToken ||
     !!rate.outputCostPerToken ||
@@ -88,8 +136,6 @@ export const computeCost = (input: {
   const cacheReadRate = rate.cacheReadCostPerToken ?? inputRate;
   const cacheCreationRate = rate.cacheCreationCostPerToken ?? inputRate;
   const cacheCreation1hRate = rate.cacheCreation1hCostPerToken ?? cacheCreationRate;
-  const cacheWrite1h = Math.max(0, input.cacheCreation1hTokens);
-  const cacheWriteTotal = Math.max(Math.max(0, input.cacheCreationTokens), cacheWrite1h);
 
   // One billing unit per rate: a span can report tokens, characters and a duration at once,
   // and pricing more than one of them charges the same request twice. Tokens win, then
@@ -370,6 +416,9 @@ export const estimateModelCost = (
         outputImageTokens,
         inputCharacters,
         audioSeconds,
+        ...(parsed.promptTokensForTier === undefined
+          ? {}
+          : { promptTokensForTier: parsed.promptTokensForTier }),
       }) ?? 0)
     : 0;
   if (computed > 0) return computed;

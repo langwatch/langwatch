@@ -23,6 +23,7 @@ import {
   type StoredObjectFileViewPermission,
   type StoredObjectHead,
   type StoredObjectReadUrl,
+  type StoredObjectProjectId,
   type StoredObjectReadUrlInput,
   type StoredObjectMetadata,
   type StoredObjectOwnerResolver,
@@ -389,6 +390,15 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
 
   deleteOwnedBy(input: { projectId: string }): Promise<DeleteProjectStoredObjectsResult> {
     return this.#storage.deleteOwnedBy(input);
+  }
+
+  deleteOwnerObjects(input: {
+    projectId: StoredObjectProjectId;
+    ownerKind: string;
+    ownerIds: readonly string[];
+  }): Promise<{ deletedObjects: number }> {
+    const { projectId, ...owners } = input;
+    return this.#retention.deleteOwnerObjects({ tenantId: projectId, ...owners });
   }
 
   linkUnownedObjects(

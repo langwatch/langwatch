@@ -1,5 +1,5 @@
 import { LEGACY_PROJECT_KEY_SCOPE_FLAGS } from "@langwatch/api-key-contract";
-import type { Entitlements } from "@langwatch/api/access";
+import type { Entitlements, ReviewSubject } from "@langwatch/api/access";
 import type { ApiDoor, RestCaller, RestIdentity } from "@langwatch/api/hosting";
 import {
   ForbiddenError,
@@ -10,7 +10,7 @@ import {
   routeTemplateOf,
 } from "@langwatch/api/rest";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
-import type { AuthApi } from "@langwatch/auth-contract";
+import { AccountUnderReviewError, type AuthApi } from "@langwatch/auth-contract";
 import {
   PermissionDeniedError,
   type Actor,
@@ -64,9 +64,14 @@ export type ApiDoorPeers = Readonly<{
   > &
     ApiRestCredentialPeers["authz"] &
     Pick<AuthzApi, "getScope" | "can" | "authorize" | "authorizeInternal">;
+  /** `isUnderReview` and `isOrganizationUnderReview`: the review hold's answers (ADR-223). */
   organizations: Pick<
     OrganizationApi,
-    "getSettings" | "getOrganizationIdByTeamId" | "findPersonalTeamOwners"
+    | "getSettings"
+    | "getOrganizationIdByTeamId"
+    | "findPersonalTeamOwners"
+    | "isUnderReview"
+    | "isOrganizationUnderReview"
   >;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auditLog: Pick<AuditLogApi, "record">;
@@ -141,7 +146,28 @@ export class ApiDoorService {
       projectKindOf: (projectId) => this.#projectKindOf(projectId),
       authorization: (input) => this.#mintProof(input),
       assertSecondFactor: (input) => this.#assertSecondFactor(input),
+      assertReviewSettled: (input) => this.#assertReviewSettled(input),
     };
+  }
+
+  /**
+   * The review hold: a gated declaration waits until organization accepts the account. A credential
+   * mint asks it fail-closed, so a review that cannot be read holds it; a declaration that runs
+   * code asks it with the runner gate (ADR-223 decision 3).
+   */
+  async #assertReviewSettled(subject: ReviewSubject): Promise<void> {
+    const { organizations } = this.#peers;
+    const failClosed = subject.failClosed === true;
+    const runsCode = subject.runsCode === true;
+    const held =
+      "userId" in subject
+        ? await organizations.isUnderReview({ userId: subject.userId, failClosed, runsCode })
+        : await organizations.isOrganizationUnderReview({
+            organizationId: subject.organizationId,
+            failClosed,
+            runsCode,
+          });
+    if (held) throw new AccountUnderReviewError();
   }
 
   /** A project's kind, read with its scope (ADR-177); an unknown project has none. */

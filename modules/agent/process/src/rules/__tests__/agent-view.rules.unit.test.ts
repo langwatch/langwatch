@@ -1,12 +1,14 @@
 /**
  * @see specs/experiments-v3/workflow-agent-target-fields.feature
  * @see specs/scenarios/scenario-run-parameters.feature
+ * @see modules/agent/specs/scenario-connector-agent.feature
  */
 import { describe, expect, it } from "vitest";
 
 import { agentFixture } from "../../app/__tests__/agent.fixture.ts";
 import {
   agentWithResolvedFields,
+  declaredAgentFixtureTypes,
   declaredAgentParameters,
   runParametersKeepingStored,
 } from "../agent-view.rules.ts";
@@ -116,6 +118,24 @@ describe("declaredAgentParameters", () => {
     });
   });
 
+  describe("given a stored entry whose default is a fixture", () => {
+    /** @scenario "An authored agent's stored fixture default hides only that entry" */
+    it.each([
+      { shape: "an entity list", defaultValue: [{ name: "Anna" }] },
+      { shape: "a single entity", defaultValue: { name: "Acme" } },
+    ])("drops the entry holding $shape and keeps the rest", ({ defaultValue }) => {
+      expect(
+        declaredAgentParameters({
+          type: "connector",
+          config: {
+            call: CALL_BLOCK,
+            runParameters: [{ name: "customers", defaultValue }, WORLD],
+          },
+        }),
+      ).toEqual([WORLD]);
+    });
+  });
+
   describe("given a connected agent declaring past the scenario's limits", () => {
     /** @scenario "A connected agent's stored declarations are read as stored" */
     it("still declares a parameter with a 501 character description", () => {
@@ -163,6 +183,41 @@ describe("runParametersKeepingStored", () => {
       const incoming = { call: CALL_BLOCK, secretNames: [], runParameters: [] };
 
       expect(runParametersKeepingStored({ stored, incoming })).toEqual(incoming);
+    });
+  });
+});
+
+describe("declaredAgentFixtureTypes", () => {
+  const users = {
+    name: "users",
+    list: true,
+    schema: { type: "object", properties: { role: { type: "string", default: "MEMBER" } } },
+  };
+
+  describe("given a stored connector config with readable, unreadable, repeated and clashing types", () => {
+    /** @scenario "A connector's declared fixture types are read per entry" */
+    it("returns only the readable one", () => {
+      const config = {
+        call: { language: "python", code: "def execute(input):\n    return {}\n" },
+        runParameters: [{ name: "world" }],
+        fixtureTypes: [
+          users,
+          { name: "broken", list: "yes", schema: { type: "object" } },
+          { ...users, description: "a second users" },
+          { name: "world", list: false, schema: { type: "object" } },
+        ],
+      };
+
+      expect(declaredAgentFixtureTypes({ type: "connector", config })).toEqual([users]);
+    });
+  });
+
+  describe("given an agent that is not a connector", () => {
+    /** @scenario "A connector's declared fixture types are read per entry" */
+    it("declares none, whatever its config holds", () => {
+      expect(
+        declaredAgentFixtureTypes({ type: "code", config: { fixtureTypes: [users] } }),
+      ).toEqual([]);
     });
   });
 });

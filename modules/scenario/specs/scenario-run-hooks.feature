@@ -195,6 +195,79 @@ Feature: Scenario run hooks: setup and teardown
       When the run is read from the simulation runs API
       Then the response has no hooks field
 
+  # Hook state is whatever the agent returns, so the run reads it generically: JSON for all of it,
+  # a "Created" list for the entities in it, and one summary line for a teardown that succeeded.
+  Rule: How a run shows the state its hooks returned
+
+    @integration
+    Scenario: Setup's state shows as JSON you can fold and copy
+      Given a setup that returns the state { "project": { "id": "project_1", "name": "Langy test" }, "traces": ["trace_1", "trace_2"] }
+      When the run is opened
+      Then "State at start" shows that state as indented JSON
+      And every non-empty object and array in it has a fold toggle
+      And folding "project" hides its fields
+      And copying puts the state on the clipboard as JSON indented by two spaces
+
+    @integration
+    Scenario: A long string in the state shows in full
+      Given a setup that returns a state holding a 250-character string
+      When the run is opened
+      Then "State at start" shows all 250 characters of it
+
+    @integration
+    Scenario: Teardown's returned object shows as JSON you can fold and copy
+      Given a teardown that returns { "archivedProjects": ["project_1"], "errors": [] }
+      When the run is opened
+      Then "Returned by teardown" shows that object as indented JSON
+      And copying puts the object on the clipboard as JSON indented by two spaces
+
+    @unit
+    Scenario: Setup's entities are the top-level objects with an id, or lists of them
+      Given a setup state with a project that has an id and a name, a list of two traces that have ids and no names, a list of plain strings and a count
+      When its created entities are read
+      Then there is one entity for the project, named by its name, and one for each trace, named by its id
+      And each entity's type is the key it came under
+      And the plain strings and the count are not entities
+
+    @unit
+    Scenario: A created entity links only to an http or https url
+      Given entities whose url is https, http, "javascript:" and missing
+      When their created entities are read
+      Then only the https and http entities carry a link
+
+    @integration
+    Scenario: Setup lists what it created, linking in a new tab
+      Given a setup whose state holds a project with an https url and a list of two traces without one
+      When the run is opened
+      Then "Created" lists the project and the two traces, one row each
+      And only the project's row is a link, and it opens in a new tab
+
+    @integration
+    Scenario: Setup that created no entities shows no "Created" list
+      Given a setup that returns the state { "order_id": "42" }
+      When the run is opened
+      Then the Setup band shows no "Created" list
+
+    @unit
+    Scenario: A teardown's returned object sums up in one line
+      Given a teardown that returns { "archivedProjects": ["p1"], "keptTraces": [5 ids], "errors": [], "note": "done" }
+      When its summary is read
+      Then the summary reads "archivedProjects 1 · keptTraces 5 · errors 0 · note"
+
+    @integration
+    Scenario: Only a teardown that succeeded shows the summary line
+      Given a teardown that returned { "keptTraces": ["trace_1", "trace_2"] } and succeeded
+      When the run is opened
+      Then the Teardown band shows "keptTraces 2" above "Returned by teardown"
+      And a teardown that failed shows no summary line
+
+    @integration
+    Scenario: A state over 64 KiB shows the note and no JSON
+      Given a setup whose state was over 64 KiB
+      When the run is opened
+      Then the Setup band shows "The state was over 64 KiB, so the run keeps no copy of it."
+      And it shows no state JSON and no "Created" list
+
   Rule: Timeouts
 
     @unit
@@ -362,10 +435,10 @@ Feature: Scenario run hooks: setup and teardown
       And its reply is the agent's answer
 
     @unit
-    Scenario: Every connector block gets the run, the parameters, the fixture rows and its idempotency key
-      Given a run with the parameter persona "gold" and a fixtures dataset of two rows
+    Scenario: Every connector block gets the run, the parameters and its idempotency key
+      Given a run with the parameter persona "gold"
       When the setup, call and teardown blocks are called
-      Then each receives the run ids, the parameters, both rows and the key "<scenarioRunId>:<attemptId>:<kind>", the call block with ":<turn>" added
+      Then each receives the run ids, the parameters and the key "<scenarioRunId>:<attemptId>:<kind>", the call block with ":<turn>" added
       And teardown receives the state setup returned
 
     @unit
@@ -544,20 +617,6 @@ Feature: Scenario run hooks: setup and teardown
       And no secret is read
 
     @unit
-    Scenario: A connector agent whose fixtures are over 64 KiB fails setup before any block runs
-      Given a connector agent whose fixtures dataset is over 64 KiB
-      When the run is prepared and started
-      Then setup records "failed" naming the cap
-      And the code runner is not called
-
-    @unit
-    Scenario: Fixtures over 64 KiB are refused without loading the rest of the dataset
-      Given a fixtures dataset whose first page of rows already passes 64 KiB
-      When the run is prepared
-      Then the run carries a refusal naming the cap
-      And no later page of rows is read
-
-    @unit
     Scenario: A refused connector records its teardown as not run
       Given a connector agent with a teardown block that is refused before it runs
       When a scenario runs against it
@@ -607,12 +666,6 @@ Feature: Scenario run hooks: setup and teardown
       Given a finished run on a connected agent and no target remembered for the scenario
       When the person presses "Run again" on the run
       Then the run modal opens with no target chosen
-
-    @unit
-    Scenario: A connector agent whose fixtures dataset was deleted fails setup before any block runs
-      Given a connector agent whose fixtures dataset no longer exists
-      When the run is prepared
-      Then the run carries a refusal saying the dataset no longer exists
 
     @integration
     Scenario: A secret in a connector block's error is scrubbed
@@ -673,15 +726,16 @@ Feature: Scenario run hooks: setup and teardown
       When a scenario runs against it
       Then the run is routed to the Node child
 
-    # The owner has not decided the defaults (ADR-194, open questions), so the flag is off everywhere.
+    # The owner released connectors to everyone (Drew, #scenario, 4 Dec 2026): the flag is on by
+    # default everywhere and stays only as an operator's kill switch.
     @unit
-    Scenario: The connector release flag is off by default on every deployment
+    Scenario: The connector release flag is on by default on every deployment
       Given the product flag release_scenario_connector_steps
-      Then its default is off
+      Then its default is on, on cloud and on a self-hosted install
 
     @unit
-    Scenario: Without the release flag a connector agent runs no block and is not scored
-      Given a project without release_scenario_connector_steps
+    Scenario: With the release flag switched off a connector agent runs no block and is not scored
+      Given an operator switched release_scenario_connector_steps off for the project
       And a connector agent with only a call block
       When a scenario runs against it
       Then setup records "failed" with "Connector steps are not released for this project yet."
@@ -707,3 +761,327 @@ Feature: Scenario run hooks: setup and teardown
       Given a deployment that refuses private and metadata addresses
       When a connector block calls a metadata address
       Then the call is refused
+
+  # Decided 2 Dec 2026 (decision record scenario-params-as-fixtures): setup params are test
+  # fixtures keyed by entity type, with explicit {"$ref"} links. There is no mode or world switch
+  # param; a different world is a different scenario. LangWatch validates the fixtures and passes
+  # them through unchanged; only the connector's setup knows the real ids, so it resolves the refs.
+  Rule: Fixture parameters
+
+    @unit
+    Scenario: A parameter value can be a fixture: one entity object or a list of them
+      Given a run with the parameters customers [{"name": "Anna", "loyalty_tier": "gold"}] and project {}
+      When the run's parameters are resolved
+      Then both values are kept as they were sent
+
+    @unit
+    Scenario: A scenario carries its own fixtures as parameter defaults
+      Given a scenario that declares customers with the default [{"name": "Anna"}]
+      When it runs with no supplied values
+      Then the run's parameters hold customers [{"name": "Anna"}]
+
+    @unit
+    Scenario: A scalar parameter still runs as before
+      Given a scenario that declares loyalty_tier with the default "gold"
+      When it runs with no supplied values
+      Then the run's parameters hold loyalty_tier "gold"
+
+    @unit
+    Scenario Outline: A fixture value that is not entities is refused before the run is scheduled
+      Given a run whose parameter customers is <value>
+      When its values are read
+      Then they are refused
+
+      Examples:
+        | value              |
+        | [1, 2]             |
+        | ["Anna"]           |
+        | [[{"name":"Anna"}]] |
+        | [null]             |
+
+    @unit
+    Scenario: All parameter values together are capped at 64 KiB
+      Given a run whose parameters serialize to more than 65,536 bytes
+      When its values are read
+      Then they are refused with "Parameter values are limited to 65536 bytes in total"
+
+    @unit
+    Scenario: Fixture defaults that pass 64 KiB together refuse the run before it is scheduled
+      Given a scenario whose fixture defaults serialize to more than 65,536 bytes
+      When it runs with no supplied values
+      Then the run is refused with scenario_parameter_values_too_large before any job is scheduled
+
+    @unit
+    Scenario: Fixture defaults that pass 64 KiB together are refused when the scenario is saved
+      Given a scenario whose fixture defaults serialize to more than 65,536 bytes
+      When it is created or updated
+      Then the save is refused with scenario_parameter_values_too_large and nothing is stored
+
+    @integration
+    Scenario: Restoring a version whose fixture defaults pass 64 KiB together is refused
+      Given an earlier version of a scenario whose fixture defaults serialize to more than 65,536 bytes
+      When that version is restored
+      Then the restore is refused with scenario_parameter_values_too_large and nothing is stored
+      And a version whose defaults fit the cap restores
+
+    @unit
+    Scenario: A fixture nested more than 32 levels deep is refused before it is read
+      Given a run whose parameter project nests 33 levels of objects and lists
+      When its values are read, by the platform or by the runner
+      Then they are refused with "A fixture nests at most 32 levels of objects and lists"
+      And a fixture nested thousands of levels deep is refused the same way
+
+    @unit
+    Scenario Outline: A $ref must be exactly one path to a field of an entity
+      Given a run whose order fixture has the customerId <ref>
+      When its values are read
+      Then they are refused as a malformed $ref
+
+      Examples:
+        | ref                                         |
+        | {"$ref": "customers[0]"}                    |
+        | {"$ref": "customers[-1].id"}                |
+        | {"$ref": "customers[0].id.extra"}           |
+        | {"$ref": 3}                                 |
+        | {"$ref": "customers[0].id", "note": "x"}    |
+
+    @unit
+    Scenario: A bare string that looks like a path is a plain value, not a reference
+      Given a run whose order fixture has the customerId "customers[0].id"
+      When the run's parameters are resolved
+      Then the value is passed on as the text "customers[0].id"
+
+    @unit
+    Scenario: A $ref to an earlier entity is passed through unresolved
+      Given a run with customers [{"name": "Anna"}] then orders [{"customerId": {"$ref": "customers[0].id"}}]
+      When the run's parameters are resolved
+      Then orders keeps the object {"$ref": "customers[0].id"}
+
+    @unit
+    Scenario: A $ref may point at an earlier item of the same list
+      Given a run with customers [{"name": "Anna"}, {"referredBy": {"$ref": "customers[0].id"}}]
+      When the run's parameters are resolved
+      Then the run carries no refusal
+
+    @unit
+    Scenario: A $ref to a single-object fixture names no index
+      Given a run with project {} then users [{"projectId": {"$ref": "project.id"}}]
+      When the run's parameters are resolved
+      Then the run carries no refusal
+
+    @unit
+    Scenario Outline: A $ref that does not point at an earlier entity refuses the run
+      Given a run with customers [{"name": "Anna"}] then orders [{"customerId": <ref>}]
+      When the run's parameters are resolved
+      Then the run is refused with scenario_parameter_fixture_invalid naming <ref>
+
+      Examples:
+        | ref                              |
+        | {"$ref": "customers[1].id"}      |
+        | {"$ref": "orders[0].id"}         |
+        | {"$ref": "refunds[0].id"}        |
+        | {"$ref": "customers.id"}         |
+        | {"$ref": "loyalty_tier.id"}      |
+
+    @unit
+    Scenario: A $ref to an entity that comes later refuses the run
+      Given a run with orders [{"customerId": {"$ref": "customers[0].id"}}] then customers [{"name": "Anna"}]
+      When the run's parameters are resolved
+      Then the run is refused with scenario_parameter_fixture_invalid
+
+    @unit
+    Scenario: The fixtures reach every connector block as params, unchanged
+      Given a run with customers and orders fixtures, orders holding a $ref
+      When the setup, call and teardown blocks are called
+      Then each block's params hold the fixtures as the run resolved them, the $ref included
+
+    # A connected agent's params are JSON scalars on the wire, so its fixtures travel in run.fixtures.
+    @unit
+    Scenario: A connected agent's calls with a fixture parameter are accepted by the relay
+      Given a connected agent and a run with the parameters loyalty_tier "gold" and customers [{"name": "Anna"}]
+      When the child sends setup, a turn and teardown
+      Then the relay's call schema accepts each call
+
+    @unit
+    Scenario: A connected agent's hooks and turns receive the fixtures in run.fixtures
+      Given a connected agent and a run with the parameters loyalty_tier "gold" and customers [{"name": "Anna"}]
+      When the child sends setup, a turn and teardown
+      Then each call's run.fixtures holds customers [{"name": "Anna"}]
+      And each call's params hold loyalty_tier "gold" and no customers
+
+    @unit
+    Scenario: The Go runner sends a connected agent's fixtures in run.fixtures
+      Given a connected agent and a run with the parameters loyalty_tier "gold", customers [{"name": "Anna"}] and project {}
+      When the Go runner sends a turn
+      Then the call's params hold only loyalty_tier "gold"
+      And its run.fixtures holds customers and project
+
+    @unit
+    Scenario: The call run carries fixtures of entity objects and refuses any other value
+      Given a call envelope whose run.fixtures holds customers [{"name": "Anna"}] and project {}
+      When the envelope is read
+      Then the fixtures are kept as they were sent
+      And a run.fixtures value that is a scalar or a list of scalars is refused
+      And a run.fixtures value nested more than 32 levels deep is refused, however deep it goes
+
+    @unit
+    Scenario: A connected agent's setup reads the fixtures from run.fixtures
+      Given an agent connected with the Python or TypeScript SDK
+      When a setup call arrives whose run carries customers with a $ref and project {}
+      Then setup reads them from run.fixtures unchanged, the $ref unresolved
+      And its scalar parameters arrive as before
+
+    # The connector's own code resolves refs and fills defaults; LangWatch never calls its API.
+    # Shown in docs/agent-testing/scenario-connector.mdx and exercised by the Python example's
+    # tests in sdks/python/examples/scenario-test-data; no platform test binds it.
+    @integration @unimplemented
+    Scenario: Setup returns the same shape with defaults and real ids filled in
+      Given a connector whose setup creates each fixture in parameter order with its own factory
+      When setup runs with customers [{"name": "Anna"}] and orders [{"customerId": {"$ref": "customers[0].id"}}]
+      Then setup returns {"state": {"customers": [{"id": ..., "name": "Anna", ...}], "orders": [{"id": ..., "customerId": <Anna's id>, ...}]}}
+      And teardown deletes the orders, then the customers, and may return counts such as {"deleted": {"orders": 1, "customers": 1}}
+
+  # A test runner runs the user's own setup and teardown and reports them; the SDK never runs hooks.
+  Rule: Hooks reported through the public events route
+
+    @unit
+    Scenario: The public route accepts a hooks event with the base fields and the hooks
+      Given a scenario event of type SCENARIO_HOOKS_RECORDED with a batch run id, scenario id, scenario run id, timestamp and hooks
+      When it is posted to /api/scenario-events
+      Then the event is accepted
+      And the answer is the same as for any other scenario event
+
+    @unit
+    Scenario: A hooks event is recorded through the same path as a platform run's hooks
+      Given an accepted SCENARIO_HOOKS_RECORDED event
+      When the ingest handler dispatches it
+      Then the run's hooks are recorded with the same command a platform run uses
+      And the run keeps its status, its verdict and its finish time
+
+    @unit
+    Scenario: A hooks event carries each hook's status, duration, trace, state, returned object and error
+      Given a hooks event whose setup returned the state user_id "u_42" and whose teardown failed with an error
+      When it is recorded
+      Then the run holds the setup's status, duration, trace id and state
+      And the teardown's status, duration and error
+
+    @integration @unimplemented
+    Scenario: A run reported by a test runner shows its Setup and Teardown bands
+      Given a run created by a test runner and a hooks event with a setup state and a passing teardown
+      When the run is opened on the run page
+      Then the Setup band shows the state "u_42"
+      And the Teardown band shows its duration
+
+    @unit
+    Scenario: Sending hooks again for the same run replaces the earlier record
+      Given a run with a recorded hooks event whose teardown is "ok"
+      When a second hooks event for the same run says the teardown "failed"
+      Then the run holds only the second record
+      And the run page reads "Teardown failed"
+
+    @unit
+    Scenario: Two hooks events with the same timestamp and different hooks: the later one replaces the earlier
+      Given a run with a recorded hooks event whose teardown is "ok"
+      When a second hooks event for the same run, with the same timestamp, says the teardown "failed"
+      And it is written in a later millisecond than the first
+      Then the two events are kept apart in the event log
+      And the run holds only the second record
+      # Two writes in the same millisecond sort by their random event ids: which one the run
+      # holds is not settled.
+
+    @unit
+    Scenario: An identical hooks event sent twice is recorded once
+      Given a hooks event that was accepted
+      When the same event is sent again unchanged
+      Then the event log keeps one hooks event for it
+
+    @unit
+    Scenario: A run whose setup failed and that has no verdict is not scored
+      Given a hooks event whose setup is "failed" with an error, for a run with no verdict
+      When it is recorded
+      Then the run shows "Not scored" and the setup error
+      And it is left out of the batch pass rate
+
+    @unit
+    Scenario: A failed teardown keeps the verdict the run already reached
+      Given a run that finished with the verdict "success"
+      When a hooks event reports the teardown "failed" with an error
+      Then the verdict is still success
+      And the run shows the teardown error and "Test data may be left behind."
+
+    @unit
+    Scenario: A hooks event with only a teardown is accepted
+      Given a hooks event that names a teardown and no setup
+      When it is posted
+      Then the event is accepted
+      And the run shows no Setup band
+
+    @unit
+    Scenario: A hooks event with an unknown hook status is refused
+      Given a hooks event whose setup status is "exploded"
+      When it is posted to /api/scenario-events
+      Then the answer is 422 with the code validation_error
+      And nothing is recorded for the run
+
+    @unit
+    Scenario: A hooks event without hooks is refused
+      Given a SCENARIO_HOOKS_RECORDED event with no hooks field
+      When it is posted
+      Then the answer is 422 with the code validation_error
+
+    @unit
+    Scenario: A hooks event with a negative duration is refused
+      Given a hooks event whose setup durationMs is -1
+      When it is posted
+      Then the answer is 422 with the code validation_error
+
+    @unit
+    Scenario: A hooks event without the base fields is refused
+      Given a SCENARIO_HOOKS_RECORDED event with no scenarioRunId
+      When it is posted
+      Then the answer is 422 with the code validation_error
+
+    @unit
+    Scenario: A hooks event for a project past its monthly usage limit is refused
+      Given an organization that spent its monthly allowance
+      When a hooks event is posted for one of its projects
+      Then the event is refused with ERR_PLAN_LIMIT and status 402
+      And no hooks are recorded
+
+    @unit
+    Scenario: A hooks event that arrives before the run started is recorded, and the later run-started event fills the run
+      Given a hooks event for a scenario run id no earlier event created
+      When it is posted, and the run's started event is posted after it
+      Then both are accepted
+      And the run holds the hooks and the started event's fields and metadata
+      And its metadata matches what the two events give in the other order
+
+    @unit
+    Scenario: A hook error longer than the record keeps is cut
+      Given a hooks event whose setup error is longer than 1000 characters
+      When it is recorded
+      Then the record keeps the first 1000 characters of the error
+
+    @unit
+    Scenario: Hook state over the cap is cut and marked
+      Given a hooks event whose setup state is over 64 KiB
+      When it is recorded
+      Then the record marks the state as too large and keeps no partial copy
+
+    @unit
+    Scenario Outline: The event types sent before the hooks event are accepted unchanged
+      Given a <type> event with the fields it had before
+      When it is posted to /api/scenario-events
+      Then the event is accepted and handled as before
+
+      Examples:
+        | type                      |
+        | SCENARIO_RUN_STARTED      |
+        | SCENARIO_MESSAGE_SNAPSHOT |
+        | SCENARIO_RUN_FINISHED     |
+
+    @unit
+    Scenario: The route keeps its API version when the hooks event is added
+      Given the public scenario events route
+      Then it is still served under the same management API version
+      And an unknown event type is still refused with 422 validation_error

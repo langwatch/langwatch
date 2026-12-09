@@ -4,7 +4,7 @@ import { Button, HStack, Icon, Text } from "@langwatch/design-system/primitives"
 import { ShortcutHint, shortcutAriaKeys } from "@langwatch/design-system/shortcut-hint";
 import { toaster } from "@langwatch/design-system/toaster";
 import { MoreVertical } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   LuBraces,
   LuCopy,
@@ -30,10 +30,17 @@ import {
   useUnpinTrace,
 } from "../../../../../behavior/writes/use-trace-writes.ts";
 import { useConversationTurns } from "../../../../../features/conversation/behavior/use-conversation-turns.ts";
+import { useCanRemoveTraces } from "../../../../../features/removal/behavior/use-trace-removal.ts";
+import { RemoveMenuItems } from "../../../../../features/removal/ui/blocks/remove-menu-items.tsx";
+import {
+  type RemoveDialogMode,
+  RemoveTracesDialogs,
+} from "../../../../../features/removal/ui/sections/remove-traces-dialogs.tsx";
 import {
   drawerShortcut,
   RAW_JSON_SHORTCUT,
 } from "../../../../../features/trace-drawer/behavior/trace-drawer-shortcut-table.ts";
+import { useDrawerProjectId } from "../../../../../features/trace-drawer/behavior/use-drawer-project-id.ts";
 import { isPreviewTraceId } from "../../../../../model/preview-trace-id.ts";
 import { showErrorToast } from "../../../errors/index.ts";
 
@@ -58,6 +65,8 @@ interface TraceOverflowMenuProps {
    * action is absent rather than shown and refused.
    */
   readOnly?: boolean;
+  /** After the trace is archived or filed for erasure: the drawer closes. */
+  onRemoved?: () => void;
 }
 
 /**
@@ -108,6 +117,7 @@ export function TraceOverflowMenu({
   pinned,
   onTogglePinned,
   readOnly = false,
+  onRemoved,
 }: TraceOverflowMenuProps) {
   const { openDrawer } = useDrawer();
   const { project } = useOrganizationTeamProject();
@@ -122,6 +132,12 @@ export function TraceOverflowMenu({
   // what a trace looks like, so a pass over one could never be saved.
   const canEditTrace =
     !readOnly && !isPreviewTraceId(traceId) && traceHost.hasPermission("annotations:update");
+
+  const canRemove = useCanRemoveTraces();
+  const drawerProjectId = useDrawerProjectId();
+  const [removeMode, setRemoveMode] = useState<RemoveDialogMode>(null);
+  // A sample preview trace exists only on the page, so there is nothing to remove.
+  const showRemove = !readOnly && !isPreviewTraceId(traceId);
 
   const handleEditTrace = useCallback(() => enterTraceEditMode(traceId), [traceId]);
 
@@ -148,143 +164,163 @@ export function TraceOverflowMenu({
   }, [dejaViewHref]);
 
   return (
-    <Menu.Root positioning={{ placement: "bottom-end" }}>
-      <Menu.Trigger asChild>
-        <Button
-          size="xs"
-          variant="ghost"
-          aria-label="More actions"
-          data-testid="trace-overflow-menu"
-        >
-          <Icon as={MoreVertical} boxSize={3.5} />
-        </Button>
-      </Menu.Trigger>
-      <Menu.Content minWidth="240px">
-        <Menu.Item
-          value="copy"
-          onClick={onCopyTraceId}
-          aria-keyshortcuts={shortcutAriaKeys(COPY_ID_SHORTCUT)}
-        >
-          <HStack gap={2}>
-            <Icon as={LuCopy} boxSize={3.5} />
-            <Text>Copy trace ID</Text>
-          </HStack>
-          <Menu.ItemCommand>
-            <ShortcutHint shortcut={COPY_ID_SHORTCUT} decorative />
-          </Menu.ItemCommand>
-        </Menu.Item>
-
-        {onFindSimilar && (
-          <Menu.Item value="find-similar" onClick={onFindSimilar}>
-            <HStack gap={2}>
-              <Icon as={LuScanSearch} boxSize={3.5} />
-              <Text>Find similar traces</Text>
-            </HStack>
-          </Menu.Item>
-        )}
-
-        <Menu.Separator />
-
-        <Menu.Item value="add-trace" onClick={handleAddTrace}>
-          <HStack gap={2}>
-            <Icon as={LuDatabase} boxSize={3.5} />
-            <Text>Add trace to dataset</Text>
-          </HStack>
-        </Menu.Item>
-
-        {hasConversation && (
-          <Menu.Item value="add-conversation" onClick={handleAddConversation}>
-            <HStack gap={2}>
-              <Icon as={LuMessagesSquare} boxSize={3.5} />
-              <Text>Add conversation to dataset</Text>
-            </HStack>
-            <Menu.ItemCommand>{conversationTraceIds.length} turns</Menu.ItemCommand>
-          </Menu.Item>
-        )}
-
-        {canQueueForAnnotation && (
+    <>
+      <Menu.Root positioning={{ placement: "bottom-end" }}>
+        <Menu.Trigger asChild>
+          <Button
+            size="xs"
+            variant="ghost"
+            aria-label="More actions"
+            data-testid="trace-overflow-menu"
+          >
+            <Icon as={MoreVertical} boxSize={3.5} />
+          </Button>
+        </Menu.Trigger>
+        <Menu.Content minWidth="240px">
           <Menu.Item
-            value="add-to-annotation-queue"
-            onClick={onAddToAnnotationQueue}
-            data-testid="trace-overflow-add-to-annotation-queue"
+            value="copy"
+            onClick={onCopyTraceId}
+            aria-keyshortcuts={shortcutAriaKeys(COPY_ID_SHORTCUT)}
           >
             <HStack gap={2}>
-              <Icon as={LuListPlus} boxSize={3.5} />
-              <Text>Add to annotation queue</Text>
+              <Icon as={LuCopy} boxSize={3.5} />
+              <Text>Copy trace ID</Text>
             </HStack>
+            <Menu.ItemCommand>
+              <ShortcutHint shortcut={COPY_ID_SHORTCUT} decorative />
+            </Menu.ItemCommand>
           </Menu.Item>
-        )}
 
-        {canEditTrace && (
-          <Menu.Item value="edit-trace" onClick={handleEditTrace}>
+          {onFindSimilar && (
+            <Menu.Item value="find-similar" onClick={onFindSimilar}>
+              <HStack gap={2}>
+                <Icon as={LuScanSearch} boxSize={3.5} />
+                <Text>Find similar traces</Text>
+              </HStack>
+            </Menu.Item>
+          )}
+
+          <Menu.Separator />
+
+          <Menu.Item value="add-trace" onClick={handleAddTrace}>
             <HStack gap={2}>
-              <Icon as={LuPencil} boxSize={3.5} />
-              <Text>Edit trace</Text>
+              <Icon as={LuDatabase} boxSize={3.5} />
+              <Text>Add trace to dataset</Text>
             </HStack>
           </Menu.Item>
-        )}
 
-        <Menu.Separator />
+          {hasConversation && (
+            <Menu.Item value="add-conversation" onClick={handleAddConversation}>
+              <HStack gap={2}>
+                <Icon as={LuMessagesSquare} boxSize={3.5} />
+                <Text>Add conversation to dataset</Text>
+              </HStack>
+              <Menu.ItemCommand>{conversationTraceIds.length} turns</Menu.ItemCommand>
+            </Menu.Item>
+          )}
 
-        <Menu.Item
-          value="raw-json"
-          onClick={onOpenRawJson}
-          aria-keyshortcuts={shortcutAriaKeys(RAW_JSON_SHORTCUT)}
-        >
-          <HStack gap={2}>
-            <Icon as={LuBraces} boxSize={3.5} />
-            <Text>View raw JSON</Text>
-          </HStack>
-          <Menu.ItemCommand>
-            <ShortcutHint shortcut={RAW_JSON_SHORTCUT} decorative />
-          </Menu.ItemCommand>
-        </Menu.Item>
+          {canQueueForAnnotation && (
+            <Menu.Item
+              value="add-to-annotation-queue"
+              onClick={onAddToAnnotationQueue}
+              data-testid="trace-overflow-add-to-annotation-queue"
+            >
+              <HStack gap={2}>
+                <Icon as={LuListPlus} boxSize={3.5} />
+                <Text>Add to annotation queue</Text>
+              </HStack>
+            </Menu.Item>
+          )}
 
-        {dejaViewHref && (
-          <Menu.Item value="deja-view" onClick={handleOpenDejaView}>
+          {canEditTrace && (
+            <Menu.Item value="edit-trace" onClick={handleEditTrace}>
+              <HStack gap={2}>
+                <Icon as={LuPencil} boxSize={3.5} />
+                <Text>Edit trace</Text>
+              </HStack>
+            </Menu.Item>
+          )}
+
+          <Menu.Separator />
+
+          <Menu.Item
+            value="raw-json"
+            onClick={onOpenRawJson}
+            aria-keyshortcuts={shortcutAriaKeys(RAW_JSON_SHORTCUT)}
+          >
             <HStack gap={2}>
-              <Icon as={LuExternalLink} boxSize={3.5} />
-              <Text>Open in DejaView</Text>
+              <Icon as={LuBraces} boxSize={3.5} />
+              <Text>View raw JSON</Text>
             </HStack>
+            <Menu.ItemCommand>
+              <ShortcutHint shortcut={RAW_JSON_SHORTCUT} decorative />
+            </Menu.ItemCommand>
           </Menu.Item>
-        )}
 
-        {project && (
-          <Menu.Item value="pin" onClick={pin.toggle} disabled={pin.isBusy || pin.isSharePin}>
-            <HStack gap={2}>
-              <Icon as={pin.isPinned ? LuPinOff : LuPin} boxSize={3.5} />
-              <Text>{pin.label}</Text>
-            </HStack>
-          </Menu.Item>
-        )}
+          {dejaViewHref && (
+            <Menu.Item value="deja-view" onClick={handleOpenDejaView}>
+              <HStack gap={2}>
+                <Icon as={LuExternalLink} boxSize={3.5} />
+                <Text>Open in DejaView</Text>
+              </HStack>
+            </Menu.Item>
+          )}
 
-        <Menu.Separator />
+          {project && (
+            <Menu.Item value="pin" onClick={pin.toggle} disabled={pin.isBusy || pin.isSharePin}>
+              <HStack gap={2}>
+                <Icon as={pin.isPinned ? LuPinOff : LuPin} boxSize={3.5} />
+                <Text>{pin.label}</Text>
+              </HStack>
+            </Menu.Item>
+          )}
 
-        {/* Dock / undock lives in the overflow menu so the top-right
+          <Menu.Separator />
+
+          {/* Dock / undock lives in the overflow menu so the top-right
             action cluster doesn't grow another low-frequency button.
             Power users still have the button-equivalent in muscle
             memory (the keyboard story is unchanged). */}
-        <Menu.Item value="dock" onClick={onTogglePinned}>
-          <HStack gap={2}>
-            <Icon as={pinned ? LuLock : LuLockOpen} boxSize={3.5} />
-            <Text>{pinned ? "Undock drawer" : "Dock drawer"}</Text>
-          </HStack>
-        </Menu.Item>
+          <Menu.Item value="dock" onClick={onTogglePinned}>
+            <HStack gap={2}>
+              <Icon as={pinned ? LuLock : LuLockOpen} boxSize={3.5} />
+              <Text>{pinned ? "Undock drawer" : "Dock drawer"}</Text>
+            </HStack>
+          </Menu.Item>
 
-        <Menu.Item
-          value="shortcuts"
-          onClick={onShowShortcuts}
-          aria-keyshortcuts={shortcutAriaKeys(HELP_SHORTCUT)}
-        >
-          <HStack gap={2}>
-            <Icon as={LuKeyboard} boxSize={3.5} />
-            <Text>Keyboard shortcuts</Text>
-          </HStack>
-          <Menu.ItemCommand>
-            <ShortcutHint shortcut={HELP_SHORTCUT} decorative />
-          </Menu.ItemCommand>
-        </Menu.Item>
-      </Menu.Content>
-    </Menu.Root>
+          <Menu.Item
+            value="shortcuts"
+            onClick={onShowShortcuts}
+            aria-keyshortcuts={shortcutAriaKeys(HELP_SHORTCUT)}
+          >
+            <HStack gap={2}>
+              <Icon as={LuKeyboard} boxSize={3.5} />
+              <Text>Keyboard shortcuts</Text>
+            </HStack>
+            <Menu.ItemCommand>
+              <ShortcutHint shortcut={HELP_SHORTCUT} decorative />
+            </Menu.ItemCommand>
+          </Menu.Item>
+
+          {showRemove && (
+            <RemoveMenuItems
+              canRemove={canRemove}
+              onArchive={() => setRemoveMode("archive")}
+              onErase={() => setRemoveMode("erase")}
+            />
+          )}
+        </Menu.Content>
+      </Menu.Root>
+      {showRemove && (
+        <RemoveTracesDialogs
+          mode={removeMode}
+          projectId={drawerProjectId || undefined}
+          traceIds={[traceId]}
+          source="drawer"
+          onClose={() => setRemoveMode(null)}
+          onRemoved={onRemoved}
+        />
+      )}
+    </>
   );
 }
