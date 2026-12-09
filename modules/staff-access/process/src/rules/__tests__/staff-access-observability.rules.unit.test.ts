@@ -1,5 +1,10 @@
 /** @see modules/staff-access/specs/staff-access-functions-observability.feature */
-import { describe, expect, it } from "vitest";
+import {
+  STAFF_ACCESS_METRIC_LABEL,
+  type StaffAccessMetricLabel,
+  type StaffAccessMetricNameOf,
+} from "@langwatch/staff-access-contract";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
 import {
   foldSeries,
@@ -108,6 +113,25 @@ describe("the observability rules", () => {
       "histogram_quantile(0.5, sum by (le, evaluator_type) " +
         `(rate(evaluation_duration_milliseconds_bucket${only}[60m])))`,
     );
+  });
+
+  it("types each metric's joined label as a literal and reads it at run time", () => {
+    expectTypeOf<
+      StaffAccessMetricLabel<"pii_redaction_model_slot_wait_milliseconds">
+    >().toEqualTypeOf<"context/outcome">();
+    expectTypeOf<StaffAccessMetricNameOf<"counter">>().toEqualTypeOf<
+      | "pii_redaction_model_fallbacks_total"
+      | "pii_redaction_model_pressure_total"
+      | "pii_evaluation_model_failures_total"
+    >();
+
+    expect(STAFF_ACCESS_METRIC_LABEL).toEqual({
+      pii_redaction_model_fallbacks_total: "reason",
+      pii_redaction_model_pressure_total: "kind",
+      pii_evaluation_model_failures_total: "reason",
+      pii_redaction_model_slot_wait_milliseconds: "context/outcome",
+      evaluation_duration_milliseconds: "evaluator_type",
+    });
   });
 
   /** @scenario "A histogram's label values are joined, and a known evaluator type is kept" */

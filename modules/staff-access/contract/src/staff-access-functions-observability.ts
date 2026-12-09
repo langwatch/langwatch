@@ -58,6 +58,55 @@ const metricNames = Object.keys(STAFF_ACCESS_METRICS) as [
   ...StaffAccessMetricName[],
 ];
 
+type Metrics = typeof STAFF_ACCESS_METRICS;
+type Kind = StaffAccessMetric["kind"];
+type JoinedLabels<Labels extends readonly string[]> = Labels extends readonly [
+  infer First extends string,
+  ...infer Rest extends readonly string[],
+]
+  ? Rest extends readonly []
+    ? First
+    : `${First}/${JoinedLabels<Rest>}`
+  : never;
+
+/** The allowlisted names of one kind. */
+export type StaffAccessMetricNameOf<K extends Kind> = {
+  [Name in StaffAccessMetricName]: Metrics[Name]["kind"] extends K ? Name : never;
+}[StaffAccessMetricName];
+
+/** A metric's labels joined by "/", as an answer's `label` names them. */
+export type StaffAccessMetricLabel<Name extends StaffAccessMetricName> = JoinedLabels<
+  Metrics[Name]["labels"]
+>;
+
+/** Every allowlisted metric's labels joined by "/". */
+export const STAFF_ACCESS_METRIC_LABEL = Object.fromEntries(
+  metricNames.map((name) => [name, STAFF_ACCESS_METRICS[name].labels.join("/")]),
+) as { readonly [Name in StaffAccessMetricName]: StaffAccessMetricLabel<Name> };
+
+/** Narrows an allowlisted name to a counter, so its answer is typed as one. */
+export function isStaffAccessCounter(
+  name: StaffAccessMetricName,
+): name is StaffAccessMetricNameOf<"counter"> {
+  return STAFF_ACCESS_METRICS[name].kind === "counter";
+}
+
+/** The names and joined labels of one kind, as non-empty lists for an output enum. */
+function allowlistOf<K extends Kind>(kind: K) {
+  const names = metricNames.filter((name) => STAFF_ACCESS_METRICS[name].kind === kind);
+  const labels = [...new Set(names.map((name) => STAFF_ACCESS_METRIC_LABEL[name]))];
+  return {
+    names: names as [StaffAccessMetricNameOf<K>, ...StaffAccessMetricNameOf<K>[]],
+    labels: labels as [
+      StaffAccessMetricLabel<StaffAccessMetricNameOf<K>>,
+      ...StaffAccessMetricLabel<StaffAccessMetricNameOf<K>>[],
+    ],
+  };
+}
+
+const counters = allowlistOf("counter");
+const histograms = allowlistOf("histogram");
+
 const limits = STAFF_ACCESS_OBSERVABILITY_LIMITS;
 
 const metricRateInput = z
@@ -98,12 +147,8 @@ const rangeFields = {
 const counterOutput = z
   .object({
     kind: z.literal("counter"),
-    metric: z.enum([
-      "pii_redaction_model_fallbacks_total",
-      "pii_redaction_model_pressure_total",
-      "pii_evaluation_model_failures_total",
-    ]),
-    label: z.enum(["reason", "kind"]),
+    metric: z.enum(counters.names),
+    label: z.enum(counters.labels),
     ...rangeFields,
     series: staffAccessPageSchema(
       z
@@ -124,12 +169,9 @@ const perStep = z.array(z.number().nullable());
 const histogramOutput = z
   .object({
     kind: z.literal("histogram"),
-    metric: z.enum([
-      "pii_redaction_model_slot_wait_milliseconds",
-      "evaluation_duration_milliseconds",
-    ]),
+    metric: z.enum(histograms.names),
     /** The labels each series is grouped by, joined by "/". */
-    label: z.enum(["context/outcome", "evaluator_type"]),
+    label: z.enum(histograms.labels),
     ...rangeFields,
     series: staffAccessPageSchema(
       z

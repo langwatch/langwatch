@@ -1,7 +1,9 @@
 import {
+  STAFF_ACCESS_METRIC_LABEL,
   STAFF_ACCESS_METRICS,
   STAFF_ACCESS_OBSERVABILITY_LIMITS,
   StaffObservabilityNotConfiguredError,
+  isStaffAccessCounter,
   type STAFF_ACCESS_OBSERVABILITY_FUNCTIONS,
   type StaffAccessFunctionInput,
   type StaffAccessFunctionOutput,
@@ -20,7 +22,6 @@ import {
   foldSeries,
   histogramQueries,
   histogramRows,
-  labelOf,
   metricRateQuery,
   rateSecondsOf,
   type FoldedSeries,
@@ -85,9 +86,10 @@ export class StaffAccessObservabilityFunctionReadsService {
       rateSeconds,
     };
 
-    if (declared.kind === "counter") {
+    const metric = input.metric;
+    if (isStaffAccessCounter(metric)) {
       const series = await prometheus.channel.queryRange({
-        query: metricRateQuery({ metric: input.metric, rateSeconds }),
+        query: metricRateQuery({ metric, rateSeconds }),
         ...range,
       });
       const folded = foldSeries({ series, labels: declared.labels });
@@ -101,18 +103,18 @@ export class StaffAccessObservabilityFunctionReadsService {
       });
       return {
         kind: "counter",
-        metric: input.metric,
-        label: labelOf(input.metric),
+        metric,
+        label: STAFF_ACCESS_METRIC_LABEL[metric],
         ...common,
         withheldSeries: folded.withheld,
         series: page(rows),
-      } as MetricRateOutput;
+      };
     }
 
     const histogram = await this.histogramFigures({
       channel: prometheus.channel,
       declared,
-      queries: histogramQueries({ metric: input.metric, rateSeconds }),
+      queries: histogramQueries({ metric, rateSeconds }),
       range,
     });
     const rows = histogramRows(histogram.figures).map((row) => ({
@@ -121,12 +123,12 @@ export class StaffAccessObservabilityFunctionReadsService {
     }));
     return {
       kind: "histogram",
-      metric: input.metric,
-      label: labelOf(input.metric),
+      metric,
+      label: STAFF_ACCESS_METRIC_LABEL[metric],
       ...common,
       withheldSeries: histogram.withheld,
       series: page(rows),
-    } as MetricRateOutput;
+    };
   }
 
   /** Each figure's query, asked at once; a series withheld by any figure is counted once. */

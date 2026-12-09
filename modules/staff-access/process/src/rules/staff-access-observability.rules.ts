@@ -48,11 +48,6 @@ export function rateSecondsOf(stepSeconds: number): number {
   return Math.max(stepSeconds, limits.minRateSeconds);
 }
 
-/** The labels a metric's series are grouped by, joined by "/" as the answer names them. */
-export function labelOf(metric: StaffAccessMetricName): string {
-  return STAFF_ACCESS_METRICS[metric].labels.join("/");
-}
-
 /** The only PromQL platform.metric_rate sends for a counter; all of it from the allowlist. */
 export function metricRateQuery({
   metric,
