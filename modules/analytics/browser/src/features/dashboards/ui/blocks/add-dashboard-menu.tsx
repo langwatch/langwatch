@@ -1,6 +1,6 @@
 /**
- * The "+" beside the Coding agents and LLM Ops sidebars' Dashboards heading: New dashboard, where
- * the member may create, and Add existing, which needs only that they may see a board (ADR-003).
+ * The "+" beside every area sidebar's Dashboards heading: New dashboard, where the member may
+ * create, and Add existing, which needs only that they may see a board (ADR-003, Revisions R6).
  */
 
 import { Menu } from "@langwatch/design-system/menu";

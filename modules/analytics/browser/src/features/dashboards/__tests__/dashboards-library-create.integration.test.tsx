@@ -71,7 +71,7 @@ async function openProductDialog({
 
 const savedLine = ({ product, source }: { product: string; source: string }) =>
   `Saved in ${product}, reading ${source}. You stay here.`;
-const EVERY_PROJECT = "every project you can read";
+const ALL_DATA = "all data you can read";
 
 describe("the Dashboards library's creation", () => {
   describe("when the member makes a new dashboard", () => {
@@ -173,9 +173,7 @@ describe("the Dashboards library's creation", () => {
       await user.selectOptions(product, "gateway");
       expect(dialog.getByRole("radio", { name: /Organization/ })).toBeChecked();
       expect(dialog.queryByRole("radio", { name: /Project/ })).toBeNull();
-      expect(
-        dialog.getByText(savedLine({ product: "Gateway", source: EVERY_PROJECT })),
-      ).toBeVisible();
+      expect(dialog.getByText(savedLine({ product: "Gateway", source: ALL_DATA }))).toBeVisible();
       expect(dialog.getByText(`Stored in ${IN_VIEW.name}.`)).toBeVisible();
     });
 
@@ -278,9 +276,7 @@ describe("the Dashboards library's creation", () => {
       });
 
       expect(dialog.queryByRole("combobox")).toBeNull();
-      expect(
-        dialog.getByText(savedLine({ product: "Gateway", source: EVERY_PROJECT })),
-      ).toBeVisible();
+      expect(dialog.getByText(savedLine({ product: "Gateway", source: ALL_DATA }))).toBeVisible();
       expect(dialog.getByRole("radio", { name: /Organization/ })).toBeChecked();
       expect(dialog.queryByRole("radio", { name: /Project/ })).toBeNull();
 
@@ -362,9 +358,9 @@ describe("the Dashboards library's creation", () => {
       await user.selectOptions(product, "me");
       expect(line({ product: "Coding agents", source: "your coding agents" })).toBeVisible();
       await user.selectOptions(product, "gateway");
-      expect(line({ product: "Gateway", source: EVERY_PROJECT })).toBeVisible();
+      expect(line({ product: "Gateway", source: ALL_DATA })).toBeVisible();
       await user.selectOptions(product, "governance");
-      expect(line({ product: "Governance", source: EVERY_PROJECT })).toBeVisible();
+      expect(line({ product: "Governance", source: ALL_DATA })).toBeVisible();
 
       await user.selectOptions(product, "llm-ops");
       await user.click(within(dialog.getByTestId("new-dashboard-project")).getByRole("combobox"));
@@ -407,7 +403,7 @@ describe("the Dashboards library's creation", () => {
       const items = await screen.findAllByRole("menuitem");
       expect(items.map((item) => item.textContent)).toEqual([
         "Rename",
-        "Move to product…",
+        "Star on…",
         "Add to sidebar",
         "Delete",
       ]);
@@ -422,7 +418,7 @@ describe("the Dashboards library's creation", () => {
       await user.click(await screen.findByRole("button", { name: "Actions for Everyone's board" }));
 
       const items = await screen.findAllByRole("menuitem");
-      expect(items.map((item) => item.textContent)).toEqual(["Move to product…"]);
+      expect(items.map((item) => item.textContent)).toEqual(["Star on…"]);
     });
   });
 });

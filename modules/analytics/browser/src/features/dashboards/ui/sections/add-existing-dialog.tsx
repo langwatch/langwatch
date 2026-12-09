@@ -1,11 +1,9 @@
 /**
- * "Add to <product>": the full dashboards table, as All dashboards lists it, to tick boards into
- * the member's own Coding agents or LLM Ops sidebar (ADR-003). No star column and no row menu: a
- * star here would read as adding to this product. A refused add keeps the ticks and says so.
- * @see modules/dashboard/specs/dashboards-v4.feature
+ * "Add to <area>": the dashboards table, as All dashboards lists it, to tick boards into the
+ * member's own sidebar; in a project, only its boards (ADR-003, Revisions R6). No star column:
+ * it would read as adding to this area. @see modules/dashboard/specs/dashboards-v4.feature
  */
 
-import type { DashboardSidebarArea } from "@langwatch/dashboard-contract";
 import { Dialog } from "@langwatch/design-system/dialog";
 import { FormattedDate } from "@langwatch/design-system/formatted-date";
 import { ListTable } from "@langwatch/design-system/list-table";
@@ -38,17 +36,21 @@ const addLabel = (count: number) =>
   count === 0 ? "Add dashboards" : `Add ${count} ${count === 1 ? "dashboard" : "dashboards"}`;
 
 export function AddExistingDialog({
-  product,
+  label,
   boards,
   hereIds,
+  onlyProjectId,
   onAdd,
   onClose,
 }: {
-  product: DashboardSidebarArea;
+  /** The sidebar's name: an area, or a project's name in LLM Ops. */
+  label: string;
   /** Every board the library lists. */
   boards: readonly LibraryBoard[];
   /** The boards the sidebar lists now. */
   hereIds: readonly string[];
+  /** In a project's sidebar, the project whose boards alone are offered. */
+  onlyProjectId?: string | undefined;
   /** Stores the additions; rejects when refused. */
   onAdd: (dashboardIds: readonly string[]) => Promise<void>;
   onClose: () => void;
@@ -59,7 +61,7 @@ export function AddExistingDialog({
   const [ticked, setTicked] = useState<readonly string[]>([]);
   const [isAdding, setIsAdding] = useState(false);
   const [failure, setFailure] = useState<{ error: unknown } | undefined>();
-  const view = addExistingPage({ boards, hereIds, search, sort, page });
+  const view = addExistingPage({ boards, hereIds, search, sort, page, onlyProjectId });
 
   const add = () => {
     if (ticked.length === 0 || isAdding) return;
@@ -80,7 +82,7 @@ export function AddExistingDialog({
       open
       size="xl"
       onClose={onClose}
-      title={`Add to ${HOME_PRODUCT_LABELS[product]}`}
+      title={`Add to ${label}`}
       description="Only your sidebar changes. Each dashboard keeps its product and who sees it."
       busy={isAdding}
       footerContent={

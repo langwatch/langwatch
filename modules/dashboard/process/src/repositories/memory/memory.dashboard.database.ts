@@ -47,10 +47,10 @@ export class MemoryDashboardDatabase {
   widgets: DashboardWidgetRow[] = [];
   /** DashboardSidebarOrder, keyed by organization, member and product. */
   sidebarOrders = new Map<string, readonly string[]>();
-  /** DashboardSidebarPlacement, keyed by organization, member, product and board. */
+  /** DashboardSidebarPlacement, keyed by organization, member, sidebar and board; oldest first. */
   sidebarPlacements = new Map<
     string,
-    Readonly<{ dashboardId: string; placement: DashboardSidebarPlacement }>
+    Readonly<{ sidebarColumn: string; dashboardId: string; placement: DashboardSidebarPlacement }>
   >();
   #clock = 0;
   #favouriteId = 0;

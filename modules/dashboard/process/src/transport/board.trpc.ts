@@ -203,15 +203,14 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
       }),
     )
 
-    // Add existing and Remove from <area> change only the member's own sidebar (ADR-003); the
-    // service then asks that the member may see each board, as the library lists it.
+    // Stars, Add existing and Remove from <area> change only the member's own sidebar (ADR-003);
+    // the service then asks that the member may see each board, as the library lists it.
     .procedure("sidebarPlacements")
     .withPermission("organization:view")
     .handle(async ({ app, input, actor }) =>
       app.getSidebarPlacements({
         organizationId: input.organizationId,
-        userId: actor.id,
-        homeProduct: input.homeProduct,
+        viewer: { userId: actor.id },
       }),
     )
 
@@ -221,7 +220,7 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
       app.addToSidebar({
         organizationId: input.organizationId,
         viewer: { userId: actor.id },
-        homeProduct: input.homeProduct,
+        sidebar: input.sidebar,
         dashboardIds: input.dashboardIds,
       }),
     )
@@ -232,7 +231,7 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
       app.removeFromSidebar({
         organizationId: input.organizationId,
         viewer: { userId: actor.id },
-        homeProduct: input.homeProduct,
+        sidebar: input.sidebar,
         dashboardId: input.dashboardId,
       }),
     )

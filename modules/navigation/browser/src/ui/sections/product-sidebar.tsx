@@ -341,8 +341,8 @@ function SectionItemsNav({
 }
 
 /**
- * The Dashboards sidebar body: the organization's library and stars with the area on, at any
- * address a board opened from it sits at (ADR-003); otherwise the saved-dashboards list analytics
+ * The Dashboards sidebar body: the organization's library and stars with the area on, as at
+ * `/dashboards/<id>` (ADR-003, Revisions R4); otherwise the saved-dashboards list analytics
  * lends, with the board the address opens marked (dashboards-v1.feature).
  */
 function DashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {

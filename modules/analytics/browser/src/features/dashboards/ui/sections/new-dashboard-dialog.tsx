@@ -218,7 +218,7 @@ function SharingFieldset({
 
 /**
  * What a new board in `product` reads once it opens, while no Data from is picked: an LLM Ops
- * board its project, Gateway and Governance every project the member reads (ADR-002, decision 9).
+ * board its project, Gateway and Governance all data the member reads (ADR-003, Revisions R1).
  */
 function readSource({
   product,
@@ -234,7 +234,7 @@ function readSource({
       return "your coding agents";
     case "gateway":
     case "governance":
-      return "every project you can read";
+      return "all data you can read";
   }
 }
 

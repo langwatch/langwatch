@@ -2,6 +2,7 @@ import type { FrontendFeatureFlag } from "@langwatch/feature-flag-contract";
 import { CODING_AGENTS_PATH } from "@langwatch/user-contract";
 
 import type { DashboardsSidebarHint } from "./dashboards-sidebar-hint.ts";
+import { isOrganizationCuratedPath } from "./open-board.ts";
 import {
   isOrganizationDashboardsPath,
   isOrganizationScopedProduct,
@@ -70,30 +71,30 @@ function seatRefusalAt({
 }
 
 /**
- * An open board draws where it was opened from, else its home (ADR-003), whatever its address.
- * With the library on, a project's Dashboards pages are LLM Ops (D1), the own personal project's
- * Coding agents; without it the LLM Ops hint holds, except in the library.
+ * The chrome is in the address (ADR-003, Revisions R4): the organization's Dashboards pages draw
+ * Dashboards, a From LangWatch board there LLM Ops (D5), a project's LLM Ops (D1), the own
+ * personal project's Coding agents. With the library off the LLM Ops hint holds.
  */
 function activeProductFor({
   isSettingsRoute,
   isPersonalScopeRoute,
   isOrganizationLibrary,
+  isOrganizationCurated,
   addressedProductId,
   sidebarHint,
-  boardProduct,
   hasOrganizationLibrary,
 }: {
   isSettingsRoute: boolean;
   isPersonalScopeRoute: boolean;
   isOrganizationLibrary: boolean;
+  isOrganizationCurated: boolean;
   addressedProductId: ProductId | null;
   sidebarHint: DashboardsSidebarHint | null;
-  boardProduct: ProductId | null;
   hasOrganizationLibrary: boolean;
 }): ProductId | null {
   if (isSettingsRoute) return null;
   if (addressedProductId === "dashboards") {
-    if (boardProduct) return boardProduct;
+    if (isOrganizationCurated && hasOrganizationLibrary) return "llm-ops";
     if (isOrganizationLibrary) return "dashboards";
     if (hasOrganizationLibrary) return isPersonalScopeRoute ? "me" : "llm-ops";
     return sidebarHint === "llm-ops" ? "llm-ops" : "dashboards";
@@ -128,7 +129,6 @@ export function resolveShellRoute({
   isOnOwnPersonalProject,
   organizationRole,
   sidebarHint = null,
-  boardProduct = null,
   hasOrganizationLibrary = false,
 }: {
   pathname: string;
@@ -139,11 +139,6 @@ export function resolveShellRoute({
   organizationRole: string | null | undefined;
   /** The sidebar this tab last came from; only a Dashboards address reads it. */
   sidebarHint?: DashboardsSidebarHint | null;
-  /**
-   * The product an open board or new board draws: where it was opened from, else its home, if the
-   * seat reaches it. Only a Dashboards address reads it.
-   */
-  boardProduct?: ProductId | null;
   /** Whether the organization's Dashboards library is on (ADR-002). */
   hasOrganizationLibrary?: boolean;
 }): ShellRoute {
@@ -165,9 +160,9 @@ export function resolveShellRoute({
     isSettingsRoute,
     isPersonalScopeRoute,
     isOrganizationLibrary,
+    isOrganizationCurated: isOrganizationCuratedPath(pathname),
     addressedProductId,
     sidebarHint,
-    boardProduct,
     hasOrganizationLibrary,
   });
   const isOrgScopeRoute =

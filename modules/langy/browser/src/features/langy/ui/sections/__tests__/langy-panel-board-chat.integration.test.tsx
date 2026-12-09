@@ -288,6 +288,33 @@ describe("a new board's Langy chat", () => {
     });
   });
 
+  describe("given the panel is closed", () => {
+    /** @scenario "Creating a board starts a new Langy chat about it" */
+    it("opens the panel on the new chat, keeping the earlier one to offer back", async () => {
+      // From the store's initial state: the shared beforeEach patches only a few fields, so a
+      // chatStart, history load or kept link preference from an earlier test would leak in.
+      useLangyStore.setState(useLangyStore.getInitialState(), true);
+      useLangyStore.setState({
+        isOpen: false,
+        activeConversationId: ONE_CONVERSATION.id,
+        activeConversationScope: { userId: null, organizationId: null, projectId: PROJECT_ID },
+        scopeAnnounced: true,
+      });
+      render(<LangySidecar />, { wrapper: Wrapper });
+
+      act(() => createLangyAsk().startChat(WEEKLY_COSTS));
+
+      expect(useLangyStore.getState().isOpen).toBe(true);
+      const opener = await screen.findByTestId("langy-empty-state");
+      expect(within(opener).getByText("New chat: Weekly costs")).toBeInTheDocument();
+      expect(
+        await within(opener).findByRole("button", {
+          name: `Earlier chat: ${ONE_CONVERSATION.title}`,
+        }),
+      ).toBeInTheDocument();
+    });
+  });
+
   describe("given the panel is open on a chat", () => {
     /** @scenario "Opening a board I already have keeps the chat I have open" */
     it("keeps that chat when a stored board comes on screen and hands over its chip", () => {

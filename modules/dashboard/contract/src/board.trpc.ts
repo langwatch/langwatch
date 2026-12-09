@@ -24,6 +24,7 @@ import {
   dashboardSidebarOrderIdsSchema,
   dashboardSidebarOrderSchema,
   dashboardSidebarPlacementsSchema,
+  dashboardSidebarSchema,
   dashboardStarSchema,
   organizationBoardSchema,
   starredDashboardSchema,
@@ -165,48 +166,46 @@ export const boardTrpc = defineTrpcContract("boards")
   .withInput(z.object({ ...projectScopeSchema.shape, stars: z.array(dashboardStarSchema) }))
   .withOutput(dashboardReorderResponseSchema)
 
-  /** The member's own order of a product sidebar's Dashboards section here; none is empty. */
+  /** The member's own order of an area sidebar's boards here; none is empty. */
   .query("sidebarOrder")
   .withInput(
-    z.object({ ...organizationScopeSchema.shape, homeProduct: dashboardHomeProductSchema }),
+    z.object({ ...organizationScopeSchema.shape, homeProduct: dashboardSidebarAreaSchema }),
   )
   .withOutput(dashboardSidebarOrderSchema)
 
-  /** Stores the member's own order of a product sidebar's Dashboards section, as given. */
+  /** Stores the member's own order of an area sidebar's boards, as given. */
   .mutation("reorderSidebar")
   .withInput(
     z.object({
       ...organizationScopeSchema.shape,
-      homeProduct: dashboardHomeProductSchema,
+      homeProduct: dashboardSidebarAreaSchema,
       dashboardIds: dashboardSidebarOrderIdsSchema,
     }),
   )
   .withOutput(dashboardReorderResponseSchema)
 
-  /** The member's own additions to and removals from Coding agents or LLM Ops (ADR-003). */
+  /** The member's own placements on every sidebar in the organization: stars included. */
   .query("sidebarPlacements")
-  .withInput(
-    z.object({ ...organizationScopeSchema.shape, homeProduct: dashboardSidebarAreaSchema }),
-  )
+  .withInput(organizationScopeSchema)
   .withOutput(dashboardSidebarPlacementsSchema)
 
-  /** Lists boards the member may see in their own Coding agents or LLM Ops sidebar. */
+  /** Stars boards the member may see on one sidebar, for them only (Add existing, Star on). */
   .mutation("addToSidebar")
   .withInput(
     z.object({
       ...organizationScopeSchema.shape,
-      homeProduct: dashboardSidebarAreaSchema,
+      sidebar: dashboardSidebarSchema,
       dashboardIds: dashboardSidebarAddIdsSchema,
     }),
   )
   .withOutput(dashboardReorderResponseSchema)
 
-  /** Takes a board out of the member's own sidebar until they add it back; nothing is deleted. */
+  /** Un-stars a board on one sidebar until the member adds it back; nothing is deleted. */
   .mutation("removeFromSidebar")
   .withInput(
     z.object({
       ...organizationScopeSchema.shape,
-      homeProduct: dashboardSidebarAreaSchema,
+      sidebar: dashboardSidebarSchema,
       dashboardId: z.string(),
     }),
   )

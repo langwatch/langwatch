@@ -1,15 +1,23 @@
 /**
- * Add existing and Remove from <area> (ADR-003, decision 2): which boards a Coding agents or
- * LLM Ops sidebar lists once my own placements sit on the shared home, and the Add existing
- * table's search, sort and pages.
+ * Star on, Add existing and Remove from <area> (ADR-003, Revisions R3, R6 to R8): which boards
+ * an area's sidebar lists once my own placements sit on the shared home, in which order, what
+ * "Star on…" offers and ticks, and the Add existing table's search, sort, pages and project.
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import { describe, expect, it } from "vitest";
 
 import type { LibraryBoard } from "../model/organization-library.ts";
-import { productSidebarBoards } from "../model/product-dashboards.ts";
-import { addExistingPage } from "../model/sidebar-placements.ts";
+import { nextSidebarOrder, productSidebarBoards } from "../model/product-dashboards.ts";
+import {
+  addExistingPage,
+  isOnSidebar,
+  placedOnSidebar,
+  placementsOn,
+  sidebarLabel,
+  starOnAreas,
+  withPlacementsOn,
+} from "../model/sidebar-placements.ts";
 
 const SHOP = { id: "proj-shop", slug: "shop", name: "Shop" };
 const ME = "user-me";
@@ -37,7 +45,7 @@ const listed = ({
   placements = NONE,
 }: {
   boards?: readonly LibraryBoard[];
-  product?: "me" | "llm-ops";
+  product?: "me" | "llm-ops" | "dashboards";
   placements?: { addedIds: readonly string[]; removedIds: readonly string[] };
 }) =>
   productSidebarBoards({ boards, product, userId: ME, projectId: SHOP.id, placements }).map(
@@ -49,8 +57,8 @@ describe("a sidebar with my placements on it", () => {
     const placements = { addedIds: [AGENT_HEALTH.id], removedIds: [] };
 
     /** @scenario "Adding existing boards lists them in that sidebar, for me only" */
-    it("lists it in Coding agents and still in LLM Ops, its home", () => {
-      expect(listed({ placements })).toEqual(["Agent health", "Team spend"]);
+    it("lists it in Coding agents after the boards homed there, and still in LLM Ops", () => {
+      expect(listed({ placements })).toEqual(["Team spend", "Agent health"]);
       expect(listed({ product: "llm-ops" })).toEqual(["Agent health"]);
     });
 
@@ -157,5 +165,211 @@ describe("the Add existing table", () => {
     expect(page({ boards: [TEAM_SPEND], hereIds }).rows).toEqual([
       { board: TEAM_SPEND, isHere: false },
     ]);
+  });
+});
+
+describe("the order of an area's sidebar", () => {
+  const gateway = (id: string, name: string) => board({ id, name, homeProduct: "gateway" });
+  const answerQuality = gateway("answer-quality", "Answer quality");
+  const agentHealth = gateway("agent-health", "Agent health");
+  const teamSpend = gateway("team-spend", "Team spend");
+  const homed = board({ id: "zeta", name: "Zeta" });
+  const stars = [answerQuality.id, agentHealth.id, teamSpend.id];
+  const inCodingAgents = (order: readonly string[] = [], addedIds = stars) =>
+    productSidebarBoards({
+      boards: [teamSpend, homed, agentHealth, answerQuality],
+      product: "me",
+      userId: ME,
+      projectId: SHOP.id,
+      order,
+      placements: { addedIds, removedIds: [] },
+    }).map(({ name }) => name);
+
+  /** @scenario "Starred boards list oldest star first, and I can drag them" */
+  it("lists the homed board, then my stars oldest first, whatever their names", () => {
+    expect(inCodingAgents()).toEqual(["Zeta", "Answer quality", "Agent health", "Team spend"]);
+  });
+
+  /** @scenario "Starred boards list oldest star first, and I can drag them" */
+  it("lists Team spend first once dragged above Answer quality", () => {
+    const shown = ["zeta", "team-spend", "answer-quality", "agent-health"];
+    const order = nextSidebarOrder({ stored: [], shown });
+
+    expect(inCodingAgents(order)).toEqual(["Zeta", "Team spend", "Answer quality", "Agent health"]);
+  });
+
+  /** @scenario "Starred boards list oldest star first, and I can drag them" */
+  it("lists a board I star later after the others, after a drag too", () => {
+    const later = gateway("later", "Aardvark");
+    const order = ["zeta", "team-spend", "answer-quality", "agent-health"];
+    const addedIds = placedOnSidebar({
+      placements: { addedIds: stars, removedIds: [] },
+      dashboardIds: [later.id],
+      placement: "added",
+    }).addedIds;
+    const names = productSidebarBoards({
+      boards: [later, teamSpend, homed, agentHealth, answerQuality],
+      product: "me",
+      userId: ME,
+      projectId: SHOP.id,
+      order,
+      placements: { addedIds, removedIds: [] },
+    }).map(({ name }) => name);
+
+    expect(names).toEqual(["Zeta", "Team spend", "Answer quality", "Agent health", "Aardvark"]);
+  });
+
+  /** @scenario "Starred boards list oldest star first, and I can drag them" */
+  it("lists the Dashboards stars oldest first, and a star the read has not answered last", () => {
+    const starred = (item: LibraryBoard) => ({ ...item, isStarred: true });
+    const names = productSidebarBoards({
+      boards: [starred(teamSpend), starred(agentHealth), starred(answerQuality), homed],
+      product: "dashboards",
+      userId: ME,
+      projectId: SHOP.id,
+      placements: { addedIds: [agentHealth.id, answerQuality.id], removedIds: [] },
+    }).map(({ name }) => name);
+
+    expect(names).toEqual(["Agent health", "Answer quality", "Team spend"]);
+  });
+});
+
+describe("My dashboard in my sidebar", () => {
+  const mine = board({
+    id: "mine",
+    name: "My dashboard",
+    createdById: ME,
+    myDashboardOfUserId: ME,
+    homeProduct: "llm-ops",
+    scope: "PRIVATE",
+  });
+  const inShop = (placements: { addedIds: string[]; removedIds: string[] }) =>
+    productSidebarBoards({
+      boards: [mine, AGENT_HEALTH],
+      product: "llm-ops",
+      userId: ME,
+      projectId: SHOP.id,
+      placements,
+    }).map(({ name }) => name);
+
+  /** @scenario "I can remove My dashboard from my sidebar like any other board" */
+  it("leaves my sidebar once removed, and comes back once added", () => {
+    expect(inShop({ addedIds: [], removedIds: [] })).toEqual(["My dashboard", "Agent health"]);
+    expect(inShop({ addedIds: [], removedIds: [mine.id] })).toEqual(["Agent health"]);
+    expect(inShop({ addedIds: [mine.id], removedIds: [] })).toEqual([
+      "My dashboard",
+      "Agent health",
+    ]);
+  });
+});
+
+describe('"Star on…"', () => {
+  const OPS = { id: "proj-ops", slug: "ops", name: "Ops" };
+  const PERSONAL = { id: "proj-mine", slug: "mine", name: "My project" };
+  const areas = (mayOpen: (area: "gateway" | "governance") => boolean) =>
+    starOnAreas({
+      boards: [
+        AGENT_HEALTH,
+        board({ id: "in-ops", project: OPS }),
+        board({ id: "x", project: PERSONAL }),
+      ],
+      storeProjects: [SHOP],
+      personalProjectId: PERSONAL.id,
+      mayOpen,
+    }).map(({ label }) => label);
+
+  /** @scenario '"Star on…" places a board on any area, for me only' */
+  it("lists Dashboards, Coding agents, Governance, Gateway and each non-personal project", () => {
+    expect(areas(() => true)).toEqual([
+      "Dashboards",
+      "Coding agents",
+      "Governance",
+      "Gateway",
+      "Ops",
+      "Shop",
+    ]);
+  });
+
+  /** @scenario '"Star on…" places a board on any area, for me only' */
+  it("offers Gateway and Governance only where I may open them", () => {
+    expect(areas((area) => area === "gateway")).toEqual([
+      "Dashboards",
+      "Coding agents",
+      "Gateway",
+      "Ops",
+      "Shop",
+    ]);
+  });
+
+  /** @scenario '"Star on…" places a board on any area, for me only' */
+  it("ticks an area where the board is in my sidebar: its home less a removal, or an addition", () => {
+    type Placing = Parameters<typeof isOnSidebar>[0];
+    const on = (sidebar: Placing["sidebar"], placements: Placing["placements"] = NONE) =>
+      isOnSidebar({ board: AGENT_HEALTH, sidebar, placements, userId: ME });
+    const shop = { area: "llm-ops", projectId: SHOP.id } as const;
+
+    expect(on(shop)).toBe(true);
+    expect(on(shop, { addedIds: [], removedIds: [AGENT_HEALTH.id] })).toBe(false);
+    expect(on({ area: "me" })).toBe(false);
+    expect(on({ area: "me" }, { addedIds: [AGENT_HEALTH.id], removedIds: [] })).toBe(true);
+    expect(on({ area: "dashboards" })).toBe(false);
+    expect(
+      isOnSidebar({
+        board: { ...AGENT_HEALTH, isStarred: true },
+        sidebar: { area: "dashboards" },
+        placements: NONE,
+        userId: ME,
+      }),
+    ).toBe(true);
+  });
+
+  /** @scenario '"Star on…" places a board on any area, for me only' */
+  it("keeps each project's placements apart from another's and from Coding agents", () => {
+    const shop = { area: "llm-ops", projectId: SHOP.id } as const;
+    const ops = { area: "llm-ops", projectId: OPS.id } as const;
+    const all = withPlacementsOn({
+      all: { sidebars: [] },
+      sidebar: shop,
+      next: { addedIds: ["a"], removedIds: [] },
+    });
+
+    expect(placementsOn({ all, sidebar: shop })).toEqual({ addedIds: ["a"], removedIds: [] });
+    expect(placementsOn({ all, sidebar: ops })).toEqual(NONE);
+    expect(placementsOn({ all, sidebar: { area: "me" } })).toEqual(NONE);
+    expect(sidebarLabel({ sidebar: shop, projectName: "Shop" })).toBe("Shop");
+    expect(sidebarLabel({ sidebar: { area: "me" }, projectName: "Shop" })).toBe("Coding agents");
+  });
+});
+
+describe("Add existing in a project", () => {
+  const OPS = { id: "proj-ops", slug: "ops", name: "Ops" };
+
+  /** @scenario "Add existing is the full dashboards table" */
+  it("lists and searches only that project's boards", () => {
+    const boards = [
+      TEAM_SPEND,
+      AGENT_HEALTH,
+      board({ id: "ops-board", name: "Ops board", project: OPS }),
+    ];
+    const view = addExistingPage({
+      boards,
+      hereIds: [],
+      search: "",
+      sort: void 0,
+      page: 1,
+      onlyProjectId: OPS.id,
+    });
+    const searched = addExistingPage({
+      boards,
+      hereIds: [],
+      search: "team",
+      sort: void 0,
+      page: 1,
+      onlyProjectId: OPS.id,
+    });
+
+    expect(view.rows.map(({ board: { name } }) => name)).toEqual(["Ops board"]);
+    expect(view.rangeLabel).toBe("1 to 1 of 1 dashboard");
+    expect(searched.rows).toEqual([]);
   });
 });

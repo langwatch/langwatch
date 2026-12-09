@@ -35,6 +35,7 @@ import {
   type DashboardScope,
   type DashboardScopeImpact,
   type DashboardScopeProjects,
+  type DashboardSidebar,
   type DashboardSidebarArea,
   type DashboardSidebarOrder,
   type DashboardSidebarPlacements,
@@ -410,7 +411,7 @@ export class DashboardModule implements DashboardApi {
   getSidebarOrder(input: {
     organizationId: string;
     userId: string;
-    homeProduct: DashboardHomeProduct;
+    homeProduct: DashboardSidebarArea;
   }): Promise<DashboardSidebarOrder> {
     return this.#sidebarOrders.getSidebarOrder(input);
   }
@@ -419,36 +420,35 @@ export class DashboardModule implements DashboardApi {
   setSidebarOrder(input: {
     organizationId: string;
     userId: string;
-    homeProduct: DashboardHomeProduct;
+    homeProduct: DashboardSidebarArea;
     dashboardIds: readonly string[];
   }): Promise<{ success: true }> {
     return this.#sidebarOrders.setSidebarOrder(input);
   }
 
-  /** The member's own additions to and removals from Coding agents or LLM Ops. */
+  /** The member's placements on every sidebar here, their Dashboards stars included. */
   getSidebarPlacements(input: {
     organizationId: string;
-    userId: string;
-    homeProduct: DashboardSidebarArea;
+    viewer: DashboardViewer;
   }): Promise<DashboardSidebarPlacements> {
     return this.#sidebarPlacements.getPlacements(input);
   }
 
-  /** Add existing: lists boards the member may see in their own sidebar. */
+  /** Add existing, or a tick in Star on: stars boards the member may see on one sidebar. */
   addToSidebar(input: {
     organizationId: string;
     viewer: DashboardViewer;
-    homeProduct: DashboardSidebarArea;
+    sidebar: DashboardSidebar;
     dashboardIds: readonly string[];
   }): Promise<{ success: true }> {
     return this.#sidebarPlacements.add(input);
   }
 
-  /** Remove from <area>: the member's own sidebar only; the board stays as it is. */
+  /** Remove from <area>, or an untick in Star on: the member's own sidebar only. */
   removeFromSidebar(input: {
     organizationId: string;
     viewer: DashboardViewer;
-    homeProduct: DashboardSidebarArea;
+    sidebar: DashboardSidebar;
     dashboardId: string;
   }): Promise<{ success: true }> {
     return this.#sidebarPlacements.remove(input);

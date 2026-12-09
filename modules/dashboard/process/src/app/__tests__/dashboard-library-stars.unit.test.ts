@@ -103,23 +103,56 @@ describe("stars in the organization's Dashboards library", () => {
   });
 
   describe("when I star a board owned by Shop from the library", () => {
-    it("stores one row under Shop, ignores a repeat and removes only that row", async () => {
+    /** @scenario "A star is stored once per member, area and board" */
+    it("holds one Dashboards placement per board, oldest first, once", async () => {
       const { appReading, board, starRows } = acme();
       const app = appReading([SHOP, OPS]);
       const shared = await board({ projectId: SHOP, name: "Team spend", scope: "ORGANIZATION" });
       const other = await board({ projectId: SHOP, name: "Other" });
-      await app.star({ projectId: SHOP, userId: ME, star: starOf(other.id) });
+      const dashboards = { organizationId: ACME, viewer: { userId: ME } } as const;
+      const place = { ...dashboards, sidebar: { area: "dashboards" } } as const;
+      await app.addToSidebar({ ...place, dashboardIds: [other.id] });
 
-      // Starred where it opens as a guest, it is still stored under the project that owns it.
-      await app.star({ projectId: OPS, userId: ME, star: starOf(shared.id) });
-      await app.star({ projectId: SHOP, userId: ME, star: starOf(shared.id) });
+      await app.addToSidebar({ ...place, dashboardIds: [shared.id] });
+      await app.addToSidebar({ ...place, dashboardIds: [shared.id] });
 
+      await expect(app.getSidebarPlacements(dashboards)).resolves.toEqual({
+        sidebars: [
+          { sidebar: { area: "dashboards" }, addedIds: [other.id, shared.id], removedIds: [] },
+        ],
+      });
+      // The star is the owning project's row, so the older LLM Ops pins read the same star.
       await expect(starRows(ME, [SHOP])).resolves.toEqual([other.id, shared.id]);
       await expect(starRows(ME, [OPS])).resolves.toEqual([]);
 
-      await app.unstar({ projectId: SHOP, userId: ME, star: starOf(shared.id) });
+      await app.removeFromSidebar({ ...place, dashboardId: shared.id });
 
       await expect(starRows(ME, [SHOP, OPS])).resolves.toEqual([other.id]);
+      await expect(
+        app.getSidebarPlacements({ ...dashboards, viewer: { userId: COLLEAGUE } }),
+      ).resolves.toEqual({ sidebars: [] });
+    });
+
+    /** @scenario "A star is stored once per member, area and board" */
+    it("refuses a Dashboards placement on a board I may not see, storing nothing", async () => {
+      const { appReading, board, starRows } = acme();
+      const app = appReading([SHOP, OPS]);
+      const theirs = await board({
+        projectId: SHOP,
+        name: "Their own",
+        scope: "PRIVATE",
+        createdById: COLLEAGUE,
+      });
+
+      await expect(
+        app.addToSidebar({
+          organizationId: ACME,
+          viewer: { userId: ME },
+          sidebar: { area: "dashboards" },
+          dashboardIds: [theirs.id],
+        }),
+      ).rejects.toBeInstanceOf(DashboardNotFoundError);
+      await expect(starRows(ME, [SHOP, OPS])).resolves.toEqual([]);
     });
 
     /** @scenario "A star is stored once per member, area and board" */

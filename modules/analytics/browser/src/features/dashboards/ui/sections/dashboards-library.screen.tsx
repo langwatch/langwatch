@@ -1,6 +1,6 @@
 /**
  * `/dashboards`, the organization's Dashboards library (ADR-002): one table of every board the
- * member can see, searched and filtered; the one place a board moves between products. A board
+ * member can see, searched and filtered, each starred on any area from its menu. A board
  * opens at `/dashboards/<id>`; `?new=1` opens the create dialog. dashboards-organization-area
  */
 
@@ -42,7 +42,6 @@ const LIBRARY_DOCS = "https://docs.langwatch.ai/features/dashboards";
 export default function DashboardsLibraryScreen() {
   const library = useOrganizationLibrary();
   const [pendingDelete, setPendingDelete] = useState<LibraryBoard | undefined>();
-  const [pendingMove, setPendingMove] = useState<LibraryBoard | undefined>();
   const { storeProject } = library;
   // The store project is one where the member may create, so having one is the permission.
   const mayCreate = storeProject !== void 0;
@@ -73,14 +72,12 @@ export default function DashboardsLibraryScreen() {
         loadError={loadError}
         hasList={library.hasList}
         newButton={newButton}
-        handlers={{ ...duplicates, onMove: setPendingMove, onDelete: setPendingDelete }}
+        handlers={{ ...duplicates, onDelete: setPendingDelete }}
       />
       <LibraryDialogs
         library={library}
         isNewDialogOpen={createDialog.isOpen}
         onCloseNewDialog={createDialog.close}
-        pendingMove={pendingMove}
-        onSettleMove={() => setPendingMove(void 0)}
         pendingDelete={pendingDelete}
         onSettleDelete={() => setPendingDelete(void 0)}
       />
@@ -230,7 +227,6 @@ function LibraryTable({
                 {...(handlers.onDuplicate
                   ? { onDuplicate: () => handlers.onDuplicate?.(board) }
                   : {})}
-                onMove={() => handlers.onMove(board)}
                 onDelete={() => handlers.onDelete(board)}
               />
             ))}
@@ -279,21 +275,17 @@ function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
   );
 }
 
-/** The create and move dialogs and the delete confirmation; the screen owns which is open. */
+/** The create dialog and the delete confirmation; the screen owns which is open. */
 function LibraryDialogs({
   library,
   isNewDialogOpen,
   onCloseNewDialog,
-  pendingMove,
-  onSettleMove,
   pendingDelete,
   onSettleDelete,
 }: {
   library: ReturnType<typeof useOrganizationLibrary>;
   isNewDialogOpen: boolean;
   onCloseNewDialog: () => void;
-  pendingMove: LibraryBoard | undefined;
-  onSettleMove: () => void;
   pendingDelete: LibraryBoard | undefined;
   onSettleDelete: () => void;
 }) {
@@ -313,12 +305,7 @@ function LibraryDialogs({
           onClose={onCloseNewDialog}
         />
       )}
-      <BoardMenuDialogs
-        pendingMove={pendingMove}
-        onSettleMove={onSettleMove}
-        pendingDelete={pendingDelete}
-        onSettleDelete={onSettleDelete}
-      />
+      <BoardMenuDialogs pendingDelete={pendingDelete} onSettleDelete={onSettleDelete} />
     </>
   );
 }
@@ -326,6 +313,5 @@ function LibraryDialogs({
 /** The duplicates are unset where there is no store project to copy into. */
 type BoardHandlers = {
   onDuplicate?: (board: LibraryBoard) => void;
-  onMove: (board: LibraryBoard) => void;
   onDelete: (board: LibraryBoard) => void;
 };

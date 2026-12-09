@@ -1,115 +1,96 @@
 /**
- * The member's own Add existing and Remove from <area> on the Coding agents or LLM Ops sidebar
- * (ADR-003), off `boards.sidebarPlacements`. A removal shows at once and goes back when refused;
- * an add shows once stored. Failures travel raw to the host (#5984).
+ * The member's own placements on every sidebar here (ADR-003, Revisions R8), off one read. A
+ * removal shows at once and goes back when refused; an addition shows once stored. A Dashboards
+ * placement is a star, so it also marks the library's row. Failures travel raw to the host.
  */
 
-import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
+import type { DashboardSidebar } from "@langwatch/dashboard-contract";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
-import { HOME_PRODUCT_LABELS, type LibraryBoard } from "../model/organization-library.ts";
+import type { LibraryBoard } from "../model/organization-library.ts";
 import {
-  isSidebarArea,
-  NO_SIDEBAR_PLACEMENTS,
+  type AllSidebarPlacements,
+  NO_PLACEMENTS_ANYWHERE,
   placedOnSidebar,
+  placementsOn,
+  restoredPlacement,
   type SidebarPlacements,
+  withPlacementsOn,
 } from "../model/sidebar-placements.ts";
 
 export type SidebarPlacing = {
   /** None until the read answers, so the homed boards draw first; a failed read keeps none. */
-  placements: SidebarPlacements;
-  /** Unset where the product's sidebar takes no placements. */
-  area:
-    | {
-        /** Stores the additions; rejects when refused, leaving the sidebar as it was. */
-        add: (dashboardIds: readonly string[]) => Promise<void>;
-        remove: (board: LibraryBoard) => void;
-      }
-    | undefined;
+  all: AllSidebarPlacements;
+  /** Stores the additions; rejects when refused, leaving the sidebar as it was. */
+  add: (input: {
+    sidebar: DashboardSidebar;
+    label: string;
+    dashboardIds: readonly string[];
+  }) => Promise<void>;
+  /** Takes a board out at once; puts it back and says so when refused. */
+  remove: (input: { sidebar: DashboardSidebar; label: string; board: LibraryBoard }) => void;
 };
 
-export function useSidebarPlacements({
-  product,
-}: {
-  product: DashboardHomeProduct;
-}): SidebarPlacing {
+export function useSidebarPlacements(): SidebarPlacing {
   const host = useAnalyticsHost();
   const utils = analyticsApi.useUtils();
   const organizationId = host.organizationId() ?? "";
-  const homeProduct = isSidebarArea(product) ? product : void 0;
-  const input = { organizationId, homeProduct: homeProduct ?? "llm-ops" };
+  const input = { organizationId };
   const read = analyticsApi.boards.sidebarPlacements.useQuery(input, {
-    enabled: organizationId !== "" && homeProduct !== void 0,
+    enabled: organizationId !== "",
   });
-  if (homeProduct === void 0) {
-    return { placements: NO_SIDEBAR_PLACEMENTS, area: void 0 };
-  }
-  const label = HOME_PRODUCT_LABELS[homeProduct];
-  const area = { organizationId, homeProduct };
-  const place = (dashboardIds: readonly string[], placement: "added" | "removed") =>
-    utils.boards.sidebarPlacements.setData(input, (current) =>
-      wire(
-        placedOnSidebar({ placements: current ?? NO_SIDEBAR_PLACEMENTS, dashboardIds, placement }),
-      ),
-    );
-  const reread = () => void utils.boards.sidebarPlacements.invalidate(input);
 
-  const add = async (dashboardIds: readonly string[]) => {
-    await utils.client.boards.addToSidebar.mutate({ ...area, dashboardIds: [...dashboardIds] });
-    place(dashboardIds, "added");
-    host.succeeded({ title: `Added to ${label}` });
-    reread();
+  const setOn = (sidebar: DashboardSidebar, next: (now: SidebarPlacements) => SidebarPlacements) =>
+    utils.boards.sidebarPlacements.setData(input, (current) => {
+      const all = current ?? NO_PLACEMENTS_ANYWHERE;
+      return withPlacementsOn({ all, sidebar, next: next(placementsOn({ all, sidebar })) });
+    });
+  const markStarred = (dashboardIds: readonly string[]) =>
+    utils.boards.listInOrganization.setData({ organizationId }, (rows) =>
+      rows?.map((row) => (dashboardIds.includes(row.id) ? { ...row, isStarred: true } : row)),
+    );
+  const reread = (sidebar: DashboardSidebar) => {
+    void utils.boards.sidebarPlacements.invalidate(input);
+    // The older LLM Ops pins and each project's list read the same star rows.
+    if (sidebar.area === "dashboards") {
+      void Promise.all([utils.boards.listStarred.invalidate(), utils.boards.getAll.invalidate()]);
+    }
   };
 
-  const remove = (board: LibraryBoard) => {
-    const before = utils.boards.sidebarPlacements.getData(input) ?? NO_SIDEBAR_PLACEMENTS;
-    place([board.id], "removed");
+  const add: SidebarPlacing["add"] = async ({ sidebar, label, dashboardIds }) => {
+    await utils.client.boards.addToSidebar.mutate({
+      organizationId,
+      sidebar,
+      dashboardIds: [...dashboardIds],
+    });
+    setOn(sidebar, (placements) =>
+      placedOnSidebar({ placements, dashboardIds, placement: "added" }),
+    );
+    if (sidebar.area === "dashboards") markStarred(dashboardIds);
+    host.succeeded({ title: `Added to ${label}` });
+    reread(sidebar);
+  };
+
+  const remove: SidebarPlacing["remove"] = ({ sidebar, label, board }) => {
+    const all = utils.boards.sidebarPlacements.getData(input) ?? NO_PLACEMENTS_ANYWHERE;
+    const before = placementsOn({ all, sidebar });
+    const dashboardIds = [board.id];
+    setOn(sidebar, (placements) =>
+      placedOnSidebar({ placements, dashboardIds, placement: "removed" }),
+    );
     utils.client.boards.removeFromSidebar
-      .mutate({ ...area, dashboardId: board.id })
+      .mutate({ organizationId, sidebar, dashboardId: board.id })
       .then(() => {
         host.succeeded({ title: `Removed from ${label}` });
-        reread();
+        reread(sidebar);
       })
       .catch((error: unknown) => {
         // Only this board goes back, so another removal made meanwhile stays.
-        utils.boards.sidebarPlacements.setData(input, (current) =>
-          wire(
-            restored({ current: current ?? NO_SIDEBAR_PLACEMENTS, before, dashboardId: board.id }),
-          ),
-        );
+        setOn(sidebar, (current) => restoredPlacement({ current, before, dashboardId: board.id }));
         host.failed({ error, fallbackTitle: `Couldn't remove ${board.name} from ${label}` });
       });
   };
 
-  return {
-    placements: read.data ?? NO_SIDEBAR_PLACEMENTS,
-    area: { add, remove },
-  };
-}
-
-/** The read's own shape, whose lists the cache may hand to a mutable consumer. */
-const wire = ({ addedIds, removedIds }: SidebarPlacements) => ({
-  addedIds: [...addedIds],
-  removedIds: [...removedIds],
-});
-
-/** `current` with one board's placement as it was in `before`. */
-function restored({
-  current,
-  before,
-  dashboardId,
-}: {
-  current: SidebarPlacements;
-  before: SidebarPlacements;
-  dashboardId: string;
-}): SidebarPlacements {
-  const keep = (ids: readonly string[], was: readonly string[]) => [
-    ...ids.filter((id) => id !== dashboardId),
-    ...(was.includes(dashboardId) ? [dashboardId] : []),
-  ];
-  return {
-    addedIds: keep(current.addedIds, before.addedIds),
-    removedIds: keep(current.removedIds, before.removedIds),
-  };
+  return { all: read.data ?? NO_PLACEMENTS_ANYWHERE, add, remove };
 }

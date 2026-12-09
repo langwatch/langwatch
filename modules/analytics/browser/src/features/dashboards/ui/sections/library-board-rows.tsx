@@ -1,7 +1,7 @@
 /**
- * The `/dashboards` library's rows with what this member may do on each: Rename, Move and Delete
- * by the grants of the owning project; Duplicate wherever a store project is; the star, in its
- * column and its menu. The rule is `boardMenuActions`, which the product sidebars' rows share.
+ * The `/dashboards` library's rows with what this member may do on each: Rename and Delete by
+ * the grants of the owning project; Duplicate wherever a store project is; the star, in its
+ * column and its menu; Star on… for any board. The area sidebars' rows share the rule.
  */
 
 import { useState } from "react";
@@ -18,16 +18,15 @@ import {
   whoSees,
 } from "../../model/organization-library.ts";
 import { LibraryRow } from "../blocks/library-row.tsx";
+import { StarOnItems } from "./star-on-items.tsx";
 
 export function LibraryBoardRow({
   board,
   onDuplicate,
-  onMove,
   onDelete,
 }: {
   board: LibraryBoard;
   onDuplicate?: () => void;
-  onMove: () => void;
   onDelete: () => void;
 }) {
   const host = useAnalyticsHost();
@@ -39,7 +38,6 @@ export function LibraryBoardRow({
     board,
     on: {
       rename: () => setIsRenaming(true),
-      move: onMove,
       duplicate: onDuplicate,
       delete: onDelete,
     },
@@ -62,6 +60,7 @@ export function LibraryBoardRow({
       owner={ownerLabel({ board, userId })}
       updatedAt={board.updatedAt}
       actions={star ? { ...actions, sidebar: star } : actions}
+      starOn={<StarOnItems board={board} />}
       renaming={isRenaming ? renaming : void 0}
       star={star}
     />

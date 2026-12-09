@@ -220,6 +220,11 @@ function server({
         return Promise.resolve([]);
       case "boards.star":
         return Promise.resolve({ success: true });
+      // The Dashboards sidebar's own order and the star order: none stored.
+      case "boards.sidebarOrder":
+        return Promise.resolve({ dashboardIds: [] });
+      case "boards.sidebarPlacements":
+        return Promise.resolve({ sidebars: [] });
       case "boards.getAll":
         return Promise.resolve(listed());
       case "boards.update": {
@@ -538,7 +543,7 @@ describe("a board made in the library", () => {
       );
     });
 
-    /** @scenario "Back from a new board's draft opens an older board in its own product" */
+    /** @scenario "Back from a new board's draft leaves me where Back took me" */
     it("leaves the reader where Back took them when the server answers late", async () => {
       const answer = heldAnswer();
       const host = await startBuildingOnADraft(answer.promise);

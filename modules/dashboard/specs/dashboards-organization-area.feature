@@ -103,17 +103,7 @@ Feature: Organization-wide Dashboards area
 
   # "Project chip" is the top bar's project switcher. An LLM Ops board keeps it (D2): see
   # "An LLM Ops board or a From LangWatch board at org level".
-  # v4 (item 5): opened from a sidebar, a board draws that sidebar's chrome (dashboards-v4.feature).
-  @integration
-  Scenario: An org-level board draws its home product's chrome, with no project chip
-    Given an Organization board homed in Gateway or Governance
-    When I open "/dashboards/<id>" or "/shop/dashboards/<id>" by its address
-    Then the top bar shows the organization control and no project switcher
-    And its product is highlighted in the switcher and the icon rail, and its sidebar shows
-    When a member whose seat cannot reach Gateway opens a Gateway board's address
-    Then it opens in the Dashboards chrome, with no project switcher
-    And an Organization board homed in LLM Ops instead shows LLM Ops's project switcher in the top bar, on the project in view
-    # Evidence: haven browser screenshots of /dashboards/<id> as both members, and of an LLM Ops board
+  # Retired by ADR-003, Revisions R4: the chrome is in the address (dashboards-v4.feature, item 5).
 
   @integration
   Scenario: A board only its project lists switches the app to that project
@@ -785,29 +775,15 @@ Feature: Organization-wide Dashboards area
     # Evidence: screenshots of the library and the four sections
 
   # ---- Move (D3; B12, S3; E16) ----
-  @integration
-  Scenario: Move an Organization board to Gateway
-    Given an Organization board homed in LLM Ops that I may edit
-    When I choose "Move to product…" in its library menu
-    Then the dialog reads "Pick the product whose sidebar lists "<name>". Old links keep opening it." and offers Cancel, which changes nothing
-    When I pick Gateway and confirm
-    Then a toast says "Moved "<name>" to Gateway" with "Open"
-    And it leaves the LLM Ops sidebar and shows in the Gateway sidebar without a page reload, in the same tab
-    And its id, its address and its scope are unchanged
-    # Evidence: screenshots of the toast and both sidebars, and the quoted board before and after
-
+  # "Move to product…" is retired by ADR-003, Revisions R8: "Star on…" replaces it and no
+  # menu changes a board's home (dashboards-v4.feature, item 7). The move procedure stays.
   @unit @integration
   Scenario: Only the author can move a Project board out of LLM Ops
     Given a Project board in "Shop"
-    When its author moves it to Coding agents
-    Then the dialog warns "Coding agents has no projects, so only you will see it until you share it."
-    And after the move it is Only me, homed in Coding agents, and still owned by "Shop" in "Acme"
-    When another member who may edit in "Shop" opens "Move to product…" on it
-    Then the products outside LLM Ops are disabled and the dialog says "Only its author can move a Project board out of LLM Ops."
-    And hovering a disabled product says "Only its author can move a Project board out of LLM Ops."
-    And the server refuses such a move from them with "dashboard_scope_author_only", and the board is unchanged
-    # Evidence: screenshots of both dialogs and the hover, the quoted move answer and the refusal
-    # Setting a board's scope is its author's call (setScope); a move that would change it is too.
+    When its author sends "boards.move" to Coding agents
+    Then it is Only me, homed in Coding agents, and still owned by "Shop" in "Acme"
+    And the server refuses such a move from another member who may edit in "Shop" with "dashboard_scope_author_only", and the board is unchanged
+    # Evidence: the quoted move answer and the refusal
 
   @unit @integration
   Scenario: Moving a board changes its home only
@@ -825,24 +801,6 @@ Feature: Organization-wide Dashboards area
     And a move named from "Ops" for a "Shop" Organization board is refused with "dashboard_read_only_here"
     And a move of another member's Only me board is refused with "dashboard_not_found"
     # Evidence: the quoted refusals, and the board before and after
-
-  @integration
-  Scenario: Move edge cases
-    Given boards I may edit
-    Then "Move" is disabled while the picked product is the board's current one, marked "Current"
-    And moving an Organization board back into LLM Ops keeps it Organization
-    And moving an Only me board into LLM Ops keeps it Only me, not Project
-    And moving an Only me board out of LLM Ops shows no sharing note and keeps it Only me
-    And an Organization board owned by a project I cannot read shows "Move to product…" disabled, saying "You can view this dashboard but not change it."
-    And moving My dashboard to Gateway lists it in the Gateway section, and "/shop/dashboards" still opens it
-    And a move of my personal board sent by another member is answered as "not found"
-    # Evidence: a screenshot per case, and the quoted board after each move
-
-  @integration
-  Scenario: Move needs edit rights in the owning project
-    Given I may only view dashboards in "Shop"
-    Then the library shows "Move to product…" on "Shop" boards disabled, saying "You can view this dashboard but not change it."
-    # Evidence: a screenshot of the hover
 
   # ---- Chart menu (E9) ----
   # Next PR: home products (ADR-002, decision 8).
@@ -1095,12 +1053,13 @@ Feature: Organization-wide Dashboards area
     And the board's project is put in view
     # Evidence: the chrome, the page and the project remembered after the store
 
+  # Back to an older board draws the chrome of its address (ADR-003, Revisions R4).
   @integration
-  Scenario: Back from a new board's draft opens an older board in its own product
-    Given I had a board homed in another product open, then opened a new board's draft
-    When I go back to the older board, with or without reloading the draft first
-    Then it opens in its own product, as before this change
-    # Evidence: the chrome after Back
+  Scenario: Back from a new board's draft leaves me where Back took me
+    Given I opened a new board's draft and started its store
+    When I go back to an older board before the store is answered
+    Then the older board stays open, and the answer neither replaces nor changes the address
+    # Evidence: the address after Back and after the answer
 
   @integration
   Scenario: The widget editor stays open when the draft is stored

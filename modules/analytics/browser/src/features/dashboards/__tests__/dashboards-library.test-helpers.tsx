@@ -109,16 +109,15 @@ function libraryServer({
     if (call.path === "boards.getAll") return Promise.resolve([]);
     if (call.path === "boards.storeProjects") return answerOf(storeProjects);
     if (call.path === "organization.getScopeGraph") return Promise.resolve(SCOPE_GRAPH);
-    if (call.path === "boards.move") {
-      const { dashboardId, homeProduct } = call.input as {
-        dashboardId: string;
-        homeProduct: DashboardHomeProduct;
-      };
-      const before = (Array.isArray(listed) ? listed : []).find(
-        (board: { id: string }) => board.id === dashboardId,
-      );
-      const moved = before ?? row({ id: dashboardId, name: "Moved" });
-      return Promise.resolve({ ...moved, homeProduct });
+    // No order and no placement stored: stars list oldest first, as the list names them.
+    if (call.path === "boards.sidebarOrder") return Promise.resolve({ dashboardIds: [] });
+    if (call.path === "boards.sidebarPlacements") return Promise.resolve({ sidebars: [] });
+    if (
+      call.path === "boards.reorderSidebar" ||
+      call.path === "boards.addToSidebar" ||
+      call.path === "boards.removeFromSidebar"
+    ) {
+      return Promise.resolve({ success: true });
     }
     if (call.path === "boards.create" || call.path === "boards.createAtScope") {
       const { name } = call.input as { name: string };

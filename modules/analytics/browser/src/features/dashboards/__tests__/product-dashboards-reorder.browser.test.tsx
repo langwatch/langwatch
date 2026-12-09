@@ -1,7 +1,8 @@
 /**
- * Reordering a product sidebar's Dashboards section in real Chromium: dnd-kit measures the rows
- * it sorts, and jsdom lays nothing out.
+ * Reordering an area sidebar's Dashboards section in real Chromium: dnd-kit measures the rows
+ * it sorts, and jsdom lays nothing out. The Dashboards sidebar's stars reorder the same way.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
@@ -11,6 +12,7 @@ import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 
 import { StubAnalyticsHost } from "../../../testing.tsx";
 import { ProductDashboardsSection } from "../ui/sections/product-dashboards-section.tsx";
+import { SidebarStarsSection } from "../ui/sections/sidebar-stars-section.tsx";
 import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
 
 afterEach(cleanup);
@@ -78,7 +80,7 @@ function renderSection({
     if (call.path === "boards.getAll") return Promise.resolve([]);
     if (call.path === "boards.sidebarOrder") return Promise.resolve({ dashboardIds: stored });
     if (call.path === "boards.sidebarPlacements") {
-      return Promise.resolve({ addedIds: [], removedIds: [] });
+      return Promise.resolve({ sidebars: [] });
     }
     if (call.path === "boards.reorderSidebar") {
       const { isRefused, until } = saveAnswers[saveCount] ?? { isRefused: false };
@@ -283,5 +285,91 @@ describe("a product's Dashboards section, reordered", () => {
     );
     await flush();
     expect(await listed()).toEqual(["My dashboard", "Gamma", "Alpha", "Beta"]);
+  });
+});
+
+describe("the Dashboards sidebar's starred boards", () => {
+  const starred = (id: string, name: string) => ({ ...board({ id, name }), isStarred: true });
+  // Listed by name, starred in another order: the star order is the one the sidebar shows.
+  const STARRED = [
+    starred("agent-health", "Agent health"),
+    starred("answer-quality", "Answer quality"),
+    starred("team-spend", "Team spend"),
+  ];
+  const STAR_ORDER = ["answer-quality", "agent-health", "team-spend"];
+
+  /** Every write lands in `server`, so a second render reads what the first one stored. */
+  function renderStars(server: { order: readonly string[]; calls: UiProcedureCall[] }) {
+    const answer = (call: UiProcedureCall): Promise<unknown> => {
+      server.calls.push(call);
+      if (call.path === "boards.listInOrganization") return Promise.resolve(STARRED);
+      if (call.path === "boards.storeProjects") return Promise.resolve([IN_VIEW]);
+      if (call.path === "boards.sidebarOrder") {
+        return Promise.resolve({ dashboardIds: server.order });
+      }
+      if (call.path === "boards.sidebarPlacements") {
+        const sidebar = { area: "dashboards" };
+        return Promise.resolve({ sidebars: [{ sidebar, addedIds: STAR_ORDER, removedIds: [] }] });
+      }
+      if (call.path === "boards.reorderSidebar") {
+        server.order = (call.input as { dashboardIds: readonly string[] }).dashboardIds;
+        return Promise.resolve({ success: true });
+      }
+      return NO_PROCEDURES(call);
+    };
+    renderDashboards({
+      element: (
+        <div style={{ width: "260px" }}>
+          <SidebarStarsSection />
+        </div>
+      ),
+      host: new StubAnalyticsHost(),
+      answer,
+    });
+    return userEvent.setup();
+  }
+
+  const starredNames = async () => {
+    const list = await screen.findByRole("list", { name: "Starred dashboards" });
+    return within(list)
+      .queryAllByRole("link")
+      .map((link) => link.textContent);
+  };
+
+  /** @scenario "Starred boards list oldest star first, and I can drag them" */
+  it("lists oldest star first, moves Team spend first for me, and keeps it after a reload", async () => {
+    const server: { order: readonly string[]; calls: UiProcedureCall[] } = {
+      order: [],
+      calls: [],
+    };
+    const user = renderStars(server);
+    await waitFor(async () =>
+      expect(await starredNames()).toEqual(["Answer quality", "Agent health", "Team spend"]),
+    );
+
+    screen.getByRole("button", { name: "Reorder Team spend" }).focus();
+    await user.keyboard(" ");
+    await user.keyboard("{ArrowUp}");
+    await user.keyboard("{ArrowUp}");
+    await user.keyboard(" ");
+
+    await waitFor(async () =>
+      expect(await starredNames()).toEqual(["Team spend", "Answer quality", "Agent health"]),
+    );
+    const saves = server.calls.filter((call) => call.path === "boards.reorderSidebar");
+    // Keyed by the Dashboards area and the organization; the server adds the member.
+    expect(saves.map((call) => call.input)).toEqual([
+      {
+        organizationId: "org-1",
+        homeProduct: "dashboards",
+        dashboardIds: ["team-spend", "answer-quality", "agent-health"],
+      },
+    ]);
+
+    cleanup();
+    renderStars(server);
+    await waitFor(async () =>
+      expect(await starredNames()).toEqual(["Team spend", "Answer quality", "Agent health"]),
+    );
   });
 });

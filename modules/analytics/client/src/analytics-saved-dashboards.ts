@@ -49,8 +49,8 @@ export const ProductDashboardsToken =
 export type DashboardsSidebarStarsProps = Record<string, never>;
 
 /**
- * The organization's Dashboards sidebar, under "All dashboards": the boards the member starred
- * on All dashboards (ADR-003, decision 2).
+ * The organization's Dashboards sidebar, under "All dashboards": the boards the member starred,
+ * in their own order, with its "+" (ADR-003, Revisions R3 and R6).
  */
 export const DashboardsSidebarStarsToken =
   uiTokens("analytics").component<DashboardsSidebarStarsProps>("dashboardsSidebarStars");

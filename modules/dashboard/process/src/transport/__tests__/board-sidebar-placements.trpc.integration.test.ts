@@ -1,8 +1,7 @@
 /**
  * @vitest-environment node
- * A member's own Add existing and Remove from <area>, on the real tRPC runtime, application and
- * memory repositories: the organization floor every seat holds is enough, and only the Coding
- * agents and LLM Ops sidebars take one.
+ * A member's own placements, on the real tRPC runtime, application and memory repositories: the
+ * organization floor every seat holds is enough, and every area takes one, Gateway included.
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 import { createTrpcRuntime, TrpcRootDefinition } from "@langwatch/api/trpc";
@@ -63,7 +62,8 @@ async function codeOf(answer: Promise<unknown>): Promise<string | undefined> {
 }
 
 describe("a member's sidebar placements over tRPC", () => {
-  const codingAgents = { organizationId: ACME, homeProduct: "me" } as const;
+  const acme = { organizationId: ACME } as const;
+  const codingAgents = { ...acme, sidebar: { area: "me" } } as const;
 
   /** @scenario "My additions and removals are stored per member, organization and area" */
   it("adds, removes and reads back the member's placements", async () => {
@@ -72,27 +72,55 @@ describe("a member's sidebar placements over tRPC", () => {
     expect(await member.addToSidebar({ ...codingAgents, dashboardIds: [boardId] })).toEqual({
       success: true,
     });
-    expect(await member.sidebarPlacements(codingAgents)).toEqual({
-      addedIds: [boardId],
-      removedIds: [],
+    expect(await member.sidebarPlacements(acme)).toEqual({
+      sidebars: [{ sidebar: { area: "me" }, addedIds: [boardId], removedIds: [] }],
     });
     expect(await member.removeFromSidebar({ ...codingAgents, dashboardId: boardId })).toEqual({
       success: true,
     });
-    expect(await member.sidebarPlacements(codingAgents)).toEqual({
-      addedIds: [],
-      removedIds: [boardId],
+    expect(await member.sidebarPlacements(acme)).toEqual({
+      sidebars: [{ sidebar: { area: "me" }, addedIds: [], removedIds: [boardId] }],
     });
   });
 
-  it("refuses Gateway, an empty add and an unseen board, storing nothing", async () => {
+  /** @scenario '"Star on…" places a board on any area, for me only' */
+  it("places a board on every area, Gateway with no extra gate", async () => {
+    const { member, boardId } = await world();
+    const sidebars = [
+      { area: "gateway" },
+      { area: "governance" },
+      { area: "llm-ops", projectId: SHOP },
+      { area: "dashboards" },
+    ] as const;
+
+    for (const sidebar of sidebars) {
+      await member.addToSidebar({ ...acme, sidebar, dashboardIds: [boardId] });
+    }
+
+    const { sidebars: placed } = await member.sidebarPlacements(acme);
+    expect(placed).toEqual(
+      expect.arrayContaining(
+        sidebars.map((sidebar) => ({ sidebar, addedIds: [boardId], removedIds: [] })),
+      ),
+    );
+    expect(placed).toHaveLength(sidebars.length);
+  });
+
+  it("refuses a bad sidebar, an empty add and an unseen board", async () => {
     const { member, boardId } = await world();
 
     const refused = await Promise.all([
       codeOf(
         member.addToSidebar({
-          ...codingAgents,
-          homeProduct: "gateway",
+          ...acme,
+          sidebar: { area: "settings" },
+          dashboardIds: [boardId],
+        } as never),
+      ),
+      codeOf(
+        member.addToSidebar({
+          ...acme,
+          sidebar: { area: "llm-ops" },
           dashboardIds: [boardId],
         } as never),
       ),
@@ -100,7 +128,7 @@ describe("a member's sidebar placements over tRPC", () => {
       codeOf(member.removeFromSidebar({ ...codingAgents, dashboardId: "board-unseen" })),
     ]);
 
-    expect(refused).toEqual(["BAD_REQUEST", "BAD_REQUEST", "NOT_FOUND"]);
-    expect(await member.sidebarPlacements(codingAgents)).toEqual({ addedIds: [], removedIds: [] });
+    expect(refused).toEqual(["BAD_REQUEST", "BAD_REQUEST", "BAD_REQUEST", "NOT_FOUND"]);
+    expect(await member.sidebarPlacements(acme)).toEqual({ sidebars: [] });
   });
 });

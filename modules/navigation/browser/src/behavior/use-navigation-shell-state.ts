@@ -31,7 +31,7 @@ import {
 import { SHELL_SIDEBAR_WIDTH_COMPACT, shellSidebarWidth } from "../model/shell-layout.ts";
 import { useSidebarWidthStore } from "./sidebar-width.store.ts";
 import { useIsMobileViewport } from "./use-is-mobile-viewport.ts";
-import { useBoardArrival, useOpenBoard } from "./use-open-board.ts";
+import { useAreaBoardFallback, useOpenBoard } from "./use-open-board.ts";
 import { useOrganizationDashboardsArea } from "./use-organization-dashboards-area.ts";
 import { useOrganizationLibrary } from "./use-product-home.ts";
 import { useProjectAddressDestination } from "./use-project-address-redirect.ts";
@@ -90,9 +90,8 @@ export function useNavigationShellState({
   const sidebarHint = honourDashboardsSidebarHint({ hint: storedHint, reachableProducts });
   const organizationLibrary = useOrganizationDashboardsArea();
   const hasOrganizationLibrary = useOrganizationLibrary();
-  const arrival = useBoardArrival();
-  const cameFrom = hasOrganizationLibrary === true ? arrival.cameFrom : null;
-  const board = useOpenBoard({ enabled: hasOrganizationLibrary === true, cameFrom });
+  const openBoard = useOpenBoard({ enabled: hasOrganizationLibrary === true });
+  const areaFallback = useAreaBoardFallback();
   const projectAddressDestination = useProjectAddressDestination();
   const rememberedWidth = useSidebarWidthStore((state) => state.rememberedWidth);
 
@@ -115,9 +114,6 @@ export function useNavigationShellState({
     return areaState;
   }
 
-  // A board opened from a product's page keeps that chrome; by address alone, it draws its home.
-  // One the seat cannot reach opens in the Dashboards chrome instead.
-  const boardProduct = cameFrom ?? board.openBoard?.homeProduct;
   const route = resolveShellRoute({
     pathname,
     isPersonalScope,
@@ -125,28 +121,24 @@ export function useNavigationShellState({
     isOnOwnPersonalProject: !!team?.isPersonal && team.ownerUserId === user?.id,
     organizationRole: host.organizationRole(),
     sidebarHint,
-    boardProduct: boardProduct && reachableProducts.includes(boardProduct) ? boardProduct : null,
     hasOrganizationLibrary: hasOrganizationLibrary === true,
   });
-  // Which chrome a Dashboards address draws waits on the library's flags and the board's home.
+  // Which chrome a Dashboards address draws waits on the library's flags.
   const isDashboardsChromePending =
-    productFromPathname(pathname) === "dashboards" &&
-    (hasOrganizationLibrary === void 0 || board.isLoading);
+    productFromPathname(pathname) === "dashboards" && hasOrganizationLibrary === void 0;
 
   if (user && route.isResolverRoute && isOrgless(host)) {
     return { status: "chromeless" };
   }
 
-  if (
-    !user ||
-    organizationLibrary === "loading" ||
-    isDashboardsChromePending ||
-    isShellDataPending({ host, route })
-  ) {
+  // An area address the member may not open is on its way to the board's own address.
+  const isLeavingArea = areaFallback.isPending || areaFallback.destination !== null;
+  const isChromePending =
+    organizationLibrary === "loading" || isDashboardsChromePending || isLeavingArea;
+  if (!user || isChromePending || isShellDataPending({ host, route })) {
     return { status: "loading" };
   }
 
-  arrival.noteChrome(route.activeProductId);
   const isCompactSidebar = isSmallScreen === true;
 
   return {
@@ -157,7 +149,7 @@ export function useNavigationShellState({
     activeProductId: route.activeProductId,
     isSettingsRoute: route.isSettingsRoute,
     seatRefusal: route.seatRefusal,
-    openBoard: board.openBoard,
+    openBoard,
     showDevelopmentIndicator: showsDevelopmentIndicator(host.deployment()),
     isCompactSidebar,
     isMobile,

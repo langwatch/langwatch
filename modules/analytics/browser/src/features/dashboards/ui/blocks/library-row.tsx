@@ -8,6 +8,7 @@ import { FormattedDate } from "@langwatch/design-system/formatted-date";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { Lock } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import type { BoardMenuActions, SidebarStarring } from "../../model/organization-library.ts";
@@ -37,6 +38,7 @@ export function LibraryRow({
   owner,
   updatedAt,
   actions,
+  starOn,
   renaming,
   star,
 }: {
@@ -50,6 +52,8 @@ export function LibraryRow({
   owner: string | undefined;
   updatedAt: string;
   actions: BoardMenuActions;
+  /** The menu's "Star on…" entries. */
+  starOn?: ReactNode;
   renaming?: LibraryRowRenaming | undefined;
   /** Absent where the member does not read the project that owns the board, which stores it. */
   star?: SidebarStarring | undefined;
@@ -99,7 +103,7 @@ export function LibraryRow({
       </ListTable.Cell>
       <ListTable.ActionCell>
         {/* Gone while renaming, so closing it cannot hand focus back and end the edit. */}
-        {!renaming && <BoardMenu name={name} actions={actions} isAlwaysShown />}
+        {!renaming && <BoardMenu name={name} actions={actions} starOn={starOn} isAlwaysShown />}
       </ListTable.ActionCell>
     </ListTable.Row>
   );

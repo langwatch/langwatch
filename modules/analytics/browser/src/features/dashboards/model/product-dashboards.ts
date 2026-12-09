@@ -1,21 +1,21 @@
 /**
- * A product sidebar's Dashboards section with the organization's area on (ADR-002, decision 8):
- * the product's boards; stars no longer place a board.
- * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * An area sidebar's Dashboards section (ADR-002, decision 8; ADR-003, Revisions R3): the
+ * boards homed there, less the member's removals, plus their stars on it, in their own order.
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
-import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
+import type { DashboardSidebarArea } from "@langwatch/dashboard-contract";
 
 import { isOwnMyDashboard, type LibraryBoard, libraryBoardPath } from "./organization-library.ts";
-import { NO_SIDEBAR_PLACEMENTS, type SidebarPlacements } from "./sidebar-placements.ts";
+import { isHomedOn, NO_SIDEBAR_PLACEMENTS, type SidebarPlacements } from "./sidebar-placements.ts";
 
 /** Boards a sidebar section or library group shows before "Show N more". */
 export const PRODUCT_BOARDS_SHOWN_MAX = 8;
 
 /**
- * The section's rows: every board homed in the product the member can see for the project in
- * view (no Project board or own My dashboard of another project), plus their additions, less their
- * removals (ADR-003). My dashboard first, then the boards `order` names, then the rest by name.
+ * The section's rows: in Dashboards the starred boards; elsewhere the area's homed boards for
+ * the project in view, plus additions, less removals. My dashboard first, then `order`, then
+ * homed boards by name, then stars oldest first, so a board starred later goes last.
  */
 export function productSidebarBoards({
   boards,
@@ -25,36 +25,44 @@ export function productSidebarBoards({
   order = [],
   placements = NO_SIDEBAR_PLACEMENTS,
 }: {
-  /** Every board the library lists; the product's own are picked here. */
+  /** Every board the library lists; the area's own are picked here. */
   boards: readonly LibraryBoard[];
-  product: DashboardHomeProduct;
+  product: DashboardSidebarArea;
   userId: string | undefined;
   /** The project in view, whose Project boards are the ones listed. */
   projectId: string | undefined;
   /** The member's own order of this section, as `boards.sidebarOrder` answers it. */
   order?: readonly string[];
-  /** The member's own Add existing and Remove from <area> on this sidebar. */
+  /** The member's own stars on and removals from this sidebar, oldest star first. */
   placements?: SidebarPlacements;
 }): readonly LibraryBoard[] {
   const isDefault = (board: LibraryBoard) => isOwnMyDashboard({ board, userId });
-  const listsOnlyInItsProject = (board: LibraryBoard) =>
-    board.scope === "PROJECT" || isDefault(board);
-  const added = new Set(placements.addedIds);
   const removed = new Set(placements.removedIds);
+  const starRank = new Map(placements.addedIds.map((id, index) => [id, index]));
+  const isStarredHere = (board: LibraryBoard) =>
+    product === "dashboards" ? board.isStarred === true : starRank.has(board.id);
   const isHomedHere = (board: LibraryBoard) =>
-    board.homeProduct === product &&
-    (!listsOnlyInItsProject(board) || board.project?.id === projectId);
+    product !== "dashboards" && isHomedOn({ board, product, projectId, userId });
   const listed = boards.filter(
     (board) =>
       libraryBoardPath(board) !== void 0 &&
       !removed.has(board.id) &&
-      (isHomedHere(board) || added.has(board.id)),
+      (isHomedHere(board) || isStarredHere(board)),
   );
   const place = new Map(order.map((id, index) => [id, index]));
-  const placeOf = (board: LibraryBoard) => place.get(board.id) ?? Number.POSITIVE_INFINITY;
-  const others = listed
-    .filter((board) => !isDefault(board))
-    .toSorted((a, b) => placeOf(a) - placeOf(b) || a.name.localeCompare(b.name));
+  // Ordered boards, then homed ones, then stars in star order; a star the read lacks is newest.
+  const rankOf = (board: LibraryBoard): readonly [number, number] => {
+    const ordered = place.get(board.id);
+    if (ordered !== void 0) return [0, ordered];
+    if (isHomedHere(board) && !starRank.has(board.id)) return [1, 0];
+    return [2, starRank.get(board.id) ?? Number.MAX_SAFE_INTEGER];
+  };
+  const byRank = (a: LibraryBoard, b: LibraryBoard) => {
+    const [groupA, atA] = rankOf(a);
+    const [groupB, atB] = rankOf(b);
+    return groupA - groupB || atA - atB || a.name.localeCompare(b.name);
+  };
+  const others = listed.filter((board) => !isDefault(board)).toSorted(byRank);
   return [...listed.filter(isDefault), ...others];
 }
 

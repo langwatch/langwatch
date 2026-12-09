@@ -1,16 +1,16 @@
 /**
- * A board's create, duplicate, delete and move over `boards.*`, from the library or a product
+ * A board's create, duplicate and delete over `boards.*`, from the library or a product
  * sidebar. A new board or copy is stored in the store project (`use-store-project.ts`); a delete
  * goes to the board's own project. Failures travel raw to the host (#5984). ADR-002.
  */
 
+import { areaBoardPath, type DashboardArea } from "@langwatch/analytics-client";
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import type {
   DashboardHomeProduct,
   DashboardProject,
   DashboardScope,
 } from "@langwatch/dashboard-contract";
-import { toaster } from "@langwatch/design-system/toaster";
 import { useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
@@ -18,7 +18,7 @@ import { useAnalyticsHost } from "../../../model/analytics-host.ts";
 import { isPersonalProject } from "../../../model/analytics-personal-project.ts";
 import { dashboardsPath, organizationBoardPath } from "../model/boards.ts";
 import { dashboardCreated, dashboardDeleted } from "../model/dashboard-usage-events.ts";
-import { HOME_PRODUCT_LABELS, type LibraryBoard } from "../model/organization-library.ts";
+import type { LibraryBoard } from "../model/organization-library.ts";
 import { useBoardFromTemplate } from "./use-board-from-template.ts";
 import { useStoreProject } from "./use-store-project.ts";
 
@@ -29,8 +29,11 @@ export type NewBoardChoices = {
   homeProduct: DashboardHomeProduct;
   /** The project picked under Project; the store project when unset. */
   project?: DashboardProject;
-  /** Opens at the project's own address, as a product's "+" in its project view does. */
-  atProjectAddress?: boolean;
+  /**
+   * The area whose "+" made it, whose address it opens at (ADR-003, Revisions R4); unset, the
+   * library's, at `/dashboards/<id>`.
+   */
+  openIn?: DashboardArea;
 };
 
 /**
@@ -51,7 +54,7 @@ export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
     scope,
     homeProduct,
     project = storeProject,
-    atProjectAddress = false,
+    openIn,
   }: NewBoardChoices): Promise<boolean> => {
     if (!project) return false;
     setIsCreating(true);
@@ -75,11 +78,16 @@ export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
         utils.boards.listStarred.invalidate({ projectId: project.id }),
       ]);
       const graph = scopeGraph.data ?? [];
-      const inProject = atProjectAddress || isPersonalProject({ graph, projectId: project.id });
+      const inView = host.project();
+      const isPersonalInView = inView?.isPersonal === true && inView.id === project.id;
       host.navigate(
-        inProject
-          ? dashboardsPath({ projectSlug: project.slug, dashboardId: created.id })
-          : organizationBoardPath({ dashboardId: created.id }),
+        newBoardPath({
+          openIn,
+          dashboardId: created.id,
+          project,
+          isPersonal: isPersonalInView || isPersonalProject({ graph, projectId: project.id }),
+          inViewId: inView?.id,
+        }),
       );
       return true;
     } catch (error: unknown) {
@@ -91,6 +99,33 @@ export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
   };
 
   return { createBoard, isCreating };
+}
+
+/**
+ * Where a new board opens: a personal project's at its own address, since only the address names
+ * it (and it draws Coding agents); else its area's address, in LLM Ops the project's while it is
+ * the project in view; from the library, `/dashboards/<id>` (ADR-003, Revisions R4).
+ */
+function newBoardPath({
+  openIn,
+  dashboardId,
+  project,
+  isPersonal,
+  inViewId,
+}: {
+  openIn: DashboardArea | undefined;
+  dashboardId: string;
+  project: DashboardProject;
+  isPersonal: boolean;
+  inViewId: string | undefined;
+}): string {
+  const atProject = dashboardsPath({ projectSlug: project.slug, dashboardId });
+  if (isPersonal) return atProject;
+  if (openIn === "llm-ops") {
+    return project.id === inViewId ? atProject : organizationBoardPath({ dashboardId });
+  }
+  if (openIn === void 0) return organizationBoardPath({ dashboardId });
+  return areaBoardPath({ area: openIn, dashboardId });
 }
 
 /** Copies a board and its widgets into the store project, keeping its scope, and opens it. */
@@ -139,47 +174,4 @@ export function useLibraryDelete() {
   };
 
   return { deleteBoard, isDeleting: remove.isPending };
-}
-
-/** Long enough to read the toast and reach Open; the toast holds while hovered. */
-const MOVED_TOAST_MS = 8_000;
-
-export function useLibraryMove() {
-  const host = useAnalyticsHost();
-  const utils = analyticsApi.useUtils();
-  const organizationId = host.organizationId() ?? "";
-  const move = analyticsApi.boards.move.useMutation();
-
-  /** Gives the board another home, so that product's sidebar lists it; true once it moved. */
-  const moveBoard = async ({
-    board,
-    homeProduct,
-  }: {
-    board: LibraryBoard;
-    homeProduct: DashboardHomeProduct;
-  }) => {
-    // Asked in the owning project, as a rename is; the row offers no Move without one.
-    if (!board.project) return false;
-    const input = { projectId: board.project.id, dashboardId: board.id, homeProduct };
-    const moved = await move.mutateAsync(input).catch((error: unknown) => {
-      host.failed({ error, fallbackTitle: "Couldn't move the dashboard" });
-      return void 0;
-    });
-    if (!moved) return false;
-    // The answer is the library's row; every project's lists are re-read for each sidebar.
-    utils.boards.listInOrganization.setData({ organizationId }, (rows) =>
-      rows?.map((row) => (row.id === moved.id ? moved : row)),
-    );
-    void Promise.all([utils.boards.getAll.invalidate(), utils.boards.listStarred.invalidate()]);
-    const href = organizationBoardPath({ dashboardId: board.id });
-    toaster.create({
-      title: `Moved "${board.name}" to ${HOME_PRODUCT_LABELS[homeProduct]}`,
-      type: "success",
-      duration: MOVED_TOAST_MS,
-      action: { label: "Open", onClick: () => host.navigate(href) },
-    });
-    return true;
-  };
-
-  return { moveBoard, isMoving: move.isPending };
 }

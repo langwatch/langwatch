@@ -610,6 +610,31 @@ function contractCases(backend: DashboardBackend): void {
       await expect(read([backend.otherProjectId()])).resolves.toEqual([other.id]);
       await expect(read([])).resolves.toEqual([]);
     });
+
+    /** @scenario "Starred boards list oldest star first, and I can drag them" */
+    it("reads the member's stars oldest first, across the projects named", async () => {
+      const first = await board("First", backend.otherProjectId());
+      const second = await board("Second");
+      const third = await board("Third", backend.otherProjectId());
+      await backend.boards().addStar({
+        projectId: backend.otherProjectId(),
+        userId: "u",
+        star: boardStar(first.id),
+      });
+      await star("u", second.id);
+      await backend.boards().addStar({
+        projectId: backend.otherProjectId(),
+        userId: "u",
+        star: boardStar(third.id),
+      });
+
+      await expect(
+        backend.boards().findStarredBoardIdsInProjects({
+          userId: "u",
+          projectIds: [backend.projectId(), backend.otherProjectId()],
+        }),
+      ).resolves.toEqual([first.id, second.id, third.id]);
+    });
   });
 
   describe("when a member orders a product sidebar", () => {
@@ -637,34 +662,74 @@ function contractCases(backend: DashboardBackend): void {
     });
   });
 
-  describe("when a member adds boards to a product sidebar and removes others", () => {
+  describe("when a member places boards on product sidebars", () => {
     /** @scenario "My additions and removals are stored per member, organization and area" */
-    it("keeps the last placement per member, organization, product and board", async () => {
+    it("keeps the last placement per member, organization, sidebar and board", async () => {
       const boards = backend.boards();
-      const key = { userId: id("user"), organizationId: id("org"), homeProduct: "me" as const };
-      const sorted = async (read: ReturnType<typeof boards.findSidebarPlacements>) => {
-        const { addedIds, removedIds } = await read;
-        return { addedIds: addedIds.toSorted(), removedIds: removedIds.toSorted() };
-      };
-      const none = { addedIds: [], removedIds: [] };
+      const key = { userId: id("user"), organizationId: id("org") };
+      const shop = { area: "llm-ops" as const, projectId: id("project") };
+      const ops = { area: "llm-ops" as const, projectId: id("project") };
+      const codingAgents = { area: "me" as const };
 
-      await expect(boards.findSidebarPlacements(key)).resolves.toEqual(none);
-      await boards.placeOnSidebar({ ...key, dashboardIds: ["a", "b"], placement: "added" });
-      await boards.placeOnSidebar({ ...key, dashboardIds: ["b", "c"], placement: "removed" });
-      await boards.placeOnSidebar({ ...key, dashboardIds: ["a"], placement: "added" });
-
-      await expect(sorted(boards.findSidebarPlacements(key))).resolves.toEqual({
-        addedIds: ["a"],
-        removedIds: ["b", "c"],
+      await expect(boards.findSidebarPlacements(key)).resolves.toEqual([]);
+      await boards.placeOnSidebar({
+        ...key,
+        sidebar: codingAgents,
+        dashboardIds: ["a", "b"],
+        placement: "added",
       });
-      const elsewhere = [
-        { ...key, homeProduct: "llm-ops" as const },
+      await boards.placeOnSidebar({
+        ...key,
+        sidebar: codingAgents,
+        dashboardIds: ["b", "c"],
+        placement: "removed",
+      });
+      await boards.placeOnSidebar({
+        ...key,
+        sidebar: shop,
+        dashboardIds: ["a"],
+        placement: "removed",
+      });
+      await boards.placeOnSidebar({
+        ...key,
+        sidebar: ops,
+        dashboardIds: ["a"],
+        placement: "added",
+      });
+
+      const rows = await boards.findSidebarPlacements(key);
+      expect(rows.toSorted((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y)))).toEqual(
+        [
+          { sidebar: codingAgents, dashboardId: "a", placement: "added" },
+          { sidebar: codingAgents, dashboardId: "b", placement: "removed" },
+          { sidebar: codingAgents, dashboardId: "c", placement: "removed" },
+          { sidebar: shop, dashboardId: "a", placement: "removed" },
+          { sidebar: ops, dashboardId: "a", placement: "added" },
+        ].toSorted((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))),
+      );
+      for (const other of [
         { ...key, userId: id("user") },
         { ...key, organizationId: id("org") },
-      ];
-      for (const other of elsewhere) {
-        await expect(boards.findSidebarPlacements(other)).resolves.toEqual(none);
+      ]) {
+        await expect(boards.findSidebarPlacements(other)).resolves.toEqual([]);
       }
+    });
+
+    /** @scenario "Starred boards list oldest star first, and I can drag them" */
+    it("reads the oldest placement first, a repeat keeping its place", async () => {
+      const boards = backend.boards();
+      const key = { userId: id("user"), organizationId: id("org") };
+      const gateway = { area: "gateway" as const };
+      const add = (dashboardIds: string[]) =>
+        boards.placeOnSidebar({ ...key, sidebar: gateway, dashboardIds, placement: "added" });
+
+      await add(["first"]);
+      await add(["second"]);
+      await add(["first"]);
+      await add(["third"]);
+
+      const rows = await boards.findSidebarPlacements(key);
+      expect(rows.map((row) => row.dashboardId)).toEqual(["first", "second", "third"]);
     });
   });
 

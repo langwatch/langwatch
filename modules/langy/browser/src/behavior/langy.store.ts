@@ -230,7 +230,7 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   startNewConversation: () => void;
   /** The new chat another module started about what the reader made, until it changes. */
   chatStart: LangyChatOpening | null;
-  /** A new chat about `start`, remembering the one that was open so it can be offered back. */
+  /** A new chat about `start`, opening the panel and keeping the open chat to offer back. */
   startChatAbout: (start: LangyChatStart) => void;
   /** Mark the pending history load as applied. */
   consumeHistoryLoad: () => void;
@@ -1009,9 +1009,12 @@ export const useLangyStore = defineSlice<LangyState>({
       const { activeConversationId, composerFocusRequested } = get();
       get().startNewConversation();
       // The reader is on the board they just made, so the composer does not take their cursor.
+      // The panel opens if it was closed (ADR-003, Revisions R2), as a deliberate open does.
       set({
         chatStart: { ...start, earlierConversationId: activeConversationId },
         composerFocusRequested,
+        isOpen: true,
+        savedOpenBeforeLink: null,
       });
     },
     consumeHistoryLoad: () => set({ historyLoadConversationId: null }),

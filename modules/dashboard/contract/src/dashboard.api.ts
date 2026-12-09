@@ -19,6 +19,7 @@ import type {
   DashboardScope,
   DashboardScopeImpact,
   DashboardScopeProjects,
+  DashboardSidebar,
   DashboardSidebarArea,
   DashboardSidebarOrder,
   DashboardSidebarPlacements,
@@ -200,40 +201,42 @@ export interface DashboardApi {
     userId: string;
     stars: DashboardStar[];
   }): Promise<{ success: true }>;
-  /** The member's own order of a product sidebar's Dashboards section; none stored is empty. */
+  /** The member's own order of an area sidebar's boards; none stored is empty. */
   getSidebarOrder(input: {
     organizationId: string;
     userId: string;
-    homeProduct: DashboardHomeProduct;
+    homeProduct: DashboardSidebarArea;
   }): Promise<DashboardSidebarOrder>;
-  /** Replaces the member's own order of a product sidebar's Dashboards section. */
+  /** Replaces the member's own order of an area sidebar's boards. */
   setSidebarOrder(input: {
     organizationId: string;
     userId: string;
-    homeProduct: DashboardHomeProduct;
+    homeProduct: DashboardSidebarArea;
     dashboardIds: readonly string[];
   }): Promise<{ success: true }>;
-  /** The member's own additions to and removals from one sidebar; none stored is empty. */
+  /**
+   * The member's placements on every sidebar here (ADR-003, Revisions R8): their Dashboards
+   * stars on boards they may still see, and their additions to and removals from each product.
+   */
   getSidebarPlacements(input: {
     organizationId: string;
-    userId: string;
-    homeProduct: DashboardSidebarArea;
+    viewer: DashboardViewer;
   }): Promise<DashboardSidebarPlacements>;
   /**
-   * Lists these boards in the member's own sidebar, taking back any removal of them. Each needs
+   * Stars these boards on one sidebar for the member, taking back any removal of them. Each needs
    * only that the member may see it, as the library lists it; one they may not is not found.
    */
   addToSidebar(input: {
     organizationId: string;
     viewer: DashboardViewer;
-    homeProduct: DashboardSidebarArea;
+    sidebar: DashboardSidebar;
     dashboardIds: readonly string[];
   }): Promise<{ success: true }>;
-  /** Takes a board the member may see out of their own sidebar until they add it back. */
+  /** Un-stars a board the member may see on one sidebar, until they add it back. */
   removeFromSidebar(input: {
     organizationId: string;
     viewer: DashboardViewer;
-    homeProduct: DashboardSidebarArea;
+    sidebar: DashboardSidebar;
     dashboardId: string;
   }): Promise<{ success: true }>;
   /** Where a reader opens each of these dashboards, keyed by dashboard id. */

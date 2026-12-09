@@ -1,28 +1,15 @@
 /**
- * A board's "⋮" menu with what this member may do: Rename, Move to product…, Duplicate, Add to or
- * Remove from sidebar, Remove from <area>, Delete; the library's and sidebars' rows draw it.
- * Hidden until its row is hovered or holds keyboard focus (`revealsBoardMenu`), and while open.
+ * A board's "⋮" menu with what this member may do: Rename, Star on…, Duplicate, Add to or Remove
+ * from sidebar, Remove from <area>, Delete; the library's and sidebars' rows draw it. Hidden
+ * until its row is hovered or holds keyboard focus (`revealsBoardMenu`), and while open.
  */
 
 import { Menu } from "@langwatch/design-system/menu";
 import { Box, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
-import {
-  Copy,
-  FolderInput,
-  ListMinus,
-  MoreVertical,
-  Pencil,
-  Star,
-  StarOff,
-  Trash2,
-} from "lucide-react";
+import { Copy, ListMinus, MoreVertical, Pencil, Star, StarOff, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type {
-  BoardMenuActions,
-  BoardMenuMove,
-  SidebarStarring,
-} from "../../model/organization-library.ts";
+import type { BoardMenuActions, SidebarStarring } from "../../model/organization-library.ts";
 
 /**
  * Spread on the row that holds the menu, so hovering or keyboard focus in the row shows it.
@@ -35,22 +22,17 @@ export const revealsBoardMenu = {
 export function BoardMenu({
   name,
   actions,
+  starOn,
   isAlwaysShown = false,
 }: {
   name: string;
   actions: BoardMenuActions;
+  /** The "Star on…" submenu's entries, drawn only once it opens. */
+  starOn?: ReactNode;
   /** A table row shows its "⋮" at rest; a sidebar row only on hover or focus. */
   isAlwaysShown?: boolean;
 }) {
-  const {
-    onRename,
-    move,
-    onDuplicate,
-    duplicateLabel = "Duplicate",
-    sidebar,
-    area,
-    remove,
-  } = actions;
+  const { onRename, onDuplicate, duplicateLabel = "Duplicate", sidebar, area, remove } = actions;
   return (
     <MenuFrame name={name} isAlwaysShown={isAlwaysShown}>
       {onRename && (
@@ -58,7 +40,7 @@ export function BoardMenu({
           <MenuRow icon={<Pencil size={13} />}>Rename</MenuRow>
         </Menu.Item>
       )}
-      {move && <MoveItem move={move} />}
+      {starOn && <StarOnItem>{starOn}</StarOnItem>}
       {onDuplicate && (
         <Menu.Item value="duplicate" onClick={onDuplicate}>
           <MenuRow icon={<Copy size={13} />}>{duplicateLabel}</MenuRow>
@@ -80,17 +62,20 @@ export function BoardMenu({
   );
 }
 
-function MoveItem({ move }: { move: BoardMenuMove }) {
-  const onMove = "onMove" in move ? move.onMove : void 0;
+/**
+ * Where "Move to product…" was: a submenu of every area, ticked where the board is in the
+ * member's own sidebar. It stays open on a tick, so several areas are set in one visit.
+ */
+function StarOnItem({ children }: { children: ReactNode }) {
   return (
-    <Menu.Item
-      value="move"
-      disabled={!onMove}
-      title={"refusal" in move ? move.refusal : void 0}
-      onClick={onMove}
-    >
-      <MenuRow icon={<FolderInput size={13} />}>Move to product…</MenuRow>
-    </Menu.Item>
+    <Menu.Root positioning={{ placement: "right-start", gutter: 2 }} lazyMount unmountOnExit>
+      <Menu.TriggerItem value="star-on">
+        <MenuRow icon={<Star size={13} />}>Star on…</MenuRow>
+      </Menu.TriggerItem>
+      <Menu.Content minWidth="208px" maxHeight="320px" overflowY="auto">
+        {children}
+      </Menu.Content>
+    </Menu.Root>
   );
 }
 

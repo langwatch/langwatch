@@ -324,14 +324,16 @@ describe("the Dashboards sidebar in the organization's library", () => {
     });
   });
 
-  describe("given a board opened from it now sits at its project's address", () => {
-    /** @scenario "A board opens in the chrome of the sidebar I opened it from" */
-    it("still lists All dashboards and the starred boards, not a product's section", async () => {
+  describe("given a board open at its Dashboards address", () => {
+    /**
+     * @scenario "A board opens in the chrome of the sidebar I opened it from"
+     * @scenario 'A board opened at "/dashboards/<id>" draws the Dashboards chrome'
+     */
+    it("lists All dashboards and the starred boards, not a product's section", async () => {
       organizationLibrary.open = true;
       renderSidebar({
         surface: "dashboards",
-        pathname: "/my-workspace/dashboards/team-spend",
-        project: PERSONAL,
+        pathname: "/dashboards/team-spend",
         everyProductFlag: true,
       });
 

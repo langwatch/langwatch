@@ -92,13 +92,22 @@ export const dashboardSidebarOrderSchema: DashboardSidebarOrderSchema =
   dashboardSidebarOrderSchemaDefinition;
 export type DashboardSidebarOrder = z.infer<typeof dashboardSidebarOrderSchema>;
 
-/** The sidebars a member adds a board to or removes it from, for themselves (ADR-003). */
-export const DASHBOARD_SIDEBAR_AREAS = [
-  "llm-ops",
-  "me",
-] as const satisfies readonly DashboardHomeProduct[];
+/**
+ * The areas whose sidebars a member places boards on, for themselves (ADR-003, Revisions R8):
+ * the Dashboards area and every product. A star on an area is a placement there.
+ */
+export const DASHBOARD_SIDEBAR_AREAS = ["dashboards", ...DASHBOARD_HOME_PRODUCTS] as const;
 export const dashboardSidebarAreaSchema = z.enum(DASHBOARD_SIDEBAR_AREAS);
 export type DashboardSidebarArea = z.infer<typeof dashboardSidebarAreaSchema>;
+
+/** One member's sidebar: an area, and for LLM Ops the project whose sidebar it is. */
+const dashboardSidebarSchemaDefinition = z.discriminatedUnion("area", [
+  z.object({ area: z.enum(["dashboards", "me", "gateway", "governance"]) }).strict(),
+  z.object({ area: z.literal("llm-ops"), projectId: z.string().min(1) }).strict(),
+]);
+export interface DashboardSidebarSchema extends Named<typeof dashboardSidebarSchemaDefinition> {}
+export const dashboardSidebarSchema: DashboardSidebarSchema = dashboardSidebarSchemaDefinition;
+export type DashboardSidebar = z.infer<typeof dashboardSidebarSchema>;
 
 /** A member's Add existing ("added") or Remove from <area> ("removed") of one board. */
 export type DashboardSidebarPlacement = "added" | "removed";
@@ -115,9 +124,21 @@ export interface DashboardSidebarAddIdsSchema extends Named<
 export const dashboardSidebarAddIdsSchema: DashboardSidebarAddIdsSchema =
   dashboardSidebarAddIdsSchemaDefinition;
 
-/** One member's additions to and removals from one sidebar, over the boards homed there. */
+/**
+ * One sidebar's placements: `addedIds` oldest placement first (for Dashboards, oldest star
+ * first), and the boards taken out of it. The Dashboards area has no removals.
+ */
+const dashboardSidebarPlacingSchemaDefinition = z
+  .object({
+    sidebar: dashboardSidebarSchemaDefinition,
+    addedIds: z.array(dashboardIdSchema),
+    removedIds: z.array(dashboardIdSchema),
+  })
+  .strict();
+
+/** Every sidebar of one member in one organization that holds a placement; none is empty. */
 const dashboardSidebarPlacementsSchemaDefinition = z
-  .object({ addedIds: z.array(dashboardIdSchema), removedIds: z.array(dashboardIdSchema) })
+  .object({ sidebars: z.array(dashboardSidebarPlacingSchemaDefinition) })
   .strict();
 export interface DashboardSidebarPlacementsSchema extends Named<
   typeof dashboardSidebarPlacementsSchemaDefinition
@@ -125,6 +146,7 @@ export interface DashboardSidebarPlacementsSchema extends Named<
 export const dashboardSidebarPlacementsSchema: DashboardSidebarPlacementsSchema =
   dashboardSidebarPlacementsSchemaDefinition;
 export type DashboardSidebarPlacements = z.infer<typeof dashboardSidebarPlacementsSchema>;
+export type DashboardSidebarPlacing = DashboardSidebarPlacements["sidebars"][number];
 
 const dashboardSchemaDefinition = z
   .object({

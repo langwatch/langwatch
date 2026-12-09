@@ -4,6 +4,7 @@
  * remembered, so only the address can put it in view (personal-workspace-not-ambient-context).
  */
 
+import { organizationAreaBoardAt } from "@langwatch/analytics-client";
 import { useEffect } from "react";
 
 import { useNavigationHost } from "../model/navigation-host.ts";
@@ -20,7 +21,8 @@ export function useFollowBoardProject({ board }: { board: OwnedBoard | undefined
   const inViewId = host.project()?.id;
   const pathname = host.pathname();
   const owner = board && board.scope !== "ORGANIZATION" ? board.project : null;
-  const isOrganizationAddress = isOrganizationDashboardsPath(pathname);
+  const isOrganizationAddress =
+    isOrganizationDashboardsPath(pathname) || organizationAreaBoardAt(pathname) !== null;
   const team = owner
     ? host.openableTeams().find(({ projects }) => projects.some(({ id }) => id === owner.id))
     : void 0;

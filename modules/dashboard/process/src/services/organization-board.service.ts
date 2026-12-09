@@ -110,6 +110,12 @@ export class OrganizationBoardService {
     });
   }
 
+  /** The organization's live projects the member reads, as `findBoards` reads them. */
+  async findReadableProjects({ organizationId, viewer }: Reading): Promise<DashboardProject[]> {
+    const liveIds = await this.#liveIds({ organizationId });
+    return this.#access.findProjects({ organizationId, projectIds: liveIds, viewer });
+  }
+
   /** Each listed author's display name, by user id, read once for the whole list. */
   async #ownerNames(authorIds: readonly (string | null)[]): Promise<Map<string, string>> {
     const userIds = [...new Set(authorIds.flatMap((id) => (id === null ? [] : [id])))];

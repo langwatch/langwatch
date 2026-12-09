@@ -10,12 +10,7 @@ import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
 import { dashboardFavourited } from "../model/dashboard-usage-events.ts";
-import {
-  type LibraryBoard,
-  libraryBoardOf,
-  type SidebarStarring,
-  starredLibraryBoards,
-} from "../model/organization-library.ts";
+import type { LibraryBoard, SidebarStarring } from "../model/organization-library.ts";
 
 export function useLibraryStars() {
   const host = useAnalyticsHost();
@@ -39,8 +34,12 @@ export function useLibraryStars() {
       .then(() => {
         analytics.track(dashboardFavourited({ starred: isStarred }));
         host.succeeded({ title: isStarred ? "Added to the sidebar" : "Removed from the sidebar" });
-        // The older LLM Ops pins and each project's list read the same star rows.
-        void Promise.all([utils.boards.listStarred.invalidate(), utils.boards.getAll.invalidate()]);
+        // The older LLM Ops pins, each project's list and the star order read the same rows.
+        void Promise.all([
+          utils.boards.listStarred.invalidate(),
+          utils.boards.getAll.invalidate(),
+          utils.boards.sidebarPlacements.invalidate({ organizationId }),
+        ]);
       })
       .catch((error: unknown) => {
         mark({ dashboardId: board.id, isStarred: !isStarred });
@@ -63,14 +62,3 @@ export function useLibraryStars() {
 }
 
 type StarWrite = { board: LibraryBoard; projectId: string; isStarred: boolean };
-
-/** The boards the member starred, for the Dashboards sidebar, off the library's own list. */
-export function useStarredLibraryBoards(): readonly LibraryBoard[] {
-  const host = useAnalyticsHost();
-  const organizationId = host.organizationId() ?? "";
-  const list = analyticsApi.boards.listInOrganization.useQuery(
-    { organizationId },
-    { enabled: organizationId !== "" },
-  );
-  return starredLibraryBoards((list.data ?? []).map(libraryBoardOf));
-}

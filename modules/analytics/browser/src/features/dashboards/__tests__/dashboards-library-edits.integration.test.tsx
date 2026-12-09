@@ -104,7 +104,7 @@ describe("the Dashboards library's board edits", () => {
 
       await user.click(await screen.findByRole("button", { name: "Actions for Everyone's board" }));
 
-      expect(await screen.findByRole("menuitem", { name: "Move to product…" })).toBeVisible();
+      expect(await screen.findByRole("menuitem", { name: "Star on…" })).toBeVisible();
       expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
     });
   });

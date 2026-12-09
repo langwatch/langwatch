@@ -157,3 +157,21 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
 - **R10. Gateway needs no security review on a board.** A member who may see Gateway may use it
   on a board; "Gateway traffic" and "All your data" no longer wait on ADR-002 decision 11's review,
   and the `@security` tags are dropped.
+
+### Storage chosen for R8 (build, 9 Dec 2026)
+
+One model, two tables. `boards.sidebarPlacements` answers every sidebar of the member at once, and
+`addToSidebar` / `removeFromSidebar` take a sidebar: `dashboards`, `me`, `gateway`, `governance`,
+or `llm-ops` with the project. Behind it, a Dashboards placement is the board's
+`DashboardFavourite` row under its owning project; every product's placement is a
+`DashboardSidebarPlacement` row. An LLM Ops placement is per project and stores its sidebar as
+`llm-ops:<projectId>` in the text column `homeProduct`, so no new column or migration is needed.
+
+Stars were not folded into `DashboardSidebarPlacement` because the fold buys nothing the model
+does not already give, and costs a backfill: `DashboardFavourite` rows carry a project, not an
+organization, so copying them needs a data step across a project-to-organization join, a dual
+write until it lands, and a second reader for the pre-v4 LLM Ops pins and template stars, which
+still read `DashboardFavourite`. Keeping stars where they are is expand-only with no data step.
+Placements read oldest first (`updatedAt`, so a re-star goes last); stars read oldest first
+(`createdAt`). The member's drag order is `DashboardSidebarOrder`, keyed `dashboards` for the
+Dashboards sidebar.
