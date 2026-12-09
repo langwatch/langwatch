@@ -473,7 +473,8 @@ describe("the scenario dialog", () => {
         </>,
       );
 
-      expect(await screen.findByLabelText("Parameters")).toHaveValue("customer_plan=free");
+      expect(await screen.findByTestId("case-parameter-name-0")).toHaveValue("customer_plan");
+      expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("free");
       expect(screen.getByTestId("case-models-block")).toBeInTheDocument();
       // Nothing the scenario does not use is opened: the turns stay on their chip.
       expect(screen.queryByLabelText("Max turns")).not.toBeInTheDocument();
@@ -518,18 +519,20 @@ describe("the scenario dialog", () => {
         </>,
       );
 
-      const line = await screen.findByLabelText("Parameters");
-      await user.click(line);
-      await user.type(line, ", mo");
-      const list = await screen.findByTestId("case-parameters-line-suggestions");
+      await user.click(await screen.findByTestId("case-parameters-add-parameter"));
+      const name = screen.getByTestId("case-parameter-name-1");
+      await user.click(name);
+      await user.type(name, "mo");
+      const list = await screen.findByTestId("case-parameter-name-1-suggestions");
       expect(within(list).getByTestId("parameter-suggestion-key-model")).toHaveTextContent(
         "support-agent · production",
       );
 
       await user.keyboard("{Enter}");
-      expect(line).toHaveValue("customer_plan=free, model=");
+      expect(name).toHaveValue("model");
+      await user.click(screen.getByTestId("case-parameter-value-1"));
       expect(
-        within(await screen.findByTestId("case-parameters-line-suggestions"))
+        within(await screen.findByTestId("case-parameter-value-1-suggestions"))
           .getAllByRole("option")
           .map((option) => option.textContent),
       ).toEqual(["gpt-5-mini", "gpt-5"]);
@@ -1041,16 +1044,19 @@ describe("the scenario dialog", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("keeps the parameters open, with their line, after the declaration is deleted", async () => {
+    it("keeps the parameters open, with their rows, after the declaration is deleted", async () => {
       const user = userEvent.setup();
       openNew();
       await writeSituation(user, "A { plan: free } customer");
-      await user.type(screen.getByLabelText("Parameters"), "tone=calm");
+      await user.click(screen.getByTestId("case-parameters-add-parameter"));
+      await user.type(screen.getByTestId("case-parameter-name-0"), "tone");
+      await user.type(screen.getByTestId("case-parameter-value-0"), "calm");
 
       await writeSituation(user, "A customer");
 
       expect(screen.getByTestId("case-parameters-block")).toBeInTheDocument();
-      expect(screen.getByLabelText("Parameters")).toHaveValue("tone=calm");
+      expect(screen.getByTestId("case-parameter-name-0")).toHaveValue("tone");
+      expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("calm");
     });
 
     /** @scenario "The editor shows a stored parameter winning over an inline one" */
@@ -1060,7 +1066,8 @@ describe("the scenario dialog", () => {
 
       await writeSituation(user, "A { plan: free } customer");
 
-      expect(screen.getByLabelText("Parameters")).toHaveValue("plan=pro");
+      expect(screen.getByTestId("case-parameter-name-0")).toHaveValue("plan");
+      expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("pro");
       expect(screen.getByTestId("inline-parameter-stored-plan")).toHaveTextContent(
         "Stored parameter wins, default pro",
       );
@@ -1075,7 +1082,8 @@ describe("the scenario dialog", () => {
 
       await writeSituation(user, "A { plan: free } customer");
 
-      expect(screen.getByLabelText("Parameters")).toHaveValue("plan=");
+      expect(screen.getByTestId("case-parameter-name-0")).toHaveValue("plan");
+      expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("");
       expect(screen.getByTestId("inline-parameter-stored-plan")).toHaveTextContent(
         "Stored parameter wins with no default, so free is not used; a run must give a value",
       );
@@ -1189,5 +1197,245 @@ describe("the scenario dialog on a red team scenario", () => {
     );
     expect(await screen.findByLabelText("Situation")).toBeInTheDocument();
     expect(screen.queryByTestId("case-red-team-config")).not.toBeInTheDocument();
+  });
+});
+
+describe("the scenario dialog's parameters and fixtures", () => {
+  const USERS = {
+    name: "users",
+    list: true,
+    schema: {
+      type: "object",
+      properties: {
+        email: { type: "string" },
+        role: { type: "string", enum: ["ADMIN", "MEMBER"], default: "MEMBER" },
+        name: { type: "string" },
+        nickname: { type: "string" },
+      },
+      required: ["name"],
+    },
+  };
+  const PROJECT = {
+    name: "project",
+    list: false,
+    schema: { type: "object", properties: { name: { type: "string" } } },
+  };
+
+  const connector = (name: string, fixtureTypes: unknown[]) => ({
+    id: `agent_${name}`,
+    name,
+    type: "connector",
+    config: {},
+    environment: null,
+    owner: null,
+    parameters: [],
+    fixtureTypes,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockVoiceAgentsEnabled = true;
+    mockDrawerParams.current = {};
+    mockDrawerOpenFor.current = "";
+    mockTestSuitesGetAll.mockReturnValue({ data: [REFUNDS], isLoading: false });
+    mockLastResults.mockReturnValue({ data: [], isLoading: false });
+    mockAgentsGetAll.mockReturnValue({ data: [] });
+    mockGetById.mockReturnValue({ data: undefined, isLoading: false, refetch: vi.fn() });
+  });
+  afterEach(cleanup);
+
+  const renderEditor = () =>
+    renderWithDesignSystem(
+      <>
+        <AgentTestingCaseEditor />
+        <AgentTestingCaseEditorDrawer />
+      </>,
+    );
+
+  const openStored = (parameters: unknown) => {
+    mockGetById.mockReturnValue({
+      data: storedCase({ parameters }),
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+    openDrawerAs({ scenarioId: "case_1" });
+    renderEditor();
+  };
+
+  /** Replaces a field's text; braces are literal, which typing would read as keys. */
+  const replaceText = async (
+    user: ReturnType<typeof userEvent.setup>,
+    field: HTMLElement,
+    text: string,
+  ) => {
+    await user.clear(field);
+    await user.click(field);
+    await user.paste(text);
+  };
+
+  const jsonOf = (testId: string): unknown =>
+    JSON.parse((screen.getByTestId(testId) as HTMLTextAreaElement).value);
+
+  /** @scenario "The parameters are rows, with one fixture per entity type" */
+  it("reads a scalar as a name and a value, and each fixture as its JSON and shape", async () => {
+    mockAgentsGetAll.mockReturnValue({ data: [connector("Support connector", [USERS, PROJECT])] });
+    openStored([
+      { name: "plan", defaultValue: "pro" },
+      { name: "users", defaultValue: [{ role: "ADMIN", name: "Ann" }] },
+      { name: "project", defaultValue: { name: "Acme" } },
+    ]);
+
+    expect(await screen.findByTestId("case-parameter-name-0")).toHaveValue("plan");
+    expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("pro");
+    expect(screen.getByTestId("case-fixture-name-1")).toHaveValue("users");
+    expect(screen.getByTestId("case-fixture-shape-1")).toHaveTextContent("list");
+    expect(jsonOf("case-fixture-json-1")).toEqual([{ role: "ADMIN", name: "Ann" }]);
+    expect(screen.getByTestId("case-fixture-name-2")).toHaveValue("project");
+    expect(screen.getByTestId("case-fixture-shape-2")).toHaveTextContent("single");
+    expect(jsonOf("case-fixture-json-2")).toEqual({ name: "Acme" });
+  });
+
+  /** @scenario '"+ Fixture" lists the fixture types the connectors of the project declare' */
+  it("offers each declared type, names the connector where a name repeats, and starts it empty", async () => {
+    const user = userEvent.setup();
+    mockAgentsGetAll.mockReturnValue({
+      data: [
+        connector("Support connector", [USERS, PROJECT]),
+        connector("Billing connector", [USERS]),
+      ],
+    });
+    openDrawerAs({ testSuiteId: REFUNDS.id });
+    renderEditor();
+    await screen.findByTestId("case-modal");
+    await user.click(screen.getByTestId("customize-chip-case-parameters"));
+
+    await user.click(screen.getByTestId("case-parameters-add-fixture"));
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual([
+      "users · Support connector",
+      "project",
+      "users · Billing connector",
+      "Other name",
+    ]);
+    await user.click(screen.getByRole("menuitem", { name: "project" }));
+
+    expect(screen.getByTestId("case-fixture-name-0")).toHaveValue("project");
+    expect(jsonOf("case-fixture-json-0")).toEqual({});
+
+    await user.click(screen.getByTestId("case-parameters-add-fixture"));
+    await user.click(await screen.findByRole("menuitem", { name: "users · Support connector" }));
+
+    expect(screen.getByTestId("case-fixture-name-1")).toHaveValue("users");
+    expect(jsonOf("case-fixture-json-1")).toEqual([{}]);
+  });
+
+  /** @scenario "A fixture's JSON is checked against its type's schema before save" */
+  it("names the path the schema refuses, sends nothing, and names JSON that does not parse", async () => {
+    const user = userEvent.setup();
+    mockAgentsGetAll.mockReturnValue({ data: [connector("Support connector", [USERS])] });
+    openStored([{ name: "users", defaultValue: [{ role: "ADMIN", name: "Ann" }] }]);
+    const json = await screen.findByTestId("case-fixture-json-0");
+    expect(screen.queryByTestId("case-parameter-error-0")).not.toBeInTheDocument();
+
+    await replaceText(user, json, '[{"role": "OWNER", "name": "Ann"}]');
+
+    expect(screen.getByTestId("case-parameter-error-0")).toHaveTextContent(
+      'users[0].role must be one of "ADMIN", "MEMBER"',
+    );
+    await user.click(screen.getByTestId("case-modal-save"));
+    expect(mockUpdate).not.toHaveBeenCalled();
+
+    await replaceText(user, json, '[{"role": ');
+
+    expect(screen.getByTestId("case-parameter-error-0")).toHaveTextContent("Not valid JSON");
+  });
+
+  /** @scenario "The parameters open as one JSON object and back" */
+  it("shows one JSON object, holds it while it does not parse, and reads it back as rows", async () => {
+    const user = userEvent.setup();
+    openStored([
+      { name: "plan", defaultValue: "pro" },
+      { name: "users", defaultValue: [{ role: "ADMIN", name: "Ann" }] },
+    ]);
+    const toggle = await screen.findByTestId("case-parameters-json-toggle");
+    expect(toggle).toHaveTextContent("View as JSON");
+
+    await user.click(toggle);
+
+    expect(jsonOf("case-parameters-json")).toEqual({
+      plan: "pro",
+      users: [{ role: "ADMIN", name: "Ann" }],
+    });
+
+    await replaceText(user, screen.getByTestId("case-parameters-json"), '{"plan": ');
+    expect(screen.getByTestId("case-parameters-json-toggle")).toBeDisabled();
+
+    await replaceText(
+      user,
+      screen.getByTestId("case-parameters-json"),
+      '{"plan": "free", "users": []}',
+    );
+    expect(screen.getByTestId("case-parameters-json-toggle")).toBeEnabled();
+    await user.click(screen.getByTestId("case-parameters-json-toggle"));
+
+    expect(screen.getByTestId("case-parameter-name-0")).toHaveValue("plan");
+    expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("free");
+    expect(screen.getByTestId("case-fixture-name-1")).toHaveValue("users");
+    expect(jsonOf("case-fixture-json-1")).toEqual([]);
+  });
+
+  /** @scenario "Fields a fixture leaves unset show greyed, as from a default or made by setup" */
+  it("reads a set field plainly, and an unset one by where its value comes from", async () => {
+    mockAgentsGetAll.mockReturnValue({ data: [connector("Support connector", [USERS])] });
+    openStored([{ name: "users", defaultValue: [{ email: "ann@example.com" }] }]);
+
+    const email = await screen.findByTestId("case-fixture-field-0-0-email");
+    expect(email).toHaveTextContent("email");
+    expect(email).toHaveAttribute("data-source", "scenario");
+    const role = screen.getByTestId("case-fixture-field-0-0-role");
+    expect(role).toHaveTextContent("role: MEMBER (default)");
+    expect(role).toHaveAttribute("data-source", "default");
+    const nickname = screen.getByTestId("case-fixture-field-0-0-nickname");
+    expect(nickname).toHaveTextContent("nickname (made by setup)");
+    expect(nickname).toHaveAttribute("data-source", "setup");
+    expect(screen.getByTestId("case-fixture-field-0-0-name")).toHaveAttribute(
+      "data-source",
+      "missing",
+    );
+  });
+
+  /** @scenario "Clicking a greyed field adds it to the fixture's JSON" */
+  it("writes the default into that user's JSON and reads the field as set", async () => {
+    const user = userEvent.setup();
+    mockAgentsGetAll.mockReturnValue({ data: [connector("Support connector", [USERS])] });
+    openStored([{ name: "users", defaultValue: [{ email: "ann@example.com" }] }]);
+
+    await user.click(await screen.findByTestId("case-fixture-field-0-0-role"));
+
+    expect(jsonOf("case-fixture-json-0")).toEqual([{ email: "ann@example.com", role: "MEMBER" }]);
+    expect(screen.getByTestId("case-fixture-field-0-0-role")).toHaveAttribute(
+      "data-source",
+      "scenario",
+    );
+  });
+
+  /** @scenario "Saving a scenario keeps the fixtures it already holds" */
+  it("sends the stored fixture back unchanged when the parameters are not touched", async () => {
+    const user = userEvent.setup();
+    openStored([
+      { name: "plan", defaultValue: "pro" },
+      { name: "users", defaultValue: [{ role: "ADMIN" }] },
+    ]);
+    await screen.findByTestId("case-fixture-json-1");
+
+    await user.click(screen.getByTestId("case-modal-save"));
+
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parameters: [
+          { name: "plan", defaultValue: "pro" },
+          { name: "users", defaultValue: [{ role: "ADMIN" }] },
+        ],
+      }),
+    );
   });
 });

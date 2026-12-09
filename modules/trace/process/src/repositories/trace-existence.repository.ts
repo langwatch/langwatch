@@ -17,6 +17,11 @@ export abstract class TraceExistenceRepository {
     traceId: string;
   }): Promise<string[]>;
 
+  /** Which of these projects hold at least one archived or erased trace (ADR-217). */
+  abstract findProjectsHoldingRemovedTraces(input: {
+    projectIds: readonly string[];
+  }): Promise<string[]>;
+
   /** The latest summary cost of each named trace inside the window; unknown ids are absent. */
   abstract findTraceCosts(input: {
     projectId: string;

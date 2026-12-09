@@ -1,5 +1,5 @@
 import { Temporal } from "@langwatch/time";
-import type { Button, CardBlock, KnownBlock, MrkdwnElement } from "@slack/types";
+import type { Button, CardBlock, KnownBlock, MessageAttachment, MrkdwnElement } from "@slack/types";
 import { z } from "zod";
 
 /** The one status emoji a notice's header opens with. */
@@ -15,6 +15,15 @@ export const NOTICE_TONES = {
 } as const;
 
 export type NoticeTone = keyof typeof NOTICE_TONES;
+
+/** The bar a coloured notice is posted with beside its blocks: Slack's green, amber and red. */
+export const NOTICE_COLOURS = {
+  green: "#2EB67D",
+  amber: "#ECB22E",
+  red: "#E01E5A",
+} as const;
+
+export type NoticeColour = keyof typeof NOTICE_COLOURS;
 
 /** Text that is already Slack mrkdwn, with the words a notification shows instead. */
 export type Mrkdwn = Readonly<{ mrkdwn: string; plain: string }>;
@@ -34,6 +43,7 @@ export type NoticeLayout = Readonly<{
   fields: readonly NoticeField[];
   note?: string;
   actions?: readonly NoticeAction[];
+  colour?: NoticeColour;
 }>;
 
 /** The compact card look: a title, a subtitle, a body and up to three buttons. */
@@ -53,8 +63,27 @@ export const noticeOriginSchema = z.object({
 
 export type NoticeOrigin = z.infer<typeof noticeOriginSchema>;
 
-/** The body an incoming webhook posts: blocks, and the words a notification shows. */
-export type SlackNoticeMessage = Readonly<{ text: string; blocks: KnownBlock[] }>;
+/** A notice: its blocks, the words a notification shows, and the bar's colour when it has one. */
+export type SlackNoticeMessage = Readonly<{
+  text: string;
+  blocks: KnownBlock[];
+  colour?: (typeof NOTICE_COLOURS)[NoticeColour];
+}>;
+
+/** What an incoming webhook posts: a coloured notice goes as one attachment, the bar beside it. */
+export type SlackWebhookBody = Readonly<{
+  text: string;
+  blocks?: KnownBlock[];
+  attachments?: MessageAttachment[];
+}>;
+
+export function toWebhookBody(message: SlackNoticeMessage): SlackWebhookBody {
+  if (message.colour === undefined) return { text: message.text, blocks: message.blocks };
+  return {
+    text: message.text,
+    attachments: [{ color: message.colour, blocks: message.blocks, fallback: message.text }],
+  };
+}
 
 export type NoticeFixture = Readonly<{ name: string; props: unknown }>;
 
@@ -164,7 +193,7 @@ const footerBlock = (origin: NoticeOrigin): KnownBlock => ({
 });
 
 /** Clips before escaping, so a cut never splits an entity; a mrkdwn part that won't fit drops. */
-function clipMrkdwn({ text, limit }: { text: NoticeText; limit: number }): string {
+export function clipMrkdwn({ text, limit }: { text: NoticeText; limit: number }): string {
   const whole = toMrkdwn(text);
   if (whole.length <= limit) return whole;
   let out = "";
@@ -263,7 +292,11 @@ export function composeMessage({
   const details = layout.summary !== undefined ? [toPlain(layout.summary)] : [];
   details.push(...layout.fields.map((field) => `${field.label}: ${toPlain(field.value)}`));
   const text = [heading, ...details].join(" · ");
-  return { text: escapeMrkdwn(clip({ text, limit: TEXT_LIMIT })), blocks };
+  return {
+    text: escapeMrkdwn(clip({ text, limit: TEXT_LIMIT })),
+    blocks,
+    ...(layout.colour !== undefined ? { colour: NOTICE_COLOURS[layout.colour] } : {}),
+  };
 }
 
 /**

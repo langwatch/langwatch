@@ -65,7 +65,7 @@ export type EventLogIdIndex = Readonly<{
 export type EventLogOccurredRange = Readonly<{ fromMs: number; toMs: number }>;
 
 /** Which read asked, for `es_event_log_index_read_total`. */
-export type EventLogIndexRead = "aggregate" | "event" | "replay";
+export type EventLogIndexRead = "aggregate" | "event" | "replay" | "trace";
 
 /**
  * The span to bound a read of these aggregates by, or null for today's unbounded read: no index,
@@ -82,10 +82,11 @@ export async function eventLogOccurredRange({
   read: EventLogIndexRead;
   tenantId: string;
   aggregateTypes: readonly string[];
-  aggregateIds: readonly string[];
+  /** Absent, the span covers the tenant's every aggregate of those types. */
+  aggregateIds?: readonly string[];
 }): Promise<EventLogOccurredRange | null> {
   const types = [...new Set(aggregateTypes)];
-  if (index === undefined || types.length === 0 || aggregateIds.length === 0) return null;
+  if (index === undefined || types.length === 0 || aggregateIds?.length === 0) return null;
   const target = await index.reader.targetOf({ tenantId });
   if (!index.readiness.isReady({ target })) {
     incrementEventLogIndexRead({ read, outcome: "unindexed" });
@@ -94,7 +95,7 @@ export async function eventLogOccurredRange({
   const bounds = await index.reader.indexBounds({
     tenantId,
     index: EVENT_LOG_ID_INDEX_TABLE,
-    key: { AggregateType: types, AggregateId: aggregateIds },
+    key: { AggregateType: types, ...(aggregateIds ? { AggregateId: aggregateIds } : {}) },
     timeFormat: "epoch_ms",
   });
   incrementEventLogIndexRead({ read, outcome: bounds.n === 0 ? "index_miss" : "index_hit" });

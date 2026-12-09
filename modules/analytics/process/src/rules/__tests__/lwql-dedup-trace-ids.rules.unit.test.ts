@@ -106,8 +106,10 @@ describe("given the shipped catalogue", () => {
       });
       const ddl = LangWatchQLAccessModelDefinitionService.create().renderDdl(definition);
 
+      const grant = ddl.find((statement) => statement.startsWith("GRANT ")) ?? "";
+      expect(grant).toMatch(/\n {2}TO lwql_reader WITH REPLACE OPTION$/);
       for (const twin of traceIdsViewNames(LWQL_VIEW_CATALOG)) {
-        expect(ddl).toContain(`GRANT SELECT ON lwql.${twin} TO lwql_reader`);
+        expect(grant).toMatch(new RegExp(`(GRANT |\\n {2})SELECT ON lwql\\.${twin}(,|\\n)`));
       }
     });
   });

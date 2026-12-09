@@ -99,6 +99,7 @@ export const projectTrpcTransport: TrpcRouterDeclaration<ProjectBrowserApi, type
      * which is what `PersonalWorkspaceBoundaryError` refuses.
      */
     .procedure("create")
+    // No review-hold mark: a project spends nothing; its own key is held where used (ADR-223).
     .serviceAuthorized({
       reason: CREATE_RESOLVES_ITS_OWN_TIER,
       permissions: ["project:create", "organization:manage"],

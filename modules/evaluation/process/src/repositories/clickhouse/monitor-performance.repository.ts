@@ -1,3 +1,4 @@
+import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
@@ -67,6 +68,7 @@ const queryForTimeZone = (timeZone: string): string => `
         argMax(OccurredAt, UpdatedAt) AS TraceOccurredAt
       FROM trace_summaries
       WHERE TenantId = {tenantId:String}
+        AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
         AND OccurredAt >= {previousStart:DateTime64(3)}
         AND OccurredAt < {end:DateTime64(3)}
       GROUP BY TenantId, TraceId
@@ -138,6 +140,7 @@ const OUTCOME_QUERY = `
         ) AS Latest
       FROM evaluation_runs
       WHERE TenantId IN ({tenantIds:Array(String)})
+        AND ${withoutRemovedTraces("TenantId IN ({tenantIds:Array(String)})")}
         AND ScheduledAt >= {since:DateTime64(3)}
         AND ScheduledAt < {until:DateTime64(3)}
       GROUP BY TenantId, EvaluationId

@@ -67,6 +67,36 @@ Feature: The secrets gate only fails a pull request for what that pull request a
       Then the scan fails
       And the failure says the scan reached no commits
 
+    # The scanners read text patches, so a range of only binary files (a PNG)
+    # gives them nothing to count. That is not a mis-aimed scope.
+    @unit
+    Scenario: A pull request that only adds a binary file passes the empty-scan guard
+      Given the pull request only adds a binary file
+      And the scanner reports that it examined no content
+      When the secrets scan runs
+      Then the scan passes
+
+    @unit
+    Scenario: A pull request that only renames a text file passes the empty-scan guard
+      Given the pull request only renames a text file
+      And the scanner reports that it examined no content
+      When the secrets scan runs
+      Then the scan passes
+
+    @unit
+    Scenario: A pull request that adds a binary and a text file still fails an empty scan
+      Given the pull request adds a binary file and a text file
+      But the scanner reports that it examined no content
+      When the secrets scan runs
+      Then the scan fails
+
+    @unit
+    Scenario: A pull request that adds a text file then replaces it with a binary still fails an empty scan
+      Given one commit adds a text file and the next deletes it and adds a binary file
+      But the scanner reports that it examined no content
+      When the secrets scan runs
+      Then the scan fails
+
   Rule: A match that cannot be a credential here is not a finding
 
     # The false positive that exposed the scoping bug above was TruffleHog's

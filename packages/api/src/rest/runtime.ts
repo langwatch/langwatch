@@ -28,6 +28,7 @@ import {
   type HandlerCredential,
 } from "../access-policy.ts";
 import {
+  assertReviewSettled,
   assertRouteScopePermission,
   assertSecondFactor,
   chosenPermission,
@@ -56,7 +57,12 @@ import {
   SurfaceUnverifiedError,
   UnsupportedMediaTypeError,
 } from "../errors.ts";
-import type { RestAuditSink, RestCaller, RestIdentity } from "../hosting/api-door.ts";
+import type {
+  RestAuditSink,
+  RestCaller,
+  RestIdentity,
+  RestResolvedInternalCredential,
+} from "../hosting/api-door.ts";
 import { declaredPath } from "../output-issue-path.ts";
 import { withoutUndeclaredKeys } from "../output-salvage.ts";
 import { ClientAddress } from "../policy/client-address.ts";
@@ -1506,6 +1512,39 @@ async function assertRouteSecondFactor({
   await assertSecondFactor({ caller: { actor, ...browserSession }, scope, authorize });
 }
 
+/**
+ * ADR-223 decision 3: a route that spends, mints a credential or sends to the caller's URL for
+ * this input asks whether its caller's account waits on sign-up review. A `sendsToUrl` mark whose
+ * input was never read gates the call: it fails closed.
+ */
+async function assertRouteReviewSettled({
+  route,
+  input,
+  actor,
+  scope,
+  authorize,
+}: {
+  route: RestTransportRoute<unknown>;
+  input: unknown;
+  /** As identified, before ids are required: a system caller stays one, not an ownerless key. */
+  actor: Actor | null;
+  /** The scope access resolved: a key with no person behind it is held by its organization. */
+  scope: AuthzDeclaredScopeId | null;
+  authorize: Authorize;
+}): Promise<void> {
+  const fields = input as Readonly<Record<string, unknown>> | undefined;
+  const sendsToUrl = route.sendsToUrl !== undefined && (!fields || route.sendsToUrl.when(fields));
+  if (!route.spends && !sendsToUrl && !route.mintsCredential && !route.runsCode) return;
+
+  await assertReviewSettled({
+    actor,
+    scope,
+    authorize,
+    mintsCredential: route.mintsCredential === true,
+    runsCode: route.runsCode === true,
+  });
+}
+
 /** Authenticate, decide, handle, check the answer, respond. */
 function decideRouteCaller<Api>({
   route,
@@ -1641,6 +1680,13 @@ function handlerMiddleware<Api>({
       const authorize = ports.authorization.forRequest(context.req.raw);
 
       await assertRouteSecondFactor({ caller, actor: decision.actor, scope: resolved, authorize });
+      await assertRouteReviewSettled({
+        route,
+        input,
+        actor: caller.actor,
+        scope: resolved,
+        authorize,
+      });
 
       if (!planFirst(route)) {
         await checkEntitlement({ route, ports, scope: resolved, input, family });
@@ -1838,6 +1884,7 @@ async function servedAnswer<Api>({
       route,
       ports,
       actor,
+      internal: caller.internal,
       credential,
       scope: resolved,
       context,
@@ -1929,6 +1976,7 @@ async function auditing<TResult>({
   route,
   ports,
   actor,
+  internal,
   credential,
   scope,
   context,
@@ -1937,6 +1985,7 @@ async function auditing<TResult>({
   route: RestTransportRoute<unknown>;
   ports: RestRuntimeMembers;
   actor: Actor | null;
+  internal: RestResolvedInternalCredential | undefined;
   credential: RestDoorCredential;
   scope: AuthzDeclaredScopeId | null;
   context: Context;
@@ -1948,7 +1997,10 @@ async function auditing<TResult>({
 
   const sink = requireAudit(ports);
   const params = auditParams({ route, context });
-  const caller = auditCaller({ actor, credential, request: context.req.raw });
+  const caller = {
+    ...auditCaller({ actor, credential, request: context.req.raw }),
+    ...(internal ? { internal } : {}),
+  };
 
   try {
     const result = await run();

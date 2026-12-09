@@ -624,6 +624,19 @@ Feature: Gateway service — public HTTP surface and operational basics
       Then it is refused with 401 invalid_signature
 
     @unit
+    Scenario: the gateway ignores a previous internal secret shorter than the minimum length
+      Given env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS = "unset"
+      When a call to /internal/* arrives signed with "unset"
+      Then it is refused with 401 invalid_signature
+      And a call signed with LW_GATEWAY_INTERNAL_SECRET still proceeds
+
+    @unit
+    Scenario: the gateway refuses to boot with a previous secret shorter than the minimum length
+      Given env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS or LW_GATEWAY_JWT_SECRET_PREVIOUS is set to fewer than 32 characters
+      When the gateway loads its config
+      Then it refuses to start and names the variable
+
+    @unit
     Scenario: without a previous internal secret the gateway accepts the current one only
       Given env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS is unset
       When a call to /internal/* arrives signed with any key other than LW_GATEWAY_INTERNAL_SECRET

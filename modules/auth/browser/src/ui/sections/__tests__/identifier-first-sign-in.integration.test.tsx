@@ -42,6 +42,14 @@ const {
   },
 }));
 
+const lentRef = vi.hoisted(() => ({ current: undefined as unknown }));
+
+// Onboarding's lent first touch: absent unless a test holds one, as in a build without onboarding.
+vi.mock("@langwatch/browser-host/lent", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useLentHooks: () => lentRef.current,
+}));
+
 vi.mock("../../../behavior/use-unfinished-sign-in.ts", () => ({
   useUnfinishedSignIn: ({ enabled }: { enabled: boolean }) => {
     unfinishedRef.enabled.push(enabled);
@@ -107,6 +115,7 @@ import {
 import { PASSKEY_ON_THIS_DEVICE_STORAGE_KEY } from "../../../model/passkey-on-this-device.ts";
 import { _resetTwoStepChallengeForTests } from "../../../model/two-step-challenge.ts";
 import { COMPANY_HANDOFF_LINE, IdentifierFirstSignIn } from "../identifier-first-sign-in.tsx";
+import { carried, HELD_FIRST_TOUCH, heldFirstTouch } from "./held-first-touch.test-helpers.ts";
 
 const passwordMethod: SignInMethod = {
   id: "password",
@@ -1194,6 +1203,118 @@ describe("given the identifier-first sign-in screen", () => {
       renderScreen();
 
       expect(await screen.findByTestId("go-to-sign-up")).toBeTruthy();
+    });
+  });
+});
+
+describe("given a first touch held when the sign-in screen opens", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    lentRef.current = heldFirstTouch();
+    requestSignUpVerificationMock.mockResolvedValue({ sent: true });
+    routeErrorRef.current = null;
+    sessionRef.current = { data: null };
+    searchParamsRef.current = new URLSearchParams("");
+    publicEnvRef.current = { IS_SAAS: true, HAS_EMAIL_PROVIDER_KEY: true };
+    priorSessionRef.current = undefined;
+    unfinishedRef.current = null;
+    unfinishedRef.enabled.length = 0;
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    _resetTwoStepChallengeForTests();
+  });
+
+  afterEach(() => {
+    lentRef.current = undefined;
+    cleanup();
+  });
+
+  describe("when the visitor picks a social provider", () => {
+    /** @scenario "Provider sign-in and sign-up links carry the held first touch" */
+    it("hands the provider a callback to the app root that carries the first touch", async () => {
+      routeMock.mockResolvedValue({
+        outcome: "method_picker",
+        methodSet: [{ id: "google", kind: "federated", connectionId: null }],
+        reasonCode: "no_domain_match",
+      } satisfies RoutingDecision);
+      renderScreen();
+
+      const rail = await screen.findByTestId("alternative-methods");
+      await userEvent.click(within(rail).getByRole("button", { name: /google/i }));
+
+      expect(signInMock).toHaveBeenCalledWith(
+        "google",
+        expect.objectContaining({ callbackUrl: carried("/") }),
+      );
+    });
+  });
+
+  describe("when the visitor follows the link to create an account", () => {
+    const signUpCallback = async () => {
+      const link = await screen.findByTestId("go-to-sign-up");
+      return new URL(link.getAttribute("href") ?? "", "https://app.test").searchParams.get(
+        "callbackUrl",
+      );
+    };
+
+    /** @scenario "Provider sign-in and sign-up links carry the held first touch" */
+    it("carries the first touch to the join step from the address step", async () => {
+      routeMock.mockResolvedValue(localPicker);
+      renderScreen();
+
+      expect(await signUpCallback()).toBe(carried("/auth/join"));
+    });
+
+    /** @scenario "Provider sign-in and sign-up links carry the held first touch" */
+    it("carries the first touch to the join step from the method step", async () => {
+      routeMock.mockResolvedValue(localPicker);
+      renderScreen();
+      await enterEmail("sam@acme.com");
+      await screen.findByTestId("method-picker");
+
+      expect(await signUpCallback()).toBe(carried("/auth/join"));
+    });
+
+    /** @scenario "Provider sign-in and sign-up links carry the held first touch" */
+    it("carries the first touch to the join step from a company connection's screen", async () => {
+      routeMock.mockResolvedValueOnce(localPicker).mockResolvedValueOnce({
+        outcome: "redirect_to_connection",
+        connectionId: "org:acme",
+        methodSet: [oktaMethod],
+        reasonCode: "domain_routed",
+      } satisfies RoutingDecision);
+      renderScreen();
+      await enterEmail("sam@acme.com");
+      await screen.findByTestId("routed-to-connection");
+
+      expect(await signUpCallback()).toBe(carried("/auth/join"));
+      expect(signInMock).toHaveBeenCalledWith(
+        "okta",
+        expect.objectContaining({ callbackUrl: carried("/") }),
+      );
+    });
+  });
+
+  describe("when the address has no account and the visitor asks for a confirmation link", () => {
+    /** @scenario "A sign-up request carries the held first touch to the server" */
+    it("sends the held first touch with the request and offers the sign-up page with it", async () => {
+      routeMock.mockResolvedValue(unknownIdentifier);
+      renderScreen();
+      await enterEmail("nobody@example.com");
+      await screen.findByTestId("unknown-identifier");
+      const link = screen.getByTestId("go-to-sign-up").getAttribute("href") ?? "";
+      expect(new URL(link, "https://app.test").searchParams.get("callbackUrl")).toBe(
+        carried("/auth/join"),
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: /send confirmation link/i }));
+
+      await waitFor(() =>
+        expect(requestSignUpVerificationMock).toHaveBeenCalledWith({
+          email: "nobody@example.com",
+          firstTouch: HELD_FIRST_TOUCH,
+        }),
+      );
     });
   });
 });
