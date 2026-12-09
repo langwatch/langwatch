@@ -66,8 +66,8 @@ Each question has an `id` of your choice, a `kind` and the `question` itself:
 | `kind`     | Extra fields                                      | The verdict carries                                                                                              |
 | ---------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `yes_no`   | none                                              | `probability`: the probability of yes, from 0 to 1.                                                              |
-| `score`    | `min` and `max`, both required, `min` below `max` | `score`: the probability-weighted mean between `min` and `max`. `spread`, when present: how unsure the score is. |
-| `category` | `categories`: at least two names                  | `label`: the most likely category. `probabilities`: every category's probability, summing to 1.                  |
+| `score`    | `min` and `max`, both required, `min` below `max` | `score`: the rating between `min` and `max`: the probability-weighted mean when the model answers with a distribution, otherwise its answer as returned. `spread`, when present: how unsure the score is. |
+| `category` | `categories`: at least two names                  | `label`: the most likely category. `probabilities`, when the model gives a distribution: every category's probability, summing to 1. It can be absent.                  |
 
 ### Response
 
@@ -93,7 +93,7 @@ X-Langwatch-Route: decision
 }
 ```
 
-`verdicts` holds one entry per question, in the order asked, each with the question's `id`. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars.
+`verdicts` holds an entry for each question the model answered, in the order asked, each with the question's `id`. A question the model left unanswered has no entry and the call is still `200`, so match verdicts to questions by `id` and do not index by position. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars.
 
 `X-Langwatch-Route` says which model answered: `decision` for Instant, `llm` for Evals, which asks an LLM judge each question on its own.
 
