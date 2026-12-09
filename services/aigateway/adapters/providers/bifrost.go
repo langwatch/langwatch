@@ -1442,7 +1442,7 @@ func (a *account) GetKeysForProvider(ctx context.Context, provider bfschemas.Mod
 	if isPrivateEndpointProvider(provider) {
 		// A pinned provider takes the key shape of the type it was derived
 		// onto (see privateEndpointBaseEndpoint).
-		if endpoint, ok := a.anthropicCompat.lookup(string(provider)); ok {
+		if endpoint, ok := a.anthropicCompat.lookupPinned(string(provider)); ok {
 			keyProvider = endpoint.baseType
 		}
 	}
@@ -1509,6 +1509,9 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 		cfg.CustomProviderConfig = &bfschemas.CustomProviderConfig{
 			BaseProviderType: endpoint.baseType,
 			IsKeyLess:        endpoint.keyless,
+		}
+		if endpoint.chatOnly {
+			cfg.CustomProviderConfig.AllowedRequests = allRequestsExceptResponses()
 		}
 		// Every compat endpoint gets its own bifrost worker pool, unlike the
 		// OpenAI-compat path where all customer endpoints share the single
@@ -1913,6 +1916,10 @@ type anthropicCompatEndpoint struct {
 	// pin is the private endpoint binding a "private-url-" provider dials
 	// (ADR-203). Nil for every other derived provider.
 	pin *domain.PrivateEndpoint
+	// chatOnly keeps an OpenAI-type provider derived from the vLLM one on
+	// vLLM's routes: Responses calls fall back to chat completions instead
+	// of reaching a /v1/responses route the endpoint may not serve.
+	chatOnly bool
 }
 
 // anthropicCompatMaxEndpoints bounds the endpoint registry. Every distinct
@@ -1978,6 +1985,15 @@ type anthropicCompatRegistry struct {
 	// once in NewBifrostRouter before any dispatch can run; called outside
 	// the registry lock.
 	onEvict func(key bfschemas.ModelProvider)
+	// draining keeps an evicted private endpoint's binding until Bifrost has
+	// drained its provider: a request still running there may open a new
+	// tunnel, and the proxy authorizes it by key. Counted per eviction.
+	draining map[string]*drainingPin
+}
+
+type drainingPin struct {
+	endpoint  anthropicCompatEndpoint
+	evictions int
 }
 
 type anthropicCompatEntry struct {
@@ -1987,9 +2003,10 @@ type anthropicCompatEntry struct {
 
 func newAnthropicCompatRegistry(capacity int) *anthropicCompatRegistry {
 	return &anthropicCompatRegistry{
-		cap:     capacity,
-		entries: make(map[string]*list.Element),
-		order:   list.New(),
+		cap:      capacity,
+		entries:  make(map[string]*list.Element),
+		order:    list.New(),
+		draining: make(map[string]*drainingPin),
 	}
 }
 
@@ -2019,6 +2036,14 @@ func (reg *anthropicCompatRegistry) registerEndpoint(endpoint anthropicCompatEnd
 		reg.order.Remove(back)
 		delete(reg.entries, entry.key)
 		evicted = append(evicted, entry.key)
+		if entry.endpoint.pin != nil && reg.onEvict != nil {
+			d := reg.draining[entry.key]
+			if d == nil {
+				d = &drainingPin{endpoint: entry.endpoint}
+				reg.draining[entry.key] = d
+			}
+			d.evictions++
+		}
 	}
 	onEvict := reg.onEvict
 	reg.mu.Unlock()
@@ -2038,10 +2063,37 @@ func (reg *anthropicCompatRegistry) registerEndpoint(endpoint anthropicCompatEnd
 // down" instead of routing them; leaving the provider alone costs nothing
 // because the next eviction of that key schedules the teardown again.
 func (reg *anthropicCompatRegistry) releaseEvicted(key bfschemas.ModelProvider, release func(bfschemas.ModelProvider)) {
+	defer reg.drained(string(key))
 	if _, live := reg.lookup(string(key)); live {
 		return
 	}
 	release(key)
+}
+
+// drained ends one eviction's hold on a private endpoint binding.
+func (reg *anthropicCompatRegistry) drained(key string) {
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if d := reg.draining[key]; d != nil {
+		if d.evictions--; d.evictions <= 0 {
+			delete(reg.draining, key)
+		}
+	}
+}
+
+// lookupPinned is lookup that also finds an evicted private endpoint whose
+// provider is still draining. Only the proxy and key selection use it; config
+// resolution must not, so no new provider is built for an evicted key.
+func (reg *anthropicCompatRegistry) lookupPinned(key string) (anthropicCompatEndpoint, bool) {
+	if endpoint, ok := reg.lookup(key); ok || reg == nil {
+		return endpoint, ok
+	}
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if d := reg.draining[key]; d != nil {
+		return d.endpoint, true
+	}
+	return anthropicCompatEndpoint{}, false
 }
 
 // lookup resolves a derived provider key to its endpoint. Nil-safe so an

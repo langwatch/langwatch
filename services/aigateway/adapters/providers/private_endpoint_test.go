@@ -1,11 +1,13 @@
 package providers
 
 import (
+	"bufio"
 	"context"
 	"encoding/base64"
 	"errors"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -364,6 +366,20 @@ func TestPinnedProvider(t *testing.T) {
 		assert.NotContains(t, string(key), "10.20", "the key does not spell an address")
 	})
 
+	t.Run("a bound OpenAI credential on the Responses lane keeps native Responses", func(t *testing.T) {
+		custom := r.pinnedProvider(customCred("https://llm.internal.acme.test/v1", acmeBinding()), bfschemas.VLLM)
+		cred := customCred("https://llm.internal.acme.test/v1", acmeBinding())
+		cred.ProviderID = domain.ProviderOpenAI
+		_, responsesKey := openAIResponsesEndpointForCred(cred)
+		key := r.pinnedProvider(cred, responsesKey)
+		assert.NotEqual(t, custom, key, "a chat-only pin never shares a provider with a native one")
+		endpoint, ok := r.anthropicCompat.lookup(string(key))
+		require.True(t, ok)
+		assert.False(t, endpoint.chatOnly)
+		customEndpoint, _ := r.anthropicCompat.lookup(string(custom))
+		assert.True(t, customEndpoint.chatOnly)
+	})
+
 	t.Run("a bound Anthropic credential keeps the Anthropic wire", func(t *testing.T) {
 		cred := customCred("https://llm.internal.acme.test", acmeBinding())
 		cred.ProviderID = domain.ProviderAnthropic
@@ -407,3 +423,58 @@ func TestPrivateEndpointProxyAuthentication(t *testing.T) {
 }
 
 func base64Std(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+// An evicted pinned provider keeps its binding until Bifrost has drained it:
+// a request already running on it may still open a tunnel. Once the drain is
+// over the key is unknown again.
+func TestPrivateEndpointProxyServesEvictedProviderUntilDrained(t *testing.T) {
+	t.Parallel()
+	upstream, err := net.Listen("tcp4", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = upstream.Close() })
+	go func() {
+		for {
+			c, err := upstream.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	port := upstream.Addr().(*net.TCPAddr).Port
+	pin := domain.PrivateEndpoint{Hostname: "llm.internal.acme.test", Addresses: []netip.Addr{netip.MustParseAddr("127.0.0.1")}, Port: port}
+
+	reg := newAnthropicCompatRegistry(1)
+	proxy := newPrivateEndpointProxy(reg, nil, true)
+	t.Cleanup(proxy.close)
+	draining, drained := make(chan struct{}), make(chan struct{})
+	reg.onEvict = func(key bfschemas.ModelProvider) {
+		go func() {
+			reg.releaseEvicted(key, func(bfschemas.ModelProvider) { <-draining })
+			close(drained)
+		}()
+	}
+	key := bfschemas.ModelProvider(privateEndpointPrefix + "00000000000000aa")
+	reg.registerEndpoint(anthropicCompatEndpoint{baseType: bfschemas.OpenAI, pin: &pin}, key)
+	reg.registerEndpoint(anthropicCompatEndpoint{baseType: bfschemas.Anthropic}, "anthropic-url-00000000000000bb")
+
+	proxyURL, err := proxy.start()
+	require.NoError(t, err)
+	connect := func() string {
+		conn, err := net.Dial("tcp4", strings.TrimPrefix(proxyURL, "http://"))
+		require.NoError(t, err)
+		defer func() { _ = conn.Close() }()
+		target := "llm.internal.acme.test:" + strconv.Itoa(port)
+		_, err = conn.Write([]byte("CONNECT " + target + " HTTP/1.1\r\nHost: " + target +
+			"\r\nProxy-Authorization: Basic " + base64Std(string(key)+":"+proxy.password(string(key))) + "\r\n\r\n"))
+		require.NoError(t, err)
+		line, err := bufio.NewReader(conn).ReadString('\n')
+		require.NoError(t, err)
+		return strings.TrimSpace(line)
+	}
+
+	assert.Equal(t, "HTTP/1.1 200 Connection established", connect(), "a provider still draining keeps its binding")
+	close(draining)
+	<-drained
+	assert.Contains(t, connect(), "403", "a drained provider's key is unknown")
+}

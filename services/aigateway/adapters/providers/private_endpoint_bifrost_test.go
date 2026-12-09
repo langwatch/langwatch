@@ -241,3 +241,23 @@ func TestListModelsReachesPrivateEndpointThroughBoundHostname(t *testing.T) {
 	assert.Equal(t, boundHost, seen[0].sni)
 	assert.Equal(t, "/v1/models", seen[0].path)
 }
+
+// A bound Custom endpoint is OpenAI-compatible chat only, as it is unbound:
+// a /v1/messages call is translated to chat completions, never sent to a
+// Responses route the endpoint may not serve.
+func TestBifrostMessagesToBoundCustomEndpointUseChatCompletions(t *testing.T) {
+	pe := newPrivateEndpointServer(t)
+	router := newPinnedTestRouter(t, pe.caPEM)
+	req := &domain.Request{
+		Type:  domain.RequestTypeMessages,
+		Model: "acme-model",
+		Body:  []byte(`{"model":"acme-model","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`),
+	}
+
+	resp, err := router.Dispatch(context.Background(), req, customCred(pe.baseURL(), pe.binding()))
+	require.NoError(t, err)
+	assert.Contains(t, string(resp.Body), "hello from the private endpoint")
+	seen := pe.seen()
+	require.Len(t, seen, 1)
+	assert.Equal(t, "/v1/chat/completions", seen[0].path)
+}

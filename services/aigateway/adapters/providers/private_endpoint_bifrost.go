@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -68,8 +69,9 @@ type privateEndpointSeam struct {
 // credential and provider, re-based onto a provider type that can be derived
 // per endpoint. The shared vLLM provider cannot (Bifrost does not accept it as
 // a custom base), so its OpenAI-compatible calls go through an OpenAI-type
-// provider, which speaks the same wire. ok is false for a provider that
-// cannot be pinned; validateCredentialEndpoints refuses those first.
+// provider marked chatOnly, which speaks the same wire on the same routes.
+// ok is false for a provider that cannot be pinned; validateCredentialEndpoints
+// refuses those first.
 func privateEndpointBaseEndpoint(cred domain.Credential, provider bfschemas.ModelProvider) (anthropicCompatEndpoint, bool) {
 	switch {
 	case provider == bfschemas.VLLM:
@@ -77,6 +79,7 @@ func privateEndpointBaseEndpoint(cred domain.Credential, provider bfschemas.Mode
 			baseURL:  normalizeOpenAICompatBaseURL(credBaseURL(cred)),
 			keyless:  strings.TrimSpace(cred.APIKey) == "",
 			baseType: bfschemas.OpenAI,
+			chatOnly: true,
 		}, true
 	case strings.HasPrefix(string(provider), openAICompatPrefix):
 		endpoint, _ := openAIResponsesEndpointForCred(cred)
@@ -104,10 +107,25 @@ func (r *BifrostRouter) pinnedProvider(cred domain.Credential, provider bfschema
 	}
 	pinned := ep
 	endpoint.pin = &pinned
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|keyless=%t|%s",
-		endpoint.baseType, endpoint.baseURL, endpoint.keyless, ep.Identity())))
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|keyless=%t|chatOnly=%t|%s",
+		endpoint.baseType, endpoint.baseURL, endpoint.keyless, endpoint.chatOnly, ep.Identity())))
 	key := bfschemas.ModelProvider(privateEndpointPrefix + hex.EncodeToString(sum[:8]))
 	return r.anthropicCompat.registerEndpoint(endpoint, key)
+}
+
+// allRequestsExceptResponses allows every Bifrost operation but Responses.
+// Bifrost's OpenAI provider then serves a Responses call over chat
+// completions, as its vLLM provider always does (shouldFallbackResponsesToChat).
+func allRequestsExceptResponses() *bfschemas.AllowedRequests {
+	allowed := &bfschemas.AllowedRequests{}
+	v := reflect.ValueOf(allowed).Elem()
+	for i := 0; i < v.NumField(); i++ {
+		if v.Field(i).Kind() == reflect.Bool {
+			v.Field(i).SetBool(true)
+		}
+	}
+	allowed.Responses, allowed.ResponsesStream, allowed.WebSocketResponses = false, false, false
+	return allowed
 }
 
 // privateEndpointProxy is the in-process CONNECT proxy pinned providers dial
@@ -194,7 +212,7 @@ func (p *privateEndpointProxy) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
 		return
 	}
-	endpoint, live := p.registry.lookup(key)
+	endpoint, live := p.registry.lookupPinned(key)
 	if !live || endpoint.pin == nil {
 		http.Error(w, "unknown private endpoint", http.StatusForbidden)
 		return
