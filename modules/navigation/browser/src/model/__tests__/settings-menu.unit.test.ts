@@ -124,7 +124,7 @@ describe("given the private endpoints page", () => {
       ).not.toContain("/settings/private-endpoints");
     });
 
-/** @scenario "The private endpoints settings page is offered on Cloud only" */
+    /** @scenario "The private endpoints settings page is offered on Cloud only" */
     it("hides it on a self-hosted deployment, where staff register no endpoints", () => {
       expect(
         hrefsIn({ isSaaS: false, hasOrganizationPermission: (p) => p === "organization:manage" }),

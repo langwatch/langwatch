@@ -12,7 +12,7 @@ describe("nlpgoInheritedEnv", () => {
       },
     });
 
-/** @scenario "Only the app and the workers hold the signing key" */
+    /** @scenario "Only the app and the workers hold the signing key" */
     it("keeps the signing key from the engine, which could otherwise forge bindings", () => {
       expect(env).not.toHaveProperty("LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY");
     });

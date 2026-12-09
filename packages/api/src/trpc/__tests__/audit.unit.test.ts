@@ -395,7 +395,7 @@ describe("redactAuditArgs", () => {
 
   describe("given staff registering a private endpoint for an organization", () => {
     describe("when the change is recorded in that organization's audit trail", () => {
-/** @scenario "The organization's audit trail hides an endpoint's addresses and port" */
+      /** @scenario "The organization's audit trail hides an endpoint's addresses and port" */
       it("keeps the endpoint's name but not its addresses or port", () => {
         for (const action of ["privateModelEndpoint.register", "privateModelEndpoint.update"]) {
           const redacted = redactAuditArgs({
