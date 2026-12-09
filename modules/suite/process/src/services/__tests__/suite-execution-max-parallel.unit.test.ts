@@ -1,6 +1,6 @@
 /**
- * How the execution port starts a suite run that goes one at a time, beside one that does not.
- * Spec: modules/suite/specs/suite-run-one-at-a-time.feature
+ * How the execution port starts a suite run with a max parallel runs, beside one without.
+ * Spec: modules/suite/specs/suite-run-max-parallel.feature
  */
 import type { QueueSimulationRunInput, ScenarioApi } from "@langwatch/scenario-contract";
 import type { StartSuiteRunCommandData, SuiteTarget } from "@langwatch/suite-contract";
@@ -68,30 +68,31 @@ function request(overrides: Partial<ExecuteInput> = {}): ExecuteInput {
   };
 }
 
-describe("SuiteExecutionService, one at a time", () => {
-  describe("given the switch off", () => {
-    /** @scenario "With the switch off, every run is queued at once" */
+describe("SuiteExecutionService, max parallel runs", () => {
+  describe("given no max", () => {
+    /** @scenario "With no max, every run is queued at once" */
     it("queues every run straight away and starts with no order of runs", async () => {
       const { service, started, queued } = harness();
 
       const result = await service.execute(request());
 
       expect(queued).toHaveLength(8);
-      expect(started[0]).not.toHaveProperty("oneAtATime");
+      expect(started[0]).not.toHaveProperty("maxParallelPlan");
       expect(result.jobCount).toBe(8);
     });
   });
 
-  describe("given the switch on", () => {
-    /** @scenario "With the switch on, only the first run is queued" */
-    it("queues nothing itself and starts with every run, whole", async () => {
+  describe("given a max", () => {
+    /** @scenario "With a max, only that many runs are queued" */
+    it("queues nothing itself and starts with the max and every run, whole", async () => {
       const { service, started, queued } = harness();
 
-      const result = await service.execute(request({ runOneAtATime: true, note: "seeded data" }));
+      const result = await service.execute(request({ maxParallel: 2, note: "seeded data" }));
 
       expect(queued).toEqual([]);
-      expect(started[0]?.oneAtATime).toHaveLength(8);
-      expect(started[0]?.oneAtATime?.[0]).toMatchObject({
+      expect(started[0]?.maxParallelPlan?.maxParallel).toBe(2);
+      expect(started[0]?.maxParallelPlan?.runs).toHaveLength(8);
+      expect(started[0]?.maxParallelPlan?.runs[0]).toMatchObject({
         projectId: "project_1",
         scenarioId: "scenario_1",
         batchRunId: result.batchRunId,
@@ -102,27 +103,26 @@ describe("SuiteExecutionService, one at a time", () => {
       });
     });
 
-    /** @scenario "With the switch on, only the first run is queued" */
+    /** @scenario "With a max, only that many runs are queued" */
     it("answers every run it will queue, under the ids the start carries", async () => {
       const { service, started } = harness();
 
-      const result = await service.execute(request({ runOneAtATime: true }));
+      const result = await service.execute(request({ maxParallel: 1 }));
 
       expect(result.jobCount).toBe(8);
       expect(result.items.map((item) => item.scenarioRunId)).toEqual(
-        started[0]?.oneAtATime?.map((run) => run.scenarioRunId),
+        started[0]?.maxParallelPlan?.runs.map((run) => run.scenarioRunId),
       );
     });
 
-    /** @scenario "Repeats and several targets go one at a time in plan order" */
+    /** @scenario "Repeats and several targets go in plan order" */
     it("orders the runs scenario by scenario, each target in turn, each repeat in turn", async () => {
       const { service, started } = harness();
 
-      await service.execute(request({ runOneAtATime: true }));
+      await service.execute(request({ maxParallel: 1 }));
 
-      expect(
-        started[0]?.oneAtATime?.map((run) => `${run.scenarioId}:${run.target.referenceId}`),
-      ).toEqual([
+      const runs = started[0]?.maxParallelPlan?.runs ?? [];
+      expect(runs.map((run) => `${run.scenarioId}:${run.target.referenceId}`)).toEqual([
         "scenario_1:agent_1",
         "scenario_1:agent_1",
         "scenario_1:agent_2",
@@ -132,19 +132,17 @@ describe("SuiteExecutionService, one at a time", () => {
         "scenario_2:agent_2",
         "scenario_2:agent_2",
       ]);
-      const runIds = started[0]?.oneAtATime?.map((run) => run.scenarioRunId) ?? [];
-      expect(new Set(runIds).size).toBe(8);
+      expect(new Set(runs.map((run) => run.scenarioRunId)).size).toBe(8);
     });
 
-    /** @scenario "The next run waits for the previous run's teardown" */
+    /** @scenario "A run holds its slot until its teardown reported" */
     it("marks the runs against a target that declares a teardown, and only those", async () => {
       const { service, started } = harness(async () => new Set(["agent_1"]));
 
-      await service.execute(request({ runOneAtATime: true }));
+      await service.execute(request({ maxParallel: 1 }));
 
-      expect(
-        started[0]?.oneAtATime?.map((run) => `${run.target.referenceId}:${run.teardown === true}`),
-      ).toEqual([
+      const runs = started[0]?.maxParallelPlan?.runs ?? [];
+      expect(runs.map((run) => `${run.target.referenceId}:${run.teardown === true}`)).toEqual([
         "agent_1:true",
         "agent_1:true",
         "agent_2:false",

@@ -4893,9 +4893,9 @@ model SimulationSuite {
   // the way the models do. See specs/scenarios/judge-trace-wait-settings.feature.
   traceQuietPeriodMs Int?
   traceWaitTimeoutMs Int?
-  // Whether the plan queues its runs one at a time, each after the last
-  // finished. See modules/suite/specs/suite-run-one-at-a-time.feature.
-  runOneAtATime      Boolean    @default(false)
+  // How many of the plan's runs may be in flight at once; null queues them all
+  // at once. See modules/suite/specs/suite-run-max-parallel.feature.
+  maxParallel        Int?
   // "test_suite" | "run_plan" (see SUITE_KINDS in server/suites/types.ts). A
   // test suite groups scenarios through Scenario.testSuiteId; a run plan is
   // hand-assembled. String rather than a Prisma enum so a new kind needs no

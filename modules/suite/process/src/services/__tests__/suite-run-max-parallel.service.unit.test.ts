@@ -1,6 +1,6 @@
 /**
- * What a one-at-a-time suite run does with each run its manager sends: queue it, or close it so
- * the next one goes. Spec: modules/suite/specs/suite-run-one-at-a-time.feature
+ * What a capped suite run does with each run its manager sends: queue it, or close it so the
+ * next one goes. Spec: modules/suite/specs/suite-run-max-parallel.feature
  */
 import { LimitExceededError } from "@langwatch/enterprise-licensing-contract";
 import type { QueueSimulationRunInput, ScenarioApi } from "@langwatch/scenario-contract";
@@ -8,8 +8,8 @@ import type { CompleteSuiteRunItemCommandData, SuiteRunQueuedRun } from "@langwa
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
-import { SUITE_RUN_QUEUE_ATTEMPTS } from "../../eventing/suite-run-one-at-a-time.process.ts";
-import { SuiteRunOneAtATimeService } from "../suite-run-one-at-a-time.service.ts";
+import { SUITE_RUN_QUEUE_ATTEMPTS } from "../../eventing/suite-run-max-parallel.process.ts";
+import { SuiteRunMaxParallelService } from "../suite-run-max-parallel.service.ts";
 
 const RUN: SuiteRunQueuedRun = {
   projectId: "project_1",
@@ -27,7 +27,7 @@ const RUN: SuiteRunQueuedRun = {
 function harness(queue: (input: QueueSimulationRunInput) => Promise<void> = async () => {}) {
   const queued: QueueSimulationRunInput[] = [];
   const closed: CompleteSuiteRunItemCommandData[] = [];
-  const service = SuiteRunOneAtATimeService.create({
+  const service = SuiteRunMaxParallelService.create({
     scenarios: createApiFixture<ScenarioApi>({
       queueSimulationRun: async (input) => {
         await queue(input);
@@ -43,9 +43,9 @@ function harness(queue: (input: QueueSimulationRunInput) => Promise<void> = asyn
   return { service, queued, closed };
 }
 
-describe("SuiteRunOneAtATimeService", () => {
+describe("SuiteRunMaxParallelService", () => {
   describe("when the manager sends a run", () => {
-    /** @scenario "Each next run is queued once the one before it finished" */
+    /** @scenario "Each next run is queued once a run in flight finished" */
     it("hands the scenario owner the run whole, as the start carried it", async () => {
       const { service, queued, closed } = harness();
 

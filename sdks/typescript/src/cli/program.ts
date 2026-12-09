@@ -136,8 +136,9 @@ const TRIGGER_FILTERS_HELP =
   'Trace conditions as a JSON object. Unkeyed fields take a list, e.g. {"traces.error":["true"]}. Keyed fields nest the key: evaluations.* keys by MONITOR id (the `id` from `langwatch monitor list`, not the evaluator id), e.g. {"evaluations.passed":{"<monitorId>":["false"]}}; metadata.value keys by metadata key, e.g. {"metadata.value":{"<key>":["true"]}}. A keyed field sent flat is refused';
 
 const REPEAT_FLAG_HELP = "How many times to run each scenario against each target, from 1 to 5.";
-const ONE_AT_A_TIME_FLAG_HELP =
-  "Run the scenarios one at a time: each starts only once the one before it finished, whatever its outcome except cancellation, which stops the rest. Use it when scenarios share test data. Applies to this run only; a plan set to run one at a time always does.";
+const MAX_PARALLEL_FLAG_HELP =
+  "Run at most this many scenarios at once: each next one starts once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the rest. 1 runs them one at a time; use it when scenarios share test data. Applies to this run only and overrides the plan's own max.";
+const ONE_AT_A_TIME_FLAG_HELP = "Same as --max-parallel 1.";
 const EXPERIMENT_REPEAT_FLAG_HELP =
   "How many times to run each dataset row against each target, from 1 to 5. With --wait, the output adds each row's pass rate over its runs.";
 
@@ -4077,6 +4078,7 @@ function registerRunPlanCommands(program: Command): void {
       .option("--scenario <id>", SCOPE_SCENARIO_FLAG_HELP, collectParam)
       .option("--name <name>", RUN_NAME_FLAG_HELP)
       .option("--repeat <n>", REPEAT_FLAG_HELP)
+      .option("--max-parallel <n>", MAX_PARALLEL_FLAG_HELP)
       .option("--one-at-a-time", ONE_AT_A_TIME_FLAG_HELP)
       .option("--simulator-model <model>", SIMULATOR_MODEL_FLAG_HELP)
       .option("--judge-model <model>", JUDGE_MODEL_FLAG_HELP)

@@ -14712,8 +14712,8 @@ export interface operations {
                         traceQuietPeriodMs?: number | null;
                         /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings. */
                         traceWaitTimeoutMs?: number | null;
-                        /** @description Whether the plan runs its scenarios one at a time, each queued once the one before it finished. Absent on servers that predate the setting. */
-                        runOneAtATime?: boolean;
+                        /** @description The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         /** @description The labels the plan carries. */
                         labels: string[];
                         /** @description The plan's own evaluators. Absent on servers that predate evaluators on this family. */
@@ -14859,8 +14859,8 @@ export interface operations {
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
-                    /** @description True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome except cancellation, which stops the runs not yet started. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off. */
-                    runOneAtATime?: boolean;
+                    /** @description The most runs of this batch in flight at once, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting. */
+                    maxParallel?: number;
                 };
             };
         };
@@ -15017,8 +15017,8 @@ export interface operations {
                         traceQuietPeriodMs?: number | null;
                         /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings. */
                         traceWaitTimeoutMs?: number | null;
-                        /** @description Whether the plan runs its scenarios one at a time, each queued once the one before it finished. Absent on servers that predate the setting. */
-                        runOneAtATime?: boolean;
+                        /** @description The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         /** @description The labels the plan carries. */
                         labels: string[];
                         /** @description The plan's own evaluators. Absent on servers that predate evaluators on this family. */
@@ -15140,8 +15140,8 @@ export interface operations {
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
-                    /** @description True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome except cancellation, which stops the runs not yet started. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off. */
-                    runOneAtATime?: boolean;
+                    /** @description The most runs of this batch in flight at once, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting. */
+                    maxParallel?: number;
                 };
             };
         };
@@ -15858,8 +15858,8 @@ export interface operations {
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
-                    /** @description True runs this batch one scenario at a time: each run is queued only once the one before it finished, whatever its outcome except cancellation, which stops the runs not yet started. Use it when scenarios share test data. False or left out keeps the run plan's own setting; it never turns that setting off. */
-                    runOneAtATime?: boolean;
+                    /** @description The most runs of this batch in flight at once, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting. */
+                    maxParallel?: number;
                 };
             };
         };
@@ -16020,8 +16020,8 @@ export interface operations {
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
-                        /** @description Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting. */
-                        runOneAtATime?: boolean;
+                        /** @description The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -16159,8 +16159,8 @@ export interface operations {
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
-                        /** @description Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting. */
-                        runOneAtATime?: boolean;
+                        /** @description The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -16240,8 +16240,8 @@ export interface operations {
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
-                        /** @description Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting. */
-                        runOneAtATime?: boolean;
+                        /** @description The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -16421,8 +16421,8 @@ export interface operations {
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
-                        /** @description Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting. */
-                        runOneAtATime?: boolean;
+                        /** @description The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -16514,8 +16514,8 @@ export interface operations {
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
-                        /** @description Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting. */
-                        runOneAtATime?: boolean;
+                        /** @description The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;

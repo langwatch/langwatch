@@ -13,9 +13,10 @@ export type SuiteRunTeardownResolver = (params: {
 }) => Promise<ReadonlySet<string>>;
 
 /**
- * Reads, when a suite run going one at a time is planned, which targets tear their test data down
- * after a run, so the next run waits for it. An agent that cannot be read counts as declaring none.
- * @see modules/suite/specs/suite-run-one-at-a-time.feature
+ * Reads, when a suite run capping its runs in flight is planned, which targets tear their test data
+ * down after a run, so the run holds its slot until then. An agent that cannot be read counts as
+ * declaring none.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
  */
 export class SuiteRunTeardownService {
   static create(agents: Pick<AgentApi, "getById">): SuiteRunTeardownService {

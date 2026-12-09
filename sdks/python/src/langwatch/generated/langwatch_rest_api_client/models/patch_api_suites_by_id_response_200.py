@@ -46,8 +46,8 @@ class PatchApiSuitesByIdResponse200:
             that groups scenarios filed into it. Absent on servers that predate test suites.
         scope (None | PatchApiSuitesByIdResponse200ScopeType0Type0 | PatchApiSuitesByIdResponse200ScopeType0Type1 |
             PatchApiSuitesByIdResponse200ScopeType0Type2 | PatchApiSuitesByIdResponse200ScopeType0Type3 | Unset):
-        run_one_at_a_time (bool | Unset): Whether the suite runs its scenarios one at a time, each queued once the one
-            before it finished. Always false for a folder. Absent on servers that predate the setting.
+        max_parallel (int | None | Unset): The most runs of the suite in flight at once, or null to queue them all at
+            once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
     """
 
     id: str
@@ -70,7 +70,7 @@ class PatchApiSuitesByIdResponse200:
         | PatchApiSuitesByIdResponse200ScopeType0Type3
         | Unset
     ) = UNSET
-    run_one_at_a_time: bool | Unset = UNSET
+    max_parallel: int | None | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.patch_api_suites_by_id_response_200_scope_type_0_type_0 import (
@@ -130,7 +130,11 @@ class PatchApiSuitesByIdResponse200:
         else:
             scope = self.scope
 
-        run_one_at_a_time = self.run_one_at_a_time
+        max_parallel: int | None | Unset
+        if isinstance(self.max_parallel, Unset):
+            max_parallel = UNSET
+        else:
+            max_parallel = self.max_parallel
 
         field_dict: dict[str, Any] = {}
 
@@ -153,8 +157,8 @@ class PatchApiSuitesByIdResponse200:
             field_dict["kind"] = kind
         if scope is not UNSET:
             field_dict["scope"] = scope
-        if run_one_at_a_time is not UNSET:
-            field_dict["runOneAtATime"] = run_one_at_a_time
+        if max_parallel is not UNSET:
+            field_dict["maxParallel"] = max_parallel
 
         return field_dict
 
@@ -272,7 +276,14 @@ class PatchApiSuitesByIdResponse200:
 
         scope = _parse_scope(d.pop("scope", UNSET))
 
-        run_one_at_a_time = d.pop("runOneAtATime", UNSET)
+        def _parse_max_parallel(data: object) -> int | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(int | None | Unset, data)
+
+        max_parallel = _parse_max_parallel(d.pop("maxParallel", UNSET))
 
         patch_api_suites_by_id_response_200 = cls(
             id=id,
@@ -288,7 +299,7 @@ class PatchApiSuitesByIdResponse200:
             platform_url=platform_url,
             kind=kind,
             scope=scope,
-            run_one_at_a_time=run_one_at_a_time,
+            max_parallel=max_parallel,
         )
 
         return patch_api_suites_by_id_response_200

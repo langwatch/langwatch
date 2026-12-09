@@ -54,8 +54,8 @@ export type RunDialogSubject =
       /** The judge's trace wait the stored plan holds; the dialog opens on it. */
       traceQuietPeriodMs?: number | null;
       traceWaitTimeoutMs?: number | null;
-      /** Whether the stored plan runs one at a time; the dialog opens on it. */
-      runOneAtATime?: boolean;
+      /** The stored plan's most runs in flight, null for no limit; the dialog opens on it. */
+      maxParallel?: number | null;
     }
   | {
       kind: "case";

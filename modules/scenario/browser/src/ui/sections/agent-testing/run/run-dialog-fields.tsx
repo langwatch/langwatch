@@ -22,7 +22,7 @@ import { OfflineTargetsNotice } from "./offline-targets-notice.tsx";
 import { RunNameField } from "./run-name-field.tsx";
 import {
   RepeatCountSection,
-  RunOneAtATimeSection,
+  RunMaxParallelSection,
   SimulationModelsSection,
 } from "./run-option-sections.tsx";
 import { RunScopeSection } from "./run-scope-section.tsx";
@@ -61,13 +61,13 @@ function AddedBlocks({ form, isBusy }: { form: RunDialogForm; isBusy: boolean })
         />
       )}
 
-      {form.showOneAtATime && (
-        <RunOneAtATimeSection
-          checked={form.runOneAtATime}
-          onChange={form.setRunOneAtATime}
+      {form.showMaxParallel && (
+        <RunMaxParallelSection
+          maxParallel={form.maxParallel}
+          onChange={form.setMaxParallel}
           onRemove={() => {
-            form.setShowOneAtATime(false);
-            form.setRunOneAtATime(false);
+            form.setShowMaxParallel(false);
+            form.setMaxParallel(null);
           }}
         />
       )}

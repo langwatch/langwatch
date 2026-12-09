@@ -219,8 +219,8 @@ const scenarioTestSuiteSchemaDefinition = z
     // A test suite sets no trace wait of its own; optional so pre-column rows still parse.
     traceQuietPeriodMs: z.number().int().nullish(),
     traceWaitTimeoutMs: z.number().int().nullish(),
-    // A test suite sets no run order of its own; optional so pre-column rows still parse.
-    runOneAtATime: z.boolean().optional(),
+    // A test suite sets no max parallel runs of its own; optional so pre-column rows still parse.
+    maxParallel: z.number().int().min(1).nullish(),
     kind: z.literal("test_suite"),
     scope: jsonValueSchema.nullable(),
     fields: z.preprocess((raw) => parseSuiteFieldDefinitions(raw), suiteFieldDefinitionsSchema),

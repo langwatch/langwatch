@@ -56,8 +56,8 @@ type SuiteExecutionRequest = {
   /** The plan's judge trace wait in ms, stamped on every run it queues. */
   traceQuietPeriodMs?: number | null;
   traceWaitTimeoutMs?: number | null;
-  /** Queue the first run only; the suite run's own events queue each next one. */
-  runOneAtATime?: boolean;
+  /** Queue this many runs only; the suite run's own events queue each next one as a slot frees. */
+  maxParallel?: number;
 };
 
 /** One scenario, against one target, on one repeat. */
@@ -104,7 +104,7 @@ export class SuiteExecutionService implements SuiteExecution {
     resolveRunModels?: SuiteRunModelsResolver;
     /** Pins each run's evaluators as it is queued; absent, scenario reads them when it queues. */
     resolveRunEvaluators?: SuiteRunEvaluatorsResolver;
-    /** Reads which targets declare a teardown; absent, no run going one at a time waits for one. */
+    /** Reads which targets declare a teardown; absent, no capped run holds its slot for one. */
     resolveTeardowns?: SuiteRunTeardownResolver;
   }): SuiteExecutionService {
     return new SuiteExecutionService(input);
@@ -147,10 +147,13 @@ export class SuiteExecutionService implements SuiteExecution {
     );
 
     const items = SuiteExecutionService.planItems({ input, batchRunId });
-    // One at a time, every run travels whole on the start and the suite run's
-    // own events queue each next one, so nothing is queued from here.
-    const oneAtATime = input.runOneAtATime
-      ? await this.planOneAtATime({ input, items, batchRunId, setId, parameters, secrets })
+    // With runs in flight capped, every run travels whole on the start and the
+    // suite run's own events queue each as a slot frees, so nothing is queued from here.
+    const maxParallelPlan = input.maxParallel
+      ? {
+          maxParallel: input.maxParallel,
+          runs: await this.planRuns({ input, items, batchRunId, setId, parameters, secrets }),
+        }
       : undefined;
 
     await this.commands.startSuiteRun({
@@ -161,14 +164,14 @@ export class SuiteExecutionService implements SuiteExecution {
       total,
       scenarioIds: input.activeScenarioIds,
       targetIds: input.activeTargets.map((target) => target.referenceId),
-      ...(oneAtATime ? { oneAtATime } : {}),
+      ...(maxParallelPlan ? { maxParallelPlan } : {}),
       idempotencyKey: input.idempotencyKey,
       occurredAt: nowInstant().epochMilliseconds,
     });
 
     // A run the queue refused has no run and never will, so it is reported
     // neither in the count nor in the list.
-    const queuedItems = oneAtATime
+    const queuedItems = maxParallelPlan
       ? items
       : await this.queueAll({ input, items, batchRunId, setId, parameters, secrets });
 
@@ -306,8 +309,8 @@ export class SuiteExecutionService implements SuiteExecution {
     return items.filter((_, index) => enqueued[index]?.status === "fulfilled");
   }
 
-  /** Every run in plan order, marked when its target declares a teardown the next run waits for. */
-  private async planOneAtATime(request: QueueRequestsInput): Promise<SuiteRunQueuedRun[]> {
+  /** Every run in plan order, marked when its target declares a teardown its slot waits for. */
+  private async planRuns(request: QueueRequestsInput): Promise<SuiteRunQueuedRun[]> {
     const { projectId, activeTargets } = request.input;
     const [runs, tearingDown] = await Promise.all([
       this.queueRequests(request),

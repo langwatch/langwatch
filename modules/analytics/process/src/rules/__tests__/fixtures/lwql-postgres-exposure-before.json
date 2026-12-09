@@ -1057,7 +1057,7 @@
     ["JudgeModel", "judgeModel", []],
     ["TraceQuietPeriodMs", "traceQuietPeriodMs", []],
     ["TraceWaitTimeoutMs", "traceWaitTimeoutMs", []],
-    ["RunOneAtATime", "runOneAtATime", []],
+    ["MaxParallel", "maxParallel", []],
     ["Kind", "kind", []],
     ["ScopeConfig", "scope", ["output"]],
     ["Fields", "fields", ["output"]],

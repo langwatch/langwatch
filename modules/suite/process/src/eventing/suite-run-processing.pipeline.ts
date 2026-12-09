@@ -35,10 +35,10 @@ import {
   SuiteRunScenarioFactsService,
 } from "../services/suite-run-scenario-facts.service.ts";
 import {
-  SUITE_RUN_ONE_AT_A_TIME_PROCESS_NAME,
-  suiteRunOneAtATimeProcess,
-  type SuiteRunOneAtATimeEffects,
-} from "./suite-run-one-at-a-time.process.ts";
+  SUITE_RUN_MAX_PARALLEL_PROCESS_NAME,
+  suiteRunMaxParallelProcess,
+  type SuiteRunMaxParallelEffects,
+} from "./suite-run-max-parallel.process.ts";
 import { SuiteRunStateFoldProjection } from "./suite-run-state.projection.ts";
 import {
   CompleteSuiteRunItemCommand,
@@ -54,8 +54,8 @@ interface SuiteRunProcessingPipelineDeps {
   retention?: RetentionPolicyResolver;
   /** Moves a suite run's items as scenario's run facts arrive (peer subscriber, §9). */
   scenarioRunFacts: SuiteRunScenarioFactsService;
-  /** Queues or closes each run of a suite run that goes one at a time. */
-  oneAtATime: SuiteRunOneAtATimeEffects;
+  /** Queues or closes each run of a suite run that caps its runs in flight. */
+  maxParallel: SuiteRunMaxParallelEffects;
 }
 
 /**
@@ -129,8 +129,8 @@ const defineSuiteRunProcessingPipeline = (deps: SuiteRunProcessingPipelineDeps) 
       }),
     )
     .withProcessManager(
-      SUITE_RUN_ONE_AT_A_TIME_PROCESS_NAME,
-      suiteRunOneAtATimeProcess(deps.oneAtATime),
+      SUITE_RUN_MAX_PARALLEL_PROCESS_NAME,
+      suiteRunMaxParallelProcess(deps.maxParallel),
     )
     // These fold by addition (Started/Completed/FailedCount + 1),
     // deduped by `event.id` — `withCommand` only reads dedup from

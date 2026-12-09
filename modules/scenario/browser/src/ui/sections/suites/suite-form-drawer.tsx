@@ -20,7 +20,6 @@ import {
   Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { Switch } from "@langwatch/design-system/switch";
 import { toaster } from "@langwatch/design-system/toaster";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { generate } from "@langwatch/ksuid";
@@ -41,6 +40,7 @@ import { useSuiteRunMutation } from "../../../behavior/suites/use-suite-run-muta
 import { useSuite } from "../../../behavior/suites/use-suite.ts";
 import { useTestSuites } from "../../../behavior/suites/use-test-suites.ts";
 import { judgeTraceWaitMsOf } from "../../../model/judge-trace-wait.ts";
+import { maxParallelOf } from "../../../model/max-parallel.ts";
 import { type SuiteFormData } from "../../../model/suite/suite-form.types.ts";
 import { JudgeTraceWaitSettings } from "../../elements/judge-trace-wait-settings.tsx";
 import { ScenarioPicker } from "../../elements/suite/pickers/scenario-picker.tsx";
@@ -70,7 +70,7 @@ function buildMutationPayload(data: SuiteFormData, projectId: string) {
     labels: data.labels,
     simulatorModel: data.simulatorModel,
     judgeModel: data.judgeModel,
-    runOneAtATime: data.runOneAtATime,
+    maxParallel: data.maxParallel,
     ...judgeTraceWaitMsOf(data.traceWait),
   };
 }
@@ -392,26 +392,37 @@ export function SuiteFormDrawer(props: SuiteFormDrawerProps) {
                         {errors.repeatCount.message}
                       </Text>
                     )}
-                    <Controller
-                      control={form.control}
-                      name="runOneAtATime"
-                      render={({ field }) => (
-                        <VStack align="start" gap={0.5} paddingTop={2}>
-                          <Switch
-                            size="sm"
-                            checked={field.value ?? false}
-                            onCheckedChange={({ checked }) => field.onChange(checked)}
-                            inputProps={{ "aria-describedby": "suite-run-one-at-a-time-help" }}
-                          >
-                            <Text fontSize="sm">Run one at a time</Text>
-                          </Switch>
-                          <Text id="suite-run-one-at-a-time-help" fontSize="xs" color="fg.muted">
-                            Waits for each scenario to finish before starting the next. Use when
-                            scenarios share test data.
-                          </Text>
-                        </VStack>
-                      )}
-                    />
+                    <VStack align="start" gap={0.5} paddingTop={2}>
+                      <HStack gap={2} align="center">
+                        <Text fontSize="sm">Max parallel runs</Text>
+                        <Controller
+                          control={form.control}
+                          name="maxParallel"
+                          render={({ field }) => (
+                            <Input
+                              type="number"
+                              size="sm"
+                              width="80px"
+                              min={1}
+                              placeholder="No limit"
+                              aria-label="Max parallel runs"
+                              aria-describedby="suite-max-parallel-help"
+                              name={field.name}
+                              ref={field.ref}
+                              onBlur={field.onBlur}
+                              value={field.value ?? ""}
+                              onChange={(event) =>
+                                field.onChange(maxParallelOf(event.target.value))
+                              }
+                            />
+                          )}
+                        />
+                      </HStack>
+                      <Text id="suite-max-parallel-help" fontSize="xs" color="fg.muted">
+                        Leave empty to run every scenario at once. 1 runs them one at a time, for
+                        scenarios that share test data.
+                      </Text>
+                    </VStack>
                   </VStack>
                 </Box>
               </Collapsible.Content>

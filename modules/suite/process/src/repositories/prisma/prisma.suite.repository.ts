@@ -119,7 +119,7 @@ export class PrismaSuiteRepository extends SuiteRepository {
         judgeModel: input.judgeModel ?? null,
         traceQuietPeriodMs: input.traceQuietPeriodMs ?? null,
         traceWaitTimeoutMs: input.traceWaitTimeoutMs ?? null,
-        runOneAtATime: input.runOneAtATime ?? false,
+        maxParallel: input.maxParallel ?? null,
       },
     });
     return mapSuite(row);
@@ -262,9 +262,7 @@ export class PrismaSuiteRepository extends SuiteRepository {
       judgeModel: input.config.judgeModel ?? null,
       traceQuietPeriodMs: input.config.traceQuietPeriodMs ?? null,
       traceWaitTimeoutMs: input.config.traceWaitTimeoutMs ?? null,
-      ...(input.config.runOneAtATime === undefined
-        ? {}
-        : { runOneAtATime: input.config.runOneAtATime }),
+      ...(input.config.maxParallel === undefined ? {} : { maxParallel: input.config.maxParallel }),
       scenarioIds: input.scenarioIds,
       ...(input.config.evaluators === undefined ? {} : { evaluators: input.config.evaluators }),
     };

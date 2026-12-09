@@ -845,13 +845,14 @@ function buildCustomizeRunChips({
       onAdd: () => planFields.setShowRepeat(true),
     });
   }
-  if (!planFields.showOneAtATime) {
+  if (!planFields.showMaxParallel) {
     chips.push({
-      key: "one-at-a-time",
-      label: "Run one at a time",
+      key: "max-parallel",
+      label: "Max parallel runs",
+      // Opens on one at a time, the limit a plan sharing test data most often needs.
       onAdd: () => {
-        planFields.setShowOneAtATime(true);
-        planFields.setRunOneAtATime(true);
+        planFields.setShowMaxParallel(true);
+        planFields.setMaxParallel(1);
       },
     });
   }

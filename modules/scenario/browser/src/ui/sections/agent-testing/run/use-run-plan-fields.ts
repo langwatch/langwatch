@@ -39,9 +39,9 @@ function initialTraceWaitOf(subject: RunDialogSubject | null): JudgeTraceWaitInp
   return judgeTraceWaitInputOf(subject?.kind === "suite" ? subject : {});
 }
 
-/** Whether a stored plan the subject names already runs one at a time. */
-function initialRunOneAtATimeOf(subject: RunDialogSubject | null): boolean {
-  return subject?.kind === "suite" && subject.runOneAtATime === true;
+/** The most runs in flight a stored plan the subject names already holds; null for no limit. */
+function initialMaxParallelOf(subject: RunDialogSubject | null): number | null {
+  return subject?.kind === "suite" ? (subject.maxParallel ?? null) : null;
 }
 
 /** True for the one entry point where the scope is still being chosen. */
@@ -76,8 +76,10 @@ export function useRunPlanFields({
   );
   const [showRepeat, setShowRepeat] = useState(false);
   const [repeatCount, setRepeatCount] = useState(1);
-  const [runOneAtATime, setRunOneAtATime] = useState(() => initialRunOneAtATimeOf(subject));
-  const [showOneAtATime, setShowOneAtATime] = useState(() => initialRunOneAtATimeOf(subject));
+  const [maxParallel, setMaxParallel] = useState(() => initialMaxParallelOf(subject));
+  const [showMaxParallel, setShowMaxParallel] = useState(
+    () => initialMaxParallelOf(subject) !== null,
+  );
   // The plan's own evaluators, beside the ones the suites in scope attach.
   const [evaluators, setEvaluators] = useState<EvaluatorAttachment[]>(() =>
     initialEvaluatorsOf(subject),
@@ -96,8 +98,8 @@ export function useRunPlanFields({
     setJudgeModel(null);
     setShowRepeat(false);
     setRepeatCount(1);
-    setRunOneAtATime(initialRunOneAtATimeOf(subject));
-    setShowOneAtATime(initialRunOneAtATimeOf(subject));
+    setMaxParallel(initialMaxParallelOf(subject));
+    setShowMaxParallel(initialMaxParallelOf(subject) !== null);
     const initialEvaluators = initialEvaluatorsOf(subject);
     setEvaluators(initialEvaluators);
     setShowEvaluators(initialEvaluators.length > 0);
@@ -123,10 +125,10 @@ export function useRunPlanFields({
     setShowRepeat,
     repeatCount,
     setRepeatCount,
-    runOneAtATime,
-    setRunOneAtATime,
-    showOneAtATime,
-    setShowOneAtATime,
+    maxParallel,
+    setMaxParallel,
+    showMaxParallel,
+    setShowMaxParallel,
     evaluators,
     setEvaluators,
     showEvaluators,

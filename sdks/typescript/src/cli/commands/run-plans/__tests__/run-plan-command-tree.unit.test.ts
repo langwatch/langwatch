@@ -60,13 +60,22 @@ describe("the run plan and test suite commands, given the CLI command tree", () 
     expect(run.helpInformation()).not.toContain("--suite ");
   });
 
+  /** @scenario "Run at most a few scenarios at once" */
+  it("reads --max-parallel on run-plan run as a value and lists it in the help", () => {
+    const run = groupNamed("run-plan")!.commands.find((command) => command.name() === "run")!;
+
+    expect(run.helpInformation()).toContain("--max-parallel <n>");
+    run.parseOptions(["--max-parallel", "2"]);
+    expect(run.opts().maxParallel).toBe("2");
+  });
+
   /** @scenario "Run one scenario at a time" */
-  it("reads --one-at-a-time on run-plan run as a switch and lists it in the help", () => {
+  it("reads --one-at-a-time on run-plan run as a switch, described as --max-parallel 1", () => {
     const run = groupNamed("run-plan")!.commands.find((command) => command.name() === "run")!;
 
     expect(run.helpInformation()).toContain("--one-at-a-time");
     const flag = run.options.find((option) => option.long === "--one-at-a-time");
-    expect(flag?.description).toContain("one at a time");
+    expect(flag?.description).toContain("--max-parallel 1");
     run.parseOptions(["--one-at-a-time"]);
     expect(run.opts().oneAtATime).toBe(true);
   });

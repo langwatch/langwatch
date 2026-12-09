@@ -1,17 +1,17 @@
 /**
  * The blocks the chips add beyond the note and the parameters: the simulation models,
- * the repeat count, and the run order.
+ * the repeat count, and the most runs in flight at once.
  * @see specs/features/agent-testing/run-dialog.feature
  */
 
 import { Box, Grid, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
-import { Switch } from "@langwatch/design-system/switch";
 import { MAX_REPEAT_COUNT } from "@langwatch/suite-contract";
 
 import {
   type JudgeTraceWaitInput,
   judgeTraceWaitErrorsOf,
 } from "../../../../model/judge-trace-wait.ts";
+import { maxParallelOf } from "../../../../model/max-parallel.ts";
 import {
   DIALOG_FIELD_STYLE,
   FieldLabel,
@@ -118,25 +118,24 @@ export function RepeatCountSection({
   );
 }
 
-/** Whether the plan waits for each scenario to finish before it starts the next. */
-export function RunOneAtATimeSection({
-  checked,
+/** The most runs in flight at once; empty runs every scenario at once. */
+export function RunMaxParallelSection({
+  maxParallel,
   onChange,
   onRemove,
 }: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
+  maxParallel: number | null;
+  onChange: (maxParallel: number | null) => void;
   onRemove: () => void;
 }) {
   return (
-    <VStack align="stretch" gap={0} data-testid="run-dialog-one-at-a-time">
+    <VStack align="stretch" gap={0} data-testid="run-dialog-max-parallel">
       <FieldLabel>
-        Run one at a time
-        <RemoveBlockButton label="Remove run one at a time" onClick={onRemove} />
+        Max parallel runs
+        <RemoveBlockButton label="Remove max parallel runs" onClick={onRemove} />
       </FieldLabel>
       <HStack
-        gap={3}
-        align="start"
+        gap={2}
         borderWidth="1px"
         borderColor="border"
         borderRadius="lg"
@@ -144,19 +143,21 @@ export function RunOneAtATimeSection({
         paddingY={2.5}
         textStyle="bodySm"
       >
-        <Switch
-          size="sm"
-          marginTop={0.5}
-          checked={checked}
-          onCheckedChange={(details) => onChange(details.checked)}
-          inputProps={{
-            "aria-label": "Run one at a time",
-            "aria-describedby": "run-dialog-one-at-a-time-help",
-          }}
+        <Input
+          {...DIALOG_FIELD_STYLE}
+          type="number"
+          width="72px"
+          paddingX={2}
+          textStyle="caption"
+          aria-label="Max parallel runs"
+          aria-describedby="run-dialog-max-parallel-help"
+          placeholder="No limit"
+          min={1}
+          value={maxParallel ?? ""}
+          onChange={(event) => onChange(maxParallelOf(event.target.value))}
         />
-        <Text id="run-dialog-one-at-a-time-help" color="fg.muted">
-          Waits for each scenario to finish before starting the next. Use when scenarios share test
-          data.
+        <Text id="run-dialog-max-parallel-help" color="fg.muted">
+          Leave empty to run every scenario at once. 1 runs them one at a time.
         </Text>
       </HStack>
     </VStack>

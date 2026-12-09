@@ -348,7 +348,7 @@ export class SuiteRunService {
       | "judgeModel"
       | "traceQuietPeriodMs"
       | "traceWaitTimeoutMs"
-      | "runOneAtATime"
+      | "maxParallel"
     >;
     parsed: Pick<
       SuiteRunInput,
@@ -358,7 +358,7 @@ export class SuiteRunService {
       | "parameters"
       | "note"
       | "actor"
-      | "runOneAtATime"
+      | "maxParallel"
     >;
     scenarioResolution: { active: string[]; archived: string[] };
     targetResolution: {
@@ -391,7 +391,8 @@ export class SuiteRunService {
       judgeModel: suite.judgeModel,
       traceQuietPeriodMs: suite.traceQuietPeriodMs,
       traceWaitTimeoutMs: suite.traceWaitTimeoutMs,
-      runOneAtATime: parsed.runOneAtATime === true || suite.runOneAtATime === true,
+      // The request's own cap wins over the plan's, for this batch only.
+      maxParallel: parsed.maxParallel ?? suite.maxParallel ?? undefined,
     });
   }
 
@@ -441,7 +442,7 @@ export class SuiteRunService {
       parameters: parsed.parameters,
       note: parsed.note,
       actor: parsed.actor,
-      ...(parsed.runOneAtATime === true && { runOneAtATime: true }),
+      ...(parsed.maxParallel !== undefined && { maxParallel: parsed.maxParallel }),
     });
 
     return { ...result, suiteId: suite.id };

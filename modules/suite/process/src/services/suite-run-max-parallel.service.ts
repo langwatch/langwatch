@@ -9,25 +9,25 @@ import type { SuiteRunCommands } from "../app/suite.app.ts";
 import {
   type CloseSuiteRunItemIntent,
   SUITE_RUN_QUEUE_ATTEMPTS,
-} from "../eventing/suite-run-one-at-a-time.process.ts";
+} from "../eventing/suite-run-max-parallel.process.ts";
 import { CAP_REFUSED_RUN_ERROR } from "./suite-execution.service.ts";
 
-const logger = createLogger("langwatch:suite-run:one-at-a-time");
+const logger = createLogger("langwatch:suite-run:max-parallel");
 
 const QUEUE_FAILED_RUN_ERROR = "The run could not be queued.";
 const CANCELLED_BEFORE_START_ERROR = "The suite run was cancelled before this run started.";
 
 /**
- * Queues each run a one-at-a-time suite run's manager sends, or closes it so the next one goes:
- * never neither, since the next run waits on it.
- * @see modules/suite/specs/suite-run-one-at-a-time.feature
+ * Queues each run a capped suite run's manager sends, or closes it so the next one goes: never
+ * neither, since the next run waits on its slot.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
  */
-export class SuiteRunOneAtATimeService {
+export class SuiteRunMaxParallelService {
   static create(deps: {
     scenarios: Pick<ScenarioApi, "queueSimulationRun">;
     runItems: Pick<SuiteRunCommands, "completeSuiteRunItem">;
-  }): SuiteRunOneAtATimeService {
-    return new SuiteRunOneAtATimeService(deps);
+  }): SuiteRunMaxParallelService {
+    return new SuiteRunMaxParallelService(deps);
   }
 
   private constructor(
@@ -59,7 +59,7 @@ export class SuiteRunOneAtATimeService {
       if (!refusedByCap && !final) throw error;
       logger.error(
         { batchRunId: run.batchRunId, scenarioRunId: run.scenarioRunId, error },
-        "Could not queue a run of a suite run going one at a time; closed it so the next one goes",
+        "Could not queue a run of a capped suite run; closed it so the next one goes",
       );
       await this.close({
         tenantId: run.projectId,

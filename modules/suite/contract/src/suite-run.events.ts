@@ -25,7 +25,7 @@ const suiteRunEventSchema = z.object({
 });
 
 /**
- * One run of a suite run that goes one at a time, whole as the scenario owner queues it, so
+ * One run of a suite run that caps its runs in flight, whole as the scenario owner queues it, so
  * the run can be queued later from the suite run's own events. Secrets are the ciphertext.
  */
 const suiteRunQueuedRunSchemaDefinition = z.object({
@@ -49,12 +49,27 @@ const suiteRunQueuedRunSchemaDefinition = z.object({
   traceQuietPeriodMs: z.number().nullish(),
   traceWaitTimeoutMs: z.number().nullish(),
   evaluators: runEvaluatorsSchema.optional(),
-  /** The target declares a teardown hook, so the next run waits for its teardown to report. */
+  /** The target declares a teardown hook, so the run holds its slot until its teardown reports. */
   teardown: z.boolean().optional(),
 });
 export interface SuiteRunQueuedRunSchema extends Named<typeof suiteRunQueuedRunSchemaDefinition> {}
 export const suiteRunQueuedRunSchema: SuiteRunQueuedRunSchema = suiteRunQueuedRunSchemaDefinition;
 export type SuiteRunQueuedRun = z.infer<typeof suiteRunQueuedRunSchema>;
+
+/**
+ * A suite run that caps its runs in flight: at most `maxParallel` at once, queued in `runs` order.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+const suiteRunMaxParallelPlanSchemaDefinition = z.object({
+  maxParallel: z.number().int().min(1),
+  runs: z.array(suiteRunQueuedRunSchema),
+});
+export interface SuiteRunMaxParallelPlanSchema extends Named<
+  typeof suiteRunMaxParallelPlanSchemaDefinition
+> {}
+export const suiteRunMaxParallelPlanSchema: SuiteRunMaxParallelPlanSchema =
+  suiteRunMaxParallelPlanSchemaDefinition;
+export type SuiteRunMaxParallelPlan = z.infer<typeof suiteRunMaxParallelPlanSchema>;
 
 /**
  * SuiteRunStarted event - emitted when a suite run begins.
@@ -66,11 +81,8 @@ const suiteRunStartedEventDataSchemaDefinition = z.object({
   total: z.number(),
   scenarioIds: z.array(z.string()),
   targetIds: z.array(z.string()),
-  /**
-   * Present when the run goes one at a time: every run in plan order, none queued yet.
-   * @see modules/suite/specs/suite-run-one-at-a-time.feature
-   */
-  oneAtATime: z.array(suiteRunQueuedRunSchema).optional(),
+  /** Present when runs in flight are capped: every run in plan order, none queued yet. */
+  maxParallelPlan: suiteRunMaxParallelPlanSchema.optional(),
 });
 export interface SuiteRunStartedEventDataSchema extends Named<
   typeof suiteRunStartedEventDataSchemaDefinition
@@ -191,8 +203,8 @@ export type SuiteRunItemRegradedEvent = z.infer<typeof SuiteRunItemRegradedEvent
 
 /**
  * SuiteRunItemTeardownRecorded: an item's teardown hook reported, whatever its outcome. Arrives
- * after the item completed; a suite run going one at a time queues the next run only then.
- * @see modules/suite/specs/suite-run-one-at-a-time.feature
+ * after the item completed; a suite run with capped runs in flight frees the run's slot only then.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
  */
 const suiteRunItemTeardownRecordedEventDataSchemaDefinition = z.object({
   batchRunId: z.string(),

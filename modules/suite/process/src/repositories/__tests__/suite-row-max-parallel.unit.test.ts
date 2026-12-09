@@ -1,6 +1,6 @@
 /**
  * A stored SimulationSuite row reads through the strict row schemas with the new column.
- * Spec: modules/suite/specs/suite-run-one-at-a-time.feature
+ * Spec: modules/suite/specs/suite-run-max-parallel.feature
  */
 import { scenarioTestSuiteSchema } from "@langwatch/scenario-contract";
 import { suiteSchema } from "@langwatch/suite-contract";
@@ -39,28 +39,28 @@ const testSuiteRow = {
 };
 
 describe("a stored SimulationSuite row", () => {
-  describe.each([true, false])("given it carries runOneAtATime %s", (runOneAtATime) => {
-    /** @scenario "A stored plan or test suite row reads with the setting on or off" */
+  describe.each([2, null])("given it carries maxParallel %s", (maxParallel) => {
+    /** @scenario "A stored plan or test suite row reads with or without a max" */
     it("reads as a test suite without a refusal", () => {
-      const testSuite = scenarioTestSuiteSchema.parse({ ...testSuiteRow, runOneAtATime });
+      const testSuite = scenarioTestSuiteSchema.parse({ ...testSuiteRow, maxParallel });
 
-      expect(testSuite.runOneAtATime).toBe(runOneAtATime);
+      expect(testSuite.maxParallel).toBe(maxParallel);
     });
 
-    /** @scenario "A stored plan or test suite row reads with the setting on or off" */
-    it("reads as a run plan with the setting it holds", () => {
-      const plan = suiteSchema.parse({ ...sharedColumns, kind: "run_plan", runOneAtATime });
+    /** @scenario "A stored plan or test suite row reads with or without a max" */
+    it("reads as a run plan with the max it holds", () => {
+      const plan = suiteSchema.parse({ ...sharedColumns, kind: "run_plan", maxParallel });
 
-      expect(plan.runOneAtATime).toBe(runOneAtATime);
+      expect(plan.maxParallel).toBe(maxParallel);
     });
   });
 
   describe("given it was stored before the column existed", () => {
-    /** @scenario "A stored plan or test suite row reads with the setting on or off" */
+    /** @scenario "A stored plan or test suite row reads with or without a max" */
     it("still reads, as a plan that runs everything at once", () => {
       const plan = suiteSchema.parse({ ...sharedColumns, kind: "run_plan" });
 
-      expect(plan.runOneAtATime ?? false).toBe(false);
+      expect(plan.maxParallel ?? null).toBeNull();
       expect(() => scenarioTestSuiteSchema.parse(testSuiteRow)).not.toThrow();
     });
   });

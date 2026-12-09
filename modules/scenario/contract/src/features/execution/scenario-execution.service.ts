@@ -126,7 +126,7 @@ export abstract class ScenarioExecutionService {
     projectId: string;
     scenarioRunId: string;
     hooks: ScenarioRunHooks;
-    /** The run's identity, so a suite run going one at a time can match the fact to its item. */
+    /** The run's identity, so a suite run capping runs in flight can match the fact to its item. */
     scenarioId?: string;
     batchRunId?: string;
     scenarioSetId?: string;

@@ -470,8 +470,8 @@ export type SimulationRunRedTeamReportRecordedEvent = z.infer<
 const simulationRunHooksRecordedEventDataSchemaDefinition = z.object({
   scenarioRunId: z.string(),
   hooks: scenarioRunHooksSchema,
-  // The run's identity travels on the fact (ECST) so a suite run going one at a time can tell
-  // its teardown finished; absent on a fact recorded before it did, or from a code-driven run.
+  // The run's identity travels on the fact (ECST) so a suite run capping its runs in flight can
+  // tell its teardown finished; absent on a fact recorded before it did, or from a code-driven run.
   scenarioId: z.string().optional(),
   batchRunId: z.string().optional(),
   scenarioSetId: z.string().optional(),

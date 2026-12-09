@@ -35,7 +35,7 @@ function lanes(): { sent: Sent[]; lane: (name: keyof typeof LANES) => EventSubsc
   const pipeline = buildSuiteRunProcessingPipeline({
     suiteRunStateFoldStore: createApiFixture(),
     scenarioRunFacts: SuiteRunScenarioFactsService.create(runItems),
-    oneAtATime: { queueRun: async () => {}, closeRun: async () => {} },
+    maxParallel: { queueRun: async () => {}, closeRun: async () => {} },
   });
   const registered = new Map<string, EventSubscriberDefinition>();
   const registry = createApiFixture<
@@ -211,7 +211,7 @@ describe("suite's peer subscribers on scenario's run facts", () => {
   });
 
   describe("when a run of a suite set reports its hooks", () => {
-    /** @scenario "The next run waits for the previous run's teardown" */
+    /** @scenario "A run holds its slot until its teardown reported" */
     it("records a teardown that failed, and nothing for a run that declared none", async () => {
       const { sent, lane } = lanes();
       const ok = { status: "ok", durationMs: 10 };

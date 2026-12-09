@@ -245,7 +245,7 @@ export function suiteFormValuesOf({
     repeatCount: suite.repeatCount,
     simulatorModel: suite.simulatorModel,
     judgeModel: suite.judgeModel,
-    runOneAtATime: suite.runOneAtATime ?? false,
+    maxParallel: suite.maxParallel ?? null,
     traceWait: judgeTraceWaitInputOf(suite),
   };
 }

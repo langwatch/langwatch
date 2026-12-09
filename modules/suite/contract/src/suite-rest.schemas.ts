@@ -12,7 +12,7 @@ import { z } from "zod";
 
 import { MAX_PLAN_NAME_LENGTH } from "./plan-name.ts";
 import { suiteScopeSchema } from "./suite.scope.ts";
-import { MAX_REPEAT_COUNT, suiteTargetSchema } from "./suite.ts";
+import { MAX_REPEAT_COUNT, maxParallelSchema, suiteTargetSchema } from "./suite.ts";
 
 /** What a query string may say for yes and for no. Compared case-folded. */
 const QUERY_BOOLEAN_TRUE = ["true", "1", "yes"];
@@ -129,11 +129,11 @@ const suiteResponseSchemaDefinition = z.object({
   scope: wireScopeSchema.nullable().optional(),
   targets: z.array(suiteTargetSchema),
   repeatCount: z.number(),
-  runOneAtATime: z
-    .boolean()
+  maxParallel: maxParallelSchema
+    .nullable()
     .optional()
     .describe(
-      "Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.",
+      "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
     ),
   labels: z.array(z.string()),
   createdAt: z.string(),
@@ -459,11 +459,11 @@ const runPlanWireSchemaDefinition = z.object({
     .describe(
       "Milliseconds the judge waits for the agent's trace before a verdict, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings.",
     ),
-  runOneAtATime: z
-    .boolean()
+  maxParallel: maxParallelSchema
+    .nullable()
     .optional()
     .describe(
-      "Whether the plan runs its scenarios one at a time, each queued once the one before it finished. Absent on servers that predate the setting.",
+      "The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.",
     ),
   labels: z.array(z.string()).describe("The labels the plan carries."),
   evaluators: evaluatorAttachmentsWireSchema

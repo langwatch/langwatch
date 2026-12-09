@@ -1040,7 +1040,7 @@ describe("<RunDialog/>", () => {
       "Run against a prompt",
       "Custom simulation models",
       "Run multiple times",
-      "Run one at a time",
+      "Max parallel runs",
       "Add evaluators",
     ]);
   });
@@ -2429,51 +2429,67 @@ describe("the chips that add a run option", () => {
     });
   });
 
-  /** @scenario "The one-at-a-time chip runs each scenario after the last one finished" */
-  it("adds the switch, on, with what it does, and saves it on the plan with the run", async () => {
+  /** @scenario "The max parallel runs chip limits how many scenarios run at once" */
+  it("adds the field, at 1, with what it does, and saves it on the plan with the run", async () => {
     const user = userEvent.setup();
     renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
 
-    await user.click(screen.getByTestId("customize-chip-one-at-a-time"));
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
 
-    const block = screen.getByTestId("run-dialog-one-at-a-time");
-    expect(within(block).getByRole("checkbox", { name: "Run one at a time" })).toBeChecked();
-    expect(block).toHaveTextContent(
-      "Waits for each scenario to finish before starting the next. Use when scenarios share test data.",
+    const block = screen.getByTestId("run-dialog-max-parallel");
+    const field = within(block).getByRole("spinbutton", { name: "Max parallel runs" });
+    expect(field).toHaveValue(1);
+    expect(field).toHaveAccessibleDescription(
+      "Leave empty to run every scenario at once. 1 runs them one at a time.",
     );
-    expect(screen.queryByTestId("customize-chip-one-at-a-time")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("customize-chip-max-parallel")).not.toBeInTheDocument();
     await user.click(screen.getByTestId("run-dialog-run"));
 
     await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
     expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
-      config: { runOneAtATime: true },
+      config: { maxParallel: 1 },
     });
   });
 
-  /** @scenario "The one-at-a-time chip runs each scenario after the last one finished" */
+  /** @scenario "The max parallel runs chip limits how many scenarios run at once" */
+  it("saves the number typed in its place", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
+    const field = screen.getByRole("spinbutton", { name: "Max parallel runs" });
+    await user.clear(field);
+    await user.type(field, "3");
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+    expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+      config: { maxParallel: 3 },
+    });
+  });
+
+  /** @scenario "The max parallel runs chip limits how many scenarios run at once" */
   it("runs everything at once again once the block is removed", async () => {
     const user = userEvent.setup();
     renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
 
-    await user.click(screen.getByTestId("customize-chip-one-at-a-time"));
-    await user.click(screen.getByRole("button", { name: "Remove run one at a time" }));
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
+    await user.click(screen.getByRole("button", { name: "Remove max parallel runs" }));
     await user.click(screen.getByTestId("run-dialog-run"));
 
     await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
     expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
-      config: { runOneAtATime: false },
+      config: { maxParallel: null },
     });
   });
 
-  /** @scenario "A stored plan that runs one at a time opens with the switch on" */
-  it("opens a plan saved to run one at a time with the switch on", () => {
-    renderDialog(
-      suiteSubject({ initialTarget: { type: "http", id: "agent_1" }, runOneAtATime: true }),
-    );
+  /** @scenario "A stored plan with a limit opens with its max parallel runs" */
+  it("opens a plan saved with a limit on that limit", () => {
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" }, maxParallel: 2 }));
 
-    const block = screen.getByTestId("run-dialog-one-at-a-time");
-    expect(within(block).getByRole("checkbox", { name: "Run one at a time" })).toBeChecked();
-    expect(screen.queryByTestId("customize-chip-one-at-a-time")).not.toBeInTheDocument();
+    const block = screen.getByTestId("run-dialog-max-parallel");
+    expect(within(block).getByRole("spinbutton", { name: "Max parallel runs" })).toHaveValue(2);
+    expect(screen.queryByTestId("customize-chip-max-parallel")).not.toBeInTheDocument();
   });
 });
 

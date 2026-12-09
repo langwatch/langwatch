@@ -2402,7 +2402,7 @@ export const prismaModelFieldCatalogue = {
     "judgeModel",
     "traceQuietPeriodMs",
     "traceWaitTimeoutMs",
-    "runOneAtATime",
+    "maxParallel",
     "kind",
     "scope",
     "fields",

@@ -1,6 +1,6 @@
 /**
- * The manager that queues a one-at-a-time suite run's runs, each after the last one finished.
- * Spec: modules/suite/specs/suite-run-one-at-a-time.feature
+ * The manager that queues a capped suite run's runs, each next one as a slot frees.
+ * Spec: modules/suite/specs/suite-run-max-parallel.feature
  */
 import { buildIntentAccessor } from "@langwatch/eventing";
 import {
@@ -14,14 +14,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   closeSuiteRunItemIntentSchema,
-  SUITE_RUN_ONE_AT_A_TIME_INITIAL_STATE,
+  SUITE_RUN_MAX_PARALLEL_INITIAL_STATE,
   SUITE_RUN_TEARDOWN_WAIT_MS,
-  suiteRunOneAtATimeItemCompleted,
-  suiteRunOneAtATimeStarted,
-  suiteRunOneAtATimeTeardownRecorded,
-  suiteRunOneAtATimeWake,
-  type SuiteRunOneAtATimeState,
-} from "../suite-run-one-at-a-time.process.ts";
+  suiteRunMaxParallelItemCompleted,
+  suiteRunMaxParallelStarted,
+  suiteRunMaxParallelTeardownRecorded,
+  suiteRunMaxParallelWake,
+  type SuiteRunMaxParallelState,
+} from "../suite-run-max-parallel.process.ts";
 
 const intent = buildIntentAccessor({
   queueRun: { schema: suiteRunQueuedRunSchema, run: async () => {} },
@@ -47,7 +47,7 @@ function queuedRun(
   };
 }
 
-function started(runs: SuiteRunQueuedRun[] | undefined): SuiteRunStartedEventData {
+function started(runs: SuiteRunQueuedRun[] | undefined, maxParallel = 1): SuiteRunStartedEventData {
   return {
     batchRunId: "batch_1",
     scenarioSetId: "__internal__suite_1__suite",
@@ -55,7 +55,7 @@ function started(runs: SuiteRunQueuedRun[] | undefined): SuiteRunStartedEventDat
     total: runs?.length ?? 3,
     scenarioIds: ["scenario_1"],
     targetIds: ["agent_1"],
-    ...(runs ? { oneAtATime: runs } : {}),
+    ...(runs ? { maxParallelPlan: { maxParallel, runs } } : {}),
   };
 }
 
@@ -78,24 +78,28 @@ function closedIds(evolution: { intents?: { intentType: string; payload: unknown
     .map((sent) => closeSuiteRunItemIntentSchema.parse(sent.payload).scenarioRunId);
 }
 
-function startOneAtATime(runs = RUNS) {
-  return suiteRunOneAtATimeStarted(SUITE_RUN_ONE_AT_A_TIME_INITIAL_STATE, started(runs), context);
+function startCapped(runs = RUNS, maxParallel = 1) {
+  return suiteRunMaxParallelStarted(
+    SUITE_RUN_MAX_PARALLEL_INITIAL_STATE,
+    started(runs, maxParallel),
+    context,
+  );
 }
 
-function finish(state: SuiteRunOneAtATimeState, scenarioRunId: string, status?: string) {
-  return suiteRunOneAtATimeItemCompleted(state, completed(scenarioRunId, status), context);
+function finish(state: SuiteRunMaxParallelState, scenarioRunId: string, status?: string) {
+  return suiteRunMaxParallelItemCompleted(state, completed(scenarioRunId, status), context);
 }
 
 function tornDown(scenarioRunId: string): SuiteRunItemTeardownRecordedEventData {
   return { batchRunId: "batch_1", scenarioRunId, scenarioId: "scenario_1" };
 }
 
-function reportTeardown(state: SuiteRunOneAtATimeState, scenarioRunId: string) {
-  return suiteRunOneAtATimeTeardownRecorded(state, tornDown(scenarioRunId), context);
+function reportTeardown(state: SuiteRunMaxParallelState, scenarioRunId: string) {
+  return suiteRunMaxParallelTeardownRecorded(state, tornDown(scenarioRunId), context);
 }
 
-function wakeAt(state: SuiteRunOneAtATimeState, now: number) {
-  return suiteRunOneAtATimeWake(state, { ...context, at: now, now });
+function wakeAt(state: SuiteRunMaxParallelState, now: number) {
+  return suiteRunMaxParallelWake(state, { ...context, at: now, now });
 }
 
 /** Two runs against a target that declares a teardown. */
@@ -104,39 +108,39 @@ const TEARDOWN_RUNS = [
   queuedRun("run_b", "scenario_1", true),
 ];
 
-describe("the one-at-a-time suite run manager", () => {
+describe("the max-parallel suite run manager", () => {
   describe("given a start that carries no order of runs", () => {
-    /** @scenario "With the switch off, every run is queued at once" */
+    /** @scenario "With no max, every run is queued at once" */
     it("stays idle and queues nothing, leaving the queueing to the request", () => {
-      const evolution = suiteRunOneAtATimeStarted(
-        SUITE_RUN_ONE_AT_A_TIME_INITIAL_STATE,
+      const evolution = suiteRunMaxParallelStarted(
+        SUITE_RUN_MAX_PARALLEL_INITIAL_STATE,
         started(undefined),
         context,
       );
 
       expect(evolution.intents ?? []).toEqual([]);
-      expect(evolution.state).toEqual(SUITE_RUN_ONE_AT_A_TIME_INITIAL_STATE);
+      expect(evolution.state).toEqual(SUITE_RUN_MAX_PARALLEL_INITIAL_STATE);
 
       const finished = finish(evolution.state, "run_a");
       expect(finished.intents ?? []).toEqual([]);
     });
   });
 
-  describe("given a start that goes one at a time", () => {
-    /** @scenario "With the switch on, only the first run is queued" */
+  describe("given a start with a max of 1", () => {
+    /** @scenario "With a max, only that many runs are queued" */
     it("queues the first run only, keyed by its run id", () => {
-      const evolution = startOneAtATime();
+      const evolution = startCapped();
 
       expect(queuedIds(evolution)).toEqual(["run_a"]);
       expect(evolution.intents?.[0]?.messageKey).toBe("queue:run_a");
       expect(evolution.state).toMatchObject({ status: "running", sent: 1 });
     });
 
-    /** @scenario "With the switch on, only the first run is queued" */
+    /** @scenario "With a max, only that many runs are queued" */
     it("ignores a second start of the same suite run", () => {
-      const first = startOneAtATime();
+      const first = startCapped();
 
-      const again = suiteRunOneAtATimeStarted(first.state, started(RUNS), context);
+      const again = suiteRunMaxParallelStarted(first.state, started(RUNS), context);
 
       expect(again.intents ?? []).toEqual([]);
       expect(again.state).toEqual(first.state);
@@ -144,9 +148,9 @@ describe("the one-at-a-time suite run manager", () => {
   });
 
   describe("when the run in flight finishes", () => {
-    /** @scenario "Each next run is queued once the one before it finished" */
+    /** @scenario "Each next run is queued once a run in flight finished" */
     it("queues the next run, and nothing else", () => {
-      const first = startOneAtATime();
+      const first = startCapped();
 
       const second = finish(first.state, "run_a");
 
@@ -156,7 +160,7 @@ describe("the one-at-a-time suite run manager", () => {
 
     /** @scenario "A failed or errored run does not stall the suite run" */
     it.each(["FAILURE", "ERROR"])("still queues the next run after a %s", (status) => {
-      const first = startOneAtATime();
+      const first = startCapped();
 
       const second = finish(first.state, "run_a", status);
 
@@ -165,7 +169,7 @@ describe("the one-at-a-time suite run manager", () => {
 
     /** @scenario "A repeated finished fact queues nothing twice" */
     it("queues nothing for a finish that arrives again", () => {
-      const first = startOneAtATime();
+      const first = startCapped();
       const second = finish(first.state, "run_a");
 
       const repeated = finish(second.state, "run_a");
@@ -176,7 +180,7 @@ describe("the one-at-a-time suite run manager", () => {
 
     /** @scenario "A repeated finished fact queues nothing twice" */
     it("queues nothing for a run it never planned", () => {
-      const first = startOneAtATime();
+      const first = startCapped();
 
       const stray = finish(first.state, "run_elsewhere");
 
@@ -184,9 +188,9 @@ describe("the one-at-a-time suite run manager", () => {
       expect(stray.state).toEqual(first.state);
     });
 
-    /** @scenario "Each next run is queued once the one before it finished" */
+    /** @scenario "Each next run is queued once a run in flight finished" */
     it("is done once the last run finished, and keeps no plan", () => {
-      let evolution = startOneAtATime();
+      let evolution = startCapped();
       for (const run of RUNS) evolution = finish(evolution.state, run.scenarioRunId);
 
       expect(evolution.intents ?? []).toEqual([]);
@@ -195,7 +199,7 @@ describe("the one-at-a-time suite run manager", () => {
   });
 
   describe("given repeats against several targets", () => {
-    /** @scenario "Repeats and several targets go one at a time in plan order" */
+    /** @scenario "Repeats and several targets go in plan order" */
     it("queues every run one by one, in the order the start carried", () => {
       const plan = [
         queuedRun("s1_t1_r0", "s1"),
@@ -207,7 +211,7 @@ describe("the one-at-a-time suite run manager", () => {
       ];
       const order: string[] = [];
 
-      let evolution = startOneAtATime(plan);
+      let evolution = startCapped(plan);
       order.push(...queuedIds(evolution));
       while (evolution.state.status === "running") {
         const inFlight = order[order.length - 1]!;
@@ -224,7 +228,7 @@ describe("the one-at-a-time suite run manager", () => {
   describe("when the run in flight is cancelled", () => {
     /** @scenario "Cancelling the suite run queues nothing further" */
     it("queues nothing further and closes every run not yet queued", () => {
-      const first = startOneAtATime();
+      const first = startCapped();
 
       const cancelled = finish(first.state, "run_a", "CANCELLED");
 
@@ -238,7 +242,7 @@ describe("the one-at-a-time suite run manager", () => {
 
     /** @scenario "Cancelling the suite run queues nothing further" */
     it("queues nothing as the closed runs come back, and is then done", () => {
-      const cancelled = finish(startOneAtATime().state, "run_a", "CANCELLED");
+      const cancelled = finish(startCapped().state, "run_a", "CANCELLED");
 
       const closedB = finish(cancelled.state, "run_b", "CANCELLED");
       const closedC = finish(closedB.state, "run_c", "CANCELLED");
@@ -250,9 +254,9 @@ describe("the one-at-a-time suite run manager", () => {
   });
 
   describe("given runs against a target that declares a teardown", () => {
-    /** @scenario "The next run waits for the previous run's teardown" */
+    /** @scenario "A run holds its slot until its teardown reported" */
     it("queues nothing when the run finishes, and the next run once its teardown reports", () => {
-      const first = startOneAtATime(TEARDOWN_RUNS);
+      const first = startCapped(TEARDOWN_RUNS);
 
       const finished = finish(first.state, "run_a");
 
@@ -265,9 +269,9 @@ describe("the one-at-a-time suite run manager", () => {
       expect(reported.nextWakeAt).toBeNull();
     });
 
-    /** @scenario "The next run waits for the previous run's teardown" */
+    /** @scenario "A run holds its slot until its teardown reported" */
     it("queues the next run on the finish when the teardown reported first", () => {
-      const first = startOneAtATime(TEARDOWN_RUNS);
+      const first = startCapped(TEARDOWN_RUNS);
 
       const reported = reportTeardown(first.state, "run_a");
       expect(reported.intents ?? []).toEqual([]);
@@ -275,9 +279,9 @@ describe("the one-at-a-time suite run manager", () => {
       expect(queuedIds(finish(reported.state, "run_a"))).toEqual(["run_b"]);
     });
 
-    /** @scenario "The next run waits for the previous run's teardown" */
+    /** @scenario "A run holds its slot until its teardown reported" */
     it("keeps the wait armed when a finish arrives again, and queues nothing twice", () => {
-      const finished = finish(startOneAtATime(TEARDOWN_RUNS).state, "run_a");
+      const finished = finish(startCapped(TEARDOWN_RUNS).state, "run_a");
 
       const repeated = finish(finished.state, "run_a");
 
@@ -286,9 +290,9 @@ describe("the one-at-a-time suite run manager", () => {
       expect(queuedIds(reportTeardown(repeated.state, "run_a"))).toEqual(["run_b"]);
     });
 
-    /** @scenario "The next run waits for the previous run's teardown" */
+    /** @scenario "A run holds its slot until its teardown reported" */
     it("queues the next run once the wait is over when the teardown never reports", () => {
-      const finished = finish(startOneAtATime(TEARDOWN_RUNS).state, "run_a");
+      const finished = finish(startCapped(TEARDOWN_RUNS).state, "run_a");
       const dueAt = context.now + SUITE_RUN_TEARDOWN_WAIT_MS;
 
       const early = wakeAt(finished.state, dueAt - 1);
@@ -302,14 +306,14 @@ describe("the one-at-a-time suite run manager", () => {
       expect(late.intents ?? []).toEqual([]);
     });
 
-    /** @scenario "The next run waits for the previous run's teardown" */
+    /** @scenario "A run holds its slot until its teardown reported" */
     it.each([
       ["the run cap refused it", "The plan's monthly scenario run cap refused this run."],
       ["queueing it gave up", "The run could not be queued."],
     ])("queues the next run at once when %s, since it never ran", (_reason, error) => {
-      const first = startOneAtATime(TEARDOWN_RUNS);
+      const first = startCapped(TEARDOWN_RUNS);
 
-      const closed = suiteRunOneAtATimeItemCompleted(
+      const closed = suiteRunMaxParallelItemCompleted(
         first.state,
         { ...completed("run_a", "ERROR"), error, notQueued: true },
         context,
@@ -319,17 +323,17 @@ describe("the one-at-a-time suite run manager", () => {
       expect(closed.nextWakeAt).toBeNull();
     });
 
-    /** @scenario "The next run waits for the previous run's teardown" */
+    /** @scenario "A run holds its slot until its teardown reported" */
     it("still waits on a run that errored once queued, as its teardown may yet report", () => {
-      const errored = finish(startOneAtATime(TEARDOWN_RUNS).state, "run_a", "ERROR");
+      const errored = finish(startCapped(TEARDOWN_RUNS).state, "run_a", "ERROR");
 
       expect(errored.intents ?? []).toEqual([]);
       expect(errored.nextWakeAt).toBe(context.now + SUITE_RUN_TEARDOWN_WAIT_MS);
     });
 
-    /** @scenario "The next run waits for the previous run's teardown" */
+    /** @scenario "A run holds its slot until its teardown reported" */
     it("is done once the last run finished, without waiting for its teardown", () => {
-      let evolution = startOneAtATime(TEARDOWN_RUNS);
+      let evolution = startCapped(TEARDOWN_RUNS);
       evolution = reportTeardown(finish(evolution.state, "run_a").state, "run_a");
 
       const last = finish(evolution.state, "run_b");
@@ -340,12 +344,60 @@ describe("the one-at-a-time suite run manager", () => {
   });
 
   describe("given runs against a target that declares no teardown", () => {
-    /** @scenario "The next run waits for the previous run's teardown" */
+    /** @scenario "A run holds its slot until its teardown reported" */
     it("queues the next run as soon as the run finishes, with no wait armed", () => {
-      const finished = finish(startOneAtATime().state, "run_a");
+      const finished = finish(startCapped().state, "run_a");
 
       expect(queuedIds(finished)).toEqual(["run_b"]);
       expect(finished.nextWakeAt).toBeNull();
+    });
+  });
+
+  describe("given three runs with a max of 2", () => {
+    /** @scenario "A max of 2 keeps two runs in flight" */
+    it("queues the first two on the start, and the third once one of them finished", () => {
+      const first = startCapped(RUNS, 2);
+      expect(queuedIds(first)).toEqual(["run_a", "run_b"]);
+
+      const second = finish(first.state, "run_b");
+      expect(queuedIds(second)).toEqual(["run_c"]);
+
+      const third = finish(second.state, "run_a");
+      expect(third.intents ?? []).toEqual([]);
+    });
+
+    /** @scenario "A max of 2 keeps two runs in flight" */
+    it("keeps a finished run's slot until its teardown reports", () => {
+      const runs = [...TEARDOWN_RUNS, queuedRun("run_c", "scenario_1", true)];
+      const first = startCapped(runs, 2);
+
+      const finished = finish(first.state, "run_a");
+      expect(finished.intents ?? []).toEqual([]);
+
+      const reported = reportTeardown(finished.state, "run_a");
+      expect(queuedIds(reported)).toEqual(["run_c"]);
+    });
+
+    /** @scenario "A max of 2 keeps two runs in flight" */
+    it("frees each slot whose teardown never reports at its own due time", () => {
+      const runs = [...TEARDOWN_RUNS, queuedRun("run_c", "scenario_1", true)];
+      const later = { ...context, at: 5_000, now: 5_000 };
+      const first = startCapped(runs, 2);
+      const finishedA = finish(first.state, "run_a");
+      const finishedB = suiteRunMaxParallelItemCompleted(
+        finishedA.state,
+        completed("run_b"),
+        later,
+      );
+      const dueA = context.now + SUITE_RUN_TEARDOWN_WAIT_MS;
+      const dueB = later.now + SUITE_RUN_TEARDOWN_WAIT_MS;
+      expect(finishedB.intents ?? []).toEqual([]);
+      expect(finishedB.nextWakeAt).toBe(dueA);
+
+      const woken = wakeAt(finishedB.state, dueA);
+
+      expect(queuedIds(woken)).toEqual(["run_c"]);
+      expect(woken.nextWakeAt).toBe(dueB);
     });
   });
 });

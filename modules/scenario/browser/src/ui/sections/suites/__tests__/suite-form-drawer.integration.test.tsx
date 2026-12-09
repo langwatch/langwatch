@@ -451,26 +451,24 @@ describe("<SuiteFormDrawer/>", () => {
       mocks.mockGetByIdData = makeSuiteConfig();
     });
 
-    describe("when Run one at a time is switched on and saved", () => {
-      /** @scenario "The run plan form switches one at a time on" */
-      it("explains the switch and sends it on with the plan", async () => {
+    describe("when a max parallel runs is typed and saved", () => {
+      /** @scenario "The run plan form sets the most runs in flight" */
+      it("explains the field and sends the number on with the plan", async () => {
         const user = userEvent.setup();
         renderWithDesignSystem(<SuiteFormDrawer />);
 
         await user.click(screen.getByText("Execution options"));
-        const toggle = screen.getByRole("checkbox", { name: "Run one at a time" });
-        expect(toggle).not.toBeChecked();
-        expect(
-          screen.getByText(
-            "Waits for each scenario to finish before starting the next. Use when scenarios share test data.",
-          ),
-        ).toBeInTheDocument();
+        const field = screen.getByRole("spinbutton", { name: "Max parallel runs" });
+        expect(field).toHaveValue(null);
+        expect(field).toHaveAccessibleDescription(
+          "Leave empty to run every scenario at once. 1 runs them one at a time, for scenarios that share test data.",
+        );
 
-        await user.click(toggle);
+        await user.type(field, "2");
         await user.click(screen.getByRole("button", { name: /^Save$/i }));
 
         expect(mocks.mockUpdateMutate).toHaveBeenCalledTimes(1);
-        expect(mocks.mockUpdateMutate.mock.calls[0]![0].runOneAtATime).toBe(true);
+        expect(mocks.mockUpdateMutate.mock.calls[0]![0].maxParallel).toBe(2);
       });
     });
   });
@@ -478,17 +476,32 @@ describe("<SuiteFormDrawer/>", () => {
   describe("given a run plan saved to run one at a time", () => {
     beforeEach(() => {
       mocks.mockDrawerParams = { suiteId: "suite_1" };
-      mocks.mockGetByIdData = makeSuiteConfig({ runOneAtATime: true });
+      mocks.mockGetByIdData = makeSuiteConfig({ maxParallel: 1 });
     });
 
-    /** @scenario "The run plan form switches one at a time on" */
-    it("opens with the switch on", async () => {
+    /** @scenario "The run plan form sets the most runs in flight" */
+    it("opens on the stored limit", async () => {
       const user = userEvent.setup();
       renderWithDesignSystem(<SuiteFormDrawer />);
 
       await user.click(screen.getByText("Execution options"));
 
-      expect(screen.getByRole("checkbox", { name: "Run one at a time" })).toBeChecked();
+      expect(screen.getByRole("spinbutton", { name: "Max parallel runs" })).toHaveValue(1);
+    });
+
+    describe("when the field is cleared and saved", () => {
+      /** @scenario "The run plan form sets the most runs in flight" */
+      it("sends no limit", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<SuiteFormDrawer />);
+
+        await user.click(screen.getByText("Execution options"));
+        await user.clear(screen.getByRole("spinbutton", { name: "Max parallel runs" }));
+        await user.click(screen.getByRole("button", { name: /^Save$/i }));
+
+        expect(mocks.mockUpdateMutate).toHaveBeenCalledTimes(1);
+        expect(mocks.mockUpdateMutate.mock.calls[0]![0].maxParallel).toBeNull();
+      });
     });
   });
 

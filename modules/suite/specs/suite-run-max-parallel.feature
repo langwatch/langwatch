@@ -1,0 +1,105 @@
+Feature: A suite run that caps how many runs are in flight at once
+
+  Scenarios that share seeded test data in the customer's own environments
+  interfere when they run side by side. A run plan can set its max parallel
+  runs: the suite queues that many runs only, and each next run once a run in
+  flight finished, whatever its outcome, its teardown included. A max of 1 runs
+  the scenarios one at a time; no max queues every run at once. The order is
+  the plan's own: each scenario against each target, each repeat, in turn.
+
+  The suite run's own events carry the order, so a worker restart or several
+  workers never lose or double a run: the start carries the max and every run
+  in plan order, and each completed item frees a slot for the next.
+
+  @unit
+  Scenario: With no max, every run is queued at once
+    Given a run plan with no max parallel runs
+    When the plan runs
+    Then every run of the plan is queued straight away
+    And the suite run's start carries no order of runs
+
+  @unit
+  Scenario: With a max, only that many runs are queued
+    Given a run plan with a max parallel runs
+    When the plan runs
+    Then no run is queued by the request itself
+    And the suite run's start carries the max and every run in plan order
+    And the suite run queues as many runs as the max allows
+
+  @unit
+  Scenario: Each next run is queued once a run in flight finished
+    Given a suite run with a max of 1 and its first run queued
+    When the first run finishes
+    Then the suite run queues the second run, and nothing else
+
+  @unit
+  Scenario: A max of 2 keeps two runs in flight
+    Given a suite run of three runs with a max of 2
+    When it starts
+    Then the first two runs are queued
+    And the third is queued only once one of them finished, its teardown included
+
+  @unit
+  Scenario: A failed or errored run does not stall the suite run
+    Given a suite run with a max parallel runs
+    When a run finishes as a failure or an error
+    Then the suite run still queues the next run
+
+  @unit
+  Scenario: A run that cannot be queued closes as an error and the next one goes
+    Given a suite run with a max parallel runs
+    When the plan's run cap refuses a run, a refusal that can never pass refuses it, such as its agent being offline, or its last attempt to queue fails
+    Then that run closes as an error
+    And the next run is queued
+    But an earlier failed attempt is tried again
+
+  @unit
+  Scenario: A run holds its slot until its teardown reported
+    Given a suite run with a max parallel runs against a target that declares a teardown hook
+    When a run finishes before its teardown has reported
+    Then the next run is not queued yet
+    And it is queued once that teardown reports, whatever its outcome
+    But a teardown that never reports holds the slot for twice the hook timeout at most
+    And a run against a target that declares no teardown frees its slot as soon as it finishes
+    And a run the suite run closed without queueing it frees its slot at once, as it never ran
+
+  @unit
+  Scenario: Repeats and several targets go in plan order
+    Given a run plan of two scenarios against two targets, repeated twice, with a max of 1
+    When every run finishes in turn
+    Then the runs were queued one by one in plan order
+
+  @unit
+  Scenario: A repeated finished fact queues nothing twice
+    Given a suite run with a max of 1 whose first run finished and queued the second
+    When the first run's finish arrives again
+    Then nothing more is queued
+
+  @unit
+  Scenario: Cancelling the suite run queues nothing further
+    Given a suite run with a max parallel runs and a run in flight
+    When the run in flight is cancelled
+    Then no further run is queued
+    And every run not yet queued closes as cancelled, so the suite run finishes
+
+  @unit
+  Scenario: A run request's max overrides the plan's
+    Given a run plan with or without a max parallel runs
+    When a run of it asks for its own max
+    Then that run keeps to the request's max
+    And the plan's own setting is left as it is
+
+  @unit
+  Scenario: A stored plan or test suite row reads with or without a max
+    Given a stored run plan or test suite row carrying a max parallel runs, or none
+    When the row is read
+    Then it reads without a refusal and holds the max it carries
+    And a row from before the setting existed reads as queueing everything at once
+
+  @integration
+  Scenario: The run plan form sets the most runs in flight
+    Given I am editing a run plan
+    When I set "Max parallel runs" to 2, which says 1 runs the scenarios one at a time
+    And I save the plan
+    Then the plan runs at most 2 of its scenarios at once
+    And clearing the field saves the plan with no limit

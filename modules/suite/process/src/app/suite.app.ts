@@ -73,7 +73,7 @@ import {
 } from "@langwatch/suite-contract";
 import type { Instant } from "@langwatch/time";
 
-import type { SuiteRunOneAtATimeEffects } from "../eventing/suite-run-one-at-a-time.process.ts";
+import type { SuiteRunMaxParallelEffects } from "../eventing/suite-run-max-parallel.process.ts";
 import {
   buildSuiteRunProcessingPipeline,
   type SuiteRunProcessingPipeline,
@@ -93,11 +93,11 @@ import {
 } from "../services/suite-execution.service.ts";
 import { SuitePlatformLinkService } from "../services/suite-platform-link.service.ts";
 import { SuiteRunItemCommandsService } from "../services/suite-run-item-commands.service.ts";
+import { SuiteRunMaxParallelService } from "../services/suite-run-max-parallel.service.ts";
 import {
   SuiteRunModelsService,
   type SuiteRunModelsResolver,
 } from "../services/suite-run-models.service.ts";
-import { SuiteRunOneAtATimeService } from "../services/suite-run-one-at-a-time.service.ts";
 import { SuiteRunScenarioFactsService } from "../services/suite-run-scenario-facts.service.ts";
 import {
   SuiteRunTeardownService,
@@ -207,7 +207,7 @@ export class SuiteModule implements SuiteApi {
             dependencies.retention.getResolvedForProject({ projectId: tenantId }),
         },
         scenarioRunFacts: SuiteRunScenarioFactsService.create(runItems),
-        oneAtATime: SuiteRunOneAtATimeService.create({
+        maxParallel: SuiteRunMaxParallelService.create({
           scenarios: dependencies.scenarios,
           runItems,
         }),
@@ -220,7 +220,7 @@ export class SuiteModule implements SuiteApi {
     suiteRunStateFoldStore: FoldProjectionStore<SuiteRunStateData>;
     retention: RetentionPolicyResolver;
     scenarioRunFacts: SuiteRunScenarioFactsService;
-    oneAtATime: SuiteRunOneAtATimeEffects;
+    maxParallel: SuiteRunMaxParallelEffects;
   }) {
     return buildSuiteRunProcessingPipeline(options);
   }
@@ -676,7 +676,7 @@ const EXECUTION_FIELD_REFUSALS = {
   judgeModel: "A test suite has no judge model; it travels with each run",
   traceQuietPeriodMs: "A test suite has no trace quiet period; it travels with each run",
   traceWaitTimeoutMs: "A test suite has no trace wait; it travels with each run",
-  runOneAtATime: "A test suite has no run order; it travels with each run",
+  maxParallel: "A test suite has no max parallel runs; it travels with each run",
 } as const;
 
 function refuseExecutionSettings(input: UpdateSuiteCommand): void {
@@ -724,8 +724,8 @@ export interface SuiteExecution {
     /** The plan's judge trace wait in ms, stamped on every run; it wins over the scenario's. */
     traceQuietPeriodMs?: number | null;
     traceWaitTimeoutMs?: number | null;
-    /** Queue the first run only; each next one once the one before it finished. */
-    runOneAtATime?: boolean;
+    /** At most this many runs in flight; each next one is queued as a slot frees. */
+    maxParallel?: number;
   }): Promise<SuiteRunResult>;
 }
 

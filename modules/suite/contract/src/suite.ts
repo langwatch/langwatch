@@ -120,6 +120,12 @@ export const MAX_SUITE_REPEAT_COUNT = 5;
 /** The same limit under the name the run dialog and the plan editor read. */
 export const MAX_REPEAT_COUNT = MAX_SUITE_REPEAT_COUNT;
 
+/**
+ * How many of a suite run's runs may be in flight at once; unset queues them all at once.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+export const maxParallelSchema = z.number().int().min(1);
+
 const suiteSchemaDefinition = z
   .object({
     id: z.string().min(1),
@@ -138,8 +144,8 @@ const suiteSchemaDefinition = z
     // The plan-wide judge trace wait in ms; optional so pre-column rows still parse.
     traceQuietPeriodMs: z.number().int().nullish(),
     traceWaitTimeoutMs: z.number().int().nullish(),
-    /** Queues each run only once the one before it finished; optional so pre-column rows parse. */
-    runOneAtATime: z.boolean().optional(),
+    /** At most this many runs in flight; null queues all at once. Optional so old rows parse. */
+    maxParallel: maxParallelSchema.nullish(),
     archivedAt: z.date().nullable(),
     createdAt: z.date(),
     updatedAt: z.date(),
@@ -190,8 +196,8 @@ const suiteRunInputSchemaDefinition = z
      * @see specs/scenarios/run-actor-on-runs.feature
      */
     actor: runActorSchema.optional(),
-    /** True runs this batch one at a time whatever the plan holds; false never turns that off. */
-    runOneAtATime: z.boolean().optional(),
+    /** At most this many runs of this batch in flight, whatever the plan holds. */
+    maxParallel: maxParallelSchema.optional(),
   })
   .strict();
 export interface SuiteRunInputSchema extends Named<typeof suiteRunInputSchemaDefinition> {}
@@ -220,8 +226,8 @@ const runPlanConfigSchemaDefinition = z
     judgeModel: z.string().nullish(),
     traceQuietPeriodMs: traceQuietPeriodMsSchema.nullish(),
     traceWaitTimeoutMs: traceWaitTimeoutMsSchema.nullish(),
-    /** The plan's run order, as the run dialog sets it. Absent keeps what the plan holds. */
-    runOneAtATime: z.boolean().optional(),
+    /** The plan's max parallel runs, as the run dialog sets it; null clears, absent keeps. */
+    maxParallel: maxParallelSchema.nullable().optional(),
     /** The scenarios a hand-picked scope covers; ignored by every other. */
     scenarioIds: z.array(z.string()).optional(),
     /** The plan's own evaluators, beside the suites'. Absent keeps what the plan holds. */

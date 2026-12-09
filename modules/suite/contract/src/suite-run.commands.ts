@@ -1,7 +1,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { suiteRunQueuedRunSchema } from "./suite-run.events.ts";
+import { suiteRunMaxParallelPlanSchema } from "./suite-run.events.ts";
 
 const startSuiteRunCommandDataSchemaDefinition = z.object({
   tenantId: z.string(),
@@ -11,8 +11,8 @@ const startSuiteRunCommandDataSchemaDefinition = z.object({
   total: z.number(),
   scenarioIds: z.array(z.string()),
   targetIds: z.array(z.string()),
-  /** Every run in plan order when the run goes one at a time; absent, all are queued at once. */
-  oneAtATime: z.array(suiteRunQueuedRunSchema).optional(),
+  /** Every run in plan order when runs in flight are capped; absent, all are queued at once. */
+  maxParallelPlan: suiteRunMaxParallelPlanSchema.optional(),
   idempotencyKey: z.string(),
   occurredAt: z.number(),
 });

@@ -12,6 +12,7 @@ import { createCliRunPlansService } from "./cli-run-plans-service.ts";
 import { emitRunResult } from "./reportRun.ts";
 import {
   buildScope,
+  parseMaxParallel,
   parseRepeat,
   parseWait,
   parseTargets,
@@ -28,7 +29,9 @@ export interface RunPlanRunOptions extends ScopeOptions, RawOutputFlags {
   note?: string;
   idempotencyKey?: string;
   wait?: boolean | string;
-  /** `--one-at-a-time`: queue each run only once the one before it finished, for this run. */
+  /** `--max-parallel <n>`: at most this many runs in flight, for this run. */
+  maxParallel?: string;
+  /** `--one-at-a-time`: the alias for `--max-parallel 1`. */
   oneAtATime?: boolean;
   /** `--evaluator <id|slug>`, in the order written, each with its gate flag. */
   evaluators?: EvaluatorFlagRef[];
@@ -50,6 +53,7 @@ export const runRunPlanCommand = async (options: RunPlanRunOptions): Promise<voi
   const note = parseRunNoteFlag({ note: options.note });
   const targets = parseTargets(options.target);
   const repeatCount = parseRepeat(options.repeat);
+  const maxParallel = parseMaxParallel(options);
   const wait = parseWait(options.wait);
   const { scope, scenarioIds } = await buildScope(options, createCliTestSuitesService());
   // A plan evaluator reads the conversation and the trace, never a scenario
@@ -74,7 +78,7 @@ export const runRunPlanCommand = async (options: RunPlanRunOptions): Promise<voi
       ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
       ...(parameters ? { parameters } : {}),
       ...(note ? { note } : {}),
-      ...(options.oneAtATime ? { runOneAtATime: true } : {}),
+      ...(maxParallel !== undefined ? { maxParallel } : {}),
     };
 
     const result = await service.run(body);

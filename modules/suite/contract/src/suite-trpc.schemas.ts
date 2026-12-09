@@ -18,7 +18,13 @@ import { z } from "zod";
 
 import { MAX_PLAN_NAME_LENGTH } from "./plan-name.ts";
 import { suiteScopeSchema } from "./suite.scope.ts";
-import { SUITE_KINDS, runPlanConfigSchema, suiteSchema, suiteTargetSchema } from "./suite.ts";
+import {
+  SUITE_KINDS,
+  maxParallelSchema,
+  runPlanConfigSchema,
+  suiteSchema,
+  suiteTargetSchema,
+} from "./suite.ts";
 
 const projectShape = { projectId: z.string() };
 const suiteIdShape = { ...projectShape, id: z.string() };
@@ -54,8 +60,8 @@ const suiteDefinitionShape = {
   // The plan-wide judge trace wait in ms; null = the scenario's, else the project's.
   traceQuietPeriodMs: traceQuietPeriodMsSchema.nullish(),
   traceWaitTimeoutMs: traceWaitTimeoutMsSchema.nullish(),
-  // Queue each run only once the one before it finished, for scenarios sharing test data.
-  runOneAtATime: z.boolean().optional(),
+  // At most this many runs in flight, e.g. 1 for scenarios sharing test data; null = no limit.
+  maxParallel: maxParallelSchema.nullable().optional(),
 };
 
 /** A run plan is created with the rule it covers, the scenarios it names, or both. */

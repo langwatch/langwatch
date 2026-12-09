@@ -79,7 +79,7 @@ export class MemorySuiteRepository extends SuiteRepository {
       judgeModel: input.judgeModel ?? null,
       traceQuietPeriodMs: input.traceQuietPeriodMs ?? null,
       traceWaitTimeoutMs: input.traceWaitTimeoutMs ?? null,
-      runOneAtATime: input.runOneAtATime ?? false,
+      maxParallel: input.maxParallel ?? null,
       archivedAt: null,
       createdAt: now,
       updatedAt: now,
@@ -240,9 +240,7 @@ export class MemorySuiteRepository extends SuiteRepository {
       judgeModel: input.config.judgeModel ?? null,
       traceQuietPeriodMs: input.config.traceQuietPeriodMs ?? null,
       traceWaitTimeoutMs: input.config.traceWaitTimeoutMs ?? null,
-      ...(input.config.runOneAtATime === undefined
-        ? {}
-        : { runOneAtATime: input.config.runOneAtATime }),
+      ...(input.config.maxParallel === undefined ? {} : { maxParallel: input.config.maxParallel }),
     };
     const now = toDate(nowInstant());
 

@@ -451,21 +451,30 @@ describe("runRunPlanCommand()", () => {
     });
   });
 
-  describe("when --one-at-a-time is given", () => {
-    /** @scenario "Run one scenario at a time" */
-    it("asks for this run to go one at a time, outside the configuration", async () => {
-      await runRunPlanCommand({ all: true, target: ["http:agent_abc"], oneAtATime: true });
+  describe("when --max-parallel is given", () => {
+    /** @scenario "Run at most a few scenarios at once" */
+    it("asks for this run's max, outside the configuration", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"], maxParallel: "2" });
 
       const body = runSpy.mock.calls[0]![0];
-      expect(body).toMatchObject({ runOneAtATime: true });
-      expect(body.config).not.toHaveProperty("runOneAtATime");
+      expect(body).toMatchObject({ maxParallel: 2 });
+      expect(body.config).not.toHaveProperty("maxParallel");
     });
 
-    /** @scenario "Run one scenario at a time" */
+    /** @scenario "Run at most a few scenarios at once" */
     it("leaves the plan's own setting alone when the flag is absent", async () => {
       await runRunPlanCommand({ all: true, target: ["http:agent_abc"] });
 
-      expect(runSpy.mock.calls[0]![0]).not.toHaveProperty("runOneAtATime");
+      expect(runSpy.mock.calls[0]![0]).not.toHaveProperty("maxParallel");
+    });
+  });
+
+  describe("when --one-at-a-time is given", () => {
+    /** @scenario "Run one scenario at a time" */
+    it("asks for this run's max to be 1", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"], oneAtATime: true });
+
+      expect(runSpy.mock.calls[0]![0]).toMatchObject({ maxParallel: 1 });
     });
   });
 
