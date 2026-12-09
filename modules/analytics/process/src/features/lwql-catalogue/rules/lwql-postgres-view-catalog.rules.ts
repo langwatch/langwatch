@@ -744,6 +744,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       LastReportAt: { source: "lastReportAt" },
       ReportedCostNanoUsd: { source: "reportedCostNanoUsd", access: { allOf: ["cost:view"] } },
       ReportCount: { source: "reportCount" },
+      erasurePending: "omit", // internal erasure bookkeeping (ADR-217)
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },
@@ -1628,6 +1629,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       licenseId: "omit", // not offered until gateway decides how its licence columns read
       lineageUserId: "omit", // credential lineage, read by the standing check (ADR-210)
       lineageApiKeyId: "omit", // credential lineage, read by the standing check (ADR-210)
+      providerCredential: "omit", // secret, a sealed provider credential
     },
   }),
   webhook_endpoint_deliveries: defineTableCatalogue({

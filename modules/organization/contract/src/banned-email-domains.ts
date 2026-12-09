@@ -81,6 +81,24 @@ export function canonicalBannedDomain({ raw }: { raw: string }): string {
   return asciiDomain({ domain });
 }
 
+/** A canonical domain as a list entry: a domain, or the first refusal it earns. */
+export type DomainNameVerdict = "domain" | "invalid" | "bare_suffix" | "mail_provider";
+
+/** The verdict on a canonical domain as a list entry, shared by bans and the plus allowlist. */
+export function domainNameVerdict({ domain }: { domain: string }): DomainNameVerdict {
+  const labels = domain.split(".");
+  if (
+    domain.length === 0 ||
+    domain.length > BANNED_EMAIL_DOMAIN_MAX_LENGTH ||
+    !labels.every((label) => LABEL.test(label))
+  ) {
+    return "invalid";
+  }
+  if (labels.length < 2 || PUBLIC_SUFFIXES.has(domain)) return "bare_suffix";
+  if (isPublicEmailDomain(domain)) return "mail_provider";
+  return "domain";
+}
+
 /**
  * The domain as a new ban stores it: {@link canonicalBannedDomain}, then the ban's refusals.
  * @throws {BannedEmailDomainInvalidError} for anything that is not a domain name
@@ -89,18 +107,10 @@ export function canonicalBannedDomain({ raw }: { raw: string }): string {
  */
 export function normaliseBannedDomain({ raw }: { raw: string }): string {
   const domain = canonicalBannedDomain({ raw });
-  const labels = domain.split(".");
-  if (
-    domain.length === 0 ||
-    domain.length > BANNED_EMAIL_DOMAIN_MAX_LENGTH ||
-    !labels.every((label) => LABEL.test(label))
-  ) {
-    throw new BannedEmailDomainInvalidError({ domain: raw.trim() });
-  }
-  if (labels.length < 2 || PUBLIC_SUFFIXES.has(domain)) {
-    throw new BannedEmailDomainBareSuffixError({ domain });
-  }
-  if (isPublicEmailDomain(domain)) throw new BannedEmailDomainMailProviderError({ domain });
+  const verdict = domainNameVerdict({ domain });
+  if (verdict === "invalid") throw new BannedEmailDomainInvalidError({ domain: raw.trim() });
+  if (verdict === "bare_suffix") throw new BannedEmailDomainBareSuffixError({ domain });
+  if (verdict === "mail_provider") throw new BannedEmailDomainMailProviderError({ domain });
   return domain;
 }
 

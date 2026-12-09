@@ -464,3 +464,33 @@ describe("mapLitellmModels, the unit order after tokens", () => {
     expect(byId["openai/cached-model"]?.inputCostPerSecond).toBeUndefined();
   });
 });
+
+describe("litellmPricingById long-context tiers", () => {
+  it("maps litellm's standard-tier above-threshold keys to tiers and skips batch and flex ones", () => {
+    const byId = litellmPricingById({
+      "claude-haiku-5-5": {
+        litellm_provider: "anthropic",
+        input_cost_per_token: 1e-7,
+        output_cost_per_token: 5e-7,
+        input_cost_per_token_above_100k_tokens: 5e-7,
+        output_cost_per_token_above_100k_tokens: 2.5e-6,
+        cache_read_input_token_cost_above_100k_tokens: 5e-8,
+        cache_creation_input_token_cost_above_100k_tokens: 6.25e-7,
+        cache_creation_input_token_cost_above_1hr_above_100k_tokens: 1e-6,
+        input_cost_per_token_above_100k_tokens_batches: 2.5e-7,
+        cache_creation_input_token_cost_above_1hr: 2e-7,
+      },
+    });
+
+    expect(byId["anthropic/claude-haiku-5-5"]?.tiers).toEqual([
+      {
+        promptTokensAbove: 100000,
+        inputCostPerToken: 5e-7,
+        outputCostPerToken: 2.5e-6,
+        inputCacheReadPerToken: 5e-8,
+        inputCacheWritePerToken: 6.25e-7,
+        inputCacheWrite1hPerToken: 1e-6,
+      },
+    ]);
+  });
+});

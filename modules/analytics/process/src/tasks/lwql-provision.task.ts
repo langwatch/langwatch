@@ -38,6 +38,7 @@ import {
   LangWatchQLProductionProvisioningService,
   LWQL_POSTGRES_READER_ROLE,
 } from "../features/provisioning/services/langwatch-ql-production-provisioning.service.ts";
+import { LangWatchQLRemovalsGrantService } from "../features/provisioning/services/langwatch-ql-removals-grant.service.ts";
 import {
   LangWatchQLSelfProvisioningService,
   type LwqlAppOwnedDrift,
@@ -86,6 +87,7 @@ import {
 const lwqlProvisioning = LangWatchQLProductionProvisioningService.create();
 const clusterGuard = LangWatchQLSqlModeClusterGuardService.create();
 const selfProvisioning = LangWatchQLSelfProvisioningService.create();
+const removalsGrant = LangWatchQLRemovalsGrantService.create();
 const collectionBinding = LangWatchQLCollectionBindingService.create();
 const postgresGaps = LangWatchQLPostgresGapsService.create();
 
@@ -239,6 +241,48 @@ async function appFunctionsProvisionable(
     );
     return false;
   }
+}
+
+/** Whether the reader holds the removals grant (ADR-217 §4); an unread grant counts as absent. */
+async function traceRemovalsGrantedOn({
+  repository,
+  names,
+  sourceDatabase,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  names: LangWatchQLNames;
+  sourceDatabase: string;
+}): Promise<boolean> {
+  try {
+    return await repository.holdsSelectGrant(
+      removalsGrant.traceRemovalsGrant({ names, sourceDatabase }),
+    );
+  } catch (error) {
+    logger.warn(
+      { error: clickHouseErrorSummary(error), ...clickHouseErrorCodeFields(error) },
+      "lwql could not read the reader's trace_removals grant, so the views keep bodies that read no removals until a later pass",
+    );
+    return false;
+  }
+}
+
+/** A sql-mode run writes the grant after its views: once it shows, rerun the removal readers. */
+async function upgradeOnceGranted({
+  repository,
+  names,
+  sourceDatabase,
+  granted,
+  rerun,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  names: LangWatchQLNames;
+  sourceDatabase: string;
+  /** Whether the grant was held before the run. */
+  granted: boolean;
+  rerun: (reading: string[]) => Promise<SkippedProvisioningStatement[]>;
+}): Promise<SkippedProvisioningStatement[]> {
+  if (granted || !(await traceRemovalsGrantedOn({ repository, names, sourceDatabase }))) return [];
+  return rerun(removalsGrant.removalReadingViews({ names, sourceDatabase }));
 }
 
 /**
@@ -449,7 +493,12 @@ async function convergeClickHouse({
         ? collectionBinding.renderedCollectionCandidates({ names })
         : [collectionBinding.namedCollection({ names, mode })],
   });
-  const render = ({ collectionLoaded, only: drifted }: LwqlEngineTableGate) =>
+  // Until the reader holds this grant, a view body reading the removals is refused (ADR-217 §4).
+  const granted = await traceRemovalsGrantedOn({ repository, names, sourceDatabase });
+  const render = (
+    { collectionLoaded, only: drifted }: LwqlEngineTableGate,
+    traceRemovalsGranted = granted,
+  ) =>
     selfProvisioning.clickHouseStatements({
       names,
       restrictedPassword: request.connection.password,
@@ -460,6 +509,7 @@ async function convergeClickHouse({
       mode,
       server,
       collectionLoaded,
+      traceRemovalsGranted,
       ...(drifted === undefined ? {} : { only: drifted }),
     });
   const run = async (statements: readonly string[]) =>
@@ -488,6 +538,14 @@ async function convergeClickHouse({
     const unwritten = split === 0 || head.some((s) => isNamedCollectionKind(s.kind));
     gate = unwritten ? await gateByProbe() : unprobed;
     skipped = [...head, ...(await run(render(gate).slice(split)))];
+    const upgraded = await upgradeOnceGranted({
+      repository,
+      names,
+      sourceDatabase,
+      granted,
+      rerun: (reading) => run(render({ ...gate, only: reading }, true)),
+    });
+    skipped.push(...upgraded);
   } else {
     gate = await gateByProbe();
     skipped = await run(render(gate));
@@ -864,6 +922,29 @@ async function expectedAppFunctions({
   return canProvisionAppFunctions(await readAppFunctionLayout(repository)) ? declared : [];
 }
 
+/** The views that disagree with the reader's removals grant, to replace. Throws when unread. */
+async function removalDriftOn({
+  repository,
+  names,
+  present,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  names: LangWatchQLNames;
+  present: readonly string[];
+}): Promise<string[]> {
+  // The LangWatchQL views live in the application's own database (ADR-159).
+  const sourceDatabase = names.database;
+  const reading = removalsGrant.removalReadingViews({ names, sourceDatabase });
+  const grant = removalsGrant.traceRemovalsGrant({ names, sourceDatabase });
+  const granted = await repository.holdsSelectGrant(grant);
+  const naming = await repository.findViewsNaming({
+    database: names.database,
+    views: reading,
+    relation: grant.table,
+  });
+  return removalsGrant.removalDrift({ granted, reading, present, naming });
+}
+
 /**
  * Which app-owned objects are absent, from catalog reads only. An engine table not stamped with the
  * current credentials counts as absent, and so does a view lacking a catalog column (an extra
@@ -891,13 +972,19 @@ export async function findLwqlAppOwnedDrift({
         functions: lwqlAppFunctionNames(),
       });
       const functions = await expectedAppFunctions({ repository, held: found.functions });
-      return selfProvisioning.findDrift({
+      const drift = selfProvisioning.findDrift({
         names,
         relations,
         functions,
         found,
         credentialFingerprint,
       });
+      const removals = await removalDriftOn({ repository, names, present: found.relations });
+      const objects = [
+        ...drift.objects,
+        ...removals.filter((name) => !drift.objects.includes(name)),
+      ];
+      return { ...drift, objects };
     },
   });
   const postgres = await readPostgresGaps({ database, schema: plan.schema });
@@ -1084,20 +1171,42 @@ export async function convergeLwqlPrivateRepository({
   } else {
     await assertRenderedPrivateServer({ repository, names });
   }
-  const statements = selfProvisioning.clickHouseStatements({
+  const sourceDatabase = plan.sourceDatabase();
+  const granted = await traceRemovalsGrantedOn({ repository, names, sourceDatabase });
+  const pushedKeyMap = isPushed ? await readPushedKeyMapTable({ repository, names }) : undefined;
+  const render = ({
+    only,
+    traceRemovalsGranted,
+  }: {
+    only?: string[];
+    traceRemovalsGranted: boolean;
+  }) =>
+    selfProvisioning.clickHouseStatements({
+      names,
+      restrictedPassword: request.connection.password,
+      sourceDatabase,
+      postgres: { endpoint: request.endpoint, readerPassword: "" },
+      // The scoped copies are the only relation the per-customer login reads.
+      schema: LWQL_SCOPED_SCHEMA,
+      includeAppFunctions,
+      mode,
+      ...(pushedKeyMap === undefined
+        ? { externalCollection: LWQL_RENDERED_NAMED_COLLECTION, postgresKeyMap: true }
+        : { pushedKeyMap }),
+      traceRemovalsGranted,
+      ...(only === undefined ? {} : { only }),
+    });
+  const run = async (statements: readonly string[]) =>
+    (await repository.runStatements({ configStoreEntities, failureLevel: "error", statements }))
+      .skipped;
+  await run(render({ traceRemovalsGranted: granted }));
+  await upgradeOnceGranted({
+    repository,
     names,
-    restrictedPassword: request.connection.password,
-    sourceDatabase: plan.sourceDatabase(),
-    postgres: { endpoint: request.endpoint, readerPassword: "" },
-    // The scoped copies are the only relation the per-customer login reads.
-    schema: LWQL_SCOPED_SCHEMA,
-    includeAppFunctions,
-    mode,
-    ...(isPushed
-      ? { pushedKeyMap: await readPushedKeyMapTable({ repository, names }) }
-      : { externalCollection: LWQL_RENDERED_NAMED_COLLECTION, postgresKeyMap: true }),
+    sourceDatabase,
+    granted,
+    rerun: (only) => run(render({ only, traceRemovalsGranted: true })),
   });
-  await repository.runStatements({ configStoreEntities, failureLevel: "error", statements });
 }
 
 /**

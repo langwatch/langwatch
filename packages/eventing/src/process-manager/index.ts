@@ -44,6 +44,8 @@ export type {
   OutboxMessageRecord,
   OutboxMessageStatus,
   PersistedProcessInstance,
+  PersistedRewrite,
+  PersistedRowSelection,
   ProcessCommit,
   ProcessStore,
   ProcessTransaction,

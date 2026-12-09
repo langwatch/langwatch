@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless@v0.5.1...clickhouse-serverless@v0.6.0) (2026-12-07)
+
+
+### Features
+
+* **evaluation:** run the PII evaluator and guardrail on the LangWatch PII model (re-land [#10239](https://github.com/langwatch/langwatch/issues/10239)) ([#10326](https://github.com/langwatch/langwatch/issues/10326)) ([d3a8b71](https://github.com/langwatch/langwatch/commit/d3a8b71a8480e48e0f98b6f8251a00252744c324))
+
+## [0.5.1](https://github.com/langwatch/langwatch/compare/clickhouse-serverless@v0.5.0...clickhouse-serverless@v0.5.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **charts:** render integer tunables as digits in every chart, not floats ([#9965](https://github.com/langwatch/langwatch/issues/9965)) ([3d478cb](https://github.com/langwatch/langwatch/commit/3d478cb15bfc4c919421cbe38fab77e28ffc4878))
+
 ## [0.5.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless@v0.4.0...clickhouse-serverless@v0.5.0) (2026-11-17)
 
 

@@ -22,7 +22,7 @@ describe("SqsSecurityLakeQueueChannel", () => {
           region: "eu-west-1",
           credentials,
         }),
-      ).rejects.toThrow(/metadata/);
+      ).rejects.toMatchObject({ reason: "metadata_endpoint" });
       expect(send).not.toHaveBeenCalled();
     });
   });
@@ -71,7 +71,7 @@ describe("SqsSecurityLakeQueueChannel", () => {
           endpoint: "http://169.254.169.254",
           credentials,
         }),
-      ).rejects.toThrow(/metadata/);
+      ).rejects.toMatchObject({ reason: "metadata_endpoint" });
       expect(send).not.toHaveBeenCalled();
     });
 
@@ -98,10 +98,10 @@ describe("SqsSecurityLakeQueueChannel", () => {
       });
 
       it.each([
-        ["a private address", "10.0.5.3", /private or localhost/],
-        ["loopback", "127.0.0.1", /private or localhost/],
-        ["the metadata endpoint", "169.254.169.254", /metadata/],
-      ])("refuses it when it resolves to %s", async (_, address, error) => {
+        ["a private address", "10.0.5.3", "private_address"],
+        ["loopback", "127.0.0.1", "private_address"],
+        ["the metadata endpoint", "169.254.169.254", "metadata_endpoint"],
+      ])("refuses it when it resolves to %s", async (_, address, reason) => {
         resolvesTo(address);
         const send = vi.spyOn(SQSClient.prototype, "send");
 
@@ -112,7 +112,7 @@ describe("SqsSecurityLakeQueueChannel", () => {
             endpoint: vpce,
             credentials,
           }),
-        ).rejects.toThrow(error);
+        ).rejects.toMatchObject({ reason });
         expect(send).not.toHaveBeenCalled();
       });
     });
@@ -126,7 +126,7 @@ describe("SqsSecurityLakeQueueChannel", () => {
           endpoint: "http://localhost:4566",
           credentials,
         }),
-      ).rejects.toThrow(/private or localhost/);
+      ).rejects.toMatchObject({ reason: "private_address" });
       expect(send).not.toHaveBeenCalled();
     });
   });

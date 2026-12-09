@@ -104,6 +104,10 @@ function checkupService(): OpsCheckupService {
       ...world.peers(),
       organizationDirectory: createApiFixture<OrganizationApi>({
         listAllIds: async () => ({ ids: ["org-1", "org-2"], next: null }),
+        checkSignUpScreeningGatewayKeys: async () => ({
+          modelRequested: false,
+          keys: { signUps: "not_set", companies: "not_set" },
+        }),
       }),
       licensing: createApiFixture<LicensingApi>({
         findInstanceIdentity: async () => [],

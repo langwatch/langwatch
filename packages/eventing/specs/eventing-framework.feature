@@ -190,3 +190,10 @@ Feature: Eventing framework boundary and pipeline authoring
     Then it is logged at warn, since the queue retries the batch
     And the failure is still thrown to the caller
     But a failure that is not transient is logged at error
+
+  @unit @integration
+  Scenario: An event carrying a lone surrogate is stored rather than failing its job
+    Given an event whose aggregate id or payload holds half of a character pair
+    When the ClickHouse event store appends it to the event log
+    Then the insert is kept, the bad character stored as text
+    And the job does not retry until its group is blocked

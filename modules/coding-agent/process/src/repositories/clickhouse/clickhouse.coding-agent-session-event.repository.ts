@@ -1,12 +1,14 @@
 import { type ClickHouseQueryClient, type IdBoundOptions } from "@langwatch/clickhouse-client";
-import type {
-  CodingAgentSessionEvent,
-  CodingAgentSessionEventRecord,
+import {
+  ATTRIBUTE_DECLARATION_EVENT_KINDS,
+  type CodingAgentSessionEvent,
+  type CodingAgentSessionEventRecord,
 } from "@langwatch/coding-agent-contract";
 import { EventUtils, SecurityError } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
+import { withoutRemovedSessionEventsSql } from "../../rules/coding-agent-removed-traces.rules.ts";
 import type { CodingAgentSessionEventRepository as SessionEventsRepository } from "../coding-agent-session-event.repository.ts";
 import { clickHouseMomentOf, routingTenantOf, type ClickHouseMoment } from "./clickhouse.mapper.ts";
 
@@ -106,6 +108,7 @@ interface ClickHouseWriteRecord {
   AccountUsageResetsAt: ClickHouseMoment | null;
   AccountUsageReadAt: ClickHouseMoment | null;
   AccountLimitedUntil: ClickHouseMoment | null;
+  Attributes: Record<string, string>;
   UpdatedAt: ClickHouseMoment;
   _retention_days: number;
 }
@@ -296,9 +299,15 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
     cursor: SessionEventsCursor | undefined;
     limit: number;
   }): Promise<ClickHouseReadRow[]> {
-    const conditions = ["TenantId = {tenantId:String}", "SessionId = {sessionId:String}"];
+    const conditions = [
+      "TenantId = {tenantId:String}",
+      "SessionId = {sessionId:String}",
+      withoutRemovedSessionEventsSql(),
+    ];
     if (kinds && kinds.length > 0) {
       conditions.push("EventKind IN {kinds:Array(String)}");
+    } else {
+      conditions.push("EventKind NOT IN {declarationKinds:Array(String)}");
     }
     if (cursor) {
       conditions.push(
@@ -326,6 +335,7 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
         tenantId,
         sessionId,
         kinds,
+        declarationKinds: ATTRIBUTE_DECLARATION_EVENT_KINDS,
         cursorTimeMs: cursor?.timeUnixMs,
         cursorRecordId: cursor?.recordId,
         limit,
@@ -517,6 +527,7 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
         record.accountLimitedUntilMs === null
           ? null
           : clickHouseMomentOf(record.accountLimitedUntilMs),
+      Attributes: record.attributes,
       UpdatedAt: writtenAt,
       _retention_days: retentionDays,
     };

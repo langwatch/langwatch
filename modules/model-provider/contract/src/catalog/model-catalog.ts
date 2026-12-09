@@ -10,6 +10,25 @@ import llmModelsRaw from "./model-catalog.json" with { type: "json" };
 import llmModelsOverlayRaw from "./model-catalog.overlay.json" with { type: "json" };
 import type { LLMModelEntry, LLMModelRegistry } from "./model-catalog.types.ts";
 
+/**
+ * The rates a request is priced at once its prompt (fresh input, cache reads and cache writes)
+ * passes `promptTokensAbove`. A rate the tier leaves out stays at the base rate.
+ */
+const modelPricingTierSchemaDefinition = z
+  .object({
+    promptTokensAbove: z.number().int().positive(),
+    inputCostPerToken: z.number().optional(),
+    outputCostPerToken: z.number().optional(),
+    inputCacheReadPerToken: z.number().optional(),
+    inputCacheWritePerToken: z.number().optional(),
+    inputCacheWrite1hPerToken: z.number().optional(),
+    audioCostPerToken: z.number().optional(),
+  })
+  .strict();
+export interface ModelPricingTierSchema extends Named<typeof modelPricingTierSchemaDefinition> {}
+export const modelPricingTierSchema: ModelPricingTierSchema = modelPricingTierSchemaDefinition;
+export type LLMModelPricingTier = z.infer<typeof modelPricingTierSchema>;
+
 const modelPricingSchemaDefinition = z
   .object({
     inputCostPerToken: z.number(),
@@ -25,6 +44,7 @@ const modelPricingSchemaDefinition = z
     webSearchCostPerQuery: z.number().optional(),
     inputCostPerCharacter: z.number().optional(),
     inputCostPerSecond: z.number().optional(),
+    tiers: z.array(modelPricingTierSchema).optional(),
   })
   .strict();
 export interface ModelPricingSchema extends Named<typeof modelPricingSchemaDefinition> {}

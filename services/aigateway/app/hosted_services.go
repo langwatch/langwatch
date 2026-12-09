@@ -42,7 +42,12 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 			"message": "hosted services are not available on this gateway",
 		})
 	}
-	if call.Operation == domain.HostedInstantEvalsClassify {
+	if call.Operation.LangWatchModels() {
+		if err := refuseHostedModelsCall(ctx, bundle, call); err != nil {
+			return domain.HostedServiceResponse{}, err
+		}
+	}
+	if call.Operation == domain.HostedInstantEvalsClassify || call.Operation.LangWatchModels() {
 		if err := a.refuseOverBudget(ctx, bundle); err != nil {
 			return domain.HostedServiceResponse{}, err
 		}
