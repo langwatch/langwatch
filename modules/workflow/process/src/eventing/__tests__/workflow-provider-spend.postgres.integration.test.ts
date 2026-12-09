@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 
 import { PrismaProcessStore } from "@langwatch/eventing/server";
+import { PROVIDER_USAGE_RETRY_MAX_ATTEMPTS } from "@langwatch/gateway-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
@@ -16,7 +17,6 @@ import {
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS } from "../workflow-provider-spend.process.ts";
 import { type Answer, REQUEST_ID, worker } from "./fixtures/workflow-provider-spend.fixtures.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
@@ -75,19 +75,19 @@ describe.skipIf(!DB_URL)("the provider-spend retry against a real Postgres", () 
   /** @scenario "A ledger write that keeps failing ends dead in the outbox, not dropped" */
   it("leaves a write that keeps failing dead after every attempt, then writes it on redrive", async () => {
     const spend = lane([
-      ...Array<Answer>(1 + WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS).fill("throw"),
+      ...Array<Answer>(1 + PROVIDER_USAGE_RETRY_MAX_ATTEMPTS).fill("throw"),
       "recorded",
     ]);
     await spend.run();
     expect(await spend.firstAttempt()).toMatchObject({ status: "pending", attempts: 1 });
     await spend.stop();
 
-    await spend.drain({ passes: WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS + 2 });
+    await spend.drain({ passes: PROVIDER_USAGE_RETRY_MAX_ATTEMPTS + 2 });
 
     const [dead] = await spend.messages();
     expect(dead).toMatchObject({
       status: "dead",
-      attempts: WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS,
+      attempts: PROVIDER_USAGE_RETRY_MAX_ATTEMPTS,
       payload: { entry: { requestId: REQUEST_ID } },
     });
 

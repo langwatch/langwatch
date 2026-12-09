@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
@@ -54,21 +55,25 @@ const gatewaySignatureWindowSeconds = 300
 // be a security misconfiguration.
 //
 // previous (LW_GATEWAY_INTERNAL_SECRET_PREVIOUS) is accepted beside secret
-// during a rotation, so pods on either value keep talking. Empty accepts
-// secret alone. Both candidates are always compared, so the timing does
-// not reveal which one matched.
+// during a rotation, so pods on either value keep talking. Empty, or shorter
+// than MinPreviousSecretLength, accepts secret alone. Both candidates are
+// always compared, so the timing does not reveal which one matched.
 func InternalAuthMiddleware(secret, previous string) func(http.Handler) http.Handler {
 	if secret == "" {
 		return func(http.Handler) http.Handler { return http.HandlerFunc(refuseUnconfiguredInternal) }
 	}
 	candidates := []string{secret}
-	if previous != "" {
+	if len(strings.TrimSpace(previous)) >= MinPreviousSecretLength {
 		candidates = append(candidates, previous)
 	}
 	return func(next http.Handler) http.Handler {
 		return internalAuth{candidates: candidates, next: next}
 	}
 }
+
+// MinPreviousSecretLength is the shortest previous internal secret accepted;
+// a shorter one is a placeholder such as "unset", never a real key.
+const MinPreviousSecretLength = 32
 
 func refuseUnconfiguredInternal(w http.ResponseWriter, r *http.Request) {
 	herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInternal, herr.M{

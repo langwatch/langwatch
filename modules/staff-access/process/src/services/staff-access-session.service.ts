@@ -2,6 +2,7 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
 import { createLogger } from "@langwatch/observability";
+import { type OrganizationApi, plusAddressChangeSchema } from "@langwatch/organization-contract";
 import {
   isStaffAccessFunctionName,
   STAFF_ACCESS_FUNCTIONS,
@@ -22,6 +23,7 @@ import type {
 } from "../repositories/staff-access.repository.ts";
 import {
   awaitingApproval,
+  signedFeatureFlagRuleOf,
   isoText,
   later,
   shownStatus,
@@ -45,6 +47,8 @@ type SessionDeps = Readonly<{
   apiKeys: Pick<ApiKeyApi, "revokeStaffAccessKey">;
   auditLog: Pick<AuditLogApi, "record" | "hasRecordedSince">;
   users: Pick<UserApi, "findById">;
+  /** The names of the organizations a feature flag request names, for its page. */
+  organizations: Pick<OrganizationApi, "findProvisioningSummary">;
   notices: StaffAccessNoticeService;
   facts: Pick<StaffAccessRequestFactsService, "changed">;
   now: () => Instant;
@@ -54,6 +58,9 @@ type SessionDeps = Readonly<{
  * Staff access sessions once they exist (ADR-202): how they are shown, ended by the agent or an
  * operator, killed all at once, and audited when their hour runs out.
  */
+/** Organization name lookups in flight at once while building the views. */
+const ORGANIZATION_LOOKUPS_AT_ONCE = 10;
+
 export class StaffAccessSessionService {
   private constructor(private readonly deps: SessionDeps) {}
 
@@ -343,6 +350,23 @@ export class StaffAccessSessionService {
     return shownStatus({ ...row, status, at });
   }
 
+  /** Each organization's name, null when gone; a few lookups in flight at a time. */
+  private async organizationNamesOf({
+    ids,
+  }: {
+    ids: readonly string[];
+  }): Promise<ReadonlyMap<string, string | null>> {
+    const names = new Map<string, string | null>();
+    for (let start = 0; start < ids.length; start += ORGANIZATION_LOOKUPS_AT_ONCE) {
+      const batch = ids.slice(start, start + ORGANIZATION_LOOKUPS_AT_ONCE);
+      const summaries = await Promise.all(
+        batch.map((id) => this.deps.organizations.findProvisioningSummary(id)),
+      );
+      batch.forEach((id, index) => names.set(id, summaries[index]?.name ?? null));
+    }
+    return names;
+  }
+
   async viewsOf({
     rows,
     viewerUserId,
@@ -358,6 +382,8 @@ export class StaffAccessSessionService {
     const users = await Promise.all(userIds.map((id) => this.deps.users.findById({ id })));
     const emailOf = new Map(userIds.map((id, index) => [id, users[index]?.email ?? null]));
     const nameOf = new Map(requesters.map((requester) => [requester.id, requester.name]));
+    const flagOrganizationIds = [...new Set(rows.flatMap((row) => row.featureFlagOrganizationIds))];
+    const organizationNameOf = await this.organizationNamesOf({ ids: flagOrganizationIds });
 
     return rows.map((row) => ({
       requestId: row.id,
@@ -373,7 +399,10 @@ export class StaffAccessSessionService {
         email: emailOf.get(userId) ?? null,
       })),
       bannedDomains: row.bannedDomains,
+      plusAddressDomains: row.plusAddressDomains,
+      plusAddressChange: plusAddressChangeSchema.safeParse(row.plusAddressChange).data ?? null,
       leaseMinutes: row.leaseMinutes,
+      featureFlagRule: featureFlagViewOf({ row, organizationNameOf }),
       reason: row.reason,
       machine: row.machine,
       requestIp: row.requestIp,
@@ -401,4 +430,25 @@ function functionViewOf({ name }: { name: string }): {
   if (!isStaffAccessFunctionName(name)) return { name, title: name, scope: "unknown" };
   const { title, scope } = STAFF_ACCESS_FUNCTIONS[name];
   return { name, title, scope };
+}
+
+/** The flag rule a request writes, each organization with its name, as the page shows it. */
+function featureFlagViewOf({
+  row,
+  organizationNameOf,
+}: {
+  row: StaffAccessRequestRow;
+  organizationNameOf: ReadonlyMap<string, string | null>;
+}): StaffAccessSessionView["featureFlagRule"] {
+  const signed = signedFeatureFlagRuleOf(row);
+  if (signed.kind !== "rule") return null;
+  const { rule } = signed;
+  return {
+    flagKey: rule.flagKey,
+    enabled: rule.enabled,
+    organizations: rule.organizationIds.map((id) => ({
+      id,
+      name: organizationNameOf.get(id) ?? null,
+    })),
+  };
 }

@@ -41,11 +41,41 @@ Feature: Coding-agent sessions screen
 Rule: The page lists my sessions with their context economics
 
   @unit
-  Scenario: The list answers with the sessions of the last ninety days
+  Scenario: With no period picked the list answers every retained session
     Given a personal workspace with coding-agent sessions
-    When the sessions list is read
-    Then it asks for the sessions of the trailing ninety days
+    When the sessions list is read with no period
+    Then it asks for the sessions active at any time up to now
     And it asks for no more sessions than one page can hold
+
+  @unit
+  Scenario: A picked period lists the sessions active inside it
+    Given a personal workspace with coding-agent sessions
+    When the sessions list is read for the last seven days
+    Then it asks for the sessions active inside those seven days
+
+  @integration
+  Scenario: A period keeps the sessions that worked inside it
+    Given a session that started before a past period and is still running
+    And a session that stopped before that period began
+    When that period is picked
+    Then the running session is listed
+    And the stopped one is not
+
+  @integration
+  Scenario: A picked period with no sessions keeps the toolbar to change it back
+    Given a personal workspace with coding-agent sessions
+    And a picked period no session was active in
+    When the Sessions page shows that period
+    Then it says no session matches and offers to clear the filters
+    And the period picker stays on the page
+
+  @integration
+  Scenario: A session kept open for weeks is listed by when it last worked
+    Given a session that started 95 days ago and made a model call an hour ago
+    And more sessions than one page holds that started after it but stopped working days ago
+    When the sessions list is read
+    Then the long session is on the page, ahead of the sessions that stopped working earlier
+    And a session that stopped working before a picked period began is not listed for it
 
   @unit
   Scenario: A row carries what a session cost in context, not only in tokens
@@ -143,7 +173,15 @@ Rule: A picked period scopes a row's tokens and cost
   Scenario: Without a picked period a row carries the session's lifetime totals
     Given a session with stored token totals
     When the sessions list is read with no period
-    Then the row carries the stored totals and no model call read is made
+    Then the row's totals are summed from all of its model calls, the same read a period uses
+    And a stored total above that sum, from a session older than its call log, is kept
+
+  @unit
+  Scenario: A wider period never shows less than a narrower one
+    Given a session whose model calls spread over sixty days
+    When the sessions list is read for the last thirty days and with no period
+    Then every token total and the cost with no period are at least those of the thirty days
+    And a session reported only through metrics counts its recent metrics with no period too
 
   @integration
   Scenario: The model call totals read stops at the end of the period
@@ -354,6 +392,14 @@ Rule: The session's own name outranks every derived title
     Given a session row stored before the title source column existed
     When the agent generates a new title
     Then the row wears the generated title
+
+  @unit
+  Scenario: A placeholder-shaped name gives way to any later name or title
+    Given a claude session in the folder "langwatch" named "langwatch-1c" by an older hook
+    When a later record names the session "laze"
+    Then the row wears "laze"
+    And with no later name, the first typed prompt or a generated title replaces "langwatch-1c"
+    And a codex session named "langwatch-ee" in that folder keeps its name
 
   @unit @integration
   Scenario: A placeholder name an older hook posted is taken back

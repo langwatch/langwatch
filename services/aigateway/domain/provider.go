@@ -81,6 +81,7 @@ var knownProviderFamilies = map[string]struct{}{
 	"elevenlabs":            {},
 	"cloudflare":            {},
 	"langwatch":             {},
+	"typesafe":              {},
 }
 
 // KnownProviderFamily reports whether a model string's first segment names a
