@@ -8,7 +8,14 @@
       "@langwatch/instant-eval-judge-process": ["./src/index.ts"]
     }
   },
-  "files": ["./src/index.ts"],
+  "files": [
+    "./src/index.ts",
+    "./src/__tests__/testing.ts",
+    "./src/__tests__/support/instant-eval-judge-over-memory.test-fakes.ts",
+    "./src/__tests__/support/instant-eval-classifier.test-fakes.ts",
+    "./src/__tests__/support/instant-eval-judge-router.test-fakes.ts",
+    "./src/__tests__/support/instant-eval-rate-limiter.test-fakes.ts"
+  ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
   "exclude": [
     "**/__tests__/**",
