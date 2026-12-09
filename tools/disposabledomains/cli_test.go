@@ -237,6 +237,28 @@ func TestRunWritesNothingWhenTooManyMailLookupsFail(t *testing.T) {
 	}
 }
 
+// A name that copies a mail brand is open only on that brand's own servers, which a failed
+// lookup cannot confirm, so the last decision does not carry it.
+func TestRunKeepsListedABrandCopyWhoseLookupFails(t *testing.T) {
+	root := repoRoot(t)
+	paid := []string{"aspmx.l.google.com."}
+	upstream := fakeUpstreamWith(t, "hotmail-copy.example\nacme.example\n", map[string]any{
+		"hotmail-copy.example": []string{"apc.olc.protection.outlook.com."},
+		"acme.example":         paid,
+	})
+	runWith(t, upstream, root)
+	upstream = fakeUpstreamWith(t, "hotmail-copy.example\nacme.example\n", map[string]any{
+		"hotmail-copy.example": errors.New("i/o timeout"),
+		"acme.example":         errors.New("i/o timeout"),
+	})
+	runWith(t, upstream, root)
+	var record disposabledomains.Record
+	readJSON(t, root, "disposable-email-domains.source.json", &record)
+	if !slices.Equal(record.LeftOpen, []string{"acme.example"}) {
+		t.Fatalf("left open %v, want only acme.example", record.LeftOpen)
+	}
+}
+
 func TestRunCountsOnlyPerformedLookupsTowardsTheFailureLimit(t *testing.T) {
 	root := repoRoot(t)
 	upstream := fakeUpstreamWith(t, generated("temp", disposabledomains.MinimumMergedDomains), nil)

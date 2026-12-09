@@ -25,12 +25,28 @@ const MinimumMergedDomains = 50_000
 // list dropped them as false positives. They never reach the vendored copy.
 var PermanentDomains = []string{"21cn.com", "99.com", "hola.org", "sify.com"}
 
-// realMailHost matches a mail server at a provider people and companies pay, or a company's
-// mail filter: a domain whose mail lands there is a real organisation's, not a throwaway inbox.
+// realMailHost matches a mail server at a large hosted provider or a company's mail filter: most
+// domains whose mail lands there are real organisations'. Some of these providers have free or
+// trial plans, so a name that says throwaway or copies a mail brand is decided first.
 var realMailHost = regexp.MustCompile(`(^|\.)(google\.com|googlemail\.com|outlook\.com|hotmail\.com|mx\.microsoft|zoho\.(com|eu|in|jp|sa|com\.au|com\.cn)|zohocloud\.ca|zohomail\.com|zohocorp\.com|mimecast\.(com|co\.za)|mimecast-offshore\.com|pphosted\.com|ppe-hosted\.com|barracudanetworks\.com|messagelabs\.com|iphmx\.com|emailsrvr\.com|messagingengine\.com|protonmail\.ch|mail\.icloud\.com|larksuite\.com|yahoodns\.net)\.?$`)
 
 // saysThrowaway keeps a domain listed whatever its mail server: throwaway services use paid hosts too.
-var saysThrowaway = regexp.MustCompile(`spam|trash|temp|fake|junk|minute|yop|burner|throwaway|disposable|anonymous`)
+var saysThrowaway = regexp.MustCompile(`spam|trash|temp|fake|junk|minute|yop|burner|throwaway|disposable|anonymous|secmail|mailinator|guerrilla`)
+
+// mailBrand is a free-mail brand a name can copy, and the servers of the brand's own mail.
+type mailBrand struct {
+	name *regexp.Regexp
+	own  *regexp.Regexp
+}
+
+// mailBrands: a name that copies one is open only when the brand's own servers receive its mail.
+var mailBrands = []mailBrand{
+	{regexp.MustCompile(`gmail|googlemail`), regexp.MustCompile(`(^|\.)gmail-smtp-in\.l\.google\.com\.?$`)},
+	{regexp.MustCompile(`hotmail|outlook`), regexp.MustCompile(`\.olc\.protection\.outlook\.com\.?$`)},
+	{regexp.MustCompile(`yahoo`), regexp.MustCompile(`(^|\.)yahoodns\.net\.?$`)},
+	{regexp.MustCompile(`icloud`), regexp.MustCompile(`(^|\.)mail\.icloud\.com\.?$`)},
+	{regexp.MustCompile(`proton`), regexp.MustCompile(`(^|\.)protonmail\.ch\.?$`)},
+}
 
 var domainShape = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$`)
 
@@ -55,13 +71,28 @@ type Record struct {
 }
 
 // LeaveOpen reports whether an entry only the larger list carries stays out of the vendored
-// copy: when a provider people pay receives its mail (mx). A name that says throwaway stays listed.
+// copy: when a large hosted provider receives its mail (mx). A name that says throwaway stays
+// listed, and so does one that copies a mail brand unless that brand's own servers receive it.
 func LeaveOpen(domain string, mx []string) bool {
 	if saysThrowaway.MatchString(domain) {
 		return false
 	}
-	return slices.ContainsFunc(mx, func(host string) bool {
-		return realMailHost.MatchString(strings.ToLower(host))
+	hosts := make([]string, 0, len(mx))
+	for _, host := range mx {
+		hosts = append(hosts, strings.ToLower(host))
+	}
+	for _, brand := range mailBrands {
+		if brand.name.MatchString(domain) {
+			return slices.ContainsFunc(hosts, brand.own.MatchString)
+		}
+	}
+	return slices.ContainsFunc(hosts, realMailHost.MatchString)
+}
+
+// CopiesMailBrand reports whether a domain's name copies a free-mail brand.
+func CopiesMailBrand(domain string) bool {
+	return slices.ContainsFunc(mailBrands, func(brand mailBrand) bool {
+		return brand.name.MatchString(domain)
 	})
 }
 

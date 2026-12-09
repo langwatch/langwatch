@@ -88,7 +88,7 @@ func (upstream Upstream) Run(args []string, stdout, stderr io.Writer) int {
 	for _, source := range record.Sources {
 		fmt.Fprintf(stdout, "Read %d domains from %s@%s\n", source.Domains, source.Repository, source.Commit)
 	}
-	fmt.Fprintf(stdout, "Left open %d domains whose mail a paid provider receives\n", len(record.LeftOpen))
+	fmt.Fprintf(stdout, "Left open %d domains whose mail a large hosted provider receives\n", len(record.LeftOpen))
 	fmt.Fprintf(stdout, "Wrote %d domains\n", record.Domains)
 	return 0
 }

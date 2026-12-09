@@ -85,8 +85,9 @@ func decide(lookup MailServers, domain string, previous []string) decision {
 	}
 	mx, err := lookup(context.Background(), domain)
 	if err != nil && !errors.Is(err, ErrNoMail) {
+		// A brand copy is open only on the brand's own servers, which a failed lookup cannot show.
 		_, open := slices.BinarySearch(previous, domain)
-		return decision{domain: domain, open: open, looked: true, failed: true}
+		return decision{domain: domain, open: open && !CopiesMailBrand(domain), looked: true, failed: true}
 	}
 	return decision{domain: domain, open: LeaveOpen(domain, mx), looked: true}
 }
