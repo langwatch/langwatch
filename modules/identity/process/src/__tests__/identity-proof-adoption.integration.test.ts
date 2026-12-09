@@ -365,6 +365,29 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
     });
   });
 
+  /** @scenario "A removal stays unfinished across retries until its queued identifier is retired" */
+  it("drops a day-old credential row whose account never had an identifier, and finishes on the retry", async () => {
+    const { userId } = await takenOnPerson({ confirmed: false });
+    // The backfill carried a credential for an account it never gave an identifier.
+    const yielded = `${userId}-yielded`;
+    const dayAgo = new Date(Date.now() - 86_400_000);
+    await prisma.account.create({
+      data: { id: yielded, userId, type: "oauth", provider: "google", providerAccountId: yielded },
+    });
+    await prisma.accountCredential.create({
+      data: { id: yielded, userId, provider: "google", createdAt: dayAgo, updatedAt: dayAgo },
+    });
+    const removed = await adoptByProof({ userId, kept: { provider: "credential" } });
+
+    await service.retireWaysIn({ userId, keep: KEEP_PASSWORD, removedAccountIds: removed });
+    const retried = await service.retireWaysIn({ userId, keep: KEEP_PASSWORD });
+
+    expect({
+      retried,
+      yieldedCredential: await prisma.accountCredential.count({ where: { id: yielded } }),
+    }).toEqual({ retried: { retired: 0, complete: true }, yieldedCredential: 0 });
+  });
+
   /** @scenario "On Postgres an interrupted retirement leaves the account unconfirmed, and the retry finishes it" */
   it("keeps the account unconfirmed through a fold that re-creates the link's row, and the retry detaches it before confirming", async () => {
     const { userId, email } = await takenOnPerson({ confirmed: false });

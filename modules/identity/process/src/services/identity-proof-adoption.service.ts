@@ -23,6 +23,9 @@ import {
 import type { IdentityAdoptionWrites } from "../rules/identity-writes.rules.ts";
 import type { IdentitySecretCarryService } from "./identity-secret-carry.service.ts";
 
+/** How long a credential identity wrote may wait for its queued identifier (ADR-220 v14). */
+const QUEUED_IDENTIFIER_WINDOW_MS = 10 * 60_000;
+
 /** The detach guard's refusal to leave a person with no verified way back. */
 const STRANDS_USER = "identity_detach_strands_user";
 
@@ -33,7 +36,7 @@ interface IdentityProofAdoptionDeps {
   reads: Pick<IdentityBackfillRepository, "getUser" | "findAccountRows">;
   heads: Pick<IdentityHeadsRepository, "findHeads">;
   identity: Pick<IdentityAdoptionWrites, "verifyIdentifier" | "detachIdentifier">;
-  secrets: Pick<IdentitySecretCarryService, "dropCredentials" | "findCredentialAccountIds">;
+  secrets: Pick<IdentitySecretCarryService, "dropCredentials" | "findCredentialRows">;
   now: () => number;
 }
 
@@ -131,7 +134,8 @@ export class IdentityProofAdoptionService {
 
   /**
    * A removed account that may still gain a live identifier: one the adoption names, or one whose
-   * credential identity wrote while its identifier is queued (no row, no head), across retries.
+   * credential identity wrote within the queue's window (no row, no head), across retries. An
+   * older headless credential can gain none (a carry for an account never headed): it is dropped.
    */
   private async isAwaiting({
     userId,
@@ -149,11 +153,18 @@ export class IdentityProofAdoptionService {
       new Set(ids.flatMap((id) => (id ? [accountLivenessKey(id)] : [])));
     const headed = keyed([...held, ...after].map((head) => head.accountId));
     const rows = keyed((await this.deps.reads.findAccountRows({ userId })).map((row) => row.id));
-    const credentials = await this.deps.secrets.findCredentialAccountIds({ userId });
-    return [
-      ...removedAccountIds,
-      ...credentials.filter((id) => !rows.has(accountLivenessKey(id))),
-    ].some((id) => !headed.has(accountLivenessKey(id)));
+    const headless = (await this.deps.secrets.findCredentialRows({ userId })).filter(
+      ({ accountId }) =>
+        !rows.has(accountLivenessKey(accountId)) && !headed.has(accountLivenessKey(accountId)),
+    );
+    const since = this.deps.now() - QUEUED_IDENTIFIER_WINDOW_MS;
+    const stale = keyed(
+      headless.filter((row) => row.createdAtMs < since).map((row) => row.accountId),
+    );
+    await this.deps.secrets.dropCredentials({ userId, accountIds: [...stale] });
+    return [...removedAccountIds, ...headless.map((row) => row.accountId)].some(
+      (id) => !headed.has(accountLivenessKey(id)) && !stale.has(accountLivenessKey(id)),
+    );
   }
 
   /** The person, or none once they are gone. */

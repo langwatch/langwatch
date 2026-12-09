@@ -1,6 +1,7 @@
 import type { IdentityAccountSecrets } from "../../rules/identity-storage.rules.ts";
 import type {
   AccountSecretPair,
+  CredentialRow,
   IdentitySecretCarryRepository,
 } from "../../services/identity-secret-carry.service.ts";
 
@@ -64,10 +65,11 @@ export class MemoryIdentitySecretCarryRepository implements IdentitySecretCarryR
     });
   }
 
-  async findCredentialAccountIds(args: { userId: string }): Promise<string[]> {
+  /** The twin's pair carries the credential's creation as the account's, as a carry writes it. */
+  async findCredentialRows(args: { userId: string }): Promise<CredentialRow[]> {
     return [...this.pairs.values()]
       .filter((pair) => pair.userId === args.userId && pair.credentialUpdatedAtMs !== null)
-      .map((pair) => pair.accountId);
+      .map((pair) => ({ accountId: pair.accountId, createdAtMs: pair.accountCreatedAtMs }));
   }
 
   /** The twin keeps an account and its credential as one pair; callers pass gone accounts. */

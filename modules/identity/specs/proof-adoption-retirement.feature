@@ -39,6 +39,7 @@ Feature: Identity retires the ways in a proof's adoption removed
     When a retry retires the ways in naming no removed account
     Then the retirement answers unfinished, so nothing is verified or confirmed
     And once the identifier lands, the next retirement detaches it, drops the credential and answers finished
+    And a day-old credential whose account never had an identifier is dropped, and the retirement finishes
 
   @unit
   Scenario: A retirement is unfinished until the projection shows every detach

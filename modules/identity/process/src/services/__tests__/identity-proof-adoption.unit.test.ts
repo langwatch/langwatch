@@ -103,6 +103,7 @@ async function adoptedPerson({
   addressHeldByAnother = false,
   folds = true,
   queued = [],
+  carried = [],
 }: {
   held: IdentifierFact[];
   kept: IdentifierFact[];
@@ -111,6 +112,8 @@ async function adoptedPerson({
   folds?: boolean;
   /** Accounts whose credential identity wrote while their identifier is still queued. */
   queued?: string[];
+  /** Accounts whose credential the backfill carried a day ago though they never had a head. */
+  carried?: string[];
 }) {
   const store = MemoryIdentityStore.create();
   store.users.set(USER, {
@@ -151,14 +154,17 @@ async function adoptedPerson({
       updatedAtMs: T0,
     });
   }
-  for (const accountId of queued) {
+  for (const [accountId, createdAtMs] of [
+    ...queued.map((id) => [id, T0] as const),
+    ...carried.map((id) => [id, T0 - 86_400_000] as const),
+  ]) {
     await credentials.insertCredentialIfMissing({
       accountId,
       userId: USER,
       providerId: "github",
       secrets: {},
-      createdAtMs: T0,
-      updatedAtMs: T0,
+      createdAtMs,
+      updatedAtMs: createdAtMs,
     });
   }
   const ledger = new FoldingLedger(heads, folds);
@@ -321,6 +327,34 @@ describe("given an unconfirmed person identity has taken on, adopted by a proof"
         landed: { retired: 1, complete: true },
         standing: {
           identifiers: { idf_own: "ATTACHED", idf_password: "VERIFIED", idf_queued: "DETACHED" },
+          secrets: ["acc_password"],
+        },
+      });
+    });
+  });
+
+  describe("when the adoption removed an account the backfill carried a credential for but never headed", () => {
+    /** @scenario "A removal stays unfinished across retries until its queued identifier is retired" */
+    it("drops that credential, as no identifier can still land for it, and finishes", async () => {
+      const person = await adoptedPerson({
+        held: [ownAddress, password],
+        kept: [password],
+        carried: ["acc_yielded_google"],
+      });
+
+      const first = await person.service.retireWaysIn({
+        userId: USER,
+        keep: KEEP_PASSWORD,
+        removedAccountIds: ["acc_yielded_google"],
+      });
+      const retried = await person.service.retireWaysIn({ userId: USER, keep: KEEP_PASSWORD });
+      await person.service.verifyProvedAddress({ userId: USER, provedAddress: PROVED });
+
+      expect({ first, retried, standing: await person.standing() }).toEqual({
+        first: { retired: 0, complete: true },
+        retried: { retired: 0, complete: true },
+        standing: {
+          identifiers: { idf_own: "VERIFIED", idf_password: "VERIFIED" },
           secrets: ["acc_password"],
         },
       });
