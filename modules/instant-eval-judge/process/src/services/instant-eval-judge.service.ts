@@ -191,7 +191,11 @@ export class InstantEvalJudgeService {
     }
   }
 
-  async judge({ requestKey, ...call }: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
+  async judge({
+    requestKey,
+    spendModel,
+    ...call
+  }: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
     const { projectId, decisionModel } = call;
     if (decisionModel) {
       const judgement = await this.classifyOnce({ ...call, requestKey });
@@ -200,7 +204,7 @@ export class InstantEvalJudgeService {
     const admission = await this.admit({ projectId, isRouted: call.route !== undefined });
     if (admission.outcome === "refused") return admission;
 
-    const spend = { organizationId: admission.organizationId, projectId, requestKey };
+    const spend = { organizationId: admission.organizationId, projectId, requestKey, spendModel };
     const judgement = await this.classifyRecordingStop({ spend, call });
     // A skip billed nothing, so it records nothing; a routed cost with no input tokens still bills.
     if (!isInstantEvalSpendBillable(judgement))
@@ -258,14 +262,19 @@ export class InstantEvalJudgeService {
     spend,
     call,
   }: {
-    spend: Readonly<{ organizationId: string; projectId: string; requestKey?: string | undefined }>;
+    spend: Readonly<{
+      organizationId: string;
+      projectId: string;
+      requestKey?: string | undefined;
+      spendModel?: string | undefined;
+    }>;
     call: InstantEvalClassification;
   }): Promise<InstantEvalJudgement> {
     try {
       return await this.classifyOnce(call);
     } catch (error) {
       if (error instanceof InstantEvalJudgeStoppedError) {
-        const { organizationId, projectId } = spend;
+        const { organizationId, projectId, spendModel } = spend;
         const { inputTokens, costNanoUsd } = error;
         let priceUsd: number;
         try {
@@ -274,6 +283,7 @@ export class InstantEvalJudgeService {
             projectId,
             inputTokens,
             costNanoUsd,
+            spendModel,
           });
         } catch (recordError) {
           this.logger.error(
@@ -295,7 +305,8 @@ export class InstantEvalJudgeService {
 
   /**
    * One paid call, priced and recorded. The router prices all it returns: a cost marks routed.
-   * `model` and `requests` are a routed job's own spend model and count, when it has them.
+   * `model` and `requests` are a routed job's own spend model and count, when it has them;
+   * `spendModel` is the caller's public model id, which names the row routed or not.
    */
   async priceAndRecord({
     organizationId,
@@ -304,6 +315,7 @@ export class InstantEvalJudgeService {
     inputTokens,
     costNanoUsd,
     model,
+    spendModel,
     requests,
   }: {
     organizationId: string;
@@ -312,6 +324,7 @@ export class InstantEvalJudgeService {
     inputTokens: number;
     costNanoUsd: number | undefined;
     model?: string | undefined;
+    spendModel?: string | undefined;
     requests?: number | undefined;
   }): Promise<number> {
     const routed = this.priced(pickInstantEvalJudgementRoutedSpend({ inputTokens, costNanoUsd }));
@@ -327,6 +340,7 @@ export class InstantEvalJudgeService {
       requests,
       ...this.pricing(),
       routed: routed && { ...routed, model },
+      spendModel,
     });
     await this.record({ fact });
     return priceUsd;

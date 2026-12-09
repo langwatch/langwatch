@@ -226,6 +226,21 @@ describe("the LangWatch models door", () => {
     });
   });
 
+  describe.each([
+    ["langwatch/instant-preview", "langwatch/instant-preview"],
+    ["langwatch/instant-evals", "langwatch/instant-preview"],
+    ["langwatch/evals-preview", "langwatch/evals-preview"],
+  ])("when a System One call names %s", (requested, publicId) => {
+    /** @scenario "A System One call's spend row names the public model the client called" */
+    it(`asks the judge to record its spend under ${publicId}`, async () => {
+      const { judge, call } = doorOver();
+
+      await call("systemone", envelope({ payload: systemOne(requested) }));
+
+      expect(judge.judge).toHaveBeenCalledWith(expect.objectContaining({ spendModel: publicId }));
+    });
+  });
+
   describe("when a System One call on Instant is answered with 600 input tokens", () => {
     /** @scenario "A System One call is charged once as an Instant Evals judgement" */
     it("judges once on the metered judge and relays the judge's own price", async () => {
