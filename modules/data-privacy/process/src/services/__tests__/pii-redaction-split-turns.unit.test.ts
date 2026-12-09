@@ -90,7 +90,7 @@ function processOverModel({
   const splitCalls = PiiRedactionSplitCallsService.create({
     model,
     breakers: PiiRedactionModelBreakersService.create({ now: () => Date.now() }),
-    metrics: { modelPressure: () => undefined },
+    metrics: { modelPressure: () => undefined, slotWaitStarted: () => () => undefined },
     slots,
   });
 

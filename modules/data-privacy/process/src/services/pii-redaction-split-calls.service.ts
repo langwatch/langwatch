@@ -10,8 +10,9 @@ import {
   throttleWaitMsOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
+  failedRun,
+  outcomeAtDeadline,
   shedOutcome,
-  type SplitFailureReason,
   type SplitOutcome,
 } from "../rules/pii-redaction-split-outcome.rules.ts";
 import {
@@ -50,6 +51,12 @@ function slotsOf(context: PieceCallContext): ConcurrencyLimiter {
     maxConcurrent: MODEL_CALL_RULES[context].slots ?? 0,
     maxQueued: SLOT_QUEUE,
   });
+}
+
+/** Why a call's wait for a slot ended without one: a full queue, the run's end, or the breaker. */
+function unsentCallOf({ error, run }: { error: unknown; run: SplitRun }): UnsentCall {
+  if (error instanceof QueueFullError) return { kind: "full" };
+  return { kind: run.ended ? "over" : "refused" };
 }
 
 /** One `run`'s calls and how they are tried. */
@@ -124,7 +131,7 @@ export class PiiRedactionSplitCallsService {
   static create(input: {
     model: PresidioRedactionService;
     breakers: PiiRedactionModelBreakersService;
-    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
+    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
     /** Redaction spans' slots; the context table's count by default, as for checks. */
     slots?: ConcurrencyLimiter | undefined;
     /** Evaluator checks' slots. */
@@ -143,7 +150,10 @@ export class PiiRedactionSplitCallsService {
 
   private readonly model: PresidioRedactionService;
   private readonly breakers: PiiRedactionModelBreakersService;
-  private readonly metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
+  private readonly metrics: Pick<
+    PiiAnalysisMetricsOtelService,
+    "modelPressure" | "slotWaitStarted"
+  >;
   private readonly pieceAnswers: PiiPieceAnswersService | undefined;
   /** Per process: each context's calls in flight, the same slots for all its texts (decision 9). */
   private readonly slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
@@ -158,7 +168,7 @@ export class PiiRedactionSplitCallsService {
   private constructor(input: {
     model: PresidioRedactionService;
     breakers: PiiRedactionModelBreakersService;
-    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
+    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
     slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
     pieceAnswers?: PiiPieceAnswersService | undefined;
   }) {
@@ -347,16 +357,15 @@ export class PiiRedactionSplitCallsService {
         stopListening();
         run.over.signal.removeEventListener("abort", leave);
       };
+      const waited = this.metrics.slotWaitStarted(context);
       const task = async (turn?: Turn) => {
         left();
+        waited("granted");
         // Monotonic, as the single call's: a wall-clock step never makes a duration or hold wrong.
         const startedAt = performance.now();
         const outcome = await this.#call({ run, splitCall, isRetry, startedAt });
         const holdMs = this.#holdMsOf({ run, outcome, ranMs: performance.now() - startedAt });
-        // A held slot keeps its turn until the hold ends, so turns and slots stay in step.
-        if (holdMs <= 0) this.turns.handOver({ turn, holder });
-        settle(outcome);
-        if (holdMs > 0) await this.turns.holdSlot({ ms: holdMs, counted: Boolean(run.span) });
+        await this.#settleAndHold({ run, holdMs, turn, holder, settle: () => settle(outcome) });
       };
       const onSlots = (turn?: Turn) =>
         run.slots.run({ task: () => task(turn), signal: queued.signal });
@@ -370,10 +379,33 @@ export class PiiRedactionSplitCallsService {
       });
       taken.catch((error: unknown) => {
         left();
-        if (error instanceof QueueFullError) return settle({ kind: "full" });
-        settle({ kind: run.ended ? "over" : "refused" });
+        const unsent = unsentCallOf({ error, run });
+        // A full queue refuses at once, so that call never waited.
+        if (unsent.kind !== "full") waited(run.deadline.aborted ? "timeout" : "abandoned");
+        settle(unsent);
       });
     });
+  }
+
+  /**
+   * Settles a call that ended, then holds its slot for `holdMs`. A held slot keeps its turn until
+   * the hold ends, so turns and slots stay in step; else the worker gets the turn first.
+   */
+  async #settleAndHold({
+    run,
+    holdMs,
+    turn,
+    holder,
+    settle,
+  }: Readonly<{ run: SplitRun; holdMs: number; turn: Turn | undefined; holder: TurnHolder }> & {
+    settle: () => void;
+  }): Promise<void> {
+    if (holdMs <= 0) {
+      this.turns.handOver({ turn, holder });
+      return settle();
+    }
+    settle();
+    await this.turns.holdSlot({ ms: holdMs, counted: Boolean(run.span) });
   }
 
   /** How much longer a call that ended holds its slot: only one our own abort may have cut. */
@@ -459,40 +491,4 @@ function endIfAnswered(run: SplitRun): void {
   if (run.callDurationsMs.length < run.calls.length) return;
   const { answers, callDurationsMs, retried } = run;
   run.end({ kind: "answered", answers, callDurationsMs, retried });
-}
-
-/** A run whose piece is out of tries, or `stopped` before its next one. */
-function failedRun({
-  run,
-  failures,
-  stopped,
-}: {
-  run: SplitRun;
-  failures: readonly FailedCall[];
-  stopped?: "busy" | "breaker_open";
-}): SplitOutcome {
-  const [first] = failures;
-  const last = stopped ?? failures.at(-1)?.reason;
-  return {
-    kind: "failed",
-    reason: first?.reason ?? stopped ?? "error",
-    retried: run.retried,
-    ...(failures.length > 0 && run.retried && last ? { retryOutcome: last } : {}),
-    ...(first ? { error: first.error } : {}),
-  };
-}
-
-/**
- * What held a run back as its deadline passed: a full model, the breaker, the slots, or its own
- * calls. A throttled piece is held by the full model until it is sent again, whether it waits,
- * queues for a slot or meets the open breaker.
- */
-function outcomeAtDeadline(run: SplitRun): SplitOutcome {
-  return { kind: "failed", reason: reasonAtDeadline(run), retried: run.retried, atDeadline: true };
-}
-
-function reasonAtDeadline({ throttled, heldByBreaker, dispatched }: SplitRun): SplitFailureReason {
-  if (throttled.size > 0) return "throttled";
-  if (heldByBreaker > 0) return "breaker_open";
-  return dispatched ? "timeout" : "busy";
 }

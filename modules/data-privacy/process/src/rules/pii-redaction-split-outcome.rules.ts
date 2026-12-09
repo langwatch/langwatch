@@ -31,3 +31,54 @@ export type SplitOutcome =
 export function shedOutcome(): SplitOutcome {
   return { kind: "failed", reason: "busy", retried: false, shed: "backlog" };
 }
+
+/** A failed try of a piece, as its run's outcome reads it. */
+type PieceFailure = Readonly<{ reason: "timeout" | "throttled" | "error"; error: unknown }>;
+
+/** A run whose piece is out of tries, or `stopped` before its next one. */
+export function failedRun({
+  run,
+  failures,
+  stopped,
+}: {
+  run: Readonly<{ retried: boolean }>;
+  failures: readonly PieceFailure[];
+  stopped?: "busy" | "breaker_open";
+}): SplitOutcome {
+  const [first] = failures;
+  const last = stopped ?? failures.at(-1)?.reason;
+  return {
+    kind: "failed",
+    reason: first?.reason ?? stopped ?? "error",
+    retried: run.retried,
+    ...(failures.length > 0 && run.retried && last ? { retryOutcome: last } : {}),
+    ...(first ? { error: first.error } : {}),
+  };
+}
+
+/** What a run had when its deadline passed. */
+type RunAtDeadline = Readonly<{
+  retried: boolean;
+  throttled: ReadonlySet<unknown>;
+  heldByBreaker: number;
+  dispatched: boolean;
+}>;
+
+/**
+ * What held a run back as its deadline passed: a full model, the breaker, the slots, or its own
+ * calls. A throttled piece is held by the full model until it is sent again, whether it waits,
+ * queues for a slot or meets the open breaker.
+ */
+export function outcomeAtDeadline(run: RunAtDeadline): SplitOutcome {
+  return { kind: "failed", reason: reasonAtDeadline(run), retried: run.retried, atDeadline: true };
+}
+
+function reasonAtDeadline({
+  throttled,
+  heldByBreaker,
+  dispatched,
+}: RunAtDeadline): SplitFailureReason {
+  if (throttled.size > 0) return "throttled";
+  if (heldByBreaker > 0) return "breaker_open";
+  return dispatched ? "timeout" : "busy";
+}
