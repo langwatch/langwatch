@@ -79,6 +79,34 @@ func TestSignatureOf_DisabledSkillIdsRecycleWorker(t *testing.T) {
 	}
 }
 
+// @scenario "A worker booted on a replaced Langy key is not reused"
+func TestSignature_VirtualKeyChangeRecyclesWorker(t *testing.T) {
+	base := SignatureOf("project-1", "user-1", "m", nil, nil, nil, "")
+	old := base.WithLLMVirtualKeyHash(LLMVirtualKeyHash("vk-revoked"))
+
+	if base.WithLLMVirtualKeyHash(LLMVirtualKeyHash("vk-revoked")) != old {
+		t.Errorf("the same virtual key must produce the same signature")
+	}
+	if base.WithLLMVirtualKeyHash(LLMVirtualKeyHash("vk-fresh")) == old {
+		t.Errorf("a replaced virtual key must alter the signature")
+	}
+	if strings.Contains(old.LLMVirtualKeyHash, "vk-revoked") {
+		t.Errorf("the signature must carry a hash, never the key")
+	}
+}
+
+// The control plane computes the same digest for the probe
+// (langy-turn-shared.service.ts); this pins the vector both sides assert.
+func TestLLMVirtualKeyHash_IsSHA256Hex(t *testing.T) {
+	const want = "8c8a08e2f3ac24b0cc61fd46af7f938184f0f3de3b83a60cbcdfefcd052951b3"
+	if got := LLMVirtualKeyHash("vk-stored"); got != want {
+		t.Errorf("LLMVirtualKeyHash(%q) = %q, want %q", "vk-stored", got, want)
+	}
+	if got := LLMVirtualKeyHash(""); got != "" {
+		t.Errorf("an absent key must hash to empty, got %q", got)
+	}
+}
+
 func TestSignatureOf_BindsWorkerToProjectAndActor(t *testing.T) {
 	base := SignatureOf("project-1", "user-a", "model", nil, nil, nil, "")
 	if SignatureOf("project-2", "user-a", "model", nil, nil, nil, "") == base {

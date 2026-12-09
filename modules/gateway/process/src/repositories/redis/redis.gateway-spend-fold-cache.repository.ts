@@ -1,4 +1,8 @@
-import { type FoldProjectionStore, RedisCachedFoldStore } from "@langwatch/eventing";
+import {
+  createTenantId,
+  type FoldProjectionStore,
+  RedisCachedFoldStore,
+} from "@langwatch/eventing";
 import type { RedisConnection } from "@langwatch/redis-client";
 
 import type { GatewaySpendFoldCacheRepository } from "../gateway-spend-fold-cache.repository.ts";
@@ -28,5 +32,27 @@ export class RedisGatewaySpendFoldCacheRepository implements GatewaySpendFoldCac
       keyPrefix: GATEWAY_SPEND_FOLD_CACHE_KEY_PREFIX,
       ttlSeconds: this.ttlSeconds,
     });
+  }
+
+  /** Deletes through the cache over a store that holds nothing, so both share one key format. */
+  async evict({
+    tenantId,
+    gatewayRequestIds,
+  }: {
+    tenantId: string;
+    gatewayRequestIds: readonly string[];
+  }): Promise<void> {
+    const entries = new RedisCachedFoldStore<never>(
+      {
+        get: async () => ({ kind: "empty" }),
+        store: async () => {},
+        delete: async () => {},
+      },
+      this.redis,
+      { keyPrefix: GATEWAY_SPEND_FOLD_CACHE_KEY_PREFIX, ttlSeconds: this.ttlSeconds },
+    );
+    for (const aggregateId of gatewayRequestIds) {
+      await entries.delete(aggregateId, { aggregateId, tenantId: createTenantId(tenantId) });
+    }
   }
 }

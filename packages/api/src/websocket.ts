@@ -491,6 +491,11 @@ function requestOf(request: IncomingMessage): Request {
   return new Request(new URL(request.url ?? "/", "http://localhost"), { headers });
 }
 
+/** What the upgrade router asks of `RequestTargetScope`, typed here so it loads no policy file. */
+type UpgradeTargetScope = Readonly<{
+  refusesUpgrade(upgrade: { request: IncomingMessage; socket: Duplex }): boolean;
+}>;
+
 /**
  * The process's one upgrade listener, routed by path: every installed module's
  * protocol mounts here, and an upgrade for any other path is answered 404.
@@ -499,6 +504,7 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   readonly #handlers = new Map<string, UpgradeHandler>();
   readonly #closers: (() => Promise<void>)[] = [];
   #door: RestIdentity | null = null;
+  #targetScope: UpgradeTargetScope | null = null;
 
   static create(): WebSocketHost {
     return new WebSocketHost();
@@ -511,6 +517,13 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   /** The door every doored protocol asks at upgrade; the api process opens it before mounting. */
   withDoor(door: Pick<ApiDoor, "identities">): this {
     this.#door = door.identities.project;
+
+    return this;
+  }
+
+  /** What a raw upgrade target may reach, asked before the path is parsed (ADR-225). */
+  withTargetScope(scope: UpgradeTargetScope): this {
+    this.#targetScope = scope;
 
     return this;
   }
@@ -543,6 +556,7 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   }
 
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
+    if (this.#targetScope?.refusesUpgrade({ request, socket })) return;
     const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
     const handler = this.#handlers.get(pathname);
 

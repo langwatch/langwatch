@@ -35,6 +35,6 @@ None: instant-eval-judge declares no peers.
 
 ## Who depends on instant-eval-judge
 
-[evaluation](../evaluation/README.md), [scenario](../scenario/README.md) (as a peer).
+[evaluation](../evaluation/README.md), [gateway](../gateway/README.md), [scenario](../scenario/README.md) (as a peer).
 
 <!-- readme:generated:end -->

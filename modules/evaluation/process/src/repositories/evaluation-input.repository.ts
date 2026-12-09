@@ -11,6 +11,9 @@ export interface EvaluationInputRepository {
 
   /** Reads the object a marker names; a key that is not this tenant's answers absent. */
   read(input: { tenantId: string; key: string }): Promise<StoredEvaluationInput>;
+
+  /** Removes the object a marker names; an absent object or another tenant's key is a no-op. */
+  remove(input: { tenantId: string; key: string }): Promise<void>;
 }
 
 /** A stored input's bytes, or that no object answers the key. */

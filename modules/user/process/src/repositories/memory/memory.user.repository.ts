@@ -1,4 +1,6 @@
+import type { LedgerActor } from "@langwatch/authorization";
 import { generate } from "@langwatch/ksuid";
+import { inboxOf } from "@langwatch/organization-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 import {
   EmailAlreadyRegisteredError,
@@ -27,8 +29,10 @@ import {
   type UserCodeAccessPreference,
   type UserAccountOnDomain,
   type UserUsageCount,
+  type InboxHolder,
 } from "@langwatch/user-contract";
 
+import { createdByOf } from "../../rules/user-created-by.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -235,6 +239,22 @@ export class MemoryUserRepository implements UserRepository {
       .map((row) => userProfileSchema.parse(profileOf(row)));
   }
 
+  async findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
+    return this.#database
+      .rows()
+      .toSorted(
+        (a, b) =>
+          a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds || a.id.localeCompare(b.id),
+      )
+      .flatMap((row) => {
+        if (row.email === null) return [];
+        const held = inboxOf({ email: row.email });
+        return held.kind === "inbox" && held.inbox === input.inbox
+          ? [{ userId: row.id, email: row.email, createdBy: row.createdBy ?? null }]
+          : [];
+      });
+  }
+
   async findByEmailAnyCase(email: string): Promise<UserProfile[]> {
     const wanted = email.toLowerCase();
 
@@ -249,8 +269,13 @@ export class MemoryUserRepository implements UserRepository {
     if (this.#database.usersWithEmail(input.email).length > 0) {
       throw new EmailAlreadyRegisteredError();
     }
-    const row = this.#insertUser({ name: input.name, email: input.email, emailVerified: false });
-    await this.#appendMintFacts({ row });
+    const row = this.#insertUser({
+      name: input.name,
+      email: input.email,
+      emailVerified: false,
+      createdBy: input.actor ? createdByOf({ actor: input.actor }) : null,
+    });
+    await this.#appendMintFacts({ row, actor: input.actor });
 
     return userProfileSchema.parse(profileOf(row));
   }
@@ -568,11 +593,18 @@ export class MemoryUserRepository implements UserRepository {
   async #appendMintFacts({
     row,
     registration,
+    actor,
   }: {
     row: MemoryUserRow;
     registration?: { accountId: string; createdAtMs: number; email: string };
+    actor?: LedgerActor;
   }): Promise<void> {
-    const fact = { tenantId: row.id, userId: row.id, occurredAt: row.createdAt.epochMilliseconds };
+    const fact = {
+      tenantId: row.id,
+      userId: row.id,
+      occurredAt: row.createdAt.epochMilliseconds,
+      ...(actor ? { actor } : {}),
+    };
     await this.#database.appendFacts({
       userId: row.id,
       intents: [
@@ -588,6 +620,7 @@ export class MemoryUserRepository implements UserRepository {
     name: string | null;
     email: string;
     emailVerified: boolean;
+    createdBy?: string | null;
   }): MemoryUserRow {
     const stamp = nowInstant();
     const row: MemoryUserRow = {
@@ -607,6 +640,7 @@ export class MemoryUserRepository implements UserRepository {
       twoFactorEnabled: false,
       joinOfferDismissedDomains: [],
       notificationPreferences: {},
+      createdBy: input.createdBy ?? null,
     };
     this.#database.writeUser(row);
 

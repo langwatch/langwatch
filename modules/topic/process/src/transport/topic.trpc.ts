@@ -56,6 +56,7 @@ export const topicTrpcTransport: TrpcRouterDeclaration<TopicBrowserApi, typeof t
     .handle(async ({ app, input }) => app.topics().getClusteringRunHistoryPage(input))
 
     .procedure("triggerTopicClustering")
+    .spends()
     .refusedOnAggregate()
     .withPermission("project:update")
     .handle(({ app, input, actor }) =>

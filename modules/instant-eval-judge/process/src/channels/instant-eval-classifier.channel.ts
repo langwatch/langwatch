@@ -22,6 +22,8 @@ export interface InstantEvalClassifyRequest {
   readonly questions: readonly InstantEvalQuestion[];
   /** Paces each send; the service owns it, over the module's own buckets. */
   readonly limiter: InstantEvalRateLimiter;
+  /** False: a failed send is recorded as saying nothing, so this caller never opens the breaker. */
+  readonly countsTowardBreaker?: boolean;
 }
 
 export interface InstantEvalClassifierChannel {
