@@ -46,6 +46,7 @@ const state: SignUpCardState = {
     counts: { "b labs": { seriesCount: 4, at: 2 } },
   },
   userId: B.userId,
+  openedFor: B.userId,
   lines: [
     { key: "a-allowed", at: 1, words: "Allowed" },
     { key: "organisation:org_b", at: 2, words: "Company B Labs" },

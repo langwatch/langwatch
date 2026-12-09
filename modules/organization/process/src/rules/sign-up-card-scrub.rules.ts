@@ -174,6 +174,7 @@ function stateWithout({
     ...(state.links ? { links: linksWithout({ links: state.links, userId }) } : {}),
     email: swap(state.email),
     userId: state.userId === userId ? (remaining[0] ?? null) : state.userId,
+    ...(state.openedFor === userId ? { openedFor: null } : {}),
     company: companyWithout({ company: state.company, gone: goneNames }),
     lines: state.lines.filter((line) => !gone.has(line.key)),
     // Applied, so an event of the account still queued folds as nothing (its details are gone).

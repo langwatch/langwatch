@@ -6,6 +6,15 @@ import type { SignUpCardNoticeProps } from "@langwatch/internal-slack";
 
 import type { SignUpCardState } from "./sign-up-card-state.rules.ts";
 
+/** The account the Ops button acts on: one, or none. */
+function opsAccountsOf({ state }: { state: SignUpCardState }): string[] {
+  const { verdict } = state;
+  const opened = state.openedFor === undefined ? state.userId : state.openedFor;
+  const owned = verdict?.screeningId === undefined ? state.userId : null;
+  const account = verdict ? (verdict.userId ?? owned) : opened;
+  return account === null ? [] : [account];
+}
+
 /** What the card template draws from the state. */
 export function cardNoticeProps({
   state,
@@ -24,10 +33,10 @@ export function cardNoticeProps({
       ? { name: state.company.name, seriesCount: state.company.seriesCount }
       : null,
     aliasTries,
-    // The verdict's own account. A screening's verdict no link named yet has none: on a shared
-    // inbox the card's first account may be another person's (ADR-228 v4).
-    userId:
-      state.verdict?.userId ?? (state.verdict?.screeningId === undefined ? state.userId : null),
+    // The verdict's own account, else the account of the event that opened a verdict-less card.
+    // A screening's verdict no link named yet has none: on a shared inbox the card's first
+    // account may be another person's (ADR-228 v4). A state folded before `openedFor` keeps its.
+    userId: opsAccountsOf({ state })[0] ?? null,
     appUrl,
   };
 }

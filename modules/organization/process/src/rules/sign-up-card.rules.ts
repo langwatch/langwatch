@@ -299,6 +299,8 @@ export function applyCardEvent({
       ...folded,
       announcement,
       ...(turned ? { announcedAt: foldedAt, announcedBy: event.eventKey } : {}),
+      // Opened with no verdict (a join): the opening event's account, never the first linked one.
+      ...(turned && folded.verdict === null ? { openedFor: event.details.userId ?? null } : {}),
     },
     changed: true,
   };

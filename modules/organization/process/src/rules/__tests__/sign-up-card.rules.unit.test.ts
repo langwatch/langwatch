@@ -219,6 +219,26 @@ describe("applyCardEvent", () => {
     expect(after.lines.at(-1)?.words).toBe("Joined ACME");
   });
 
+  it("gives a card a join opened the joining account's Ops button, in either order", () => {
+    const linkedA = event({ eventKey: "linked:a", kind: "linked", userId: "user_a" });
+    const join = (userId?: string) =>
+      event({
+        eventKey: `joined:org_acme:${userId ?? "none"}`,
+        kind: "joined",
+        organizationId: "org_acme",
+        occurredAt: T0 + 9_000,
+        ...(userId ? { userId } : {}),
+        details: { email: JORDAN, organisationName: "ACME" },
+      });
+    const opsFor = (state: ReturnType<typeof fold>) =>
+      cardNoticeProps({ state: state!, appUrl: APP }).userId;
+
+    expect(opsFor(fold([linkedA, join("user_b")]))).toBe("user_b");
+    expect(opsFor(fold([join("user_b"), linkedA]))).toBe("user_b");
+    // A join naming no account: whose card it is stays open, so no Ops button.
+    expect(opsFor(fold([linkedA, join()]))).toBeNull();
+  });
+
   it("keeps an organisation event that arrives first, without showing the card yet", () => {
     const org = event({
       eventKey: "company:lw#",

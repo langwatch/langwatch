@@ -83,6 +83,8 @@ export const signUpCardStateSchema = z.object({
     })
     .nullable(),
   userId: z.string().nullable(),
+  /** The account of the event that opened a card with no verdict: its Ops button; null if none. */
+  openedFor: z.string().nullable().optional(),
   lines: z.array(z.object({ key: z.string(), at: z.number(), words: z.string() })),
   appliedKeys: z.array(z.string()),
   /** null not shown yet; `held` waits for the flood digest; `digest` went in one; `card` shown. */
