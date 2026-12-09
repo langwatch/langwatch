@@ -45,7 +45,7 @@ const egressRequestBudget = 10 * time.Second
 type egressProxy struct {
 	name     string
 	listener *net.UnixListener
-	dial     func(ctx context.Context, network, addr string) (net.Conn, error)
+	dial     dialFunc
 
 	mu    sync.Mutex
 	runs  map[string]*egressRun
@@ -91,23 +91,24 @@ func endpointAddress(endpoint string) (host, address string) {
 }
 
 // dialerFor routes the sandbox endpoint's own address through a policy that
-// admits it, and every other destination through the operator's.
-func dialerFor(opts Options) func(ctx context.Context, network, addr string) (net.Conn, error) {
+// admits it, every other destination through the operator's, and none to the
+// Lambda runtime API (runtimeAPI, "" off Lambda).
+func dialerFor(opts Options, runtimeAPI string) dialFunc {
 	general := httpblock.SafeDialer(egressPolicy(opts))
 	host, address := endpointAddress(opts.SandboxEndpoint)
 	if host == "" {
-		return general
+		return refuseRuntimeAPI(general, runtimeAPI)
 	}
 	endpoint := httpblock.SafeDialer(egressPolicy(opts, host))
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return refuseRuntimeAPI(func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if strings.EqualFold(addr, address) {
 			return endpoint(ctx, network, addr)
 		}
 		return general(ctx, network, addr)
-	}
+	}, runtimeAPI)
 }
 
-func newEgressProxy(opts Options) (*egressProxy, error) {
+func newEgressProxy(opts Options, runtimeAPI string) (*egressProxy, error) {
 	suffix, err := newRunToken()
 	if err != nil {
 		return nil, err
@@ -117,7 +118,7 @@ func newEgressProxy(opts Options) (*egressProxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("codeblock: egress proxy: %w", err)
 	}
-	proxy := &egressProxy{name: name, listener: listener, dial: dialerFor(opts), runs: map[string]*egressRun{}}
+	proxy := &egressProxy{name: name, listener: listener, dial: dialerFor(opts, runtimeAPI), runs: map[string]*egressRun{}}
 	go proxy.serve()
 	return proxy, nil
 }

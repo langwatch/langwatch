@@ -38,6 +38,7 @@ import { checkupTrpcTransport } from "#transport/checkup.trpc";
 import { opsBugReportRest } from "#transport/ops-bug-report.rest";
 import { opsBugReportTrpcTransport } from "#transport/ops-bug-report.trpc";
 import { opsClickHouseExplainRest } from "#transport/ops-clickhouse-explain.rest";
+import { opsPlusAddressDomainsTrpcTransport } from "#transport/ops-plus-address-domains.trpc";
 import { opsUpgradeTrpcTransport } from "#transport/ops-upgrade.trpc";
 import { opsTrpcTransport } from "#transport/ops.trpc";
 
@@ -58,6 +59,7 @@ export const opsProcessModule: PublishedProcessModule<"ops", OpsApi, OpsServerCo
       opsTrpcTransport,
       opsUpgradeTrpcTransport,
       opsBugReportTrpcTransport,
+      opsPlusAddressDomainsTrpcTransport,
       checkupTrpcTransport,
       checkupRest,
     )

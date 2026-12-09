@@ -8,9 +8,11 @@ import { SPAN_ANALYTICS_REPLAY_STEP_ID } from "../../rules/trace-widget-columns.
 import { ClickHouseTraceAttributeSpendRepository } from "../clickhouse/clickhouse.trace-attribute-spend.repository.ts";
 import { ClickHouseTraceAttributedRollupRepository } from "../clickhouse/clickhouse.trace-attributed-rollup.repository.ts";
 import { ClickHouseTraceClusteringSampleRepository } from "../clickhouse/clickhouse.trace-clustering-sample.repository.ts";
+import { ClickHouseTraceErasureStorageRepository } from "../clickhouse/clickhouse.trace-erasure-storage.repository.ts";
 import { ClickHouseTraceIndexMaterialisationRepository } from "../clickhouse/clickhouse.trace-index-materialisation.repository.ts";
 import { MemberTraceClickHouseClientRepository } from "../clickhouse/clickhouse.trace-member-client.repository.ts";
 import { ClickHouseTraceModelSpendRepository } from "../clickhouse/clickhouse.trace-model-spend.repository.ts";
+import { ClickHouseTraceRemovalRepository } from "../clickhouse/clickhouse.trace-removal.repository.ts";
 import { LogRecordStorageClickHouseRepository } from "../clickhouse/log-record-storage.repository.ts";
 import { SessionGroupsClickHouseRepository } from "../clickhouse/session-groups.repository.ts";
 import { SpanAnalyticsClickHouseRepository } from "../clickhouse/span-analytics.repository.ts";
@@ -35,6 +37,7 @@ import { PrismaSpanAnalyticsFloorRepository } from "./prisma.span-analytics-floo
 import { PrismaTraceAnnotationScoresRepository } from "./prisma.trace-annotation-scores.repository.ts";
 import { PrismaTraceAnnotationsRepository } from "./prisma.trace-annotations.repository.ts";
 import { PrismaTraceEditOverlayRepository } from "./prisma.trace-edit-overlay.repository.ts";
+import { PrismaTraceErasureRequestRepository } from "./prisma.trace-erasure-request.repository.ts";
 import { PrismaTraceIngestSourceBillingRepository } from "./prisma.trace-ingest-source-billing.repository.ts";
 import { PrismaTracePlanLimitRefusalsRepository } from "./prisma.trace-plan-limit-refusals.repository.ts";
 import { PrismaTraceTopicNamesRepository } from "./prisma.trace-topic-names.repository.ts";
@@ -71,6 +74,9 @@ export class PostgresTraceRepositories {
 
     return {
       editOverlay: PrismaTraceEditOverlayRepository.create(members.prisma),
+      removals: ClickHouseTraceRemovalRepository.create(members.clickhouse),
+      erasureStorage: ClickHouseTraceErasureStorageRepository.create(members.clickhouse),
+      erasureRequests: PrismaTraceErasureRequestRepository.create(members.prisma),
       ingestSourceBilling: PrismaTraceIngestSourceBillingRepository.create({
         prisma: members.prisma,
       }),

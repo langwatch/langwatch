@@ -153,6 +153,13 @@ Feature: Platform MCP tools for evaluators and model providers
     And all API key values are masked
 
   @unit
+  Scenario: Provider lists say when each stored row was last saved
+    Given a stored provider row last saved at 2026-12-04T17:18:09.123Z
+    When I send a GET request to /api/model-providers or /api/model-providers/organization
+    Then that row carries updatedAt "2026-12-04T17:18:09.123Z"
+    And a registry default with no stored row carries no updatedAt
+
+  @unit
   Scenario: An API key saves an organization-level provider's credentials
     Given an API key that holds organization:manage at its organization
     When I send a PUT request to /api/model-providers/organization/bedrock with customKeys

@@ -8,6 +8,10 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 import { REMEDIATION_CODES, type RemediationCode, remediation } from "@langwatch/handled-error";
+import {
+  parseHandledError,
+  toCliErrorDocument,
+} from "@langwatch/handled-error/langwatch-handled-error";
 import { isTipForPeople } from "@langwatch/handled-error/presentation";
 import { describe, expect, it } from "vitest";
 
@@ -164,6 +168,24 @@ describe("presentLangyToolError", () => {
       );
       expect(presentation.message).toBe("This action isn't available to you in this project.");
       expect(presentation.message).not.toContain("API key");
+    });
+  });
+
+  describe("given a 403 the platform did not explain", () => {
+    const unexplained = JSON.stringify(
+      toCliErrorDocument(parseHandledError({ status: 403, body: "<html>Forbidden</html>" })),
+    );
+
+    /** @scenario "A refusal the platform did not explain reads as missing access" */
+    it("says the access does not cover it and never tells the reader to sign in", () => {
+      const presentation = present(unexplained);
+      const shown = [presentation.message, presentation.detail, ...(presentation.tips ?? [])].join(
+        " ",
+      );
+
+      expect(presentation.code).toBe("forbidden");
+      expect(presentation.message).toBe("This action isn't available to you in this project.");
+      expect(shown).not.toMatch(/log ?in|sign in|internal error/i);
     });
   });
 

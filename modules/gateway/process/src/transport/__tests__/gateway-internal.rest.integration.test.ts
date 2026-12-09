@@ -27,6 +27,7 @@ import { GatewayGuardrailEvaluationService } from "../../services/gateway-guardr
 import type { GatewaySpendCommandSender } from "../../services/gateway-internal-protocol.service.ts";
 import { gatewayInternalRest } from "../gateway-internal.rest.ts";
 import {
+  memoryAuditTrail,
   mountGatewayInternalRest,
   signedGatewayRequest,
 } from "./support/gateway-internal-rest.harness.ts";
@@ -262,6 +263,39 @@ describe("the gateway internal control plane", () => {
       expect(commands.admitSpend.send).not.toHaveBeenCalled();
       expect(commands.failSpend.send).not.toHaveBeenCalled();
     });
+
+    /** @scenario "a spend batch writes an audit row naming the gateway node" */
+    it("writes an audit row naming the gateway node", async () => {
+      const audit = memoryAuditTrail();
+      const app = mountGatewayInternalRest(
+        {
+          store: {} as GatewayInternalStoreRepository,
+          projects: createApiFixture<ProjectApi>({}, "ProjectApi"),
+          spend: {
+            commands: testSpendCommandSenders(),
+            rating: ModelCatalogGatewaySpendRatingService.create(),
+          },
+        },
+        { audit },
+      );
+
+      const response = await app.request(
+        signedGatewayRequest({
+          method: "POST",
+          path: "/api/internal/gateway/spend-commands",
+          body: drainedOutcome,
+          headers: { "X-LangWatch-Gateway-Node": "gw-node-1" },
+        }),
+      );
+
+      expect(response.status).toBe(200);
+      expect(audit.rows).toHaveLength(1);
+      expect(audit.rows[0]).toMatchObject({
+        action: "gatewayInternal.spendCommands",
+        actorId: null,
+        internal: { secretName: "gateway-internal", callerNode: "gw-node-1" },
+      });
+    });
   });
 
   describe("given a process that registered no spend pipeline", () => {
@@ -388,6 +422,42 @@ describe("the gateway internal control plane", () => {
           body: { provider_row_id: "mp_codex" },
         }),
       );
+
+    /** @scenario "a Codex refresh writes an audit row naming the gateway node" */
+    it("writes an audit row naming the gateway node", async () => {
+      const audit = memoryAuditTrail();
+      const response = await mountGatewayInternalRest(
+        {
+          modelProviders: {
+            refreshCodexForGateway: vi.fn(async () => ({
+              status: "refreshed" as const,
+              accessToken: "access-1",
+              accountId: "account-1",
+            })),
+          },
+        },
+        { audit },
+      ).request(
+        signedGatewayRequest({
+          method: "POST",
+          path: "/api/internal/gateway/codex/refresh",
+          body: { provider_row_id: "mp_codex" },
+          headers: { "X-LangWatch-Gateway-Node": "gw-node-1" },
+        }),
+      );
+
+      expect(response.status).toBe(200);
+      expect(audit.rows).toEqual([
+        expect.objectContaining({
+          action: "gatewayInternal.codexRefresh",
+          internal: {
+            type: "internalSecret",
+            secretName: "gateway-internal",
+            callerNode: "gw-node-1",
+          },
+        }),
+      ]);
+    });
 
     it("answers the refreshed session model provider holds for the row", async () => {
       const response = await refreshOf({

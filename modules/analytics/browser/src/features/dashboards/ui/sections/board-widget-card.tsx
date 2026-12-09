@@ -4,6 +4,12 @@
  * Ask Langy also opens the widget in a dialog Langy stays usable above (AC121b).
  */
 
+import {
+  catalogueWidgetActions,
+  type WidgetAction,
+  type WidgetButtonAction,
+  type WidgetClickAction,
+} from "@langwatch/analytics-catalogue";
 import type { ChartAskSubject } from "@langwatch/analytics-contract/chart-frame-protocol";
 import { useContext, useState } from "react";
 
@@ -15,12 +21,8 @@ import { DashboardWidgetFrameOverWindow } from "../../../dashboard-widget/ui/sec
 import { useWidgetClipboard } from "../../behavior/use-widget-clipboard.ts";
 import { useWidgetCsvExport } from "../../behavior/use-widget-csv-export.ts";
 import { useWidgetViewed } from "../../behavior/use-widget-viewed.ts";
-import { catalogueWidgetActions } from "../../catalogue/index.ts";
 import {
   shownWidgetButtons,
-  type WidgetAction,
-  type WidgetButtonAction,
-  type WidgetClickAction,
   type WidgetSetup,
   widgetClickFor,
 } from "../../langy/model/board-langy.ts";
