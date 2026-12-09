@@ -48,6 +48,10 @@ class NoopCodingAgentProjectionPersistence extends CodingAgentProjectionPersiste
   appendSessionEvents(): Promise<void> {
     return Promise.resolve();
   }
+
+  deleteSession(): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 class TestTraceCanonicalisationService extends TraceCanonicalisationService {

@@ -26,6 +26,7 @@ import {
 import { nowInstant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import { capRunHooks } from "../rules/scenario-run-hooks.rules.ts";
 import type { ScenarioCreationCapService } from "./scenario-creation-cap.service.ts";
 
 const logger = createLogger("langwatch:scenario-events");
@@ -296,6 +297,8 @@ export class ScenarioEventService {
           : undefined,
         status: event.status,
       });
+    } else if (event.type === ScenarioEventType.HOOKS_RECORDED) {
+      await this.#simulations.recordHooks({ ...base, hooks: capRunHooks(event.hooks) });
     }
   }
 

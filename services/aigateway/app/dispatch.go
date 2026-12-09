@@ -146,6 +146,9 @@ func (a *App) candidateChain(ctx context.Context, call *pipeline.Call) ([]domain
 	if err := refuseUnentitledManagedModels(ctx, call.Bundle); err != nil {
 		return nil, err
 	}
+	if err := refuseLangWatchModelsKey(ctx, call.Bundle, call.Request.Model); err != nil {
+		return nil, err
+	}
 	creds, err := routableChain(ctx, call.Bundle, call.Request)
 	if err != nil {
 		return nil, err

@@ -188,3 +188,11 @@ export function foldFallbacks({
     organizations: affected,
   };
 }
+
+const MOST_FIRST_CEILING = 1_000_000_000;
+
+/** A page key that sorts the largest count first, then by id, for `pageOf`'s key order. */
+export function mostFirstKey({ count, id }: { count: number; id: string }): string {
+  const inverted = Math.max(0, MOST_FIRST_CEILING - count);
+  return `${String(inverted).padStart(10, "0")}:${id}`;
+}

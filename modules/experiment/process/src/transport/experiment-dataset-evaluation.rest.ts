@@ -61,6 +61,7 @@ export const experimentDatasetEvaluationRest = defineRestRouter(ExperimentApi)
 
   .post("/api/dataset/evaluate", "postApiDatasetEvaluate")
   .spends()
+  .runsCode()
   .keepsRecords()
   .withSharedPath(DATASET_NAMESPACE)
   .withInput(z.looseObject({}), { mediaType: PRODUCES_JSON, mismatch: "malformed_request" })

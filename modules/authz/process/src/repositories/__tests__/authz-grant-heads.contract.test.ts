@@ -647,6 +647,122 @@ describe.each(backends)("given the grant heads on the $name backend", (backend) 
     });
   });
 
+  describe.skipIf(backend.skip)("when a key's role is edited and its create folds again", () => {
+    /** @scenario "A late copy of a key's create never overwrites a later edit" */
+    it("keeps the edit, as the copy carries the key's creation time", async () => {
+      const heads = await open();
+      const projection = heads.repositories.grantProjection;
+      const roleId = id("apikey");
+      const created = {
+        id: roleId,
+        organizationId: heads.organizationId,
+        name: roleId,
+        description: null,
+        permissions: ["traces:view"],
+        kind: "system_api_key",
+        occurredAt: at(T0),
+      };
+      const edited = { ...created, permissions: ["traces:share"], occurredAt: at(T0 + 60_000) };
+
+      await projection.append({ kind: "role.upsert", row: created }, CONTEXT);
+      await projection.append({ kind: "role.upsert", row: edited }, CONTEXT);
+      await projection.append({ kind: "role.upsert", row: created }, CONTEXT);
+
+      expect(await heads.role(roleId)).toEqual({
+        name: roleId,
+        permissions: ["traces:share"],
+        deleted: false,
+      });
+    });
+  });
+
+  describe.skipIf(backend.skip)("when an API key's own role is deleted ahead of its fold", () => {
+    const deletedAt = at(T0 + 100);
+    const seedRole = async ({
+      heads,
+      kind,
+      occurredAt,
+    }: {
+      heads: HeadsFixture;
+      kind: string;
+      occurredAt: Instant;
+    }) => {
+      const roleId = id("role");
+      await heads.repositories.grantProjection.append(
+        {
+          kind: "role.upsert",
+          row: {
+            id: roleId,
+            organizationId: heads.organizationId,
+            name: roleId,
+            description: null,
+            permissions: ["traces:view"],
+            kind,
+            occurredAt,
+          },
+        },
+        CONTEXT,
+      );
+      return roleId;
+    };
+
+    it("marks the key's role deleted when it is no newer than the deletion", async () => {
+      const heads = await open();
+      const roleId = await seedRole({ heads, kind: "system_api_key", occurredAt: at(T0) });
+
+      await heads.repositories.revocation.enforceApiKeyRoleDeletion({
+        organizationId: heads.organizationId,
+        roleId,
+        deletedAt,
+      });
+
+      expect(await heads.role(roleId)).toMatchObject({ deleted: true });
+    });
+
+    it("leaves a custom role alone", async () => {
+      const heads = await open();
+      const roleId = await seedRole({ heads, kind: "custom", occurredAt: at(T0) });
+
+      await heads.repositories.revocation.enforceApiKeyRoleDeletion({
+        organizationId: heads.organizationId,
+        roleId,
+        deletedAt,
+      });
+
+      expect(await heads.role(roleId)).toMatchObject({ deleted: false });
+    });
+
+    it("leaves the key's role alone when the call names another organization", async () => {
+      const heads = await open();
+      const roleId = await seedRole({ heads, kind: "system_api_key", occurredAt: at(T0) });
+
+      await heads.repositories.revocation.enforceApiKeyRoleDeletion({
+        organizationId: id("org"),
+        roleId,
+        deletedAt,
+      });
+
+      expect(await heads.role(roleId)).toMatchObject({ deleted: false });
+    });
+
+    it("leaves the key's role alone when it is newer than the deletion", async () => {
+      const heads = await open();
+      const roleId = await seedRole({
+        heads,
+        kind: "system_api_key",
+        occurredAt: at(T0 + 200),
+      });
+
+      await heads.repositories.revocation.enforceApiKeyRoleDeletion({
+        organizationId: heads.organizationId,
+        roleId,
+        deletedAt,
+      });
+
+      expect(await heads.role(roleId)).toMatchObject({ deleted: false });
+    });
+  });
+
   describe.skipIf(backend.skip)("when a grant names a custom role no compat row holds", () => {
     it("lands the grant and its compat binding, as no foreign key is enforced", async () => {
       const heads = await open();
