@@ -9,7 +9,7 @@ import { beforeEach } from "vitest";
 import { MemoryBlockedSignUpChannel } from "../../../channels/memory/memory.blocked-sign-up.channel.ts";
 import { MemorySignUpCardChannel } from "../../../channels/memory/memory.sign-up-card.channel.ts";
 import type { RecordSignUpCardEventCommandData } from "../../../eventing/sign-up-card.events.ts";
-import { MemorySignUpCardRepository } from "../../../repositories/memory/memory.sign-up-card.repository.ts";
+import { FaultySignUpCardStore } from "../../../repositories/memory/__tests__/support/faulty-sign-up-card-store.ts";
 import { SignUpCardService, type SignUpCardRecord } from "../../sign-up-card.service.ts";
 
 export const START = Temporal.Instant.from("2026-12-08T17:15:00Z");
@@ -64,7 +64,7 @@ export const companyHeld: SignUpCardRecord = {
 
 /** The stores, channels, clock and service one test works with; reset before each test. */
 export type CardWorld = {
-  cards: MemorySignUpCardRepository;
+  cards: FaultySignUpCardStore;
   channel: MemorySignUpCardChannel;
   blocked: MemoryBlockedSignUpChannel;
   sent: RecordSignUpCardEventCommandData[];
@@ -125,7 +125,7 @@ export function cardWorld(): CardWorld {
   } as CardWorld;
 
   beforeEach(() => {
-    world.cards = MemorySignUpCardRepository.create();
+    world.cards = FaultySignUpCardStore.create();
     world.channel = MemorySignUpCardChannel.create({ now: () => world.now });
     world.blocked = MemoryBlockedSignUpChannel.create();
     world.sent = [];

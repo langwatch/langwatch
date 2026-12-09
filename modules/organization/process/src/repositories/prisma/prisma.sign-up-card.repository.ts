@@ -6,11 +6,10 @@ import { type Instant, toDate } from "@langwatch/time";
 import type { SignUpCardDetails, SignUpCardState } from "../../rules/sign-up-card-state.rules.ts";
 import { detailsAfter, erasedInboxOf, isRefusal } from "../../rules/sign-up-card.rules.ts";
 import type { SignUpCardRepository, SignUpCardRow } from "../sign-up-card.repository.ts";
-import { eraseCards } from "./prisma.sign-up-card-erasure.store.ts";
+import { eraseCards, keepErasedLeftovers } from "./prisma.sign-up-card-erasure.store.ts";
 import { findUnsentEvents, mergeUnsent } from "./prisma.sign-up-card-unsent.store.ts";
 import {
   detailsSchema,
-  erasedPostSchema,
   indexedColumnsOf,
   json,
   REFUSAL_VERDICTS,
@@ -51,11 +50,11 @@ async function mergeDetails({
     : 0;
   if (refused > 0) return "refused";
   const next = detailsAfter({ kept: merged[eventKey], details });
-  if (next === null) return "kept";
+  if (!next.changed) return "kept";
   const { count } = await transaction.signUpCard.updateMany({
     where: { cardKey, updatedAt: card.updatedAt, erasedAt: null },
     data: {
-      details: json({ ...merged, [eventKey]: next }),
+      details: json({ ...merged, [eventKey]: next.details }),
       // The account, at once: erasure finds the card by it before the card's lane runs.
       ...(userId && !card.userIds.includes(userId) ? { userIds: { push: userId } } : {}),
     },
@@ -184,20 +183,7 @@ export class PrismaSignUpCardRepository
     cardKey: string;
     refs: readonly { channel: string; ts: string }[];
   }): Promise<void> {
-    const card = await this.prisma.signUpCard.findFirst({
-      where: { cardKey, erasedAt: { not: null } },
-      select: { erasedPost: true },
-    });
-    if (!card) return;
-    const kept = erasedPostSchema.catch(null).parse(card.erasedPost);
-    const erasedPost = {
-      search: kept?.search ?? null,
-      leftovers: [...(kept?.leftovers ?? []), ...refs],
-    };
-    await this.prisma.signUpCard.updateMany({
-      where: { cardKey, erasedAt: { not: null } },
-      data: { erasedPost: json(erasedPost) },
-    });
+    await keepErasedLeftovers({ prisma: this.prisma, cardKey, refs });
   }
 
   async clearErasedPost({ cardKey }: { cardKey: string }): Promise<void> {

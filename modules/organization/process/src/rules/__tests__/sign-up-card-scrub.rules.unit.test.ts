@@ -147,7 +147,7 @@ describe("scrubAccount", () => {
     });
   });
 
-  describe("what the remaining account's card shows", () => {
+  describe("when the erased account brought what the card showed", () => {
     /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
     it("shows the remaining account's company when the erased one's was on the chip", () => {
       const scrubbed = scrubAccount({

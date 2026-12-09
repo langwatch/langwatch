@@ -12,6 +12,7 @@ import { scrubAccount, type ScrubOutcome } from "../../rules/sign-up-card-scrub.
 import { signUpCardStateSchema } from "../../rules/sign-up-card-state.rules.ts";
 import { erasedInboxOf } from "../../rules/sign-up-card.rules.ts";
 import {
+  erasedPostSchema,
   indexedColumnsOf,
   json,
   readableRows,
@@ -24,7 +25,7 @@ type Transaction = Pick<PrismaClient, "signUpCard">;
 /** The inbox an account's marker tombstone stands on: never a real inbox. */
 const accountMarkerOf = ({ userId }: { userId: string }): string => `account:${userId}`;
 
-export /** A tombstone: nothing about the person but the account id, from the moment of erasure. */
+/** A tombstone: nothing about the person but the account id, from the moment of erasure. */
 const tombstone = ({ inbox, at }: { inbox: string; at: Instant }) => ({
   inbox: erasedInboxOf({ inbox }),
   email: "",
@@ -174,4 +175,30 @@ export async function eraseCards({
     await transaction.signUpCard.deleteMany({ where: { inbox: { in: fresh }, erasedAt: null } });
   }
   return { erased: cards.length, scrubbedCardKeys };
+}
+
+/** Keeps on a tombstone the Slack messages its lane failed to remove, for the retry. */
+export async function keepErasedLeftovers({
+  prisma,
+  cardKey,
+  refs,
+}: {
+  prisma: Transaction;
+  cardKey: string;
+  refs: readonly { channel: string; ts: string }[];
+}): Promise<void> {
+  const card = await prisma.signUpCard.findFirst({
+    where: { cardKey, erasedAt: { not: null } },
+    select: { erasedPost: true },
+  });
+  if (!card) return;
+  const kept = erasedPostSchema.catch(null).parse(card.erasedPost);
+  const erasedPost = {
+    search: kept?.search ?? null,
+    leftovers: [...(kept?.leftovers ?? []), ...refs],
+  };
+  await prisma.signUpCard.updateMany({
+    where: { cardKey, erasedAt: { not: null } },
+    data: { erasedPost: json(erasedPost) },
+  });
 }

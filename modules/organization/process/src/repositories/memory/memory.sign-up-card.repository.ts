@@ -3,12 +3,10 @@ import type { Instant } from "@langwatch/time";
 
 import { erasedPostsOf } from "../../rules/sign-up-card-notice.rules.ts";
 import { scrubAccount } from "../../rules/sign-up-card-scrub.rules.ts";
-import {
-  type SignUpCardDetails,
-  type SignUpCardState,
-} from "../../rules/sign-up-card-state.rules.ts";
+import type { SignUpCardDetails, SignUpCardState } from "../../rules/sign-up-card-state.rules.ts";
 import { detailsAfter, erasedInboxOf, isRefusal } from "../../rules/sign-up-card.rules.ts";
 import { SignUpCardRepository, type SignUpCardRow } from "../sign-up-card.repository.ts";
+import { MemorySignUpCardUnsent } from "./memory.sign-up-card-unsent.store.ts";
 
 const blankRow = ({
   cardKey,
@@ -48,16 +46,9 @@ const linked = ({
 /** In-memory `SignUpCardRepository`, for tests and a memory-backed boot. */
 export class MemorySignUpCardRepository extends SignUpCardRepository {
   readonly rows = new Map<string, SignUpCardRow>();
-  /** A test sets it to make the next `save` throw once, as a crash after Slack's OK would. */
-  failNextSave = false;
-  /** A test sets it to make the save this many saves from now throw once. */
-  failSaveIn: number | null = null;
-  /** A test sets it to make each card read answer late, so two syncs at once would race. */
-  readDelayMs = 0;
-  /** Set, it runs once right after the next card read: a test's erasure while a lane runs. */
-  afterNextRead: (() => Promise<void>) | null = null;
 
-  private constructor() {
+  /** Protected: the card-lane tests' faulty store extends it. */
+  protected constructor() {
     super();
   }
 
@@ -114,17 +105,16 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     if (!row || row.erased) return false;
     if (details.userId !== undefined && this.#refuses({ userId: details.userId })) return false;
     const next = detailsAfter({ kept: row.details[eventKey], details });
-    if (next === null) return true;
+    if (!next.changed) return true;
     this.rows.set(cardKey, {
       ...row,
-      details: { ...row.details, [eventKey]: next },
+      details: { ...row.details, [eventKey]: next.details },
       userIds: linked({ userIds: row.userIds, userId: details.userId ?? null }),
     });
     return true;
   }
 
-  /** Unsent events by card, then by event key; a twin of the row's `unsent` column. */
-  readonly unsent = new Map<string, Map<string, SignUpCardEventRecordedData>>();
+  readonly #unsent = new MemorySignUpCardUnsent();
 
   async keepUnsent({
     cardKey,
@@ -137,9 +127,7 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
   }): Promise<void> {
     const row = this.rows.get(cardKey);
     if (!row || row.erased) return;
-    const kept = this.unsent.get(cardKey) ?? new Map<string, SignUpCardEventRecordedData>();
-    kept.set(eventKey, data);
-    this.unsent.set(cardKey, kept);
+    this.#unsent.keep({ cardKey, eventKey, data });
   }
 
   async findUnsent({
@@ -147,12 +135,10 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
   }: {
     limit: number;
   }): Promise<{ cardKey: string; eventKey: string; data: SignUpCardEventRecordedData }[]> {
-    return [...this.unsent.entries()]
-      .filter(([cardKey]) => this.rows.get(cardKey)?.erased === false)
-      .slice(0, limit)
-      .flatMap(([cardKey, kept]) =>
-        [...kept.entries()].map(([eventKey, data]) => ({ cardKey, eventKey, data })),
-      );
+    return this.#unsent.find({
+      limit,
+      live: (cardKey) => this.rows.get(cardKey)?.erased === false,
+    });
   }
 
   async keepLeftovers({
@@ -180,17 +166,11 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
   }
 
   async clearUnsent({ cardKey, eventKey }: { cardKey: string; eventKey: string }): Promise<void> {
-    const kept = this.unsent.get(cardKey);
-    kept?.delete(eventKey);
-    if (kept?.size === 0) this.unsent.delete(cardKey);
+    this.#unsent.clear({ cardKey, eventKey });
   }
 
   async findCard({ cardKey }: { cardKey: string }): Promise<SignUpCardRow[]> {
     const row = this.rows.get(cardKey);
-    if (this.readDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.readDelayMs));
-    const after = this.afterNextRead;
-    this.afterNextRead = null;
-    await after?.();
     return row ? [row] : [];
   }
 
@@ -203,14 +183,6 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     slackTs: string | null;
     scrubs: number;
   }): Promise<boolean> {
-    if (this.failSaveIn !== null && --this.failSaveIn === 0) {
-      this.failSaveIn = null;
-      this.failNextSave = true;
-    }
-    if (this.failNextSave) {
-      this.failNextSave = false;
-      throw new Error("save failed");
-    }
     const row = this.rows.get(input.cardKey);
     if (!row || row.erased) return false;
     if (row.scrubs !== input.scrubs) {
@@ -290,11 +262,11 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
         const { kind: _, ...scrubbed } = outcome;
         this.rows.set(key, { ...row, ...scrubbed, scrubs: row.scrubs + 1 });
         const cleanup = scrubbedEventOf({ cardKey: key });
-        this.unsent.set(key, new Map(this.unsent.get(key)).set(cleanup.eventKey, cleanup));
+        this.#unsent.keep({ cardKey: key, eventKey: cleanup.eventKey, data: cleanup });
         scrubbedCardKeys.push(key);
         continue;
       }
-      this.unsent.delete(key);
+      this.#unsent.drop({ cardKey: key });
       this.rows.set(key, {
         ...blankRow({ cardKey: key, inbox: erasedInboxOf({ inbox: row.inbox }), at }),
         // Only the erased account: the others on a shared card stay free to sign up.
@@ -348,7 +320,7 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     for (const [key, row] of this.rows) {
       if (row.createdAt.epochMilliseconds < before.epochMilliseconds) {
         this.rows.delete(key);
-        this.unsent.delete(key);
+        this.#unsent.drop({ cardKey: key });
         deleted++;
       }
     }

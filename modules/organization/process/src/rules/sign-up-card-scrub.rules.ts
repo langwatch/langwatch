@@ -8,7 +8,8 @@ import {
   type SignUpCardDetails,
   type SignUpCardState,
 } from "./sign-up-card-state.rules.ts";
-import { decisionOf, showsOver } from "./sign-up-card.rules.ts";
+import { decisionOf } from "./sign-up-card-verdict.rules.ts";
+import { showsOver } from "./sign-up-card.rules.ts";
 
 /** What the scrub reads of a live card. */
 export type CardForScrub = Readonly<{

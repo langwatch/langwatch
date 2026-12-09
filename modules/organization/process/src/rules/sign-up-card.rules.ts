@@ -9,18 +9,21 @@ import { inboxOf } from "@langwatch/organization-contract";
 
 import {
   blankCardState,
-  type Move,
   type SignUpCardDetails,
   type SignUpCardEvent,
   type SignUpCardState,
 } from "./sign-up-card-state.rules.ts";
 import {
-  type CardVerdict,
-  DOOR_WORDS,
-  REFUSAL_WORDS,
-  VERDICT_WORDS,
-} from "./sign-up-card-words.rules.ts";
-import { reasonOf } from "./sign-up-screening-reason.rules.ts";
+  boundBy,
+  isStaff,
+  later,
+  moveOf,
+  ownerOf,
+  type Verdict,
+  verdictMoveOf,
+  decidedByOf,
+} from "./sign-up-card-verdict.rules.ts";
+import { DOOR_WORDS, VERDICT_WORDS } from "./sign-up-card-words.rules.ts";
 
 /** A key that names a person's words without carrying them: for event keys and Slack metadata. */
 export function hashedKey(...parts: readonly string[]): string {
@@ -39,63 +42,6 @@ export function erasedInboxOf({ inbox }: { inbox: string }): string {
 export function cardInboxOf({ email }: { email: string }): string {
   const inbox = inboxOf({ email });
   return inbox.kind === "inbox" ? inbox.inbox : email.trim().toLowerCase();
-}
-
-/** Same moment: a review beats a company check, which beats a screening, which beats a refusal. */
-const RANK = { refused: 0, screened: 1, company: 2, review: 3 } as const;
-
-type Verdict = Readonly<{ word: CardVerdict; rank: number }>;
-/** An event that names no verdict leaves the card's as it was. */
-const UNCHANGED = { word: "unchanged" } as const;
-type VerdictMove = Verdict | typeof UNCHANGED;
-
-function screenedMove(event: SignUpCardEvent): VerdictMove {
-  if (event.decision === "allow") return { word: "allowed", rank: RANK.screened };
-  // Watch holds nobody, under review or not: unsure lets them in, a refusal only would be.
-  if (event.decision === "unsure") {
-    return { word: event.mode === "watch" ? "allowed" : "held", rank: RANK.screened };
-  }
-  if (event.decision !== "refuse") return UNCHANGED;
-  if (event.mode === "watch") return { word: "would_be_refused", rank: RANK.screened };
-  if (event.underReview) return { word: "held_red", rank: RANK.screened };
-  return { word: "refused", rank: RANK.screened };
-}
-
-const isStaff = (rank: number): boolean => rank === RANK.review;
-
-function verdictMoveOf(event: SignUpCardEvent): VerdictMove {
-  switch (event.kind) {
-    case "refused":
-      return { word: "refused", rank: RANK.refused };
-    case "screened":
-      return screenedMove(event);
-    case "company":
-      if (!event.underReview) return UNCHANGED;
-      // Watch holds nobody: a company refusal there only would be refused, unsure changes nothing.
-      if (event.mode === "watch") {
-        return event.decision === "refuse"
-          ? { word: "would_be_refused", rank: RANK.company }
-          : UNCHANGED;
-      }
-      return { word: event.decision === "refuse" ? "held_red" : "held", rank: RANK.company };
-    case "accepted":
-      return { word: "accepted", rank: RANK.review };
-    case "switched_off":
-      return { word: "switched_off", rank: RANK.review };
-    default:
-      return UNCHANGED;
-  }
-}
-
-function decidedByOf(event: SignUpCardEvent): SignUpCardState["decidedBy"] {
-  if (event.kind === "refused" && event.refusal) {
-    return { kind: "rule", words: REFUSAL_WORDS[event.refusal] };
-  }
-  if (event.decidedBy === "model" && event.modelRefuseProbability !== undefined) {
-    return { kind: "model", refuseProbability: event.modelRefuseProbability };
-  }
-  if (event.decidedBy === "series") return { kind: "series" };
-  return { kind: "rule", words: reasonOf(event.signalIds ?? []) };
 }
 
 function linesOf({
@@ -190,17 +136,6 @@ export function needsFloodCount({
 const emptyState = (event: SignUpCardEvent): SignUpCardState =>
   blankCardState({ email: event.details.email });
 
-/** A staff decision outranks any screening whatever its time; otherwise the later one wins. */
-type Moment = { at: number; rank: number; key?: string };
-
-/** Staff first, then time, then rank; a tie goes to the larger event key, not arrival order. */
-export const later = ({ candidate, current }: { candidate: Moment; current: Moment }): boolean => {
-  if (isStaff(candidate.rank) !== isStaff(current.rank)) return isStaff(candidate.rank);
-  if (candidate.at !== current.at) return candidate.at > current.at;
-  if (candidate.rank !== current.rank) return candidate.rank > current.rank;
-  return (candidate.key ?? "") >= (current.key ?? "");
-};
-
 /** Each door once, at its earliest own time, in that order whatever the delivery order. */
 function doorsAfter({
   before,
@@ -258,7 +193,7 @@ function companyAfter({
 
 type Named = { name: string; at: number };
 
-/** Whether the chip shows `one` over `than`: the later by its own time, a tie to the larger name. */
+/** Whether the chip shows `one` over `than`: the later by its own time, a tie to the larger. */
 export const showsOver = ({ one, than }: { one: Named; than: Named }): boolean =>
   one.at > than.at || (one.at === than.at && one.name > than.name);
 
@@ -276,86 +211,6 @@ function measuredLater({
 }): boolean {
   if (!kept || at > kept.at) return true;
   return at === kept.at && measured > kept.seriesCount;
-}
-
-/** The account and screening an event belongs to: its own, else its screening's link. */
-function ownerOf({ before, event }: { before: SignUpCardState; event: SignUpCardEvent }) {
-  const { userId, screeningId } = event.details;
-  const owner = userId ?? (screeningId ? before.links?.[screeningId] : undefined);
-  return { ...(owner ? { userId: owner } : {}), ...(screeningId ? { screeningId } : {}) };
-}
-
-type Owned = { userId?: string; screeningId?: string };
-
-/** A link names its screening's account: that screening's moves and verdict take it, no other. */
-function boundBy({
-  before,
-  event,
-}: {
-  before: SignUpCardState;
-  event: SignUpCardEvent;
-}): Pick<SignUpCardState, "moves" | "verdict" | "links"> {
-  const { userId, screeningId } = event.details;
-  if (event.kind !== "linked" || !userId || !screeningId) return before;
-  const bind = <T extends Owned>(one: T): T =>
-    one.screeningId === screeningId && one.userId === undefined ? { ...one, userId } : one;
-  return {
-    links: { ...before.links, [screeningId]: userId },
-    moves: before.moves?.map(bind),
-    verdict: before.verdict && bind(before.verdict),
-  };
-}
-
-/** The verdict and decision an event moved the card to, kept for a refold. */
-function moveOf({
-  event,
-  verdict,
-  owner,
-}: {
-  event: SignUpCardEvent;
-  verdict: Verdict;
-  owner: Owned;
-}): Move {
-  return {
-    key: event.eventKey,
-    word: verdict.word,
-    at: event.occurredAt,
-    rank: verdict.rank,
-    ...owner,
-    ...(isStaff(verdict.rank)
-      ? {}
-      : { decidedBy: decidedByOf(event), signals: [...(event.signalIds ?? [])] }),
-  };
-}
-
-/** The verdict and who decided, refolded from these moves alone: the fold's own choice. */
-export function decisionOf({
-  moves,
-}: {
-  moves: readonly Move[];
-}): Pick<SignUpCardState, "verdict" | "decidedBy" | "decidedAt" | "signals"> {
-  const best = (from: readonly Move[]) =>
-    from.reduce<Move[]>((kept, move) => {
-      const [top] = kept;
-      return top && !later({ candidate: move, current: top }) ? kept : [move];
-    }, []);
-  const [verdict] = best(moves);
-  const [decider] = best(moves.filter((move) => !isStaff(move.rank)));
-  return {
-    verdict: verdict
-      ? {
-          word: verdict.word,
-          at: verdict.at,
-          rank: verdict.rank,
-          key: verdict.key,
-          ...(verdict.userId ? { userId: verdict.userId } : {}),
-          ...(verdict.screeningId ? { screeningId: verdict.screeningId } : {}),
-        }
-      : null,
-    decidedBy: decider?.decidedBy ?? { kind: "none" },
-    decidedAt: decider ? { at: decider.at, rank: decider.rank, key: decider.key } : null,
-    signals: decider?.signals ?? [],
-  };
 }
 
 /** Folds one event; a key already folded changes nothing. */
@@ -438,7 +293,7 @@ export function applyCardEvent({
 
 /**
  * One event key's details after another producer's: what is kept stays, only missing fields are
- * added (the door's provider and the screening's account share a key). Null when nothing changes.
+ * added (the door's provider and the screening's account share a key).
  */
 export function detailsAfter({
   kept,
@@ -446,10 +301,10 @@ export function detailsAfter({
 }: {
   kept: SignUpCardDetails | undefined;
   details: SignUpCardDetails;
-}): SignUpCardDetails | null {
-  if (!kept) return details;
+}): { changed: boolean; details: SignUpCardDetails } {
+  if (!kept) return { changed: true, details };
   const next = { ...details, ...kept };
-  return Object.keys(next).length === Object.keys(kept).length ? null : next;
+  return { changed: Object.keys(next).length > Object.keys(kept).length, details: next };
 }
 
 /** Whether a refusal holds the card's verdict, for the flood count. */

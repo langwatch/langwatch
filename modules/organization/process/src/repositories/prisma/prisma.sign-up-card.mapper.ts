@@ -31,7 +31,13 @@ export const erasedPostSchema = z
   .nullable();
 
 /** The columns read without the state: the same from every write, so the reads never drift. */
-export const indexedColumnsOf = (state: SignUpCardState) => ({
+export const indexedColumnsOf = (
+  state: SignUpCardState,
+): {
+  verdict: string | null;
+  announcement: SignUpCardState["announcement"];
+  announcedAt: Date | null;
+} => ({
   verdict: state.verdict?.word ?? null,
   announcement: state.announcement,
   announcedAt: state.announcedAt === undefined ? null : new Date(state.announcedAt),

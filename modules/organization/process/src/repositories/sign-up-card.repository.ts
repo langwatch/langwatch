@@ -98,10 +98,9 @@ export abstract class SignUpCardRepository {
   /** Cards waiting for the flood digest, oldest first. */
   abstract findHeld(input: { limit: number }): Promise<SignUpCardRow[]>;
   /**
-   * Erases the cards linked to an account or found by these inboxes: one other accounts share is
-   * scrubbed of it (and its `emails`), any other is tombstoned, and an inbox with no card gets a
-   * tombstone so a late producer cannot recreate it. Each scrubbed card keeps its cleanup event
-   * unsent in the same transaction. Answers the counts and the scrubbed cards.
+   * Erases the cards linked to an account or found by these inboxes: a shared one is scrubbed of
+   * it (and its `emails`) and keeps its cleanup event unsent, any other is tombstoned, and an inbox
+   * with no card gets a tombstone. Answers the counts and the scrubbed cards.
    */
   abstract eraseForPerson(input: {
     userId: string | null;

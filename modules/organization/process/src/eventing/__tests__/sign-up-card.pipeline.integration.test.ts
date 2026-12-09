@@ -20,7 +20,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import { MemoryBlockedSignUpChannel } from "../../channels/memory/memory.blocked-sign-up.channel.ts";
 import { MemorySignUpCardChannel } from "../../channels/memory/memory.sign-up-card.channel.ts";
-import { MemorySignUpCardRepository } from "../../repositories/memory/memory.sign-up-card.repository.ts";
+import { FaultySignUpCardStore } from "../../repositories/memory/__tests__/support/faulty-sign-up-card-store.ts";
 import { SignUpCardService } from "../../services/sign-up-card.service.ts";
 import { buildSignUpCardPipeline } from "../sign-up-card.pipeline.ts";
 
@@ -33,7 +33,7 @@ type QueueFactory = NonNullable<
 >;
 
 function lane({ queueFactory }: { queueFactory: QueueFactory }) {
-  const cards = MemorySignUpCardRepository.create();
+  const cards = FaultySignUpCardStore.create();
   // Each read waits, so two syncs running at once would both read the old row.
   cards.readDelayMs = 50;
   const channel = MemorySignUpCardChannel.create();
