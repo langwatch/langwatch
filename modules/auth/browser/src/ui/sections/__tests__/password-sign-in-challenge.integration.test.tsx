@@ -232,7 +232,19 @@ describe("given the sign-up's password step on a deployment with a Turnstile sit
       const createAccount = () =>
         userEvent.click(screen.getByRole("button", { name: /create account/i }));
 
+      let finishRegistering: (value: unknown) => void = () => undefined;
+      registerMock.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishRegistering = resolve;
+        }),
+      );
       await createAccount();
+      await waitFor(() => {
+        for (const field of document.querySelectorAll('input[type="password"]')) {
+          expect(field).toHaveAttribute("readonly");
+        }
+      });
+      finishRegistering({ ok: true });
       await waitFor(() => expect(sentTokens()).toHaveLength(1));
       emailSpy.mockResolvedValue({ data: { token: "session" }, error: null });
       await waitFor(() =>

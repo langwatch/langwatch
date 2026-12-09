@@ -120,13 +120,16 @@ export function SignUpCredentialForm({
   const offersPasskeys = addressConfirmed && publicEnv.data?.PASSKEYS_ENABLED === true;
   // Signing the new account in is a password sign-in, so it carries its own token (ADR-211 v6).
   const humanCheck = useAuthHumanCheck();
-  // The password the account was created with; a retry after a refused sign-in signs in with it.
+  // The password the account is being or was created with: fixed on screen, and the one a
+  // retry signs in with.
   const [registeredPassword, setRegisteredPassword] = useState<string | null>(null);
 
   const createAccount = async (password: string): Promise<string | null> => {
+    setRegisteredPassword(password);
     try {
       await register.mutateAsync({ email, password, addressProof });
     } catch (error) {
+      setRegisteredPassword(null);
       // An address that already has an account is a wrong door, not a bad
       // field: the way on is to log in, with the address carried, and the
       // screen says so instead of rejecting the form.
@@ -144,7 +147,6 @@ export function SignUpCredentialForm({
     }
     // Registering spent the proof: a reload has no step left to resume.
     forgetHeldAddressProof();
-    setRegisteredPassword(password);
     return password;
   };
 

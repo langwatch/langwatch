@@ -79263,7 +79263,7 @@ Every request for a link needs a passed challenge, including one for an address 
 
 If Cloudflare cannot be reached, sign-up is refused rather than let through: the page says sign-up checking is briefly unavailable, and the server logs `sign-up challenge unavailable: Turnstile siteverify did not answer` at error level. Alert on that line to hear about an outage.
 
-With both keys set, the same check also runs before a password sign-in, before a sign-in through Google, another social provider or a generic OAuth provider starts, and before an invitation is accepted or sent. There it stays invisible unless Cloudflare asks the person to interact.
+With both keys set, the same check also runs before a password sign-in, before a sign-in through Google, another social provider or a generic OAuth provider starts, and before an invitation is accepted or sent from the web app. Invitations created through the management API carry no check. There it stays invisible unless Cloudflare asks the person to interact.
 
 A script that posts passwords straight to `/api/auth/sign-in/email` without a passed check is refused with `auth_human_check_failed` before any password is tried, so a sign-in script that cannot pass the check must run against an install without the keys; one that sends a token the check issued is accepted.
 
