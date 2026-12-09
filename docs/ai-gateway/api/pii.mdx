@@ -41,8 +41,8 @@ curl https://gateway.langwatch.ai/v1/pii/redact \
 
 | Field      | Required | What it is                                                                                            |
 | ---------- | -------- | ----------------------------------------------------------------------------------------------------- |
-| `text`     | yes      | The text to check. Not empty, and at most 8,000 characters.                                           |
-| `entities` | no       | The entity types to look for, for example `["PERSON", "EMAIL_ADDRESS"]`. Absent, the model's own set. |
+| `text`     | yes      | The text to check. Not empty, and at most 8,000 characters, counted as UTF-16 code units (an emoji outside the basic plane counts as two).                                           |
+| `entities` | no       | The entity types to look for, for example `["PERSON", "EMAIL_ADDRESS"]`. Absent, the strict set of entity types, which includes `PERSON` and `LOCATION`. |
 
 ## Response
 
@@ -77,8 +77,8 @@ Redact:
 | ------------------ | ------------------------------------------------------------------------------------------------- |
 | `text`             | Redact only. The text with each finding replaced by its type marker, such as `<PERSON>`.          |
 | `entities[].type`  | The kind of personal data found.                                                                  |
-| `entities[].start` | Where it starts in the text you sent, counted in characters from 0.                               |
-| `entities[].end`   | Where it ends, exclusive: `text.slice(start, end)` is the finding.                                |
+| `entities[].start` | Where it starts, counted in Unicode code points from 0, in the text with its leading whitespace removed. Leading whitespace is not counted.                               |
+| `entities[].end`   | Where it ends, exclusive, counted the same way. In JavaScript use `Array.from(text.trimStart()).slice(start, end).join("")`, as `String.slice` counts UTF-16 units.                                |
 | `entities[].score` | The model's confidence, from 0 to 1.                                                              |
 | `usage.characters` | The characters charged: the whole text, found data or not.                                        |
 | `usage.cost_usd`   | What this call was charged, in US dollars. `0` where the model is included for your organization. |
@@ -104,7 +104,7 @@ A refusal is not charged, and neither is a call the model failed on, timed out o
 | `invalid_request`            | 400  | The body has no `text`, or `entities` is not a list of names.                                                          |
 | `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent.                                                                     |
 | `pii_price_not_accepted`     | 403  | No organization admin has accepted the PII Redaction 1 price.                                                          |
-| `payload_too_large`          | 413  | The text is over 8,000 characters, or the body is over 2 MiB. Split the text across calls.                             |
+| `payload_too_large`          | 413  | The text is over 8,000 UTF-16 code units, or the body is over 2 MiB. Split the text across calls.                             |
 | `hosted_service_unavailable` | 503  | The PII model failed, timed out, answered unreadably or is off for the organization. Read the message before retrying. |
 
 Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
