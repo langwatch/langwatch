@@ -89,7 +89,8 @@ export class SignUpCardIntakeService {
         decidedBy: fact.decidedBy,
         signalIds: [...fact.signalIds],
         underReview: fact.underReview,
-        mode: screening.mode,
+        // The mode the screening ran in, not the one now: a switch never rewrites a verdict.
+        mode: fact.mode ?? screening.mode,
         ...(fact.modelRefuseProbability === undefined
           ? {}
           : { modelRefuseProbability: fact.modelRefuseProbability }),

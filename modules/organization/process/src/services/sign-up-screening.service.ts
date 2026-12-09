@@ -463,6 +463,8 @@ export class SignUpScreeningService {
           ? { promptHandle: model.prompt.handle, promptVersion: model.prompt.version }
           : {}),
         ...(switchOff && row.userId ? { switchOffUserId: row.userId } : {}),
+        // The card reads a refusal by it, even when the mode changes before the worker runs.
+        ...(this.dependencies.mode === "off" ? {} : { mode: this.dependencies.mode }),
       });
     } catch (failure) {
       await this.dependencies.attempts.delete({ screeningId: row.screeningId }).catch((dropped) => {

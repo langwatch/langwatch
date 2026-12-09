@@ -124,6 +124,8 @@ const signUpScreenedEventDataSchemaDefinition = z
       .regex(/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)?$/)
       .optional(),
     promptVersion: z.number().int().nonnegative().optional(),
+    /** The mode the screening ran in; absent on a fact queued before it was carried. */
+    mode: z.enum(["watch", "enforce"]).optional(),
   })
   .strict();
 export interface SignUpScreenedEventDataSchema extends Named<

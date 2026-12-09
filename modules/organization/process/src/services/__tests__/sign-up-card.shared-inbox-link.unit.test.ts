@@ -167,6 +167,29 @@ describe("SignUpCardService binding a late account to its screening", () => {
     expect(card()).not.toContain(FIRST.userId);
   });
 
+  it("records the mode the screening ran in, and the current one for a fact queued without it", async () => {
+    const attempts = MemorySignUpAttemptRepository.create();
+    world.service.useScreening({ attempts, companySeriesWindowHours: 48, mode: "watch" });
+    const fact = {
+      door: "email",
+      decision: "refuse",
+      decidedBy: "score",
+      signalIds: ["random_address"],
+      underReview: true,
+      occurredAt: START.epochMilliseconds,
+    } as const;
+    for (const screeningId of ["s4", "s5"]) {
+      await attempts.create({
+        row: { ...fact, screeningId, email: FIRST.email, name: null, userId: null, createdAt: START },
+      });
+    }
+    const before = world.sent.length;
+    await world.service.recordScreened({ fact: { ...fact, screeningId: "s4", mode: "enforce" } });
+    await world.service.recordScreened({ fact: { ...fact, screeningId: "s5" } });
+
+    expect(world.sent.slice(before).map((one) => one.mode)).toEqual(["enforce", "watch"]);
+  });
+
   it("keeps the screening's account when the door kept its provider under the same key first", async () => {
     await world.service.keepScreeningDoor({
       email: FIRST.email,
