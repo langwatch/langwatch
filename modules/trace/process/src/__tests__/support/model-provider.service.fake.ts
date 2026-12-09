@@ -253,24 +253,24 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.resolve([]);
   }
 
-  privateEndpointBindingsForOrganization(): Promise<[]> {
-    return Promise.resolve([]);
+  privateEndpointBindingsForOrganization(): Promise<never> {
+    return Promise.reject(new Error("Not used by Trace tests."));
   }
 
-  privateEndpointBindingsForProject(): Promise<[]> {
-    return Promise.resolve([]);
+  privateEndpointBindingsForProject(): Promise<never> {
+    return Promise.reject(new Error("Not used by Trace tests."));
   }
 
-  privateEndpointsHeadersForProject(): Promise<Record<string, string>> {
-    return Promise.resolve({});
+  privateEndpointsHeadersForProject(): Promise<never> {
+    return Promise.reject(new Error("Not used by Trace tests."));
   }
 
-  listPrivateEndpointsForOrganization(): Promise<[]> {
-    return Promise.resolve([]);
+  listPrivateEndpointsForOrganization(): Promise<never> {
+    return Promise.reject(new Error("Not used by Trace tests."));
   }
 
-  listPrivateEndpointsForStaff(): Promise<[]> {
-    return Promise.resolve([]);
+  listPrivateEndpointsForStaff(): Promise<never> {
+    return Promise.reject(new Error("Not used by Trace tests."));
   }
 
   bindPrivateEndpointHostname(): Promise<never> {

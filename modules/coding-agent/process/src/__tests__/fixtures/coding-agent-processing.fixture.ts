@@ -338,24 +338,24 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.resolve();
   }
 
-  privateEndpointBindingsForOrganization(): Promise<[]> {
-    return Promise.resolve([]);
+  privateEndpointBindingsForOrganization(): Promise<never> {
+    return Promise.reject(new Error("Not used by Coding agent tests."));
   }
 
-  privateEndpointBindingsForProject(): Promise<[]> {
-    return Promise.resolve([]);
+  privateEndpointBindingsForProject(): Promise<never> {
+    return Promise.reject(new Error("Not used by Coding agent tests."));
   }
 
-  privateEndpointsHeadersForProject(): Promise<Record<string, string>> {
-    return Promise.resolve({});
+  privateEndpointsHeadersForProject(): Promise<never> {
+    return Promise.reject(new Error("Not used by Coding agent tests."));
   }
 
-  listPrivateEndpointsForOrganization(): Promise<[]> {
-    return Promise.resolve([]);
+  listPrivateEndpointsForOrganization(): Promise<never> {
+    return Promise.reject(new Error("Not used by Coding agent tests."));
   }
 
-  listPrivateEndpointsForStaff(): Promise<[]> {
-    return Promise.resolve([]);
+  listPrivateEndpointsForStaff(): Promise<never> {
+    return Promise.reject(new Error("Not used by Coding agent tests."));
   }
 
   bindPrivateEndpointHostname(): Promise<never> {
