@@ -38,6 +38,7 @@ on:
       - "charts/*/Chart.yaml"
       - "infra/docker/Dockerfile.*.lambda"
       - "infra/docker/Dockerfile.go-services"
+      - "infra/docker/langevals-lambda-memory.json"
       - "go.work"
       - "go.work.sum"
   # Evaluate against the queued merge commit too, so the generated-code drift
