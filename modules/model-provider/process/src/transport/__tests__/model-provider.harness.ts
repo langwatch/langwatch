@@ -8,6 +8,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type {
   ModelProviderApi,
   ModelProviderCredentialVerdict,
+  PrivateEndpointBindingWire,
 } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { mintTestAuthorization, testAuthorizeDefaults } from "@langwatch/test-harness/trpc-members";
@@ -74,6 +75,8 @@ export function modelProviderTrpcTestMembers(
 export class RecordingCredentialProbe extends ModelProviderCredentialProbe {
   readonly probed: { provider: string; customKeys: Record<string, string> }[] = [];
   readonly probedStored: { projectId: string; provider: string }[] = [];
+  /** The bound hostnames each probe carried, in call order across both kinds (ADR-203). */
+  readonly probedBindings: (readonly PrivateEndpointBindingWire[] | undefined)[] = [];
 
   static create(verdict: ModelProviderCredentialVerdict): RecordingCredentialProbe {
     return new RecordingCredentialProbe(verdict);
@@ -84,14 +87,17 @@ export class RecordingCredentialProbe extends ModelProviderCredentialProbe {
   }
 
   probe({
-    privateEndpoints: _bindings,
+    privateEndpoints,
+    model: _model,
     ...input
   }: {
     provider: string;
     customKeys: Record<string, string>;
-    privateEndpoints?: unknown;
+    model?: string;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProviderCredentialVerdict> {
     this.probed.push(input);
+    this.probedBindings.push(privateEndpoints);
 
     return Promise.resolve(this.verdict);
   }
@@ -99,8 +105,10 @@ export class RecordingCredentialProbe extends ModelProviderCredentialProbe {
   probeStored(input: {
     projectId: string;
     provider: string;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProviderCredentialVerdict> {
     this.probedStored.push({ projectId: input.projectId, provider: input.provider });
+    this.probedBindings.push(input.privateEndpoints);
 
     return Promise.resolve(this.verdict);
   }

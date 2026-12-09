@@ -436,7 +436,7 @@ privateEndpointBindingsForProject(input: { projectId: string; }): Promise<Privat
 
 #### `privateEndpointsHeadersForProject`
 
-The headers that carry a project's bindings to nlpgo (ADR-203): the organization's bindings, signed for this project, and the project id. Spread them into the request's headers. Empty when nothing is bound or no signing key is set. Valid for `ttlSeconds` (default 15 minutes).
+A project's bindings for nlpgo (ADR-203), signed for it, plus the project id; valid for `ttlSeconds` (default 15 min). Empty when nothing is bound; throws `private_model_endpoints_unavailable` when bindings exist and no signing key is set.
 
 ```typescript
 privateEndpointsHeadersForProject(input: { projectId: string; ttlSeconds?: number | undefined; }): Promise<PrivateEndpointsHeaders>;
