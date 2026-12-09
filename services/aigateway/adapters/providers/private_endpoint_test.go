@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/langwatch/langwatch/services/aigateway/adapters/egress"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -120,7 +121,7 @@ func TestValidateCredentialEndpointsWithPrivateEndpoints(t *testing.T) {
 		policy := policyWithResolver(true, nil, refusingResolver(t))
 		err := validateCredentialEndpoints(t.Context(), customCred("https://10.20.1.21/v1", acmeBinding(), literal), policy)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "non-public address")
+		assert.Equal(t, "private_address", egress.RefusalReason(err))
 	})
 
 	t.Run("another organization's call resolves as usual and a private answer is refused", func(t *testing.T) {
@@ -133,7 +134,7 @@ func TestValidateCredentialEndpointsWithPrivateEndpoints(t *testing.T) {
 		// Rival's credential carries Rival's bindings: none.
 		err := validateCredentialEndpoints(t.Context(), customCred("https://llm.internal.acme.test/v1"), policy)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "non-public address")
+		assert.Equal(t, "private_address", egress.RefusalReason(err))
 		assert.Equal(t, 1, lookups)
 	})
 
@@ -144,7 +145,7 @@ func TestValidateCredentialEndpointsWithPrivateEndpoints(t *testing.T) {
 		policy := policyWithResolver(true, nil, staticResolver("10.0.0.9"))
 		err := validateCredentialEndpoints(t.Context(), customCred("https://llm.internal.acme.test/v1", other), policy)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "non-public address")
+		assert.Equal(t, "private_address", egress.RefusalReason(err))
 	})
 
 	t.Run("with BLOCK_LOCAL_HTTP_CALLS false an unbound private host is allowed", func(t *testing.T) {
@@ -161,7 +162,7 @@ func TestValidateCredentialEndpointsWithPrivateEndpoints(t *testing.T) {
 		policy := policyWithResolver(false, nil, refusingResolver(t))
 		err := validateCredentialEndpoints(t.Context(), customCred("https://metadata.google.internal/v1", meta), policy)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "reserved for cloud metadata")
+		assert.Equal(t, "metadata_endpoint", egress.RefusalReason(err))
 	})
 
 	t.Run("a provider that cannot be pinned is refused, not resolved", func(t *testing.T) {
