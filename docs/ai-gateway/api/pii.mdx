@@ -78,7 +78,7 @@ Redact:
 | `text`             | Redact only. The text with each finding replaced by its type marker, such as `<PERSON>`.          |
 | `entities[].type`  | The kind of personal data found.                                                                  |
 | `entities[].start` | Where it starts, counted in Unicode code points from 0, in the text with its leading whitespace removed. Leading whitespace is not counted.                               |
-| `entities[].end`   | Where it ends, exclusive, counted the same way. In JavaScript use `Array.from(text.trimStart()).slice(start, end).join("")`, as `String.slice` counts UTF-16 units.                                |
+| `entities[].end`   | Where it ends, exclusive, counted the same way. In JavaScript, remove the leading whitespace as Python does (it includes U+0085, which `trimStart` keeps), then `Array.from(trimmed).slice(start, end).join("")`, as `String.slice` counts UTF-16 units.                                |
 | `entities[].score` | The model's confidence, from 0 to 1.                                                              |
 | `usage.characters` | The characters charged: the whole text, found data or not.                                        |
 | `usage.cost_usd`   | What this call was charged, in US dollars. `0` where the model is included for your organization. |
