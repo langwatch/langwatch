@@ -93,7 +93,7 @@ curl https://gateway.langwatch.ai/v1/models \
       "owned_by": "langwatch",
       "pricing": {
         "is_average": false,
-        "input_per_1m_tokens_usd": 0.055,
+        "input_per_1m_tokens_usd": 0.0546,
         "output_per_1m_tokens_usd": 0
       }
     },
@@ -104,7 +104,7 @@ curl https://gateway.langwatch.ai/v1/models \
       "owned_by": "langwatch",
       "pricing": {
         "is_average": false,
-        "input_per_1m_tokens_usd": 0.055,
+        "input_per_1m_tokens_usd": 0.0546,
         "output_per_1m_tokens_usd": 0
       }
     },
@@ -121,14 +121,12 @@ curl https://gateway.langwatch.ai/v1/models \
 
 | Model                       | Answers on                                   | Price, in US dollars                                         |
 | --------------------------- | -------------------------------------------- | ------------------------------------------------------------ |
-| `langwatch/instant-preview` | [System One](/ai-gateway/api/systemone)      | 0.055 per 1M input tokens. Output tokens are free.           |
+| `langwatch/instant-preview` | [System One](/ai-gateway/api/systemone)      | 0.0546 per 1M input tokens. Output tokens are free.           |
 | `langwatch/instant-evals`   | [System One](/ai-gateway/api/systemone)      | The older name of `langwatch/instant-preview`, at its price. |
 | `langwatch/evals-preview`   | [System One](/ai-gateway/api/systemone)      | On average 0.13 per 1M input and 0.65 per 1M output tokens.  |
 | `langwatch/pii-redaction-1` | [PII detect and redact](/ai-gateway/api/pii) | 0.50 per 1M characters.                                      |
 
 PII Redaction 1 is charged exactly its listed price, except where it is included for your organization or self-hosted, where `usage.cost_usd` is `0`.
-
-Instant is charged its rate of 0.042 per 1M input tokens plus a 30% markup (0.0546), which the table rounds to 0.055.
 
 Evals sends each question to an LLM judge, and each call is charged from what its judge calls cost; the listed price is the average of those charges, so one call can cost more or less than it. Every answer carries its own charge in `usage.cost_usd`.
 
