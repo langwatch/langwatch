@@ -174,7 +174,7 @@ function typeStore({
       }),
     }),
     organizations: createApiFixture<
-      Pick<OrganizationApi, "findBannedEmailDomains" | "getAllMembers">
+      Pick<OrganizationApi, "findBannedEmailDomains" | "findPlusAddressDomains" | "getAllMembers">
     >({
       getAllMembers: async ({ organizationId }) => {
         read.organizations.push(`members:${organizationId}`);

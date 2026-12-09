@@ -75,6 +75,13 @@ Rule: Free-text search also matches session transcript content
     When session groups are queried with the content term "#6418"
     Then only the session whose transcript mentions "#6418" is returned
 
+  @integration
+  Scenario: Session content search skips the logs of archived and deleted traces
+    Given a session with a visible trace, whose only log mentioning a term belongs to an archived trace
+    And a session whose log mentions the same term and names no trace
+    When I search sessions for that term
+    Then only the session whose log names no trace is found
+
   @unit
   Scenario: A viewer who cannot read captured content cannot search it
     Given a viewer whose captured input or output is hidden

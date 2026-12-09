@@ -19,6 +19,7 @@ import {
   isWithinEvaluationRetryWindow,
 } from "../../../rules/evaluation-retry-window.rules.ts";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
+import type { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import {
   type EvaluationReportedEventService,
   type EvaluationReportedResult,
@@ -45,6 +46,7 @@ export class EvaluationExecutionOutcomeService {
   static create(input: {
     executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
     reportedEvents: EvaluationReportedEventService;
+    erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
     retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
     retryWindowMs: number;
     /** Counts the settled run toward its monitor's error rate; absent where nothing counts. */
@@ -57,6 +59,7 @@ export class EvaluationExecutionOutcomeService {
     private readonly deps: {
       executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
       reportedEvents: EvaluationReportedEventService;
+      erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
       retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
       retryWindowMs: number;
       monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
@@ -262,6 +265,7 @@ export class EvaluationExecutionOutcomeService {
     error: HandledError;
     retry: PlannedRetry;
   }): Promise<EvaluationProcessingEvent[]> {
+    if (await this.deps.erasedTraces.isErased(data)) return [];
     logger.warn(
       {
         tenantId: data.tenantId,

@@ -82,7 +82,7 @@ func validateCustomerEndpoint(ctx context.Context, rawURL string, policy custome
 		return fmt.Errorf("customer endpoint has no host")
 	}
 	if isAlwaysBlockedEndpointHost(host) {
-		return fmt.Errorf("customer endpoint host is reserved for cloud metadata")
+		return egress.Refuse("metadata_endpoint")
 	}
 
 	if policy.requireHTTPS && scheme != "https" {
@@ -93,6 +93,11 @@ func validateCustomerEndpoint(ctx context.Context, rawURL string, policy custome
 	}
 
 	addresses, err := policy.resolve(ctx, host)
+	// With local calls blocked, a name that does not resolve reads as a private
+	// one does; a transient lookup failure stays retryable.
+	if policy.egress.BlockLocal && (len(addresses) == 0 && err == nil || ssrf.NameNotFound(err)) {
+		return egress.Refuse("unresolvable_host")
+	}
 	if err != nil {
 		return &endpointResolutionError{cause: err}
 	}

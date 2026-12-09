@@ -11,7 +11,7 @@ export const CALL_STARTER = `class Code:
     def __call__(self, input: dict):
         # input["message"]: the user's message this turn
         # input["history"]: the whole conversation, this message included, each {"role": ..., "content": ...}
-        # input["state"]: the run's state; input["rows"]: the fixtures dataset's rows
+        # input["state"]: the run's state
         # input["threadId"]: the scenario's conversation id, the same for every block of the run
         # input["idempotencyKey"]: send it so a retried turn is not applied twice
         # A secret this agent names reads as secrets.NAME
@@ -22,7 +22,8 @@ export const CALL_STARTER = `class Code:
 export const SETUP_STARTER = `class Code:
     def __call__(self, input: dict):
         # Make the test data this run needs, for example an account in your API.
-        # input["rows"]: the fixtures dataset's rows; input["params"]: the run's parameters
+        # input["params"]: the run's parameters. A fixture field the scenario left out holds its
+        # schema default, or is absent: generate it (e.g. a unique email).
         # Return the state the call and teardown blocks get, and optional run-scoped secrets.
         return {"state": {"accountId": "acc_1"}}
 `;

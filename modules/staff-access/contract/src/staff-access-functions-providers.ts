@@ -1,6 +1,6 @@
 /**
- * The provider ops functions (ADR-202): which model provider rows an organization holds and which
- * of them a virtual key dispatches to, in order. Ids, types, settings and times; never a key.
+ * Provider ops functions (ADR-202): an organization's provider rows, a key's dispatch chain, and
+ * which organization owns a key id. Ids, types, settings and times; never a key.
  * Spec: modules/staff-access/specs/staff-access-functions-providers.feature
  */
 import { z } from "zod";
@@ -12,6 +12,9 @@ import {
   staffAccessPageSchema,
   type StaffAccessFunctionEntry,
 } from "./staff-access-function-shapes.ts";
+
+/** How many key ids one `gateway.virtual_keys_by_id` call may name; one page answers them all. */
+export const STAFF_ACCESS_VIRTUAL_KEY_IDS_MAX = 100;
 
 /** A provider in a key's chain; every list is a page, always whole, so never a next cursor. */
 const chainPage = staffAccessPageSchema(
@@ -74,6 +77,40 @@ export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
           routingExcluded: chainPage,
           /** Reached, but the allowlist leaves them out. */
           accessExcluded: chainPage,
+        })
+        .strict(),
+    ),
+  }),
+  "gateway.virtual_keys_by_id": entry({
+    title: "The organization that owns each virtual key id, with the key's state and scopes",
+    scope: "lookup",
+    answers:
+      "Which organization owns a gateway key seen only by its id, and whether the key is live, revoked or disabled.",
+    input: z
+      .object({
+        ids: z.array(z.string().min(1).max(128)).min(1).max(STAFF_ACCESS_VIRTUAL_KEY_IDS_MAX),
+      })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          virtualKeyId: z.string(),
+          /** False when no key has this id; every other field is then null or empty. */
+          found: z.boolean(),
+          organizationId: z.string().nullable(),
+          organizationSlug: z.string().nullable(),
+          organizationName: z.string().nullable(),
+          organizationCreatedAt: isoTime.nullable(),
+          name: z.string().nullable(),
+          status: z.string().nullable(),
+          purpose: z.string().nullable(),
+          createdAt: isoTime.nullable(),
+          revokedAt: isoTime.nullable(),
+          disabledAt: isoTime.nullable(),
+          principalUserId: z.string().nullable(),
+          traceProjectId: z.string().nullable(),
+          /** Where the key is reachable from, as `TYPE:id`, such as `PROJECT:project_1`. */
+          scopes: z.array(z.string()),
         })
         .strict(),
     ),
