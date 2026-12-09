@@ -73,6 +73,56 @@ Feature: outboundsim, a local stand-in for Slack, webhook receivers and SQS
       Then outboundsim answers 200 with ok false and error "unknown_method"
       And the record names the method
 
+  Rule: Slack Web API messages stand in for a channel the sign-up card bot edits (ADR-228)
+
+    @unit
+    Scenario: chat.postMessage keeps the message, its metadata and its thread replies
+      Given the seeded channel C0SIGNUPS named new-signups
+      When the product posts a message with metadata, then a reply naming its ts as thread_ts
+      Then conversations.history holds the message with its metadata and a reply_count of 1
+      And a form-encoded post with blocks as a JSON string is kept the same way
+
+    @unit
+    Scenario: A Web API write that names what does not exist fails as Slack fails it
+      When the product replies to, updates, deletes or reads the thread of a ts the channel does not hold
+      Then outboundsim answers ok false with thread_not_found or message_not_found
+      And malformed metadata, blocks, cursors and bounds answer Slack's own error codes
+
+    @unit
+    Scenario: chat.update edits a message in place and chat.delete removes it
+      Given a posted message with metadata
+      When the product updates its attachments
+      Then history shows the new attachments, an edited mark and the metadata it kept
+      When the product deletes it
+      Then history no longer holds it and a later update answers message_not_found
+
+    @unit
+    Scenario: conversations.history reads newest first within exclusive bounds, paged, metadata on request
+      Given four messages a minute apart
+      When the product reads history with GET and query arguments
+      Then the messages come newest first, without metadata unless include_all_metadata is true
+      And oldest and latest are exclusive, and limit pages with has_more and next_cursor
+
+    @unit
+    Scenario: conversations.replies reads the parent then its replies, paged, metadata on request
+      Given a message with three thread replies
+      When the product reads its replies two at a time
+      Then the first page holds the parent and the first reply, the next page the other two
+
+    @unit
+    Scenario: A faulted Web API write changes nothing
+      Given a fault on chat.postMessage
+      When the product posts and the fault answers 500
+      Then the channel holds no message, as Slack would hold none
+
+    @unit
+    Scenario: The console reads each channel and webhook path as Slack would draw it
+      Given a card with a thread reply and an incoming-webhook post to B0SIGNUPS
+      When the console reads /_sim/api/slack/channels and one channel
+      Then it lists every channel and each webhook path as its own channel, with messages and replies
+      And it draws the card at #/slack/C0SIGNUPS with its colour bar, blocks, buttons, edited mark and replies
+      And DELETE on the channels clears one or all
+
   Rule: Webhook receivers
 
     @unit
@@ -230,6 +280,7 @@ Feature: outboundsim, a local stand-in for Slack, webhook receivers and SQS
       Given the worktree's environment names neither SLACK_API_BASE nor SLACK_WEBHOOK_BASE
       When the developer runs "haven up +outbound"
       Then the overlay points SLACK_API_BASE at outboundsim's /api and SLACK_WEBHOOK_BASE at its origin
+      And it sets SLACK_SIGNUPS_CHANNEL_ID to C0SIGNUPS and a sim bot token, so sign-up cards use the bot
       And a token check or webhook test fire from the product lands in outboundsim, not at Slack
       And an address .env names is left alone
 
