@@ -169,3 +169,21 @@ func TestParseJobCapsParametersAt64KiB(t *testing.T) {
 	_, err = ParseJob([]byte(fixture(17)))
 	require.ErrorContains(t, err, "Parameter values are limited to 65536 bytes in total")
 }
+
+func TestParseJobReadsThePrivateEndpointsHeaders(t *testing.T) {
+	want := map[string]string{"X-LangWatch-Private-Endpoints": "signed-envelope", "X-LangWatch-Project-Id": "project_1"}
+	headers := `"privateEndpointsHeaders": {"X-LangWatch-Private-Endpoints": "signed-envelope", "X-LangWatch-Project-Id": "project_1"}`
+
+	sim, err := ParseJob([]byte(strings.Replace(simulationJobJSON, `"traceWaitTimeoutMs": 12000`, `"traceWaitTimeoutMs": 12000, `+headers, 1)))
+	require.NoError(t, err)
+	assert.Equal(t, want, sim.Simulation.PrivateEndpointsHeaders)
+
+	turn, err := ParseJob([]byte(`{"kind":"agent-test-turn","adapterData":{"type":"workflow","workflow":{}},
+		"executeSyncRoute":{"mode":"direct","nlpServiceUrl":"http://nlp"},"message":"hi","timeoutMs":30000,"nlpTimeouts":{},` + headers + `}`))
+	require.NoError(t, err)
+	assert.Equal(t, want, turn.AgentTest.PrivateEndpointsHeaders)
+
+	plain, err := ParseJob([]byte(simulationJobJSON))
+	require.NoError(t, err)
+	assert.Empty(t, plain.Simulation.PrivateEndpointsHeaders, "absent when the organization bound none")
+}
