@@ -56,7 +56,7 @@ them.
 ## Consequences
 
 - A judge sees the content it is judging on projects that restrict it, with no setting to turn.
-- `ApiKey` gains two nullable columns (`20261209130000_api_key_scenario_run_binding`).
+- `ApiKey` gains two nullable columns (`20261209130002_api_key_scenario_run_binding`).
 - Any future way of sending spans with a run key must pass the door's resolved run, or its spans
   simply stay unmarked (redacted), which is the safe side.
 
