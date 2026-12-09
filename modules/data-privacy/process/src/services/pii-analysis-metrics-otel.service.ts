@@ -6,7 +6,11 @@ import {
   type HistogramHandle,
 } from "@langwatch/observability/metrics";
 
-import { batchSizeOf, type ModelErrorDetail } from "../rules/pii-redaction-model.rules.ts";
+import {
+  batchSizeOf,
+  type ModelErrorDetail,
+  type PieceCallContext,
+} from "../rules/pii-redaction-model.rules.ts";
 import type { UnplaceableDetail } from "../rules/pii-redaction-split.rules.ts";
 import type { PiiRedactionOutcomeTallyService } from "./pii-redaction-outcome-tally.service.ts";
 
@@ -29,6 +33,9 @@ export const PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME = "pii_redaction_model
 export const PII_EVALUATION_MODEL_FAILURES_METRIC_NAME = "pii_evaluation_model_failures";
 /** Model calls that waited for a split slot or were retried once, by kind (ADR-207 v6). */
 export const PII_REDACTION_MODEL_PRESSURE_METRIC_NAME = "pii_redaction_model_pressure";
+/** How long each model call waited for a slot, by context and how the wait ended. */
+export const PII_REDACTION_MODEL_SLOT_WAIT_METRIC_NAME =
+  "pii_redaction_model_slot_wait_milliseconds";
 /** Pieces answered from an earlier answer, sent to the model, kept or not (ADR-213 v3). */
 export const PII_MODEL_PIECE_ANSWERS_METRIC_NAME = "pii_model_piece_answers";
 /** Redaction batches Presidio analysed, by the level in force: alerted on (ADR-213). */
@@ -49,6 +56,19 @@ type ClearedBatch = Readonly<{ organizationId: string; outcome: "ok" | "held" }>
  * Pressure on the model: a span that queued for split slots, a retry, a retry the model answered.
  */
 export type PiiRedactionModelPressure = "slot_wait" | "retry" | "retry_succeeded";
+
+/**
+ * How a slot wait ended: the call got a slot, the run's deadline passed first, or the wait was
+ * left as the breaker opened or another piece ended the run.
+ */
+export type PiiSlotWaitOutcome = "granted" | "timeout" | "abandoned";
+
+/** One call's wait for a slot. No project, organization or text is recorded with it. */
+export type PiiSlotWait = Readonly<{
+  context: PieceCallContext;
+  outcome: PiiSlotWaitOutcome;
+  waitedMs: number;
+}>;
 
 /**
  * A piece's earlier answer: found ("hit"), not found ("miss"), kept after a call ("kept"), not
@@ -124,6 +144,10 @@ export class PiiAnalysisMetricsOtelService {
         description:
           "PII model slot waits, calls sent again and calls answered after that, by kind",
       }),
+      slotWait: histogram({
+        name: PII_REDACTION_MODEL_SLOT_WAIT_METRIC_NAME,
+        description: "How long PII model calls waited for a slot, by context and outcome",
+      }),
       pieceAnswers: counter({
         name: PII_MODEL_PIECE_ANSWERS_METRIC_NAME,
         description: "PII model pieces answered from an earlier answer or not, by outcome",
@@ -142,6 +166,7 @@ export class PiiAnalysisMetricsOtelService {
       evaluationFailures: CounterHandle;
       presidioCalls: CounterHandle;
       modelPressure: CounterHandle;
+      slotWait: HistogramHandle;
       pieceAnswers: CounterHandle;
     },
     private readonly outcomes: Pick<PiiRedactionOutcomeTallyService, "record"> | undefined,
@@ -180,6 +205,22 @@ export class PiiAnalysisMetricsOtelService {
     this.series.modelPressure.inc({ kind });
   }
 
+  /**
+   * A slot granted at once records 0 ms, so the count is every call that queued for a slot. A call
+   * refused before it queued (open breaker, full queue) records nothing.
+   */
+  slotWaited({ context, outcome, waitedMs }: PiiSlotWait): void {
+    this.series.slotWait.observe(Math.max(0, waitedMs), { context, outcome });
+  }
+
+  /** Starts timing one call's wait for a slot; the returned function records how it ended. */
+  slotWaitStarted(context: PieceCallContext): (outcome: PiiSlotWaitOutcome) => void {
+    // Monotonic, as the call's own duration.
+    const askedAt = performance.now();
+    return (outcome) =>
+      this.slotWaited({ context, outcome, waitedMs: performance.now() - askedAt });
+  }
+
   pieceAnswers(outcome: PiiPieceAnswerOutcome, pieces: number): void {
     if (pieces > 0) this.series.pieceAnswers.inc({ outcome }, pieces);
   }
@@ -207,5 +248,10 @@ export class PiiAnalysisMetricsOtelService {
 /** What the model service counts: its fallbacks, the batches it cleared and the texts it held. */
 export type PiiModelMetrics = Pick<
   PiiAnalysisMetricsOtelService,
-  "modelFellBack" | "modelRepeatsHeld" | "modelCleared" | "evaluationFailed" | "modelPressure"
+  | "modelFellBack"
+  | "modelRepeatsHeld"
+  | "modelCleared"
+  | "evaluationFailed"
+  | "modelPressure"
+  | "slotWaitStarted"
 >;
