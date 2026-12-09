@@ -60,10 +60,11 @@ type RouterDeps struct {
 	// the process. nil → no per-request flush (tests, dev runs without
 	// telemetry).
 	OTel *otelsetup.Provider
-	// PrivateEndpointsVerifyKey checks the signed private endpoint bindings
-	// the app sends (ADR-203), from LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY.
-	// nil ignores every binding, so calls keep today's endpoint rules.
-	PrivateEndpointsVerifyKey ed25519.PublicKey
+	// PrivateEndpointsVerifyKeys check the signed private endpoint bindings
+	// the app sends (ADR-203), from LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY. An
+	// envelope verifies under any of them. Empty refuses every request that
+	// carries bindings; requests without them keep today's endpoint rules.
+	PrivateEndpointsVerifyKeys []ed25519.PublicKey
 }
 
 // NewRouter assembles the chi router.
@@ -93,7 +94,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// app actually drives lives under /go and is guarded.
 	r.Route("/go", func(g chi.Router) {
 		g.Use(RequireInternalSecret(deps.InternalSecret))
-		g.Use(withPrivateEndpointsVerifyKey(deps.PrivateEndpointsVerifyKey))
+		g.Use(withPrivateEndpointsVerifyKeys(deps.PrivateEndpointsVerifyKeys))
 		g.Get("/version", versionHandler(deps.Version))
 		g.Route("/studio", func(s chi.Router) {
 			if deps.OTel != nil {

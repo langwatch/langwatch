@@ -18,23 +18,23 @@ import (
 
 type privateEndpointsVerifyKeyCtx struct{}
 
-// withPrivateEndpointsVerifyKey puts the public key that private endpoint
-// envelopes are checked with on every request's context. A nil key means
-// none is configured, and bindings are ignored.
-func withPrivateEndpointsVerifyKey(key ed25519.PublicKey) func(http.Handler) http.Handler {
+// withPrivateEndpointsVerifyKeys puts the public keys private endpoint
+// envelopes are checked with on every request's context. No keys means none
+// is configured, and a request carrying bindings is refused.
+func withPrivateEndpointsVerifyKeys(keys []ed25519.PublicKey) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if key != nil {
-				r = r.WithContext(context.WithValue(r.Context(), privateEndpointsVerifyKeyCtx{}, key))
+			if len(keys) > 0 {
+				r = r.WithContext(context.WithValue(r.Context(), privateEndpointsVerifyKeyCtx{}, keys))
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
 }
 
-func privateEndpointsVerifyKeyFrom(ctx context.Context) ed25519.PublicKey {
-	key, _ := ctx.Value(privateEndpointsVerifyKeyCtx{}).(ed25519.PublicKey)
-	return key
+func privateEndpointsVerifyKeysFrom(ctx context.Context) []ed25519.PublicKey {
+	keys, _ := ctx.Value(privateEndpointsVerifyKeyCtx{}).([]ed25519.PublicKey)
+	return keys
 }
 
 // privateEndpointsNow is the clock envelopes are checked against; tests move it.
@@ -48,10 +48,11 @@ var privateEndpointsNow = time.Now
 // The header holds an envelope the app signed with a key no engine holds, so
 // what authorizes bindings is a signature nlpgo can check, not a secret it
 // shares: tenant code on a per-project NLP Lambda can read that Lambda's
-// environment. The envelope is accepted only when its signature verifies, it
-// has not expired, and it was signed for the project this request runs for:
-// the app's X-LangWatch-Project-Id header and, on a workflow route, the
-// project_id the body names (bodyProjectID; empty on the proxy).
+// environment. The envelope is accepted only when its signature verifies
+// under one of the configured keys, it has not expired, and it was signed
+// for the project this request runs for: the app's X-LangWatch-Project-Id
+// header and, on a workflow route, the project_id the body names
+// (bodyProjectID; empty on the proxy).
 //
 // A request without the header keeps today's endpoint rules. A value that is
 // present is a 400 when it fails any check, or when no verify key is
@@ -62,13 +63,13 @@ func privateEndpointsFromHeader(r *http.Request, bodyProjectID string) ([]gatewa
 		return nil, nil
 	}
 	ctx := r.Context()
-	key := privateEndpointsVerifyKeyFrom(ctx)
-	if key == nil {
+	keys := privateEndpointsVerifyKeysFrom(ctx)
+	if len(keys) == 0 {
 		clog.Get(ctx).Warn("private_endpoints_refused",
 			zap.String("reason", "LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY is not set"))
 		return nil, refusePrivateEndpoints(ctx, errors.New("this engine holds no key to check private endpoint bindings"))
 	}
-	env, err := gatewaydomain.VerifyPrivateEndpointsHeader(value, key, privateEndpointsNow())
+	env, err := gatewaydomain.VerifyPrivateEndpointsHeader(value, keys, privateEndpointsNow())
 	if err != nil {
 		return nil, refusePrivateEndpoints(ctx, err)
 	}

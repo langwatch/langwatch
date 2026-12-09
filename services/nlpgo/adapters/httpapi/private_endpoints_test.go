@@ -46,6 +46,9 @@ func newTestKey() (ed25519.PublicKey, ed25519.PrivateKey) {
 
 var verifyKey, signingKey = newTestKey()
 
+// verifyKeys is the trusted key list an engine holding one key is given.
+var verifyKeys = []ed25519.PublicKey{verifyKey}
+
 // signed is the header value the app sends for project, valid for ttl.
 func signed(project string, ttl time.Duration, key ed25519.PrivateKey) string {
 	return domain.SignPrivateEndpointsHeader(domain.PrivateEndpointsEnvelope{
@@ -75,15 +78,15 @@ func with(base map[string]string, extra map[string]string) map[string]string {
 	return out
 }
 
-func newGuardedProxyRouter(fake *fakeProxy, secret string, key ed25519.PublicKey) http.Handler {
+func newGuardedProxyRouter(fake *fakeProxy, secret string, keys []ed25519.PublicKey) http.Handler {
 	probes := health.New("test")
 	probes.MarkStarted()
 	return NewRouter(RouterDeps{
-		Health:                    probes,
-		Version:                   "test",
-		PlaygroundProxy:           fake,
-		InternalSecret:            secret,
-		PrivateEndpointsVerifyKey: key,
+		Health:                     probes,
+		Version:                    "test",
+		PlaygroundProxy:            fake,
+		InternalSecret:             secret,
+		PrivateEndpointsVerifyKeys: keys,
 	})
 }
 
@@ -116,7 +119,7 @@ func TestPlaygroundProxy_PrivateEndpointsHeader(t *testing.T) {
 	t.Run("a valid envelope puts the bindings on the credential", func(t *testing.T) {
 		fake := okBindingProxy()
 		rec := httptest.NewRecorder()
-		newGuardedProxyRouter(fake, testSecret, verifyKey).ServeHTTP(rec, proxyChatRequest(path, with(secret, acmeHeaders())))
+		newGuardedProxyRouter(fake, testSecret, verifyKeys).ServeHTTP(rec, proxyChatRequest(path, with(secret, acmeHeaders())))
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Equal(t, acmeBindings, fake.gotRequest.Credential.PrivateEndpoints.List())
 	})
@@ -127,15 +130,38 @@ func TestPlaygroundProxy_PrivateEndpointsHeader(t *testing.T) {
 		// alone authorizes the bindings.
 		fake := okBindingProxy()
 		rec := httptest.NewRecorder()
-		newGuardedProxyRouter(fake, "", verifyKey).ServeHTTP(rec, proxyChatRequest(path, acmeHeaders()))
+		newGuardedProxyRouter(fake, "", verifyKeys).ServeHTTP(rec, proxyChatRequest(path, acmeHeaders()))
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Equal(t, acmeBindings, fake.gotRequest.Credential.PrivateEndpoints.List())
+	})
+
+	// Rotation: the new verify key is added next to the old before the app
+	// signs with it, and the old one is dropped once nothing signs with it.
+	t.Run("an envelope signed by the new key is accepted while both keys are trusted", func(t *testing.T) {
+		newVerifyKey, newSigningKey := newTestKey()
+		headers := with(secret, map[string]string{
+			domain.PrivateEndpointsHeader:        signed("acme-prod", 15*time.Minute, newSigningKey),
+			domain.PrivateEndpointsProjectHeader: "acme-prod",
+		})
+
+		fake := okBindingProxy()
+		rec := httptest.NewRecorder()
+		newGuardedProxyRouter(fake, testSecret, []ed25519.PublicKey{verifyKey, newVerifyKey}).ServeHTTP(rec, proxyChatRequest(path, headers))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, acmeBindings, fake.gotRequest.Credential.PrivateEndpoints.List())
+
+		fake = okBindingProxy()
+		rec = httptest.NewRecorder()
+		newGuardedProxyRouter(fake, testSecret, verifyKeys).ServeHTTP(rec, proxyChatRequest(path, headers))
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Contains(t, rec.Body.String(), "invalid_private_endpoints")
+		assert.Zero(t, fake.called, "an envelope no trusted key signed never reaches dispatch")
 	})
 
 	t.Run("no header keeps today's rules", func(t *testing.T) {
 		fake := okBindingProxy()
 		rec := httptest.NewRecorder()
-		newGuardedProxyRouter(fake, testSecret, verifyKey).ServeHTTP(rec, proxyChatRequest(path, secret))
+		newGuardedProxyRouter(fake, testSecret, verifyKeys).ServeHTTP(rec, proxyChatRequest(path, secret))
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Empty(t, fake.gotRequest.Credential.PrivateEndpoints.List())
 	})
@@ -184,7 +210,7 @@ func TestPlaygroundProxy_PrivateEndpointsHeader(t *testing.T) {
 		t.Run("refuses with a 400 and never dispatches: "+name, func(t *testing.T) {
 			fake := okBindingProxy()
 			rec := httptest.NewRecorder()
-			newGuardedProxyRouter(fake, testSecret, verifyKey).ServeHTTP(rec, proxyChatRequest(path, with(secret, headers)))
+			newGuardedProxyRouter(fake, testSecret, verifyKeys).ServeHTTP(rec, proxyChatRequest(path, with(secret, headers)))
 			assert.Equal(t, http.StatusBadRequest, rec.Code)
 			assert.Contains(t, rec.Body.String(), "invalid_private_endpoints")
 			assert.NotContains(t, rec.Body.String(), "10.20.")
@@ -227,7 +253,7 @@ func (c *capturingExecutor) ExecuteStream(ctx context.Context, _ app.WorkflowReq
 
 type workflowPost struct {
 	secret  string
-	key     ed25519.PublicKey
+	keys    []ed25519.PublicKey
 	body    string
 	headers map[string]string
 }
@@ -236,11 +262,11 @@ func postWorkflow(t *testing.T, path string, in workflowPost) (*httptest.Respons
 	t.Helper()
 	exec := &capturingExecutor{}
 	router := NewRouter(RouterDeps{
-		App:                       app.New(app.WithWorkflowExecutor(exec)),
-		Health:                    health.New("test"),
-		Version:                   "test",
-		InternalSecret:            in.secret,
-		PrivateEndpointsVerifyKey: in.key,
+		App:                        app.New(app.WithWorkflowExecutor(exec)),
+		Health:                     health.New("test"),
+		Version:                    "test",
+		InternalSecret:             in.secret,
+		PrivateEndpointsVerifyKeys: in.keys,
 	})
 	req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(in.body))
 	req.Header.Set("Content-Type", "application/json")
@@ -270,14 +296,14 @@ func TestWorkflowRoutes_PrivateEndpoints(t *testing.T) {
 
 	for _, path := range []string{"/go/studio/execute_sync", "/go/studio/execute"} {
 		t.Run(path+" accepts a valid envelope", func(t *testing.T) {
-			rec, exec := postWorkflow(t, path, workflowPost{secret: testSecret, key: verifyKey, body: inProject("acme-prod"), headers: acmeHeaders()})
+			rec, exec := postWorkflow(t, path, workflowPost{secret: testSecret, keys: verifyKeys, body: inProject("acme-prod"), headers: acmeHeaders()})
 			require.Less(t, rec.Code, 400, rec.Body.String())
 			require.Equal(t, 1, exec.calls)
 			assert.Equal(t, acmeBindings, exec.seen)
 		})
 
 		t.Run(path+" accepts a valid envelope on an engine with no internal secret", func(t *testing.T) {
-			rec, exec := postWorkflow(t, path, workflowPost{key: verifyKey, body: plain, headers: acmeHeaders()})
+			rec, exec := postWorkflow(t, path, workflowPost{keys: verifyKeys, body: plain, headers: acmeHeaders()})
 			require.Less(t, rec.Code, 400, rec.Body.String())
 			assert.Equal(t, acmeBindings, exec.seen)
 		})
@@ -285,7 +311,7 @@ func TestWorkflowRoutes_PrivateEndpoints(t *testing.T) {
 		for name, body := range bodyFields {
 			// @scenario "A private_endpoints field in a workflow body is ignored"
 			t.Run(path+" ignores a body field even with the internal secret: "+name, func(t *testing.T) {
-				rec, exec := postWorkflow(t, path, workflowPost{secret: testSecret, key: verifyKey, body: body})
+				rec, exec := postWorkflow(t, path, workflowPost{secret: testSecret, keys: verifyKeys, body: body})
 				require.Less(t, rec.Code, 400, rec.Body.String())
 				require.Equal(t, 1, exec.calls)
 				assert.Empty(t, exec.seen, "a body field must never name addresses to dial")
@@ -301,7 +327,7 @@ func TestWorkflowRoutes_PrivateEndpoints(t *testing.T) {
 		})
 
 		t.Run(path+" refuses an envelope signed for another project than the body names", func(t *testing.T) {
-			rec, exec := postWorkflow(t, path, workflowPost{secret: testSecret, key: verifyKey, body: inProject("rival-prod"), headers: acmeHeaders()})
+			rec, exec := postWorkflow(t, path, workflowPost{secret: testSecret, keys: verifyKeys, body: inProject("rival-prod"), headers: acmeHeaders()})
 			assert.Equal(t, http.StatusBadRequest, rec.Code)
 			assert.Contains(t, rec.Body.String(), "invalid_private_endpoints")
 			assert.Zero(t, exec.calls)
@@ -309,7 +335,7 @@ func TestWorkflowRoutes_PrivateEndpoints(t *testing.T) {
 
 		t.Run(path+" refuses an expired envelope", func(t *testing.T) {
 			headers := with(acmeHeaders(), map[string]string{domain.PrivateEndpointsHeader: signed("acme-prod", -time.Second, signingKey)})
-			rec, exec := postWorkflow(t, path, workflowPost{secret: testSecret, key: verifyKey, body: plain, headers: headers})
+			rec, exec := postWorkflow(t, path, workflowPost{secret: testSecret, keys: verifyKeys, body: plain, headers: headers})
 			assert.Equal(t, http.StatusBadRequest, rec.Code)
 			assert.Zero(t, exec.calls)
 		})

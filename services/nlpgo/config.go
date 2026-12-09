@@ -40,10 +40,10 @@ type Config struct {
 	// variable, and in docker compose both read one .env file. One name, one
 	// value, no way for the two sides to disagree.
 	InternalSecret string `env:"LANGWATCH_NLP_INTERNAL_SECRET"`
-	// PrivateEndpointsVerifyKey is the Ed25519 public key (base64 of the 32
-	// raw bytes) the app's signed private endpoint bindings are checked with
-	// (ADR-203). Empty ignores every binding. A public key, so it may sit in
-	// any environment, including a per-project NLP Lambda's.
+	// PrivateEndpointsVerifyKey lists the Ed25519 public keys, comma-separated,
+	// the app's signed private endpoint bindings are checked with (ADR-203).
+	// Empty refuses every request that carries bindings. Public keys, so they
+	// may sit in any environment, including a per-project NLP Lambda's.
 	PrivateEndpointsVerifyKey string        `env:"LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY"`
 	Server                    config.Server `env:"SERVER"`
 	Log                       clog.Config   `env:"LOG"`
@@ -188,7 +188,7 @@ func LoadConfig(ctx context.Context) (Config, error) {
 	// present and refuses every request the app makes.
 	cfg.InternalSecret = strings.TrimSpace(cfg.InternalSecret)
 	cfg.PrivateEndpointsVerifyKey = strings.TrimSpace(cfg.PrivateEndpointsVerifyKey)
-	if _, err := gatewaydomain.ParsePrivateEndpointsVerifyKey(cfg.PrivateEndpointsVerifyKey); err != nil {
+	if _, err := gatewaydomain.ParsePrivateEndpointsVerifyKeys(cfg.PrivateEndpointsVerifyKey); err != nil {
 		return Config{}, fmt.Errorf("LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY: %w", err)
 	}
 	cfg.OTel.SampleRatioSet = os.Getenv("OTEL_SAMPLE_RATIO") != ""

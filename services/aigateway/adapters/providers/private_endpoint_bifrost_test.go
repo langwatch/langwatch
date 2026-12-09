@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -260,4 +261,45 @@ func TestBifrostMessagesToBoundCustomEndpointUseChatCompletions(t *testing.T) {
 	seen := pe.seen()
 	require.Len(t, seen, 1)
 	assert.Equal(t, "/v1/chat/completions", seen[0].path)
+}
+
+// failingRoundTripper fails the test if any upstream call is made.
+type failingRoundTripper struct{ t *testing.T }
+
+func (f failingRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.t.Errorf("unexpected upstream call to %s", r.URL.Host)
+	return nil, http.ErrHandlerTimeout
+}
+
+// A realtime mint runs on a client shared by every tenant, so a credential
+// whose base URL is bound is refused before anything is resolved or dialed.
+// @scenario "<path> refuses a bound endpoint it cannot pin"
+func TestBifrostDispatchRefusesRealtimeSessionForBoundCredential(t *testing.T) {
+	t.Parallel()
+	router := &BifrostRouter{
+		endpointPolicy: policyWithResolver(true, nil, refusingResolver(t)),
+		realtimeClient: &http.Client{Transport: failingRoundTripper{t: t}},
+	}
+	cred := domain.Credential{
+		ID:               "mp_acme",
+		ProviderID:       domain.ProviderOpenAI,
+		APIKey:           "sk-acme",
+		Extra:            map[string]string{"base_url": "https://" + boundHost + "/v1"},
+		PrivateEndpoints: domain.NewPrivateEndpointSet([]domain.PrivateEndpoint{acmeBinding()}),
+	}
+	req := &domain.Request{
+		Type: domain.RequestTypeRealtimeSession,
+		Body: []byte(`{"session":{"type":"realtime","model":"gpt-realtime"}}`),
+		RealtimeSession: &domain.RealtimeSessionRequest{
+			Vendor:    domain.RealtimeVendorOpenAI,
+			SessionID: "req_acme",
+		},
+	}
+
+	resp, err := router.Dispatch(context.Background(), req, cred)
+	assert.Nil(t, resp)
+	assertNoRegisteredAddress(t, err)
+	assert.Contains(t, err.Error(), boundHost)
+	assert.Contains(t, err.Error(), "realtime sessions cannot use")
+	assert.True(t, herr.IsCode(err, domain.ErrBadRequest), "a refusal is the caller's bad request: %v", err)
 }

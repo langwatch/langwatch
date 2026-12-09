@@ -118,12 +118,12 @@ func newRouterDeps(in routerDepsInput) httpapi.RouterDeps {
 		MaxRequestBodyBytes: in.Cfg.Server.MaxRequestBodyBytes,
 		InternalSecret:      in.Cfg.InternalSecret,
 		// LoadConfig already refused a malformed key.
-		PrivateEndpointsVerifyKey: mustPrivateEndpointsVerifyKey(in.Cfg.PrivateEndpointsVerifyKey),
-		PlaygroundProxy:           in.Playground.Proxy,
-		ModelCatalog:              in.Playground.ModelCatalog,
-		OTel:                      in.Deps.OTel,
-		StreamHeartbeat:           resolveStreamHeartbeat(in.Cfg.Engine.StreamHeartbeatSeconds),
-		StreamIdleTimeout:         resolveStreamIdleTimeout(in.Cfg.Engine.StreamIdleTimeoutSeconds),
+		PrivateEndpointsVerifyKeys: mustPrivateEndpointsVerifyKeys(in.Cfg.PrivateEndpointsVerifyKey),
+		PlaygroundProxy:            in.Playground.Proxy,
+		ModelCatalog:               in.Playground.ModelCatalog,
+		OTel:                       in.Deps.OTel,
+		StreamHeartbeat:            resolveStreamHeartbeat(in.Cfg.Engine.StreamHeartbeatSeconds),
+		StreamIdleTimeout:          resolveStreamIdleTimeout(in.Cfg.Engine.StreamIdleTimeoutSeconds),
 	}
 }
 
@@ -172,12 +172,13 @@ func buildServices(deps *Deps, srv *http.Server) []lifecycle.Service {
 	}
 }
 
-// mustPrivateEndpointsVerifyKey decodes a verify key LoadConfig has already
-// validated; a value that still does not decode leaves bindings ignored.
-func mustPrivateEndpointsVerifyKey(raw string) ed25519.PublicKey {
-	key, err := gatewaydomain.ParsePrivateEndpointsVerifyKey(raw)
+// mustPrivateEndpointsVerifyKeys decodes the verify keys LoadConfig has
+// already validated; a value that still does not decode leaves no key, so
+// every request carrying bindings is refused.
+func mustPrivateEndpointsVerifyKeys(raw string) []ed25519.PublicKey {
+	keys, err := gatewaydomain.ParsePrivateEndpointsVerifyKeys(raw)
 	if err != nil {
 		return nil
 	}
-	return key
+	return keys
 }

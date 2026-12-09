@@ -65,6 +65,7 @@ func customCred(baseURL string, eps ...domain.PrivateEndpoint) domain.Credential
 	}
 }
 
+// @scenario "<path> refuses a bound endpoint it cannot pin"
 func TestValidateCredentialEndpointsWithPrivateEndpoints(t *testing.T) {
 	t.Parallel()
 
@@ -167,18 +168,35 @@ func TestValidateCredentialEndpointsWithPrivateEndpoints(t *testing.T) {
 		assert.Equal(t, "metadata_endpoint", egress.RefusalReason(err))
 	})
 
-	t.Run("a provider that cannot be pinned is refused, not resolved", func(t *testing.T) {
-		t.Parallel()
-		policy := policyWithResolver(true, nil, refusingResolver(t))
-		azure := domain.Credential{
-			ID: "mp_azure", ProviderID: domain.ProviderAzure, APIKey: "k",
-			Extra:            map[string]string{"endpoint": "https://llm.internal.acme.test"},
-			PrivateEndpoints: domain.NewPrivateEndpointSet([]domain.PrivateEndpoint{acmeBinding()}),
-		}
-		err := validateCredentialEndpoints(t.Context(), azure, policy)
-		assertNoRegisteredAddress(t, err)
-		assert.Contains(t, err.Error(), "cannot use")
-	})
+	// Every provider privateEndpointProviderSupported refuses, through each
+	// URL a credential of that provider can carry.
+	unpinnable := []struct {
+		name     string
+		provider domain.ProviderID
+		extra    map[string]string
+	}{
+		{"an Azure endpoint", domain.ProviderAzure, map[string]string{"endpoint": "https://llm.internal.acme.test"}},
+		{"an Azure base URL", domain.ProviderAzure, map[string]string{"base_url": "https://llm.internal.acme.test"}},
+		{"a Bedrock base URL", domain.ProviderBedrock, map[string]string{"base_url": "https://llm.internal.acme.test", "region": "eu-west-1"}},
+		{"a LangWatch base URL", domain.ProviderLangWatch, map[string]string{"base_url": "https://llm.internal.acme.test/v1"}},
+		{"an OpenAI Codex base URL", domain.ProviderOpenAICodex, map[string]string{"base_url": "https://llm.internal.acme.test/v1"}},
+		{"a Voyage base URL", domain.ProviderVoyage, map[string]string{"base_url": "https://llm.internal.acme.test/v1"}},
+	}
+	for _, tc := range unpinnable {
+		t.Run("a provider that cannot be pinned is refused, not resolved: "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			policy := policyWithResolver(true, nil, refusingResolver(t))
+			cred := domain.Credential{
+				ID: "mp_acme", ProviderID: tc.provider, APIKey: "k",
+				Extra:            tc.extra,
+				PrivateEndpoints: domain.NewPrivateEndpointSet([]domain.PrivateEndpoint{acmeBinding()}),
+			}
+			err := validateCredentialEndpoints(t.Context(), cred, policy)
+			assertNoRegisteredAddress(t, err)
+			assert.Contains(t, err.Error(), "cannot use")
+			assert.Contains(t, err.Error(), "llm.internal.acme.test")
+		})
+	}
 }
 
 func TestPrivateEndpointAddressAllowed(t *testing.T) {

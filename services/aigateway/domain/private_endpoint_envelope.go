@@ -27,6 +27,11 @@ import (
 // the body names, if it names one).
 const PrivateEndpointsProjectHeader = "X-LangWatch-Project-Id"
 
+// privateEndpointsMaxLifetime bounds how far ahead an envelope may expire.
+// The longest a LangWatch signer issues one for is an hour (scenario runs);
+// five minutes more absorbs clock skew between the app and the engine.
+const privateEndpointsMaxLifetime = time.Hour + 5*time.Minute
+
 // privateEndpointsEnvelopeVersion is the only envelope version understood.
 const privateEndpointsEnvelopeVersion = 1
 
@@ -50,28 +55,39 @@ type privateEndpointsEnvelopeWire struct {
 
 var (
 	// ErrPrivateEndpointsSignature is returned when the value was not signed
-	// by the key this process trusts.
+	// by any key this process trusts.
 	ErrPrivateEndpointsSignature = errors.New("private endpoint bindings are not signed by LangWatch")
 	// ErrPrivateEndpointsExpired is returned when the envelope's expiry has passed.
 	ErrPrivateEndpointsExpired = errors.New("private endpoint bindings have expired")
+	// ErrPrivateEndpointsLifetime is returned when the envelope expires later
+	// than any LangWatch signer allows.
+	ErrPrivateEndpointsLifetime = errors.New("private endpoint bindings expire too far ahead")
 	// ErrPrivateEndpointsProject is returned when the envelope was signed for
 	// another project.
 	ErrPrivateEndpointsProject = errors.New("private endpoint bindings were signed for another project")
 )
 
-// ParsePrivateEndpointsVerifyKey decodes the public key from its
-// configuration value: base64 (standard or URL alphabet, padding optional) of
-// the 32 raw key bytes. Empty means no key is configured.
-func ParsePrivateEndpointsVerifyKey(raw string) (ed25519.PublicKey, error) {
+// ParsePrivateEndpointsVerifyKeys decodes a comma-separated list of trusted
+// keys, each base64 (either alphabet, padding optional) of 32 raw bytes, so
+// the signing key can rotate (ADR-203). Empty means none is configured. One
+// bad or empty entry fails the whole value: an engine never trusts fewer
+// keys than its operator listed.
+func ParsePrivateEndpointsVerifyKeys(raw string) ([]ed25519.PublicKey, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, nil
 	}
-	key, err := decodeBase64Any(raw)
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("private endpoints verify key must be base64 of %d raw Ed25519 public key bytes", ed25519.PublicKeySize)
+	entries := strings.Split(raw, ",")
+	keys := make([]ed25519.PublicKey, 0, len(entries))
+	for i, entry := range entries {
+		key, err := decodeBase64Any(strings.TrimSpace(entry))
+		if err != nil || len(key) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("private endpoints verify key %d of %d must be base64 of %d raw Ed25519 public key bytes",
+				i+1, len(entries), ed25519.PublicKeySize)
+		}
+		keys = append(keys, ed25519.PublicKey(key))
 	}
-	return ed25519.PublicKey(key), nil
+	return keys, nil
 }
 
 func decodeBase64Any(raw string) ([]byte, error) {
@@ -83,11 +99,12 @@ func decodeBase64Any(raw string) ([]byte, error) {
 }
 
 // VerifyPrivateEndpointsHeader checks a signed header value and returns the
-// envelope. It refuses a value that does not parse, whose signature does not
-// verify under key, or that has expired at now. The caller checks the
-// project. Errors never name an address.
-func VerifyPrivateEndpointsHeader(value string, key ed25519.PublicKey, now time.Time) (PrivateEndpointsEnvelope, error) {
-	raw, err := verifiedEnvelopePayload(value, key)
+// envelope. It refuses a value that does not parse, whose signature verifies
+// under none of keys, that has expired at now, or that expires more than
+// privateEndpointsMaxLifetime after now. The caller checks the project.
+// Errors never name an address.
+func VerifyPrivateEndpointsHeader(value string, keys []ed25519.PublicKey, now time.Time) (PrivateEndpointsEnvelope, error) {
+	raw, err := verifiedEnvelopePayload(value, keys)
 	if err != nil {
 		return PrivateEndpointsEnvelope{}, err
 	}
@@ -105,6 +122,9 @@ func VerifyPrivateEndpointsHeader(value string, key ed25519.PublicKey, now time.
 	if !now.Before(expiresAt) {
 		return PrivateEndpointsEnvelope{}, ErrPrivateEndpointsExpired
 	}
+	if expiresAt.After(now.Add(privateEndpointsMaxLifetime)) {
+		return PrivateEndpointsEnvelope{}, ErrPrivateEndpointsLifetime
+	}
 	bindings, err := ParsePrivateEndpoints(wire.Bindings)
 	if err != nil {
 		return PrivateEndpointsEnvelope{}, err
@@ -118,8 +138,8 @@ func VerifyPrivateEndpointsHeader(value string, key ed25519.PublicKey, now time.
 }
 
 // verifiedEnvelopePayload splits a signed header value, checks its signature
-// under key and returns the decoded payload.
-func verifiedEnvelopePayload(value string, key ed25519.PublicKey) ([]byte, error) {
+// under each of keys until one verifies and returns the decoded payload.
+func verifiedEnvelopePayload(value string, keys []ed25519.PublicKey) ([]byte, error) {
 	payload, sig, found := strings.Cut(strings.TrimSpace(value), ".")
 	if !found || payload == "" || sig == "" {
 		return nil, fmt.Errorf("%w: not a signed envelope", ErrPrivateEndpointsMalformed)
@@ -128,7 +148,7 @@ func verifiedEnvelopePayload(value string, key ed25519.PublicKey) ([]byte, error
 	if err != nil {
 		return nil, fmt.Errorf("%w: signature is not base64url without padding", ErrPrivateEndpointsMalformed)
 	}
-	if len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, []byte(payload), signature) {
+	if !verifiesUnderAny(keys, []byte(payload), signature) {
 		return nil, ErrPrivateEndpointsSignature
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(payload)
@@ -136,6 +156,17 @@ func verifiedEnvelopePayload(value string, key ed25519.PublicKey) ([]byte, error
 		return nil, fmt.Errorf("%w: envelope is not base64url without padding", ErrPrivateEndpointsMalformed)
 	}
 	return raw, nil
+}
+
+// verifiesUnderAny reports whether signature verifies message under any of
+// keys. A key of the wrong size never verifies.
+func verifiesUnderAny(keys []ed25519.PublicKey, message, signature []byte) bool {
+	for _, key := range keys {
+		if len(key) == ed25519.PublicKeySize && ed25519.Verify(key, message, signature) {
+			return true
+		}
+	}
+	return false
 }
 
 // SignPrivateEndpointsHeader is the inverse of VerifyPrivateEndpointsHeader.
