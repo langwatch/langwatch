@@ -56,10 +56,12 @@ const decidedBySchema = z.discriminatedUnion("kind", [
 /** Stored as JSON on the card row and parsed on every read (p17). */
 export const signUpCardStateSchema = z.object({
   email: z.string().min(1),
-  verdict: z.object({ word: verdictSchema, at: z.number(), rank: z.number() }).nullable(),
+  verdict: z
+    .object({ word: verdictSchema, at: z.number(), rank: z.number(), key: z.string().optional() })
+    .nullable(),
   decidedBy: decidedBySchema,
   /** When and how strongly the shown decision was made, so any order picks the same one. */
-  decidedAt: z.object({ at: z.number(), rank: z.number() }).nullable(),
+  decidedAt: z.object({ at: z.number(), rank: z.number(), key: z.string().optional() }).nullable(),
   doors: z.array(z.object({ door: signUpCardDoorSchema, at: z.number() })),
   company: z.object({ name: z.string(), seriesCount: z.number().int(), at: z.number() }).nullable(),
   userId: z.string().nullable(),
@@ -70,6 +72,10 @@ export const signUpCardStateSchema = z.object({
   /** The verdict the webhook fallback last posted, so it posts again only when it changes. */
   postedVerdict: verdictSchema.nullable(),
   signals: z.array(signUpSignalIdSchema).optional(),
+  /** When the card last turned shown or held: the flood counts by it, not by when the row began. */
+  announcedAt: z.number().optional(),
+  /** The event that last turned it shown or held: each hold's own name, for its digest mark. */
+  announcedBy: z.string().optional(),
 });
 export type SignUpCardState = z.infer<typeof signUpCardStateSchema>;
 
@@ -265,9 +271,14 @@ const emptyState = (event: SignUpCardEvent): SignUpCardState => ({
 });
 
 /** A staff decision outranks any screening whatever its time; otherwise the later one wins. */
-const later = (a: { at: number; rank: number }, b: { at: number; rank: number }): boolean => {
+type Moment = { at: number; rank: number; key?: string };
+
+/** Staff first, then time, then rank; a tie goes to the larger event key, not arrival order. */
+const later = (a: Moment, b: Moment): boolean => {
   if (isStaff(a.rank) !== isStaff(b.rank)) return isStaff(a.rank);
-  return a.at > b.at || (a.at === b.at && a.rank >= b.rank);
+  if (a.at !== b.at) return a.at > b.at;
+  if (a.rank !== b.rank) return a.rank > b.rank;
+  return (a.key ?? "") >= (b.key ?? "");
 };
 
 /** Each door the person came through once, in time order; a social door refined by the request. */
@@ -315,7 +326,8 @@ export function applyCardEvent({
   const at = event.occurredAt;
   const takesVerdict =
     verdict !== null &&
-    (before.verdict === null || later({ at, rank: verdict.rank }, before.verdict));
+    (before.verdict === null ||
+      later({ at, rank: verdict.rank, key: event.eventKey }, before.verdict));
   const doors = doorsAfter({ before, event });
   const company = companyAfter({ before, event });
   const known = new Set(before.lines.map((line) => line.key));
@@ -328,13 +340,14 @@ export function applyCardEvent({
     verdict !== null &&
     !isStaff(verdict.rank) &&
     (before.decidedAt === null ||
-      at > before.decidedAt.at ||
-      (at === before.decidedAt.at && verdict.rank >= before.decidedAt.rank));
+      later({ at, rank: verdict.rank, key: event.eventKey }, before.decidedAt));
   const folded: SignUpCardState = {
     ...before,
-    verdict: takesVerdict ? { word: verdict.word, at, rank: verdict.rank } : before.verdict,
+    verdict: takesVerdict
+      ? { word: verdict.word, at, rank: verdict.rank, key: event.eventKey }
+      : before.verdict,
     decidedBy: decides ? decidedByOf(event) : before.decidedBy,
-    decidedAt: decides ? { at, rank: verdict.rank } : before.decidedAt,
+    decidedAt: decides ? { at, rank: verdict.rank, key: event.eventKey } : before.decidedAt,
     doors,
     company,
     userId: before.userId ?? event.details.userId ?? null,
@@ -342,8 +355,14 @@ export function applyCardEvent({
     lines,
     appliedKeys: [...before.appliedKeys, event.eventKey],
   };
+  const announcement = announcementAfter({ state: folded, event, flooding });
+  const turned = announcement !== before.announcement && announcement !== "digest";
   return {
-    state: { ...folded, announcement: announcementAfter({ state: folded, event, flooding }) },
+    state: {
+      ...folded,
+      announcement,
+      ...(turned ? { announcedAt: event.occurredAt, announcedBy: event.eventKey } : {}),
+    },
     changed: true,
   };
 }

@@ -1,0 +1,189 @@
+/**
+ * @vitest-environment node
+ *
+ * The card lane's erasure (ADR-228): an erased person's card is a tombstone that never comes
+ * back, and cards are swept with the attempts.
+ * @see specs/internal-notices/sign-up-cards.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
+import {
+  JORDAN,
+  START,
+  aliasTry,
+  allowed,
+  cardWorld,
+  companyHeld,
+  shown,
+} from "./support/sign-up-card-service-world.ts";
+
+describe("SignUpCardService erasure", () => {
+  const world = cardWorld();
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("deletes an erased person's card and sweeps cards older than 90 days", async () => {
+    await world.happen(allowed);
+    await world.service.eraseForPerson({ userId: "user_jordan", email: null });
+    expect(world.tombstonesOnly()).toBe(true);
+    await world.service.recordRefusal({
+      email: "holder+2@mailbox.example",
+      door: "email",
+      verdict: {
+        allowed: false,
+        reason: "inbox_taken",
+        holderEmail: "holder@mailbox.example",
+        holderUserId: "user_holder",
+      },
+    });
+    for (const { tenantId: _, ...event } of world.sent.slice(-1))
+      await world.service.sync({ event });
+    await world.service.eraseForPerson({ userId: "user_holder", email: null });
+    expect(world.tombstonesOnly()).toBe(true);
+    const attempts = MemorySignUpAttemptRepository.create();
+    world.service.useScreening({ attempts, companySeriesWindowHours: 48, mode: "watch" });
+    await world.happen({
+      ...allowed,
+      details: {},
+      event: { ...allowed.event, eventKey: "screened:s9" },
+    });
+    await attempts.create({
+      row: {
+        screeningId: "s9",
+        email: JORDAN,
+        name: null,
+        door: "email",
+        decision: "allow",
+        decidedBy: "score",
+        signalIds: [],
+        underReview: false,
+        userId: "user_late",
+        createdAt: START,
+      },
+    });
+    await world.service.eraseForPerson({ userId: "user_late", email: null });
+    expect(world.tombstonesOnly()).toBe(true);
+    await world.happen({
+      ...allowed,
+      email: "old@acme.example",
+      details: { userId: "user_old" },
+      event: { ...allowed.event, eventKey: "screened:o1" },
+    });
+    world.now = START.add({ hours: 24 * 91 });
+    await world.service.sweep();
+    expect(world.cards.rows.size).toBe(0);
+  });
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("never brings an erased person's card back from a late event or a late lane run", async () => {
+    await world.happen(allowed);
+    await world.service.record(companyHeld);
+    const late = world.sent.at(-1)!;
+    await world.service.eraseForPerson({ userId: "user_jordan", email: null });
+    const { tenantId: _, ...event } = late;
+    const calls = world.channel.calls;
+    await world.service.sync({ event });
+    const before = world.sent.length;
+    await world.happen(aliasTry);
+    await world.happen({
+      ...allowed,
+      email: "jordan.new@acme.example",
+      event: { ...allowed.event, eventKey: "screened:s2" },
+    });
+    expect(world.sent).toHaveLength(before);
+    expect(world.channel.calls).toBe(calls);
+    expect(world.tombstonesOnly()).toBe(true);
+  });
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("links a new account to the refusal card its address already has, so erasing it finds the card", async () => {
+    await world.happen({
+      email: "sam@acme.example",
+      event: {
+        eventKey: "refused:email:invite_only:1",
+        kind: "refused",
+        door: "email",
+        refusal: "invite_only",
+      },
+    });
+    const before = world.sent.length;
+    await world.service.recordAccount({ userId: "user_sam", email: "sam+work@acme.example" });
+    for (const { tenantId: _, ...event } of world.sent.slice(before))
+      await world.service.sync({ event });
+    await world.service.recordAccount({ userId: "user_new", email: "new@acme.example" });
+    expect(world.cards.rows.size).toBe(1);
+
+    await world.service.eraseForPerson({ userId: "user_sam", email: null });
+    expect(world.tombstonesOnly()).toBe(true);
+  });
+
+  /** @scenario "Every event for one person edits one message and adds one thread line" */
+  it("shows the account button once the door links the account to a watch refusal", async () => {
+    const attempts = MemorySignUpAttemptRepository.create();
+    world.service.useScreening({ attempts, companySeriesWindowHours: 48, mode: "watch" });
+    await attempts.create({
+      row: {
+        screeningId: "s5",
+        email: JORDAN,
+        name: null,
+        door: "email",
+        decision: "refuse",
+        decidedBy: "score",
+        signalIds: [],
+        underReview: false,
+        userId: null,
+        createdAt: START,
+      },
+    });
+    await world.happen({
+      email: JORDAN,
+      event: {
+        eventKey: "screened:s5",
+        kind: "screened",
+        door: "email",
+        decision: "refuse",
+        decidedBy: "score",
+        signalIds: [],
+        underReview: false,
+        mode: "watch",
+      },
+    });
+    expect(shown(world.channel.posted[0]!.message)).toContain("Would be refused");
+    expect(shown(world.channel.posted[0]!.message)).not.toContain("/ops/users");
+    const before = world.sent.length;
+    await world.service.recordLinked({ screeningId: "s5", userId: "user_jordan" });
+    for (const { tenantId: _, ...event } of world.sent.slice(before))
+      await world.service.sync({ event });
+    expect(shown(world.channel.posted[0]!.message)).toContain("/ops/users?q=user_jordan");
+    expect(JSON.stringify(world.sent)).not.toContain("user_jordan");
+  });
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("finds a card linked to a new account even before its lane ran", async () => {
+    await world.happen({
+      email: "sam@acme.example",
+      event: {
+        eventKey: "refused:email:invite_only:2",
+        kind: "refused",
+        door: "email",
+        refusal: "invite_only",
+      },
+    });
+    await world.service.recordAccount({ userId: "user_sam", email: "sam@acme.example" });
+    await world.service.eraseForPerson({ userId: "user_sam", email: null });
+    expect(world.tombstonesOnly()).toBe(true);
+  });
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("keeps no details a late request writes onto a card erased since it was claimed", async () => {
+    await world.happen(allowed);
+    const [row] = [...world.cards.rows.values()];
+    await world.service.eraseForPerson({ userId: "user_jordan", email: null });
+    await world.cards.keepDetails({
+      cardKey: row!.cardKey,
+      eventKey: "late",
+      details: { email: JORDAN },
+    });
+    expect(world.tombstonesOnly()).toBe(true);
+  });
+});

@@ -3349,6 +3349,24 @@ export interface LwqlPrismaRows {
     readonly settledAt: "DateTime?";
     readonly createdAt: "DateTime";
   };
+  readonly SignUpCard: {
+    readonly cardKey: "String";
+    readonly inbox: "String";
+    readonly email: "String";
+    readonly details: "Json";
+    readonly state: "Json?";
+    readonly verdict: "String?";
+    readonly announcement: "String?";
+    readonly userId: "String?";
+    readonly postedLineKeys: "String[]";
+    readonly pendingLineKey: "String?";
+    readonly slackChannel: "String?";
+    readonly slackTs: "String?";
+    readonly erasedAt: "DateTime?";
+    readonly announcedAt: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
   readonly PlusAddressDomain: {
     readonly id: "String";
     readonly domain: "String";

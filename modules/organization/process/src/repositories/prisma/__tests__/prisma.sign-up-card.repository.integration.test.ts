@@ -104,7 +104,8 @@ describe.each(stores)("SignUpCardRepository (%s)", (store, repository) => {
     if (state) {
       await repository.save({
         cardKey,
-        state: { ...state, email },
+        // Shown at the minute the card began, so the flood count reads this suite's own clock.
+        state: { ...state, email, announcedAt: START.add({ minutes }).epochMilliseconds },
         postedLineKeys: ["refused:1"],
         pendingLineKey: null,
         slackChannel: "C0SIGNUPS",

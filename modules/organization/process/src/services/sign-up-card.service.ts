@@ -7,12 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
-import {
-  renderSignUpCardLine,
-  signUpCardNotice,
-  signUpRefusalDigestNotice,
-  type SlackNoticeMessage,
-} from "@langwatch/internal-slack";
+import { signUpRefusalDigestNotice } from "@langwatch/internal-slack";
 import type { Logger } from "@langwatch/observability";
 import type {
   SignUpCardDoor,
@@ -23,17 +18,13 @@ import type {
 import type { Instant } from "@langwatch/time";
 
 import type { BlockedSignUpChannel } from "../channels/blocked-sign-up.channel.ts";
-import type { SignUpCardChannel, SignUpCardMessageRef } from "../channels/sign-up-card.channel.ts";
+import type { SignUpCardChannel } from "../channels/sign-up-card.channel.ts";
 import type { RecordSignUpCardEventCommandData } from "../eventing/sign-up-card.events.ts";
 import type { SignUpAttemptRepository } from "../repositories/sign-up-attempt.repository.ts";
-import type {
-  SignUpCardRepository,
-  SignUpCardRow,
-} from "../repositories/sign-up-card.repository.ts";
+import type { SignUpCardRepository } from "../repositories/sign-up-card.repository.ts";
 import {
   applyCardEvent,
   cardInboxOf,
-  cardNoticeProps,
   hashedKey,
   isShown,
   linesToPost,
@@ -42,6 +33,7 @@ import {
   type SignUpCardState,
 } from "../rules/sign-up-card.rules.ts";
 import { tallyReasons } from "../rules/sign-up-screening-reason.rules.ts";
+import { SignUpCardDrawingService } from "./sign-up-card-drawing.service.ts";
 
 /** ADR-223's flood: more than 10 refusals within 15 minutes wait for one digest. */
 const FLOOD_WINDOW_MINUTES = 15;
@@ -95,7 +87,11 @@ export class SignUpCardService {
   #sender: CardSender | undefined;
   #screening: SignUpCardScreening | undefined;
 
-  private constructor(private readonly deps: SignUpCardDependencies) {}
+  readonly #drawing: SignUpCardDrawingService;
+
+  private constructor(private readonly deps: SignUpCardDependencies) {
+    this.#drawing = SignUpCardDrawingService.create(deps);
+  }
 
   #newCardKey(): string {
     return this.deps.newCardKey?.() ?? randomBytes(32).toString("hex");
@@ -365,107 +361,7 @@ export class SignUpCardService {
       linesToPost({ state, posted: row.postedLineKeys }).length === 0 &&
       (row.slackTs !== null || !isShown(state) || !this.deps.channel?.edits);
     if (!changed && settled) return;
-    const channel = this.deps.channel;
-    if (!channel || !isShown(state)) {
-      await this.#save({ row, state });
-      return;
-    }
-    if (!channel.edits) {
-      await this.#postOnWebhook({ row, state, channel });
-      return;
-    }
-    await this.#syncBot({ row, state, channel });
-  }
-
-  async #syncBot({
-    row,
-    state,
-    channel,
-  }: {
-    row: SignUpCardRow;
-    state: SignUpCardState;
-    channel: SignUpCardChannel;
-  }): Promise<void> {
-    const message = this.#render(state);
-    let ref: SignUpCardMessageRef | undefined =
-      row.slackChannel && row.slackTs ? { channel: row.slackChannel, ts: row.slackTs } : undefined;
-    let posted = [...row.postedLineKeys];
-    let pending = row.pendingLineKey;
-    if (ref) {
-      // Deleted in Slack (`message_not_found`): a fresh card with its whole thread.
-      [ref] = await channel.update({ ref, message });
-      if (!ref) [posted, pending] = [[], null];
-    } else {
-      [ref] = await channel.findCard({ cardKey: row.cardKey, since: row.createdAt });
-      if (ref) [ref] = await channel.update({ ref, message });
-    }
-    if (!ref) [ref] = await channel.post({ message, cardKey: row.cardKey });
-    if (!ref) throw new Error("Slack answered a sign-up card post without its message id");
-    await this.#save({ row, state, ref, posted, pending });
-    for (const line of linesToPost({ state, posted })) {
-      const lineKey = hashedKey(row.cardKey, line.key);
-      const already = pending === line.key && (await channel.hasLine({ ref, lineKey }));
-      if (!already) {
-        await this.#save({ row, state, ref, posted, pending: line.key });
-        await channel.postLine({ ref, lineKey, text: renderSignUpCardLine(line).text });
-      }
-      posted.push(line.key);
-    }
-    await this.#save({ row, state, ref, posted, pending: null });
-  }
-
-  /** The webhook cannot edit: it posts when the card first shows and when its verdict changes. */
-  async #postOnWebhook({
-    row,
-    state,
-    channel,
-  }: {
-    row: SignUpCardRow;
-    state: SignUpCardState;
-    channel: SignUpCardChannel;
-  }): Promise<void> {
-    const { verdict } = cardNoticeProps({ state, appUrl: this.deps.appUrl });
-    if (state.postedVerdict !== verdict) {
-      await channel.post({ message: this.#render(state) });
-    }
-    await this.#save({ row, state: { ...state, postedVerdict: verdict } });
-  }
-
-  #render(state: SignUpCardState): SlackNoticeMessage {
-    return signUpCardNotice.render({
-      props: cardNoticeProps({ state, appUrl: this.deps.appUrl }),
-      origin: this.#origin(),
-    });
-  }
-
-  #origin() {
-    return {
-      environment: new URL(this.deps.appUrl).host,
-      sentAt: this.deps.now().epochMilliseconds,
-    };
-  }
-
-  async #save({
-    row,
-    state,
-    ref,
-    posted,
-    pending,
-  }: {
-    row: SignUpCardRow;
-    state: SignUpCardState;
-    ref?: SignUpCardMessageRef;
-    posted?: readonly string[];
-    pending?: string | null;
-  }): Promise<void> {
-    await this.deps.cards.save({
-      cardKey: row.cardKey,
-      state,
-      postedLineKeys: posted ?? row.postedLineKeys,
-      pendingLineKey: pending === undefined ? row.pendingLineKey : pending,
-      slackChannel: ref?.channel ?? row.slackChannel,
-      slackTs: ref?.ts ?? row.slackTs,
-    });
+    await this.#drawing.draw({ row, state });
   }
 
   /** The held refusals in one post, counts and words only; nothing held, nothing posted. */
@@ -480,14 +376,12 @@ export class SignUpCardService {
       })),
     );
     const watch = states.every(({ state }) => state.verdict?.word === "would_be_refused");
-    // The held set is its key: a retry before the lanes marked them finds its own post.
+    // Each hold (the card and the event that held it) is the key: a retry finds its own post,
+    // and a new hold of the same cards gets a new one.
+    const holdOf = (row: { cardKey: string; state: SignUpCardState | null }) =>
+      `${row.cardKey}@${row.state?.announcedBy ?? ""}`;
     const digestKey = createHash("sha256")
-      .update(
-        held
-          .map((row) => row.cardKey)
-          .toSorted()
-          .join(","),
-      )
+      .update(held.map(holdOf).toSorted().join(","))
       .digest("hex");
     const channel = this.deps.channel;
     const [already] = channel
@@ -507,7 +401,7 @@ export class SignUpCardService {
             reasons,
             appUrl: this.deps.appUrl,
           },
-          origin: this.#origin(),
+          origin: this.#drawing.origin(),
         }),
       });
     // The card's own lane marks each one, so a card event in between is never overwritten.
@@ -518,7 +412,7 @@ export class SignUpCardService {
       await sender.send({
         tenantId: PLATFORM_TENANT_ID,
         cardKey: row.cardKey,
-        eventKey: hashedKey(row.cardKey, `digested:${digestKey}`),
+        eventKey: hashedKey(row.cardKey, `digested:${holdOf(row)}`),
         kind: "digested",
         occurredAt: at,
       });

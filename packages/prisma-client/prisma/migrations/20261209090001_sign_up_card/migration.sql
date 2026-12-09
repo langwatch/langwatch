@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS "SignUpCard" (
     "slackChannel" TEXT,
     "slackTs" TEXT,
     "erasedAt" TIMESTAMP(3),
+    "announcedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
     CONSTRAINT "SignUpCard_pkey" PRIMARY KEY ("cardKey")
@@ -25,3 +26,4 @@ CREATE UNIQUE INDEX IF NOT EXISTS "SignUpCard_inbox_key" ON "SignUpCard"("inbox"
 CREATE INDEX IF NOT EXISTS "SignUpCard_userId_idx" ON "SignUpCard"("userId");
 CREATE INDEX IF NOT EXISTS "SignUpCard_announcement_createdAt_idx" ON "SignUpCard"("announcement", "createdAt");
 CREATE INDEX IF NOT EXISTS "SignUpCard_createdAt_idx" ON "SignUpCard"("createdAt");
+CREATE INDEX IF NOT EXISTS "SignUpCard_announcedAt_idx" ON "SignUpCard"("announcedAt");

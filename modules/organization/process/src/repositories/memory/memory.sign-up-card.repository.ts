@@ -88,7 +88,11 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
   }): Promise<void> {
     const row = this.rows.get(cardKey);
     if (!row || row.erased || row.details[eventKey]) return;
-    this.rows.set(cardKey, { ...row, details: { ...row.details, [eventKey]: details } });
+    this.rows.set(cardKey, {
+      ...row,
+      details: { ...row.details, [eventKey]: details },
+      userId: row.userId ?? details.userId ?? null,
+    });
   }
 
   async findLiveCardKeys({ inbox }: { inbox: string }): Promise<string[]> {
@@ -132,7 +136,7 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
         row.state !== null &&
         row.state.announcement !== null &&
         isRefusal(row.state) &&
-        row.createdAt.epochMilliseconds >= since.epochMilliseconds,
+        (row.state.announcedAt ?? 0) >= since.epochMilliseconds,
     ).length;
   }
 

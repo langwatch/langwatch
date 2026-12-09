@@ -460,6 +460,26 @@ describe("applyCardEvent", () => {
     expect(later.lines.map((line) => line.words)).toContain("Refused · Email");
   });
 
+  /** @scenario "Every event for one person edits one message and adds one thread line" */
+  it("picks the same decision for two refusals at the same moment, in either order", () => {
+    const trash = event({
+      eventKey: "refused:email:disposable_email:7",
+      kind: "refused",
+      door: "email",
+      refusal: "disposable_email",
+    });
+    const limited = event({
+      eventKey: "refused:email:caller_rate_limited:7",
+      kind: "refused",
+      door: "email",
+      refusal: "caller_rate_limited",
+    });
+    const one = fold([trash, limited]);
+    const other = fold([limited, trash]);
+    expect(one?.decidedBy).toEqual(other?.decidedBy);
+    expect(one?.signals).toEqual(other?.signals);
+  });
+
   /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
   it("asks for the flood count when an older allow lands on a held refusal, so it stays held", () => {
     const refusal = event({

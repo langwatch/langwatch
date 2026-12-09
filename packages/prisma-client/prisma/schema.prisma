@@ -8797,11 +8797,14 @@ model SignUpCard {
   /// Set when the person was erased: the row is a tombstone (no address, no details) that stops a
   /// late event recreating the card, until the 90-day sweep.
   erasedAt       DateTime?
+  /// When the card last turned shown or held; the flood counts refusals by it.
+  announcedAt    DateTime?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   @@index([userId])
   @@index([announcement, createdAt])
+  @@index([announcedAt])
   @@index([createdAt])
 }
 

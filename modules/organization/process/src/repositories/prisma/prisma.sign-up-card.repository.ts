@@ -129,7 +129,11 @@ export class PrismaSignUpCardRepository
       if (kept[eventKey]) return;
       const { count } = await this.prisma.signUpCard.updateMany({
         where: { cardKey, updatedAt: card.updatedAt, erasedAt: null },
-        data: { details: json({ ...kept, [eventKey]: details }) },
+        data: {
+          details: json({ ...kept, [eventKey]: details }),
+          // The account, at once: erasure finds the card by it before the card's lane runs.
+          ...(details.userId && card.userId === null ? { userId: details.userId } : {}),
+        },
       });
       if (count === 1) return;
     }
@@ -170,6 +174,7 @@ export class PrismaSignUpCardRepository
         state: json(state),
         verdict: state.verdict?.word ?? null,
         announcement: state.announcement,
+        announcedAt: state.announcedAt === undefined ? null : new Date(state.announcedAt),
         userId: state.userId,
         postedLineKeys: [...postedLineKeys],
         pendingLineKey,
@@ -182,7 +187,7 @@ export class PrismaSignUpCardRepository
   async countRefusalsShownSince({ since }: { since: Instant }): Promise<number> {
     return this.prisma.signUpCard.count({
       where: {
-        createdAt: { gte: toDate(since) },
+        announcedAt: { gte: toDate(since) },
         verdict: { in: REFUSAL_VERDICTS },
         announcement: { not: null },
       },
@@ -237,6 +242,8 @@ export class PrismaSignUpCardRepository
         })),
         skipDuplicates: true,
       });
+      // A claim that passed its tombstone look before these existed left a live card: it goes.
+      await this.prisma.signUpCard.deleteMany({ where: { inbox: { in: fresh }, erasedAt: null } });
     }
     return cards.length;
   }
