@@ -429,14 +429,14 @@ const CREDENTIAL_KEYWORD =
 /**
  * One character of an assigned value. A bracket ends it only as template syntax: an opener
  * closed later (`<your-password>`, `getPassword()`, `${TOKEN}`) or a closer ending the run.
- * A lone `<`, `>` or `]` inside a typed password is just a symbol in it.
+ * `$(` and `${` always end it; a lone `<`, `>` or `]` in a typed password is a symbol.
  */
 const ASSIGNED_VALUE_PLAIN = "[^\\s\"'`,;<>(){}\\[\\]\\\\]";
 const ASSIGNED_VALUE_RUN_AHEAD = "[^\\s\"'`,;\\\\]{0,64}?";
 const ASSIGNED_VALUE_CHAR = [
   ASSIGNED_VALUE_PLAIN,
   ...["<>", "()", "{}", "[]"].map(
-    ([open = "", close = ""]) => `\\${open}(?!${ASSIGNED_VALUE_RUN_AHEAD}\\${close})`,
+    ([open = "", close = ""]) => `(?<!\\$)\\${open}(?!${ASSIGNED_VALUE_RUN_AHEAD}\\${close})`,
   ),
   `[>)}\\]](?=${ASSIGNED_VALUE_PLAIN})`,
 ].join("|");
@@ -625,8 +625,8 @@ const VALUE_RULES: ValueRule[] = [
     accept: (groups) => {
       const introduction = groups[1] ?? "";
       const value = groups[2] ?? "";
-      // A value followed by `(` is a function being called: `password = getPasswordFromVault()`.
-      if (groups[3]) return false;
+      // A bare identifier followed by `(` is a function call: `password = getPasswordFromVault()`.
+      if (groups[3] && /^[A-Za-z_$][\w$]*$/.test(value)) return false;
       const strict = /[:=]\s*["'`]?$/.test(introduction);
       return strict ? isCredentialValue(value) : isKeyMaterial(value);
     },

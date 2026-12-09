@@ -442,6 +442,7 @@ describe("redactSecretsInText, beyond the known-vendor list", () => {
       expect(redact("login(password=h9Kd2Lm4Nq7Pr1Ts5Vw8Xz3)").text).toBe(
         "login(password=[SECRET])",
       );
+      expect(redact("password=h9Kd2Lm4Nq7Pr1Ts5Vw8Xz3!(old)").text).toBe("password=[SECRET](old)");
       expect(redact("<td>password=h9Kd2Lm4Nq7Pr1Ts5Vw8Xz3</td>").text).toBe(
         "<td>password=[SECRET]</td>",
       );
@@ -493,6 +494,7 @@ describe("redactSecretsInText, given text that only looks like secrets", () => {
     ["a password placeholder in angle brackets", "password: <your-password-goes-here>"],
     ["a braced env reference", "api_key: ${OPENAI_API_KEY_PRODUCTION}"],
     ["a command substitution", "token=$(cat /run/secrets/api_token)"],
+    ["a command substitution with arguments", "password=$(getPasswordFromVault --project prod)"],
     ["a template variable", "password: {{database_password_value}}"],
     ["semver bumps", "bumped langwatch from 1.2.1 to 2.6.0 and web to 3.9.0"],
     [
