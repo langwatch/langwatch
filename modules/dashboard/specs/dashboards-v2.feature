@@ -1475,6 +1475,8 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And the new board offers "Or start from a template"
     But no dashboard is stored yet
 
+  # v4: with the organization's Dashboards area on, the dialog's Create stores at once, so AC162b
+  # to AC162l hold only where a new board still opens unsaved (dashboards-v4.feature, item 6).
   @integration
   Scenario: AC162h The product sidebar lists the new board while it is open
     Given the member opened a new board in a project
@@ -1493,13 +1495,14 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And Rename stores the board under the new name (AC162d)
     And Delete throws the new board away without storing anything, and leaves for the project's dashboards
 
-  @integration
+  # v4 (dashboards-v4.feature, item 6): the dialog's Create stores the board at once.
+  @integration @unimplemented
   Scenario: AC162i A product sidebar's '+' in a project opens the new board in that project
     Given the member is in a project where they may create dashboards
-    When they press "+" in the LLM Ops sidebar's Dashboards section and create a board in the dialog
-    Then it opens unsaved at "/<project>/dashboards/new" under the name they typed
-    And the project's sidebar lists it as the page in view (AC162h)
-    And a "+" in another product's sidebar opens it at "/dashboards/new", where that product's boards open
+    When they press "+" in the LLM Ops sidebar's Dashboards section, choose "New dashboard" and create a board in the dialog
+    Then it is stored at once and opens at its own address in that project's LLM Ops chrome, under the name they typed
+    And the project's sidebar lists it as the page in view
+    And a "+" in another product's sidebar stores it at once too, and it opens in that product's chrome at the board's own address
     And an unnamed new board is offered the first "Untitled dashboard <n>" no listed board has, as the dialog offers it
 
   @integration
