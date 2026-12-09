@@ -371,6 +371,24 @@ func TestPII_IdempotencyKey_IsRefusedBeforeTheDoor(t *testing.T) {
 	assertIdempotencyKeyRefused(t, "/v1/pii/redact", `{"text":"Call Ada on 555-0100"}`)
 }
 
+// supports: "A PII call carrying an Idempotency-Key is refused before it runs"
+func TestPII_IdempotencyKeyAfterAnEmptyOne_IsStillRefused(t *testing.T) {
+	hosted := ok200()
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted})
+	req := httptest.NewRequest(http.MethodPost, "/v1/pii/detect", strings.NewReader(`{"text":"Call Ada on 555-0100"}`))
+	req.Header.Set("Authorization", "Bearer sk-lw-test")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Add("Idempotency-Key", "")
+	req.Header.Add("Idempotency-Key", "order-4711")
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec))
+	assert.Empty(t, hosted.calls, "the door is not asked, so nothing is charged")
+}
+
 // @scenario "A virtual key's System One call on a provider model keeps working with an Idempotency-Key"
 func TestSystemOne_VirtualKeyWithIdempotencyKey_IsStillRelayed(t *testing.T) {
 	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
