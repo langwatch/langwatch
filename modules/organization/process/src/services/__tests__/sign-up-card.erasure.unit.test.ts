@@ -139,6 +139,13 @@ describe("SignUpCardService erasure", () => {
     });
     for (const { tenantId: _, ...event } of world.sent.slice(before))
       await world.service.sync({ event });
+    // The refusal reached the account's card before the erasure, so the erasure removes it.
+    const [card] = world.channel.posted;
+    expect(world.channel.posted).toHaveLength(1);
+    expect(shown(card!.message)).toContain("late@acme.example");
+    expect(card!.lines.map((line) => line.text)).toEqual(["Refused · Email"]);
+    const [row] = [...world.cards.rows.values()].filter((one) => !one.erased);
+    expect(row?.userIds).toEqual(["user_late"]);
 
     await world.service.eraseForPerson({ userId: "user_late", email: null });
     expect(world.tombstonesOnly()).toBe(true);
