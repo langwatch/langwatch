@@ -532,6 +532,13 @@ Feature: Instant Evals decision model column in Default models
     And the Instant Evals column holds "Inception Mercury Decide", saved only when I save the drawer
 
   @integration
+  Scenario: Saving a key refreshes the decision models the Default models drawer offers
+    Given the Default models drawer read its decision models less than five minutes ago
+    And I pressed "Add key" on "Inception Mercury Decide"
+    When I save an Inception key
+    Then the decision models are read again, so the drawer can pick "Inception Mercury Decide"
+
+  @integration
   Scenario: Edits made before Add key are still there when the drawer comes back
     Given I changed the scopes of a config in the Default models drawer without saving
     When I press "Add key" on "Inception Mercury Decide" and come back from the provider form
@@ -569,6 +576,14 @@ Feature: Instant Evals decision model column in Default models
     When the page loads
     Then the Default models drawer opens on the organization's config, or a new one at the organization scope when there is none
     And the Instant Evals picker is open
+    And "setup=instant-evals" leaves the address, so a reload does not open the picker again
+
+  @integration
+  Scenario: The Instant Evals setup address never replaces a drawer the address already opens
+    Given I open Settings > Model Providers with "setup=instant-evals" and a provider form in the address
+    When the page loads
+    Then the provider form stays open and the Default models drawer is not opened over it
+    And "setup=instant-evals" leaves the address
 
   @unit
   Scenario: LangWatch Instant (preview) reads the same whether or not the judge router flag is on
