@@ -156,7 +156,8 @@ export class SignUpCardIntakeService {
         email: verdict.holderEmail,
         details: { aliasEmail: email, userId: verdict.holderUserId },
         event: {
-          eventKey: `alias:${email.trim().toLowerCase()}:${bucket}`,
+          // Per door, as every refusal: a second door in the same bucket still lands on the card.
+          eventKey: `alias:${email.trim().toLowerCase()}:${door}:${bucket}`,
           kind: "alias",
           door,
         },

@@ -258,4 +258,27 @@ describe("SignUpCardService erasure", () => {
     expect(world.sent.slice(before)).toEqual([]);
     expect(world.tombstonesOnly()).toBe(true);
   });
+  it("adds each door a taken alias tries within ten minutes to the holder's card", async () => {
+    const taken = (door: "google" | "github") =>
+      world.service.recordRefusal({
+        email: "holder+2@mailbox.example",
+        door,
+        verdict: {
+          allowed: false,
+          reason: "inbox_taken",
+          holderEmail: "holder@mailbox.example",
+          holderUserId: "user_holder",
+        },
+      });
+    const before = world.sent.length;
+    await taken("google");
+    await taken("github");
+    await taken("github");
+    for (const { tenantId: _, ...event } of world.sent.slice(before))
+      await world.service.sync({ event });
+    const [card] = [...world.cards.rows.values()].filter((row) => !row.erased);
+    // Both at the same instant: the doors' order is the fold's tie-break, not delivery order.
+    expect(card?.state?.doors.map((one) => one.door).toSorted()).toEqual(["github", "google"]);
+    expect(card?.state?.lines).toHaveLength(2);
+  });
 });
