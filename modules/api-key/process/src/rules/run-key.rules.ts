@@ -1,4 +1,8 @@
-import { RUN_KEY_LIFETIME_MS } from "@langwatch/api-key-contract";
+import {
+  RUN_KEY_LIFETIME_MS,
+  type ApiKey,
+  type ScenarioRunKeyBinding,
+} from "@langwatch/api-key-contract";
 
 /** A held run key is handed out only while at least this much of its life remains. */
 export const RUN_KEY_REUSE_MARGIN_MS = 5 * 60 * 1000;
@@ -39,17 +43,43 @@ export function missingRunPermissions({
   return needed.filter((permission) => !holds.has(permission));
 }
 
-/** One key per starter, starting key, project and permission set: a narrower run never borrows. */
+/**
+ * One key per starter, starting key, project and permission set: a narrower run never borrows.
+ * A scenario run's key is its own (ADR-228), so no other run's key reads what it may.
+ */
 export function runKeyCacheKey({
   userId,
   callerApiKeyId,
   projectId,
   permissions,
+  scenarioRun,
 }: {
   userId: string | null;
   callerApiKeyId?: string | null | undefined;
   projectId: string;
   permissions: readonly string[];
+  scenarioRun?: { runId: string } | undefined;
 }): string {
-  return JSON.stringify([userId, callerApiKeyId ?? null, projectId, [...permissions].toSorted()]);
+  const shared = [userId, callerApiKeyId ?? null, projectId, [...permissions].toSorted()];
+  return JSON.stringify(scenarioRun ? [...shared, scenarioRun.runId] : shared);
+}
+
+/** What a key's row says of a scenario run (ADR-228): bound to one, or to none. */
+export type ScenarioRunKeyRead =
+  | { kind: "bound"; binding: ScenarioRunKeyBinding }
+  | { kind: "unbound" };
+
+/** The run a key's row binds it to: only a key LangWatch minted for itself carries one. */
+export function scenarioRunBindingOf({
+  row,
+}: {
+  row: Pick<ApiKey, "isSystemManaged" | "scenarioRunId" | "scenarioRunTargetType"> | null;
+}): ScenarioRunKeyRead {
+  if (!row?.isSystemManaged || !row.scenarioRunId || !row.scenarioRunTargetType) {
+    return { kind: "unbound" };
+  }
+  return {
+    kind: "bound",
+    binding: { runId: row.scenarioRunId, targetType: row.scenarioRunTargetType },
+  };
 }

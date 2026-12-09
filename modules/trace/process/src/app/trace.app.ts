@@ -44,11 +44,7 @@ import { ReactEmailMailRenderer } from "@langwatch/mail";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
-import {
-  type OtlpIngestCredential,
-  type OtlpIngestCredentialInput,
-  type OtlpIngestProject,
-} from "@langwatch/otlp/door";
+import { type OtlpIngestCredentialInput, type OtlpIngestProject } from "@langwatch/otlp/door";
 import { PresenceApi } from "@langwatch/presence-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
@@ -187,6 +183,7 @@ import {
   type EvaluationTraceEvent,
   type EvaluationTraceSpan,
   type TracesForProjectResult,
+  type TraceOtlpIngestCredential,
   type AssignTopicCommandData,
   type CanonicalizeLogRecordInput,
   type CanonicalizeLogRecordResult,
@@ -327,6 +324,7 @@ import { TraceIngestionCountService } from "../features/ingestion/services/trace
 import {
   TraceIngestionService,
   type CodingAgentIngestFilter,
+  type TraceRequestCollectionResult,
 } from "../features/ingestion/services/trace-ingestion.service.ts";
 import {
   TraceIngressCommand,
@@ -1151,6 +1149,7 @@ export class TraceModule implements TraceApi, CollectorApp {
           plans: dependencies.plans,
           dataPrivacy: dependencies.dataPrivacy,
           fallbackVisibilityDays: TRACE_FALLBACK_VISIBILITY_DAYS,
+          runKeys: dependencies.apiKeys,
         },
       }),
       instantEvalResults: setup.channels.instantEvalResults,
@@ -1339,7 +1338,6 @@ export class TraceModule implements TraceApi, CollectorApp {
       lightFloor: async () =>
         spanAnalyticsFloorOf(await options.repositories.spanAnalyticsFloor.findReplayStep()),
     });
-    const protections = TraceViewerProtectionService.create(options.protections);
     // Own-only: the records and viewer reads carry no door proof (ruling TRACE-PROOF-SHARE).
     const ownReadAuthorizer = foldReadAuthorizer({
       authz: options.protections.authz,
@@ -1357,6 +1355,10 @@ export class TraceModule implements TraceApi, CollectorApp {
           codePath: FOLD_READ_CODE_PATH,
         }),
       });
+    const protections = TraceViewerProtectionService.create({
+      ...options.protections,
+      summaries: FoldedTraceSummaryReader.create(summaryStore),
+    });
     const tree = !resolve
       ? undefined
       : TraceModule.composeTree({
@@ -2110,7 +2112,9 @@ export class TraceModule implements TraceApi, CollectorApp {
     if (!ingest) {
       throw new TraceIngestionUnavailableError();
     }
-    await ingest.recordSpan(input);
+    // A run's mark comes only from the OTLP door's resolved key (ADR-228), never from a peer.
+    const { scenarioRunMark: _scenarioRunMark, ...unmarked } = input;
+    await ingest.recordSpan(unmarked);
   }
 
   findNormalizedSpansByTraceId(input: {
@@ -2759,6 +2763,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     projectId: string;
     principal: PrincipalRef | null;
     authorization?: Authorization;
+    traceId?: string;
   }): Promise<Protections> {
     if (!this.#dependencies.protections)
       throw new Error("Trace protections service is unavailable");
@@ -4837,7 +4842,7 @@ export class TraceModule implements TraceApi, CollectorApp {
    * The project credential the receiver resolves for itself — same
    * raise-rather-than-refuse reasoning as {@link collectorCredential}.
    */
-  otlpCredential(input: OtlpIngestCredentialInput): Promise<OtlpIngestCredential> {
+  otlpCredential(input: OtlpIngestCredentialInput): Promise<TraceOtlpIngestCredential> {
     if (!this.#dependencies.ingestCredential) {
       throw new Error(
         "The OTLP receiver asked for a credential, and this process composed Trace without the API-key directory it resolves through",
@@ -4885,11 +4890,7 @@ export class TraceModule implements TraceApi, CollectorApp {
 
     const collecting =
       input.backfillMaxPastDays === undefined
-        ? ingestion.handleOtlpTraceRequest(
-            input.tenantId,
-            input.traceRequest,
-            DEFAULT_PII_REDACTION_LEVEL,
-          )
+        ? liveOtlpTraces({ ingestion, input })
         : ingestion.handleOtlpTraceBackfill({
             tenantId: input.tenantId,
             traceRequest: input.traceRequest,
@@ -4898,6 +4899,29 @@ export class TraceModule implements TraceApi, CollectorApp {
           });
     return collecting.then((result) => result ?? {});
   }
+}
+
+/** A live export: marked with its run when a scenario run's own key sent it (ADR-228). */
+function liveOtlpTraces({
+  ingestion,
+  input,
+}: {
+  ingestion: TraceIngestionService;
+  input: OtlpTracesInput;
+}): Promise<TraceRequestCollectionResult> {
+  if (input.scenarioRunMark === undefined) {
+    return ingestion.handleOtlpTraceRequest(
+      input.tenantId,
+      input.traceRequest,
+      DEFAULT_PII_REDACTION_LEVEL,
+    );
+  }
+  return ingestion.handleScenarioRunOtlpTraceRequest({
+    tenantId: input.tenantId,
+    traceRequest: input.traceRequest,
+    piiRedactionLevel: DEFAULT_PII_REDACTION_LEVEL,
+    scenarioRunMark: input.scenarioRunMark,
+  });
 }
 
 /** The pipeline handoff, as the receiver's own abstract command. */

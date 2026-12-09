@@ -10,7 +10,8 @@ import type { RestKeyCredential } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { HandledError } from "@langwatch/handled-error";
 import { createLogger, createWarnThrottle, type Logger } from "@langwatch/observability";
-import type { OtlpIngestCredential, OtlpIngestCredentialInput } from "@langwatch/otlp/door";
+import type { OtlpIngestCredentialInput } from "@langwatch/otlp/door";
+import type { TraceOtlpIngestCredential } from "@langwatch/trace-contract";
 
 import type { CollectorCredential } from "../../../transport/collector.rest.ts";
 import {
@@ -85,8 +86,8 @@ export class TraceIngestCredentialService {
     };
   }
 
-  /** The receiver's credential, plus the identity it stamps provenance from. */
-  async resolveForOtlp(input: OtlpIngestCredentialInput): Promise<OtlpIngestCredential> {
+  /** The receiver's credential, the identity it stamps provenance from, and a run key's run. */
+  async resolveForOtlp(input: OtlpIngestCredentialInput): Promise<TraceOtlpIngestCredential> {
     const { resolved } = await this.#authenticateCredentials(extractTraceIngestCredentials(input));
     const project = projectOf(resolved);
 
@@ -108,14 +109,20 @@ export class TraceIngestCredentialService {
       ingestSourceType: resolved.ingestSourceType,
       ingestionTemplateId: resolved.ingestionTemplateId,
     };
-    if (!resolved.ingestSourceType) return { project, identity };
+    // ADR-228: a scenario run's key marks every span it sends with its run.
+    const run = resolved.scenarioRunId ? { scenarioRunId: resolved.scenarioRunId } : {};
+    if (!resolved.ingestSourceType) return { project, identity, ...run };
     // Every ingestion-source key is admitted; trace's billing row only decides the marker.
     const policies = await this.#sourceBilling.receiverPolicies({
       organizationId: resolved.organizationId,
       sourceType: resolved.ingestSourceType,
       templateId: resolved.ingestionTemplateId,
     });
-    return { project, identity: { ...identity, sourcePolicy: { status: "ready", policies } } };
+    return {
+      project,
+      identity: { ...identity, sourcePolicy: { status: "ready", policies } },
+      ...run,
+    };
   }
 
   /** The receiver calls this only after it has parsed a valid signal body. */

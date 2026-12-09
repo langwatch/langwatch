@@ -69,6 +69,9 @@ export function createRecord({
     ingestionTemplateId: parsed.ingestionTemplateId ?? null,
     isSystemManaged: parsed.isSystemManaged ?? false,
     createdByBrowserSessionId: parsed.createdByBrowserSessionId ?? null,
+    // A run binding opens its run's restricted content (ADR-228): only LangWatch's keys hold one.
+    scenarioRunId: parsed.isSystemManaged ? (parsed.scenarioRunId ?? null) : null,
+    scenarioRunTargetType: parsed.isSystemManaged ? (parsed.scenarioRunTargetType ?? null) : null,
     lineageUserId: lineage.userId,
     lineageApiKeyId: lineage.apiKeyId,
     startsDisabled: true,

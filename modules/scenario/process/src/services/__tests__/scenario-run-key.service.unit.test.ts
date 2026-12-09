@@ -139,3 +139,26 @@ describe("ScenarioRunKeyService", () => {
     expect(token).toBe("sandbox-token");
   });
 });
+
+describe("ScenarioRunKeyService for a named scenario run (ADR-228)", () => {
+  it("asks for a key of that run alone, naming its target type", async () => {
+    const { service, calls } = createService();
+
+    await service.tokenFor({
+      projectId,
+      adapter: codeAdapter,
+      startedByUserId: "user-1",
+      scenarioRun: { runId: "scenariorun_1", targetType: "http" },
+    });
+
+    expect(calls[0]?.scenarioRun).toEqual({ runId: "scenariorun_1", targetType: "http" });
+  });
+
+  it("names no run for a validation prefetch", async () => {
+    const { service, calls } = createService();
+
+    await service.tokenFor({ projectId, adapter: codeAdapter, startedByUserId: "user-1" });
+
+    expect(calls[0]).not.toHaveProperty("scenarioRun");
+  });
+});

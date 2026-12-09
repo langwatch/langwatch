@@ -535,6 +535,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     principal: PrincipalRef | null;
     /** The read's proof, folded in for an access token as for its person (ADR-177 decision 9). */
     authorization?: Authorization;
+    /** The one trace the read opens: a scenario run's key sees its own run's (ADR-228). */
+    traceId?: string;
   }): Promise<Protections>;
   findExistingTraceIds(input: {
     projectId: string;

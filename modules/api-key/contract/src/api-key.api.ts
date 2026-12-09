@@ -13,7 +13,12 @@ import type {
 import type { ApiKeyFacts, ApiKeyFactsInput } from "./api-key.facts.ts";
 import type { ApiKeyListEntry, NamedApiKeyBinding } from "./api-key.list.ts";
 import type { CliSessionRevocationCause } from "./api-key.revocation-cause.ts";
-import type { MintAgentSandboxKeyInput, MintRunKeyInput } from "./api-key.run-key.ts";
+import type {
+  FindScenarioRunKeyBindingInput,
+  MintAgentSandboxKeyInput,
+  MintRunKeyInput,
+  ScenarioRunKeyBinding,
+} from "./api-key.run-key.ts";
 import type {
   MintStaffAccessKeyInput,
   RevokeStaffAccessKeyInput,
@@ -178,6 +183,10 @@ export interface ApiKeyApi {
    * `ApiKeyPermissionDeniedError` on the first permission they lack, cached key or not.
    */
   mintRunKey(input: MintRunKeyInput): Promise<string>;
+  /** The scenario run a run key was minted for (ADR-228); null for any other or unknown key. */
+  findScenarioRunBinding(
+    input: FindScenarioRunKeyBindingInput,
+  ): Promise<ScenarioRunKeyBinding | null>;
   /**
    * The key every code agent run of a project puts in its sandbox: the agent cache alone, for
    * twelve hours, shared for eight. Nobody's in a shared project, the owner's in a personal one.

@@ -16,6 +16,9 @@ import {
   type CreateIngestionKeyInput,
   type MintAgentSandboxKeyInput,
   type MintRunKeyInput,
+  type FindScenarioRunKeyBindingInput,
+  findScenarioRunKeyBindingInputSchema,
+  type ScenarioRunKeyBinding,
   type NamedApiKeyBinding,
   type UpdateApiKeyInput,
   ApiKeyApi,
@@ -396,6 +399,11 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   }
   createIngestionKey(input: CreateIngestionKeyInput): Promise<{ token: string; apiKey: ApiKey }> {
     return this.#ingestionKeys.createIngestionKey(input);
+  }
+  findScenarioRunBinding(
+    input: FindScenarioRunKeyBindingInput,
+  ): Promise<ScenarioRunKeyBinding | null> {
+    return this.#service.findScenarioRunBinding(findScenarioRunKeyBindingInputSchema.parse(input));
   }
   mintRunKey(input: MintRunKeyInput): Promise<string> {
     return this.#runKeys.mintRunKey(input);

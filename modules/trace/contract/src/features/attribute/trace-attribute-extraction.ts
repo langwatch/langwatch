@@ -146,6 +146,13 @@ const STANDARD_RESOURCE_PREFIXES = [
   "webengine.",
 ] as const;
 
+/**
+ * The scenario run whose own minted key sent a span (ADR-228). Unlike `scenario.run_id`, which any
+ * sender may write, only trace ingest writes it, from the authenticated key; record-span strips
+ * every sender's `langwatch.reserved.*` value first.
+ */
+export const SCENARIO_RUN_MARK_ATTRIBUTE = "langwatch.reserved.scenario_run_id";
+
 export function extractTraceSpanAttributes(span: NormalizedSpan): Record<string, string> {
   const result: Record<string, string> = {};
   const spanAttrs = span.spanAttributes;
@@ -246,6 +253,11 @@ function applySpanAttributes({
   const scenarioRunId = findStringAttribute(spanAttrs, "scenario.run_id");
   if (scenarioRunId) {
     result["scenario.run_id"] = scenarioRunId;
+  }
+
+  const scenarioRunMark = findStringAttribute(spanAttrs, SCENARIO_RUN_MARK_ATTRIBUTE);
+  if (scenarioRunMark) {
+    result[SCENARIO_RUN_MARK_ATTRIBUTE] = scenarioRunMark;
   }
 
   const evaluationRunId = findStringAttribute(spanAttrs, "evaluation.run_id");

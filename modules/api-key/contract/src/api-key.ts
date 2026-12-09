@@ -68,6 +68,9 @@ const apiKeySchemaDefinition = z
     lineageUserId: z.string().nullable().optional(),
     /** The key whose request created this one, else its CLI parent; never cascades (ADR-210). */
     lineageApiKeyId: z.string().nullable().optional(),
+    /** The scenario run a run key was minted for, and its target type; null on others (ADR-228). */
+    scenarioRunId: z.string().nullable().optional(),
+    scenarioRunTargetType: z.string().nullable().optional(),
     createdAt: z.date(),
     updatedAt: z.date(),
     grants: z.array(apiKeyBindingSchema),
@@ -115,6 +118,9 @@ const apiKeyMutationShape = {
   isSystemManaged: z.boolean().optional(),
   /** The browser session minting a docs session key (ADR-185); null for every other key. */
   createdByBrowserSessionId: z.string().min(1).nullable().optional(),
+  /** The scenario run a run key is minted for, and its target type (ADR-228); null otherwise. */
+  scenarioRunId: z.string().min(1).nullable().optional(),
+  scenarioRunTargetType: z.string().min(1).nullable().optional(),
 };
 const createApiKeyInputSchemaDefinition = z.object(apiKeyMutationShape).strict();
 export interface CreateApiKeyInputSchema extends Named<typeof createApiKeyInputSchemaDefinition> {}

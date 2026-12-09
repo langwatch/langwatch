@@ -1,4 +1,5 @@
 import { isUpgradeInProgress } from "@langwatch/api";
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { Authorization, PrincipalRef } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
@@ -21,9 +22,15 @@ import {
 import type { PlanProvider } from "@langwatch/entitlement-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
-import type { Protections } from "@langwatch/trace-contract";
+import { SCENARIO_RUN_MARK_ATTRIBUTE, type Protections } from "@langwatch/trace-contract";
 
+import { normaliseTraceLookupId } from "../features/legacy/rules/trace-id-lookup.rules.ts";
+import type { TraceSummaryReaderRepository } from "../repositories/trace-summary-reader.repository.ts";
 import { policyProjectIdsOf } from "../rules/policy-project-ids.rules.ts";
+import {
+  isContentVisibleToOwnScenarioRun,
+  targetReadsOwnRunContent,
+} from "../rules/scenario-run-own-content.rules.ts";
 import {
   type VisibilityWindow,
   VisibilityWindowService,
@@ -37,6 +44,10 @@ export type TraceViewerProtectionOptions = Readonly<{
   fallbackVisibilityDays: number;
   now?: () => number;
   logger?: Logger;
+  /** The run a scenario run's key was minted for (ADR-228); absent, no key reads as its run. */
+  runKeys?: Pick<ApiKeyApi, "findScenarioRunBinding">;
+  /** Where a trace's scenario run mark is read (ADR-228); absent, no key reads as its run. */
+  summaries?: Pick<TraceSummaryReaderRepository, "findSummary">;
 }>;
 
 export class TraceViewerProtectionService {
@@ -92,6 +103,8 @@ export class TraceViewerProtectionService {
       authorization?: Authorization;
       /** False outside the token's own project: there it reads as the public. */
       readsAsPerson?: boolean;
+      /** The one trace this read opens: its own run's key may see it as Admins do (ADR-228). */
+      traceId?: string;
     }>,
   ): Promise<Protections> {
     const personId =
@@ -104,17 +117,57 @@ export class TraceViewerProtectionService {
     const ownProof =
       (personId && proof?.principal.type === "user" && proof.principal.id === personId) ||
       (keyId && proof?.principal.type === "apiKey" && proof.principal.id === keyId);
+    const resolveInput = {
+      projectId: input.projectId,
+      userId: personId,
+      publiclyShared: false,
+      ...(ownProof ? { authorization: proof } : {}),
+      ...(keyId ? { apiKeyId: keyId } : {}),
+    };
     const [protections, canSeeCosts] = await Promise.all([
-      this.resolve({
-        projectId: input.projectId,
-        userId: personId,
-        publiclyShared: false,
-        ...(ownProof ? { authorization: proof } : {}),
-        ...(keyId ? { apiKeyId: keyId } : {}),
-      }),
+      this.resolve(resolveInput),
       this.keyPermitted(input),
     ]);
-    return { ...protections, canSeeCosts };
+    const readsOwnScenarioRun =
+      keyId !== undefined &&
+      input.traceId !== undefined &&
+      hidesContent(protections) &&
+      (await this.isOwnScenarioRunTrace({
+        projectId: input.projectId,
+        traceId: input.traceId,
+        apiKeyId: keyId,
+      }));
+    const resolved = readsOwnScenarioRun
+      ? await this.resolve({ ...resolveInput, readsOwnScenarioRun: true })
+      : protections;
+    return { ...resolved, canSeeCosts };
+  }
+
+  /**
+   * ADR-228: whether the key was minted for a scenario run against an http or connected target,
+   * and the trace carries that run's mark, which only that key's own spans can earn at ingest.
+   * Fail-closed: any lookup that throws answers no.
+   */
+  private async isOwnScenarioRunTrace(
+    input: Readonly<{ projectId: string; traceId: string; apiKeyId: string }>,
+  ): Promise<boolean> {
+    const { runKeys, summaries } = this.options;
+    if (!runKeys || !summaries) return false;
+    try {
+      const binding = await runKeys.findScenarioRunBinding({ apiKeyId: input.apiKeyId });
+      if (!binding || !targetReadsOwnRunContent({ targetType: binding.targetType })) return false;
+      const summary = await summaries.findSummary({
+        tenantId: input.projectId,
+        traceId: normaliseTraceLookupId(input.traceId),
+      });
+      return summary?.attributes[SCENARIO_RUN_MARK_ATTRIBUTE] === binding.runId;
+    } catch (error) {
+      this.logger.error(
+        { projectId: input.projectId, error },
+        "scenario run key binding read failed; the trace's restricted content stays hidden (fail-closed)",
+      );
+      return false;
+    }
   }
 
   /** One permission, asked of the CREDENTIAL rather than of whoever holds it. */
@@ -146,6 +199,8 @@ export class TraceViewerProtectionService {
       authorization?: Authorization;
       /** The reading key, when an API key reads: a rule's audience may name it (ADR-208). */
       apiKeyId?: string;
+      /** The reading key's own scenario run made the trace read (ADR-228). */
+      readsOwnScenarioRun?: boolean;
     }>,
   ): Promise<Protections> {
     const policyProjectIds = policyProjectIdsOf(input);
@@ -197,6 +252,7 @@ export class TraceViewerProtectionService {
       userId: input.userId,
       anonymous: input.publiclyShared || input.userId === undefined,
       apiKeyId: input.publiclyShared ? undefined : input.apiKeyId,
+      readsOwnScenarioRun: !input.publiclyShared && input.readsOwnScenarioRun === true,
       held,
       heldElsewhere,
       isProjectOwner,
@@ -228,6 +284,7 @@ export class TraceViewerProtectionService {
     userId,
     anonymous,
     apiKeyId,
+    readsOwnScenarioRun,
     held,
     heldElsewhere,
     isProjectOwner,
@@ -237,6 +294,7 @@ export class TraceViewerProtectionService {
     userId: string | undefined;
     anonymous: boolean;
     apiKeyId: string | undefined;
+    readsOwnScenarioRun: boolean;
     held: HeldRolePermissions;
     heldElsewhere: readonly HeldRolePermissions[];
     isProjectOwner: boolean;
@@ -251,7 +309,7 @@ export class TraceViewerProtectionService {
           category,
           {
             canSee: anonymous
-              ? anonymousCanSee(resolved, apiKeyId)
+              ? anonymousCanSee({ restriction: resolved, apiKeyId, readsOwnScenarioRun })
               : isContentVisible(resolved, viewer),
             restrictVisibleTo: formatRestrictLabel(resolved),
           },
@@ -353,9 +411,26 @@ function formatRestrictLabel(category: ResolvedCategory): string | null {
     : null;
 }
 
-/** No person reads: a key sees what a rule names it for (ADR-208), anyone else as the public. */
-function anonymousCanSee(restriction: ResolvedCategory, apiKeyId: string | undefined): boolean {
-  return apiKeyId === undefined
-    ? isContentVisibleToPublic(restriction)
-    : isContentVisibleToKey(restriction, { apiKeyId });
+/**
+ * No person reads: a key sees what a rule names it for (ADR-208), or as Admins do on its own
+ * scenario run's trace (ADR-228); anyone else as the public.
+ */
+function anonymousCanSee({
+  restriction,
+  apiKeyId,
+  readsOwnScenarioRun,
+}: {
+  restriction: ResolvedCategory;
+  apiKeyId: string | undefined;
+  readsOwnScenarioRun: boolean;
+}): boolean {
+  if (apiKeyId === undefined) return isContentVisibleToPublic(restriction);
+  if (readsOwnScenarioRun && isContentVisibleToOwnScenarioRun({ restriction })) return true;
+  return isContentVisibleToKey(restriction, { apiKeyId });
+}
+
+/** Whether a content category is hidden: only then is a run's mark worth reading. */
+function hidesContent(protections: Protections): boolean {
+  const categories = protections.contentCategories;
+  return !categories || CONTENT_CATEGORIES.some((category) => !categories[category].canSee);
 }

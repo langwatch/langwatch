@@ -5392,6 +5392,12 @@ model ApiKey {
   /// The API key whose request created this one, else the CLI parent; never cascades (ADR-210).
   lineageApiKeyId String?
 
+  /// The scenario run a run key was minted for (ADR-228), written once by the run-key mint.
+  /// NULL on every other key. Unindexed: reads go by the key's id.
+  scenarioRunId         String?
+  /// That run's target type ("http", "connected", ...), written with `scenarioRunId` (ADR-228).
+  scenarioRunTargetType String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
   // DELIBERATELY UNINDEXED: the Langy session-key reaper sweeps on

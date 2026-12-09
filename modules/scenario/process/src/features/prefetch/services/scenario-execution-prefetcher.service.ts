@@ -181,6 +181,7 @@ export class ScenarioExecutionPrefetcherService {
             adapter,
             startedByUserId: input.startedByUserId,
             startedByApiKeyId: input.startedByApiKeyId,
+            ...scenarioRunRequestOf(input),
           }),
     );
 
@@ -252,7 +253,13 @@ export class ScenarioExecutionPrefetcherService {
           (await this.options.agents.getNamesByIds({ ids: [target.referenceId], projectId }))[0]
             ?.name ?? null,
         runKey: (adapter) =>
-          this.runKeys.tokenFor({ projectId, adapter, startedByUserId, startedByApiKeyId }),
+          this.runKeys.tokenFor({
+            projectId,
+            adapter,
+            startedByUserId,
+            startedByApiKeyId,
+            ...scenarioRunRequestOf({ context, target }),
+          }),
       },
       onChildEnvReady: announce,
     });
@@ -307,4 +314,16 @@ export class ScenarioExecutionPrefetcherService {
       }),
     };
   }
+}
+
+/** The run a prepared run's key is minted for; a validation prefetch names none (ADR-228). */
+function scenarioRunRequestOf({
+  context,
+  target,
+}: Pick<ScenarioExecutionPrefetchInput, "context" | "target">):
+  | { scenarioRun: { runId: string; targetType: string } }
+  | Record<string, never> {
+  return context.scenarioRunId
+    ? { scenarioRun: { runId: context.scenarioRunId, targetType: target.type } }
+    : {};
 }

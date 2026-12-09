@@ -24,6 +24,27 @@ export const mintAgentSandboxKeyInputSchema: MintAgentSandboxKeyInputSchema =
   mintAgentSandboxKeyInputSchemaDefinition;
 export type MintAgentSandboxKeyInput = z.infer<typeof mintAgentSandboxKeyInputSchema>;
 
+/** The scenario run a run key was minted for, as its row records it (ADR-228). */
+const scenarioRunKeyBindingSchemaDefinition = z
+  .object({ runId: z.string().min(1), targetType: z.string().min(1) })
+  .strict();
+export interface ScenarioRunKeyBindingSchema extends Named<
+  typeof scenarioRunKeyBindingSchemaDefinition
+> {}
+export const scenarioRunKeyBindingSchema: ScenarioRunKeyBindingSchema =
+  scenarioRunKeyBindingSchemaDefinition;
+export type ScenarioRunKeyBinding = z.infer<typeof scenarioRunKeyBindingSchema>;
+
+const findScenarioRunKeyBindingInputSchemaDefinition = z
+  .object({ apiKeyId: z.string().min(1) })
+  .strict();
+export interface FindScenarioRunKeyBindingInputSchema extends Named<
+  typeof findScenarioRunKeyBindingInputSchemaDefinition
+> {}
+export const findScenarioRunKeyBindingInputSchema: FindScenarioRunKeyBindingInputSchema =
+  findScenarioRunKeyBindingInputSchemaDefinition;
+export type FindScenarioRunKeyBindingInput = z.infer<typeof findScenarioRunKeyBindingInputSchema>;
+
 /** One run's key (ARCHITECTURE.md §10): the starter's, or nobody's when nobody started it. */
 const mintRunKeyInputSchemaDefinition = z
   .object({
@@ -35,6 +56,11 @@ const mintRunKeyInputSchemaDefinition = z
     permissions: z.array(z.string().min(1)).min(1),
     /** The life the handed-out key must still have: the bound of whatever will hold it. */
     minRemainingMs: z.number().int().positive().max(RUN_KEY_MAX_REMAINING_MS).optional(),
+    /**
+     * The scenario run the key is for: the key is that run's alone and its row records the run
+     * and target type, which may open the run's own restricted trace content (ADR-228).
+     */
+    scenarioRun: scenarioRunKeyBindingSchemaDefinition.optional(),
   })
   .strict();
 export interface MintRunKeyInputSchema extends Named<typeof mintRunKeyInputSchemaDefinition> {}

@@ -2632,6 +2632,8 @@ export const prismaModelFieldCatalogue = {
     "createdByBrowserSessionId",
     "lineageUserId",
     "lineageApiKeyId",
+    "scenarioRunId",
+    "scenarioRunTargetType",
     "createdAt",
     "updatedAt"
   ],

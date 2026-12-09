@@ -456,6 +456,61 @@ describe("RunKeyMintService", () => {
     expect(await service.mintRunKey({ ...input, minRemainingMs: lambdaFloorMs })).toBe(bounded);
   });
 
+  describe("given a scenario run's key (ADR-228)", () => {
+    const run = (runId: string, targetType = "http") => ({
+      userId: starter,
+      projectId,
+      permissions: ["traces:create", "traces:view"],
+      scenarioRun: { runId, targetType },
+    });
+
+    /** @scenario "Two scenario runs by the same person get different keys" */
+    it("mints a different key for each of two runs the same person started", async () => {
+      const { service, created } = createService(["traces:create", "traces:view"]);
+
+      const first = await service.mintRunKey(run("scenariorun_1"));
+      const second = await service.mintRunKey(run("scenariorun_2"));
+
+      expect(first).not.toBe(second);
+      expect(created).toHaveLength(2);
+    });
+
+    /** @scenario "A scenario run's key records the run it was minted for" */
+    it("records the run and its target type on the key's row", async () => {
+      const { service, created } = createService(["traces:create", "traces:view"]);
+
+      await service.mintRunKey(run("scenariorun_1", "connected"));
+
+      expect(created[0]).toMatchObject({
+        isSystemManaged: true,
+        scenarioRunId: "scenariorun_1",
+        scenarioRunTargetType: "connected",
+      });
+    });
+
+    /** @scenario "Two scenario runs by the same person get different keys" */
+    it("never hands a scenario run the key shared by mints that name no run", async () => {
+      const { service, created } = createService(["traces:create", "traces:view"]);
+      const { scenarioRun: _scenarioRun, ...unbound } = run("scenariorun_1");
+
+      const shared = await service.mintRunKey(unbound);
+      const own = await service.mintRunKey(run("scenariorun_1"));
+
+      expect(own).not.toBe(shared);
+      expect(created[0]).not.toHaveProperty("scenarioRunId");
+    });
+
+    it("hands a retried mint for the same run that run's key again", async () => {
+      const { service, created } = createService(["traces:create", "traces:view"]);
+
+      const first = await service.mintRunKey(run("scenariorun_1"));
+      const retried = await service.mintRunKey(run("scenariorun_1"));
+
+      expect(retried).toBe(first);
+      expect(created).toHaveLength(1);
+    });
+  });
+
   describe("given the grants projection is behind the run's first mint", () => {
     const input = { userId: starter, projectId, permissions: ["traces:create"] };
 

@@ -27,6 +27,9 @@ export type ApiKeyCreateRecord = {
   isSystemManaged?: boolean;
   /** The browser session minting a docs session key, so its sign-out revokes it. */
   createdByBrowserSessionId?: string | null;
+  /** The scenario run a run key is minted for, and its target type (ADR-228). */
+  scenarioRunId?: string | null;
+  scenarioRunTargetType?: string | null;
   /** The person and the requesting key this key descends from (ADR-210). */
   lineageUserId?: string | null;
   lineageApiKeyId?: string | null;
