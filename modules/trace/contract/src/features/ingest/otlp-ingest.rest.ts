@@ -3,26 +3,12 @@
  * server transport file instead, keeping this contract free of the DOM-lib
  * `Request` dependency neither the browser SDK nor another module needs.
  */
-import type { Named } from "@langwatch/module";
-import {
-  otlpIngestCredentialSchema,
-  type OtlpIngestCredentialInput,
-  type OtlpIngestProject,
-} from "@langwatch/otlp/door";
+import type { OtlpIngestCredentialInput, OtlpIngestProject } from "@langwatch/otlp/door";
 import type { IExportTraceServiceRequest } from "@opentelemetry/otlp-transformer";
-import { z } from "zod";
 
-/** The receiver's credential, plus the scenario run a run key was minted for (ADR-228). */
-const traceOtlpIngestCredentialSchemaDefinition = z.object({
-  ...otlpIngestCredentialSchema.shape,
-  scenarioRunId: z.string().min(1).optional(),
-});
-export interface TraceOtlpIngestCredentialSchema extends Named<
-  typeof traceOtlpIngestCredentialSchemaDefinition
-> {}
-export const traceOtlpIngestCredentialSchema: TraceOtlpIngestCredentialSchema =
-  traceOtlpIngestCredentialSchemaDefinition;
-export type TraceOtlpIngestCredential = Readonly<z.infer<typeof traceOtlpIngestCredentialSchema>>;
+import type { TraceOtlpIngestCredential } from "../../otlp-ingest/index.ts";
+
+export type { TraceOtlpIngestCredential } from "../../otlp-ingest/index.ts";
 
 export type OtlpTraceCollectionResult = Readonly<{
   rejectedSpans?: number;

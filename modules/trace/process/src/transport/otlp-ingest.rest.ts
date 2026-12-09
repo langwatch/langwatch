@@ -32,10 +32,10 @@ import {
 import { otlpIngestKeyOf } from "@langwatch/otlp/door";
 import {
   TraceApi,
-  traceOtlpIngestCredentialSchema,
   type TraceOtlpIngestApi,
   type TraceOtlpIngestCredential,
 } from "@langwatch/trace-contract";
+import { traceOtlpIngestCredentialSchema } from "@langwatch/trace-contract/otlp-ingest";
 import { SpanKind, type Span } from "@opentelemetry/api";
 import type { IExportTraceServiceRequest } from "@opentelemetry/otlp-transformer";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
