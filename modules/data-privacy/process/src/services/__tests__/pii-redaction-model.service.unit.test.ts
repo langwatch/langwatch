@@ -303,7 +303,7 @@ function setup({
         modelRepeatsHeld: (texts) => held.push(texts),
         evaluationFailed: () => {},
         modelPressure: (kind) => pressure.push(kind),
-        slotWaited: () => {},
+        slotWaitStarted: () => () => {},
         modelCleared: ({ outcome }) => clearedBatches.push(outcome),
       },
       log: {

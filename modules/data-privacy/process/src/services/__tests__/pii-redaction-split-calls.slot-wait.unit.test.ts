@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
 import { PII_REDACTION_MODEL_SPAN_DEADLINE_MS } from "../../rules/pii-redaction-model.rules.ts";
 import { planEvaluationText } from "../../rules/pii-redaction-split.rules.ts";
-import type { PiiModelMetrics } from "../pii-analysis-metrics-otel.service.ts";
+import type { PiiSlotWait } from "../pii-analysis-metrics-otel.service.ts";
 import { PiiEvaluationAttemptsService } from "../pii-evaluation-attempts.service.ts";
 import { PiiRedactionModelBreakersService } from "../pii-redaction-model-breakers.service.ts";
 import { PiiRedactionSplitCallsService } from "../pii-redaction-split-calls.service.ts";
@@ -21,10 +21,9 @@ import {
   planSpanCalls,
   presidioAnswer,
   setup,
+  slotWaitsInto,
 } from "./pii-redaction-model.split-setup.fixture.ts";
 import { filler } from "./pii-redaction-split.fixture.ts";
-
-type SlotWait = Parameters<PiiModelMetrics["slotWaited"]>[0];
 
 const TEN_MINUTES_MS = 10 * 60_000;
 
@@ -40,7 +39,7 @@ function takenSlots() {
 
 /** An evaluator check's calls over `slots`, its slot waits kept in `waits`. */
 function checkOver(slots: ConcurrencyLimiter) {
-  const waits: SlotWait[] = [];
+  const waits: PiiSlotWait[] = [];
   const channel: SplittingPresidioChannel = {
     splits: true,
     detect: async (request: PiiDetectionRequest): Promise<PiiDetectionOutcome> => ({
@@ -58,7 +57,7 @@ function checkOver(slots: ConcurrencyLimiter) {
     splitCalls: PiiRedactionSplitCallsService.create({
       model,
       breakers,
-      metrics: { modelPressure: () => undefined, slotWaited: (wait) => waits.push(wait) },
+      metrics: { modelPressure: () => undefined, slotWaitStarted: slotWaitsInto(waits) },
       checkSlots: slots,
     }),
   });

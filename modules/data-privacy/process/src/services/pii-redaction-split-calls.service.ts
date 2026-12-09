@@ -13,39 +13,13 @@ import {
   type PieceAnswer,
   pieceTextOf,
   type SplitCall,
+  type SplitFailureReason,
+  type SplitOutcome,
 } from "../rules/pii-redaction-split.rules.ts";
-import type {
-  PiiAnalysisMetricsOtelService,
-  PiiSlotWaitOutcome,
-} from "./pii-analysis-metrics-otel.service.ts";
+import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import type { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
-
-/** Why a run ended without every answer. */
-type SplitFailureReason = "timeout" | "throttled" | "error" | "breaker_open" | "busy";
-
-/**
- * How a text's split calls ended: every answer, or why not. `reason` is the failed piece's first
- * failure and `retryOutcome` its last; `atDeadline`: the deadline ended it, waiting for `reason`.
- */
-export type SplitOutcome =
-  | Readonly<{
-      kind: "answered";
-      answers: PieceAnswer[];
-      callDurationsMs: number[];
-      retried: boolean;
-      /** Calls answered from earlier answers, without calling the model (ADR-213 v3). */
-      held?: number;
-    }>
-  | Readonly<{
-      kind: "failed";
-      reason: SplitFailureReason;
-      retried: boolean;
-      retryOutcome?: SplitFailureReason;
-      atDeadline?: true;
-      error?: unknown;
-    }>;
 
 /** What a run's calls send of its batch. */
 type SplitCallsInput = {
@@ -133,7 +107,7 @@ export class PiiRedactionSplitCallsService {
   static create(input: {
     model: PresidioRedactionService;
     breakers: PiiRedactionModelBreakersService;
-    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaited">;
+    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
     /** Redaction spans' slots; the context table's count by default, as for checks. */
     slots?: ConcurrencyLimiter | undefined;
     /** Evaluator checks' slots. */
@@ -152,7 +126,10 @@ export class PiiRedactionSplitCallsService {
 
   private readonly model: PresidioRedactionService;
   private readonly breakers: PiiRedactionModelBreakersService;
-  private readonly metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaited">;
+  private readonly metrics: Pick<
+    PiiAnalysisMetricsOtelService,
+    "modelPressure" | "slotWaitStarted"
+  >;
   private readonly pieceAnswers: PiiPieceAnswersService | undefined;
   /** Per process: each context's calls in flight, the same slots for all its texts (decision 9). */
   private readonly slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
@@ -165,7 +142,7 @@ export class PiiRedactionSplitCallsService {
   private constructor(input: {
     model: PresidioRedactionService;
     breakers: PiiRedactionModelBreakersService;
-    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaited">;
+    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
     slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
     pieceAnswers?: PiiPieceAnswersService | undefined;
   }) {
@@ -374,7 +351,7 @@ export class PiiRedactionSplitCallsService {
         stopListening();
         run.over.signal.removeEventListener("abort", leave);
       };
-      const waited = this.#slotWaitClock(context);
+      const waited = this.metrics.slotWaitStarted(context);
       const task = async () => {
         left();
         waited("granted");
@@ -393,14 +370,6 @@ export class PiiRedactionSplitCallsService {
         settle(unsent);
       });
     });
-  }
-
-  /** Starts timing one call's wait for a slot; the returned function records how it ended. */
-  #slotWaitClock(context: PieceCallContext): (outcome: PiiSlotWaitOutcome) => void {
-    // Monotonic, as the call's own duration.
-    const askedAt = performance.now();
-    return (outcome) =>
-      this.metrics.slotWaited({ context, outcome, waitedMs: performance.now() - askedAt });
   }
 
   /** How much longer a call that ended holds its slot: only one our own abort may have cut. */

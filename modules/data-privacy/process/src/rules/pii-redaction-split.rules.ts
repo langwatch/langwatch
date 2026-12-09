@@ -64,6 +64,31 @@ type EvaluationPlan =
 /** The model's answer for one piece, as its Presidio route returns it. */
 export type PieceAnswer = Readonly<{ piece: SplitPiece; findings: unknown; anonymized: unknown }>;
 
+/** Why a run ended without every answer. */
+export type SplitFailureReason = "timeout" | "throttled" | "error" | "breaker_open" | "busy";
+
+/**
+ * How a text's split calls ended: every answer, or why not. `reason` is the failed piece's first
+ * failure and `retryOutcome` its last; `atDeadline`: the deadline ended it, waiting for `reason`.
+ */
+export type SplitOutcome =
+  | Readonly<{
+      kind: "answered";
+      answers: PieceAnswer[];
+      callDurationsMs: number[];
+      retried: boolean;
+      /** Calls answered from earlier answers, without calling the model (ADR-213 v3). */
+      held?: number;
+    }>
+  | Readonly<{
+      kind: "failed";
+      reason: SplitFailureReason;
+      retried: boolean;
+      retryOutcome?: SplitFailureReason;
+      atDeadline?: true;
+      error?: unknown;
+    }>;
+
 /**
  * Whether a text's answer in a batch of `batchCharacters` is the one it gets sent on its own: one
  * call, a whole text packed into a split call, or a text long enough to be cut alone (cuts depend

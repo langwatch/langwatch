@@ -64,7 +64,7 @@ export type PiiRedactionModelPressure = "slot_wait" | "retry" | "retry_succeeded
 export type PiiSlotWaitOutcome = "granted" | "timeout" | "abandoned";
 
 /** One call's wait for a slot. No project, organization or text is recorded with it. */
-type SlotWait = Readonly<{
+export type PiiSlotWait = Readonly<{
   context: PieceCallContext;
   outcome: PiiSlotWaitOutcome;
   waitedMs: number;
@@ -205,9 +205,20 @@ export class PiiAnalysisMetricsOtelService {
     this.series.modelPressure.inc({ kind });
   }
 
-  /** Every wait is recorded, a slot granted at once as 0 ms, so the count is every call. */
-  slotWaited({ context, outcome, waitedMs }: SlotWait): void {
+  /**
+   * A slot granted at once records 0 ms, so the count is every call that queued for a slot. A call
+   * refused before it queued (open breaker, full queue) records nothing.
+   */
+  slotWaited({ context, outcome, waitedMs }: PiiSlotWait): void {
     this.series.slotWait.observe(Math.max(0, waitedMs), { context, outcome });
+  }
+
+  /** Starts timing one call's wait for a slot; the returned function records how it ended. */
+  slotWaitStarted(context: PieceCallContext): (outcome: PiiSlotWaitOutcome) => void {
+    // Monotonic, as the call's own duration.
+    const askedAt = performance.now();
+    return (outcome) =>
+      this.slotWaited({ context, outcome, waitedMs: performance.now() - askedAt });
   }
 
   pieceAnswers(outcome: PiiPieceAnswerOutcome, pieces: number): void {
@@ -242,5 +253,5 @@ export type PiiModelMetrics = Pick<
   | "modelCleared"
   | "evaluationFailed"
   | "modelPressure"
-  | "slotWaited"
+  | "slotWaitStarted"
 >;

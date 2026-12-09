@@ -793,7 +793,8 @@ Feature: Redacting personal data out of a span at ingestion
     And it no longer waits for a slot
 
   # Staff read how long calls wait for a slot from pii_redaction_model_slot_wait_milliseconds.
-  # It records every call's wait, 0 ms when a slot was free, by context and outcome only.
+  # It records the wait of every call that queues for a slot, 0 ms when one was free, by context
+  # and outcome only. A call refused before it queues (open breaker, full queue) records nothing.
 
   @unit
   Scenario: Each model call records how long it waited for a slot
@@ -807,7 +808,7 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: A wait that ends without a slot still records how long it waited
     Given a process whose split slots are all taken by other spans
     When no slot is freed within the batch's 15 minutes
-    Then one wait of 15 minutes is recorded for the context split with the outcome timeout
+    Then each of its calls still queued records a wait of 15 minutes for the context split with the outcome timeout
     And a call that leaves the queue as the breaker opens records the outcome abandoned
     And a call refused by a full slot queue records no wait
 
