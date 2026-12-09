@@ -5,13 +5,9 @@
  */
 import { randomBytes } from "node:crypto";
 
-import {
-  renderSignUpCardLine,
-  signUpCardNotice,
-  type SlackNoticeMessage,
-} from "@langwatch/internal-slack";
+import { renderSignUpCardLine, type SlackNoticeMessage } from "@langwatch/internal-slack";
 import type { Logger } from "@langwatch/observability";
-import { type Instant, Temporal } from "@langwatch/time";
+import type { Instant } from "@langwatch/time";
 
 import type { SignUpCardChannel, SignUpCardMessageRef } from "../channels/sign-up-card.channel.ts";
 import type {
@@ -19,14 +15,17 @@ import type {
   SignUpCardRow,
 } from "../repositories/sign-up-card.repository.ts";
 import { cardNoticeProps, isShown, linesToPost } from "../rules/sign-up-card-notice.rules.ts";
+import {
+  cardNotice,
+  lookBackWindow,
+  notRemoved,
+  removalOutcome,
+  slackLineKey,
+  staleLineKeys,
+  withoutLines,
+  withoutMessage,
+} from "../rules/sign-up-card-slack.rules.ts";
 import { type SignUpCardState } from "../rules/sign-up-card-state.rules.ts";
-import { hashedKey } from "../rules/sign-up-card.rules.ts";
-
-/** Slack's clock and ours may differ a little: the look-back starts this much earlier. */
-const LOOK_BACK_MARGIN_MINUTES = 5;
-
-const notRemoved = (failed: readonly SignUpCardMessageRef[]): Error =>
-  new Error(`${failed.length} message(s) of an erased sign-up card were not removed`);
 
 /** One lane run's Slack writes, taken back if the card turns out erased before they are saved. */
 type DrawRun = {
@@ -77,28 +76,18 @@ export class SignUpCardDrawingService {
     row: SignUpCardRow;
     state: SignUpCardState;
   }): Promise<SignUpCardRow> {
-    const held = new Set(state.lines.map((line) => line.key));
-    const written = [...row.postedLineKeys, ...(row.pendingLineKey ? [row.pendingLineKey] : [])];
-    const lineKeys = [
-      ...new Set([...row.scrubbedLineKeys, ...written.filter((key) => !held.has(key))]),
-    ];
+    const lineKeys = staleLineKeys({ row, state });
     if (lineKeys.length === 0) return row;
     const { channel } = this.deps;
     const { messageKey } = state;
     if (channel?.edits && row.slackChannel && row.slackTs && messageKey !== undefined) {
       await channel.removeLines({
         ref: { channel: row.slackChannel, ts: row.slackTs },
-        lineKeys: lineKeys.map((key) => hashedKey(messageKey, key)),
+        lineKeys: lineKeys.map((lineKey) => slackLineKey({ messageKey, lineKey })),
       });
     }
     await this.deps.cards.clearScrubbed({ cardKey: row.cardKey, lineKeys });
-    const pending = row.pendingLineKey;
-    return {
-      ...row,
-      postedLineKeys: row.postedLineKeys.filter((key) => !lineKeys.includes(key)),
-      pendingLineKey: pending !== null && lineKeys.includes(pending) ? null : pending,
-      scrubbedLineKeys: [],
-    };
+    return withoutLines({ row, lineKeys });
   }
 
   /** A tombstone's crashed post is found and deleted; a message not removed stays for the retry. */
@@ -107,14 +96,18 @@ export class SignUpCardDrawingService {
     if (!row.erasedPost || !channel?.edits) return;
     const { cardKey } = row;
     const { search, leftovers } = row.erasedPost;
-    const found = search ? await this.#findErasedPost({ channel, search }) : [];
+    const found = search
+      ? await channel.findCard({
+          messageKey: search.messageKey,
+          ...lookBackWindow({ at: search.postingSince }),
+        })
+      : [];
     const failed = await this.#removeEach({ channel, refs: [...leftovers, ...found] });
+    const { lost, removed } = removalOutcome({ leftovers, failed });
     // Found but not removed: kept as a leftover before the search is forgotten.
-    const lost = failed.filter((ref) => !leftovers.includes(ref));
     if (lost.length > 0) await this.deps.cards.keepLeftovers({ cardKey, refs: lost });
-    const removed = leftovers.filter((ref) => !failed.includes(ref));
     await this.deps.cards.clearErasedPost({ cardKey, handled: { search, leftovers: removed } });
-    if (failed.length > 0) throw notRemoved(failed);
+    if (failed.length > 0) throw notRemoved({ failed });
   }
 
   /** Removes each message, each tried even when another fails; answers the ones not removed. */
@@ -129,26 +122,13 @@ export class SignUpCardDrawingService {
     for (const ref of refs) {
       await channel.remove({ ref }).catch((error: unknown) => {
         failed.push(ref);
-        this.deps.logger.error({ error }, "A sign-up card message of an erased card was not removed");
+        this.deps.logger.error(
+          { error },
+          "A sign-up card message of an erased card was not removed",
+        );
       });
     }
     return failed;
-  }
-
-  #findErasedPost({
-    channel,
-    search,
-  }: {
-    channel: SignUpCardChannel;
-    search: { messageKey: string; postingSince: number };
-  }): Promise<SignUpCardMessageRef[]> {
-    const at = Temporal.Instant.fromEpochMilliseconds(search.postingSince);
-    const margin = { minutes: LOOK_BACK_MARGIN_MINUTES };
-    return channel.findCard({
-      messageKey: search.messageKey,
-      since: at.subtract(margin),
-      until: at.add(margin),
-    });
   }
 
   async #syncBot({
@@ -176,13 +156,7 @@ export class SignUpCardDrawingService {
       else {
         // Saved before the replacement is posted, so a failed post is retried, not settled.
         [posted, pending] = [[], null];
-        run.row = {
-          ...run.row,
-          slackChannel: null,
-          slackTs: null,
-          postedLineKeys: [],
-          pendingLineKey: null,
-        };
+        run.row = withoutMessage({ row: run.row });
         if (!(await this.#save({ row: run.row, state: keyed }))) return;
       }
     }
@@ -209,7 +183,7 @@ export class SignUpCardDrawingService {
     if (!(await this.#saved({ run, state, ref, posted, pending }))) return;
     let current = state;
     for (const line of linesToPost({ state, posted })) {
-      const lineKey = hashedKey(state.messageKey, line.key);
+      const lineKey = slackLineKey({ messageKey: state.messageKey, lineKey: line.key });
       const already =
         pending === line.key && (await this.#hasLine({ run, ref, lineKey, state: current }));
       if (!already) {
@@ -238,10 +212,7 @@ export class SignUpCardDrawingService {
     lineKey: string;
     state: SignUpCardState;
   }): Promise<boolean> {
-    const margin = { minutes: LOOK_BACK_MARGIN_MINUTES };
-    const at = Temporal.Instant.fromEpochMilliseconds(state.lineSince ?? 0);
-    const since = state.lineSince === undefined ? at : at.subtract(margin);
-    return run.channel.hasLine({ ref, lineKey, since, until: at.add(margin) });
+    return run.channel.hasLine({ ref, lineKey, ...lookBackWindow({ at: state.lineSince }) });
   }
 
   /** The webhook cannot edit: it posts when the card first shows and when its verdict changes. */
@@ -266,18 +237,7 @@ export class SignUpCardDrawingService {
   }
 
   #render(state: SignUpCardState): SlackNoticeMessage {
-    return signUpCardNotice.render({
-      props: cardNoticeProps({ state, appUrl: this.deps.appUrl }),
-      origin: this.origin(),
-    });
-  }
-
-  /** Where and when a notice was drawn, for its footer. */
-  origin(): { environment: string; sentAt: number } {
-    return {
-      environment: new URL(this.deps.appUrl).host,
-      sentAt: this.deps.now().epochMilliseconds,
-    };
+    return cardNotice({ state, appUrl: this.deps.appUrl, at: this.deps.now() });
   }
 
   /**
@@ -296,12 +256,9 @@ export class SignUpCardDrawingService {
   }): Promise<{ ref?: SignUpCardMessageRef; state: SignUpCardState & { messageKey: string } }> {
     const { row, channel } = run;
     if (state.postingSince !== undefined) {
-      const at = Temporal.Instant.fromEpochMilliseconds(state.postingSince);
-      const margin = { minutes: LOOK_BACK_MARGIN_MINUTES };
       const [found] = await channel.findCard({
         messageKey: state.messageKey,
-        since: at.subtract(margin),
-        until: at.add(margin),
+        ...lookBackWindow({ at: state.postingSince }),
       });
       if (found && !(await this.#live(row))) {
         // Erased since a crashed attempt posted it: its id was never saved, so it goes now.
@@ -358,7 +315,7 @@ export class SignUpCardDrawingService {
     const failed = await this.#removeEach({ channel: run.channel, refs: run.wrote.toReversed() });
     if (failed.length > 0) {
       await this.deps.cards.keepLeftovers({ cardKey: run.row.cardKey, refs: failed });
-      throw notRemoved(failed);
+      throw notRemoved({ failed });
     }
     this.deps.logger.warn(
       { removed: run.wrote.length },

@@ -3,7 +3,7 @@
  * sends one command to the person's card; `sync` runs in that card's ordered lane, folds the event,
  * redraws the message and threads its lines; a throw is retried. Spec: sign-up-cards.feature
  */
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
@@ -16,12 +16,9 @@ import type { BlockedSignUpChannel } from "../channels/blocked-sign-up.channel.t
 import type { SignUpCardChannel } from "../channels/sign-up-card.channel.ts";
 import type { RecordSignUpCardEventCommandData } from "../eventing/sign-up-card.events.ts";
 import type { SignUpCardRepository } from "../repositories/sign-up-card.repository.ts";
-import { isShown, linesToPost } from "../rules/sign-up-card-notice.rules.ts";
-import {
-  blankCardState,
-  type SignUpCardDetails,
-  type SignUpCardState,
-} from "../rules/sign-up-card-state.rules.ts";
+import { digestOf } from "../rules/sign-up-card-digest.rules.ts";
+import { isSettled, noticeOrigin } from "../rules/sign-up-card-slack.rules.ts";
+import { blankCardState, type SignUpCardDetails } from "../rules/sign-up-card-state.rules.ts";
 import {
   applyCardEvent,
   CARD_RETENTION_DAYS,
@@ -29,7 +26,6 @@ import {
   hashedKey,
   needsFloodCount,
 } from "../rules/sign-up-card.rules.ts";
-import { tallyReasons } from "../rules/sign-up-screening-reason.rules.ts";
 import { SignUpCardDrawingService } from "./sign-up-card-drawing.service.ts";
 import {
   SignUpCardIntakeService,
@@ -258,12 +254,7 @@ export class SignUpCardService {
       foldedAt: this.deps.now().epochMilliseconds,
     });
     // A replay of a card Slack already has whole: no call to Slack, nothing to save.
-    const settled =
-      row.pendingLineKey === null &&
-      row.scrubbedLineKeys.length === 0 &&
-      linesToPost({ state, posted: row.postedLineKeys }).length === 0 &&
-      (row.slackTs !== null || !isShown(state) || !this.deps.channel?.edits);
-    if (!changed && settled) return;
+    if (!changed && isSettled({ row, state, edits: this.deps.channel?.edits === true })) return;
     await this.#drawing.draw({ row, state });
   }
 
@@ -272,54 +263,38 @@ export class SignUpCardService {
     if (this.#sender) await this.#resendUnsent(this.#sender);
     const held = await this.deps.cards.findHeld({ limit: DIGEST_BATCH });
     if (held.length === 0) return;
-    const states = held.flatMap((row) => (row.state ? [{ row, state: row.state }] : []));
-    const reasons = tallyReasons(
-      states.map(({ state }) => ({
-        signalIds: state.signals ?? [],
-        otherwise: state.decidedBy.kind === "rule" ? state.decidedBy.words : "AI judge",
-      })),
-    );
-    const wouldBeRefused = states.filter(
-      ({ state }) => state.verdict?.word === "would_be_refused",
-    ).length;
-    // Each hold (the card and the event that held it) is the key: a retry finds its own post,
-    // and a new hold of the same cards gets a new one.
-    const holdOf = (row: { cardKey: string; state: SignUpCardState | null }) =>
-      `${row.cardKey}@${row.state?.announcedBy ?? ""}`;
-    const digestKey = createHash("sha256")
-      .update(held.map(holdOf).toSorted().join(","))
-      .digest("hex");
+    const digest = digestOf({ held });
     const channel = this.deps.channel;
     const [already] = channel
       ? await channel.findCard({
-          messageKey: digestKey,
+          messageKey: digest.digestKey,
           since: this.deps.now().subtract({ hours: DIGEST_LOOK_BACK_HOURS }),
           until: this.deps.now(),
         })
       : [];
     if (channel && !already)
       await channel.post({
-        messageKey: digestKey,
+        messageKey: digest.digestKey,
         message: signUpRefusalDigestNotice.render({
           props: {
-            refused: states.length - wouldBeRefused,
-            wouldBeRefused,
+            refused: digest.refused,
+            wouldBeRefused: digest.wouldBeRefused,
             windowMinutes: FLOOD_WINDOW_MINUTES,
-            reasons,
+            reasons: digest.reasons,
             appUrl: this.deps.appUrl,
           },
-          origin: this.#drawing.origin(),
+          origin: noticeOrigin({ appUrl: this.deps.appUrl, at: this.deps.now() }),
         }),
       });
     // The card's own lane marks each one, so a card event in between is never overwritten.
     const sender = this.#sender;
     if (!sender) throw new Error("signup_card is not registered in this process");
     const at = this.deps.now().epochMilliseconds;
-    for (const { row } of states) {
+    for (const { cardKey, holdKey } of digest.marks) {
       await sender.send({
         tenantId: PLATFORM_TENANT_ID,
-        cardKey: row.cardKey,
-        eventKey: hashedKey(row.cardKey, `digested:${holdOf(row)}`),
+        cardKey,
+        eventKey: hashedKey(cardKey, `digested:${holdKey}`),
         kind: "digested",
         occurredAt: at,
       });
