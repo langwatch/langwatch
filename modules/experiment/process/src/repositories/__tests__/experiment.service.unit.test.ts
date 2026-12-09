@@ -297,6 +297,11 @@ class MemoryExperimentRepository implements ExperimentRepository {
 
 class MemoryExperimentRunRepository extends ExperimentRunRepository {
   values: Record<string, ExperimentRun[]> = {};
+  async findCellsOfTraces() {
+    return [];
+  }
+  async eraseVerdicts() {}
+  async eraseTraces() {}
   async findAll() {
     return this.values;
   }

@@ -9,6 +9,7 @@ import {
 import { createTenantId, EventUtils } from "@langwatch/eventing";
 
 import type { EvaluationInputsOffload } from "../features/execution/services/evaluation-inputs-offload.service.ts";
+import type { EvaluationErasedTraceService } from "./evaluation-erased-trace.service.ts";
 
 export type EvaluationReportedResult = {
   status: "processed" | "error" | "skipped";
@@ -25,16 +26,27 @@ export type EvaluationReportedResult = {
 };
 
 export class EvaluationReportedEventService {
-  static create(inputsOffload: EvaluationInputsOffload): EvaluationReportedEventService {
-    return new EvaluationReportedEventService(inputsOffload);
+  static create({
+    inputsOffload,
+    erasedTraces,
+  }: {
+    inputsOffload: EvaluationInputsOffload;
+    erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
+  }): EvaluationReportedEventService {
+    return new EvaluationReportedEventService(inputsOffload, erasedTraces);
   }
 
-  private constructor(private readonly inputsOffload: EvaluationInputsOffload) {}
+  private constructor(
+    private readonly inputsOffload: EvaluationInputsOffload,
+    private readonly erasedTraces: Pick<EvaluationErasedTraceService, "isErased">,
+  ) {}
 
   async emit(
     data: ExecuteEvaluationCommandData,
     result: EvaluationReportedResult,
   ): Promise<EvaluationProcessingEvent[]> {
+    // Asked before the inputs are offloaded: an object no run names is never erased (ADR-217 §9).
+    if (await this.erasedTraces.isErased(data)) return [];
     const inputs = result.inputs
       ? await this.inputsOffload.offload({
           tenantId: data.tenantId,

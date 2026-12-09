@@ -11,6 +11,9 @@ one), and the free list stays with no end date (decisions 12 to 14).
 **Revised 2026-11-25:** a span of 8,001 to 32,000 characters is split across model calls by the
 caller (ADR-207) and stays one priced batch: decisions 2, 6 and 12 say how.
 
+**Revised 2026-12-07:** a split span has no upper length (ADR-207 v7), so spans over 32,000
+characters are answered and priced too.
+
 **Revised 2026-11-26:** usage is billed only from the moment the PII redaction price line was
 added to the Stripe subscription, never from the month's first day (decision 15).
 
@@ -136,7 +139,7 @@ for an operator instead of replayed, so a live replay never charges twice.
     that whole total, nothing taken off. The characters
     are counted as sent, after the in-process standard detection has masked what it finds (a
     phone number is counted as its marker), so the customer pays for the text the model read. The
-    length caps (8,000 characters for one call, 32,000 for a split span, ADR-207) are measured on
+    length cap (8,000 characters for one call, a longer span being split, ADR-207) is measured on
     that masked text too, and a split span is priced on its texts' characters once, as if sent in
     one call: the 200-character overlap between pieces is never billed.
 13. **No minimum per call.** A batch is priced at its characters times the rate and never raised
@@ -210,8 +213,7 @@ A free list with no end date (decision 14) keeps the promise made to the organiz
 used the model before it was priced. The cost is our model spend with no revenue for as long as
 they stay; every free row keeps our cost in its metadata, so a margin report sees it.
 
-Spans over 32,000 characters go to Presidio and are priced for nobody (decision 2). Spans of
-8,001 to 32,000 characters, which fell back for free before ADR-207, are now answered and priced
+Spans over 8,000 characters, which fell back for free before ADR-207, are answered and priced
 at the same rate per character: the customer on Strict pays for the model on them.
 
 The model's routing reads the flag and the level, never the subscription. A Strict project of an

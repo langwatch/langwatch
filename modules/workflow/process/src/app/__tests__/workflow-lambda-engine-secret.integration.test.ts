@@ -82,6 +82,10 @@ const config: WorkflowServerConfig = {
   relayTurnCeilingMs: void 0,
   publicBaseUrl: "https://app.test",
   nlpCodeBlockTimeoutSeconds: void 0,
+  isSaas: false,
+  blockLocalHttpCalls: false,
+  allowedProxyHosts: [],
+  deploymentEnvironment: "local",
 };
 
 const fleet = {

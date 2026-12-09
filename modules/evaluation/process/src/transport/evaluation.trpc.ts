@@ -17,10 +17,13 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .handle(({ app, input }) => app.listCustomEvaluators(input))
 
     .procedure("runEvaluation")
+    .spends()
+    .runsCode()
     .withPermission("evaluations:manage")
     .handle(({ app, input, actor }) => app.runTraceEvaluation(input, { id: actor.id }))
 
     .procedure("warmupLambda")
+    .runsCode()
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.warmupEvaluators(input))
 

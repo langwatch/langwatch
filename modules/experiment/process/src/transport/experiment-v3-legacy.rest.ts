@@ -50,6 +50,7 @@ export const experimentV3LegacyRest = defineRestRouter(ExperimentV3RestApi)
 
   .post("/:evaluationSlug/run", "postApiEvaluationsV3BySlugRun")
   .spends()
+  .runsCode()
   .keepsRecords()
   .withParams(evaluationSlugParamsSchema)
   .withRawBody("text", { mediaType: "application/json", mismatch: "accepted" })
@@ -168,6 +169,7 @@ export const experimentWorkbenchRunLegacyRest = defineRestRouter(ExperimentV3Res
 
   .post("/execute", "executeEvaluationsV3Experiment")
   .spends()
+  .runsCode()
   .keepsRecords()
   .withInput(executionRequestSchema)
   .withPermission("evaluations:manage", { at: "route", param: "projectId" })
