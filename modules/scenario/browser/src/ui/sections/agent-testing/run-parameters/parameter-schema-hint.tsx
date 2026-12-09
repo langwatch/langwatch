@@ -53,7 +53,7 @@ export function ParameterSchemaHint({
       flexWrap="wrap"
       columnGap={4}
       rowGap={0.5}
-      marginTop={1.5}
+      marginTop={2.5}
       aria-label="Parameters the agent declares"
       data-testid="run-dialog-parameter-schema"
     >

@@ -247,10 +247,11 @@ Feature: The run dialog
   # the line holds only overrides, and an empty line sends no parameters.
   @integration
   Scenario: The parameters an agent declares in code show their defaults and shapes
-    Given a typed connector whose code takes tier as free or gold with the default free, and a required region with no default
+    Given a typed connector whose code takes tier as free or gold with the default free, and region as eu or us with the default eu
+    And a scenario in the run declares a fixture parameter
     When "Add parameters" is chosen with that connector to be tested
-    Then the line is empty, with tier=free as its placeholder
-    And under the line tier reads "free or gold, default free" and region reads "text, required"
+    Then the line is empty, with "tier=free, region=eu" as its placeholder
+    And under the line tier reads "free or gold, default free" and region reads "eu or us, default eu"
     And a run started with the line empty sends no parameters, so the code's default applies
 
   @integration

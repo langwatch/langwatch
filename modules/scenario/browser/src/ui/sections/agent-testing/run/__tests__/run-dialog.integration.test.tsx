@@ -546,13 +546,13 @@ describe("<RunDialog/>", () => {
     );
   });
 
-  describe("given a typed connector whose code defaults tier and requires region", () => {
+  describe("given a typed connector with code defaults, in a suite whose scenario declares a fixture", () => {
     const TYPED_CONNECTOR = {
       ...CONNECTOR_AGENT,
       name: "Typed params demo",
       parameters: [
         { name: "tier", type: "string" as const, options: ["free", "gold"], defaultValue: "free" },
-        { name: "region", type: "string" as const, required: true },
+        { name: "region", type: "string" as const, options: ["eu", "us"], defaultValue: "eu" },
       ],
     };
 
@@ -560,6 +560,15 @@ describe("<RunDialog/>", () => {
     it("shows the code default as a hint and sends nothing for it", async () => {
       const user = userEvent.setup();
       mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT, TYPED_CONNECTOR] });
+      // A fixture default sits first in the union yet cannot be the line's example.
+      mockScenariosGetAll.mockReturnValue(
+        casesDeclaring([
+          {
+            name: "prompts",
+            defaultValue: [{ model: "openai/gpt-4.1" }, { model: "openai/gpt-5-mini" }],
+          },
+        ]),
+      );
       renderDialog(suiteSubject());
 
       await user.click(screen.getByTestId("run-dialog-agent-agent_connector"));
@@ -567,12 +576,12 @@ describe("<RunDialog/>", () => {
 
       const line = screen.getByTestId("run-dialog-parameter-line");
       expect(line).toHaveValue("");
-      expect(line).toHaveAttribute("placeholder", "tier=free");
+      expect(line).toHaveAttribute("placeholder", "tier=free, region=eu");
       expect(screen.getByTestId("run-dialog-parameter-schema-tier")).toHaveTextContent(
         "free or gold, default free",
       );
       expect(screen.getByTestId("run-dialog-parameter-schema-region")).toHaveTextContent(
-        "text, required",
+        "eu or us, default eu",
       );
 
       await user.click(screen.getByTestId("run-dialog-run"));

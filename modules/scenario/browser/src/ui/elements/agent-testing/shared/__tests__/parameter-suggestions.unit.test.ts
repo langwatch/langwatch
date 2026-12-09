@@ -356,6 +356,22 @@ describe("parameterPlaceholder", () => {
     });
   });
 
+  describe("when a scenario fixture comes before an agent's code defaults", () => {
+    /** @scenario "The placeholder reads an agent's code defaults" */
+    it("reads every agent default as a pair and skips the fixture", () => {
+      const prompts: DeclaredParameter = {
+        name: "prompts",
+        defaultValue: [{ model: "openai/gpt-4.1" }],
+        source: "scenario",
+      };
+      const region: DeclaredParameter = { ...MODEL, name: "region", defaultValue: "eu" };
+
+      expect(parameterPlaceholder([prompts, LOCALE, MODEL, region])).toBe(
+        "model=gpt-5-mini, region=eu",
+      );
+    });
+  });
+
   describe("when nothing is declared", () => {
     it("reads the example line", () => {
       expect(parameterPlaceholder([])).toBe(PARAMETER_LINE_PLACEHOLDER);
