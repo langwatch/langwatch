@@ -751,6 +751,25 @@ describe("given a finish whose outcome cannot be recorded", () => {
       ).resolves.toBeUndefined();
       expect(commands.finishes).toEqual([]);
     });
+
+    /** @scenario "A finish whose outcome cannot be recorded stops retrying on the last attempt" */
+    it("logs once that the outcome was not recorded and the run may stay running", async () => {
+      const logger = { error: vi.fn() };
+      const { deps: dispatch } = deps({
+        commands: new RecordingCommands(new Error("bus is away")),
+      });
+
+      await createInstantEvalFinishHandler({ ...dispatch, logger })(
+        FINISH_PAYLOAD,
+        intentContext(3),
+      );
+
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ runId: RUN_ID, error: "bus is away" }),
+        expect.stringMatching(/not recorded.*may stay RUNNING/),
+      );
+    });
   });
 
   describe("when the outbox will not retry the refusal", () => {
