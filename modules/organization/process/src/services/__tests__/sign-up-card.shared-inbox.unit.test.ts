@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { MemorySignUpCardChannel } from "../../channels/memory/memory.sign-up-card.channel.ts";
 import type { SignUpCardRecord } from "../sign-up-card.service.ts";
 import { START, cardWorld, shown } from "./support/sign-up-card-service-world.ts";
 
@@ -119,6 +120,24 @@ describe("SignUpCardService with two accounts on one inbox", () => {
     await runLanes(before);
     await world.replayLast();
     expectNothingOfSecond();
+  });
+
+  /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+  it("keeps an erased account's bot replies to delete while only the webhook is set", async () => {
+    await firstAllowedSecondLinked();
+    await world.happen(screenedFor({ account: SECOND, key: "screened:second", held: true }));
+    expect(world.channel.posted[0]!.lines).toHaveLength(2);
+    const bot = world.service;
+    world.service = world.build(MemorySignUpCardChannel.create({ edits: false }));
+    await eraseSecond();
+    const [row] = [...world.cards.rows.values()].filter((one) => !one.erased);
+    expect(row!.scrubbedLineKeys).toHaveLength(1);
+    expect(world.channel.posted[0]!.lines).toHaveLength(2);
+
+    world.service = bot;
+    await world.replayLast();
+    expectNothingOfSecond();
+    expect(world.channel.posted[0]!.lines).toHaveLength(1);
   });
 
   /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */

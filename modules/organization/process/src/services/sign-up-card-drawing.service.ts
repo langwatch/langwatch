@@ -84,7 +84,9 @@ export class SignUpCardDrawingService {
     if (lineKeys.length === 0) return row;
     const { channel } = this.deps;
     const { messageKey } = state;
-    if (channel?.edits && row.slackChannel && row.slackTs && messageKey !== undefined) {
+    if (row.slackChannel && row.slackTs && messageKey !== undefined) {
+      // A bot message's replies wait on the row until a bot can delete them: the webhook can't.
+      if (!channel?.edits) return row;
       await channel.removeLines({
         ref: { channel: row.slackChannel, ts: row.slackTs },
         lineKeys: lineKeys.map((lineKey) => slackLineKey({ messageKey, lineKey })),
