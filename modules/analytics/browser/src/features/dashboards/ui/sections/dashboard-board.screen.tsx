@@ -327,7 +327,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
     const widget = editor.editing?.widget ?? null;
     if (await boardWidgets.saveFromEditor({ widget, draft: edited })) editor.close();
   };
-  const isEmpty = showsWidgets && boardWidgets.status === "success" && widgets.length === 0;
+  const isEmpty = stage.showsEmpty && boardWidgets.status === "success" && widgets.length === 0;
   const isMyDashboard = myDashboardId({ boards: [board], userId: host.userId() }) === board.id;
   const renameBoard = useBoardTitleRename({ board, unsaved, organizationArea });
   const fromTemplate = useApplyTemplate({
@@ -580,6 +580,13 @@ export default function DashboardBoardScreen() {
   );
 }
 
+/** Where the reader reads nothing at all, the board says why in place of its empty view. */
+const READS_NOTHING: readonly DataFromReading["kind"][] = [
+  "unreadable",
+  "no-coding-agents",
+  "no-readable-data",
+];
+
 /**
  * The board's Data from for this reader: its picker and share warning, what its widgets read,
  * and the copy on my own coding agents offered where they read nothing of mine.
@@ -621,6 +628,8 @@ function useBoardDataFromStage({
     reads: reading?.kind === "reads" ? reading.reads : void 0,
     // Another member's coding agents, none of my own, or no project I read: no widget runs.
     showsWidgets: reading === void 0 || reading.kind === "reads",
+    // An empty board runs nothing, so it never waits on Data from, nor hides when that fails.
+    showsEmpty: reading === void 0 || !READS_NOTHING.includes(reading.kind),
     isDuplicating: copies.creatingId !== void 0,
     duplicateMine: () =>
       void copies.duplicateBoard({ board, existingNames, asMine: { dataFrom: mine } }),
