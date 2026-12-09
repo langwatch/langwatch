@@ -218,7 +218,7 @@ Feature: The run dialog
   Scenario: The chips read in one fixed order
     Given the run dialog is open with a prompt published and parameters declared
     When the customize chips are read
-    Then they read "Add parameters", "Compare agents", "Add a note", "Run against a prompt", "Custom simulation models", "Run multiple times" and "Add evaluators"
+    Then they read "Add parameters", "Compare agents", "Add a note", "Run against a prompt", "Custom simulation models", "Run multiple times", "Run one at a time" and "Add evaluators"
 
   @integration
   Scenario: The note chip adds a note field
@@ -267,6 +267,20 @@ Feature: The run dialog
     When "Run multiple times" is chosen
     Then a repeat count can be given
     And the run repeats each scenario and target pair that many times
+
+  @integration
+  Scenario: The one-at-a-time chip runs each scenario after the last one finished
+    Given the run dialog is open
+    When "Run one at a time" is chosen
+    Then a switch reads "Run one at a time", on, with "Waits for each scenario to finish before starting the next. Use when scenarios share test data."
+    And the run saves the plan to run one at a time
+    And removing the block saves the plan to run everything at once
+
+  @integration
+  Scenario: A stored plan that runs one at a time opens with the switch on
+    Given a run plan saved to run one at a time
+    When the run dialog opens on it
+    Then the one-at-a-time block is shown with its switch on
 
   # --- The parameter block ---
 

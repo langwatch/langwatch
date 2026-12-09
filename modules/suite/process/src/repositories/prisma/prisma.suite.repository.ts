@@ -262,6 +262,9 @@ export class PrismaSuiteRepository extends SuiteRepository {
       judgeModel: input.config.judgeModel ?? null,
       traceQuietPeriodMs: input.config.traceQuietPeriodMs ?? null,
       traceWaitTimeoutMs: input.config.traceWaitTimeoutMs ?? null,
+      ...(input.config.runOneAtATime === undefined
+        ? {}
+        : { runOneAtATime: input.config.runOneAtATime }),
       scenarioIds: input.scenarioIds,
       ...(input.config.evaluators === undefined ? {} : { evaluators: input.config.evaluators }),
     };

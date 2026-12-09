@@ -16020,6 +16020,8 @@ export interface operations {
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
+                        /** @description Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting. */
+                        runOneAtATime?: boolean;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -16157,6 +16159,8 @@ export interface operations {
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
+                        /** @description Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting. */
+                        runOneAtATime?: boolean;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -16236,6 +16240,8 @@ export interface operations {
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
+                        /** @description Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting. */
+                        runOneAtATime?: boolean;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -16415,6 +16421,8 @@ export interface operations {
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
+                        /** @description Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting. */
+                        runOneAtATime?: boolean;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -16506,6 +16514,8 @@ export interface operations {
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
+                        /** @description Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting. */
+                        runOneAtATime?: boolean;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;

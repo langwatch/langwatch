@@ -240,6 +240,9 @@ export class MemorySuiteRepository extends SuiteRepository {
       judgeModel: input.config.judgeModel ?? null,
       traceQuietPeriodMs: input.config.traceQuietPeriodMs ?? null,
       traceWaitTimeoutMs: input.config.traceWaitTimeoutMs ?? null,
+      ...(input.config.runOneAtATime === undefined
+        ? {}
+        : { runOneAtATime: input.config.runOneAtATime }),
     };
     const now = toDate(nowInstant());
 

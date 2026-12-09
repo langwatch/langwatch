@@ -46,6 +46,8 @@ class GetApiSuitesByIdResponse200:
             groups scenarios filed into it. Absent on servers that predate test suites.
         scope (GetApiSuitesByIdResponse200ScopeType0Type0 | GetApiSuitesByIdResponse200ScopeType0Type1 |
             GetApiSuitesByIdResponse200ScopeType0Type2 | GetApiSuitesByIdResponse200ScopeType0Type3 | None | Unset):
+        run_one_at_a_time (bool | Unset): Whether the suite runs its scenarios one at a time, each queued once the one
+            before it finished. Always false for a folder. Absent on servers that predate the setting.
     """
 
     id: str
@@ -68,6 +70,7 @@ class GetApiSuitesByIdResponse200:
         | None
         | Unset
     ) = UNSET
+    run_one_at_a_time: bool | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.get_api_suites_by_id_response_200_scope_type_0_type_0 import (
@@ -127,6 +130,8 @@ class GetApiSuitesByIdResponse200:
         else:
             scope = self.scope
 
+        run_one_at_a_time = self.run_one_at_a_time
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -148,6 +153,8 @@ class GetApiSuitesByIdResponse200:
             field_dict["kind"] = kind
         if scope is not UNSET:
             field_dict["scope"] = scope
+        if run_one_at_a_time is not UNSET:
+            field_dict["runOneAtATime"] = run_one_at_a_time
 
         return field_dict
 
@@ -265,6 +272,8 @@ class GetApiSuitesByIdResponse200:
 
         scope = _parse_scope(d.pop("scope", UNSET))
 
+        run_one_at_a_time = d.pop("runOneAtATime", UNSET)
+
         get_api_suites_by_id_response_200 = cls(
             id=id,
             name=name,
@@ -279,6 +288,7 @@ class GetApiSuitesByIdResponse200:
             platform_url=platform_url,
             kind=kind,
             scope=scope,
+            run_one_at_a_time=run_one_at_a_time,
         )
 
         return get_api_suites_by_id_response_200

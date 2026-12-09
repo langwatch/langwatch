@@ -141164,6 +141164,10 @@
                       "repeatCount": {
                         "type": "number"
                       },
+                      "runOneAtATime": {
+                        "description": "Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.",
+                        "type": "boolean"
+                      },
                       "labels": {
                         "type": "array",
                         "items": {
@@ -141490,6 +141494,10 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "runOneAtATime": {
+                      "description": "Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.",
+                      "type": "boolean"
                     },
                     "labels": {
                       "type": "array",
@@ -142061,6 +142069,10 @@
                     "repeatCount": {
                       "type": "number"
                     },
+                    "runOneAtATime": {
+                      "description": "Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.",
+                      "type": "boolean"
+                    },
                     "labels": {
                       "type": "array",
                       "items": {
@@ -142404,6 +142416,10 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "runOneAtATime": {
+                      "description": "Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.",
+                      "type": "boolean"
                     },
                     "labels": {
                       "type": "array",
@@ -143073,6 +143089,10 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "runOneAtATime": {
+                      "description": "Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.",
+                      "type": "boolean"
                     },
                     "labels": {
                       "type": "array",

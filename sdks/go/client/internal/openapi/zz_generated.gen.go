@@ -208791,7 +208791,10 @@ type GetApiSuitesResponse struct {
 		Name        string                               `json:"name"`
 		PlatformUrl string                               `json:"platformUrl"`
 		RepeatCount float32                              `json:"repeatCount"`
-		ScenarioIds []string                             `json:"scenarioIds"`
+
+		// RunOneAtATime Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.
+		RunOneAtATime *bool    `json:"runOneAtATime,omitempty"`
+		ScenarioIds   []string `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *GetApiSuites200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -208845,7 +208848,10 @@ type PostApiSuitesResponse struct {
 		Name        string                                `json:"name"`
 		PlatformUrl string                                `json:"platformUrl"`
 		RepeatCount float32                               `json:"repeatCount"`
-		ScenarioIds []string                              `json:"scenarioIds"`
+
+		// RunOneAtATime Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.
+		RunOneAtATime *bool    `json:"runOneAtATime,omitempty"`
+		ScenarioIds   []string `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *PostApiSuites201JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -208936,7 +208942,10 @@ type GetApiSuitesByIdResponse struct {
 		Name        string                                   `json:"name"`
 		PlatformUrl string                                   `json:"platformUrl"`
 		RepeatCount float32                                  `json:"repeatCount"`
-		ScenarioIds []string                                 `json:"scenarioIds"`
+
+		// RunOneAtATime Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.
+		RunOneAtATime *bool    `json:"runOneAtATime,omitempty"`
+		ScenarioIds   []string `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *GetApiSuitesById200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -208994,7 +209003,10 @@ type PatchApiSuitesByIdResponse struct {
 		Name        string                                     `json:"name"`
 		PlatformUrl string                                     `json:"platformUrl"`
 		RepeatCount float32                                    `json:"repeatCount"`
-		ScenarioIds []string                                   `json:"scenarioIds"`
+
+		// RunOneAtATime Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.
+		RunOneAtATime *bool    `json:"runOneAtATime,omitempty"`
+		ScenarioIds   []string `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *PatchApiSuitesById200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -209052,7 +209064,10 @@ type PostApiSuitesByIdDuplicateResponse struct {
 		Name        string                                             `json:"name"`
 		PlatformUrl string                                             `json:"platformUrl"`
 		RepeatCount float32                                            `json:"repeatCount"`
-		ScenarioIds []string                                           `json:"scenarioIds"`
+
+		// RunOneAtATime Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.
+		RunOneAtATime *bool    `json:"runOneAtATime,omitempty"`
+		ScenarioIds   []string `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *PostApiSuitesByIdDuplicate201JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -249513,7 +249528,10 @@ func ParseGetApiSuitesResponse(rsp *http.Response) (*GetApiSuitesResponse, error
 			Name        string                               `json:"name"`
 			PlatformUrl string                               `json:"platformUrl"`
 			RepeatCount float32                              `json:"repeatCount"`
-			ScenarioIds []string                             `json:"scenarioIds"`
+
+			// RunOneAtATime Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.
+			RunOneAtATime *bool    `json:"runOneAtATime,omitempty"`
+			ScenarioIds   []string `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *GetApiSuites200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -249563,7 +249581,10 @@ func ParsePostApiSuitesResponse(rsp *http.Response) (*PostApiSuitesResponse, err
 			Name        string                                `json:"name"`
 			PlatformUrl string                                `json:"platformUrl"`
 			RepeatCount float32                               `json:"repeatCount"`
-			ScenarioIds []string                              `json:"scenarioIds"`
+
+			// RunOneAtATime Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.
+			RunOneAtATime *bool    `json:"runOneAtATime,omitempty"`
+			ScenarioIds   []string `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *PostApiSuites201JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -249652,7 +249673,10 @@ func ParseGetApiSuitesByIdResponse(rsp *http.Response) (*GetApiSuitesByIdRespons
 			Name        string                                   `json:"name"`
 			PlatformUrl string                                   `json:"platformUrl"`
 			RepeatCount float32                                  `json:"repeatCount"`
-			ScenarioIds []string                                 `json:"scenarioIds"`
+
+			// RunOneAtATime Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.
+			RunOneAtATime *bool    `json:"runOneAtATime,omitempty"`
+			ScenarioIds   []string `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *GetApiSuitesById200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -249712,7 +249736,10 @@ func ParsePatchApiSuitesByIdResponse(rsp *http.Response) (*PatchApiSuitesByIdRes
 			Name        string                                     `json:"name"`
 			PlatformUrl string                                     `json:"platformUrl"`
 			RepeatCount float32                                    `json:"repeatCount"`
-			ScenarioIds []string                                   `json:"scenarioIds"`
+
+			// RunOneAtATime Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.
+			RunOneAtATime *bool    `json:"runOneAtATime,omitempty"`
+			ScenarioIds   []string `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *PatchApiSuitesById200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -249772,7 +249799,10 @@ func ParsePostApiSuitesByIdDuplicateResponse(rsp *http.Response) (*PostApiSuites
 			Name        string                                             `json:"name"`
 			PlatformUrl string                                             `json:"platformUrl"`
 			RepeatCount float32                                            `json:"repeatCount"`
-			ScenarioIds []string                                           `json:"scenarioIds"`
+
+			// RunOneAtATime Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.
+			RunOneAtATime *bool    `json:"runOneAtATime,omitempty"`
+			ScenarioIds   []string `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *PostApiSuitesByIdDuplicate201JSONResponseBody_Scope `json:"scope,omitempty"`

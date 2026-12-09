@@ -220,6 +220,8 @@ const runPlanConfigSchemaDefinition = z
     judgeModel: z.string().nullish(),
     traceQuietPeriodMs: traceQuietPeriodMsSchema.nullish(),
     traceWaitTimeoutMs: traceWaitTimeoutMsSchema.nullish(),
+    /** The plan's run order, as the run dialog sets it. Absent keeps what the plan holds. */
+    runOneAtATime: z.boolean().optional(),
     /** The scenarios a hand-picked scope covers; ignored by every other. */
     scenarioIds: z.array(z.string()).optional(),
     /** The plan's own evaluators, beside the suites'. Absent keeps what the plan holds. */

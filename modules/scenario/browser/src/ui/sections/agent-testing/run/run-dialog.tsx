@@ -132,6 +132,7 @@ function useRunDialogState({
     scope: form.runScope,
     scopedScenarioIds: form.scopedScenarioIds,
     repeatCount: form.repeatCount,
+    runOneAtATime: form.runOneAtATime,
     simulatorModel: form.simulatorModel,
     judgeModel: form.judgeModel,
     traceWait: judgeTraceWaitMsOf(form.traceWait),

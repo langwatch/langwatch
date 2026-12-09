@@ -82,6 +82,8 @@ export type RunDialogSubmitInput = {
   /** The scenarios that scope holds right now. */
   scopedScenarioIds: string[];
   repeatCount: number;
+  /** Queue each run only once the one before it finished; saved on the plan. */
+  runOneAtATime: boolean;
   simulatorModel: string | null;
   judgeModel: string | null;
   /** The judge's trace wait in milliseconds; null leaves it to the scenario or project. */

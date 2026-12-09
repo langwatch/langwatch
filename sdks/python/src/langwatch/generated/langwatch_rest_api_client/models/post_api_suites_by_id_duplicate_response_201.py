@@ -49,6 +49,8 @@ class PostApiSuitesByIdDuplicateResponse201:
         scope (None | PostApiSuitesByIdDuplicateResponse201ScopeType0Type0 |
             PostApiSuitesByIdDuplicateResponse201ScopeType0Type1 | PostApiSuitesByIdDuplicateResponse201ScopeType0Type2 |
             PostApiSuitesByIdDuplicateResponse201ScopeType0Type3 | Unset):
+        run_one_at_a_time (bool | Unset): Whether the suite runs its scenarios one at a time, each queued once the one
+            before it finished. Always false for a folder. Absent on servers that predate the setting.
     """
 
     id: str
@@ -71,6 +73,7 @@ class PostApiSuitesByIdDuplicateResponse201:
         | PostApiSuitesByIdDuplicateResponse201ScopeType0Type3
         | Unset
     ) = UNSET
+    run_one_at_a_time: bool | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.post_api_suites_by_id_duplicate_response_201_scope_type_0_type_0 import (
@@ -130,6 +133,8 @@ class PostApiSuitesByIdDuplicateResponse201:
         else:
             scope = self.scope
 
+        run_one_at_a_time = self.run_one_at_a_time
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -151,6 +156,8 @@ class PostApiSuitesByIdDuplicateResponse201:
             field_dict["kind"] = kind
         if scope is not UNSET:
             field_dict["scope"] = scope
+        if run_one_at_a_time is not UNSET:
+            field_dict["runOneAtATime"] = run_one_at_a_time
 
         return field_dict
 
@@ -270,6 +277,8 @@ class PostApiSuitesByIdDuplicateResponse201:
 
         scope = _parse_scope(d.pop("scope", UNSET))
 
+        run_one_at_a_time = d.pop("runOneAtATime", UNSET)
+
         post_api_suites_by_id_duplicate_response_201 = cls(
             id=id,
             name=name,
@@ -284,6 +293,7 @@ class PostApiSuitesByIdDuplicateResponse201:
             platform_url=platform_url,
             kind=kind,
             scope=scope,
+            run_one_at_a_time=run_one_at_a_time,
         )
 
         return post_api_suites_by_id_duplicate_response_201

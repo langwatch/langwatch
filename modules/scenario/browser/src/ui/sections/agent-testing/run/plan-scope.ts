@@ -21,6 +21,7 @@ export type StoredPlanRow = {
   evaluators?: unknown;
   traceQuietPeriodMs?: number | null;
   traceWaitTimeoutMs?: number | null;
+  runOneAtATime?: boolean;
 };
 
 export function scopeOfStoredPlan(plan: StoredPlanRow): RunScope {
@@ -57,6 +58,7 @@ export function storedPlanSubject(
           evaluators: parseEvaluatorAttachments(plan.evaluators),
           traceQuietPeriodMs: plan.traceQuietPeriodMs ?? null,
           traceWaitTimeoutMs: plan.traceWaitTimeoutMs ?? null,
+          runOneAtATime: plan.runOneAtATime === true,
         }),
     initialTarget: first ? { type: first.type, id: first.referenceId } : null,
     persistedTarget: first ?? null,

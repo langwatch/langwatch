@@ -1040,6 +1040,7 @@ describe("<RunDialog/>", () => {
       "Run against a prompt",
       "Custom simulation models",
       "Run multiple times",
+      "Run one at a time",
       "Add evaluators",
     ]);
   });
@@ -2426,6 +2427,53 @@ describe("the chips that add a run option", () => {
     expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
       config: { repeatCount: 3 },
     });
+  });
+
+  /** @scenario "The one-at-a-time chip runs each scenario after the last one finished" */
+  it("adds the switch, on, with what it does, and saves it on the plan with the run", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-one-at-a-time"));
+
+    const block = screen.getByTestId("run-dialog-one-at-a-time");
+    expect(within(block).getByRole("checkbox", { name: "Run one at a time" })).toBeChecked();
+    expect(block).toHaveTextContent(
+      "Waits for each scenario to finish before starting the next. Use when scenarios share test data.",
+    );
+    expect(screen.queryByTestId("customize-chip-one-at-a-time")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+    expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+      config: { runOneAtATime: true },
+    });
+  });
+
+  /** @scenario "The one-at-a-time chip runs each scenario after the last one finished" */
+  it("runs everything at once again once the block is removed", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-one-at-a-time"));
+    await user.click(screen.getByRole("button", { name: "Remove run one at a time" }));
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+    expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+      config: { runOneAtATime: false },
+    });
+  });
+
+  /** @scenario "A stored plan that runs one at a time opens with the switch on" */
+  it("opens a plan saved to run one at a time with the switch on", () => {
+    renderDialog(
+      suiteSubject({ initialTarget: { type: "http", id: "agent_1" }, runOneAtATime: true }),
+    );
+
+    const block = screen.getByTestId("run-dialog-one-at-a-time");
+    expect(within(block).getByRole("checkbox", { name: "Run one at a time" })).toBeChecked();
+    expect(screen.queryByTestId("customize-chip-one-at-a-time")).not.toBeInTheDocument();
   });
 });
 

@@ -845,6 +845,16 @@ function buildCustomizeRunChips({
       onAdd: () => planFields.setShowRepeat(true),
     });
   }
+  if (!planFields.showOneAtATime) {
+    chips.push({
+      key: "one-at-a-time",
+      label: "Run one at a time",
+      onAdd: () => {
+        planFields.setShowOneAtATime(true);
+        planFields.setRunOneAtATime(true);
+      },
+    });
+  }
   if (!showEvaluatorsSection) {
     chips.push({
       key: "evaluators",

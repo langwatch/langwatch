@@ -39,6 +39,11 @@ function initialTraceWaitOf(subject: RunDialogSubject | null): JudgeTraceWaitInp
   return judgeTraceWaitInputOf(subject?.kind === "suite" ? subject : {});
 }
 
+/** Whether a stored plan the subject names already runs one at a time. */
+function initialRunOneAtATimeOf(subject: RunDialogSubject | null): boolean {
+  return subject?.kind === "suite" && subject.runOneAtATime === true;
+}
+
 /** True for the one entry point where the scope is still being chosen. */
 export function picksScope(subject: RunDialogSubject | null): boolean {
   return subject?.kind === "plan";
@@ -71,6 +76,8 @@ export function useRunPlanFields({
   );
   const [showRepeat, setShowRepeat] = useState(false);
   const [repeatCount, setRepeatCount] = useState(1);
+  const [runOneAtATime, setRunOneAtATime] = useState(() => initialRunOneAtATimeOf(subject));
+  const [showOneAtATime, setShowOneAtATime] = useState(() => initialRunOneAtATimeOf(subject));
   // The plan's own evaluators, beside the ones the suites in scope attach.
   const [evaluators, setEvaluators] = useState<EvaluatorAttachment[]>(() =>
     initialEvaluatorsOf(subject),
@@ -89,6 +96,8 @@ export function useRunPlanFields({
     setJudgeModel(null);
     setShowRepeat(false);
     setRepeatCount(1);
+    setRunOneAtATime(initialRunOneAtATimeOf(subject));
+    setShowOneAtATime(initialRunOneAtATimeOf(subject));
     const initialEvaluators = initialEvaluatorsOf(subject);
     setEvaluators(initialEvaluators);
     setShowEvaluators(initialEvaluators.length > 0);
@@ -114,6 +123,10 @@ export function useRunPlanFields({
     setShowRepeat,
     repeatCount,
     setRepeatCount,
+    runOneAtATime,
+    setRunOneAtATime,
+    showOneAtATime,
+    setShowOneAtATime,
     evaluators,
     setEvaluators,
     showEvaluators,

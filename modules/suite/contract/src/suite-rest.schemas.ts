@@ -129,6 +129,12 @@ const suiteResponseSchemaDefinition = z.object({
   scope: wireScopeSchema.nullable().optional(),
   targets: z.array(suiteTargetSchema),
   repeatCount: z.number(),
+  runOneAtATime: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether the suite runs its scenarios one at a time, each queued once the one before it finished. Always false for a folder. Absent on servers that predate the setting.",
+    ),
   labels: z.array(z.string()),
   createdAt: z.string(),
   updatedAt: z.string(),

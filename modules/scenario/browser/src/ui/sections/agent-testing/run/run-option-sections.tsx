@@ -1,10 +1,11 @@
 /**
  * The blocks the chips add beyond the note and the parameters: the simulation models,
- * and the repeat count.
+ * the repeat count, and the run order.
  * @see specs/features/agent-testing/run-dialog.feature
  */
 
 import { Box, Grid, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
+import { Switch } from "@langwatch/design-system/switch";
 import { MAX_REPEAT_COUNT } from "@langwatch/suite-contract";
 
 import {
@@ -112,6 +113,51 @@ export function RepeatCountSection({
           onChange={(event) => onChange(Number(event.target.value))}
         />
         <Text color="fg.muted">times per scenario and target (max {MAX_REPEAT_COUNT})</Text>
+      </HStack>
+    </VStack>
+  );
+}
+
+/** Whether the plan waits for each scenario to finish before it starts the next. */
+export function RunOneAtATimeSection({
+  checked,
+  onChange,
+  onRemove,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <VStack align="stretch" gap={0} data-testid="run-dialog-one-at-a-time">
+      <FieldLabel>
+        Run one at a time
+        <RemoveBlockButton label="Remove run one at a time" onClick={onRemove} />
+      </FieldLabel>
+      <HStack
+        gap={3}
+        align="start"
+        borderWidth="1px"
+        borderColor="border"
+        borderRadius="lg"
+        paddingX={3}
+        paddingY={2.5}
+        textStyle="bodySm"
+      >
+        <Switch
+          size="sm"
+          marginTop={0.5}
+          checked={checked}
+          onCheckedChange={(details) => onChange(details.checked)}
+          inputProps={{
+            "aria-label": "Run one at a time",
+            "aria-describedby": "run-dialog-one-at-a-time-help",
+          }}
+        />
+        <Text id="run-dialog-one-at-a-time-help" color="fg.muted">
+          Waits for each scenario to finish before starting the next. Use when scenarios share test
+          data.
+        </Text>
       </HStack>
     </VStack>
   );

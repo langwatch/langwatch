@@ -71,6 +71,13 @@ Feature: A suite run that goes one scenario at a time
     Then that run goes one at a time
     And the plan's own setting is left as it is
 
+  @unit
+  Scenario: A stored plan or test suite row reads with the setting on or off
+    Given a stored run plan or test suite row carrying the one-at-a-time setting, on or off
+    When the row is read
+    Then it reads without a refusal and holds the setting it carries
+    And a row from before the setting existed reads as running everything at once
+
   @integration
   Scenario: The run plan form switches one at a time on
     Given I am editing a run plan
