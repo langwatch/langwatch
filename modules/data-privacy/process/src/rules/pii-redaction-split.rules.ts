@@ -24,18 +24,26 @@ export const PII_EVALUATION_PIECE_CHARACTERS = 1_000;
 type PieceSize = Readonly<{
   /** The most characters of a piece; a cut at whitespace leaves at least half of them. */
   characters: number;
-  /** Characters a piece repeats from the one before it, so a name across a cut is seen whole. */
+  /** Characters a piece repeats after a cut at whitespace, so a name across it is seen whole. */
   overlap: number;
-  /** How far before a cut the next piece may start, to start on a whole word. */
+  /** How far before a cut at whitespace the next piece may start, to start on a whole word. */
   lookBack: number;
+  /**
+   * Characters repeated at a cut inside a run with no whitespace (ADR-207 v13); none for an
+   * evaluator check, whose caller waits on every extra call and stores nothing.
+   */
+  longRunRepeat?: number;
 }>;
 
-/** A redaction span's pieces (ADR-207 decision 3). */
-const SPAN_PIECES: PieceSize = {
+/** Pieces of 4,000: an evaluator check's where its model takes one call at a time. */
+const SERIAL_CHECK_PIECES: PieceSize = {
   characters: PII_REDACTION_MODEL_PIECE_CHARACTERS,
   overlap: 200,
   lookBack: 1_000,
 };
+
+/** A redaction span's pieces (ADR-207 decision 3): a check's, repeating 500 at a hard cut. */
+const SPAN_PIECES: PieceSize = { ...SERIAL_CHECK_PIECES, longRunRepeat: 500 };
 
 /** An evaluator check's pieces (ADR-213 decision 4). */
 const CHECK_PIECES: PieceSize = {
@@ -150,7 +158,7 @@ export function planEvaluationText({
   text: string;
   splitting: boolean;
 }): EvaluationPlan {
-  const size = splitting ? CHECK_PIECES : SPAN_PIECES;
+  const size = splitting ? CHECK_PIECES : SERIAL_CHECK_PIECES;
   const oneCall = splitting
     ? PII_EVALUATION_PIECE_CHARACTERS
     : PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS;
@@ -160,9 +168,9 @@ export function planEvaluationText({
 }
 
 /**
- * A long text cut at whitespace; the next piece starts at the word holding the character `overlap`
- * before the cut, or at that character inside one long word. Pieces overlap by that much or more,
- * but for a long run of spaces, and none starts or ends on a character the model trims (ADR-207).
+ * A long text cut at whitespace, its pieces overlapping by `overlap` or more (a span's by
+ * `longRunRepeat` at a cut inside a run), but for a long run of spaces;
+ * none starts or ends on a character the model trims (ADR-207 decision 3).
  */
 function cutText({
   text,
@@ -178,16 +186,115 @@ function cutText({
   let end = text.length;
   while (end > start && isPythonSpace(text[end - 1])) end--;
   const last = end;
+  let measuredFrom = start;
   while (start < last) {
     if (last - start <= size.characters) {
       pieces.push({ text: index, start, end: last, whole: false });
       break;
     }
-    end = cutBefore({ text, start, size });
+    end = cutBefore({ text, start, measuredFrom, size });
     pieces.push({ text: index, start, end, whole: false });
-    start = nextStart({ text, start, end, size });
+    const overlapping = nextStart({ text, start, end, size });
+    start = startAfterCut({ text, start, end, last, overlapping, size });
+    measuredFrom = overlapping;
   }
   return pieces;
+}
+
+/** Where the piece from `start` ends, `last` being where the text's last piece ends. */
+function pieceEndFrom({
+  text,
+  start,
+  last,
+  measuredFrom,
+  size,
+}: {
+  text: string;
+  start: number;
+  last: number;
+  measuredFrom: number;
+  size: PieceSize;
+}): number {
+  return last - start <= size.characters ? last : cutBefore({ text, start, measuredFrom, size });
+}
+
+/** How many characters past a refused start the next piece may start instead (ADR-207 v13). */
+const NUDGES = 8;
+
+/**
+ * Where the piece after [start, end) starts, for a span: at a hard cut, the later of the run's
+ * start and `longRunRepeat` back, else `overlapping` (`nextStart`); or up to `NUDGES` past that,
+ * the first whose piece is placeable; else `overlapping`, a defensive guard (ADR-207 v13).
+ */
+function startAfterCut({
+  text,
+  start,
+  end,
+  last,
+  overlapping,
+  size,
+}: {
+  text: string;
+  start: number;
+  end: number;
+  last: number;
+  overlapping: number;
+  size: PieceSize;
+}): number {
+  const { longRunRepeat } = size;
+  if (longRunRepeat === undefined) return overlapping;
+  const isHardCut = end < text.length && !isPythonSpace(text[end]) && !isPythonSpace(text[end - 1]);
+  const base = isHardCut
+    ? runStartWithin({ text, end, floor: Math.max(start + 1, end - longRunRepeat) })
+    : overlapping;
+  // A piece from the base can be a whole JSON value the model would unfold (pre_json); a start a
+  // few characters on is not, and still repeats all but those characters.
+  const candidates = Array.from({ length: NUDGES + 1 }, (_, step) => base + step);
+  const starts = candidates.filter(
+    (from) =>
+      from > start &&
+      from < end &&
+      (from <= overlapping || !isHardCut) &&
+      !isPythonSpace(text[from]) &&
+      offLowSurrogate({ text, at: from }) === from,
+  );
+  const measuredFrom = overlapping;
+  return (
+    starts.find((from) => isPlaceableFrom({ text, from, last, measuredFrom, size })) ?? overlapping
+  );
+}
+
+/** Where the run holding the character before `end` starts, but not before `floor`. */
+function runStartWithin({
+  text,
+  end,
+  floor,
+}: {
+  text: string;
+  end: number;
+  floor: number;
+}): number {
+  let runStart = end;
+  while (runStart > floor && !isPythonSpace(text[runStart - 1])) runStart--;
+  return offLowSurrogate({ text, at: runStart });
+}
+
+/** Whether the piece that would start at `from` is one the model cannot reshape. */
+function isPlaceableFrom({
+  text,
+  from,
+  last,
+  measuredFrom,
+  size,
+}: {
+  text: string;
+  from: number;
+  last: number;
+  measuredFrom: number;
+  size: PieceSize;
+}): boolean {
+  const to = pieceEndFrom({ text, start: from, last, measuredFrom, size });
+  return piecePlacementOf(text.slice(from, to)) === "placeable";
 }
 
 /**
@@ -222,23 +329,25 @@ function nextStart({
 
 /**
  * Where a piece from `start` ends: before the last whitespace run within its size, unless that
- * leaves under half of it; then a hard cut at its size, inside a long word, which the overlap
- * covers.
+ * leaves under half of it past `measuredFrom` (where the 200 overlap would have started it, so a
+ * longer repeat cuts as before); then a hard cut at its size, which the next piece repeats.
  */
 function cutBefore({
   text,
   start,
+  measuredFrom,
   size,
 }: {
   text: string;
   start: number;
+  measuredFrom: number;
   size: PieceSize;
 }): number {
   const limit = start + size.characters;
   let end = limit;
   while (end > start && !isPythonSpace(text[end])) end--;
   while (end > start && isPythonSpace(text[end - 1])) end--;
-  if (end - start >= size.characters / 2) return end;
+  if (end - measuredFrom >= size.characters / 2) return end;
   end = offLowSurrogate({ text, at: limit });
   while (end > start && isPythonSpace(text[end - 1])) end--;
   return end;

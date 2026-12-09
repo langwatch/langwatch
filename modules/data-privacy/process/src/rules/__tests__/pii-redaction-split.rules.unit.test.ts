@@ -8,6 +8,7 @@ import {
   PII_REDACTION_MODEL_PIECE_CHARACTERS,
   type PieceAnswer,
   piecePlacementOf,
+  pieceTextOf,
   planSpan,
   type SplitCall,
   singleEvaluationOf,
@@ -199,6 +200,317 @@ describe("planSpan", () => {
     for (const piece of pieces) {
       const slice = text.slice(piece.start, piece.end);
       expect([isPythonSpace(slice[0]), isPythonSpace(slice.at(-1))]).toEqual([false, false]);
+    }
+  });
+});
+
+const PIECE = PII_REDACTION_MODEL_PIECE_CHARACTERS;
+/** Where `inRun` starts its run: under half a piece in, so the first cut is a hard one. */
+const RUN_START = 1_500;
+/** A run that fits a piece and holds the first cut. */
+const RUN = 3_900;
+/** Characters a span repeats at every hard cut, inside a run (ADR-207 v13). */
+const LONG_RUN_REPEAT = 500;
+
+/** `run` after prose, from `RUN_START`, then `tail`: no whitespace near the first cut. */
+function inRun(run: string, tail = ` ${filler(6_000, 50_000)}`): string {
+  return `${filler(RUN_START - 1)} ${run}${tail}`;
+}
+const LOCATION = formatPiiMarker("LOCATION");
+
+const cutPiecesOf = (text: string) => splitCalls([text]).flatMap((call) => call.pieces);
+
+/** A whitespace-free address of exactly `length` characters that no padding repeats. */
+function longToken(length: number): string {
+  let token = "addr:";
+  for (let k = 0; token.length < length; k++) token += `Kade${k}straat/`;
+  return token.slice(0, length);
+}
+
+/** Every piece within a call's size and placeable, and the plan's pieces moving forwards. */
+function expectSendable(text: string): void {
+  const pieces = cutPiecesOf(text);
+  for (const piece of pieces) {
+    const slice = text.slice(piece.start, piece.end);
+    expect(slice.length).toBeLessThanOrEqual(PIECE);
+    expect(piecePlacementOf(slice)).toBe("placeable");
+    expect(Buffer.from(slice).toString()).toBe(slice);
+  }
+  for (const [i, piece] of pieces.slice(1).entries()) {
+    expect(piece.start).toBeGreaterThan(pieces[i]!.start);
+    expect(piece.end).toBeGreaterThan(pieces[i]!.end);
+  }
+  expect(pieces.at(-1)?.end).toBe(text.trimEnd().length);
+}
+
+/** The answer of a model that finds `value` only in a piece that holds it whole. */
+function answerOf({
+  text,
+  value,
+  piece,
+}: {
+  text: string;
+  value: string;
+  piece: PieceAnswer["piece"];
+}) {
+  const slice = text.slice(piece.start, piece.end);
+  const at = slice.indexOf(value);
+  if (at < 0) return { piece, findings: [], anonymized: slice };
+  const start = Array.from(slice.slice(0, at)).length;
+  const end = start + Array.from(value).length;
+  return {
+    piece,
+    findings: [{ entity_type: "LOCATION", start, end, score: 0.9 }],
+    anonymized: slice.replace(value, "<LOCATION>"),
+  };
+}
+
+/** The text as cleared when the model finds `value` only in a piece that holds it whole. */
+function clearedWith({ text, value }: { text: string; value: string }) {
+  const answers: PieceAnswer[] = cutPiecesOf(text).map((piece) => answerOf({ text, value, piece }));
+  return clearedTextsOf({ texts: [text], answers });
+}
+
+/** Whether one of `pieces` holds [from, to) whole. */
+function isHeldWhole({
+  pieces,
+  from,
+  to,
+}: {
+  pieces: readonly PieceAnswer["piece"][];
+  from: number;
+  to: number;
+}): boolean {
+  return pieces.some((piece) => piece.start <= from && piece.end >= to);
+}
+
+/** The distinct placements of a split batch's cut pieces: the service checks no whole piece. */
+function placementsOf(texts: readonly string[]): string[] {
+  const pieces = splitCalls(texts)
+    .flatMap((call) => call.pieces)
+    .filter((piece) => !piece.whole);
+  return [...new Set(pieces.map((piece) => piecePlacementOf(pieceTextOf({ texts, piece }))))];
+}
+
+describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13)", () => {
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it.each([262, 500])(
+    "masks a %i-character value in a run of a few thousand, at every offset across the cut",
+    (length) => {
+      const value = longToken(length);
+      const first = Math.max(RUN_START, PIECE - length - 2);
+      for (let at = first; at <= Math.min(PIECE + 2, RUN_START + RUN - length); at++) {
+        const before = at - RUN_START;
+        const text = inRun(`${"x".repeat(before)}${value}${"y".repeat(RUN - before - length)}`);
+        expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
+      }
+    },
+    30_000,
+  );
+
+  /** @scenario "A name, an address or an IBAN across a cut is masked whole and nothing found is left unmasked" */
+  it.each([150, 201])(
+    "keeps masking a %i-character value across a hard cut as before v13, in a run of any length",
+    (length) => {
+      const value = longToken(length);
+      for (let at = PIECE - length - 2; at <= PIECE + 2; at++) {
+        const before = at - RUN_START;
+        const short = inRun(`${"x".repeat(before)}${value}${"y".repeat(RUN - before - length)}`);
+        const long = `${"x".repeat(at)}${value}${"y".repeat(10_000 - at)}`;
+        for (const text of [short, long]) {
+          expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
+        }
+      }
+    },
+    30_000,
+  );
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("masks a value of emoji across a cut of emoji at every offset, cutting no emoji in half", () => {
+    const value = `Jos\u00e9:${"\u{1F600}Okonkwo".repeat(40)}`.slice(0, 262);
+    for (let at = PIECE - value.length - 4; at <= PIECE + 4; at++) {
+      const before = at - RUN_START;
+      const pad = "\u{1F642}".repeat(Math.floor(before / 2)) + "z".repeat(before % 2);
+      const text = inRun(`${pad}${value}${"\u{1F642}".repeat(400)}`);
+      expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
+      expectSendable(text);
+    }
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("masks a value in escaped JSON with no spaces at every offset across the cut", () => {
+    const value = `\\"where\\":\\"${longToken(262 - 14)}\\"`;
+    const record = (k: number) => `\\"field_${k}\\":\\"value_${k}\\",`;
+    const padding = Array.from({ length: 300 }, (_, k) => record(k)).join("");
+    for (let at = PIECE - value.length - 2; at <= PIECE + 2; at++) {
+      const head = padding.slice(0, at - RUN_START - 9);
+      const text = inRun(`{"note":"${head}${value}${padding.slice(0, 1_000)}"}`);
+      expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
+    }
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("repeats 500 characters inside a run longer than a piece", () => {
+    for (const run of [4_001, 9_000, 20_000]) {
+      const text = inRun("q".repeat(run));
+      const pieces = cutPiecesOf(text);
+      const insideRun = pieces
+        .slice(1)
+        .filter((piece, i) => pieces[i]!.end < RUN_START + run && piece.start > RUN_START);
+      for (const piece of insideRun) {
+        const before = pieces[pieces.indexOf(piece) - 1]!;
+        expect(before.end - piece.start).toBe(LONG_RUN_REPEAT);
+      }
+      expect(insideRun.length).toBeGreaterThan(0);
+      expectSendable(text);
+    }
+  });
+
+  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  it("starts no piece on a whole JSON value with backslashes, where the 200 overlap was placeable", () => {
+    const json = JSON.stringify({
+      path: `C:\\Users\\${"x".repeat(800)}`,
+      email: "john.doe@example.com",
+      note: "a".repeat(2_500),
+    });
+    // Over 8,000 characters, so the text is cut on its own, whatever its batch.
+    const texts = [`${filler(5_079)} ${json}`, "y ".repeat(2_500)];
+    const pieces = splitCalls(texts).flatMap((call) => call.pieces);
+
+    for (const piece of pieces.filter((cut) => !cut.whole)) {
+      expect(piecePlacementOf(pieceTextOf({ texts, piece }))).toBe("placeable");
+    }
+    const at = texts[0]!.indexOf("john.doe@example.com");
+    expect(isHeldWhole({ pieces, from: at, to: at + 20 })).toBe(true);
+  });
+
+  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  it("keeps every piece placeable for a JSON value with backslashes at every offset of a cut", () => {
+    for (const length of [262, 2_100, 3_500]) {
+      const json = JSON.stringify({ path: `C:\\${"b".repeat(length - 13)}` });
+      for (let at = PIECE - length - 50; at <= PIECE + 2; at += 3) {
+        // The value ends its text, or more text follows; over 8,000 characters either way.
+        for (const tail of ["", ` ${filler(6_000, 50_000)}`]) {
+          const texts = [`${filler(at + 4_499)} ${json}${tail}`, "y ".repeat(2_500)];
+          expect({ length, at, placements: placementsOf(texts) }).toEqual({
+            length,
+            at,
+            placements: ["placeable"],
+          });
+        }
+      }
+    }
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("starts a few characters on where 500 back would make the piece a JSON string", () => {
+    // Pieces of a run start 3,500 apart; the third cut is at 11,000. From 10,500 to the text's
+    // end is one JSON string literal (pre_json), and the token starts before 10,800, where the
+    // 200-character overlap would start. Over 8,000 characters, so the text is cut on its own.
+    const unit = String.raw`\"k\":\"v\",`;
+    const value = longToken(262);
+    const cut = 3 * (PIECE - LONG_RUN_REPEAT) + PIECE;
+    const repeatFrom = cut - LONG_RUN_REPEAT;
+    const text = `${"x".repeat(repeatFrom)}"${unit.repeat(21)}${value}${unit.repeat(20)}"`;
+    const texts = [text];
+    const pieces = splitCalls(texts).flatMap((call) => call.pieces);
+    const answers: PieceAnswer[] = pieces.map((piece) =>
+      answerOf({ text: texts[piece.text]!, value, piece }),
+    );
+
+    expect(piecePlacementOf(text.slice(repeatFrom))).toBe("pre_json");
+    expect(text.indexOf(value)).toBeLessThan(cut - 200);
+    expect(text.indexOf(value) + value.length).toBeGreaterThan(cut);
+    expect(clearedTextsOf({ texts, answers })).toEqual([text.replace(value, LOCATION)]);
+  });
+
+  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  it("moves a start after a cut at whitespace on where its piece would be a JSON string", () => {
+    // Hard cuts at 4,000, 7,500 and 11,000 move the pieces 300 earlier than before v13, so the
+    // cut at whitespace after them leaves a last piece that is one JSON string literal from its
+    // word's start; a start one character on is placeable.
+    const text = `${"x".repeat(10_400)} "${"x".repeat(298)} ${"x".repeat(396)}\\n"`;
+    const pieces = cutPiecesOf(text);
+    const lastPiece = pieces.at(-1)!;
+
+    expect(piecePlacementOf(text.slice(lastPiece.start - 1, lastPiece.end))).toBe("pre_json");
+    expectSendable(text);
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("cuts a 1,000,000-character text with no whitespace into 286 pieces, 264 before v13", () => {
+    const text = "x".repeat(1_000_000);
+    const pieces = cutPiecesOf(text);
+    // Pieces of 4,000 starting 3,500 apart; before v13 3,800 apart, about 8% fewer.
+    const piecesApart = (apart: number) => Math.ceil((text.length - PIECE) / apart) + 1;
+
+    expect(pieces.length).toBe(piecesApart(PIECE - LONG_RUN_REPEAT));
+    expect([piecesApart(PIECE - LONG_RUN_REPEAT), piecesApart(PIECE - 200)]).toEqual([286, 264]);
+    expectSendable(text);
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it.each([262, 500])(
+    "masks a %i-character value in minified text far longer than a piece, at every offset of a cut",
+    (length) => {
+      const value = longToken(length);
+      for (let at = PIECE - length - 2; at <= PIECE + 2; at++) {
+        const text = `${"x".repeat(at)}${value}${"y".repeat(10_000 - at)}`;
+        expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
+      }
+    },
+    30_000,
+  );
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("masks a 262-character address across a cut of a 14,000-character minified tool output", () => {
+    // The load test's case: fields before and after, no whitespace anywhere.
+    const value = `addr:${Array.from({ length: 19 }, (_, k) => `Kade${k}straat`).join("/")}`.slice(
+      0,
+      262,
+    );
+    const fill = (length: number, from: number) => {
+      let fields = "";
+      for (let k = from; fields.length < length; k++) fields += `"field_${k}":"value_${k}",`;
+      return fields.slice(0, length);
+    };
+    const text = `{${fill(3_750, 0)}"where":"${value}",${fill(10_000, 10_000)}}`;
+
+    expect(/\s/.test(text)).toBe(false);
+    expect(clearedWith({ text, value })).toEqual([text.replace(value, LOCATION)]);
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it.each([
+    // Runs of whitespace-free records, one per line, about 200,000 characters; the counts before
+    // v13 are what main's planner (32e4e2056d) gave for the same texts.
+    { run: 3_800, before: 54, now: 61 },
+    { run: 3_999, before: 56, now: 60 },
+    { run: 5_300, before: 57, now: 57 },
+  ])(
+    "cuts records of $run characters into $now pieces, $before before v13",
+    ({ run, before, now }) => {
+      const text = Array.from({ length: Math.ceil(200_000 / (run + 1)) }, () =>
+        "x".repeat(run),
+      ).join("\n");
+
+      expect(cutPiecesOf(text).length).toBe(now);
+      expect(now / before).toBeLessThan(1.15);
+      expectSendable(text);
+    },
+  );
+
+  /** @scenario "A name, an address or an IBAN across a cut is masked whole and nothing found is left unmasked" */
+  it("repeats no less than 200 characters at any cut, at whitespace or inside a run", () => {
+    for (const text of [
+      `${"x".repeat(3_990)}MariavanderBerg${"y".repeat(6_000)}`,
+      `${filler(1_950)} ${"q".repeat(3_000)} ${filler(6_000)}`,
+      `${filler(12_000)}`,
+    ]) {
+      const pieces = cutPiecesOf(text);
+      for (const [i, piece] of pieces.slice(1).entries()) {
+        expect(pieces[i]!.end - piece.start).toBeGreaterThanOrEqual(200);
+      }
     }
   });
 });

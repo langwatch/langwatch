@@ -349,6 +349,99 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
   });
 });
 
+/** A whitespace-free address of exactly `length` characters that no padding repeats. */
+function longToken(length: number): string {
+  let token = "addr:";
+  for (let k = 0; token.length < length; k++) token += `Kade${k}straat/`;
+  return token.slice(0, length);
+}
+
+describe("PiiRedactionModelService, a whitespace-free value across a hard cut (ADR-207 v13)", () => {
+  const CUT = PII_REDACTION_MODEL_PIECE_CHARACTERS;
+  /** Where `inRun` starts its run: under half a piece in, so the first cut is a hard one. */
+  const RUN_START = 1_500;
+
+  /** `run` after prose from `RUN_START`, then more prose: no whitespace near the first cut. */
+  const inRun = (run: string) => `${filler(RUN_START - 1)} ${run} ${filler(6_000, 50_000)}`;
+
+  /**
+   * Where a value of `length` starts so it crosses the first cut: its edges and the cut's
+   * neighbours, and a stride between. The rules' tests try every offset; this runs the service.
+   */
+  function offsetsAcross(length: number): number[] {
+    const first = CUT - length - 2;
+    const edges = [first, first + 1, first + 2, first + 3, CUT - 2, CUT - 1, CUT, CUT + 1, CUT + 2];
+    const stride = Array.from(
+      { length: 12 },
+      (_, i) => first + Math.round(((i + 1) * length) / 13),
+    );
+    return [...new Set([...edges, ...stride])].toSorted((a, b) => a - b);
+  }
+
+  /** Clears `text` with `value` planted, expecting it masked and no call over a piece. */
+  async function expectMasked({ text, value }: { text: string; value: string }) {
+    const { clear, presidioCalls, splitModel } = setup({
+      planted: [{ value, entity: "LOCATION", score: 0.9 }],
+    });
+
+    const [cleared] = await clear([text]);
+
+    expect(cleared).toBe(text.replace(value, formatPiiMarker("LOCATION")));
+    expect(presidioCalls()).toHaveLength(0);
+    for (const call of splitModel.calls) {
+      expect(call.join("").length).toBeLessThanOrEqual(PII_REDACTION_MODEL_PIECE_CHARACTERS);
+    }
+  }
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it.each([262, 500])(
+    "masks a %i-character value in a minified run of a few thousand, across the first cut",
+    async (length) => {
+      const value = longToken(length);
+      for (const at of offsetsAcross(length).filter(
+        (at) => at >= RUN_START && at + length <= RUN_START + 3_900,
+      )) {
+        const before = at - RUN_START;
+        const run = `${"x".repeat(before)}${value}${"y".repeat(3_900 - before - length)}`;
+        await expectMasked({ text: inRun(run), value });
+      }
+    },
+  );
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it.each([262, 500])("masks a %i-character value in a run longer than a piece", async (length) => {
+    const value = longToken(length);
+    for (const at of offsetsAcross(length)) {
+      await expectMasked({ text: `${"x".repeat(at)}${value}${"y".repeat(12_000 - at)}`, value });
+    }
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("masks a 262-character value of emoji and accents across a cut of emoji", async () => {
+    // 5 + 28 x 9 + 5 code units: the slice ends after "Okon", on a whole character.
+    const value = `Jos\u00e9:${"\u{1F600}Okonkwo".repeat(40)}`.slice(0, 262);
+    for (const at of offsetsAcross(value.length)) {
+      const before = at - RUN_START;
+      const pad = "\u{1F642}".repeat(Math.floor(before / 2)) + "z".repeat(before % 2);
+      await expectMasked({ text: inRun(`${pad}${value}${"\u{1F642}".repeat(400)}`), value });
+    }
+  });
+
+  /** @scenario "A whitespace-free value across a hard cut is masked whole" */
+  it("masks a 262-character value in escaped JSON with no spaces across the cut", async () => {
+    const value = `\\"where\\":\\"${longToken(262 - 14)}\\"`;
+    const record = (k: number) => `\\"field_${k}\\":\\"value_${k}\\",`;
+    const padding = Array.from({ length: 300 }, (_, k) => record(k)).join("");
+    for (const at of offsetsAcross(value.length)) {
+      const head = padding.slice(0, at - RUN_START - 9);
+      await expectMasked({
+        text: inRun(`{"note":"${head}${value}${padding.slice(0, 1_000)}"}`),
+        value,
+      });
+    }
+  });
+});
+
 describe("PiiRedactionModelService, where splitting is on (ADR-207 v3)", () => {
   /** @scenario "Splitting is on only where the model is a Lambda function and the organization's split flag is on" */
   it("sends 8,001 characters to Presidio as too_long when the flag is off or the model cannot split", async () => {
