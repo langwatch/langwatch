@@ -743,21 +743,23 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `suite_run_processing` (aggregate `suite_run`)
 
-Declared at `src/eventing/suite-run-processing.pipeline.ts:109`. Events: `SuiteRunStartedEventSchema`, `SuiteRunItemStartedEventSchema`, `SuiteRunItemCompletedEventSchema`, `SuiteRunItemRegradedEventSchema`.
+Declared at `src/eventing/suite-run-processing.pipeline.ts:113`. Events: `SuiteRunStartedEventSchema`, `SuiteRunItemStartedEventSchema`, `SuiteRunItemCompletedEventSchema`, `SuiteRunItemRegradedEventSchema`, `SuiteRunItemTeardownRecordedEventSchema`.
 
-| Kind                       | Name                                                                            | Handles                                                                 | Declared at                                         |
-| -------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------- |
-| command                    | `startSuiteRun`                                                                 | –                                                                       | `src/eventing/suite-run-processing.pipeline.ts:134` |
-| command                    | `recordSuiteRunItemStarted`                                                     | –                                                                       | `src/eventing/suite-run-processing.pipeline.ts:140` |
-| command                    | `completeSuiteRunItem`                                                          | –                                                                       | `src/eventing/suite-run-processing.pipeline.ts:146` |
-| command                    | `regradeSuiteRunItem`                                                           | –                                                                       | `src/eventing/suite-run-processing.pipeline.ts:152` |
-| process manager            | `suiteRunOneAtATime`                                                            | intents `closeRun`, `queueRun` (outbox)                                 | `src/eventing/suite-run-processing.pipeline.ts:126` |
-| peer subscriber            | `scenarioRunStarted`                                                            | `lw.simulation_run.started` from [scenario](../../scenario/README.md)   | `src/eventing/suite-run-processing.pipeline.ts:158` |
-| peer subscriber            | `scenarioRunFinished`                                                           | `lw.simulation_run.finished` from [scenario](../../scenario/README.md)  | `src/eventing/suite-run-processing.pipeline.ts:164` |
-| peer subscriber            | `scenarioRunEvaluated`                                                          | `lw.simulation_run.evaluated` from [scenario](../../scenario/README.md) | `src/eventing/suite-run-processing.pipeline.ts:170` |
-| ClickHouse fold projection | `≈ SuiteRunStateFoldProjection.create({ store: deps.suiteRunStateFoldStore, })` | –                                                                       | `src/eventing/suite-run-processing.pipeline.ts:121` |
-| lane aliases               | `≈ MAIN_SUITE_RUN_SYNC_ALIASES`                                                 | –                                                                       | `src/eventing/suite-run-processing.pipeline.ts:176` |
-| retention                  | `≈ deps.retention`                                                              | –                                                                       | `src/eventing/suite-run-processing.pipeline.ts:177` |
+| Kind                       | Name                                                                            | Handles                                                                      | Declared at                                         |
+| -------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------- |
+| command                    | `startSuiteRun`                                                                 | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:139` |
+| command                    | `recordSuiteRunItemStarted`                                                     | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:145` |
+| command                    | `completeSuiteRunItem`                                                          | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:151` |
+| command                    | `regradeSuiteRunItem`                                                           | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:157` |
+| command                    | `recordSuiteRunItemTeardown`                                                    | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:163` |
+| process manager            | `suiteRunOneAtATime`                                                            | intents `closeRun`, `queueRun` (outbox)                                      | `src/eventing/suite-run-processing.pipeline.ts:131` |
+| peer subscriber            | `scenarioRunStarted`                                                            | `lw.simulation_run.started` from [scenario](../../scenario/README.md)        | `src/eventing/suite-run-processing.pipeline.ts:169` |
+| peer subscriber            | `scenarioRunFinished`                                                           | `lw.simulation_run.finished` from [scenario](../../scenario/README.md)       | `src/eventing/suite-run-processing.pipeline.ts:175` |
+| peer subscriber            | `scenarioRunEvaluated`                                                          | `lw.simulation_run.evaluated` from [scenario](../../scenario/README.md)      | `src/eventing/suite-run-processing.pipeline.ts:181` |
+| peer subscriber            | `scenarioRunHooksRecorded`                                                      | `lw.simulation_run.hooks_recorded` from [scenario](../../scenario/README.md) | `src/eventing/suite-run-processing.pipeline.ts:187` |
+| ClickHouse fold projection | `≈ SuiteRunStateFoldProjection.create({ store: deps.suiteRunStateFoldStore, })` | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:126` |
+| lane aliases               | `≈ MAIN_SUITE_RUN_SYNC_ALIASES`                                                 | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:198` |
+| retention                  | `≈ deps.retention`                                                              | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:199` |
 
 ## Configuration
 
