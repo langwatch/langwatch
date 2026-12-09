@@ -16,9 +16,11 @@ Feature: Private model endpoints for one organization
   itself, AI gateway virtual keys, and the model calls langevals makes for
   evaluators and topic clustering, which go through nlpgo's proxy. In the
   scenarios, "a model call" means each of these paths. The AI gateway picks up
-  a binding change on the next bundle revalidation, not on the next call; the
-  other paths pick it up on the next call. The gaps are listed under "Paths
-  that do not honour bindings yet".
+  a binding change on the next bundle revalidation, not on the next call. A run
+  that already holds a signed envelope keeps it until it expires: a scenario run
+  for up to an hour, a langevals evaluation for up to 30 minutes, a workflow
+  run for up to 15. The other paths pick a change up on the next call. The gaps
+  are listed under "Paths that do not honour bindings yet".
 
   The app sends nlpgo the organization's bindings only in the
   X-LangWatch-Private-Endpoints header: an Ed25519-signed envelope naming the
@@ -339,6 +341,7 @@ Feature: Private model endpoints for one organization
       Then the next model call for "acme-prod" to that hostname is resolved as usual
       And a private answer is refused as a private address
       And an AI gateway virtual key stops using the binding from its next bundle revalidation
+      And a run that already holds a signed envelope stops using it when the envelope expires
 
   # ============================================================================
   # Staff manage private endpoints

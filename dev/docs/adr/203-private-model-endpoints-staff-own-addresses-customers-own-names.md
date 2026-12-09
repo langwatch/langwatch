@@ -134,7 +134,9 @@ UI hides them for clarity, not confidentiality.
 
 The expiry is 15 minutes for a workflow run, which nlpgo checks once, when the
 request arrives. A scenario run gets one hour, because its child process reuses
-one envelope for every turn.
+one envelope for every turn. So removing a binding reaches a run already under
+way only when its envelope expires; a shorter scenario envelope would need the
+child to re-sign per turn.
 
 **langevals never dials a bound host; nlpgo does.** langevals (LLM-as-judge and
 ragas evaluators, and topic clustering) calls models through litellm, which
