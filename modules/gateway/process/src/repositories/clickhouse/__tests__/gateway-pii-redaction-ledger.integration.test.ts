@@ -228,9 +228,11 @@ describe.skipIf(!enabled)(
         }),
       });
       const shared = await gatewayClickHouseOver(client)("");
+      const signals: unknown[] = [];
       const unreachable: typeof shared = {
         ...shared,
-        query: async () => {
+        query: async (query) => {
+          signals.push(query.signal);
           throw new Error("private server unreachable");
         },
       };
@@ -242,6 +244,7 @@ describe.skipIf(!enabled)(
       const read = await repository.findDays({ fromMs: day, toMs: day + 24 * 60 * 60 * 1000 });
 
       expect(read.unreadServers).toBe(1);
+      expect(signals).toEqual([expect.any(AbortSignal)]);
       expect(read.days.filter((row) => row.organizationId === ORGANIZATION)).toEqual([
         {
           day,
@@ -252,6 +255,82 @@ describe.skipIf(!enabled)(
           freeCharacters: 2_000,
           priceNanoUsd: 5_000_000,
           costNanoUsd: 2 * 93_534,
+        },
+      ]);
+    });
+
+    /** @scenario "pii.usage_by_org reads the model's ledger per organization and day" */
+    it("counts each request by its newest version only, and nothing outside the model's requests", async () => {
+      const organizationId = `org-pii-versions-${run}`;
+      const day = Date.UTC(2026, 10, 22);
+      const metadata = JSON.stringify({
+        pii_redaction: { cost_usd: 0.000001, characters: 100, texts: 1 },
+      });
+      const row = (fields: {
+        requestId: string;
+        status: string;
+        version: number;
+        requestType?: string;
+        occurredAt?: number;
+      }) => ({
+        TenantId: PROJECT,
+        GatewayRequestId: fields.requestId,
+        OrganizationId: organizationId,
+        VirtualKeyId: "",
+        Model: "pii-redaction-model",
+        RequestType: fields.requestType ?? "pii_redaction",
+        Status: fields.status,
+        CostNanoUSD: 50_000,
+        Metadata: metadata,
+        OccurredAt: new Date(fields.occurredAt ?? day + 1000)
+          .toISOString()
+          .replace("T", " ")
+          .replace("Z", ""),
+        EventTimestamp: fields.version,
+      });
+      await client.insert({
+        table: "gateway_spend",
+        format: "JSONEachRow",
+        values: [
+          // Admitted, then confirmed: counted once.
+          row({ requestId: `versions_a${run}`, status: "admitted", version: 1 }),
+          row({ requestId: `versions_a${run}`, status: "confirmed", version: 2 }),
+          // Confirmed, then superseded by a failure: not counted.
+          row({ requestId: `versions_b${run}`, status: "confirmed", version: 1 }),
+          row({ requestId: `versions_b${run}`, status: "failed", version: 2 }),
+          // Another request type and another day: never read.
+          row({
+            requestId: `versions_c${run}`,
+            status: "confirmed",
+            version: 1,
+            requestType: "chat",
+          }),
+          row({
+            requestId: `versions_d${run}`,
+            status: "confirmed",
+            version: 1,
+            occurredAt: day + 24 * 60 * 60 * 1000 + 1000,
+          }),
+        ],
+      });
+      const shared = await gatewayClickHouseOver(client)("");
+      const repository = ClickHouseGatewayPiiRedactionLedgerRepository.create(async () => [
+        { target: "shared", client: shared },
+      ]);
+
+      const read = await repository.findDays({ fromMs: day, toMs: day + 24 * 60 * 60 * 1000 });
+
+      expect(read.unreadServers).toBe(0);
+      expect(read.days.filter((entry) => entry.organizationId === organizationId)).toEqual([
+        {
+          day,
+          organizationId,
+          batches: 1,
+          texts: 1,
+          characters: 100,
+          freeCharacters: 0,
+          priceNanoUsd: 50_000,
+          costNanoUsd: 1_000,
         },
       ]);
     });
