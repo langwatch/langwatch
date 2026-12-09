@@ -158,10 +158,26 @@ function collidingChoiceNamesOf(questions: readonly DecisionsQuestion[]): string
   });
 }
 
-/** The question names asked more than once. */
+/** The question names asked more than once, in one pass. */
 function repeatedNamesOf(questions: readonly DecisionsQuestion[]): string[] {
-  const names = questions.map(({ name }) => name);
-  return names.filter((name, at) => names.indexOf(name) !== at);
+  const seen = new Set<string>();
+  return questions.flatMap(({ name }) => {
+    if (seen.has(name)) return [name];
+    seen.add(name);
+    return [];
+  });
+}
+
+/** A key the judge's wire writes into a plain object and so silently drops. */
+const UNCARRIED_KEY = "__proto__";
+
+/** The questions whose name or a choice value the judge's wire cannot carry. */
+function uncarriedNamesOf(questions: readonly DecisionsQuestion[]): string[] {
+  return questions.flatMap((question) => {
+    const keys =
+      question.type === "choice" ? question.choices.map(({ value }) => String(value)) : [];
+    return [question.name, ...keys].includes(UNCARRIED_KEY) ? [question.name] : [];
+  });
 }
 
 /** The questions' own checks, then the checks across them. */
@@ -179,6 +195,13 @@ function checkQuestions({
     const one = checkQuestion({ question, at });
     if (one.outcome === "refused") return one;
     checked.push(one.question);
+  }
+  const [uncarried] = uncarriedNamesOf(checked);
+  if (uncarried !== undefined) {
+    return refused(
+      "invalid_request",
+      `question "${uncarried}" uses ${UNCARRIED_KEY} as a name or value, which LangWatch models cannot carry`,
+    );
   }
   const [repeated] = repeatedNamesOf(checked);
   if (repeated !== undefined) {
@@ -259,8 +282,21 @@ export function decisionsAnswersOf({
       choice: chosen.value,
       probabilities: question.choices.map(({ value }) => ({
         value,
-        probability: verdict?.probabilities?.[String(value)] ?? 0,
+        probability: ownProbabilityOf({ verdict, value: String(value) }),
       })),
     };
   });
+}
+
+/** The judge's probability for one value, 0 when it named none (never an inherited key). */
+function ownProbabilityOf({
+  verdict,
+  value,
+}: {
+  verdict: InstantEvalVerdict | undefined;
+  value: string;
+}): number {
+  const probabilities = verdict?.probabilities;
+  if (!probabilities || !Object.hasOwn(probabilities, value)) return 0;
+  return probabilities[value] ?? 0;
 }

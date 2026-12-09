@@ -91,7 +91,7 @@ A provider's own error is forwarded with its status and body. When a call runs l
 Preview. LangWatch's own models on this route may change before general availability.
 </Note>
 
-With a LangWatch API key (`sk-lw-...`), `POST /v1/decisions` also answers LangWatch's own models: `langwatch/instant-preview` (also called `langwatch/instant-evals`) and `langwatch/evals-preview`. The body is the same OpenAI Decisions request; LangWatch answers it instead of OpenAI, and any other model is relayed to OpenAI as above.
+With a LangWatch API key (`sk-lw-...`), `POST /v1/decisions` also answers LangWatch's own models: `langwatch/instant-preview` (also called `langwatch/instant-evals`) and `langwatch/evals-preview`. The body is the same OpenAI Decisions request, and LangWatch answers it instead of OpenAI. A LangWatch API key calls only LangWatch models: any other model is refused with `model_not_allowed`. To reach OpenAI models, call with a virtual key as above.
 
 ```bash
 curl https://gateway.langwatch.ai/v1/decisions \

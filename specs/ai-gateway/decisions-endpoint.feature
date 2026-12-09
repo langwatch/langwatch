@@ -116,6 +116,12 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
       And nothing is charged
 
     @unit
+    Scenario: A question name or choice value the judge cannot carry is refused
+      When the client POSTs /v1/decisions on a LangWatch model with a question named "__proto__", or a choice value "__proto__"
+      Then the response is 400 with code "invalid_request" naming the question
+      And nothing is charged
+
+    @unit
     Scenario: A score question on a LangWatch model is refused by name
       When the client POSTs /v1/decisions on a LangWatch model with a score question "q1"
       Then the response is 400 with code "operation_unsupported" naming score question "q1"
