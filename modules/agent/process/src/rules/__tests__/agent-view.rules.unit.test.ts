@@ -10,6 +10,7 @@ import {
   agentWithResolvedFields,
   declaredAgentParameters,
   runParametersKeepingStored,
+  shownAgentParameters,
 } from "../agent-view.rules.ts";
 
 describe("given a code agent whose config declares its own fields", () => {
@@ -159,6 +160,43 @@ describe("declaredAgentParameters", () => {
           config: { url: HTTP_URL, runParameters: {} },
         }),
       ).toEqual([]);
+    });
+  });
+});
+
+describe("given a typed connector whose code defaults tier and leaves region open", () => {
+  const typedConnector = {
+    type: "connector",
+    config: {
+      call: CALL_BLOCK,
+      secretNames: [],
+      inputSchema: {
+        type: "object",
+        properties: {
+          tier: { type: "string", enum: ["free", "gold"], default: "free" },
+          region: { type: "string" },
+        },
+        required: ["region"],
+      },
+    },
+  } as const;
+
+  describe("when the agent view reads its parameters", () => {
+    /** @scenario "The agent view shows a typed connector's code defaults" */
+    it("shows tier with its options and code default, and region required with none", () => {
+      expect(shownAgentParameters(typedConnector)).toEqual([
+        { name: "tier", type: "string", defaultValue: "free", options: ["free", "gold"] },
+        { name: "region", type: "string", required: true },
+      ]);
+    });
+  });
+
+  describe("when a run reads its parameters", () => {
+    it("declares tier with its options but no default", () => {
+      expect(declaredAgentParameters(typedConnector)).toEqual([
+        { name: "tier", type: "string", options: ["free", "gold"] },
+        { name: "region", type: "string", required: true },
+      ]);
     });
   });
 });

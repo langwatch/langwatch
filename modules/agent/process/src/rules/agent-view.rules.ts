@@ -38,15 +38,13 @@ function codeInputSchemaOf(agent: StoredAgent): RegisteredInputSchema {
   return registeredInputSchemaOf(agent.config);
 }
 
-/**
- * A typed connector's inputs as a run reads them: names, types, options and required, never a
- * default, since only the block's code fills what a scenario leaves out (ADR-226).
- */
+/** A typed connector's inputs: names, types, options, required and the defaults its code holds. */
 function typedConnectorParameters(schema: InputSchemaDocument): ConnectedParameterDefinition[] {
   const scalars = new Map(
-    inputSchemaParameters(schema as AgentInputSchema).map(
-      ({ defaultValue: _codeDefault, ...definition }) => [definition.name, definition],
-    ),
+    inputSchemaParameters(schema as AgentInputSchema).map((definition) => [
+      definition.name,
+      definition,
+    ]),
   );
   const required = new Set(schema.required ?? []);
   return Object.keys(schema.properties).map(
@@ -59,13 +57,26 @@ function declaredInputSchema(agent: StoredAgent): AgentInputSchema {
   return agentInputSchemaOf({ parameters: storedAgentParameters(agent) });
 }
 
-/** The run parameters an agent declares, read through its input schema. */
-export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
+/**
+ * The run parameters as the agent view shows them, a typed connector's with its code defaults,
+ * so a run dialog can show, read-only, what the code would use.
+ */
+export function shownAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
   if (agent.type === "connector") {
     const fromCode = codeInputSchemaOf(agent);
     return fromCode.registered ? typedConnectorParameters(fromCode.schema) : [];
   }
   return inputSchemaParameters(declaredInputSchema(agent));
+}
+
+/**
+ * The run parameters as a run reads them: a typed connector's carry no default, since only its
+ * block's code fills what a scenario leaves out (ADR-226).
+ */
+export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
+  const shown = shownAgentParameters(agent);
+  if (agent.type !== "connector") return shown;
+  return shown.map(({ defaultValue: _codeDefault, ...definition }) => definition);
 }
 
 /**

@@ -89,8 +89,8 @@ import type { AgentRepositories } from "../repositories/agent.repositories.ts";
 import { agentPlatformUrl } from "../rules/agent-platform-url.rules.ts";
 import {
   agentWithResolvedFields,
-  declaredAgentParameters,
   readAgentInputSchema,
+  shownAgentParameters,
 } from "../rules/agent-view.rules.ts";
 import { AgentCopyService } from "../services/agent-copy.service.ts";
 import { AgentHttpSecretsService } from "../services/agent-http-secrets.service.ts";
@@ -676,7 +676,7 @@ export class AgentModule implements AgentApi {
       ownerUserId: agent.ownerUserId ?? null,
       hostLabel: agent.hostLabel ?? null,
       lastSeenAt: agent.lastSeenAt ?? null,
-      parameters: declaredAgentParameters(agent),
+      parameters: shownAgentParameters(agent),
       inputSchema: readAgentInputSchema(agent),
       ...this.#presence.agentPresenceView({
         agent,

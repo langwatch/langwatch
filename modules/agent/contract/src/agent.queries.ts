@@ -69,7 +69,7 @@ const agentReferenceStateSchemaDefinition = z.object({
   lastSeenAt: z.date().nullable().optional(),
   /** The connected agent's environment, so a parameter refusal can name the target. */
   environment: z.string().nullable().optional(),
-  /** The run parameters the agent declares, read the way the agent view reads them. */
+  /** The run parameters as a run reads them: a typed connector's carry no default. */
   parameters: z.array(connectedParameterDefinitionSchema).optional(),
 });
 export interface AgentReferenceStateSchema extends Named<

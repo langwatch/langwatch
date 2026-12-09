@@ -14,6 +14,7 @@ import { RemoveBlockButton } from "../../../elements/agent-testing/shared/remove
 import type { RunDialogForm } from "../run/use-run-dialog-form.ts";
 import { ParameterLineField } from "./parameter-line-field.tsx";
 import { ParameterRowsEditor } from "./parameter-rows-editor.tsx";
+import { ParameterSchemaHint } from "./parameter-schema-hint.tsx";
 import { errorOnLine, parameterPlaceholder } from "./parameter-suggestions.ts";
 
 const PARAMETERS_HELP =
@@ -149,6 +150,7 @@ export function RunParametersSection({
             testId="run-dialog-parameter-line"
           />
         )}
+        <ParameterSchemaHint definitions={form.parameterDefinitions} />
       </Box>
     </VStack>
   );

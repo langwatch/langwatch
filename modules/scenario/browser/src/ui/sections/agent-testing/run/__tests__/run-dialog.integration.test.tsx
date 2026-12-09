@@ -546,6 +546,43 @@ describe("<RunDialog/>", () => {
     );
   });
 
+  describe("given a typed connector whose code defaults tier and requires region", () => {
+    const TYPED_CONNECTOR = {
+      ...CONNECTOR_AGENT,
+      name: "Typed params demo",
+      parameters: [
+        { name: "tier", type: "string" as const, options: ["free", "gold"], defaultValue: "free" },
+        { name: "region", type: "string" as const, required: true },
+      ],
+    };
+
+    /** @scenario "The parameters an agent declares in code show their defaults and shapes" */
+    it("shows the code default as a hint and sends nothing for it", async () => {
+      const user = userEvent.setup();
+      mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT, TYPED_CONNECTOR] });
+      renderDialog(suiteSubject());
+
+      await user.click(screen.getByTestId("run-dialog-agent-agent_connector"));
+      await user.click(screen.getByTestId("customize-chip-params"));
+
+      const line = screen.getByTestId("run-dialog-parameter-line");
+      expect(line).toHaveValue("");
+      expect(line).toHaveAttribute("placeholder", "tier=free");
+      expect(screen.getByTestId("run-dialog-parameter-schema-tier")).toHaveTextContent(
+        "free or gold, default free",
+      );
+      expect(screen.getByTestId("run-dialog-parameter-schema-region")).toHaveTextContent(
+        "text, required",
+      );
+
+      await user.click(screen.getByTestId("run-dialog-run"));
+      await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+      const input = mockSuitesRunPlan.mock.calls[0]![0];
+      expect(input.parameters).toBeUndefined();
+      expect(input.config.targets[0]).not.toHaveProperty("runParameters");
+    });
+  });
+
   /** @scenario "The judge settings show the trace wait inputs in seconds" */
   it("opens a stored plan's judge trace wait in seconds and runs it in milliseconds", async () => {
     const user = userEvent.setup();
@@ -717,8 +754,8 @@ describe("<RunDialog/>", () => {
 
         await user.click(screen.getByTestId("customize-chip-params"));
         const line = screen.getByTestId("run-dialog-parameter-line");
-        // The line opens on every declared default, the agent's included.
-        expect(line).toHaveValue("locale=de, model=gpt-5-mini, seats=1");
+        // The line opens on the scenarios' defaults; the agent's stay in its code.
+        expect(line).toHaveValue("locale=de");
 
         await user.clear(line);
         await user.click(line);

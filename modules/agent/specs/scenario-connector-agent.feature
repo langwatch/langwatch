@@ -332,3 +332,10 @@ Feature: Scenario Connector agent
       When a run reads what it declares
       Then tier and users are declared with their types and options but no default
       And only the block's code fills what the scenario left out
+
+    @unit
+    Scenario: The agent view shows a typed connector's code defaults
+      Given a saved typed connector whose code defaults tier to "free" with the options free and gold, and requires region
+      When the agent view reads what it declares
+      Then tier shows its options and the default "free", for a run dialog to show read-only
+      And region shows as required with no default
