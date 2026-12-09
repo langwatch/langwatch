@@ -32,6 +32,7 @@ import type {
   PiiPieceAnswerOutcome,
   PiiRedactionModelFallbackDetail,
   PiiRedactionModelFallbackReason,
+  PiiModelMetrics,
   PiiRedactionModelPressure,
 } from "../pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService, type PresidioCallsLine } from "../pii-analysis.service.ts";
@@ -74,6 +75,7 @@ function observations() {
     /** Each fallback's `detail` label, undefined where it has none. */
     fallbackDetails: [] as (PiiRedactionModelFallbackDetail | undefined)[],
     pressure: [] as PiiRedactionModelPressure[],
+    slotWaits: [] as Parameters<PiiModelMetrics["slotWaited"]>[0][],
     usage: [] as PiiRedactionModelUsage[],
     priced: [] as PiiRedactionSpendPricedEventData[],
     contexts: [] as ModelCallContext[],
@@ -184,6 +186,7 @@ function analysisOver({
       modelRepeatsHeld: () => {},
       evaluationFailed: () => {},
       modelPressure: (kind) => seen.pressure.push(kind),
+      slotWaited: (wait) => seen.slotWaits.push(wait),
       modelCleared: () => {},
     },
     log: {
@@ -303,6 +306,7 @@ export function setup({
     fallbacks: seen.fallbacks,
     fallbackDetails: seen.fallbackDetails,
     pressure: seen.pressure,
+    slotWaits: seen.slotWaits,
     usage: seen.usage,
     warnings: seen.warnings,
     priced: seen.priced,

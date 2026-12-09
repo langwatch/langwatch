@@ -9,6 +9,7 @@ import {
   PII_CHECKS_METRIC_NAME,
   PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME,
   PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME,
+  PII_REDACTION_MODEL_SLOT_WAIT_METRIC_NAME,
 } from "../pii-analysis-metrics-otel.service.ts";
 
 /**
@@ -136,5 +137,18 @@ describe("given the PII analysis metrics pushed over OTLP", () => {
 
     expect(PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME).toBe("pii_redaction_model_repeats_held");
     expect(metrics.valueOf("pii_redaction_model_repeats_held", {})).toBe(3);
+  });
+
+  /** @scenario "Each model call records how long it waited for a slot" */
+  it("observes each slot wait by context and outcome only", () => {
+    const adapter = PiiAnalysisMetricsOtelService.create();
+
+    adapter.slotWaited({ context: "split", outcome: "granted", waitedMs: 600_000 });
+    adapter.slotWaited({ context: "check", outcome: "timeout", waitedMs: 15_000 });
+
+    const series = "pii_redaction_model_slot_wait_milliseconds";
+    expect(PII_REDACTION_MODEL_SLOT_WAIT_METRIC_NAME).toBe(series);
+    expect(metrics.valuesOf(series, { context: "split", outcome: "granted" })).toEqual([600_000]);
+    expect(metrics.valuesOf(series, { context: "check", outcome: "timeout" })).toEqual([15_000]);
   });
 });
