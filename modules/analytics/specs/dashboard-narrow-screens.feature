@@ -50,3 +50,11 @@ Feature: Dashboards stay readable on a phone or a narrow window
       When it renders in a phone-width container
       Then each widget frame is told the grid is stacked
       And in a desktop-width container no frame is told so, and a narrow card's table wraps as before
+
+    @unit
+    Scenario: Stacking a card re-runs none of its queries
+      Given a widget frame showing a chart whose queries have answered
+      When the grid stacks or unstacks its cards and nothing else changes
+      Then the frame's root follows the stacking
+      And no query runs again and the widget's dashboard context is unchanged
+      And a frame that mounts in a stacked grid starts stacked

@@ -332,7 +332,6 @@ function WidgetFrameOverWindow({
       widgetName,
       ...(refreshedAt === undefined ? {} : { refreshedAt }),
       canAskLangy,
-      ...(stacked ? { stacked } : {}),
     }),
     [
       hostParams,
@@ -344,7 +343,6 @@ function WidgetFrameOverWindow({
       refreshedAt,
       canAskLangy,
       isTimezoneBound,
-      stacked,
     ],
   );
 
@@ -404,6 +402,7 @@ function WidgetFrameOverWindow({
           maxHeight={maxHeight}
           cover={loading && !cover ? <WidgetLoadingFace slow={slow} /> : undefined}
           onIdleChange={setFrameIdle}
+          stacked={stacked}
         />
       </Box>
       {cover && (

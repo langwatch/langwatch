@@ -173,7 +173,8 @@ describe("given a placed dashboard widget", () => {
         </ChartGridStackedContext.Provider>,
       );
 
-      expect(lastFrameProps().dashboardContext.stacked ?? false).toBe(stacked);
+      expect(lastFrameProps().stacked ?? false).toBe(stacked);
+      expect(lastFrameProps().dashboardContext).not.toHaveProperty("stacked");
     });
   });
 

@@ -18,6 +18,8 @@ interface FrameWindow {
   [key: string]: unknown;
 }
 
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 function evaluateShim() {
   const listeners: Record<string, ((event: unknown) => void)[]> = {};
   const parent = { name: "parent-window" };
@@ -52,14 +54,15 @@ function evaluateShim() {
     source: unknown,
     widgetSource: string,
     theme = "light",
-    context: Record<string, unknown> = {},
+    stacked = false,
   ) => {
     const event = {
       data: {
         type: "lw:init",
         source: widgetSource,
-        dashboardContext: { theme, ...context },
+        dashboardContext: { theme },
         params: {},
+        stacked,
       },
       source,
       ports: [port],
@@ -113,18 +116,53 @@ describe("given the frame paints its own canvas", () => {
 });
 
 describe("given the host's grid stacks its cards into one column", () => {
-  describe("when stacking arrives on init and then the grid widens", () => {
+  const isStacked = () => document.documentElement.classList.contains(CHART_FRAME_STACKED_CLASS);
+
+  describe("when stacking arrives on init and then the grid widens and narrows", () => {
     /** @scenario "A table in a stacked card keeps its columns" */
     it("marks the document root as stacked only while the host says so", () => {
       const { parent, port, dispatchInit } = evaluateShim();
 
-      dispatchInit(parent, "export default () => null;", "light", { stacked: true });
-      expect(document.documentElement.classList.contains(CHART_FRAME_STACKED_CLASS)).toBe(true);
+      dispatchInit(parent, "export default () => null;", "light", true);
+      expect(isStacked()).toBe(true);
+
+      port.onmessage?.({ data: { type: "lw:stacked-change", stacked: false } });
+      expect(isStacked()).toBe(false);
+
+      port.onmessage?.({ data: { type: "lw:stacked-change", stacked: true } });
+      expect(isStacked()).toBe(true);
+    });
+  });
+
+  describe("when only stacking changes", () => {
+    /** @scenario "Stacking a card re-runs none of its queries" */
+    it("runs no query and leaves the widget's dashboard context untouched", async () => {
+      const { win, parent, port, posted, dispatchInit } = evaluateShim();
+      dispatchInit(parent, "export default () => null;");
+      const LW = win.LW as {
+        dashboardContext: unknown;
+        query: (name: string) => Promise<unknown>;
+        onDashboardContextChange: (callback: () => void) => () => void;
+      };
+      const contextBefore = LW.dashboardContext;
+      // LW.useChartQuery re-runs its query on exactly this feed.
+      LW.onDashboardContextChange(() => void LW.query("q"));
+      await flush();
+      const queries = () =>
+        posted.filter((message) => (message as { type: string }).type === "lw:query");
+
+      port.onmessage?.({ data: { type: "lw:stacked-change", stacked: true } });
+      await flush();
+
+      expect(isStacked()).toBe(true);
+      expect(queries()).toEqual([]);
+      expect(LW.dashboardContext).toBe(contextBefore);
 
       port.onmessage?.({
         data: { type: "lw:dashboard-context-change", dashboardContext: { theme: "light" } },
       });
-      expect(document.documentElement.classList.contains(CHART_FRAME_STACKED_CLASS)).toBe(false);
+      await flush();
+      expect(queries()).toHaveLength(1);
     });
   });
 });

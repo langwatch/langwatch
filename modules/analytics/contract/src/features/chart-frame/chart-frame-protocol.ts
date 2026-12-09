@@ -53,11 +53,12 @@ export interface ChartFrameDashboardContext {
   readonly refreshedAt?: number;
   /** Set when the host takes `LW.askLangy`: only then may a chart make its marks clickable. */
   readonly canAskLangy?: boolean;
-  /** Set while the host's grid shows its cards as one full-width column. */
-  readonly stacked?: boolean;
 }
 
-/** The frame's root carries this class while `stacked` is set, so its style can follow it. */
+/**
+ * The frame's root carries this class while the host's grid is stacked, so its style can follow
+ * it. Stacking travels outside the dashboard context: a change to it must re-run no query.
+ */
 export const CHART_FRAME_STACKED_CLASS = "lw-stacked";
 
 /**
@@ -122,6 +123,8 @@ export interface LwInitMessage {
    * receives its own author code over this message.
    */
   readonly source: string;
+  /** Whether the host's grid shows its cards as one full-width column as the frame loads. */
+  readonly stacked: boolean;
 }
 
 export interface LwQueryResultMessage {
@@ -141,11 +144,18 @@ export interface LwDashboardContextChangeMessage {
   readonly dashboardContext: ChartFrameDashboardContext;
 }
 
+/** The host's grid stacked or unstacked its cards; the frame only restyles its root. */
+export interface LwStackedChangeMessage {
+  readonly type: "lw:stacked-change";
+  readonly stacked: boolean;
+}
+
 export type ParentToFrameMessage =
   | LwInitMessage
   | LwQueryResultMessage
   | LwQueryErrorMessage
-  | LwDashboardContextChangeMessage;
+  | LwDashboardContextChangeMessage
+  | LwStackedChangeMessage;
 
 // ---------------------------------------------------------------------------
 // Frame → parent (over the transferred port)
