@@ -6467,7 +6467,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `guardrail_blocked`              | 403  | A pre-call or post-call guardrail returned `block`.                                                                                                                                                                                                                                                                  | Change the content, or change the guardrail on the key.                                         |
 | `guardrail_upstream_unavailable` | 503  | A guardrail evaluator could not be reached, and the key fails closed.                                                                                                                                                                                                                                                | Retry, or set the key's guardrails to fail open.                                                |
 | `policy_violation`               | 403  | The request content matched a deny rule in the key's policy rules.                                                                                                                                                                                                                                                   | Change the request, or change the policy rule.                                                  |
-| `model_not_allowed`              | 400  | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain. Also: a virtual key calls `/v1/systemone` or `/v1/pii/*`, or a LangWatch API key names a model that is not a LangWatch model on a chat or decisions call, or calls any route other than its own (naming a LangWatch model on chat completions answers `operation_unsupported`). | Send a model the key allows, or widen the key.                                                  |
+| `model_not_allowed`              | 400  | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain. Also: a virtual key names a LangWatch model on `/v1/systemone`, or calls `/v1/pii/*`, or a LangWatch API key names a model that is not a LangWatch model on a chat or decisions call, or calls any route other than its own (naming a LangWatch model on chat completions answers `operation_unsupported`). | Send a model the key allows, or widen the key.                                                  |
 | `operation_unsupported`          | 400  | A LangWatch model was named on a route that does not answer it, such as chat completions, or a System One call asked to stream.                                                                                                                                                                                      | Call `/v1/systemone` or `/v1/pii/*` without `stream`.                                           |
 | `invalid_request`                | 400  | A [System One](/ai-gateway/api/systemone) or [PII](/ai-gateway/api/pii) body is missing a field or breaks a rule, named in `message`.                                                                                                                                                                                | Fix the field, and send the request again.                                                      |
 | `pii_price_not_accepted`         | 403  | No organization admin has accepted the PII Redaction 1 price, so [PII](/ai-gateway/api/pii) calls are refused and not charged.                                                                                                                                                                                       | Ask an organization admin to accept the price.                                                  |
@@ -7523,7 +7523,7 @@ curl https://gateway.langwatch.ai/v1/models \
 }
 ```
 
-| Model                       | Answers on                                   | Price, in US dollars                                         |
+| Model                       | Called on                                    | Price, in US dollars                                         |
 | --------------------------- | -------------------------------------------- | ------------------------------------------------------------ |
 | `langwatch/instant-preview` | [System One](/ai-gateway/api/systemone)      | 0.0546 per 1M input tokens. Output tokens are free.           |
 | `langwatch/instant-evals`   | [System One](/ai-gateway/api/systemone)      | The older name of `langwatch/instant-preview`, at its price. |
@@ -7532,7 +7532,7 @@ curl https://gateway.langwatch.ai/v1/models \
 
 PII Redaction 1 is charged exactly its listed price, except where it is included for your organization or self-hosted, where `usage.cost_usd` is `0`.
 
-Evals sends each question to an LLM judge, and each call is charged from what its judge calls cost; the listed price is the average of those charges, so one call can cost more or less than it. Every answer carries its own charge in `usage.cost_usd`.
+Each Evals call is charged from what it costs LangWatch to answer it; the listed price is the average of those charges, so one call can cost more or less than it. Every answer carries its own charge in `usage.cost_usd`.
 
 The `pricing` object holds only the prices its unit has, and an explicit `0` stays in it:
 
@@ -7669,7 +7669,7 @@ An empty `entities` list means the text holds no personal data the model found. 
 
 Each call is charged once, by the characters of its text, at the price on [Models](/ai-gateway/api/models#langwatch-models), on the project that owns the key. The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
 
-Replay with Idempotency-Key is not supported yet: every call runs on its own.
+Replay with Idempotency-Key is not supported yet.
 
 A refusal is not charged, and neither is a call the model failed on, timed out on or answered unreadably: those answer `503 hosted_service_unavailable` and may be retried. The one exception is a `503` saying LangWatch models "did not answer in time": the gateway stopped waiting, so the call may have been charged. Check your usage before you retry it.
 
@@ -7681,6 +7681,7 @@ A refusal is not charged, and neither is a call the model failed on, timed out o
 | `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                    |
 | `project_required`           | 400  | The key reaches more than one project: a team, organization or multi-project key. Use a key bound to one project.      |
 | `model_not_allowed`          | 400  | The call was made with a virtual key.                                                                                  |
+| `bad_request`                | 400  | The body is not JSON.                                                                                                  |
 | `invalid_request`            | 400  | The body has no `text`, or `entities` is not a list of names.                                                          |
 | `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent.                                                                     |
 | `pii_price_not_accepted`     | 403  | No organization admin has accepted the PII Redaction 1 price.                                                          |
@@ -8276,13 +8277,15 @@ X-Langwatch-Route: decision
 
 `verdicts` holds an entry for each question the model answered, in the order asked, each with the question's `id`. A question the model left unanswered has no entry and the call is still `200`, so match verdicts to questions by `id` and do not index by position. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars.
 
-`X-Langwatch-Route` says which model answered: `decision` for Instant, `llm` for Evals, which asks an LLM judge each question on its own.
+`X-Langwatch-Route` names the route of the model you called: `decision` for Instant, `llm` for Evals.
 
 ### What a call is charged
 
 Each call is charged once, on the project that owns the key, at the prices on [Models](/ai-gateway/api/models#langwatch-models). The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
 
-Replay with Idempotency-Key is not supported yet: every call runs on its own.
+Replay with Idempotency-Key is not supported yet.
+
+A text too long for the model is cut to fit, and the call answers `200` and is charged; the response does not say it was cut. Send shorter texts when every word matters.
 
 A refusal before the model runs is not charged: a bad body, a model the key cannot call, a spent budget. When the model could not answer, the response says whether the call was charged:
 
@@ -8291,7 +8294,7 @@ A refusal before the model runs is not charged: a bad body, a model the key cann
 | `422 model_call_incomplete`                                | Yes. The model was paid for and gave no answer. `usage` beside `error` shows the charge. |
 | `503 hosted_service_unavailable`, "did not answer in time" | Possibly. The gateway stopped waiting, so check your usage before you retry.             |
 | `503 hosted_service_unavailable`, any other message        | No. Retry the call.                                                                      |
-| `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, or the text is too long for it.                                   |
+| `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, or the questions alone leave no room for any text.                                   |
 
 A charged refusal:
 
@@ -8318,7 +8321,7 @@ A charged refusal:
 | `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key named a `langwatch/*` model.                                              |
 | `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                         |
 | `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent, or the organization used its free LangWatch models allowance.                                 |
-| `payload_too_large`          | 413  | The body is over 2 MiB, or the text is too long for the model.                                                                                   |
+| `payload_too_large`          | 413  | The body is over 2 MiB, or the questions alone leave no room for the text.                                                                                   |
 | `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                             |
 | `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                           |
 | `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may have been charged.                                 |

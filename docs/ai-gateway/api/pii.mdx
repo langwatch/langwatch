@@ -89,7 +89,7 @@ An empty `entities` list means the text holds no personal data the model found. 
 
 Each call is charged once, by the characters of its text, at the price on [Models](/ai-gateway/api/models#langwatch-models), on the project that owns the key. The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
 
-Replay with Idempotency-Key is not supported yet: every call runs on its own.
+Replay with Idempotency-Key is not supported yet.
 
 A refusal is not charged, and neither is a call the model failed on, timed out on or answered unreadably: those answer `503 hosted_service_unavailable` and may be retried. The one exception is a `503` saying LangWatch models "did not answer in time": the gateway stopped waiting, so the call may have been charged. Check your usage before you retry it.
 
@@ -101,6 +101,7 @@ A refusal is not charged, and neither is a call the model failed on, timed out o
 | `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                    |
 | `project_required`           | 400  | The key reaches more than one project: a team, organization or multi-project key. Use a key bound to one project.      |
 | `model_not_allowed`          | 400  | The call was made with a virtual key.                                                                                  |
+| `bad_request`                | 400  | The body is not JSON.                                                                                                  |
 | `invalid_request`            | 400  | The body has no `text`, or `entities` is not a list of names.                                                          |
 | `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent.                                                                     |
 | `pii_price_not_accepted`     | 403  | No organization admin has accepted the PII Redaction 1 price.                                                          |
