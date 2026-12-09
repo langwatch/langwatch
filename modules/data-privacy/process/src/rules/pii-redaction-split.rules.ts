@@ -35,20 +35,15 @@ type PieceSize = Readonly<{
   longRunRepeat?: number;
 }>;
 
-/** A redaction span's pieces (ADR-207 decision 3). */
-const SPAN_PIECES: PieceSize = {
-  characters: PII_REDACTION_MODEL_PIECE_CHARACTERS,
-  overlap: 200,
-  lookBack: 1_000,
-  longRunRepeat: 500,
-};
-
-/** An evaluator check's pieces where its model takes one call at a time: a span's, as on main. */
+/** Pieces of 4,000: an evaluator check's where its model takes one call at a time. */
 const SERIAL_CHECK_PIECES: PieceSize = {
   characters: PII_REDACTION_MODEL_PIECE_CHARACTERS,
   overlap: 200,
   lookBack: 1_000,
 };
+
+/** A redaction span's pieces (ADR-207 decision 3): a check's, repeating 500 at a hard cut. */
+const SPAN_PIECES: PieceSize = { ...SERIAL_CHECK_PIECES, longRunRepeat: 500 };
 
 /** An evaluator check's pieces (ADR-213 decision 4). */
 const CHECK_PIECES: PieceSize = {
@@ -202,9 +197,9 @@ function pieceEndFrom({
 const NUDGES = 8;
 
 /**
- * Where the piece after [start, end) starts: for a span's cut inside a run, the later of the run's
- * start and `longRunRepeat` back, or up to `NUDGES` past it, the first whose piece is placeable;
- * else `overlapping` (`nextStart`), a defensive guard a hard cut does not reach (ADR-207 v13).
+ * Where the piece after [start, end) starts, for a span: at a hard cut, the later of the run's
+ * start and `longRunRepeat` back, else `overlapping` (`nextStart`); or up to `NUDGES` past that,
+ * the first whose piece is placeable; else `overlapping`, a defensive guard (ADR-207 v13).
  */
 function startAfterCut({
   text,
@@ -222,25 +217,19 @@ function startAfterCut({
   size: PieceSize;
 }): number {
   const { longRunRepeat } = size;
-  if (
-    longRunRepeat === undefined ||
-    end >= text.length ||
-    isPythonSpace(text[end]) ||
-    isPythonSpace(text[end - 1])
-  ) {
-    return overlapping;
-  }
-  const floor = Math.max(start + 1, end - longRunRepeat);
-  let runStart = end;
-  while (runStart > floor && !isPythonSpace(text[runStart - 1])) runStart--;
-  const base = offLowSurrogate({ text, at: runStart });
+  if (longRunRepeat === undefined) return overlapping;
+  const isHardCut = end < text.length && !isPythonSpace(text[end]) && !isPythonSpace(text[end - 1]);
+  const base = isHardCut
+    ? runStartWithin({ text, end, floor: Math.max(start + 1, end - longRunRepeat) })
+    : overlapping;
   // A piece from the base can be a whole JSON value the model would unfold (pre_json); a start a
   // few characters on is not, and still repeats all but those characters.
   const candidates = Array.from({ length: NUDGES + 1 }, (_, step) => base + step);
   const starts = candidates.filter(
     (from) =>
       from > start &&
-      from <= overlapping &&
+      from < end &&
+      (from <= overlapping || !isHardCut) &&
       !isPythonSpace(text[from]) &&
       offLowSurrogate({ text, at: from }) === from,
   );
@@ -248,6 +237,21 @@ function startAfterCut({
   return (
     starts.find((from) => isPlaceableFrom({ text, from, last, measuredFrom, size })) ?? overlapping
   );
+}
+
+/** Where the run holding the character before `end` starts, but not before `floor`. */
+function runStartWithin({
+  text,
+  end,
+  floor,
+}: {
+  text: string;
+  end: number;
+  floor: number;
+}): number {
+  let runStart = end;
+  while (runStart > floor && !isPythonSpace(text[runStart - 1])) runStart--;
+  return offLowSurrogate({ text, at: runStart });
 }
 
 /** Whether the piece that would start at `from` is one the model cannot reshape. */

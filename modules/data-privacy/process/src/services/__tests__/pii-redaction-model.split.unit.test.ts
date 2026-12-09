@@ -394,7 +394,7 @@ describe("PiiRedactionModelService, a whitespace-free value across a hard cut (A
   }
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
-  it.each([150, 201, 262, 500])(
+  it.each([262, 500])(
     "masks a %i-character value in a minified run of a few thousand, across the first cut",
     async (length) => {
       const value = longToken(length);

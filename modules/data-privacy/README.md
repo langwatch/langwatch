@@ -120,10 +120,11 @@ organization.
   characters is cut, whatever its length, into pieces of about 4,000 that overlap by 200, and the
   answers are merged by widest range (ADR-207). A cut inside a run with no whitespace (a long
   token, base64, minified JSON) repeats 500: the next piece starts at the later of the run's
-  start and 500 characters back, so any whitespace-free value of up to 500 across the cut is seen
-  whole by one piece (ADR-207 v13). Where that piece would be one the model could reshape, it
-  starts up to 8 characters later; 200 back, as before, stays only as a defensive guard.
-  Such text takes up to about 14% more calls. Split calls go to the same endpoint as single
+  start and 500 UTF-16 units back, so any whitespace-free value of up to 501 across the cut is
+  seen whole by one piece (ADR-207 v13). Where a next piece, after any cut, would be one the
+  model could reshape, it starts up to 8 units later (after a hard cut, 492 to 500 repeated);
+  200 back, as before, stays only as a defensive guard. Such text takes up to about 14% more
+  calls. Split calls go to the same endpoint as single
   calls, each naming its context; what differs by context sits in one table,
   `MODEL_CALL_RULES`. A process runs eight split calls at once. Every call waits for a slot of
   its own, so long batches take turns and a short one is not held back by a long one. A piece

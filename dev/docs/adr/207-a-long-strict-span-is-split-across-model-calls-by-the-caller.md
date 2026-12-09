@@ -55,16 +55,20 @@ and 12) so a split span stays one priced fact.
    with 200 characters of overlap; a piece never starts or ends on a Python whitespace
    character. Texts of 4,000 or less are packed whole into calls of at most 4,000 characters.
    In a span, a cut inside a run of non-whitespace characters (v13) starts the next piece at the
-   later of the run's start and 500 characters before the cut, never later than where the
-   200-character overlap would start, so any whitespace-free value of up to 500 across the cut
-   is whole in one piece. Where that piece would be one the model could reshape (decision 5), it
-   starts at the first of up to 8 characters later whose piece is placeable (repeating 498 to
-   500). Where none is, it starts at the 200-character start, as before: a defensive guard, not
-   a leak window, since a hard cut lies in a run of 1,700 or more non-whitespace characters and
-   two starts in a row cannot both slice to JSON with a backslash. The next
-   cut at whitespace is measured from where the 200-character overlap would have started the
-   piece, so the repeat does not make it cut short. An evaluator check keeps 200 everywhere
-   (ADR-213): its caller waits on every extra call, and it stores nothing.
+   later of the run's start and 500 before the cut, never later than where the 200-character
+   overlap would start. Lengths here are UTF-16 code units, as everywhere in the cut (an emoji
+   counts two). So any whitespace-free value of up to 501 that crosses the cut is whole in one
+   piece. Where the next piece, after a hard cut or a cut at whitespace, would be one the model
+   could reshape (decision 5), it starts at the first of up to 8 units later whose piece is
+   placeable. That repeats 492 to 500 after a hard cut, so a value of up to 501 minus the move is
+   whole; no PII value starts on the JSON quote such a move steps over. Where no start is
+   placeable, it starts where the 200-character overlap would, as before: a defensive guard a
+   hard cut does not reach, since it lies in a run of 1,700 or more non-whitespace units and two
+   starts in a row cannot both slice to JSON with a backslash. The next cut at whitespace is
+   measured from where the 200-character overlap would have started the piece, so the repeat
+   does not make it cut short. An evaluator check keeps 200 everywhere (ADR-213): its caller
+   waits on every extra call. A guardrail check can so miss a whitespace-free value of over 201
+   across a cut and let it through to the provider (Open questions).
 4. **A whole text keeps today's handling.** For a text sent whole in a split call, the model's
    own masked text is used, as in a single call, so JSON texts and spared texts behave as today.
 5. **A piece is placed by offsets only when the model cannot have reshaped it.** The piece has
@@ -473,6 +477,11 @@ through the outage and 5 minutes after it, 8 seeds each:
   made-up conversation growing to 200,000 characters, 89% (10,000 a turn) to 97% (1,500 a turn) of
   the characters sent were in pieces already answered. Holding answers by piece would save those
   calls where the turns reach one process within the ten minutes; real traffic is not measured.
+- A guardrail check keeps the 200-character overlap (decision 3, ADR-213), so a whitespace-free
+  value of over 201 units across one of its hard cuts is held whole by no piece, and the request
+  goes through to the provider with it. Repeating 500 there takes 15 pieces instead of 10 at
+  8,000 characters, two waves of 10 calls, against a gateway guardrail's 15 s. Not decided;
+  follow-up.
 
 ## Revisions
 
@@ -546,14 +555,16 @@ through the outage and 5 minutes after it, 8 seeds each:
   the next piece repeated only 200 characters, and no piece held the value whole: the model found
   it in neither and it was stored unmasked. In a span, a cut inside a run of non-whitespace
   characters now starts the next piece at the later of the run's start and 500 characters back,
-  never later than before, so no cut repeats less than 200 (decision 3) and any whitespace-free
-  value of up to 500 across a cut (a long address, a JWT-like token) is whole in one piece.
+  never later than before, so no cut repeats less than 200 but where a start moves for
+  placement (decision 3), and any whitespace-free value of up to 501 UTF-16 units across a cut
+  (a long address, a JWT-like token) is whole in one piece.
   Pieces stay within the cap, each starts and ends later than the one before, so planning ends,
   and the placement guards and the widest-range merge are unchanged: a wider overlap only
   repeats findings the merge already joins. A piece from that start can be a whole JSON value
   the model would unfold, which would send the span to Presidio where the 200-character start
-  did not; such a start moves up to 8 characters on (repeating 498 to 500). The fallback to the
-  200-character start after that is a defensive guard that a hard cut does not reach. Cost, at hard
+  did not; such a start moves up to 8 units on (repeating 492 to 500). A cut at whitespace
+  after a moved piece can leave such a piece too, so its start moves the same way. The fallback
+  to the 200-character start after that is a defensive guard that a hard cut does not reach. Cost, at hard
   cuts only: a piece moves 3,500 instead of 3,800. 1,000,000 characters with no whitespace take
   286 pieces instead of 264 (+8%); about 200,000 characters of one-line records take 61 instead
   of 54 for records of 3,800 (+13%), 60 instead of 56 for 3,999, and 57 as before for 5,300; a
@@ -562,7 +573,8 @@ through the outage and 5 minutes after it, 8 seeds each:
   so a whitespace-free span that fits in 15 minutes today could miss its deadline and go whole
   to Presidio, which masks less). Evaluator checks keep the 200-character overlap at every cut:
   more would take more calls on text with no whitespace, two waves of 10 instead of one at
-  8,000 characters, past a gateway guardrail's 15 s.
+  8,000 characters, past a gateway guardrail's 15 s. A guardrail can so miss such a value
+  (Open questions).
 
 ## References
 
