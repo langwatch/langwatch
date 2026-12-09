@@ -4,6 +4,11 @@
 /
 /agent-testing
 /agent-testing/authenticated-agents
+/agent-testing/best-practices/overview
+/agent-testing/best-practices/parameters-and-suites
+/agent-testing/best-practices/running-and-ci
+/agent-testing/best-practices/test-data
+/agent-testing/best-practices/writing-scenarios
 /agent-testing/compare-agents
 /agent-testing/connect-your-agent
 /agent-testing/environments
@@ -19,6 +24,7 @@
 /agent-testing/run-from-ci
 /agent-testing/run-parameters
 /agent-testing/run-plans
+/agent-testing/scenario-connector
 /agent-testing/scenarios
 /agent-testing/scenarios-in-code
 /agent-testing/setup-and-teardown-hooks
@@ -674,6 +680,9 @@
 /cookbooks/evaluating-multi-turn-conversations
 /cookbooks/finetuning-agents
 /cookbooks/finetuning-embedding-models
+/cookbooks/scenario-testing-hybrid
+/cookbooks/scenario-testing-in-code
+/cookbooks/scenario-testing-in-the-app
 /cookbooks/tool-selection
 /cookbooks/vector-vs-hybrid-search
 /datasets
@@ -907,6 +916,7 @@
 /platform/api-keys
 /platform/audit-log
 /platform/command-bar
+/platform/data-deletion
 /platform/data-privacy
 /platform/data-retention
 /platform/members-and-teams

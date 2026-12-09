@@ -343,6 +343,8 @@ export class ExperimentsApiServiceError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "ExperimentsApiServiceError";
@@ -357,14 +359,15 @@ export class ExperimentsApiService {
   }
 
   private handleApiError(operation: string, error: unknown, response?: Response): never {
+    const resolvedStatus = response?.status ?? extractStatusFromResponse(error);
     const message = formatApiErrorForOperation({
       operation: operation,
       error: error,
       options: {
-        status: response?.status ?? extractStatusFromResponse(error),
+        status: resolvedStatus,
       },
     });
-    throw new ExperimentsApiServiceError(message, operation, error);
+    throw new ExperimentsApiServiceError(message, operation, error, resolvedStatus);
   }
 
   private async getUndeclaredEndpoint<T>({

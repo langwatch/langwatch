@@ -1,6 +1,12 @@
 import {
   newOrganizationNotice,
   newUserNotice,
+  signUpRefusalDigestNotice,
+  type SignUpRefusalDigestNoticeProps,
+  signUpReviewDigestNotice,
+  type SignUpReviewDigestNoticeProps,
+  signUpScreenedNotice,
+  type SignUpScreenedNoticeProps,
   type SlackNoticeMessage,
 } from "@langwatch/internal-slack";
 import type { Logger } from "@langwatch/observability";
@@ -17,7 +23,7 @@ type SignupAnnouncementDeps = Readonly<{
   logger: Pick<Logger, "warn">;
 }>;
 
-/** Main's sign-up announcements: the organisation and join cards, to our own channel. */
+/** Main's sign-up announcements: the organisation, join and screening cards, to our own channel. */
 export class SignupAnnouncementService {
   private constructor(private readonly deps: SignupAnnouncementDeps) {}
 
@@ -64,6 +70,38 @@ export class SignupAnnouncementService {
     await this.#post(({ appUrl }) =>
       newUserNotice.render({
         props: { ...input, arrival: "invitation", appUrl },
+        origin: this.#origin(appUrl),
+      }),
+    );
+  }
+
+  /** A screened sign-up (ADR-223): the card coloured by its verdict. Throws when Slack fails. */
+  async announceSignUpScreened(input: Omit<SignUpScreenedNoticeProps, "appUrl">): Promise<void> {
+    await this.#post(({ appUrl }) =>
+      signUpScreenedNotice.render({
+        props: { ...input, appUrl },
+        origin: this.#origin(appUrl),
+      }),
+    );
+  }
+
+  /** The one summary a flood of refusals waits for. Throws when Slack fails. */
+  async announceRefusalDigest(
+    input: Omit<SignUpRefusalDigestNoticeProps, "appUrl">,
+  ): Promise<void> {
+    await this.#post(({ appUrl }) =>
+      signUpRefusalDigestNotice.render({
+        props: { ...input, appUrl },
+        origin: this.#origin(appUrl),
+      }),
+    );
+  }
+
+  /** The one summary a model outage's unsure sign-ups wait for. Throws when Slack fails. */
+  async announceReviewDigest(input: Omit<SignUpReviewDigestNoticeProps, "appUrl">): Promise<void> {
+    await this.#post(({ appUrl }) =>
+      signUpReviewDigestNotice.render({
+        props: { ...input, appUrl },
         origin: this.#origin(appUrl),
       }),
     );

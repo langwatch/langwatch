@@ -6,6 +6,7 @@
 
 import {
   AgentParameterInvalidError,
+  type ConnectedParameterDefinition,
   parameterNameSchema,
   TURN_FIELD_NAMES,
 } from "@langwatch/agent-contract";
@@ -17,11 +18,11 @@ import {
   scenarioParameterDefinitionsSchema,
   type ScenarioParameterDefinition,
   type ScenarioParameterType,
-  type ScenarioParameterValue,
+  type ScalarParameterValue,
 } from "@langwatch/scenario-contract";
 
 export interface NormalizedParameters {
-  parameters: ScenarioParameterDefinition[];
+  parameters: ConnectedParameterDefinition[];
   /** What was changed on the way in, one line each, for the SDK to print. */
   notes: string[];
 }
@@ -77,7 +78,7 @@ function findCoercedString(value: unknown): string | undefined {
 function findCoercedValue(
   value: unknown,
   type: ScenarioParameterType,
-): ScenarioParameterValue | undefined {
+): ScalarParameterValue | undefined {
   switch (type) {
     case "string":
       return findCoercedString(value);
@@ -99,14 +100,14 @@ function findOptions({
   property: Record<string, unknown>;
   type: ScenarioParameterType;
   notes: string[];
-}): ScenarioParameterValue[] | undefined {
+}): ScalarParameterValue[] | undefined {
   if (!Array.isArray(property.enum)) {
     return undefined;
   }
 
   const values = property.enum
     .map((value) => findCoercedValue(value, type))
-    .filter((value): value is ScenarioParameterValue => value !== undefined);
+    .filter((value): value is ScalarParameterValue => value !== undefined);
   if (values.length === 0) {
     return undefined;
   }
@@ -207,7 +208,7 @@ function normalizeProperty({
   raw: unknown;
   required: boolean;
   notes: string[];
-}): ScenarioParameterDefinition {
+}): ConnectedParameterDefinition {
   assertUsableName(name);
   const property = propertyObjectOf(raw);
   assertNotSecret({ name, property });
@@ -233,7 +234,7 @@ function normalizeProperty({
     ...(defaultValue !== undefined && { defaultValue }),
     ...(options !== undefined && { options }),
     ...(required && defaultValue === undefined && { required: true }),
-  } as ScenarioParameterDefinition;
+  } as ConnectedParameterDefinition;
 }
 
 /**
