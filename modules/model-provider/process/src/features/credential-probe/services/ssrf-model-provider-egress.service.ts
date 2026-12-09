@@ -5,8 +5,10 @@ import {
   RedirectRefusedError,
   type SsrfUrlValidator,
 } from "@langwatch/egress";
-import type { ProviderEndpointRefusal } from "@langwatch/model-provider-contract";
-import type { PrivateEndpointBindingWire } from "@langwatch/model-provider-contract";
+import type {
+  PrivateEndpointBindingWire,
+  ProviderEndpointRefusal,
+} from "@langwatch/model-provider-contract";
 
 /** One outbound probe's answer, as the credential prober reads it. */
 export type ModelProviderEgressResponse = {

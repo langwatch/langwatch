@@ -88,8 +88,7 @@ type BorrowedProcedures = {
 /**
  * The whole `ops.*`, `selfHostedNotices.*`, `bugReports.*`, `prompts.*`, `ssoConnections.*`,
  * `identityLookup.*`, `organizationSeatPeak.*`, `bannedEmailDomains.*`, `plusAddressDomains.*`,
- * `opsPlusAddressDomains.*`, `privateModelEndpoint.*` and `organization.*` surface this package
- * calls.
+ * `opsPlusAddressDomains.*`, `privateModelEndpoint.*`, `organization.*` surface it calls.
  */
 export type OpsApiMap = ContractApiMap<typeof opsDashboardTrpc> &
   ContractApiMap<typeof opsEventLogTrpc> &
