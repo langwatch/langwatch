@@ -154,7 +154,7 @@ const EVALUATE_RESPONSES = {
   },
   499: {
     description:
-      "The request was aborted (a deploy cut or the caller left) before the evaluator finished. No verdict was recorded; send it again",
+      "The request was aborted (a deploy cut or the caller left) before the evaluator finished. No verdict was recorded; send it again. A cost recorded before the abort stays, so a retry can be billed again",
     content: { [PRODUCES_JSON]: { schema: resolver(evaluateStoppedSchema) } },
   },
 } as const;
