@@ -86,6 +86,15 @@ export function isSettled({
   );
 }
 
+const refKey = (ref: MessageRef): string => `${ref.channel}/${ref.ts}`;
+
+/** Each message once, by channel and time stamp, in first-seen order. */
+export function uniqueRefs({ refs }: { refs: readonly MessageRef[] }): MessageRef[] {
+  const byKey = new Map<string, MessageRef>();
+  for (const ref of refs) if (!byKey.has(refKey(ref))) byKey.set(refKey(ref), ref);
+  return [...byKey.values()];
+}
+
 /** Of an erased card's messages a run tried: found ones it could not remove, leftovers it did. */
 export function removalOutcome({
   leftovers,
@@ -94,9 +103,11 @@ export function removalOutcome({
   leftovers: readonly MessageRef[];
   failed: readonly MessageRef[];
 }): { lost: MessageRef[]; removed: MessageRef[] } {
+  const left = new Set(leftovers.map(refKey));
+  const stuck = new Set(failed.map(refKey));
   return {
-    lost: failed.filter((ref) => !leftovers.includes(ref)),
-    removed: leftovers.filter((ref) => !failed.includes(ref)),
+    lost: failed.filter((ref) => !left.has(refKey(ref))),
+    removed: leftovers.filter((ref) => !stuck.has(refKey(ref))),
   };
 }
 

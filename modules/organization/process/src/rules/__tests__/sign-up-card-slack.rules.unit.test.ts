@@ -10,6 +10,7 @@ import {
   lookBackWindow,
   removalOutcome,
   staleLineKeys,
+  uniqueRefs,
   withoutLines,
 } from "../sign-up-card-slack.rules.ts";
 import { blankCardState } from "../sign-up-card-state.rules.ts";
@@ -52,6 +53,16 @@ describe("sign-up card Slack rules", () => {
       expect(removalOutcome({ leftovers: [left, stuck], failed: [stuck, found] })).toEqual({
         lost: [found],
         removed: [left],
+      });
+    });
+
+    it("tries each message once, however often the leftovers and the search name it", () => {
+      const [a, b] = [ref("1"), ref("2")];
+      expect(uniqueRefs({ refs: [a, b, { ...a }, ref("2")] })).toEqual([a, b]);
+      // A copy of a leftover that failed is that leftover: kept, not also removed.
+      expect(removalOutcome({ leftovers: [a, b], failed: [{ ...a }] })).toEqual({
+        lost: [],
+        removed: [b],
       });
     });
 

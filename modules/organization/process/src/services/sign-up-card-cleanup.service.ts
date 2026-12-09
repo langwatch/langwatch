@@ -11,7 +11,7 @@ import {
   type SignUpCardRepository,
   type SignUpCardRow,
 } from "../repositories/sign-up-card.repository.ts";
-import { lookBackWindow, removalOutcome } from "../rules/sign-up-card-slack.rules.ts";
+import { lookBackWindow, removalOutcome, uniqueRefs } from "../rules/sign-up-card-slack.rules.ts";
 
 type SignUpCardCleanupDependencies = Readonly<{
   logger: Pick<Logger, "error">;
@@ -46,7 +46,8 @@ export class SignUpCardCleanupService {
             (error: unknown) => ({ found: [], error }),
           )
       : { found: [] };
-    const failed = await this.removeEach({ channel, refs: [...leftovers, ...lookup.found] });
+    const refs = uniqueRefs({ refs: [...leftovers, ...lookup.found] });
+    const failed = await this.removeEach({ channel, refs });
     const { lost, removed } = removalOutcome({ leftovers, failed });
     // Found but not removed: kept as a leftover before the search is forgotten.
     if (lost.length > 0) await this.deps.cards.keepLeftovers({ cardKey, refs: lost });
