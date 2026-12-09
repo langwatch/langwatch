@@ -238,10 +238,10 @@ const REDACTED_SCALAR_FIELDS_BY_ACTION: Record<string, readonly string[]> = {
   "secrets.create": ["value"],
   "secrets.update": ["value"],
   "license.upload": ["licenseKey"],
-  // The organization reads its own audit trail; staff own a private endpoint's addresses (ADR-203).
+  // The organization reads its own audit trail; staff own endpoint addresses and port (ADR-203).
   // Any value is replaced: a rejected call is audited before its input is parsed.
-  "privateModelEndpoint.register": ["addresses"],
-  "privateModelEndpoint.update": ["addresses"],
+  "privateModelEndpoint.register": ["addresses", "port"],
+  "privateModelEndpoint.update": ["addresses", "port"],
 };
 
 /**

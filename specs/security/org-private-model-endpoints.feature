@@ -107,6 +107,13 @@ Feature: Private model endpoints for one organization
   # What a binding cannot do
   # ============================================================================
 
+    @unit
+    Scenario: Test Connection carries only the caller's organization's bindings
+      Given Acme bound "llm.internal.acme.test" and Rival bound nothing
+      When a manager tests a key named by "acme-prod", by Acme, or a stored key of "acme-prod"
+      Then the probe carries Acme's binding
+      And the same tests named by "rival-prod" or by Rival carry no binding
+
   Rule: A binding never widens what a call can reach
 
     @unit
@@ -197,6 +204,24 @@ Feature: Private model endpoints for one organization
       When a request carries a valid envelope
       Then nlpgo refuses it with a 400 and never dispatches it
       And nlpgo logs a warning
+
+    @unit
+    Scenario: nlpgo accepts an envelope any listed verify key signs, so the key can rotate
+      Given nlpgo holds the old and the new public keys, comma-separated
+      When a request carries an envelope signed by either key
+      Then the call runs under its bindings
+      And an envelope signed by a key not listed is refused
+
+    @unit
+    Scenario: nlpgo refuses an envelope that expires more than one hour and five minutes ahead
+      When a request carries an envelope expiring later than one hour and five minutes from now
+      Then nlpgo answers 400 with reason "invalid_private_endpoints"
+
+    @unit
+    Scenario: Only the app and the workers hold the signing key
+      When the chart, the local server or compose starts the stack
+      Then the app and the workers hold LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY
+      And nlpgo, migrate jobs and hooks do not
 
     @unit
     Scenario: A project's studio Lambda accepts signed bindings without the internal secret
@@ -306,6 +331,16 @@ Feature: Private model endpoints for one organization
       And I hold "organization:manage" in "Acme"
       When I try to bind "llm.acme.test" to "Gateway"
       Then the request is refused as not found
+
+    @unit
+    Scenario: The private endpoints settings page is offered on Cloud only
+      Given a self-hosted deployment, where staff register no endpoints
+      Then an organization manager's settings menu has no "Private endpoints" entry
+
+    @unit
+    Scenario: The organization's audit trail hides an endpoint's addresses and port
+      When staff register or change an endpoint for Acme
+      Then Acme's audit row keeps the endpoint's name but not its addresses or port
 
     @unit
     Scenario: The binding API has no way to set an address
@@ -424,8 +459,8 @@ Feature: Private model endpoints for one organization
       Then the endpoint is refused before any request is sent
       And the call never reaches the private endpoint
 
-    @unimplemented
-    Scenario Outline: <path> does not honour bindings yet
+    @unit
+    Scenario Outline: <path> refuses a bound endpoint it cannot pin
       Given "acme-prod" has a provider whose endpoint host "llm.internal.acme.test" is bound
       When <path> runs for "acme-prod"
       Then the call never reaches the private endpoint
