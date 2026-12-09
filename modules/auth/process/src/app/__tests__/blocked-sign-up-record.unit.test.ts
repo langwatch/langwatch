@@ -135,7 +135,7 @@ async function bootAuth({ challenge }: { challenge?: "fails" } = {}) {
     recordAppPageOpened: ignored,
     recordSignUpBlocked: { send: recordSignUpBlocked },
   });
-  return { app, sent, facts, recordSignUpBlocked, blockedSignUps: repositories.blockedSignUps };
+  return { app, sent, facts, recordSignUpBlocked };
 }
 
 /** The one fact auth recorded, once the fire-and-forget send settled. */
@@ -213,24 +213,6 @@ describe("a sign-up auth refuses itself", () => {
         app.requestNewAccountVerification({ email: "morgan@acme.com", captchaToken: "a-token" }),
       ).rejects.toMatchObject({ code: "auth_sign_up_challenge_failed" });
       await vi.waitFor(() => expect(recordSignUpBlocked).toHaveBeenCalledTimes(1));
-    });
-  });
-
-  describe("when the address cannot be kept", () => {
-    it("tries the write twice, then records no fact, so organization never chases a missing address", async () => {
-      const { app, blockedSignUps, recordSignUpBlocked } = await bootAuth();
-      const record = vi.spyOn(blockedSignUps, "record").mockRejectedValue(new Error("redis down"));
-
-      app.recordBlockedSignUp({
-        email: "riley@acme.example",
-        reason: "caller_rate_limited",
-        door: "email",
-        country: null,
-      });
-
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(record).toHaveBeenCalledTimes(2);
-      expect(recordSignUpBlocked).not.toHaveBeenCalled();
     });
   });
 

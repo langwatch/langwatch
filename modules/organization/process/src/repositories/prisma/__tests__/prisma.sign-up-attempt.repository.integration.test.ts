@@ -254,6 +254,60 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
       ).resolves.toEqual([`y1 ${scope}`]);
     });
 
+    describe("when the series is counted for the card", () => {
+      const key = `count#${scope}`;
+      const inSeries = (input: { companyName: string; minutes: number; userId: string }) => ({
+        ...company(input),
+        companySeriesKey: key,
+      });
+      const count = ({
+        excludingUserId,
+        excludingName,
+      }: {
+        excludingUserId: string | null;
+        excludingName: string | null;
+      }) =>
+        repository.countCompanySeries({
+          seriesKey: key,
+          ...window,
+          excludingUserId,
+          excludingName,
+        });
+
+      /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */
+      it("counts a row with no account or folded name past both exclusions, both on since in, one on before out", async () => {
+        const { companyFoldedName: _dropped, ...unnamed } = inSeries({
+          companyName: "anon",
+          minutes: 10,
+          userId: "n",
+        });
+        await repository.create({ row: { ...unnamed, userId: null } });
+        await repository.create({
+          row: inSeries({ companyName: "kept", minutes: 12, userId: "p" }),
+        });
+        await repository.create({
+          row: inSeries({ companyName: "self", minutes: 13, userId: "q" }),
+        });
+        await repository.create({
+          row: inSeries({ companyName: "same", minutes: 14, userId: "r" }),
+        });
+        await repository.create({
+          row: inSeries({ companyName: "edge", minutes: 5, userId: "s" }),
+        });
+        await repository.create({
+          row: inSeries({ companyName: "edge2", minutes: 5, userId: "s2" }),
+        });
+        await repository.create({
+          row: inSeries({ companyName: "late", minutes: 30, userId: "t" }),
+        });
+
+        await expect(count({ excludingUserId: null, excludingName: null })).resolves.toBe(6);
+        await expect(
+          count({ excludingUserId: `user_${scope}_q`, excludingName: `same-${scope}` }),
+        ).resolves.toBe(4);
+      });
+    });
+
     it("never reuses a company screening for a sign-up of the same address", async () => {
       const stored = company({ companyName: "reuse", minutes: 40, userId: "k" });
       await repository.create({ row: stored });
