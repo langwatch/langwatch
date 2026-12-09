@@ -23,6 +23,7 @@ import type {
   SsoArrivalMemberships,
   SsoArrivalNotifications,
 } from "../rules/sso-arrival-contract.rules.ts";
+import { recordJoinFactInTime } from "./sso-join-fact.service.ts";
 
 const logger = createLogger("langwatch:identity:sso-arrival");
 
@@ -60,8 +61,6 @@ interface SsoArrivalServiceDeps {
  * admission that fails is reported, never turned into a refused sign-in.
  */
 
-/** The longest a sign-in waits for its join fact before it goes on without it. */
-const JOIN_FACT_WAIT_MS = 3_000;
 export class SsoArrivalService {
   static create(deps: SsoArrivalServiceDeps): SsoArrivalService {
     return new SsoArrivalService(deps);
@@ -466,30 +465,7 @@ export class SsoArrivalService {
       organizationName: org.name,
     });
 
-    // Ids only: organization reads the address itself, so none reaches the event log. Bounded:
-    // a stalled event store never holds the sign-in; a late write still lands or is logged.
-    const recorded = this.deps.joins
-      .recordJoined({ userId: user.id, organizationId: org.id })
-      .then(() => true)
-      .catch((error: unknown) => {
-        logger.error(
-          { error, userId: user.id, organizationId: org.id },
-          "a single sign-on join landed but its fact was not recorded (the sign-in still succeeded)",
-        );
-        return true;
-      });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const waited = new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => resolve(false), JOIN_FACT_WAIT_MS);
-    });
-    const inTime = await Promise.race([recorded, waited]);
-    clearTimeout(timer);
-    if (!inTime) {
-      logger.error(
-        { userId: user.id, organizationId: org.id },
-        "a single sign-on join fact did not answer in time; the sign-in went on without it",
-      );
-    }
+    await recordJoinFactInTime({ joins: this.deps.joins, userId: user.id, organizationId: org.id });
   }
 }
 
