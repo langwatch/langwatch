@@ -4,7 +4,12 @@ import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
 import type { SignUpCardDetails, SignUpCardState } from "../../rules/sign-up-card-state.rules.ts";
-import { detailsAfter, erasedInboxOf, isRefusal } from "../../rules/sign-up-card.rules.ts";
+import {
+  addressMarkerOf,
+  detailsAfter,
+  erasedInboxOf,
+  isRefusal,
+} from "../../rules/sign-up-card.rules.ts";
 import type { SignUpCardRepository, SignUpCardRow } from "../sign-up-card.repository.ts";
 import { eraseCards, keepErasedLeftovers } from "./prisma.sign-up-card-erasure.store.ts";
 import { findUnsentEvents, mergeUnsent } from "./prisma.sign-up-card-unsent.store.ts";
@@ -43,11 +48,16 @@ async function mergeDetails({
   if (!card || card.erasedAt !== null) return "refused";
   const merged = detailsSchema.parse(card.details ?? {});
   const { userId } = details;
-  const refused = userId
-    ? await transaction.signUpCard.count({
-        where: { userIds: { has: userId }, erasedAt: { not: null } },
-      })
-    : 0;
+  // An erased account, or an address erased off a card that lives on, brings nothing back.
+  const markers = [details.email, details.aliasEmail].flatMap((email) =>
+    email === undefined ? [] : [erasedInboxOf({ inbox: addressMarkerOf({ email }) })],
+  );
+  const refused = await transaction.signUpCard.count({
+    where: {
+      erasedAt: { not: null },
+      OR: [{ inbox: { in: markers } }, ...(userId ? [{ userIds: { has: userId } }] : [])],
+    },
+  });
   if (refused > 0) return "refused";
   const next = detailsAfter({ kept: merged[eventKey], details });
   if (!next.changed) return "kept";
@@ -100,7 +110,13 @@ export class PrismaSignUpCardRepository
     // nothing, and a claim racing an erasure is run again and sees its tombstone.
     const claimed = await this.serializableTransaction(async (transaction) => {
       const [inboxErased, accountErased] = await Promise.all([
-        transaction.signUpCard.count({ where: { inbox: erasedInboxOf({ inbox }) } }),
+        transaction.signUpCard.count({
+          where: {
+            inbox: {
+              in: [erasedInboxOf({ inbox }), erasedInboxOf({ inbox: addressMarkerOf({ email }) })],
+            },
+          },
+        }),
         userId
           ? transaction.signUpCard.count({
               where: { userIds: { has: userId }, erasedAt: { not: null } },

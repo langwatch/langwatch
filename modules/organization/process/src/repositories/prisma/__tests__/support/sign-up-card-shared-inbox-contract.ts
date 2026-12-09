@@ -138,6 +138,26 @@ export function sharedInboxContract({
         at: START,
       }),
     ).resolves.toEqual([]);
+    // An event naming only the erased address is refused; the remaining address still lands.
+    await expect(
+      repository.claimCard({
+        inbox,
+        userId: null,
+        email: ` ${secondEmail.toUpperCase()} `,
+        newCardKey: keyOf("addr"),
+        at: START,
+      }),
+    ).resolves.toEqual([]);
+    await expect(
+      repository.keepDetails({
+        cardKey: cardKey!,
+        eventKey: "e4",
+        details: { email: `two+lw-${scope}@acme.example`, aliasEmail: secondEmail },
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      repository.keepDetails({ cardKey: cardKey!, eventKey: "e5", details: { email: inbox } }),
+    ).resolves.toBe(true);
     await expect(claim(first, inbox)).resolves.toEqual([cardKey]);
     await repository.clearScrubbed({ cardKey: cardKey!, lineKeys: ["e2"] });
     expect((await repository.findCard({ cardKey: cardKey! }))[0]).toMatchObject({

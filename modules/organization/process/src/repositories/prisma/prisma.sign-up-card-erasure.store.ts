@@ -10,7 +10,7 @@ import { type Instant, toDate } from "@langwatch/time";
 import { erasedPostsOf } from "../../rules/sign-up-card-notice.rules.ts";
 import { scrubAccount, type ScrubOutcome } from "../../rules/sign-up-card-scrub.rules.ts";
 import { signUpCardStateSchema } from "../../rules/sign-up-card-state.rules.ts";
-import { erasedInboxOf } from "../../rules/sign-up-card.rules.ts";
+import { addressMarkerOf, erasedInboxOf } from "../../rules/sign-up-card.rules.ts";
 import {
   erasedPostSchema,
   indexedColumnsOf,
@@ -75,7 +75,7 @@ async function tombstoneCards({
   }
 }
 
-/** Scrubs `userId` from each card other accounts share; answers the cards it scrubbed. */
+/** Scrubs `userId` from each card other accounts share; answers those cards and their addresses. */
 async function scrubCards({
   transaction,
   cards,
@@ -88,8 +88,9 @@ async function scrubCards({
   userId: string | null;
   emails: readonly string[];
   scrubbedEventOf: (input: { cardKey: string }) => SignUpCardEventRecordedData;
-}): Promise<string[]> {
+}): Promise<{ scrubbed: string[]; addresses: string[] }> {
   const scrubbed: string[] = [];
+  const addresses: string[] = [];
   for (const card of cards) {
     // A card this release cannot read is tombstoned whole; it never blocks the erasure.
     const [row] = readableRows(card);
@@ -116,8 +117,9 @@ async function scrubCards({
       },
     });
     scrubbed.push(card.cardKey);
+    addresses.push(...outcome.erasedAddresses);
   }
-  return scrubbed;
+  return { scrubbed, addresses };
 }
 
 /** One person's erasure, inside the caller's transaction; answers the counts and scrubbed cards. */
@@ -144,7 +146,7 @@ export async function eraseCards({
   ];
   if (either.length === 0) return { erased: 0, scrubbedCardKeys: [] };
   const found = await transaction.signUpCard.findMany({ where: { erasedAt: null, OR: either } });
-  const scrubbedCardKeys = await scrubCards({
+  const { scrubbed: scrubbedCardKeys, addresses } = await scrubCards({
     transaction,
     cards: found,
     userId,
@@ -162,9 +164,11 @@ export async function eraseCards({
   const markers = userId && !refused ? [accountMarkerOf({ userId })] : [];
   const covered = new Set(found.map((card) => card.inbox));
   const fresh = [...inboxes.filter((inbox) => !covered.has(inbox)), ...markers];
-  if (fresh.length > 0) {
+  // An address erased off a card that lives on: an event naming exactly it is refused.
+  const addressMarkers = [...new Set(addresses)].map((email) => addressMarkerOf({ email }));
+  if (fresh.length + addressMarkers.length > 0) {
     await transaction.signUpCard.createMany({
-      data: fresh.map((inbox) => ({
+      data: [...fresh, ...addressMarkers].map((inbox) => ({
         cardKey: newCardKeys(),
         userIds: userId ? [userId] : [],
         ...tombstone({ inbox, at }),

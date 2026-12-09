@@ -224,4 +224,30 @@ describe("SignUpCardService with two accounts on one inbox", () => {
     expect(shown(world.channel.posted[0]!.message)).toContain(FIRST.email);
     expect(shown(world.channel.posted[0]!.message)).not.toContain(SECOND.email);
   });
+  /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+  it("refuses an event naming only the erased address, while the remaining address still lands", async () => {
+    await firstAllowedSecondLinked();
+    await world.happen(screenedFor({ account: SECOND, key: "screened:second", held: true }));
+    await eraseSecond();
+    const before = world.sent.length;
+
+    // Auth's refusal of the erased address, delivered after the scrub: an address, no account.
+    await world.happen({
+      email: ` ${SECOND.email.toUpperCase()} `,
+      event: { eventKey: "blocked:email:challenge_failed:1", kind: "refused", door: "email" },
+    });
+    await world.happen({
+      email: FIRST.email.replace("riley@", "riley+lw@"),
+      details: { aliasEmail: SECOND.email },
+      event: { eventKey: "alias:late", kind: "alias", door: "email" },
+    });
+
+    expect(world.sent.slice(before)).toEqual([]);
+    expectNothingOfSecond();
+    await world.happen({
+      email: FIRST.email,
+      event: { eventKey: "refused:email:invite_only:1", kind: "refused", door: "email" },
+    });
+    expect(world.sent.slice(before)).toHaveLength(1);
+  });
 });

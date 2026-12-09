@@ -38,6 +38,11 @@ export function erasedInboxOf({ inbox }: { inbox: string }): string {
   return `erased:${createHash("sha256").update(inbox).digest("hex")}`;
 }
 
+/** The marker inbox of an address erased off a card that lives on: refuses exactly that address. */
+export function addressMarkerOf({ email }: { email: string }): string {
+  return `address:${email.trim().toLowerCase()}`;
+}
+
 /** The inbox a card is found by: every alias of one inbox shares it. Kept on the row only. */
 export function cardInboxOf({ email }: { email: string }): string {
   const inbox = inboxOf({ email });

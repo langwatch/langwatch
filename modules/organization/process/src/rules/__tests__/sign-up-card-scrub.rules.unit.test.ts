@@ -105,7 +105,10 @@ describe("scrubAccount", () => {
         company: null,
         lines: [{ key: "a-allowed", at: 1, words: "Allowed" }],
       });
-      const kept = JSON.stringify(outcome);
+      // Only its marker names the erased address; the card it keeps names none of it.
+      const { erasedAddresses, ...card } = outcome;
+      expect(erasedAddresses).toEqual([B.email]);
+      const kept = JSON.stringify(card);
       for (const gone of [B.userId, B.email, "B Labs", "Random-looking"]) {
         expect(kept).not.toContain(gone);
       }

@@ -33,6 +33,8 @@ export type ScrubOutcome =
       userIds: string[];
       pendingLineKey: string | null;
       scrubbedLineKeys: string[];
+      /** The account's addresses, folded: each gets a marker so an event naming it is refused. */
+      erasedAddresses: string[];
     }>;
 
 const folded = (value: string): string => value.trim().toLowerCase();
@@ -224,5 +226,6 @@ export function scrubAccount({
     scrubbedLineKeys: [
       ...new Set([...card.scrubbedLineKeys, ...lineKeys.filter((key) => gone.has(key))]),
     ],
+    erasedAddresses: [...addresses],
   };
 }
