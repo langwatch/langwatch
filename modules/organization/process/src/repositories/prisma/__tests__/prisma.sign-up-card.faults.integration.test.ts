@@ -157,4 +157,35 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
     expect(await liveRows({ userId })).toBe(0);
     expect(await liveRows({ inbox })).toBe(0);
   });
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("keeps the messages a lane failed to remove on the tombstone only, until cleared", async () => {
+    const inbox = inboxFor("left");
+    const [cardKey] = await plain().claimCard({
+      inbox,
+      userId: null,
+      email: inbox,
+      newCardKey: key("k"),
+      at: AT,
+    });
+    const first = { channel: "C0SIGNUPS", ts: "1.000" };
+    const second = { channel: "C0SIGNUPS", ts: "2.000" };
+    await plain().keepLeftovers({ cardKey: cardKey!, refs: [first] });
+    expect((await plain().findCard({ cardKey: cardKey! }))[0]?.erasedPost).toBeNull();
+
+    await plain().eraseForPerson({
+      userId: null,
+      inboxes: [inbox],
+      newCardKeys: () => key("f"),
+      at: AT,
+    });
+    await plain().keepLeftovers({ cardKey: cardKey!, refs: [first] });
+    await plain().keepLeftovers({ cardKey: cardKey!, refs: [second] });
+    expect((await plain().findCard({ cardKey: cardKey! }))[0]?.erasedPost).toEqual({
+      search: null,
+      leftovers: [first, second],
+    });
+    await plain().clearErasedPost({ cardKey: cardKey! });
+    expect((await plain().findCard({ cardKey: cardKey! }))[0]?.erasedPost).toBeNull();
+  });
 });

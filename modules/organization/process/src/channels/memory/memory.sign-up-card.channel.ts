@@ -23,6 +23,8 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   readonly searches: { since: Instant; until: Instant }[] = [];
   /** Set, it runs once right after the next card post lands: a test's erasure mid-lane. */
   afterNextPost: (() => Promise<void>) | null = null;
+  /** Set, it runs once right after the next card edit lands. */
+  afterNextUpdate: (() => Promise<void>) | null = null;
   /** Set, the next card post fails once, as Slack would in a blip. */
   failNextPost = false;
   /** Set, the next removal fails once. */
@@ -103,6 +105,9 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
     const one = this.posted.find((posted) => posted.ts === ref.ts);
     if (!one) return [];
     one.message = message;
+    const after = this.afterNextUpdate;
+    this.afterNextUpdate = null;
+    await after?.();
     return [ref];
   }
 

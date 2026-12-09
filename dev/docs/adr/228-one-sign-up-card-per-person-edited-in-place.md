@@ -356,3 +356,7 @@ model SignUpCard {
   back an erased card's post now fails after trying every removal, so its retry deletes the rest through
   `erasedPost`. Unchanged on purpose: erasure deletes the row and stops every later post; a card already
   in Slack before the erasure stays there; the spec's erasure scenario asks that the row is gone.
+- v4 eighth CodeRabbit round (2026-12-09, judge_vendor: none): when a lane fails to remove what it
+  wrote for an erased card, the tombstone keeps those message ids (`erasedPost.leftovers`) before the
+  run fails, and the retried lane removes them with any post it finds in the search window. This
+  covers an edited card, whose Slack id was saved, as well as a first post.

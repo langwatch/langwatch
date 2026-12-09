@@ -7,7 +7,12 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { JORDAN, allowed, cardWorld } from "./support/sign-up-card-service-world.ts";
+import {
+  JORDAN,
+  allowed,
+  cardWorld,
+  companyCreated,
+} from "./support/sign-up-card-service-world.ts";
 
 describe("SignUpCardService erasure and Slack", () => {
   const world = cardWorld();
@@ -34,6 +39,18 @@ describe("SignUpCardService erasure and Slack", () => {
       await world.service.eraseForPerson({ userId: null, email: JORDAN });
     };
     await expect(world.happen(allowed)).rejects.toThrow("not removed");
+    await world.replayLast();
+    expect(world.channel.posted).toEqual([]);
+  });
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("keeps what a failed take-back left of an edited card, so its retry removes it", async () => {
+    await world.happen(allowed);
+    world.channel.afterNextUpdate = async () => {
+      world.channel.failNextRemove = true;
+      await world.service.eraseForPerson({ userId: null, email: JORDAN });
+    };
+    await expect(world.happen(companyCreated)).rejects.toThrow("not removed");
     await world.replayLast();
     expect(world.channel.posted).toEqual([]);
   });

@@ -49,7 +49,12 @@ function rowOf(card: StoredCard): SignUpCardRow {
 /** The inbox an account's marker tombstone stands on: never a real inbox. */
 const accountMarkerOf = ({ userId }: { userId: string }): string => `account:${userId}`;
 
-const erasedPostSchema = z.object({ messageKey: z.string(), postingSince: z.number() }).nullable();
+const erasedPostSchema = z
+  .object({
+    search: z.object({ messageKey: z.string(), postingSince: z.number() }).nullable(),
+    leftovers: z.array(z.object({ channel: z.string(), ts: z.string() })),
+  })
+  .nullable();
 
 const unsentSchema = z.record(z.string(), signUpCardEventRecordedDataSchema);
 const unsentEntriesSchema = z.record(z.string(), z.unknown()).catch({});
@@ -213,6 +218,29 @@ export class PrismaSignUpCardRepository
     data: SignUpCardEventRecordedData;
   }): Promise<void> {
     await this.#mergeUnsent({ cardKey, change: (kept) => ({ ...kept, [eventKey]: data }) });
+  }
+
+  async keepLeftovers({
+    cardKey,
+    refs,
+  }: {
+    cardKey: string;
+    refs: readonly { channel: string; ts: string }[];
+  }): Promise<void> {
+    const card = await this.prisma.signUpCard.findFirst({
+      where: { cardKey, erasedAt: { not: null } },
+      select: { erasedPost: true },
+    });
+    if (!card) return;
+    const kept = erasedPostSchema.catch(null).parse(card.erasedPost);
+    const erasedPost = {
+      search: kept?.search ?? null,
+      leftovers: [...(kept?.leftovers ?? []), ...refs],
+    };
+    await this.prisma.signUpCard.updateMany({
+      where: { cardKey, erasedAt: { not: null } },
+      data: { erasedPost: json(erasedPost) },
+    });
   }
 
   async clearErasedPost({ cardKey }: { cardKey: string }): Promise<void> {

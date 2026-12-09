@@ -135,6 +135,25 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
       );
   }
 
+  async keepLeftovers({
+    cardKey,
+    refs,
+  }: {
+    cardKey: string;
+    refs: readonly { channel: string; ts: string }[];
+  }): Promise<void> {
+    const row = this.rows.get(cardKey);
+    if (!row?.erased) return;
+    const kept = row.erasedPost;
+    this.rows.set(cardKey, {
+      ...row,
+      erasedPost: {
+        search: kept?.search ?? null,
+        leftovers: [...(kept?.leftovers ?? []), ...refs],
+      },
+    });
+  }
+
   async clearErasedPost({ cardKey }: { cardKey: string }): Promise<void> {
     const row = this.rows.get(cardKey);
     if (row) this.rows.set(cardKey, { ...row, erasedPost: null });

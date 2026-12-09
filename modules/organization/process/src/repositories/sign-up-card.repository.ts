@@ -57,6 +57,11 @@ export abstract class SignUpCardRepository {
   abstract findUnsent(input: {
     limit: number;
   }): Promise<{ cardKey: string; eventKey: string; data: SignUpCardEventRecordedData }[]>;
+  /** Keeps on a tombstone the Slack messages its lane failed to remove, for the retry. */
+  abstract keepLeftovers(input: {
+    cardKey: string;
+    refs: readonly { channel: string; ts: string }[];
+  }): Promise<void>;
   /** Forgets a tombstone's crashed post once it is deleted or found absent. */
   abstract clearErasedPost(input: { cardKey: string }): Promise<void>;
   /** Forgets an unsent event once it went out. */

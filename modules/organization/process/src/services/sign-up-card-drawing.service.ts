@@ -65,15 +65,26 @@ export class SignUpCardDrawingService {
   async removeErasedPost(row: SignUpCardRow): Promise<void> {
     const channel = this.deps.channel;
     if (!row.erasedPost || !channel?.edits) return;
-    const at = Temporal.Instant.fromEpochMilliseconds(row.erasedPost.postingSince);
+    const { search, leftovers } = row.erasedPost;
+    const found = search ? await this.#findErasedPost({ channel, search }) : [];
+    for (const ref of [...leftovers, ...found]) await channel.remove({ ref });
+    await this.deps.cards.clearErasedPost({ cardKey: row.cardKey });
+  }
+
+  #findErasedPost({
+    channel,
+    search,
+  }: {
+    channel: SignUpCardChannel;
+    search: { messageKey: string; postingSince: number };
+  }): Promise<SignUpCardMessageRef[]> {
+    const at = Temporal.Instant.fromEpochMilliseconds(search.postingSince);
     const margin = { minutes: LOOK_BACK_MARGIN_MINUTES };
-    const found = await channel.findCard({
-      messageKey: row.erasedPost.messageKey,
+    return channel.findCard({
+      messageKey: search.messageKey,
       since: at.subtract(margin),
       until: at.add(margin),
     });
-    for (const ref of found) await channel.remove({ ref });
-    await this.deps.cards.clearErasedPost({ cardKey: row.cardKey });
   }
 
   async #syncBot({
@@ -257,18 +268,20 @@ export class SignUpCardDrawingService {
   }): Promise<boolean> {
     if (await this.#save({ row: run.row, ...save })) return true;
     // Each one tried even when another fails; a failure fails the run so its retry cleans up.
-    let failed = 0;
+    const failed: SignUpCardMessageRef[] = [];
     for (const ref of run.wrote.toReversed()) {
       await run.channel.remove({ ref }).catch((error: unknown) => {
-        failed++;
+        failed.push(ref);
         this.deps.logger.error(
           { error },
           "A sign-up card message of an erased card was not removed",
         );
       });
     }
-    if (failed > 0)
-      throw new Error(`${failed} message(s) of an erased sign-up card were not removed`);
+    if (failed.length > 0) {
+      await this.deps.cards.keepLeftovers({ cardKey: run.row.cardKey, refs: failed });
+      throw new Error(`${failed.length} message(s) of an erased sign-up card were not removed`);
+    }
     this.deps.logger.warn(
       { removed: run.wrote.length },
       "A sign-up card was erased while its lane drew it; what it posted was removed",
