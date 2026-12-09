@@ -127,7 +127,8 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     if (!row) return;
     if (row.erased) return;
     const { cardKey: _, ...saved } = input;
-    this.rows.set(input.cardKey, { ...row, ...saved, userId: input.state.userId });
+    // A state that has not seen the account yet never clears the link `keepDetails` wrote.
+    this.rows.set(input.cardKey, { ...row, ...saved, userId: input.state.userId ?? row.userId });
   }
 
   async countRefusalsShownSince({ since }: { since: Instant }): Promise<number> {

@@ -126,4 +126,22 @@ describe("SignUpCardService digest", () => {
     );
     expect(stuck).toEqual([]);
   });
+
+  /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
+  it("holds a flood whose refusals arrive late, by when the cards were shown", async () => {
+    world.now = START.add({ minutes: 20 });
+    for (let index = 0; index < 13; index++) {
+      await world.happen({
+        email: `late${index}@trash-mail.example`,
+        event: {
+          eventKey: `refused:email:disposable_email:late${index}`,
+          kind: "refused",
+          door: "email",
+          refusal: "disposable_email",
+          occurredAt: START.epochMilliseconds,
+        },
+      });
+    }
+    expect(world.channel.posted).toHaveLength(10);
+  });
 });

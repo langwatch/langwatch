@@ -314,10 +314,13 @@ export function applyCardEvent({
   state,
   event,
   flooding,
+  foldedAt = event.occurredAt,
 }: {
   state: SignUpCardState | null;
   event: SignUpCardEvent;
   flooding: boolean;
+  /** When the lane folds it: the flood window is wall-clock time, not the event's own time. */
+  foldedAt?: number;
 }): { state: SignUpCardState; changed: boolean } {
   const before = state ?? emptyState(event);
   if (before.appliedKeys.includes(event.eventKey)) return { state: before, changed: false };
@@ -361,7 +364,7 @@ export function applyCardEvent({
     state: {
       ...folded,
       announcement,
-      ...(turned ? { announcedAt: event.occurredAt, announcedBy: event.eventKey } : {}),
+      ...(turned ? { announcedAt: foldedAt, announcedBy: event.eventKey } : {}),
     },
     changed: true,
   };

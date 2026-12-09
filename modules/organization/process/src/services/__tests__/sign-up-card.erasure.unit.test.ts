@@ -175,6 +175,31 @@ describe("SignUpCardService erasure", () => {
   });
 
   /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("keeps the account link when a refusal is drawn before the link event", async () => {
+    await world.happen({
+      email: "sam@acme.example",
+      event: {
+        eventKey: "refused:email:invite_only:3",
+        kind: "refused",
+        door: "email",
+        refusal: "invite_only",
+      },
+    });
+    await world.service.recordAccount({ userId: "user_sam", email: "sam@acme.example" });
+    await world.happen({
+      email: "sam@acme.example",
+      event: {
+        eventKey: "refused:email:invite_only:4",
+        kind: "refused",
+        door: "email",
+        refusal: "invite_only",
+      },
+    });
+    await world.service.eraseForPerson({ userId: "user_sam", email: null });
+    expect(world.tombstonesOnly()).toBe(true);
+  });
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
   it("keeps no details a late request writes onto a card erased since it was claimed", async () => {
     await world.happen(allowed);
     const [row] = [...world.cards.rows.values()];

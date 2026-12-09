@@ -354,7 +354,12 @@ export class SignUpCardService {
           since: this.deps.now().subtract({ minutes: FLOOD_WINDOW_MINUTES }),
         })) >= REFUSALS_BEFORE_DIGEST
       : false;
-    const { state, changed } = applyCardEvent({ state: row.state, event: carded, flooding });
+    const { state, changed } = applyCardEvent({
+      state: row.state,
+      event: carded,
+      flooding,
+      foldedAt: this.deps.now().epochMilliseconds,
+    });
     // A replay of a card Slack already has whole: no call to Slack, nothing to save.
     const settled =
       row.pendingLineKey === null &&

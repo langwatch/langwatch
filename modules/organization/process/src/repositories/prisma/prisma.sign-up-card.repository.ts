@@ -175,7 +175,8 @@ export class PrismaSignUpCardRepository
         verdict: state.verdict?.word ?? null,
         announcement: state.announcement,
         announcedAt: state.announcedAt === undefined ? null : new Date(state.announcedAt),
-        userId: state.userId,
+        // A state that has not seen the account yet never clears the link `keepDetails` wrote.
+        ...(state.userId ? { userId: state.userId } : {}),
         postedLineKeys: [...postedLineKeys],
         pendingLineKey,
         slackChannel,

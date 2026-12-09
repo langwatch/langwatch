@@ -312,3 +312,7 @@ model SignUpCard {
   cards, and that refusal stays in the card's thread. (c) With screening off, an account erased before its
   created fact is handled leaves its refusal card until the 90-day sweep; closing that needs the doors to
   link the card in the request (follow-up).
+- v4 second CodeRabbit round (2026-12-09, judge_vendor: none): (1) a card turns shown or held at the lane's
+  clock, not the event's own time, so refusals that arrive late still count in the flood window; (2) saving a
+  state that has not seen the account yet never clears the row's `userId`, so erasure by account still finds
+  the card while a link event is queued.
