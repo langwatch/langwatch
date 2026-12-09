@@ -28,8 +28,10 @@ export interface PrivateModelEndpointRepository {
     organizationId: string;
     id: string;
   }): Promise<PrivateModelEndpointRecord | null>;
-  saveEndpoint(input: PrivateModelEndpointRecord): Promise<PrivateModelEndpointRecord>;
-  /** Deletes the endpoint and every binding to it, together. */
+  createEndpoint(input: PrivateModelEndpointRecord): Promise<PrivateModelEndpointRecord>;
+  /** Changes an existing endpoint; one removed meanwhile throws not-found, never comes back. */
+  updateEndpoint(input: PrivateModelEndpointRecord): Promise<PrivateModelEndpointRecord>;
+  /** Deletes the endpoint and every binding to it, together, holding the endpoint's row lock. */
   removeEndpoint(input: { organizationId: string; id: string }): Promise<void>;
   findBindings(input: { organizationId: string }): Promise<PrivateModelEndpointBindingRecord[]>;
   findBinding(input: {
@@ -40,9 +42,19 @@ export interface PrivateModelEndpointRepository {
     organizationId: string;
     hostname: string;
   }): Promise<PrivateModelEndpointBindingRecord | null>;
-  saveBinding(input: PrivateModelEndpointBindingRecord): Promise<PrivateModelEndpointBindingRecord>;
   /**
-   * Whether a `saveBinding` failure is the organization's hostname already being bound: the
+   * Inserts a binding while holding its endpoint's row lock, so a concurrent removal either runs
+   * first (not-found) or deletes this binding with the endpoint.
+   */
+  createBinding(
+    input: PrivateModelEndpointBindingRecord,
+  ): Promise<PrivateModelEndpointBindingRecord>;
+  /** Changes an existing binding under its target endpoint's lock; a gone row throws not-found. */
+  updateBinding(
+    input: PrivateModelEndpointBindingRecord,
+  ): Promise<PrivateModelEndpointBindingRecord>;
+  /**
+   * Whether a binding write failed on the organization's hostname already being bound: the
    * unique index catching a concurrent bind the service's own check let through.
    */
   isHostnameTaken(error: unknown): boolean;

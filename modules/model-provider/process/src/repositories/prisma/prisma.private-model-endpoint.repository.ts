@@ -1,5 +1,6 @@
+import { PrivateModelEndpointNotFoundError } from "@langwatch/model-provider-contract";
 import { isUniqueConstraintError, uniqueConstraintTargets } from "@langwatch/prisma-client/errors";
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 
 import type {
   PrivateModelEndpointBindingRecord,
@@ -63,14 +64,18 @@ export class PrismaPrivateModelEndpointRepository implements PrivateModelEndpoin
     });
   }
 
-  saveEndpoint(input: PrivateModelEndpointRecord): Promise<PrivateModelEndpointRecord> {
-    const { id, organizationId, createdById, ...fields } = input;
-    return this.database.privateModelEndpoint.upsert({
-      where: { id },
-      create: { id, organizationId, createdById, ...fields },
-      update: fields,
-      select: ENDPOINT_COLUMNS,
+  createEndpoint(input: PrivateModelEndpointRecord): Promise<PrivateModelEndpointRecord> {
+    return this.database.privateModelEndpoint.create({ data: input, select: ENDPOINT_COLUMNS });
+  }
+
+  async updateEndpoint(input: PrivateModelEndpointRecord): Promise<PrivateModelEndpointRecord> {
+    const { id, organizationId, createdById: _createdById, ...fields } = input;
+    const { count } = await this.database.privateModelEndpoint.updateMany({
+      where: { organizationId, id },
+      data: fields,
     });
+    if (count === 0) throw new PrivateModelEndpointNotFoundError();
+    return input;
   }
 
   async removeEndpoint({
@@ -80,12 +85,13 @@ export class PrismaPrivateModelEndpointRepository implements PrivateModelEndpoin
     organizationId: string;
     id: string;
   }): Promise<void> {
-    await this.database.$transaction([
-      this.database.privateModelEndpointBinding.deleteMany({
+    await this.database.$transaction(async (tx) => {
+      if (!(await lockEndpoint({ tx, organizationId, id }))) return;
+      await tx.privateModelEndpointBinding.deleteMany({
         where: { organizationId, endpointId: id },
-      }),
-      this.database.privateModelEndpoint.deleteMany({ where: { organizationId, id } }),
-    ]);
+      });
+      await tx.privateModelEndpoint.deleteMany({ where: { organizationId, id } });
+    });
   }
 
   findBindings({
@@ -126,15 +132,32 @@ export class PrismaPrivateModelEndpointRepository implements PrivateModelEndpoin
     });
   }
 
-  saveBinding(
+  createBinding(
     input: PrivateModelEndpointBindingRecord,
   ): Promise<PrivateModelEndpointBindingRecord> {
-    const { id, organizationId, createdById, ...fields } = input;
-    return this.database.privateModelEndpointBinding.upsert({
-      where: { id },
-      create: { id, organizationId, createdById, ...fields },
-      update: fields,
-      select: BINDING_COLUMNS,
+    const { organizationId, endpointId } = input;
+    return this.database.$transaction(async (tx) => {
+      if (!(await lockEndpoint({ tx, organizationId, id: endpointId }))) {
+        throw new PrivateModelEndpointNotFoundError();
+      }
+      return tx.privateModelEndpointBinding.create({ data: input, select: BINDING_COLUMNS });
+    });
+  }
+
+  updateBinding(
+    input: PrivateModelEndpointBindingRecord,
+  ): Promise<PrivateModelEndpointBindingRecord> {
+    const { id, organizationId, endpointId, hostname } = input;
+    return this.database.$transaction(async (tx) => {
+      if (!(await lockEndpoint({ tx, organizationId, id: endpointId }))) {
+        throw new PrivateModelEndpointNotFoundError();
+      }
+      const { count } = await tx.privateModelEndpointBinding.updateMany({
+        where: { organizationId, id },
+        data: { endpointId, hostname },
+      });
+      if (count === 0) throw new PrivateModelEndpointNotFoundError();
+      return input;
     });
   }
 
@@ -154,4 +177,21 @@ export class PrismaPrivateModelEndpointRepository implements PrivateModelEndpoin
   }): Promise<void> {
     await this.database.privateModelEndpointBinding.deleteMany({ where: { organizationId, id } });
   }
+}
+
+/** Takes the endpoint's row lock for the transaction; false when the organization has none. */
+async function lockEndpoint({
+  tx,
+  organizationId,
+  id,
+}: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  id: string;
+}): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "PrivateModelEndpoint"
+     WHERE "id" = ${id} AND "organizationId" = ${organizationId}
+       FOR UPDATE`;
+  return rows.length > 0;
 }

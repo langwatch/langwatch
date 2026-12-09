@@ -1,3 +1,5 @@
+import { PrivateModelEndpointNotFoundError } from "@langwatch/model-provider-contract";
+
 import type {
   PrivateModelEndpointBindingRecord,
   PrivateModelEndpointRecord,
@@ -48,7 +50,18 @@ export class MemoryPrivateModelEndpointRepository implements PrivateModelEndpoin
     );
   }
 
-  saveEndpoint(input: PrivateModelEndpointRecord): Promise<PrivateModelEndpointRecord> {
+  createEndpoint(input: PrivateModelEndpointRecord): Promise<PrivateModelEndpointRecord> {
+    return this.#writeEndpoint(input);
+  }
+
+  updateEndpoint(input: PrivateModelEndpointRecord): Promise<PrivateModelEndpointRecord> {
+    if (this.#endpoints.get(input.id)?.organizationId !== input.organizationId) {
+      return Promise.reject(new PrivateModelEndpointNotFoundError());
+    }
+    return this.#writeEndpoint(input);
+  }
+
+  #writeEndpoint(input: PrivateModelEndpointRecord): Promise<PrivateModelEndpointRecord> {
     const row = { ...input, addresses: [...input.addresses] };
     this.#endpoints.set(row.id, row);
     return Promise.resolve({ ...row, addresses: [...row.addresses] });
@@ -103,9 +116,28 @@ export class MemoryPrivateModelEndpointRepository implements PrivateModelEndpoin
     return Promise.resolve(row ? { ...row } : null);
   }
 
-  saveBinding(
+  createBinding(
     input: PrivateModelEndpointBindingRecord,
   ): Promise<PrivateModelEndpointBindingRecord> {
+    return this.#writeBinding(input);
+  }
+
+  updateBinding(
+    input: PrivateModelEndpointBindingRecord,
+  ): Promise<PrivateModelEndpointBindingRecord> {
+    if (this.#bindings.get(input.id)?.organizationId !== input.organizationId) {
+      return Promise.reject(new PrivateModelEndpointNotFoundError());
+    }
+    return this.#writeBinding(input);
+  }
+
+  /** Refuses a binding to an endpoint the organization does not have, as the row lock does. */
+  #writeBinding(
+    input: PrivateModelEndpointBindingRecord,
+  ): Promise<PrivateModelEndpointBindingRecord> {
+    if (this.#endpoints.get(input.endpointId)?.organizationId !== input.organizationId) {
+      return Promise.reject(new PrivateModelEndpointNotFoundError());
+    }
     const taken = [...this.#bindings.values()].some(
       (row) =>
         row.id !== input.id &&
