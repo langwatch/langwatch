@@ -171,13 +171,13 @@ describe("SignUpCardService binding a late account to its screening", () => {
     const attempts = MemorySignUpAttemptRepository.create();
     world.service.useScreening({ attempts, companySeriesWindowHours: 48, mode: "watch" });
     const fact = {
-      door: "email",
-      decision: "refuse",
-      decidedBy: "score",
-      signalIds: ["random_address"],
+      door: "email" as const,
+      decision: "refuse" as const,
+      decidedBy: "score" as const,
+      signalIds: ["random_address" as const],
       underReview: true,
       occurredAt: START.epochMilliseconds,
-    } as const;
+    };
     for (const screeningId of ["s4", "s5"]) {
       await attempts.create({
         row: {
