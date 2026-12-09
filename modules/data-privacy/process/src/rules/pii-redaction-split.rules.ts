@@ -67,6 +67,31 @@ type EvaluationPlan =
 /** The model's answer for one piece, as its Presidio route returns it. */
 export type PieceAnswer = Readonly<{ piece: SplitPiece; findings: unknown; anonymized: unknown }>;
 
+/** Why a run ended without every answer. */
+export type SplitFailureReason = "timeout" | "throttled" | "error" | "breaker_open" | "busy";
+
+/**
+ * How a text's split calls ended: every answer, or why not. `reason` is the failed piece's first
+ * failure and `retryOutcome` its last; `atDeadline`: the deadline ended it, waiting for `reason`.
+ */
+export type SplitOutcome =
+  | Readonly<{
+      kind: "answered";
+      answers: PieceAnswer[];
+      callDurationsMs: number[];
+      retried: boolean;
+      /** Calls answered from earlier answers, without calling the model (ADR-213 v3). */
+      held?: number;
+    }>
+  | Readonly<{
+      kind: "failed";
+      reason: SplitFailureReason;
+      retried: boolean;
+      retryOutcome?: SplitFailureReason;
+      atDeadline?: true;
+      error?: unknown;
+    }>;
+
 /** Whether a batch goes to Presidio for its length: only where it may not split (decision 2). */
 export function isTooLongForModel({
   characters,
@@ -505,24 +530,43 @@ function placedFindings({
   if (placement !== "placeable") return { unplaceable: placement };
   const parsed = presidioFindingsSchema.safeParse(answer.findings);
   if (!parsed.success) return { unplaceable: "schema" };
-  // Checked in code points first: the converter clamps an offset past the piece's end.
-  const codePoints = Array.from(pieceText).length;
-  if (parsed.data.some((f) => f.start < 0 || f.end > codePoints || f.start >= f.end)) {
-    return { unplaceable: "offsets" };
-  }
-  const toCodeUnit = codepointToCodeUnitConverter(pieceText);
-  const findings = parsed.data.map((finding) => ({
-    ...finding,
-    start: toCodeUnit(finding.start),
-    end: toCodeUnit(finding.end),
-  }));
-  const rebuilt = masked({ text: pieceText, findings, marker: (entity) => `<${entity}>` });
-  if (rebuilt !== answer.anonymized) return { unplaceable: "rebuild" };
+  const rebuilt = rebuiltModelMask({ text: pieceText, findings: parsed.data });
+  if (rebuilt.kind === "outside") return { unplaceable: "offsets" };
+  const { findings } = rebuilt;
+  if (rebuilt.masked !== answer.anonymized) return { unplaceable: "rebuild" };
   return findings.map((finding) => ({
     ...finding,
     start: finding.start + answer.piece.start,
     end: finding.end + answer.piece.start,
   }));
+}
+
+/** A rebuilt mask, or `outside` when a finding falls outside the text. */
+type RebuiltMask =
+  | Readonly<{ kind: "rebuilt"; findings: PresidioFinding[]; masked: string }>
+  | Readonly<{ kind: "outside" }>;
+
+/** `text` masked as the model masks it, from findings in code points, the findings in UTF-16. */
+export function rebuiltModelMask({
+  text,
+  findings,
+}: {
+  text: string;
+  findings: readonly PresidioFinding[];
+}): RebuiltMask {
+  // Checked in code points first: the converter clamps an offset past the text's end.
+  const codePoints = Array.from(text).length;
+  if (findings.some((f) => f.start < 0 || f.end > codePoints || f.start >= f.end)) {
+    return { kind: "outside" };
+  }
+  const toCodeUnit = codepointToCodeUnitConverter(text);
+  const inCodeUnits = findings.map((finding) => ({
+    ...finding,
+    start: toCodeUnit(finding.start),
+    end: toCodeUnit(finding.end),
+  }));
+  const rebuilt = masked({ text, findings: inCodeUnits, marker: (entity) => `<${entity}>` });
+  return { kind: "rebuilt", findings: inCodeUnits, masked: rebuilt };
 }
 
 function masked({

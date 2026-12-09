@@ -337,13 +337,15 @@ export function retryFieldsOf<Reason extends string>(tried: {
   return { retried: true, retryOutcome: result.reason };
 }
 
-/** The same fields for a split run, whose pieces are tried again one by one. */
+/** The same fields for a split run, whose pieces are tried again one by one, and its held calls. */
 export function splitRetryFieldsOf<Reason extends string>(run: {
   retried: boolean;
   retryOutcome?: Reason;
-}): { retried?: true; retryOutcome?: Reason } {
-  if (!run.retried) return {};
+  held?: number;
+}): { retried?: true; retryOutcome?: Reason; heldCalls?: number } {
+  const held = run.held ? { heldCalls: run.held } : {};
+  if (!run.retried) return held;
   return run.retryOutcome === undefined
-    ? { retried: true }
-    : { retried: true, retryOutcome: run.retryOutcome };
+    ? { retried: true, ...held }
+    : { retried: true, retryOutcome: run.retryOutcome, ...held };
 }
