@@ -58,7 +58,7 @@ afterEach(async () => {
   await digest.close();
 });
 
-const arm = () => digest.repositories.audience.setArmed({ armed: true });
+const arm = () => digest.repositories.audience.setArmed({ armed: true, organizationIds: null });
 
 /**
  * Every member an admin of an organization at 90% of its plan, so each one's pick is
@@ -124,6 +124,7 @@ describe("the weekly digest send", () => {
       expect(digest.mail).toEqual([]);
       expect(await digest.repositories.audience.getSettings()).toEqual({
         armed: false,
+        organizationIds: null,
         lastPlannedWeek: null,
       });
     });
@@ -370,7 +371,7 @@ describe("the weekly digest send", () => {
       everyoneNearTheLimit();
       const planned = await planAndCollect({ expected: 3 });
 
-      await digest.repositories.audience.setArmed({ armed: false });
+      await digest.repositories.audience.setArmed({ armed: false, organizationIds: null });
       await carryOutAll(planned);
 
       expect(digest.mail).toEqual([]);

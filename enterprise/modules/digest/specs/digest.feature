@@ -2,7 +2,8 @@ Feature: Weekly digest emails
   LangWatch Cloud sends each person a weekly email for each organization they are in, about that
   organization's week alone and naming it: one feed of up to five rows picked from what their data
   shows (ADR-003), sent through our own mailer. Every organization is in: there is no enrolment. Operators arm
-  the send in Cloud admin; nothing is sent until they do. A person opts out once, for every
+  the send in Cloud admin, for every organization or for a listed few while it rolls out
+  (ADR-006); nothing is sent until they do. A person opts out once, for every
   organization, in one click from the email or with a switch in their settings; an unsubscribe is
   recorded.
   Design: dev/docs/plans/weekly-digest.md
@@ -319,6 +320,27 @@ Feature: Weekly digest emails
     Given the send is armed and an organization that was never enrolled with three members
     When the scheduled wake runs
     Then each member receives an email for it
+
+  @unit @integration
+  Scenario: Armed for a list of organizations, only those are sent to
+    Given the send is armed for one organization and a member is in two organizations
+    When the scheduled wake runs
+    Then only the listed organization is planned
+    And the member receives that organization's email alone
+
+  @integration
+  Scenario: An organization id on the list that no organization has is ignored
+    Given the send is armed for an id no organization has and one real organization
+    When the scheduled wake runs
+    Then the real organization's members are sent their emails
+    And no plan fails and the week is marked planned
+
+  @integration
+  Scenario: Narrowing the list after the week is planned sends nothing more to the organizations left out
+    Given a member's send is asked for an organization
+    When the send is armed for a list that no longer names it before the send is handled
+    Then that send is skipped and no send is recorded
+    And the member's send for a listed organization still goes
 
   @integration
   Scenario: Each member gets one email a week
@@ -688,6 +710,13 @@ Feature: Weekly digest emails
     When they arm the send and then disarm it
     Then each call answers the settings with the switch as set
     And the stored switch matches it
+
+  @unit
+  Scenario: An operator arms the weekly send for a list of organizations
+    Given an operator ops admits to manage the digest
+    When they arm the send for a list of organization ids, then arm it naming none
+    Then the first call answers that list and the second answers no list, which is every organization
+    And an empty list is refused
 
   @integration @unimplemented
   Scenario: The gallery previews a person's email for every eligible template

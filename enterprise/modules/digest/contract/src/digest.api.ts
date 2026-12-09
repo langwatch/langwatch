@@ -21,6 +21,10 @@ type Operated = Readonly<{ operator: OpsOperator | null }>;
  * operations serve the public unsubscribe address, whose signed token is the authorization.
  */
 export interface DigestApi {
+  /**
+   * Arms or disarms the weekly send, for every organization or, with `organizationIds`, for those
+   * alone (ADR-006); an id no organization has is ignored. Answers the settings as they now stand.
+   */
   setArmed(input: DigestSetArmedInput & Operated): Promise<DigestSettings>;
   /** Mails the member's week to the operator alone; no send is recorded. */
   sendTest(input: DigestSendTestInput & Operated): Promise<void>;

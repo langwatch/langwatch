@@ -46,6 +46,7 @@ import {
   type DigestMailRender,
   renderDigestMail,
 } from "../rules/digest-mail.rules.ts";
+import { armedFor } from "../rules/digest-rollout.rules.ts";
 import { plannableWeek, sendableWeek } from "../rules/digest-week.rules.ts";
 import type { DigestUnsubscribeService } from "./digest-unsubscribe.service.ts";
 import type { DigestWeekService } from "./digest-week.service.ts";
@@ -134,7 +135,8 @@ export class DigestSendService {
   /**
    * The hourly wake's plan, after the week service's sweep: for the week the slot may send, armed
    * and not yet planned, ask one plan per organization, a page of ids at a time. Each plan is its
-   * own intent, so the walk here is short and one organization failing holds up no other.
+   * own intent, so the walk here is short and one organization failing holds up no other. Armed
+   * for a list, only listed organizations are asked; a listed id the walk never meets is ignored.
    */
   async planWeek({ isoWeek, at }: { isoWeek: string; at: number }): Promise<void> {
     // Only the week the plan's own slot may send: before Monday 08:00 that is none (ADR-001).
@@ -151,6 +153,7 @@ export class DigestSendService {
         limit: ORGANIZATION_ID_PAGE_LIMIT,
       });
       for (const organizationId of page.ids) {
+        if (!armedFor({ settings, organizationId })) continue;
         // One organization failing must not keep the rest from being asked.
         try {
           await this.deps.requestOrganizationPlan({ organizationId, isoWeek, occurredAt: at });
@@ -209,6 +212,9 @@ export class DigestSendService {
     const skip = (reason: string) =>
       logger.info({ reason, userId, organizationId, isoWeek }, "the digest skipped a send");
     if (!settings.armed) return skip("digest is not armed");
+    // A send asked before the list was narrowed is dropped here, not mailed.
+    if (!armedFor({ settings, organizationId }))
+      return skip("organization is not on the armed list");
     if (unsubscribed.length > 0) return skip("member opted out");
     if (sent) return skip("week already sent to this member");
     const membership = await this.#membership({ organizationId, userId });

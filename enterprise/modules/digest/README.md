@@ -1,6 +1,6 @@
 # digest
 
-Weekly digest emails, on for every organization: folds each organization's week, picks up to five rows per person and organization and sends them as one feed email, or, to the half of people in the simple stats arm, their busiest project's week in numbers ([ADR-004](adrs/004-digest-ab-test.md)). One email per person per organization; one opt-out per person.
+Weekly digest emails, on for every organization (or, while it rolls out, the organizations an operator lists: [ADR-006](adrs/006-staged-rollout-organization-list.md)): folds each organization's week, picks up to five rows per person and organization and sends them as one feed email, or, to the half of people in the simple stats arm, their busiest project's week in numbers ([ADR-004](adrs/004-digest-ab-test.md)). One email per person per organization; one opt-out per person.
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 

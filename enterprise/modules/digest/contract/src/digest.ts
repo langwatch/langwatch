@@ -21,12 +21,21 @@ export type DigestTestTemplate = z.infer<typeof digestTestTemplateSchema>;
 const digestSettingsSchemaDefinition = z.object({
   /** The weekly send's master switch; off until an operator arms it. */
   armed: z.boolean(),
+  /** The organizations the armed send is limited to while it rolls out; null is every one. */
+  organizationIds: z.array(z.string()).nullable(),
 });
 export interface DigestSettingsSchema extends Named<typeof digestSettingsSchemaDefinition> {}
 export const digestSettingsSchema: DigestSettingsSchema = digestSettingsSchemaDefinition;
 export type DigestSettings = z.infer<typeof digestSettingsSchema>;
 
-const digestSetArmedInputSchemaDefinition = z.object({ armed: z.boolean() });
+/**
+ * The whole switch, set in one call: armed for every organization, or with `organizationIds` for
+ * those alone. A call that names no list arms for everyone, whatever list was set before.
+ */
+const digestSetArmedInputSchemaDefinition = z.object({
+  armed: z.boolean(),
+  organizationIds: z.array(z.string().min(1)).min(1).optional(),
+});
 export interface DigestSetArmedInputSchema extends Named<
   typeof digestSetArmedInputSchemaDefinition
 > {}

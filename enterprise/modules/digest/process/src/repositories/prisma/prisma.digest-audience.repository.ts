@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import { PrismaRepository } from "@langwatch/prisma-client";
 
+import type { DigestArmedSwitch } from "../../rules/digest-rollout.rules.ts";
 import type {
   DigestAudienceRepository,
   DigestSettingsRecord,
@@ -52,14 +53,21 @@ export class PrismaDigestAudienceRepository
 
   async getSettings(): Promise<DigestSettingsRecord> {
     const row = await this.prisma.digestSettings.findUnique({ where: { id: SETTINGS_ID } });
-    return { armed: row?.armed ?? false, lastPlannedWeek: row?.lastPlannedWeek ?? null };
+    // A Postgres list column has no null, so the empty list stands for "every organization".
+    const listed = row?.armedOrganizationIds ?? [];
+    return {
+      armed: row?.armed ?? false,
+      organizationIds: listed.length > 0 ? listed : null,
+      lastPlannedWeek: row?.lastPlannedWeek ?? null,
+    };
   }
 
-  async setArmed({ armed }: { armed: boolean }): Promise<void> {
+  async setArmed({ armed, organizationIds }: DigestArmedSwitch): Promise<void> {
+    const columns = { armed, armedOrganizationIds: [...(organizationIds ?? [])] };
     await this.prisma.digestSettings.upsert({
       where: { id: SETTINGS_ID },
-      create: { id: SETTINGS_ID, armed },
-      update: { armed },
+      create: { id: SETTINGS_ID, ...columns },
+      update: columns,
     });
   }
 

@@ -7,3 +7,4 @@
 | [The weekly digest is one feed email of capped rows](./003-one-feed-email.md)                                    | Accepted |
 | [The weekly digest is an A/B test of two versions](./004-digest-ab-test.md)                                      | Accepted |
 | [An agent sends the owner their own test digests](./005-owner-test-endpoint.md)                                  | Accepted |
+| [The arm switch can name the organizations a staged rollout sends to](./006-staged-rollout-organization-list.md) | Accepted |

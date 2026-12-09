@@ -60,11 +60,35 @@ describe("the digest's operator switch", () => {
     it("answers the switch as set, and the audience settings hold it", async () => {
       const { digest, audience } = await digestAdmittingOperators();
 
-      await expect(digest.setArmed({ operator, armed: true })).resolves.toEqual({ armed: true });
+      await expect(digest.setArmed({ operator, armed: true })).resolves.toEqual({
+        armed: true,
+        organizationIds: null,
+      });
       expect((await audience.getSettings()).armed).toBe(true);
 
-      await expect(digest.setArmed({ operator, armed: false })).resolves.toEqual({ armed: false });
+      await expect(digest.setArmed({ operator, armed: false })).resolves.toEqual({
+        armed: false,
+        organizationIds: null,
+      });
       expect((await audience.getSettings()).armed).toBe(false);
+    });
+  });
+
+  describe("when an admitted operator arms the send for a list of organizations, then for everyone", () => {
+    /** @scenario "An operator arms the weekly send for a list of organizations" */
+    it("answers the list while it is set, and no list once a call names none", async () => {
+      const { digest, audience } = await digestAdmittingOperators();
+
+      await expect(
+        digest.setArmed({ operator, armed: true, organizationIds: ["org_langwatch"] }),
+      ).resolves.toEqual({ armed: true, organizationIds: ["org_langwatch"] });
+      expect((await audience.getSettings()).organizationIds).toEqual(["org_langwatch"]);
+
+      await expect(digest.setArmed({ operator, armed: true })).resolves.toEqual({
+        armed: true,
+        organizationIds: null,
+      });
+      expect((await audience.getSettings()).organizationIds).toBeNull();
     });
   });
 });

@@ -12,7 +12,7 @@ type Deps = Readonly<{ audience: DigestAudienceRepository; now: () => number }>;
 /** Recorded where an opt-out names the send it came from: this one came from the settings page. */
 export const SETTINGS_OPT_OUT_SOURCE = "settings";
 
-/** The operator's kill switch, and each person's own opt-out. */
+/** The operator's kill switch and its rollout list, and each person's own opt-out. */
 export class DigestSettingsService {
   static create(deps: Deps): DigestSettingsService {
     return new DigestSettingsService(deps);
@@ -22,11 +22,21 @@ export class DigestSettingsService {
 
   async read(): Promise<DigestSettings> {
     const settings = await this.deps.audience.getSettings();
-    return { armed: settings.armed };
+    return {
+      armed: settings.armed,
+      organizationIds: settings.organizationIds === null ? null : [...settings.organizationIds],
+    };
   }
 
-  async setArmed({ armed }: { armed: boolean }): Promise<DigestSettings> {
-    await this.deps.audience.setArmed({ armed });
+  /** Each call sets the whole switch: one naming no list arms for every organization. */
+  async setArmed({
+    armed,
+    organizationIds,
+  }: {
+    armed: boolean;
+    organizationIds?: readonly string[] | undefined;
+  }): Promise<DigestSettings> {
+    await this.deps.audience.setArmed({ armed, organizationIds: organizationIds ?? null });
     return this.read();
   }
 

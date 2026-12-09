@@ -218,9 +218,9 @@ export class DigestModule implements DigestApiContract {
     this.#commands.connectSend(commands);
   }
 
-  setArmed: DigestApiContract["setArmed"] = async ({ operator, armed }) => {
+  setArmed: DigestApiContract["setArmed"] = async ({ operator, armed, organizationIds }) => {
     await this.#operators.admitManager(operator);
-    return this.#settings.setArmed({ armed });
+    return this.#settings.setArmed({ armed, organizationIds });
   };
 
   sendTest: DigestApiContract["sendTest"] = async ({ operator, organizationId, userId }) => {

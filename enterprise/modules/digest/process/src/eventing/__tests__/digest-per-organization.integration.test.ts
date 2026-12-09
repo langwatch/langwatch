@@ -37,7 +37,9 @@ afterEach(async () => {
   await digest.close();
 });
 
-const arm = () => digest.repositories.audience.setArmed({ armed: true });
+const arm = () => digest.repositories.audience.setArmed({ armed: true, organizationIds: null });
+const armFor = (organizationIds: string[]) =>
+  digest.repositories.audience.setArmed({ armed: true, organizationIds });
 
 const sendIn = ({ userId, organizationId }: { userId: string; organizationId: string }) =>
   digest.carryOut({ userId, organizationId, isoWeek: SENT_WEEK });
@@ -261,6 +263,61 @@ describe("when the plan covers several organizations", () => {
 
     expect(digest.world.requestedPlans).toBe(3);
     expect(digest.world.failedPlans).toEqual([]);
+  });
+});
+
+describe("when the send is armed for a list of organizations", () => {
+  /** @scenario "Armed for a list of organizations, only those are sent to" */
+  it("plans and mails only the listed organization's members", async () => {
+    await memberInBothOrganizations({ traces: { first: 1_200, second: 5_000 } });
+    await armFor([OTHER_ORGANIZATION]);
+
+    await digest.plan();
+    const planned = (await asked(1)) as { userId: string; organizationId: string }[];
+    for (const send of planned) await digest.carryOut(send);
+
+    expect(digest.world.requestedPlans).toBe(1);
+    expect(planned).toEqual([
+      expect.objectContaining({ userId: MEMBER, organizationId: OTHER_ORGANIZATION }),
+    ]);
+    expect(digest.mail.map((mail) => mail.idempotencyKey)).toEqual([
+      `digest:${MEMBER}:${OTHER_ORGANIZATION}:${SENT_WEEK}`,
+    ]);
+  });
+
+  /** @scenario "An organization id on the list that no organization has is ignored" */
+  it("ignores an id no organization has, still sends to the listed one, and marks the week planned", async () => {
+    await memberInBothOrganizations({ traces: { first: 1_200, second: 5_000 } });
+    await armFor(["org-nobody-has", OTHER_ORGANIZATION]);
+
+    await digest.plan();
+    const planned = (await asked(1)) as { userId: string; organizationId: string }[];
+    for (const send of planned) await digest.carryOut(send);
+
+    expect(digest.world.requestedPlans).toBe(1);
+    expect(digest.world.failedPlans).toEqual([]);
+    expect(digest.mail.map((mail) => mail.to)).toEqual([emailOf(MEMBER)]);
+    expect((await digest.repositories.audience.getSettings()).lastPlannedWeek).toBe(SENT_WEEK);
+  });
+
+  /** @scenario "Narrowing the list after the week is planned sends nothing more to the organizations left out" */
+  it("skips a send asked for an organization the list no longer names, and records none", async () => {
+    await memberInBothOrganizations({ traces: { first: 1_200, second: 5_000 } });
+    await armFor([OTHER_ORGANIZATION]);
+
+    await sendIn({ userId: MEMBER, organizationId: ORGANIZATION });
+    await sendIn({ userId: MEMBER, organizationId: OTHER_ORGANIZATION });
+
+    expect(digest.mail.map((mail) => mail.idempotencyKey)).toEqual([
+      `digest:${MEMBER}:${OTHER_ORGANIZATION}:${SENT_WEEK}`,
+    ]);
+    expect(
+      await digest.repositories.sends.isSent({
+        userId: MEMBER,
+        organizationId: ORGANIZATION,
+        isoWeek: SENT_WEEK,
+      }),
+    ).toBe(false);
   });
 });
 

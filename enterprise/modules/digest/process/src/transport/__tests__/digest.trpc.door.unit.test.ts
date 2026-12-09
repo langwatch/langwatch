@@ -40,7 +40,7 @@ const ARM = { armed: true };
 const TEST_SEND = { organizationId: "org_acme", userId: "user_member" };
 const TEST_FOR = { email: "member@acme.test", template: "auto" } as const;
 const TESTS_FOR = { person: { name: null, email: TEST_FOR.email }, organizations: [] };
-const SETTINGS: DigestSettings = { armed: false };
+const SETTINGS: DigestSettings = { armed: false, organizationIds: null };
 
 const root = TrpcRootDefinition.forContext<Context>().create({});
 
@@ -98,8 +98,10 @@ function door(app: DigestApi) {
 function recordingDigest(reached: string[]) {
   return door(
     createApiFixture<DigestApi>({
-      setArmed: async ({ operator }) => {
-        reached.push(`setArmed:${operator?.id}`);
+      setArmed: async ({ operator, organizationIds }) => {
+        reached.push(
+          `setArmed:${operator?.id}${organizationIds ? `:${organizationIds.join(",")}` : ""}`,
+        );
         return SETTINGS;
       },
       sendTest: async ({ operator }) => {
@@ -233,6 +235,17 @@ describe("the digest's operator controls at the platform door", () => {
         "sendMyTests:user-staff",
         "sendTestFor:user-staff:me",
       ]);
+    });
+
+    /** @scenario "An operator arms the weekly send for a list of organizations" */
+    it("passes a list of organizations through, and refuses an empty one", async () => {
+      const reached: string[] = [];
+      const staff = recordingDigest(reached)("user-staff");
+
+      await staff.setArmed({ armed: true, organizationIds: ["org_langwatch"] });
+      await expect(staff.setArmed({ armed: true, organizationIds: [] })).rejects.toBeDefined();
+
+      expect(reached).toEqual(["setArmed:user-staff:org_langwatch"]);
     });
 
     /** @scenario "Staff send a person's digests to the person, not to themselves" */
