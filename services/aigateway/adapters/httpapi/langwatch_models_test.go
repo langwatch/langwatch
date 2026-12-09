@@ -37,7 +37,7 @@ func langWatchKeyBundle() *domain.Bundle {
 	b.LangWatchModelsOnly = true
 	b.Config.HostedModels = []domain.HostedModel{
 		{ID: "langwatch/instant-preview", Aliases: []string{"langwatch/instant-evals"}, OwnedBy: "langwatch",
-			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.055), OutputPer1MTokensUSD: usd(0)}},
+			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.0546), OutputPer1MTokensUSD: usd(0)}},
 		{ID: "langwatch/evals-preview", OwnedBy: "langwatch",
 			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.13), OutputPer1MTokensUSD: usd(0.65),
 				IsAverage: true, PricingVersion: "2026-12-02"}},
@@ -167,7 +167,7 @@ func TestModelsList_LangWatchKey_ShowsTheHostedModelsWithTheirPrices(t *testing.
 		require.Contains(t, listed, id)
 		assert.Equal(t, "langwatch", listed[id].OwnedBy, id)
 	}
-	assert.Equal(t, map[string]any{"input_per_1m_tokens_usd": 0.055, "output_per_1m_tokens_usd": 0.0, "is_average": false},
+	assert.Equal(t, map[string]any{"input_per_1m_tokens_usd": 0.0546, "output_per_1m_tokens_usd": 0.0, "is_average": false},
 		listed["langwatch/instant-preview"].Pricing)
 	assert.InDelta(t, 0.13, listed["langwatch/evals-preview"].Pricing["input_per_1m_tokens_usd"], 1e-9)
 	assert.InDelta(t, 0.65, listed["langwatch/evals-preview"].Pricing["output_per_1m_tokens_usd"], 1e-9)
