@@ -63,6 +63,11 @@ class _Placeholder:
     def __iter__(self):
         return iter(())
 
+    def __add__(self, other: Any) -> Any:
+        return self
+
+    __radd__ = __add__
+
     def __str__(self) -> str:
         return ""
 
