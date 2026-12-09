@@ -339,47 +339,47 @@ export class TestModelProviderService implements ModelProviderApi {
   }
 
   privateEndpointBindingsForOrganization(): Promise<never> {
-    return Promise.reject(new Error("Not used by Coding agent tests."));
+    return Promise.reject(new Error("privateEndpointBindingsForOrganization is not used by Coding agent tests."));
   }
 
   privateEndpointBindingsForProject(): Promise<never> {
-    return Promise.reject(new Error("Not used by Coding agent tests."));
+    return Promise.reject(new Error("privateEndpointBindingsForProject is not used by Coding agent tests."));
   }
 
   privateEndpointsHeadersForProject(): Promise<never> {
-    return Promise.reject(new Error("Not used by Coding agent tests."));
+    return Promise.reject(new Error("privateEndpointsHeadersForProject is not used by Coding agent tests."));
   }
 
   listPrivateEndpointsForOrganization(): Promise<never> {
-    return Promise.reject(new Error("Not used by Coding agent tests."));
+    return Promise.reject(new Error("listPrivateEndpointsForOrganization is not used by Coding agent tests."));
   }
 
   listPrivateEndpointsForStaff(): Promise<never> {
-    return Promise.reject(new Error("Not used by Coding agent tests."));
+    return Promise.reject(new Error("listPrivateEndpointsForStaff is not used by Coding agent tests."));
   }
 
   bindPrivateEndpointHostname(): Promise<never> {
-    return Promise.reject(new Error("Not used by Coding agent tests."));
+    return Promise.reject(new Error("bindPrivateEndpointHostname is not used by Coding agent tests."));
   }
 
   rebindPrivateEndpointHostname(): Promise<never> {
-    return Promise.reject(new Error("Not used by Coding agent tests."));
+    return Promise.reject(new Error("rebindPrivateEndpointHostname is not used by Coding agent tests."));
   }
 
   unbindPrivateEndpointHostname(): Promise<never> {
-    return Promise.reject(new Error("Not used by Coding agent tests."));
+    return Promise.reject(new Error("unbindPrivateEndpointHostname is not used by Coding agent tests."));
   }
 
   registerPrivateEndpoint(): Promise<never> {
-    return Promise.reject(new Error("Not used by Coding agent tests."));
+    return Promise.reject(new Error("registerPrivateEndpoint is not used by Coding agent tests."));
   }
 
   updatePrivateEndpoint(): Promise<never> {
-    return Promise.reject(new Error("Not used by Coding agent tests."));
+    return Promise.reject(new Error("updatePrivateEndpoint is not used by Coding agent tests."));
   }
 
   removePrivateEndpoint(): Promise<never> {
-    return Promise.reject(new Error("Not used by Coding agent tests."));
+    return Promise.reject(new Error("removePrivateEndpoint is not used by Coding agent tests."));
   }
 }
 
