@@ -173,6 +173,8 @@ export const experimentTrpcTransport: TrpcRouterDeclaration<ExperimentApi, typeo
     )
 
     .procedure("saveAsMonitor")
+    .spends()
+    .runsCode()
     .withPermission("workflows:create")
     .handle(({ app, input }) => app.saveAsMonitor(input))
 

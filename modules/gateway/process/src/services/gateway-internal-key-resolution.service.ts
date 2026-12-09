@@ -1,4 +1,5 @@
 /** §4.1 of the internal door: a raw virtual key or license token resolved to a signed JWT. */
+import { API_KEY_PREFIX } from "@langwatch/api-key-contract";
 import type { RestDeclaredResult } from "@langwatch/api/rest";
 import {
   type gatewayInternalResolveKeyAnswers,
@@ -24,6 +25,7 @@ import {
 } from "../rules/gateway-internal-door.rules.ts";
 import { virtualKeyPersonOf } from "../rules/virtual-key-lineage.rules.ts";
 import type { GatewayAuthDecisionService } from "./gateway-auth-decision.service.ts";
+import type { LangwatchModelsKeyService } from "./langwatch-models-door-key.service.ts";
 
 /** How each license-token refusal reads on the wire, exactly as main answered it. */
 const LICENSE_TOKEN_REFUSALS: Record<
@@ -48,6 +50,22 @@ const LICENSE_TOKEN_REFUSALS: Record<
   },
 };
 
+/** How a LangWatch API key's refusal reads; Go passes a 403 permission_denied through by code. */
+const LANGWATCH_KEY_REFUSALS: Record<
+  "permission_denied" | "invalid_api_key" | "project_required",
+  { status: 401 | 403; message: string }
+> = {
+  permission_denied: { status: 403, message: "this API key may not call LangWatch models" },
+  invalid_api_key: { status: 401, message: "unknown or revoked LangWatch API key" },
+  project_required: {
+    status: 403,
+    message: "this API key reaches more than one project; use a key bound to one project",
+  },
+};
+
+/** A token signed for a LangWatch API key lives at most this long, so a revoked key stops soon. */
+const LANGWATCH_KEY_TOKEN_SECONDS = 60;
+
 /**
  * Why the presented key does not parse, or null when it does. Anything that is
  * not a VirtualKeyCryptoError is a bug rather than a bad credential, so it rethrows.
@@ -68,16 +86,20 @@ export class GatewayInternalKeyResolutionService {
   static create({
     protocol,
     authDecisions,
+    langwatchModels,
   }: {
     protocol: GatewayInternalProtocol;
     authDecisions: GatewayAuthDecisionService;
+    /** Absent, a LangWatch API key is read as a virtual key and refused as one. */
+    langwatchModels?: LangwatchModelsKeyService | undefined;
   }): GatewayInternalKeyResolutionService {
-    return new GatewayInternalKeyResolutionService(protocol, authDecisions);
+    return new GatewayInternalKeyResolutionService(protocol, authDecisions, langwatchModels);
   }
 
   private constructor(
     private readonly protocol: GatewayInternalProtocol,
     private readonly authDecisions: GatewayAuthDecisionService,
+    private readonly langwatchModels: LangwatchModelsKeyService | undefined,
   ) {}
 
   /** §4.1: a raw virtual key or license token, resolved to a signed JWT and its revision. */
@@ -99,6 +121,9 @@ export class GatewayInternalKeyResolutionService {
     const { key_presented: keyPresented, instance_id: instanceId } = presented.data;
     if (keyPresented.startsWith(LICENSE_TOKEN_PREFIX)) {
       return this.resolveLicenseToken({ token: keyPresented, instanceId, node });
+    }
+    if (this.langwatchModels && keyPresented.startsWith(API_KEY_PREFIX)) {
+      return this.resolveLangwatchKey({ models: this.langwatchModels, token: keyPresented, node });
     }
     return this.resolveVirtualKey({ presented: keyPresented, node });
   }
@@ -127,6 +152,36 @@ export class GatewayInternalKeyResolutionService {
         vk: resolution.key,
         notAfter: resolution.notAfter ?? null,
         connectServices: resolution.connectServices,
+      }),
+    );
+  }
+
+  /** A LangWatch API key (`sk-lw-`): its project's managed model key, for a minute at most. */
+  private async resolveLangwatchKey({
+    models,
+    token,
+    node,
+  }: {
+    models: LangwatchModelsKeyService;
+    token: string;
+    node: string | undefined;
+  }): Promise<ResolveKeyAnswer> {
+    const resolution = await models.resolve({ token });
+    if (!resolution.ok) {
+      const refusal = LANGWATCH_KEY_REFUSALS[resolution.code];
+      this.authDecisions.record({ request: node, code: resolution.code, status: refusal.status });
+      return refuse(refusal.status, {
+        type: resolution.code,
+        code: resolution.code,
+        message: refusal.message,
+      });
+    }
+    return answer(
+      await this.keyResolution({
+        vk: resolution.key,
+        notAfter: resolution.key.expiresAt,
+        tokenNotAfter: nowInstant().add({ seconds: LANGWATCH_KEY_TOKEN_SECONDS }),
+        langwatchModelsOnly: true,
       }),
     );
   }
@@ -221,12 +276,16 @@ export class GatewayInternalKeyResolutionService {
     vk,
     notAfter,
     secretNotAfter,
+    tokenNotAfter,
     connectServices,
+    langwatchModelsOnly,
   }: {
     vk: GatewayVirtualKeyRecord;
     notAfter: Instant | null;
     secretNotAfter?: Instant | null;
+    tokenNotAfter?: Instant;
     connectServices?: string[];
+    langwatchModelsOnly?: boolean;
   }) {
     // Null for a key written before the destination was stored, in an organization
     // with no governance project: the gateway then skips span export instead.
@@ -242,7 +301,9 @@ export class GatewayInternalKeyResolutionService {
       revision: vk.revision.toString(),
       notAfter,
       ...(secretNotAfter ? { secretNotAfter } : {}),
+      ...(tokenNotAfter ? { tokenNotAfter } : {}),
       ...(connectServices ? { connect_services: connectServices } : {}),
+      ...(langwatchModelsOnly ? { langwatch_models_only: true } : {}),
     });
     // Fire-and-forget last-used bump. Failures here must not deny the request.
     void this.protocol.touchVirtualKeyUsage(vk.id).catch(() => void 0);

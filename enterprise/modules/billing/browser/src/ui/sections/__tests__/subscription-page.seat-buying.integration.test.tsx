@@ -2,11 +2,13 @@
  * @vitest-environment jsdom
  * Buying seats: the upgrade seat dialog, Manage seats on Free and on Growth, Other seat types.
  * @see specs/licensing/seat-buying.feature
+ * @see modules/auth/specs/turnstile-invites.feature
  */
 import "@testing-library/jest-dom/vitest";
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { installFakeTurnstile, type FakeTurnstile } from "@langwatch/design-system/testing";
 import type { StripeEnvironment } from "@langwatch/enterprise-billing-contract";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import {
@@ -42,6 +44,8 @@ const { mockPreviewProration } = vi.hoisted(() => ({ mockPreviewProration: vi.fn
 
 /** Whether the reader holds `organization:manage`, which listing held seats needs. */
 const hostReadsHeldSeats = { current: true };
+/** Auth's Turnstile site key, or null where the page runs no human check. */
+const hostSiteKey: { current: string | null } = { current: null };
 
 const CHECKOUT_URL = "https://checkout.stripe.com/c/pay/cs_test_seats";
 const DEC_1 = Date.UTC(2026, 11, 1);
@@ -52,6 +56,9 @@ class TestBillingHost extends BillingHostApi {
   }
   canReadHeldSeats(): boolean {
     return hostReadsHeldSeats.current;
+  }
+  override turnstileSiteKey(): string | null {
+    return hostSiteKey.current;
   }
 
   readonly successes: BillingSuccessNotice[] = [];
@@ -372,6 +379,7 @@ describe("<SubscriptionPage/> buying seats", () => {
   beforeEach(() => {
     resetMocks();
     hostReadsHeldSeats.current = true;
+    hostSiteKey.current = null;
     seatChange = vi.fn(async (_input: unknown) => ({ success: true }));
     mockAddTeamMemberOrEvents.mockReturnValue({
       mutate: vi.fn(),
@@ -830,6 +838,33 @@ describe("<SubscriptionPage/> buying seats", () => {
       expect(confirm.getByRole("button", { name: "Pay €24.17" })).toBeEnabled();
     });
 
+    /** @scenario "Manage seats holds the seat count while it waits for the human check" */
+    it("freezes the seats and the address until the token arrives, then confirms them", async () => {
+      const turnstile: FakeTurnstile = installFakeTurnstile({ issue: "on-demand" });
+      try {
+        hostSiteKey.current = "1x00000000000000000000AA";
+        givenGrowth({ paid: 3, inUse: 3 });
+        renderPage();
+        await openManageSeats();
+        await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
+
+        addPerson("qux@acme.example");
+        fireEvent.click(lastButton("Add 1 seat · €24.17 today"));
+
+        expect(screen.getByTestId("drawer-seats-stepper-plus")).toBeDisabled();
+        expect(screen.getByTestId("drawer-seats-stepper-minus")).toBeDisabled();
+        expect(screen.getByTestId("seat-email-0")).toBeDisabled();
+        expect(screen.queryByTestId("seat-confirm-dialog")).toBeNull();
+        act(() => turnstile.issuePending());
+
+        const confirm = within(await screen.findByTestId("seat-confirm-dialog"));
+        expect(confirm.getByText("Add 1 full seat?")).toBeInTheDocument();
+        expect(screen.getByTestId("drawer-seats-stepper-plus")).toBeEnabled();
+      } finally {
+        turnstile.uninstall();
+      }
+    });
+
     /** @scenario "The seat change confirm splits VAT out of the charge today" */
     it("charges the VAT-inclusive amount today and splits the VAT out", async () => {
       mockPreviewProration.mockImplementation(() => ({
@@ -1239,7 +1274,7 @@ describe("<SubscriptionPage/> buying seats", () => {
       );
       await waitFor(() =>
         expect(host.failures).toContainEqual(
-          expect.objectContaining({ fallbackTitle: "Couldn't send invites" }),
+          expect.objectContaining({ fallbackTitle: "Seats updated, invitations not sent" }),
         ),
       );
       expect(host.successes).toEqual([]);

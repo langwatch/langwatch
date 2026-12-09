@@ -5,20 +5,18 @@ import { editedRunParameterRows } from "../../../../model/run-parameter-rows.ts"
 import { RunParametersEditor } from "../../../../ui/blocks/run-parameters-editor.tsx";
 import { CodeEditorModalHost } from "../../../../ui/elements/workflow/code/code-editor-modal-host.tsx";
 import { WorkflowCodeEditorModal } from "../../../../ui/elements/workflow/code/workflow-code-editor.tsx";
-import type {
-  ConnectorDatasetOption,
-  ConnectorForm,
-  ConnectorFormErrors,
-} from "../../model/connector-form.ts";
+import type { ConnectorForm, ConnectorFormErrors } from "../../model/connector-form.ts";
 import {
   BLOCK_INPUTS,
   BLOCK_OUTPUTS_BY_KIND,
   STARTER_BY_KIND,
   type ConnectorBlockKind,
 } from "../../model/connector-starters.ts";
+import { editedFixtureTypeRows } from "../../model/fixture-type-rows.ts";
 import { ConnectorBlockField } from "./connector-block-field.tsx";
+import { ConnectorFixtureTypesEditor } from "./connector-fixture-types-editor.tsx";
 import { ConnectorSecretsField } from "./connector-secrets-field.tsx";
-import { ConnectorDatasetField, ConnectorTimeoutField } from "./connector-settings-fields.tsx";
+import { ConnectorTimeoutField } from "./connector-settings-fields.tsx";
 
 const CODE_KEY_BY_KIND = {
   setup: "setupCode",
@@ -49,14 +47,12 @@ export function ConnectorAgentForm({
   onChange,
   projectId,
   projectSecretNames,
-  datasets,
 }: {
   form: ConnectorForm;
   errors: ConnectorFormErrors;
   onChange: (values: Partial<ConnectorForm>) => void;
   projectId: string;
   projectSecretNames: readonly string[];
-  datasets: readonly ConnectorDatasetOption[];
 }) {
   const [editing, setEditing] = useState<ConnectorBlockKind | null>(null);
   const codeOf = (kind: ConnectorBlockKind) => form[CODE_KEY_BY_KIND[kind]];
@@ -95,11 +91,6 @@ export function ConnectorAgentForm({
         error={errors.secretNames}
         onChange={(secretNames) => onChange({ secretNames })}
       />
-      <ConnectorDatasetField
-        datasets={datasets}
-        fixturesDatasetId={form.fixturesDatasetId}
-        onChange={(fixturesDatasetId) => onChange({ fixturesDatasetId })}
-      />
       <ConnectorTimeoutField
         timeoutSeconds={form.timeoutSeconds}
         error={errors.timeoutMs}
@@ -109,6 +100,11 @@ export function ConnectorAgentForm({
         rows={form.runParameters.rows}
         onChange={(rows) => onChange({ runParameters: editedRunParameterRows({ rows }) })}
         errors={errors.runParameters}
+      />
+      <ConnectorFixtureTypesEditor
+        rows={form.fixtureTypes.rows}
+        onChange={(rows) => onChange({ fixtureTypes: editedFixtureTypeRows({ rows }) })}
+        errors={errors.fixtureTypes}
       />
       {errors.config && (
         <Text textStyle="bodySm" color="fg.error" role="alert">

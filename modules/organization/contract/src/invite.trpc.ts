@@ -28,9 +28,15 @@ import {
 /** The most invitations one seat check takes; a members page invites a handful at a time. */
 const MAX_CHECKED_INVITES = 50;
 
+/** The browser's invite form: the invitations and the Turnstile token sending them (ADR-211). */
+const createInvitesFromBrowserSchema = z.object({
+  ...organizationApiCreateInvitesInputSchema.shape,
+  captchaToken: z.string().max(2048).optional(),
+});
+
 export const inviteTrpc = defineTrpcContract("invite")
   .mutation("createInvites")
-  .withInput(organizationApiCreateInvitesInputSchema)
+  .withInput(createInvitesFromBrowserSchema)
   .withOutput(organizationInvitesCreatedSchema)
 
   .mutation("deleteInvite")

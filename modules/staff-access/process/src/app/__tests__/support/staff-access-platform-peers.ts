@@ -1,7 +1,7 @@
 /**
  * Stand-in reads for the platform ops functions: the upgrade ledger and serving roster, Langy's
- * mirror setting, monitors, retention, evaluator usage per type and project, project names and
- * PII redaction outcomes; `PlatformPeerState` lets a test move them.
+ * mirror setting, monitors, retention, evaluator usage per type and project, project names,
+ * PII redaction outcomes and bug report screening; `PlatformPeerState` lets a test move them.
  * @see modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import type { DataPrivacyApi, PiiRedactionOutcomeCount } from "@langwatch/data-privacy-contract";
@@ -15,6 +15,7 @@ import type {
 import type { LangyApi } from "@langwatch/langy-contract";
 import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
 import type {
+  BugReportScreeningSummary,
   OpsApi,
   OpsServingProcess,
   OpsUpgradeStatus,
@@ -41,6 +42,8 @@ export type PlatformPeerState = {
   projectNameAsks: string[][];
   piiOutcomes: PiiRedactionOutcomeCount[];
   piiOutcomeAsks: { since: number; until: number }[];
+  bugReportScreening: BugReportScreeningSummary;
+  bugReportScreeningAsks: { since: number; until: number }[];
 };
 
 export const PII_TYPE = "presidio/pii_detection";
@@ -100,6 +103,29 @@ export function platformPeerState(): PlatformPeerState {
     projectNameAsks: [],
     piiOutcomes: piiOutcomes(),
     piiOutcomeAsks: [],
+    bugReportScreening: bugReportScreening(),
+    bugReportScreeningAsks: [],
+  };
+}
+
+/** A flood from one caller repeating one title shape, beside two ordinary reports. */
+function bugReportScreening(): BugReportScreeningSummary {
+  return {
+    reports: 14,
+    truncated: false,
+    byVerdict: { ok: 2, suspicious: 12 },
+    byReason: { repeated_shape: 10, caller_daily_volume: 2, no_linked_project: 13 },
+    linked: 1,
+    unlinked: 13,
+    callers: [
+      { callerBucket: "aaaa000011112222", reports: 1, suspicious: 0 },
+      { callerBucket: "ffff000011112222", reports: 12, suspicious: 12 },
+      { callerBucket: "bbbb000011112222", reports: 1, suspicious: 0 },
+    ],
+    titleShapes: [
+      { titleFingerprint: "1234abcd1234abcd", reports: 12, callers: 4 },
+      { titleFingerprint: "9876fedc9876fedc", reports: 2, callers: 2 },
+    ],
   };
 }
 
@@ -267,8 +293,16 @@ export const platformPeers = {
     state: PlatformPeerState,
   ): Pick<
     OpsApi,
-    "getUpgradeStatus" | "findServingProcesses" | "listUpgradeSteps" | "listUpgradeTenants"
+    | "getUpgradeStatus"
+    | "findServingProcesses"
+    | "listUpgradeSteps"
+    | "listUpgradeTenants"
+    | "summarizeBugReportScreening"
   > => ({
+    summarizeBugReportScreening: async (input) => {
+      state.bugReportScreeningAsks.push(input);
+      return state.bugReportScreening;
+    },
     getUpgradeStatus: async () => status(),
     findServingProcesses: async () => serving(),
     listUpgradeSteps: async ({ status: wanted }) => ({

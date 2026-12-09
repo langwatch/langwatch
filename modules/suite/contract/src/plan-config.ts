@@ -1,6 +1,6 @@
 // Run plan config and comparison keys.
 
-import type { RunParameterValues } from "@langwatch/scenario-contract";
+import { parameterValueText, type RunParameterValues } from "@langwatch/scenario-contract";
 
 import type { SuiteScope } from "./suite.scope.ts";
 import type { SuiteTarget } from "./suite.ts";
@@ -82,7 +82,7 @@ export function configurationKey(params: {
 // Parameter overrides as `k=v` pairs.
 export function parametersKey(parameters: RunParameterValues | undefined): string {
   return Object.entries(parameters ?? {})
-    .map(([name, value]) => `${name}=${value}`)
+    .map(([name, value]) => `${name}=${parameterValueText(value)}`)
     .toSorted()
     .join(",");
 }

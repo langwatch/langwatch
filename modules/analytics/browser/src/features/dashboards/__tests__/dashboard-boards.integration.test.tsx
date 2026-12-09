@@ -6,6 +6,13 @@
  * @see modules/dashboard/specs/dashboards-v1.feature
  */
 
+import {
+  AGENT_KIND_CHIP_LABELS,
+  CODING_PICKER_QUESTIONS,
+  PICKER_QUESTIONS,
+  PICKER_SECTIONS,
+  pickerSections,
+} from "@langwatch/analytics-catalogue";
 import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
 import { Toaster, toaster } from "@langwatch/design-system/toaster";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
@@ -16,13 +23,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ANALYTICS_MEMBER_PERMISSIONS, StubAnalyticsHost } from "../../../testing.tsx";
 import { afterDraftWrites } from "../behavior/use-draft-board.ts";
-import {
-  AGENT_KIND_CHIP_LABELS,
-  CODING_PICKER_QUESTIONS,
-  PICKER_QUESTIONS,
-  PICKER_SECTIONS,
-  pickerSections,
-} from "../catalogue/index.ts";
 import { boardSubject } from "../langy/model/board-langy.ts";
 import { curatedBoardById } from "../model/curated-boards.ts";
 import { finderPool } from "../model/template-library.ts";

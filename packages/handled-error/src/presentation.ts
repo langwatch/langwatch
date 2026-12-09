@@ -236,53 +236,16 @@ const reachableSentence = (error: HandledErrorShape): string => {
 const strEq = (error: HandledErrorShape, key: string, expected: string): boolean =>
   str(error, key, "") === expected;
 
-/** Why the outbound policy refused a base URL, and what lifts it, keyed by `meta.refusal`. */
-const ENDPOINT_REFUSAL_COPY: Readonly<Record<string, { title: string; remedy: string }>> = {
-  cloud_internal_domain: {
-    title: "This instance doesn't send requests to that base URL",
-    remedy:
-      "Its outbound policy refuses cloud provider internal domains such as amazonaws.com, and no setting allows them. Point a DNS name of your own at the endpoint, such as a CNAME to the load balancer, and use that as the base URL.",
-  },
-  on_premise_domain: {
-    title: "This instance doesn't send requests to that base URL",
-    remedy:
-      "Its outbound policy refuses .local and .localhost names unless each is allowed by name. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
-  },
-  private_address: {
-    title: "This instance doesn't send requests to that base URL",
-    remedy:
-      "Its outbound policy refuses private and local addresses. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
-  },
-  metadata_endpoint: {
-    title: "This instance doesn't send requests to that base URL",
-    remedy:
-      "It points at a cloud metadata endpoint, which is always refused. Use the address the provider serves.",
-  },
-  unresolvable_host: {
-    title: "That base URL's host wasn't found",
-    remedy: "Its hostname doesn't resolve. Check the base URL is spelled correctly.",
-  },
-  invalid_url: {
-    title: "That base URL can't be used",
-    remedy: "Use a full http or https address, such as https://inference.acme.internal/v1.",
-  },
-};
+/**
+ * What lifts an outbound-policy refusal. One sentence whatever the reason: whether the name did not
+ * resolve, resolved privately or is an internal domain is logged, never told to the caller.
+ */
+const OUTBOUND_REFUSAL_REMEDY =
+  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and cloud provider internal domains are never allowed.";
 
-const endpointRefusal = (error: HandledErrorShape) =>
-  ENDPOINT_REFUSAL_COPY[str(error, "refusal", "")];
-
-/** What lifts an A2A target URL refusal, keyed by `meta.refusal`. */
-const A2A_TARGET_REFUSAL_REMEDY: Readonly<Record<string, string>> = {
-  metadata_endpoint: "It points at a cloud metadata endpoint, which is always refused.",
-  cloud_internal_domain:
-    "Cloud provider internal domains are always refused. Use a DNS name of your own that points at the agent.",
-  on_premise_domain:
-    ".local and .localhost names are refused unless allowed by name. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
-  private_address:
-    "Private and local addresses are refused. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
-  unresolvable_host: "Its hostname does not resolve. Check the URL is spelled correctly.",
-  invalid_url: "Use a full http or https address.",
-};
+/** What fixes a base URL that does not parse or is not http or https: it is about what was typed. */
+const INVALID_BASE_URL_REMEDY =
+  "Use a full http or https address, such as https://inference.acme.internal/v1.";
 
 const describeMissingModel = (error: HandledErrorShape): string =>
   (missingModelDescriptions as Record<string, string>)[str(error, "request_type", "")] ??
@@ -1821,14 +1784,15 @@ const presentations = {
       "Saving this would remove the credentials already stored for this provider. Leave the credential fields as they are to keep them, or empty them yourself if removing them is what you want.",
   },
   model_provider_invalid: {
-    // `meta.refusal` names why the outbound policy refused the base URL, the same reason the
-    // credential probe reports as `provider_endpoint_refused`, so both say the same thing.
+    // `endpoint_not_allowed` is the outbound policy refusing the base URL, worded as the
+    // credential probe's `provider_endpoint_refused` is, and as silent about why.
     title: "That provider can't be saved",
     describe: (error) => {
-      const refusal = endpointRefusal(error);
-      if (refusal) return `${refusal.title}, so nothing was saved. ${refusal.remedy}`;
+      if (strEq(error, "reason", "endpoint_invalid_url")) {
+        return `That base URL can't be used, so nothing was saved. ${INVALID_BASE_URL_REMEDY}`;
+      }
       return strEq(error, "reason", "endpoint_not_allowed")
-        ? "The base URL can't be used. Check it is a full address such as https://inference.acme.internal/v1 that resolves to a public host, then save again."
+        ? `This instance doesn't send requests to that base URL, so nothing was saved. ${OUTBOUND_REFUSAL_REMEDY}`
         : "Check the provider's fields, then save again.";
     },
   },
@@ -1982,17 +1946,15 @@ const presentations = {
       "We don't follow redirects when sending a credential. Point the base URL at the address the provider actually serves — an http:// URL redirecting to https:// is the usual cause.",
   },
   provider_endpoint_refused: {
-    // Not "we couldn't reach it": nothing was sent. The instance's outbound policy refused the
-    // base URL, and `meta.refusal` says which part of the policy, so the copy names what lifts
-    // it instead of sending an operator to debug a network that works.
+    // Not "we couldn't reach it": nothing was sent. The copy names what can lift the refusal, the
+    // same whatever the policy's reason; only a malformed URL (`invalid_url`) is named as such.
     title: "This instance doesn't send requests to that base URL",
-    titleFor: (error) => endpointRefusal(error)?.title,
-    describe: (error) => {
-      const refusal = endpointRefusal(error);
-      return refusal
-        ? `Nothing was sent, so this API key was not checked. ${refusal.remedy}`
-        : "Its outbound policy refused the base URL, so nothing was sent and this API key was not checked.";
-    },
+    titleFor: (error) =>
+      strEq(error, "refusal", "invalid_url") ? "That base URL can't be used" : undefined,
+    describe: (error) =>
+      `Nothing was sent, so this API key was not checked. ${
+        strEq(error, "refusal", "invalid_url") ? INVALID_BASE_URL_REMEDY : OUTBOUND_REFUSAL_REMEDY
+      }`,
   },
   provider_key_missing: {
     title: "No API key to check",
@@ -2478,6 +2440,13 @@ const presentations = {
     describe: () =>
       "Your membership is still here with everything you did. An organization admin can turn your access back on when a seat is free.",
   },
+  membership_ended: {
+    // The CLI's device login outlived the person's place in the organization.
+    // Signing in again only helps elsewhere, so the copy names both ways out.
+    title: "Your access to this organization has ended",
+    describe: () =>
+      "Ask an organization admin to add you back, or sign in to another organization.",
+  },
   migration_enrolled_automatically: {
     title: "This migration already covers every organization",
     describe: (error) => {
@@ -2723,6 +2692,13 @@ const presentations = {
     title: "No account has this id",
     describe: () => "Check the user id and try again.",
   },
+  account_under_review: {
+    // A new account waits on a short review before it may spend, mint keys or send outside.
+    // Reading and setting up still work; nothing the person does speeds it up.
+    title: "Your account is being reviewed",
+    describe: () =>
+      "Your account is being reviewed; this unlocks shortly. Everything else keeps working in the meantime.",
+  },
   banned_email_domain_invalid: {
     title: "That is not a valid domain name",
     describe: () => "Enter a domain such as spam-domain.example, without an address or a path.",
@@ -2744,6 +2720,59 @@ const presentations = {
   banned_email_domain_not_found: {
     title: "That domain is not banned",
     describe: () => "Someone may have unbanned it already. Reload the list.",
+  },
+  staff_feature_flag_mismatch: {
+    title: "This approval sets another flag rule",
+    describe: () =>
+      "An approval to set a feature flag names exactly the flag, the value and the organizations, and this call names others.",
+  },
+  staff_feature_flag_organization_unknown: {
+    title: "An organization does not exist",
+    describe: () => "Every organization a feature flag rule names must exist on this installation.",
+  },
+  staff_feature_flag_rules_full: {
+    title: "The flag has too many rules",
+    describe: () => "A feature flag holds at most 50 targeting rules, and this would go past that.",
+  },
+  staff_feature_flag_unknown: {
+    title: "There is no product feature flag by that name",
+    describe: () =>
+      "An approved agent sets only registered product flags. System flags are set in Ops.",
+  },
+  plus_address_domain_invalid: {
+    title: "That is not a valid domain name",
+    describe: () => "Enter a domain such as your-domain.example, without an address or a path.",
+  },
+  plus_address_domain_mail_provider: {
+    title: "That is a consumer mail provider",
+    describe: () =>
+      "Listing it would let everyone with an address there make several accounts from one inbox. List only domains your team controls.",
+  },
+  plus_address_domain_bare_suffix: {
+    title: "That is a bare or public suffix",
+    describe: () =>
+      "Listing a top-level domain such as com, or a public suffix such as co.uk, would let everyone under it make several accounts from one inbox. Enter a domain such as your-domain.example.",
+  },
+  plus_address_domain_duplicate: {
+    title: "That domain is already on the list",
+    describe: () => "It is in the list already, with every subdomain.",
+  },
+  plus_address_domain_not_found: {
+    title: "That domain is not on the list",
+    describe: () => "Someone may have removed it already. Reload the list.",
+  },
+  plus_address_domain_decision_used: {
+    title: "This signed change was already used",
+    describe: () => "Each passkey signature makes one change. Make the change again to sign it.",
+  },
+  plus_address_domain_decision_expired: {
+    title: "The signature took too long",
+    describe: () => "A signed change is good for five minutes. Make the change again.",
+  },
+  staff_plus_domain_mismatch: {
+    title: "This approval changes other domains",
+    describe: () =>
+      "An approval to change plus-address domains names exactly the change and the domains it covers, and this call asks for something else.",
   },
   staff_ban_domain_mismatch: {
     title: "This approval bans other domains",
@@ -2995,6 +3024,14 @@ const presentations = {
     describe: () =>
       "Ask an administrator to invite your email address, then use the link in the invitation to create your account.",
   },
+  auth_human_check_failed: {
+    title: "We could not confirm you are a person",
+    describe: () => "Wait for the check on this page to finish, then try again.",
+  },
+  auth_human_check_unavailable: {
+    title: "Checking is briefly unavailable",
+    describe: () => "We could not confirm you are a person just now. Try again shortly.",
+  },
   auth_sign_up_challenge_failed: {
     title: "We could not confirm you are a person",
     describe: () => "Complete the check on this page, then try again.",
@@ -3002,6 +3039,16 @@ const presentations = {
   auth_sign_up_challenge_unavailable: {
     title: "Sign-up checking is briefly unavailable",
     describe: () => "No link was sent. Try again shortly.",
+  },
+  auth_sign_up_inbox_taken: {
+    title: "This inbox already has an account",
+    describe: () =>
+      "This address reaches the same inbox as an existing account. Sign in with the address you first used.",
+  },
+  auth_sign_up_closed: {
+    // One refusal for every sign-up the screening refuses, with no reason (ADR-223 decision 4).
+    title: "Sign-ups are closed for now",
+    describe: () => "No account was created.",
   },
   auth_sign_up_disposable_email: {
     title: "Please use a permanent email address",
@@ -3371,6 +3418,35 @@ const presentations = {
     describe: () =>
       "The project or record the function asked for is not in the approved organization.",
   },
+  staff_observability_not_configured: {
+    title: "This store is not configured",
+    describe: () => "This deployment names no address for the store.",
+  },
+  staff_observability_store_unavailable: {
+    title: "The store did not answer",
+    describe: () => "Prometheus failed, refused the read or took too long.",
+  },
+  staff_trace_busy: {
+    title: "Another trace query is running",
+    describe: () => "Trace queries run one at a time in a session and a few at a time in all.",
+  },
+  staff_trace_too_large: {
+    title: "The trace is too large to read",
+    describe: () => "The trace store answered more than one read takes.",
+  },
+  staff_trace_query_refused: {
+    title: "The TraceQL query is refused",
+    describe: () =>
+      "The query could not be read, or asks for a field or stage trace functions do not answer.",
+  },
+  staff_traces_not_configured: {
+    title: "Traces are not configured",
+    describe: () => "This deployment names no trace store for staff access to read.",
+  },
+  staff_trace_store_unavailable: {
+    title: "The trace store did not answer",
+    describe: () => "The trace store failed or took too long.",
+  },
   staff_write_not_allowed: {
     title: "Staff access cannot make this change",
     describe: () =>
@@ -3629,6 +3705,32 @@ const presentations = {
         ? "Set values for this run, or give each parameter a default on the scenario."
         : "Set a value for this run, or give the parameter a default on the scenario.";
       return `${subject} ${scenarioFieldLabel(error)} reads ${plural ? "them" : "it"}. ${remedy}`;
+    },
+  },
+  scenario_parameter_fixture_invalid: {
+    // The parameter name and the $ref path are the scenario's own declared configuration.
+    title: "A fixture links to an entity that comes after it",
+    describe: (error) => {
+      const name = str(error, "name", "a fixture");
+      const ref = str(error, "ref", "");
+      return `${ref === "" ? "A $ref" : `The $ref ${ref}`} in ${name} does not point at an entity before it. Link only to an earlier fixture, or an earlier item of the same list, so setup can create that entity first.`;
+    },
+  },
+  scenario_parameter_fixture_schema_invalid: {
+    // The names, path and reason come from the scenario's fixture and the connector's own schema.
+    title: "A fixture does not fit its connector's schema",
+    describe: (error) => {
+      const path = str(error, "path", str(error, "name", "A fixture"));
+      const reason = str(error, "reason", "does not fit the schema");
+      const target = str(error, "targetLabel", "the connector");
+      return `${path} ${reason}. Change the fixture so it fits the schema ${target} declares for it, or update that schema.`;
+    },
+  },
+  scenario_parameter_values_too_large: {
+    title: "This run's parameter values are too large",
+    describe: (error) => {
+      const limit = num(error, "limit", 65_536);
+      return `A run's parameter values, the scenario's defaults included, are limited to ${limit} bytes in total. Supply smaller fixtures for this run, or trim the scenario's fixture defaults.`;
     },
   },
   scenario_parameter_option_invalid: {
@@ -4787,6 +4889,26 @@ const presentations = {
     describe: () =>
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
   },
+  model_call_incomplete: {
+    title: "The model could not finish this call",
+    describe: () =>
+      "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
+  pii_price_not_accepted: {
+    title: "PII Redaction 1 isn't switched on yet",
+    describe: () =>
+      "An organization admin must accept its price in the Data privacy settings before PII calls run. Nothing was charged.",
+  },
+  pii_model_plan_required: {
+    title: "PII detection needs a paid plan",
+    describe: () =>
+      "PII detection runs on the LangWatch PII model, which needs a paid plan, or an Enterprise licence on a self-hosted deployment. Upgrade the organization to use it.",
+  },
+  pii_text_too_long: {
+    title: "That text is too long for PII detection",
+    describe: () =>
+      "PII detection takes at most 1,000,000 characters per text. Split it into shorter parts and check each one.",
+  },
 
   // ---- data retention ----
   data_retention_not_on_plan: {
@@ -5148,6 +5270,14 @@ const presentations = {
   trace_sharing_disabled: {
     title: "Sharing is turned off for this project",
     describe: () => "Ask a project admin to turn on trace sharing before creating a link.",
+  },
+  trace_deleted: {
+    title: "This trace was deleted forever",
+    describe: () => "It was erased on a GDPR request, so there is nothing to restore.",
+  },
+  no_matching_traces: {
+    title: "No trace carries this user ID",
+    describe: () => "Nothing was filed. Check the user ID as your SDK sends it.",
   },
 
   // ---- suites (run plans) ----
@@ -6308,6 +6438,10 @@ const presentations = {
     title: "That model isn't allowed",
     describe: () => "Pick a different model, or ask an admin to allow it.",
   },
+  operation_unsupported: {
+    title: "That model isn't answered here",
+    describe: () => "Call this model on the route it supports, or pick a different model.",
+  },
   no_provider_configured: {
     title: "No model provider configured",
     describe: () => "Add a provider in settings to continue.",
@@ -6550,6 +6684,11 @@ const presentations = {
     title: "Redis did not answer",
     describe: () => "Check REDIS_URL and that Redis accepts connections from the app.",
   },
+  checkup_sign_up_screening_keys: {
+    title: "A sign-up screening gateway key is missing or refused",
+    describe: () =>
+      "Mint the key in the screening prompt project, allow the sign-up-screening model and set the secret.",
+  },
   checkup_smtp_refused: {
     title: "The SMTP server refused the connection",
     describe: () => "Check the SMTP host, port and credentials.",
@@ -6668,6 +6807,10 @@ const presentations = {
     describe: () =>
       "It may have been deleted, or it isn't shared with you. Reload to see the keys you can open.",
   },
+  virtual_key_provider_credential_destination_refused: {
+    title: "The gateway does not call that address",
+    describe: () => OUTBOUND_REFUSAL_REMEDY,
+  },
   virtual_key_expiry_in_past: {
     // Says what to do rather than what was wrong: the date is still in the
     // field, so the only useful sentence is the one that gets it saved.
@@ -6746,9 +6889,7 @@ const presentations = {
   },
   gateway_a2a_target_destination_refused: {
     title: "The gateway does not call that address",
-    describe: (error) =>
-      A2A_TARGET_REFUSAL_REMEDY[str(error, "refusal", "")] ??
-      "This instance's outbound policy refuses that URL. Use the public address the agent serves.",
+    describe: () => OUTBOUND_REFUSAL_REMEDY,
   },
   gateway_a2a_target_headers_need_replacing: {
     title: "Upstream headers need replacing",
@@ -7408,7 +7549,8 @@ const presentations = {
   },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",
-    describe: () => "Nothing was judged and nothing was charged. Try again in a moment.",
+    describe: () =>
+      "Try again in a moment. A LangWatch models call that timed out may still have been charged, so check its usage first.",
   },
   secret_already_revealed: {
     title: "This key was shown once and cannot be shown again",

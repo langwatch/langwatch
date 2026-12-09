@@ -11,10 +11,11 @@ class Refusal extends HandledError {
 
 describe("isTransientRefusal", () => {
   /** @scenario "The transient allowlist is declared once" */
-  it("names exactly the eight refusal codes kept through the mask", () => {
-    expect(TRANSIENT_REFUSAL_CODES).toHaveLength(8);
+  it("names exactly the nine refusal codes kept through the mask", () => {
+    expect(TRANSIENT_REFUSAL_CODES).toHaveLength(9);
     expect(new Set(TRANSIENT_REFUSAL_CODES)).toEqual(
       new Set([
+        "auth_human_check_unavailable",
         "clickhouse_overloaded",
         "clickhouse_unavailable",
         "connect_credential_pending",

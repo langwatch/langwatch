@@ -13,11 +13,13 @@ import type { WebhookEndpointRepository } from "../repositories/webhook-endpoint
 import type { SendBatchPayload } from "../rules/webhook-delivery-contract.rules.ts";
 import type { WebhookDeliveryProcessDeps } from "./webhook-delivery.service.ts";
 import type { WebhookEndpointStreamService } from "./webhook-endpoint-stream.service.ts";
+import type { WebhookErasedCallerService } from "./webhook-erased-caller.service.ts";
 
 interface WebhookDeliveryRequestDeps {
   endpoints: Pick<WebhookEndpointRepository, "getById" | "getDestinationConfig">;
   getPlan: WebhookDeliveryProcessDeps["getPlan"];
   stream: Pick<WebhookEndpointStreamService, "flush">;
+  erasedCallers: Pick<WebhookErasedCallerService, "bodyWithoutErasedUsers">;
   now?: () => number;
 }
 
@@ -47,6 +49,7 @@ export class WebhookDeliveryRequestService {
 
   async requestDelivery({
     organizationId,
+    projectId,
     destinationId,
     message,
     source,
@@ -77,7 +80,10 @@ export class WebhookDeliveryRequestService {
         smallestUnit: "millisecond",
       }),
       schema_version: "1",
-      data: message.body,
+      data: await this.deps.erasedCallers.bodyWithoutErasedUsers({
+        projectId,
+        body: message.body,
+      }),
     };
     await this.deps.stream.flush({
       organizationId,

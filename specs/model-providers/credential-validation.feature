@@ -385,10 +385,18 @@ Feature: Credential Validation
     And I am not told the provider could not be reached
 
   @unit
-  Scenario: A private base URL refused by the outbound policy names the setting that allows it
-    Given the instance blocks local calls and a base URL that resolves to a private address
-    When validation runs
-    Then I am told an administrator can allow the host with ALLOWED_PROXY_HOSTS
+  Scenario: A refused base URL reads the same whatever the policy's reason
+    Given the instance blocks local calls
+    When validation runs for a base URL on a cloud provider domain, one resolving to a private address and one that does not resolve
+    Then each is refused with no reason attached
+    And each is told the same thing, naming ALLOWED_PROXY_HOSTS for a self-hosted administrator
+
+  @unit
+  Scenario: A base URL that is not an http or https address says so
+    Given a base URL that does not parse or is not http or https
+    When validation runs or the provider is saved
+    Then the answer says to use a full http or https address
+    And it does not blame the outbound policy, since the address is what was written
 
   @integration
   Scenario: A base URL refused by the outbound policy offers no Save anyway

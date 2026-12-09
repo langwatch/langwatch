@@ -5,7 +5,7 @@ Feature: Scenario Connector agent
 
   @integration
   Scenario: A connector agent is created through the agent REST API
-    Given a call block, a setup block, a teardown block, two secret names and a fixtures dataset
+    Given a call block, a setup block, a teardown block, two secret names and a fixture type
     When a connector agent is created through POST /api/v1/agents
     Then it answers 201 with type "connector" and the config as sent
     And a read of the agent answers the same config
@@ -42,12 +42,66 @@ Feature: Scenario Connector agent
 
   @unit
   Scenario: A connector config keeps every field it is saved with
-    Given a connector config with setup, call, teardown, secret names, a fixtures dataset and a timeout
+    Given a connector config with setup, call, teardown, secret names, fixture types and a timeout
     When it is parsed for the connector agent type
     Then every field is kept
 
+  # Fixture types (decision 2026-12-02, scenario params as fixtures): each schema's defaults are the
+  # factory that fills the fields a scenario leaves out. They replace the fixtures dataset.
+  Rule: Fixture types a connector declares
+
+    @unit
+    Scenario: A connector declares fixture entity types, each with a JSON Schema
+      Given a connector config declaring a "users" list type and a "project" single type
+      When it is parsed
+      Then both types are kept with their names, list flags, descriptions and schemas
+
+    @unit
+    Scenario: A fixture schema uses only the supported JSON Schema keywords
+      Given a fixture schema with a keyword outside type, description, default, enum, properties, required and items
+      And other schemas with properties on a non-object, items on a non-array, a required name they do not list, or more than 8 levels
+      When the config is parsed
+      Then it is refused
+
+    @unit
+    Scenario: A fixture schema's default fits its own schema
+      Given a fixture schema whose "role" default is a number where the schema says string
+      When the config is parsed
+      Then it is refused at that default
+
+    @unit
+    Scenario: A fixture type cannot share a name with a run parameter
+      Given a connector config declaring "users" as both a run parameter and a fixture type
+      When it is parsed
+      Then it is refused
+
+    @unit
+    Scenario: A connector declares at most 20 fixture types and 64 KiB of them
+      Given a connector config with 21 fixture types, or fixture types over 64 KiB together, or two of one name
+      When it is parsed
+      Then it is refused
+
+    @unit
+    Scenario: Filling a fixture copies at most 64 KiB of defaults
+      Given a fixture type whose nested list defaults multiply as they fill
+      When the config is parsed, or a fixture is filled from that type
+      Then it is refused once the copied defaults pass 64 KiB, before the fill is built
+
+    @unit
+    Scenario: A stored connector config with a fixtures dataset still parses and keeps it
+      Given a connector config stored with a fixturesDatasetId
+      When it is read
+      Then the fixturesDatasetId is kept, so a save writes it back unchanged
+
+    @unit
+    Scenario: A connector's declared fixture types are read per entry
+      Given a stored connector config with one readable fixture type, one unreadable, one repeated and one named like a run parameter
+      When its declared fixture types are read
+      Then only the readable one is returned
+      And an agent that is not a connector declares none
+
   # The editor (ADR-194 phase 2) sits behind the release_scenario_connector_steps flag, which runs
-  # check too; off by default.
+  # check too; on by default, kept as an operator's kill switch.
   Rule: The connector editor
 
     @integration
@@ -71,20 +125,48 @@ Feature: Scenario Connector agent
       And it offers no form and no save
 
     @integration
-    Scenario: A user writes a connector's blocks, picks its secrets and dataset, and creates it
-      Given a project with the secrets SHOP_ADMIN_KEY and OTHER_KEY and a dataset "Orders"
+    Scenario: A user writes a connector's blocks, picks its secrets and timeout, and creates it
+      Given a project with the secrets SHOP_ADMIN_KEY and OTHER_KEY
       When a user names a new connector, writes its call block, adds a setup and a teardown block
-      And picks SHOP_ADMIN_KEY, the "Orders" dataset and a 30 second timeout
+      And picks SHOP_ADMIN_KEY and a 30 second timeout
       And creates it
       Then a connector agent is created with that call, setup and teardown code
-      And it names only SHOP_ADMIN_KEY, the "Orders" dataset and a timeout of 30000 ms
+      And it names only SHOP_ADMIN_KEY and a timeout of 30000 ms
 
     @integration
     Scenario: Reopening a connector loads its saved config
-      Given a saved connector with setup, call and teardown code, a secret, a dataset and a timeout
+      Given a saved connector with setup, call and teardown code, a secret, a fixture type and a timeout
       When a user opens it from the Agents page
-      Then the editor shows each block's code, the picked secret, the dataset and the timeout
+      Then the editor shows each block's code, the picked secret, the fixture type and the timeout
       And saving it unchanged updates the agent with the same config
+
+    @integration
+    Scenario: A user declares a fixture type in the connector editor
+      Given a user writing a new connector
+      When they add a fixture type named "users", mark it a list, describe it and write its schema
+      And create the connector
+      Then the connector is created with that fixture type and its schema
+
+    @integration
+    Scenario: The connector editor offers no fixtures dataset, and a saved one is kept on save
+      Given a saved connector stored with a fixturesDatasetId
+      When a user opens it in the connector editor
+      Then the editor offers no fixtures dataset field
+      And saving it writes the fixturesDatasetId back unchanged
+
+    @integration
+    Scenario: An invalid fixture type schema shows its error on the row
+      Given a user adds a fixture type whose schema is not valid JSON, or lists properties on a non-object
+      When they save the connector
+      Then that fixture type's row shows the problem
+      And no agent is created
+
+    @unit
+    Scenario: The connector editor form keeps a saved connector's fixture types
+      Given a saved connector with fixture types
+      When its editor form is seeded from it and saved without touching them
+      Then the save writes the stored fixture types back unchanged
+      And edited rows save as checked fixture types, while a new connector with none saves no fixtureTypes key
 
     @unit
     Scenario: Reopening a connector whose saved config no longer parses keeps its blocks

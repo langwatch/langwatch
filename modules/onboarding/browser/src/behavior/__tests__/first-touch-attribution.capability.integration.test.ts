@@ -4,6 +4,7 @@
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { forgetFirstTouch } from "../attribution.ts";
 import { onboardingFirstTouchAttribution } from "../first-touch-attribution.capability.ts";
 
 function setUrl(search: string) {
@@ -12,7 +13,7 @@ function setUrl(search: string) {
 
 describe("onboardingFirstTouchAttribution", () => {
   beforeEach(() => {
-    window.sessionStorage.clear();
+    forgetFirstTouch();
     setUrl("");
   });
 
@@ -46,8 +47,14 @@ describe("onboardingFirstTouchAttribution", () => {
         });
       });
 
-      it("answers the stored referrer only when the current URL carries no campaign", () => {
-        window.sessionStorage.setItem("lw_attrib.referrer", "https://x.test/");
+      it("answers the held referrer only when the current URL carries no campaign", () => {
+        setUrl("");
+        Object.defineProperty(document, "referrer", {
+          configurable: true,
+          value: "https://x.test/",
+        });
+        renderHook(() => onboardingFirstTouchAttribution.useCapture());
+        Object.defineProperty(document, "referrer", { configurable: true, value: "" });
         setUrl("?ref=partner");
 
         expect(onboardingFirstTouchAttribution.eventProperties()).toEqual({
@@ -68,7 +75,6 @@ describe("onboardingFirstTouchAttribution", () => {
     beforeEach(() => {
       setUrl("?utm_source=linkedin&utm_campaign=launch");
       renderHook(() => onboardingFirstTouchAttribution.useCapture());
-      window.sessionStorage.removeItem("lw_attrib.referrer");
       setUrl(
         "?lw_referrer=https%3A%2F%2Fwww.linkedin.com%2Ffeed%3Fx%3D1&lw_did=019a7c2e-1b2c-7d3e-8f40-123456789abc",
       );

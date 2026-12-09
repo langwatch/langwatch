@@ -1,3 +1,4 @@
+import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { INSTANT_EVAL_RESULTS_CEILING } from "@langwatch/instant-eval-contract";
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
@@ -20,7 +21,10 @@ import {
   toEvalTraceResult,
   toRecalledEvalResult,
 } from "./clickhouse.eval-results.mapper.ts";
-import type { InstantEvalClickHouseResolver } from "./clickhouse.instant-eval-session.store.ts";
+import type {
+  InstantEvalClickHouseMember,
+  InstantEvalClickHouseResolver,
+} from "./clickhouse.instant-eval-session.store.ts";
 
 const TABLE_NAME = "eval_results" as const;
 
@@ -109,20 +113,49 @@ const TRACE_QUERY = `
       AND TraceId = {traceId:String}
       AND KeyVersion = {keyVersion:UInt16}
       AND Source != {monitor:String}
+      AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
     GROUP BY SpanId, QuestionHash, JudgedColumn
   )
   ORDER BY LatestJudgedAt DESC, SpanId, QuestionHash, JudgedColumn
   LIMIT ${INSTANT_EVAL_RESULTS_CEILING}`;
 
 export class ClickHouseEvalResultsRepository implements EvalResultsRepository {
-  private constructor(private readonly resolveClient: InstantEvalClickHouseResolver) {}
+  private constructor(
+    private readonly resolveClient: InstantEvalClickHouseResolver,
+    private readonly clickhouse: Pick<InstantEvalClickHouseMember, "command"> | undefined,
+  ) {}
 
   static create({
     resolveClient,
+    clickhouse,
   }: {
     resolveClient: InstantEvalClickHouseResolver;
+    /** The routing member, for statements that return no rows (the erasure's delete). */
+    clickhouse?: Pick<InstantEvalClickHouseMember, "command">;
   }): ClickHouseEvalResultsRepository {
-    return new ClickHouseEvalResultsRepository(resolveClient);
+    return new ClickHouseEvalResultsRepository(resolveClient, clickhouse);
+  }
+
+  /** Deletes every result of these traces, waiting for every replica (ADR-217). */
+  async eraseTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<void> {
+    if (traceIds.length === 0) return;
+    if (!this.clickhouse) {
+      throw new Error("The Instant Evals results repository was built without its writer");
+    }
+    await this.clickhouse.command({
+      tenantId,
+      table: TABLE_NAME,
+      kind: "write",
+      sql: `ALTER TABLE ${TABLE_NAME} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+      params: { tenantId, traceIds: [...traceIds] },
+      settings: { mutations_sync: 2 },
+    });
   }
 
   async insert(records: readonly EvalResultRecord[]): Promise<void> {
