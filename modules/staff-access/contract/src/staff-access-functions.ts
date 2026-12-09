@@ -40,8 +40,9 @@ export {
 export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
 export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
 export {
-  STAFF_ACCESS_METRIC_LABELS,
+  STAFF_ACCESS_METRICS,
   STAFF_ACCESS_OBSERVABILITY_LIMITS,
+  type StaffAccessMetric,
   type StaffAccessMetricName,
 } from "./staff-access-functions-observability.ts";
 export {
