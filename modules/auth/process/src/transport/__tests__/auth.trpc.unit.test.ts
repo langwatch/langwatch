@@ -53,6 +53,7 @@ const door: AuthApi = {
   offersPasskeys: () => false,
   offersTwoStepVerification: () => false,
   offersSignUpChallenge: () => false,
+  assertHumanCheckPassed: async () => {},
   getSignedInWith: () => unreached("getSignedInWith"),
   findDialableIdentityProviderOrigins: () => unreached("findDialableIdentityProviderOrigins"),
   findMountedSocialMethodIds: () => unreached("findMountedSocialMethodIds"),

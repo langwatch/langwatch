@@ -37,12 +37,23 @@ func TestVerify_ValidToken(t *testing.T) {
 
 func TestVerify_PreviousSecret(t *testing.T) {
 	current := "new-secret"
-	previous := "old-secret"
+	previous := "old-secret-long-enough-for-the-floor"
 	v := NewJWTVerifier(current, previous)
 
 	tokenStr := signToken(t, validClaims(), previous)
 
 	claims, err := v.Verify(tokenStr)
+	require.NoError(t, err)
+	assert.Equal(t, "user_123", claims["sub"])
+}
+
+func TestVerify_IgnoresPreviousSecretBelowTheFloor(t *testing.T) {
+	v := NewJWTVerifier("new-secret", "unset")
+
+	_, err := v.Verify(signToken(t, validClaims(), "unset"))
+	require.Error(t, err)
+
+	claims, err := v.Verify(signToken(t, validClaims(), "new-secret"))
 	require.NoError(t, err)
 	assert.Equal(t, "user_123", claims["sub"])
 }

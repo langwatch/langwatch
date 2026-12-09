@@ -21,11 +21,25 @@ describe("gateway server configuration", () => {
         publicUrl: undefined,
         publicBaseUrl: undefined,
         isSaas: false,
+        nodeEnvironment: void 0,
         allowLoopbackVoiceProviders: false,
         foldCacheTtlSeconds: 300,
         blockLocalHttpCalls: false,
         allowedProxyHosts: [],
+        configSealingPublicKey: undefined,
+        internalStrict: false,
       });
+    });
+  });
+
+  describe("given a deployment sets the sealing key and strict", () => {
+    it("reads the public key and turns strict on", () => {
+      expect(
+        read({
+          LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY: "a-public-key",
+          LW_GATEWAY_INTERNAL_STRICT: "true",
+        }),
+      ).toMatchObject({ configSealingPublicKey: "a-public-key", internalStrict: true });
     });
   });
 

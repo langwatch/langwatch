@@ -35,6 +35,7 @@ Anything else webhook needs belongs to another module and is reached through its
 | `gateway`     | `GatewayApi`       | [gateway](../gateway/README.md)               |
 | `projects`    | `ProjectApi`       | [project](../project/README.md)               |
 | `retention`   | `DataRetentionApi` | [data-retention](../data-retention/README.md) |
+| `traces`      | `TraceApi`         | [trace](../trace/README.md)                   |
 
 ## Who depends on webhook
 

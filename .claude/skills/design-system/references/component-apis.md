@@ -43,6 +43,10 @@ prop exists, so a restyle does not compile. Never assemble parts in a module.
 - Every drawer has an error boundary; popups (Popover, Menu, Select) portal into the drawer.
 - Sizes (maxima): sm 28rem, md 32rem, detail 38.5rem, lg 42rem, xl 56rem, wide 59.375rem,
   workspace 87.5rem, full. No arbitrary `maxWidth`.
+- `resizable` plus `widthKey` (opt-in, end placement): the reader drags or arrow-keys the left
+  edge between 360px and about 90vw, double-click resets to `size`, and the width is remembered
+  per `widthKey` in the signed-in reader's localStorage (the shell installs it with
+  `setDrawerWidthStorage`; forgotten at sign-out). Drawers without it keep their `size`.
 
 ## Dialog (`@langwatch/design-system/dialog`)
 

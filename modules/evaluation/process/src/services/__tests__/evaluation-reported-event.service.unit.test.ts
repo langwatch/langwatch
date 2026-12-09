@@ -5,6 +5,8 @@
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
+import { EvaluationErasedTraceService } from "../evaluation-erased-trace.service.ts";
 import { EvaluationReportedEventService } from "../evaluation-reported-event.service.ts";
 
 const RUN_TIME = 1_700_000_900_000;
@@ -24,7 +26,10 @@ function command(
   };
 }
 
-const service = EvaluationReportedEventService.create({ offload: async ({ inputs }) => inputs });
+const service = EvaluationReportedEventService.create({
+  inputsOffload: { offload: async ({ inputs }) => inputs },
+  erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
+});
 
 describe("EvaluationReportedEventService", () => {
   describe("given a monitor evaluation of a trace with a span end", () => {
