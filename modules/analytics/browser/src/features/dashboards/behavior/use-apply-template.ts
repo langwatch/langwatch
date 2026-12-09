@@ -4,6 +4,7 @@
  * description its job. As a new board's first edit it stores the board (AC162); Langy then
  * drafts the template's report, unsent (AC140). */
 
+import type { BoardTemplate } from "@langwatch/analytics-catalogue";
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { useState } from "react";
 
@@ -13,7 +14,6 @@ import { useLangyAsk } from "../langy/behavior/use-board-langy.ts";
 import { boardPromptDraft, boardSubject } from "../langy/model/board-langy.ts";
 import { isUntitledBoardName, templateBoardName } from "../model/boards.ts";
 import { widgetAdded } from "../model/dashboard-usage-events.ts";
-import type { BoardTemplate } from "../templates/index.ts";
 import { placeTemplateWidgets } from "./use-board-from-template.ts";
 import type { UnsavedBoard } from "./use-board-header-edits.ts";
 import { useBoardPeriod } from "./use-board-period.ts";

@@ -1,5 +1,6 @@
 import { useDrawer } from "@langwatch/browser-host/drawer";
 import { UiRouteOutlet } from "@langwatch/browser/route-objects";
+import { useCompanionDialogEndInset } from "@langwatch/design-system/dialog";
 import { setDrawerEndInset } from "@langwatch/design-system/drawer";
 import { Box } from "@langwatch/design-system/primitives";
 import { memo, type ReactNode, useEffect, useLayoutEffect } from "react";
@@ -103,13 +104,20 @@ function LangyShiftedRoot({ showLangy, children }: { showLangy: boolean; childre
   }, [dockWidthPx, setDockWidthPx]);
   const reservation = dockReservation({ shifted, shellClaimed });
   // Without a claiming shell (the Studio), a drawer still opens beside the docked panel,
-  // as on main. The panel drops to its default width beside a drawer, so yield that width.
+  // as on main. The panel drops to its default width beside a drawer, so yield that width;
+  // a companion dialog leaves the panel at its live width, so it yields that instead.
   const yieldsToDock = showLangy && isOpen && panelMode === "sidebar" && !shellClaimed;
+  const defaultInsetPx = SIDEBAR_PANEL_WIDTH + LANGY_DOCK_GAP + 8;
+  const endInsetPx = useCompanionDialogEndInset({
+    panelWidthPx: shifted ? dockWidthPx : SIDEBAR_PANEL_WIDTH,
+    panelInsetPx: shifted ? dockWidthPx + LANGY_DOCK_GAP + 8 : defaultInsetPx,
+    defaultInsetPx,
+  });
   useLayoutEffect(() => {
     if (!yieldsToDock) return;
-    setDrawerEndInset(SIDEBAR_PANEL_WIDTH + LANGY_DOCK_GAP + 8);
+    setDrawerEndInset(endInsetPx);
     return () => setDrawerEndInset(0);
-  }, [yieldsToDock]);
+  }, [yieldsToDock, endInsetPx]);
   // The box sits in the shell's page body and passes its flex height on,
   // or full-height pages (the prompt studio) collapse to their content.
   return (

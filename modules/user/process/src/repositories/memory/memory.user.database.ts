@@ -24,6 +24,8 @@ export type MemoryUserRow = {
   /** Set while a suspension holds the account (ADR-209). */
   suspensionHeldAt?: Instant | null;
   suspensionHeldBy?: string | null;
+  /** Who minted the account (`User.createdBy`); absent on rows seeded without it. */
+  createdBy?: string | null;
   lastHomePath: string | null;
   tracesExplorerTourDismissedAt: Instant | null;
   langyCodeAccessPreference?: string | null;

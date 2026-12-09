@@ -45,6 +45,8 @@ export interface AccountSuspensionRepository {
   findUnlifted(input: { userId: string }): Promise<AccountSuspensionRow[]>;
   /** The newest suspension of this person, lifted or not. */
   findNewest(input: { userId: string }): Promise<AccountSuspensionRow[]>;
+  /** Every suspension of this person, newest first, lifted or not. */
+  findForUser(input: { userId: string }): Promise<AccountSuspensionRow[]>;
   findById(input: { id: string }): Promise<AccountSuspensionRow[]>;
   findRecent(input: { limit: number }): Promise<AccountSuspensionRow[]>;
   /**

@@ -19,6 +19,7 @@ import type {
   UserCodeAccessPreference,
   UserAccountOnDomain,
   UserUsageCount,
+  InboxHolder,
 } from "@langwatch/user-contract";
 
 /**
@@ -88,6 +89,8 @@ export interface UserRepository {
   findByEmail(email: string): Promise<UserProfile[]>;
   /** Every account on this address, case aside, oldest first: rows stored before lower-casing. */
   findByEmailAnyCase(email: string): Promise<UserProfile[]>;
+  /** Accounts stored under any spelling of one inbox (`inboxOf`), oldest first. */
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]>;
   create(input: CreateUserInput): Promise<UserProfile>;
   /** The created fact for a row written outside these mints, stamped with its stored creation. */
   appendCreatedFact(id: string): Promise<void>;

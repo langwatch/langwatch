@@ -67,4 +67,8 @@ export class ExperimentRunStateStore implements FoldProjectionStore<ExperimentRu
 
     return { kind: "folded", state: projection.data as ExperimentRunStateData };
   }
+
+  async delete(aggregateId: string, context: ProjectionStoreContext): Promise<void> {
+    await this.repository.deleteProjection(aggregateId, { tenantId: context.tenantId });
+  }
 }

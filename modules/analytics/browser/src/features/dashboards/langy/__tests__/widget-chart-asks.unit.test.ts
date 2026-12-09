@@ -5,17 +5,20 @@
  * @see modules/dashboard/specs/dashboards-v2.feature
  */
 
-import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
-
-import { CATALOGUE_WIDGETS, catalogueWidgetActions } from "../../catalogue/index.ts";
-import { CATALOGUE_WIDGET_ACTIONS } from "../../catalogue/model/catalogue-widget-actions.ts";
 import {
-  boardSubject,
-  shownWidgetButtons,
+  CATALOGUE_WIDGET_ACTIONS,
+  CATALOGUE_WIDGETS,
+  catalogueWidgetActions,
   type WidgetAction,
   type WidgetButtonAction,
   type WidgetClickAction,
+} from "@langwatch/analytics-catalogue";
+import { Temporal } from "@langwatch/time";
+import { describe, expect, it } from "vitest";
+
+import {
+  boardSubject,
+  shownWidgetButtons,
   widgetActionDraft,
   widgetActionLabel,
   widgetChartDraft,

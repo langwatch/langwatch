@@ -110,6 +110,7 @@ Reusable framework decisions live with their packages:
 | [191](./191-capitalised-names-get-a-second-person-pass.md)                            | A name written in capitals gets a second person pass                                                                       | Proposed                  |
 | [192](./192-grok-as-a-natively-instrumented-coding-agent.md)                          | Grok is a natively instrumented coding agent, read from its own OTLP logs and metrics                                      | Proposed                  |
 | [193](./193-platform-calls-on-stored-credentials-report-usage.md)                     | Platform calls on stored credentials report their usage to the spend ledger                                                | Accepted                  |
+| [194](./194-scenario-agent-connector.md)                                              | Scenario Connector: a new agent type that LangWatch hosts                                                                  | Proposed                  |
 | [195](./195-outbound-proxy-in-the-egress-fence.md)                                    | The egress fence carries a request through the outbound proxy                                                              | Proposed                  |
 | [196](./196-vitest-transform-cache-is-shared-across-checkouts.md)                     | Vitest's transform cache is shared across checkouts                                                                        | Proposed                  |
 | [197](./197-routed-reads-are-sent-read-only-so-an-abandoned-read-stops.md)            | Routed reads are sent read-only, so an abandoned read stops                                                                | Proposed                  |
@@ -124,6 +125,7 @@ Reusable framework decisions live with their packages:
 | [209](./209-suspend-an-abusive-account-in-one-step.md)                                | Suspend an abusive account in one step, through each owner's API, and undo it                                              | Accepted                  |
 | [210](./210-credentials-record-their-lineage-and-stop-with-their-person.md)           | Credentials record their lineage and stop with the person they descend from                                                | Accepted                  |
 | [212](./212-one-cli-login-reaches-every-organization.md)                              | One CLI login reaches every organization, one key per organization following its owner                                     | Accepted                  |
+| [213](./213-the-pii-evaluator-runs-on-the-pii-redaction-model.md)                     | The PII evaluator and guardrail run only on the PII model, for paid organizations                                          | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

@@ -68,6 +68,7 @@ export function DateRangePicker<Key extends string>({
   onEndChange,
   onPresetSelect,
   onClear,
+  isAllTime = false,
   size = "sm",
   triggerVariant = "outline",
   placement = "bottom-end",
@@ -85,6 +86,11 @@ export function DateRangePicker<Key extends string>({
   onPresetSelect: (key: Key) => void;
   /** Offers an "All time" row that takes the range back off. */
   onClear?: () => void;
+  /**
+   * No range is applied: the "All time" row is the marked one, no preset is, and the custom
+   * fields stand empty rather than showing a range nothing filters by.
+   */
+  isAllTime?: boolean;
   size?: ButtonProps["size"];
   triggerVariant?: ButtonProps["variant"];
   placement?: DateRangePickerPlacement;
@@ -92,6 +98,7 @@ export function DateRangePicker<Key extends string>({
 }) {
   const { open, onOpen, onClose, setOpen } = useDisclosure();
   const hasCustomRange = Boolean(onStartChange && onEndChange);
+  const markedPresetKey = isAllTime ? undefined : activePresetKey;
 
   return (
     <Popover.Root
@@ -131,6 +138,9 @@ export function DateRangePicker<Key extends string>({
             >
               {onClear && (
                 <OptionItem
+                  aria-current={isAllTime ? "true" : undefined}
+                  data-selected={isAllTime ? "" : undefined}
+                  fontWeight={isAllTime ? "semibold" : undefined}
                   onClick={() => {
                     onClear();
                     onClose();
@@ -142,9 +152,9 @@ export function DateRangePicker<Key extends string>({
               {presets.map((preset) => (
                 <OptionItem
                   key={preset.key}
-                  aria-current={preset.key === activePresetKey ? "true" : undefined}
-                  data-selected={preset.key === activePresetKey ? "" : undefined}
-                  fontWeight={preset.key === activePresetKey ? "semibold" : undefined}
+                  aria-current={preset.key === markedPresetKey ? "true" : undefined}
+                  data-selected={preset.key === markedPresetKey ? "" : undefined}
+                  fontWeight={preset.key === markedPresetKey ? "semibold" : undefined}
                   onClick={() => {
                     onPresetSelect(preset.key);
                     onClose();
@@ -156,8 +166,8 @@ export function DateRangePicker<Key extends string>({
             </Stack>
             {onStartChange && onEndChange && (
               <DateRangeFields
-                startValue={startValue}
-                endValue={endValue}
+                startValue={isAllTime ? undefined : startValue}
+                endValue={isAllTime ? undefined : endValue}
                 onStartChange={onStartChange}
                 onEndChange={onEndChange}
               />

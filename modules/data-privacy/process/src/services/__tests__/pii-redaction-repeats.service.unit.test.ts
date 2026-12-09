@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  PII_REDACTION_REPEAT_MAX_CHARACTERS,
   PII_REDACTION_REPEAT_MIN_CHARACTERS,
   PiiRedactionRepeatsService,
 } from "../pii-redaction-repeats.service.ts";
@@ -82,6 +83,28 @@ describe("PiiRedactionRepeatsService", () => {
     isHeld({ repeats: refreshed });
     holdNewer({ repeats: refreshed, count: 100 });
     expect(isHeld({ repeats: refreshed })).toBe(true);
+  });
+
+  /** @scenario "A process holds at most 8,000,000 characters of masked text" */
+  it("drops the oldest texts once the masked texts held pass the character limit", () => {
+    const repeats = PiiRedactionRepeatsService.create({ now: () => 0 });
+    const text = (index: number) => `${index}`.padEnd(9_000, "f");
+    const hold = ({ index, characters }: { index: number; characters: number }) =>
+      repeats.remember({ scope: SCOPE, texts: [text(index)], cleared: ["m".repeat(characters)] });
+    const half = PII_REDACTION_REPEAT_MAX_CHARACTERS / 2;
+
+    hold({ index: 0, characters: half });
+    hold({ index: 1, characters: half });
+    // Held again and recalled: neither counts a text twice.
+    hold({ index: 1, characters: half });
+    expect([0, 1].map((index) => isHeld({ repeats, text: text(index) }))).toEqual([true, true]);
+
+    hold({ index: 2, characters: 1 });
+    expect([0, 1, 2].map((index) => isHeld({ repeats, text: text(index) }))).toEqual([
+      false,
+      true,
+      true,
+    ]);
   });
 
   /** @scenario "A held text is reused only in the same scope and for ten minutes" */

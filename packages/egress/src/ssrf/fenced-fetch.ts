@@ -13,6 +13,7 @@ import {
 
 import { type OutboundProxyConfig, resolveProxyForDestination } from "../proxy/outbound-proxy.ts";
 import { classify } from "./address.ts";
+import { EgressDestinationRefusedError } from "./destination-refusal.ts";
 import {
   redactUrlForLog,
   type SsrfUrlValidator,
@@ -168,9 +169,6 @@ function resolveAgentTimeouts(init: FencedFetchOptions | undefined): AgentTimeou
 /** Headers that belong to the origin they were written for, never carried to another. */
 const ORIGIN_BOUND_HEADERS = ["authorization", "cookie", "proxy-authorization", "host"];
 
-const METADATA_REFUSAL =
-  "This hostname resolves to a cloud metadata endpoint, which is not allowed for security reasons";
-
 /** The pinned address, or every address the system resolver gives, each one checked. */
 function resolveForConnect({
   hostname,
@@ -185,7 +183,7 @@ function resolveForConnect({
     if (addresses.length === 0)
       return done(new Error(`Could not resolve hostname: ${hostname}`), []);
     if (addresses.some(({ address }) => classify(address) === "metadata")) {
-      return done(new Error(METADATA_REFUSAL), []);
+      return done(new EgressDestinationRefusedError("metadata_endpoint"), []);
     }
     done(null, addresses);
   };
@@ -376,8 +374,10 @@ function failureFor({
   validated: SsrfValidationResult;
   proxy: URL | undefined;
 }): unknown {
+  if (err instanceof RedirectRefusedError || err instanceof EgressDestinationRefusedError) {
+    return err;
+  }
   if (
-    err instanceof RedirectRefusedError ||
     err instanceof OutboundProxyMisconfiguredError ||
     err instanceof OutboundProxyUnreachableError ||
     !(err instanceof Error)
@@ -385,6 +385,7 @@ function failureFor({
     return err;
   }
   const cause = (err as Error & { cause?: Error }).cause;
+  if (cause instanceof EgressDestinationRefusedError) return cause;
   if (proxy && isProxyFailure({ error: err, proxy })) {
     return new OutboundProxyUnreachableError({ proxy, detail: (cause ?? err).message });
   }

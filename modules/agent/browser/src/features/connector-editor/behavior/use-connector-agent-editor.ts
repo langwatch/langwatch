@@ -1,13 +1,9 @@
 import { useDrawer } from "@langwatch/browser-host/drawer";
-import { datasetClient } from "@langwatch/dataset-client";
 
 import { agentApi } from "../../../behavior/agent-api.ts";
 import type { AgentBrowser } from "../../../model/agent-client.ts";
 import { useAgentManagementHost } from "../../../model/agent-management-host.ts";
-import {
-  SCENARIO_CONNECTOR_FLAG_KEY,
-  type ConnectorDatasetOption,
-} from "../model/connector-form.ts";
+import { SCENARIO_CONNECTOR_FLAG_KEY } from "../model/connector-form.ts";
 import { useConnectorFormState } from "./use-connector-form-state.ts";
 import { useSaveConnectorAgent } from "./use-save-connector-agent.ts";
 
@@ -20,7 +16,6 @@ export type AgentConnectorEditorDrawerProps = {
 };
 
 const NO_NAMES: readonly string[] = [];
-const NO_DATASETS: readonly ConnectorDatasetOption[] = [];
 
 export function useConnectorAgentEditor(props: AgentConnectorEditorDrawerProps) {
   const host = useAgentManagementHost();
@@ -37,7 +32,6 @@ export function useConnectorAgentEditor(props: AgentConnectorEditorDrawerProps) 
     { enabled: Boolean(agentId) && canRead },
   );
   const secretsQuery = agentApi.secrets.list.useQuery({ projectId }, { enabled: canRead });
-  const datasetsQuery = datasetClient.dataset.getAll.useQuery({ projectId }, { enabled: canRead });
   const { form, change } = useConnectorFormState({ agent: agentQuery.data, agentId, isOpen });
   const saving = useSaveConnectorAgent({
     projectId,
@@ -73,8 +67,6 @@ export function useConnectorAgentEditor(props: AgentConnectorEditorDrawerProps) 
     form,
     change,
     projectSecretNames: secretsQuery.data?.map((secret) => secret.name) ?? NO_NAMES,
-    datasets:
-      datasetsQuery.data?.map((dataset) => ({ id: dataset.id, name: dataset.name })) ?? NO_DATASETS,
     isLoading: Boolean(agentId) && agentQuery.isLoading,
     readError,
     ...saving,

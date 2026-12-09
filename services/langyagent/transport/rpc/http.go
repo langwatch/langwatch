@@ -9,6 +9,7 @@ package rpc
 import (
 	"crypto/subtle"
 	"net/http"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -126,9 +127,14 @@ func requireInternalSecret(secrets []string, next http.Handler) http.Handler {
 	})
 }
 
-// acceptedSecrets lists the current secret, then the previous one when set.
+// minPreviousSecretLength is the shortest previous secret accepted; a shorter
+// one is a placeholder such as "unset", never a real key.
+const minPreviousSecretLength = 32
+
+// acceptedSecrets lists the current secret, then the previous one when set
+// and at least minPreviousSecretLength long.
 func acceptedSecrets(current, previous string) []string {
-	if previous == "" {
+	if len(strings.TrimSpace(previous)) < minPreviousSecretLength {
 		return []string{current}
 	}
 	return []string{current, previous}
