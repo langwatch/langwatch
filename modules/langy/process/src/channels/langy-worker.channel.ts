@@ -21,6 +21,8 @@ export type LangyWorkerProbeInput = {
   mirrorTier?: string;
   harness?: string;
   disabledSkillIds?: string[];
+  /** SHA-256 hex of the turn's gateway key, never the key: a replaced key recycles the worker. */
+  llmVirtualKeyHash?: string;
 };
 
 export type LangyWorkerWarmInput = {

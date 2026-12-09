@@ -58,6 +58,7 @@ export class LiveExperimentRepositories {
         resolveClient,
         tupleParam: (values) => ClickHouseExperimentRunRepository.tupleParam(values),
         telemetry,
+        erasureClient: clickhouse,
       }),
       runSizes: ClickHouseExperimentRunSizeRepository.create(clickhouse),
       dspySteps: ClickHouseExperimentDspyRepository.create({ resolveClient, telemetry }),
@@ -66,6 +67,7 @@ export class LiveExperimentRepositories {
         open: ({ defaultRetentionDays }) => {
           const cached = RedisExperimentRunProcessingRepository.create({
             resolveClient,
+            erasureClient: clickhouse,
             defaultRetentionDays,
             redis,
             foldCacheTtlSeconds: config.foldCacheTtlSeconds,

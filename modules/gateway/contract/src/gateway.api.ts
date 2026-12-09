@@ -94,6 +94,10 @@ import type {
 } from "./gateway.rows.ts";
 import type { VirtualKeyConfig } from "./virtual-key-config.ts";
 import type {
+  GatewayVirtualKeyProviderCredentialDto,
+  VirtualKeyProviderCredentialInput,
+} from "./virtual-key-provider-credential.ts";
+import type {
   VirtualKeyApiApplicableBudgetsInput,
   VirtualKeyBudgetInput,
 } from "./virtual-key.schemas.ts";
@@ -122,6 +126,7 @@ export type GatewayVirtualKeySnakeDto = {
   routing_policy_id: string | null;
   routing_mode: "none" | "fallback_all" | "policy";
   config: unknown;
+  provider_credential: GatewayVirtualKeyProviderCredentialDto | null;
   revision: string;
   created_at: string;
   updated_at: string;
@@ -164,6 +169,8 @@ export type GatewayVirtualKeyCreateCommand = Readonly<{
   config?: Partial<VirtualKeyConfig>;
   externalId?: string | null;
   metadata?: Record<string, string>;
+  /** The key's own provider credential: it then routes only to it. */
+  providerCredential?: VirtualKeyProviderCredentialInput;
   actorUserId: string;
   /** Anything other than USER marks the key product-managed. */
   purpose?: "USER" | "LANGY" | "CONNECT";
@@ -189,6 +196,8 @@ export type GatewayVirtualKeyUpdateCommand = Readonly<{
   config?: Partial<VirtualKeyConfig>;
   externalId?: string | null;
   metadata?: Record<string, string>;
+  /** Undefined leaves it alone; a value replaces it in place; null clears it. */
+  providerCredential?: VirtualKeyProviderCredentialInput | null;
 }>;
 
 /** One key addressed by id inside its organization, by the person asking. */
@@ -341,8 +350,12 @@ export type GatewayJwtClaimsInput = {
   principal_id: string | null;
   revision: string;
   notAfter?: Instant | null;
+  /** Ends the token alone, with no claim: the gateway re-resolves rather than ending the key. */
+  tokenNotAfter?: Instant | null;
   /** The hosted services of the license a CONNECT key runs under; absent otherwise. */
   connect_services?: string[];
+  /** A LangWatch API key's managed model key: it may call only the LangWatch models (ruling 2). */
+  langwatch_models_only?: boolean;
 };
 
 export type GatewaySignedJwt = { jwt: string; expiresAt: number };
@@ -627,16 +640,34 @@ export interface GatewayDispatchChainEntry {
   readonly provider: string;
 }
 
-/**
- * Which providers one virtual key dispatches to, in order, and why the others it reaches were
- * dropped, for staff investigation reads (ADR-202): ids, types and settings only, no secrets.
- */
 /** A key a project reaches, by id and creation time (epoch milliseconds), for staff paging. */
 export interface GatewayProjectKeyRef {
   id: string;
   createdAt: number;
 }
 
+/**
+ * One key's owner and lifecycle, for staff investigation reads (ADR-202): ids, states, times
+ * (epoch milliseconds) and scopes. Never its secret, hash, display prefix or config.
+ */
+export interface GatewayVirtualKeyOpsFacts {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly name: string;
+  readonly status: VirtualKeyStatus;
+  readonly purpose: VirtualKeyPurpose;
+  readonly createdAt: number;
+  readonly revokedAt: number | null;
+  readonly disabledAt: number | null;
+  readonly principalUserId: string | null;
+  readonly traceProjectId: string | null;
+  readonly scopes: readonly GatewayVirtualKeyScope[];
+}
+
+/**
+ * Which providers one virtual key dispatches to, in order, and why the others it reaches were
+ * dropped, for staff investigation reads (ADR-202): ids, types and settings only, no secrets.
+ */
 export interface GatewayKeyDispatchChain {
   readonly virtualKeyId: string;
   readonly traceProjectId: string | null;
@@ -902,6 +933,11 @@ export interface GatewayApi extends GatewayInternalProtocol {
   rotateVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayMintedVirtualKey>;
   revokeVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayVirtualKeyRecord>;
   /**
+   * Ends a product-managed key for the feature that minted it, which `revokeVirtualKey` refuses.
+   * A key that is not product-managed or already gone is left alone, so it is safe to repeat.
+   */
+  revokeManagedVirtualKey(input: GatewayVirtualKeyCommand): Promise<void>;
+  /**
    * Suspension (ADR-209): every unrevoked key of the organization, product-managed ones too,
    * each through `revokeVirtualKey`'s path. Answers how many this call revoked; a rerun, 0.
    */
@@ -937,6 +973,8 @@ export interface GatewayApi extends GatewayInternalProtocol {
     traceProjectId?: string | null;
     guardrailAttachments?: unknown;
     callerProjectId?: string;
+    /** The key carries its own provider credential, which needs provider manage. */
+    setsProviderCredential?: boolean;
   }): Promise<void>;
   /**
    * The update pre-flight: standing on the key, plus manage on any new scope.
@@ -950,6 +988,8 @@ export interface GatewayApi extends GatewayInternalProtocol {
     scopes?: readonly GatewayVirtualKeyScope[];
     traceProjectId?: string | null;
     guardrailAttachments?: unknown;
+    /** The update sets, replaces or clears the key's own provider credential. */
+    setsProviderCredential?: boolean;
   }): Promise<GatewayVirtualKeyRecord>;
   /** One permission on one of the key's existing scopes, over the same read. */
   authorizeVirtualKeyOperation(input: {
@@ -1114,6 +1154,11 @@ export interface GatewayApi extends GatewayInternalProtocol {
     organizationId: string;
     projectId: string;
   }): Promise<GatewayProjectKeyRef[]>;
+  /**
+   * Staff investigation reads (ADR-202): the keys among these ids in any organization, oldest
+   * first. An id no key has is left out.
+   */
+  findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]>;
   /** One user's principal-scope ledger totals and most-used model (main's personal usage). */
   getPrincipalSpendSummary(input: {
     projectId: string;

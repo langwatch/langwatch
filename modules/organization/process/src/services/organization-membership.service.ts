@@ -43,6 +43,7 @@ import { OrganizationMemberRoleService } from "./organization-member-role.servic
 import { OrganizationMemberSeatService } from "./organization-member-seat.service.ts";
 import {
   OrganizationProvisioningService,
+  type OrganizationCompanyNameCheck,
   type OrganizationCreationNotice,
 } from "./organization-provisioning.service.ts";
 import type {
@@ -76,12 +77,10 @@ type OrganizationMembershipDependencies = {
   seatHolds: SeatHoldService;
   /** Seat requests, closed once the person holds a full seat or leaves (seat-requests.feature). */
   seatRequests: Pick<SeatRequestRepository, "findForUser" | "resolve" | "settleSeat">;
+  companyNames?: OrganizationCompanyNameCheck;
 };
 
-/**
- * The membership, provisioning and audit operations, over one repository and
- * four ports.
- */
+/** The membership, provisioning and audit operations, over one repository and four ports. */
 export class OrganizationMembershipService {
   static readonly enrichTeamWithGrants = enrichTeamWithGrants;
 

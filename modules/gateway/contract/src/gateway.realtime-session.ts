@@ -21,4 +21,6 @@ export interface GatewayRealtimeSessionRecord {
   endUserId?: string | null;
   lastReportAt?: Instant | null;
   reportCount?: number;
+  /** Its trace was deleted forever: spend confirmed from then on names no end user. */
+  erasurePending?: boolean;
 }

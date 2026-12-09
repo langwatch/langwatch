@@ -184,6 +184,28 @@ func TestConnectedAgentRetriesABusyAgentThenRecordsTheInstance(t *testing.T) {
 	assert.Equal(t, &Instance{Hostname: "box"}, agent.ServedInstance())
 }
 
+// @scenario "The Go runner sends a connected agent's fixtures in run.fixtures"
+func TestConnectedAgentSendsFixturesInRunAndScalarsInParams(t *testing.T) {
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body = string(raw)
+		_, _ = w.Write([]byte(`{"output":"done","instance":{"hostname":"box","label":null}}`))
+	}))
+	defer srv.Close()
+	parsed, err := jsjson.Parse([]byte(`{"loyalty_tier":"gold","customers":[{"name":"Anna"}],"project":{}}`))
+	require.NoError(t, err)
+	parameters, ok := parsed.(*jsjson.Object)
+	require.True(t, ok)
+	agent := NewConnectedAgent(ConnectedAgentData{AgentID: "ag", Endpoint: srv.URL, TimeoutMs: 1000},
+		ConnectedAgentOptions{ProjectAPIKey: "k", Parameters: parameters})
+
+	_, err = agent.Call(context.Background(), userTurn("t", "go"))
+	require.NoError(t, err)
+	assert.Contains(t, body, `"params":{"loyalty_tier":"gold"}`)
+	assert.Contains(t, body, `"run":{"fixtures":{"customers":[{"name":"Anna"}],"project":{}}}`)
+}
+
 func TestConnectedAgentNamesTheRelaysCode(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)

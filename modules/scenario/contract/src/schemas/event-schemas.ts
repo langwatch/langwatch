@@ -6,6 +6,7 @@ import { EventType } from "@ag-ui/core";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { scenarioRunHooksSchema } from "../features/execution/scenario-hooks.ts";
 import { runActorLabelSchema } from "../features/run/run-actor.ts";
 import { ScenarioEventType, ScenarioRunStatus, Verdict } from "../features/run/scenario-run.ts";
 import { scenarioCriterionResultSchema } from "../scenario-criterion-result.ts";
@@ -491,6 +492,22 @@ export const scenarioToolCallEndSchema: ScenarioToolCallEndSchema =
   scenarioToolCallEndSchemaDefinition;
 
 /**
+ * A run's setup and teardown, reported by a test runner; a resend for the same run replaces
+ * the earlier record, as on the platform path.
+ * @see modules/scenario/specs/scenario-run-hooks.feature
+ */
+const scenarioHooksRecordedSchemaDefinition = z.object({
+  ...baseScenarioEventSchema.shape,
+  type: z.literal(ScenarioEventType.HOOKS_RECORDED),
+  hooks: scenarioRunHooksSchema,
+});
+export interface ScenarioHooksRecordedSchema extends Named<
+  typeof scenarioHooksRecordedSchemaDefinition
+> {}
+export const scenarioHooksRecordedSchema: ScenarioHooksRecordedSchema =
+  scenarioHooksRecordedSchemaDefinition;
+
+/**
  * Scenario Event Union Schema
  * Discriminated union of all possible scenario event types.
  * Enables type-safe handling of different event types based on the 'type' field.
@@ -505,6 +522,7 @@ const scenarioEventSchemaDefinition = z.discriminatedUnion("type", [
   scenarioToolCallStartSchema,
   scenarioToolCallArgsSchema,
   scenarioToolCallEndSchema,
+  scenarioHooksRecordedSchema,
 ]);
 export interface ScenarioEventSchema extends Named<typeof scenarioEventSchemaDefinition> {}
 export const scenarioEventSchema: ScenarioEventSchema = scenarioEventSchemaDefinition;

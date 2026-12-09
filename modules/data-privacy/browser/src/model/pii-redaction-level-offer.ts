@@ -11,7 +11,6 @@ import type {
 } from "@langwatch/data-privacy-contract";
 import {
   PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
-  PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS,
   PII_REDACTION_NANO_USD_PER_CHARACTER,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { GROWTH_USAGE_EUR_PER_USD } from "@langwatch/enterprise-billing-contract";
@@ -69,14 +68,14 @@ export function strictFreeNote({ licensed }: { licensed: boolean }): string {
 const STRICT_SPLIT_NOTE = `A span over ${PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-US")} characters is sent to the model in several parts`;
 
 /**
- * When a span falls back, by the limit the process routes by: the split one where it splits, and
- * how a split span is billed unless Strict is included.
+ * When a span falls back: where it is not split, also over the limit the process routes by. Where
+ * it is, no length does, and the note says how a split span is billed unless Strict is included.
  */
 export function strictFallbackNote({ split, free = false }: { split: boolean; free?: boolean }) {
-  const limit = split
-    ? PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS
-    : PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS;
-  const note = `If the model is unavailable or a span's text is over ${limit.toLocaleString("en-US")} characters in total, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP.`;
+  const when = split
+    ? "If the model cannot answer a span"
+    : `If the model is unavailable or a span's text is over ${PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-US")} characters in total`;
+  const note = `${when}, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP.`;
   if (!split) return note;
   return free
     ? `${note} ${STRICT_SPLIT_NOTE}.`

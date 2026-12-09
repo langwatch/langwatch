@@ -23,6 +23,7 @@ import {
   parseRunMetadata,
 } from "../../rules/run-metadata.rules.ts";
 import { evaluationsToColumns } from "../../rules/simulation-evaluation-columns.rules.ts";
+import { readShownRun } from "../../rules/simulation-removed-traces.rules.ts";
 import {
   FAILED_STATUS_VALUES,
   MAX_CODE_SCENARIOS,
@@ -318,9 +319,11 @@ export class MemoryResultAtomsRepository extends ResultAtomsRepository {
     const setIds = filter.scenarioSetIds?.length
       ? new Set(filter.scenarioSetIds.flatMap((setId) => expandSetIdFilter(setId)))
       : null;
+    const removedTraceIds = runs.removedTraceIdsOf(filter.projectId);
     return runs
       .findForTenants({ tenantIds: [filter.projectId] })
       .filter((projection) => projection.data.ArchivedAt == null)
+      .filter(({ data }) => !readShownRun({ run: data, removedTraceIds }).isHidden)
       .map(toScopedAtom)
       .filter((atom) => inStableScope({ atom, setIds }) && inVolatileScope({ atom, filter }));
   }

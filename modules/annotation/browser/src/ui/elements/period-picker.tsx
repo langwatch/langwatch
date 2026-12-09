@@ -20,6 +20,7 @@ export function PeriodPicker({
   period,
   mode,
   label,
+  isAllTime = false,
   setPeriod,
   setRelativePeriod,
   clearPeriod,
@@ -32,6 +33,11 @@ export function PeriodPicker({
    * applying.
    */
   label?: string;
+  /**
+   * No range is applied yet: the trigger reads "All time" and the open list marks "All time",
+   * not the preset `period` happens to match. `period` is then only where an edit starts from.
+   */
+  isAllTime?: boolean;
   setPeriod: (startDate: AnnotationPeriodMoment, endDate: AnnotationPeriodMoment) => void;
   setRelativePeriod: (presetKey: AnnotationPeriodPresetKey) => void;
   /**
@@ -52,12 +58,16 @@ export function PeriodPicker({
       startValue={format(startDate, "yyyy-MM-dd'T'HH:mm")}
       endValue={format(endDate, "yyyy-MM-dd'T'HH:mm")}
       triggerLabel={
-        label ?? preset?.label ?? `${format(startDate, "MMM d")} - ${format(endDate, "MMM d")}`
+        label ??
+        (isAllTime ? "All time" : undefined) ??
+        preset?.label ??
+        `${format(startDate, "MMM d")} - ${format(endDate, "MMM d")}`
       }
       onStartChange={(text) => setPeriod(toDate(toZonedDateTime(text)), endDate)}
       onEndChange={(text) => setPeriod(startDate, toDate(toZonedDateTime(text)))}
       onPresetSelect={setRelativePeriod}
       onClear={clearPeriod}
+      isAllTime={isAllTime}
     />
   );
 }

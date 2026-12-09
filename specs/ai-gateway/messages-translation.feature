@@ -50,6 +50,14 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     And no Anthropic-shaped bytes are sent to the provider
 
   @bdd @messages-translation @unit
+  Scenario: A custom endpoint never receives parameters only Anthropic understands
+    Given a Claude Code request that carries context_management
+    When it is translated for an OpenAI-compatible endpoint
+    Then the outgoing request has no context_management
+    And the parameters the endpoint may understand are kept
+    And a provider that hosts Claude models still receives context_management
+
+  @bdd @messages-translation @unit
   Scenario: Providers that host Anthropic models but expose a different API are translated
     Given the virtual key resolves to a provider that serves Anthropic models over its own protocol
     When the gateway builds the dispatch for the request

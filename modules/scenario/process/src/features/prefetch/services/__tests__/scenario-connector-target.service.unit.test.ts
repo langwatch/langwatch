@@ -1,11 +1,10 @@
 /**
  * What a connector agent's run carries to its child (ADR-194): the blocks, only the named secrets,
- * the fixture rows, or the refusal every block fails with.
+ * or the refusal every block fails with.
  * @vitest-environment node
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 import { AgentNotFoundError, type Agent, type AgentApi } from "@langwatch/agent-contract";
-import type { DatasetApi, DatasetPage } from "@langwatch/dataset-contract";
 import { type FeatureFlagApi, SCENARIO_CONNECTOR_FLAG_KEY } from "@langwatch/feature-flag-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { SecretApi } from "@langwatch/secret-contract";
@@ -35,53 +34,17 @@ function connectorAgent(
   };
 }
 
-/** One page of a dataset holding `entries`, as the dataset API answers it. */
-function pageOf({
-  entries,
-  page,
-  limit,
-}: {
-  entries: Record<string, unknown>[];
-  page: number;
-  limit: number;
-}): DatasetPage {
-  const start = (page - 1) * limit;
-  return {
-    id: "dataset_1",
-    name: "Fixtures",
-    columnTypes: [],
-    datasetRecords: entries.slice(start, start + limit).map((entry, index) => ({
-      id: `record_${start + index}`,
-      datasetId: "dataset_1",
-      projectId: PROJECT_ID,
-      entry,
-      createdAt: new Date(0),
-      updatedAt: new Date(0),
-    })),
-    count: entries.length,
-    page,
-    limit,
-    totalPages: Math.ceil(entries.length / limit),
-  };
-}
-
 function serviceWith({
   agent = connectorAgent(),
   released = true,
   projectSecrets = {},
-  dataset = null,
 }: {
   agent?: Agent | "missing";
   /** "organization" answers on only for a context naming the project's organisation. */
   released?: boolean | "unreadable" | "organization";
   projectSecrets?: Record<string, string>;
-  /** The dataset's rows, or null when it no longer exists. */
-  dataset?: Record<string, unknown>[] | null;
 }) {
-  const reads = {
-    secretNames: [] as string[][],
-    datasets: [] as { slugOrId: string; page?: number }[],
-  };
+  const reads = { secretNames: [] as string[][] };
   const agents: Pick<AgentApi, "getById"> = {
     getById: async () => {
       if (agent === "missing") throw new AgentNotFoundError("agent-1");
@@ -94,12 +57,6 @@ function serviceWith({
       return Object.fromEntries(
         Object.entries(projectSecrets).filter(([name]) => names.includes(name)),
       );
-    },
-  };
-  const datasets: Pick<DatasetApi, "findDatasetPage"> = {
-    findDatasetPage: async ({ slugOrId, page = 1, limit = 50 }) => {
-      reads.datasets.push({ slugOrId, page });
-      return dataset ? pageOf({ entries: dataset, page, limit }) : null;
     },
   };
   const featureFlags: Pick<FeatureFlagApi, "isEnabled"> = {
@@ -122,7 +79,6 @@ function serviceWith({
   const service = ScenarioConnectorTargetService.create({
     agents,
     secrets,
-    datasets,
     featureFlags,
     projects,
   });
@@ -189,21 +145,19 @@ describe("ScenarioConnectorTargetService", () => {
     });
   });
 
-  describe("given a project without the release flag", () => {
-    /** @scenario "Without the release flag a connector agent runs no block and is not scored" */
-    it("carries the refusal and reads no secret and no fixture row", async () => {
+  describe("given the release flag switched off for the project", () => {
+    /** @scenario "With the release flag switched off a connector agent runs no block and is not scored" */
+    it("carries the refusal and reads no secret", async () => {
       const { read, reads } = serviceWith({
         released: false,
-        agent: connectorAgent({ secretNames: ["SHOP_ADMIN_KEY"], fixturesDatasetId: "dataset_1" }),
+        agent: connectorAgent({ secretNames: ["SHOP_ADMIN_KEY"] }),
         projectSecrets: { SHOP_ADMIN_KEY: "admin-value" },
-        dataset: [{ persona: "gold" }],
       });
 
       const data = await read();
 
       expect(data).toMatchObject({ refusal: NOT_RELEASED, secrets: {} });
-      expect(data).not.toHaveProperty("rows");
-      expect(reads).toEqual({ secretNames: [], datasets: [] });
+      expect(reads).toEqual({ secretNames: [] });
     });
 
     it("reads an unreadable flag as off", async () => {
@@ -242,67 +196,14 @@ describe("ScenarioConnectorTargetService", () => {
     });
   });
 
-  describe("given a fixtures dataset", () => {
-    /** @scenario "Every connector block gets the run, the parameters, the fixture rows and its idempotency key" */
-    it("carries its rows", async () => {
-      const rows = [{ persona: "gold" }, { persona: "basic" }];
-      const { read } = serviceWith({
-        agent: connectorAgent({ fixturesDatasetId: "dataset_1" }),
-        dataset: rows,
-      });
-
-      await expect(read()).resolves.toMatchObject({ rows });
-    });
-
-    it("reads every page of a dataset larger than one page", async () => {
-      const rows = Array.from({ length: 250 }, (_, index) => ({ index }));
-      const { read, reads } = serviceWith({
-        agent: connectorAgent({ fixturesDatasetId: "dataset_1" }),
-        dataset: rows,
-      });
-
-      await expect(read()).resolves.toMatchObject({ rows });
-      expect(reads.datasets.map(({ page }) => page)).toEqual([1, 2, 3]);
-    });
-
-    /** @scenario "A connector agent whose fixtures are over 64 KiB fails setup before any block runs" */
-    it("carries a refusal naming the cap when the rows are over 64 KiB", async () => {
-      const { read } = serviceWith({
-        agent: connectorAgent({ fixturesDatasetId: "dataset_1" }),
-        dataset: [{ text: "x".repeat(64 * 1024) }],
-      });
+  describe("given a connector saved with a fixtures dataset", () => {
+    it("ignores the deprecated dataset and carries no fixture rows", async () => {
+      const { read } = serviceWith({ agent: connectorAgent({ fixturesDatasetId: "dataset_1" }) });
 
       const data = await read();
 
-      expect(data?.refusal).toContain("64 KiB");
       expect(data).not.toHaveProperty("rows");
-    });
-
-    /** @scenario "Fixtures over 64 KiB are refused without loading the rest of the dataset" */
-    it("refuses on the first page that passes the cap and reads no later page", async () => {
-      const rows = Array.from({ length: 300 }, (_, index) => ({ index, text: "x".repeat(1024) }));
-      const { read, reads } = serviceWith({
-        agent: connectorAgent({ fixturesDatasetId: "dataset_1" }),
-        dataset: rows,
-      });
-
-      const data = await read();
-
-      expect(data?.refusal).toContain("64 KiB");
-      expect(data).not.toHaveProperty("rows");
-      expect(reads.datasets.map(({ page }) => page)).toEqual([1]);
-    });
-
-    /** @scenario "A connector agent whose fixtures dataset was deleted fails setup before any block runs" */
-    it("carries a refusal saying the dataset no longer exists", async () => {
-      const { read } = serviceWith({
-        agent: connectorAgent({ fixturesDatasetId: "dataset_gone" }),
-        dataset: null,
-      });
-
-      await expect(read()).resolves.toMatchObject({
-        refusal: "The connector's fixtures dataset no longer exists.",
-      });
+      expect(data).not.toHaveProperty("refusal");
     });
   });
 

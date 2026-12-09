@@ -282,7 +282,7 @@ Feature: Buying seats
       And the invitation for "qux@acme.example" is refused
       When I choose "Pay €24.17"
       Then the subscription is changed to 4 seats
-      And I am told the invites could not be sent
+      And I am told the seats were bought but the invites could not be sent
       And I am not told the seat was added with an invite sent
       And the confirm closes and Manage seats stays open
 

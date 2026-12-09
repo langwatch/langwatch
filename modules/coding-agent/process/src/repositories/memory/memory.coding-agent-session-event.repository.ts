@@ -1,7 +1,8 @@
-import type {
-  CodingAgentSessionCursor,
-  CodingAgentSessionEvent,
-  CodingAgentSessionEventRecord,
+import {
+  ATTRIBUTE_DECLARATION_EVENT_KINDS,
+  type CodingAgentSessionCursor,
+  type CodingAgentSessionEvent,
+  type CodingAgentSessionEventRecord,
 } from "@langwatch/coding-agent-contract";
 
 import {
@@ -41,9 +42,18 @@ export class MemoryCodingAgentSessionEventRepository extends CodingAgentSessionE
     cursor?: CodingAgentSessionCursor;
     limit: number;
   }): Promise<{ events: CodingAgentSessionEvent[]; nextCursor: CodingAgentSessionCursor | null }> {
+    const holdsRemovedTrace = this.memory
+      .mappedTraceIdsOf(input)
+      .some((traceId) => this.memory.isRemovedTrace({ tenantId: input.tenantId, traceId }));
     const matching = this.memory.sessionEvents
       .filter((held) => held.tenantId === input.tenantId && held.sessionId === input.sessionId)
-      .filter((held) => !input.kinds || input.kinds.includes(held.eventKind))
+      .filter((held) => !this.memory.isRemovedTrace(held))
+      .filter((held) => held.traceId !== "" || !holdsRemovedTrace)
+      .filter((held) =>
+        input.kinds
+          ? input.kinds.includes(held.eventKind)
+          : !ATTRIBUTE_DECLARATION_EVENT_KINDS.includes(held.eventKind),
+      )
       .filter(
         (held) =>
           !input.occurredAt ||
@@ -132,6 +142,7 @@ function asEvent(record: CodingAgentSessionEventRecord): CodingAgentSessionEvent
     accountUsageResetsAtMs: _accountUsageResetsAtMs,
     accountUsageReadAtMs: _accountUsageReadAtMs,
     accountLimitedUntilMs: _accountLimitedUntilMs,
+    attributes: _attributes,
     ...event
   } = record;
   return event;

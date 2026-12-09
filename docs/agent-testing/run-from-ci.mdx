@@ -145,7 +145,7 @@ curl -X POST "https://app.langwatch.ai/api/v1/test-suites/suite_abc123/run" \
   }'
 ```
 
-`runParameters` are merged over the run-level `parameters`, and the target wins. Use `parameters` for what every target shares, such as a fixture id or a tenant, and `runParameters` for what differs between the targets.
+`runParameters` are merged over the run-level `parameters`, and the target wins. Use `parameters` for what every target shares, such as a tenant or a region, and `runParameters` for what differs between the targets.
 
 ## Poll the batch
 
@@ -186,7 +186,7 @@ The same asynchronous creation makes the first read answer `404`. The batch beco
 
 Every other status stops the job at once. A wrong token answers `401` and a failed read answers `5xx`, and a loop that polls through them reports a batch timeout thirty minutes later for a fault that was clear on the first read.
 
-Exit the CI job nonzero when `failCount` is above zero **or** `stalledCount` is above zero. A stalled run settles without passing, so it counts in `settledCount` but not in `failCount`, and a job that reads `failCount` alone reports success for a batch that never finished its work. Open the batch in the platform for the run details.
+Exit the CI job nonzero unless `passCount` equals `totalCount`. A stalled run, and a **Not scored** run whose setup failed, settle without passing: they count in `settledCount` but not in `failCount`, so a job that reads `failCount` alone reports success for a batch that never finished its work. Open the batch in the platform for the run details.
 
 ```bash
 # Poll until the batch is complete, then set the exit code.
@@ -202,7 +202,7 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
     200)
       if [ "$(printf '%s' "$summary" | jq '.isComplete')" = "true" ] \
         && [ "$(printf '%s' "$summary" | jq ".totalCount >= ${JOB_COUNT}")" = "true" ]; then
-        printf '%s' "$summary" | jq -e '.failCount == 0 and .stalledCount == 0'
+        printf '%s' "$summary" | jq -e '.passCount == .totalCount'
         exit $?
       fi
       ;;
