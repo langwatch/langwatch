@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
@@ -26,10 +27,16 @@ type ClientOptions struct {
 	HTTPClient        *http.Client
 	Logger            *zap.Logger
 	GuardrailTimeouts GuardrailTimeouts
+	// SealingKeys opens sealed answers; nil holds none.
+	SealingKeys *SealingKeys
 	// UserAgent is the value sent in the User-Agent header on every outbound
 	// request to the control plane. Typically "langwatch-aigateway/<version>".
 	UserAgent string
 }
+
+// The control plane stops each guardrail itself, the longest at 15 s; waiting a
+// second more lets its limit and the guardrail's failure mode decide (ADR-213).
+const guardrailCheckTimeout = 16 * time.Second
 
 // GuardrailTimeouts configures per-direction budgets for guardrail evaluation.
 type GuardrailTimeouts struct {
@@ -49,6 +56,8 @@ type Client struct {
 	pollClient        *http.Client
 	logger            *zap.Logger
 	guardrailTimeouts GuardrailTimeouts
+	sealingKeys       *SealingKeys
+	sealingOffer      string
 }
 
 // NewClient creates a control plane client with the given options.
@@ -67,10 +76,10 @@ func NewClient(opts ClientOptions) *Client {
 		opts.Logger = zap.NewNop()
 	}
 	if opts.GuardrailTimeouts.Pre == 0 {
-		opts.GuardrailTimeouts.Pre = 5 * time.Second
+		opts.GuardrailTimeouts.Pre = guardrailCheckTimeout
 	}
 	if opts.GuardrailTimeouts.Post == 0 {
-		opts.GuardrailTimeouts.Post = 5 * time.Second
+		opts.GuardrailTimeouts.Post = guardrailCheckTimeout
 	}
 	if opts.GuardrailTimeouts.StreamChunk == 0 {
 		opts.GuardrailTimeouts.StreamChunk = 50 * time.Millisecond
@@ -96,6 +105,8 @@ func NewClient(opts ClientOptions) *Client {
 		pollClient:        pollClient,
 		logger:            opts.Logger,
 		guardrailTimeouts: opts.GuardrailTimeouts,
+		sealingKeys:       opts.SealingKeys,
+		sealingOffer:      strings.Join(opts.SealingKeys.IDs(), ","),
 	}
 }
 
@@ -118,6 +129,14 @@ func forbiddenKeyRefusal(ctx context.Context, respBody []byte) error {
 	case "virtual_key_disabled":
 		return herr.New(ctx, domain.ErrKeyDisabled, herr.M{
 			"message": domain.KeyDisabledMessage,
+		})
+	case "permission_denied":
+		return herr.New(ctx, domain.ErrPermissionDenied, herr.M{
+			"message": "this key does not hold the permission the call needs",
+		})
+	case "project_required":
+		return herr.New(ctx, domain.ErrProjectRequired, herr.M{
+			"message": "this API key reaches more than one project; use a key bound to one project",
 		})
 	case "virtual_key_expired":
 		return herr.New(ctx, domain.ErrKeyExpired, herr.M{
@@ -377,6 +396,10 @@ func (c *Client) FetchConfig(ctx context.Context, vkID, ifNoneMatch string) (dom
 		return domain.ConfigFetchResult{}, fmt.Errorf("config fetch body: %w", readErr)
 	}
 
+	body, err = c.sealingKeys.unsealAnswer(body, vkID)
+	if err != nil {
+		return domain.ConfigFetchResult{}, fmt.Errorf("config fetch: %w", err)
+	}
 	var wire configWire
 	if err := json.Unmarshal(body, &wire); err != nil {
 		return domain.ConfigFetchResult{}, err
@@ -489,6 +512,9 @@ type Claims struct {
 	// nothing else, so an absent claim stays nil and a license entitled to
 	// nothing decodes to an empty non-nil slice.
 	ConnectServices []string
+	// LangWatchModelsOnly is the langwatch_models_only claim: the key reaches
+	// LangWatch's own models and nothing else.
+	LangWatchModelsOnly bool
 }
 
 func extractClaims(m map[string]any) *Claims {
@@ -517,6 +543,9 @@ func extractClaims(m map[string]any) *Claims {
 	if v, ok := m["connect_services"].([]any); ok {
 		c.ConnectServices = connectServicesClaim(v)
 	}
+	if v, ok := m["langwatch_models_only"].(bool); ok {
+		c.LangWatchModelsOnly = v
+	}
 	return c
 }
 
@@ -541,6 +570,8 @@ func claimsToBundle(c *Claims) *domain.Bundle {
 		OrganizationID:  c.OrganizationID,
 		ExpiresAt:       time.Unix(c.ExpiresAt, 0),
 		ConnectServices: c.ConnectServices,
+
+		LangWatchModelsOnly: c.LangWatchModelsOnly,
 	}
 	// A zero claim stays the zero time rather than becoming 1970, which every
 	// clock comparison would read as an expired key.
@@ -557,6 +588,9 @@ func claimsToBundle(c *Claims) *domain.Bundle {
 func (c *Client) setCommonHeaders(req *http.Request) {
 	if c.userAgent != "" {
 		req.Header.Set("User-Agent", c.userAgent)
+	}
+	if c.sealingOffer != "" {
+		req.Header.Set(sealingKeysHdr, c.sealingOffer)
 	}
 }
 
@@ -595,6 +629,12 @@ func (c *Client) RefreshCodexToken(ctx context.Context, providerRowID string) (s
 			"body":        string(snippet),
 		})
 	}
+	body, err = c.sealingKeys.unsealAnswer(body, providerRowID)
+	if err != nil {
+		return "", "", herr.New(ctx, domain.ErrAuthUpstream, herr.M{
+			"reason": "codex refresh: sealed answer did not open",
+		}, err)
+	}
 	var parsed struct {
 		AccessToken string `json:"access_token"`
 		AccountID   string `json:"account_id"`
@@ -609,6 +649,19 @@ func (c *Client) RefreshCodexToken(ctx context.Context, providerRowID string) (s
 
 // signedPost is a helper for POST requests to the control plane.
 func (c *Client) signedPost(ctx context.Context, path string, body []byte) (*http.Response, error) {
+	return c.signedPostVia(ctx, c.client, signedRequest{path: path, body: body})
+}
+
+// signedRequest is one signed POST: where it goes and what it carries.
+type signedRequest struct {
+	path string
+	body []byte
+}
+
+// signedPostVia is signedPost on a chosen client: the pooled one, or the
+// one bounded only by ctx.
+func (c *Client) signedPostVia(ctx context.Context, client *http.Client, sent signedRequest) (*http.Response, error) {
+	path, body := sent.path, sent.body
 	endpoint, _ := url.JoinPath(c.baseURL, path)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -617,5 +670,5 @@ func (c *Client) signedPost(ctx context.Context, path string, body []byte) (*htt
 	req.Header.Set("Content-Type", "application/json")
 	c.setCommonHeaders(req)
 	c.sign(req, body)
-	return c.client.Do(req)
+	return client.Do(req)
 }

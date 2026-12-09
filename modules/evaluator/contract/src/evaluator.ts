@@ -151,10 +151,19 @@ function evaluatorSettingDefault({
   resolved: { defaultModel?: string | null; embeddingsModel?: string | null };
   fallback: { defaultModel: string; embeddingsModel: string };
 }): unknown {
+  if (!takesProjectModel({ default: setting.default })) return setting.default;
   if (key === "model") return resolved.defaultModel ?? fallback.defaultModel;
   if (key === "embeddings_model") return resolved.embeddingsModel ?? fallback.embeddingsModel;
 
   return setting.default;
+}
+
+/**
+ * A provider-qualified default ("openai/…") takes the project's model; a fixed one, such as
+ * moderation's "text-moderation-stable", keeps its own.
+ */
+export function takesProjectModel({ default: value }: { default: unknown }): boolean {
+  return typeof value !== "string" || value.includes("/");
 }
 
 export function getEvaluatorDefaultSettings(

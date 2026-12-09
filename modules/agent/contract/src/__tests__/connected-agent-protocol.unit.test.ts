@@ -119,6 +119,33 @@ describe("the call envelope", () => {
       expect(callEnvelopeSchema.validate({ ...envelope, kind: "warmup" })).toBe(false);
     });
   });
+
+  describe("when the run carries fixtures", () => {
+    /** @scenario "The call run carries fixtures of entity objects and refuses any other value" */
+    it("accepts one entity or a list of them, and refuses a scalar or a list of scalars", () => {
+      const withFixtures = (fixtures: unknown) => ({ ...envelope, run: { fixtures } });
+      const customers = [{ name: "Anna", referredBy: { $ref: "customers[0].id" } }];
+
+      expect(callEnvelopeSchema.parse(withFixtures({ customers, project: {} })).run).toEqual({
+        fixtures: { customers, project: {} },
+      });
+      expect(callEnvelopeSchema.validate(withFixtures({ loyalty_tier: "gold" }))).toBe(false);
+      expect(callEnvelopeSchema.validate(withFixtures({ customers: ["Anna"] }))).toBe(false);
+    });
+
+    it("refuses a fixture nested past 32 levels, however deep, without overflowing the stack", () => {
+      const withFixtures = (fixtures: unknown) => ({ ...envelope, run: { fixtures } });
+      const nested = (levels: number) => {
+        let value: Record<string, unknown> = {};
+        for (let level = 1; level < levels; level++) value = { a: value };
+        return value;
+      };
+
+      expect(callEnvelopeSchema.validate(withFixtures({ project: nested(32) }))).toBe(true);
+      expect(callEnvelopeSchema.validate(withFixtures({ project: nested(33) }))).toBe(false);
+      expect(callEnvelopeSchema.validate(withFixtures({ project: nested(100_000) }))).toBe(false);
+    });
+  });
 });
 
 describe("the payload caps", () => {

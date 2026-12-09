@@ -1916,6 +1916,7 @@ function deviceFlowWorld(
         : Promise.resolve(world.project),
     listActiveOrganizationIds: () => Promise.resolve([]),
     findLiveProjectAnywhere: () => Promise.resolve(null),
+    isHeldForReview: () => Promise.resolve(false),
     getLiveProjectByRef: () =>
       world.project === null
         ? Promise.reject(new ProjectNotFoundError())

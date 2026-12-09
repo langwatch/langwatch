@@ -9,6 +9,11 @@ import {
   idIndexedClientDouble,
   type ScriptedStatements,
 } from "@langwatch/clickhouse-client/testing";
+import {
+  estimateModelCost,
+  getStaticModelCostRates,
+  pricingTierThresholds,
+} from "@langwatch/model-provider-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -434,6 +439,71 @@ describe("ClickHouseTraceBraidReadsRepository", () => {
 
       expect(totals).toEqual([]);
       expect(() => read()).toThrow("no braid statement was sent");
+    });
+  });
+
+  describe("when the trace header prices braided spans of a model with long-context tiers", () => {
+    const HAIKU_BASE_INPUT = 1e-7;
+    const HAIKU_LONG_INPUT = 5e-7;
+    const haikuGroup = (group: { spans: number; band: number; maxPrompt: number }) => ({
+      TenantId: OWNER,
+      HasCost: 0,
+      SpanCount: String(group.spans),
+      StartMs: "1000",
+      EndMs: "2000",
+      InputTokens: group.spans * group.maxPrompt,
+      OutputTokens: 0,
+      Cost: 0,
+      Model: "claude-haiku-5-5",
+      ResponseModel: "",
+      PromptBand: String(group.band),
+      MaxPromptTokens: group.maxPrompt,
+    });
+    const ownerCost = async (rows: Record<string, unknown>[]) => {
+      const { repo, read } = braidReads(rows);
+      const service = TraceBraidedTotalsService.create({
+        reads: repo,
+        prices: { estimateCost: (input) => estimateModelCost(input, getStaticModelCostRates()) },
+      });
+      const totals = await service.ownerTotals({
+        authorization: braidedProof({
+          projectId: READER,
+          braids: [{ owner: OWNER, compiledWhere: WEB }],
+        }),
+        traceId: "trace-1",
+      });
+      return { cost: totals[0]?.cost, statement: read() };
+    };
+
+    /** @scenario "Braided spans each under the threshold are priced at the base rates, whatever their sum" */
+    it("prices three 40,000-token spans at three times one call's base cost", async () => {
+      const { cost } = await ownerCost([haikuGroup({ spans: 3, band: 0, maxPrompt: 40_000 })]);
+
+      expect(cost).toBeCloseTo(3 * 40_000 * HAIKU_BASE_INPUT, 12);
+    });
+
+    /** @scenario "Braided spans either side of the threshold are each priced at their own tier" */
+    it("groups spans by their own prompt's band and prices each group at its tier", async () => {
+      const { cost, statement } = await ownerCost([
+        haikuGroup({ spans: 1, band: 0, maxPrompt: 40_000 }),
+        haikuGroup({ spans: 1, band: 1, maxPrompt: 150_000 }),
+      ]);
+
+      expect(cost).toBeCloseTo(40_000 * HAIKU_BASE_INPUT + 150_000 * HAIKU_LONG_INPUT, 12);
+      expect(statement.sql).toMatch(/GROUP BY TenantId, HasCost, HasSpanCost, PromptBand,/);
+      expect(statement.sql).toContain("{tierThresholds:Array(Float64)}");
+      expect(statement.params).toMatchObject({ tierThresholds: [...pricingTierThresholds()] });
+    });
+
+    it("counts a span's input audio and image tokens towards its prompt band", async () => {
+      const { statement } = await ownerCost([haikuGroup({ spans: 1, band: 0, maxPrompt: 1 })]);
+
+      const band = statement.sql.slice(
+        statement.sql.indexOf("arrayCount("),
+        statement.sql.indexOf("AS PromptBand"),
+      );
+      expect(band).toContain("gen_ai.usage.input_audio_tokens");
+      expect(band).toContain("gen_ai.usage.input_image_tokens");
     });
   });
 });

@@ -6,7 +6,7 @@
  */
 
 import type { LangWatchQLCaller, LangWatchQLProtections } from "@langwatch/analytics-contract";
-import { InstantEvalRunNotFoundError } from "@langwatch/instant-eval-contract";
+import { InstantEvalRunNotVisibleError } from "@langwatch/instant-eval-contract";
 
 import type {
   InstantEvalRunRepository,
@@ -54,9 +54,8 @@ export class InstantEvalRunContextService {
   }
 
   /**
-   * A run with no row is missing; a run on a deployment that provisions no
-   * query identity is a configuration gap, and answers `instant_eval_not_enabled`
-   * so the reader is not sent after a row that is there (ADR-137).
+   * A missing row is not visible yet: the step is retried. No query identity means
+   * a deployment gap, answered `instant_eval_not_enabled` (ADR-137).
    */
   async load({
     projectId,
@@ -66,7 +65,7 @@ export class InstantEvalRunContextService {
     runId: string;
   }): Promise<InstantEvalLoadedRun> {
     const row = await this.runs.findById({ projectId, runId });
-    if (!row) throw new InstantEvalRunNotFoundError({ runId });
+    if (!row) throw new InstantEvalRunNotVisibleError({ runId });
     const project = await this.peers.findProjectCaller({ projectId });
 
     return {

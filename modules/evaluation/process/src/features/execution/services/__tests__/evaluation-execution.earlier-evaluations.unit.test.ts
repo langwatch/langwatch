@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
 import type { TraceEvaluationData } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -75,6 +76,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
+    privacy: createApiFixture<DataPrivacyApi>(),
   });
   return { service, trace, findTraceEvaluations, authorizeInternal };
 }

@@ -82,6 +82,7 @@ export class CodingAgentPersonalPullRequestReadService {
       fromMs: toMs - PERSONAL_SESSION_WINDOW_MS,
       toMs,
       limit: PERSONAL_SESSION_LIMIT,
+      shouldIncludeRemoved: true,
     });
     const groups = this.dependencies.personalValues.repositoryGroups({
       sessions,

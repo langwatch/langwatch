@@ -1353,6 +1353,74 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
     });
   });
 
+  describe("when a run earns the SLOW_QUERY note", () => {
+    /** @scenario "The SLOW_QUERY note carries the statistics ClickHouse reported for the run" */
+    it("carries the rows and bytes ClickHouse reported for the run", async () => {
+      // Lowered so this small seed qualifies: the claim is that ClickHouse's own statistics
+      // reach the note, which a 5 s fixture run could only prove by sleeping.
+      service = LangWatchQLService.create({
+        runTelemetry: TEST_RUN_TELEMETRY,
+        placement: ADMIT_EVERY_PLACEMENT,
+        executor: ClickHouseLangWatchQLExecutorRepository.create({
+          connection: {
+            ...harness.restrictedConnection(),
+            database,
+            tenantSetting: harness.names.tenantSetting,
+          },
+        }),
+        database,
+        slowQueryThresholds: { slowQueryMs: 0, heavyReadShare: 1 },
+      });
+      try {
+        const result = await ask(`SELECT uniqExact(TraceId) AS value FROM ${database}.traces`);
+        const note = diagnostic(result, "SLOW_QUERY");
+
+        expect(result.statistics.rowsRead).toBeGreaterThan(0);
+        expect(result.statistics.bytesRead).toBeGreaterThan(0);
+        expect(note.meta).toMatchObject({
+          rowsRead: result.statistics.rowsRead,
+          bytesRead: result.statistics.bytesRead,
+        });
+        expect(note.meta.elapsedMs).toBeLessThanOrEqual(result.statistics.elapsedMs);
+        expect(note.message).toContain(
+          `Slow query: the database spent ${(note.meta.elapsedMs / 1000).toFixed(1)} s on it`,
+        );
+      } finally {
+        service = shippedService();
+      }
+    });
+  });
+
+  describe("when ClickHouse answers quickly and hydration and judging take 8 seconds", () => {
+    /** @scenario "Time spent judging eval columns does not make a query slow" */
+    it("answers without the SLOW_QUERY note, its elapsed time still counting that step", async () => {
+      // Every read of this clock moves it 8 s, so the step after the read (hydration and
+      // judging) takes 8 s. The thresholds are the shipped ones, which this seed stays under.
+      let clock = 0;
+      service = LangWatchQLService.create({
+        runTelemetry: TEST_RUN_TELEMETRY,
+        placement: ADMIT_EVERY_PLACEMENT,
+        executor: ClickHouseLangWatchQLExecutorRepository.create({
+          connection: {
+            ...harness.restrictedConnection(),
+            database,
+            tenantSetting: harness.names.tenantSetting,
+          },
+        }),
+        database,
+        stopwatch: () => (clock += 8_000),
+      });
+      try {
+        const result = await ask(`SELECT uniqExact(TraceId) AS value FROM ${database}.traces`);
+
+        expect(codes(result)).not.toContain("SLOW_QUERY");
+        expect(result.statistics.elapsedMs).toBeGreaterThanOrEqual(8_000);
+      } finally {
+        service = shippedService();
+      }
+    });
+  });
+
   describe("when a dataset is read with no condition on its time column", () => {
     /** @scenario "An unbounded read is reported as covering the whole history" */
     it("answers, says the read covered the whole history, and stays quiet once it is bounded", async () => {
