@@ -133,10 +133,22 @@ def evaluator_env_with_engine_credential(
     return env
 
 
-def engine_route_admits(url: Any, env: Mapping[str, str]) -> bool:
-    """Whether `url` goes to the engine proxy the server named for this request."""
+def is_engine_proxy_model(model: Any) -> bool:
+    """Whether litellm sends `model` as an OpenAI call: the only shape the app proxies.
+
+    Other providers build their URL path from the model name, which a request
+    chooses, so `..` in it would leave the proxy path with the credential attached."""
+    if not isinstance(model, str):
+        return False
+    return "/" not in model or model.split("/", 1)[0] == "openai"
+
+
+def engine_route_admits(url: Any, env: Mapping[str, str], model: Any) -> bool:
+    """Whether a call of `model` to `url` goes to the engine proxy the server named."""
     proxy_url = env.get(ENGINE_ROUTE_ENV)
-    return bool(proxy_url) and EngineRoute(str(proxy_url), "").serves(url)
+    if not proxy_url or not is_engine_proxy_model(model):
+        return False
+    return EngineRoute(str(proxy_url), "").serves(url)
 
 
 def _carries_engine_credential(extra_headers: Any) -> bool:
@@ -148,6 +160,16 @@ def _carries_engine_credential(extra_headers: Any) -> bool:
     if not isinstance(extra_headers, Mapping):
         return False
     return any(str(key).lower() == ENGINE_SECRET_HEADER.lower() for key in extra_headers)
+
+
+def _without_secret(extra_headers: Any) -> dict:
+    if isinstance(extra_headers, str):
+        extra_headers = json.loads(extra_headers)
+    return {
+        key: value
+        for key, value in extra_headers.items()
+        if str(key).lower() != ENGINE_SECRET_HEADER.lower()
+    }
 
 
 _no_redirect_sync_client: list[Optional[httpx.Client]] = [None]
@@ -189,6 +211,8 @@ def without_redirects_for_engine_credential(kwargs: dict, is_async: bool) -> dic
     api_base = kwargs.get("api_base")
     if not api_base or not _carries_engine_credential(kwargs.get("extra_headers")):
         return kwargs
+    if not is_engine_proxy_model(kwargs.get("model")):
+        return {**kwargs, "extra_headers": _without_secret(kwargs.get("extra_headers"))}
     client_class = AsyncOpenAI if is_async else OpenAI
     options: dict = {}
     if isinstance(kwargs.get("max_retries"), int):

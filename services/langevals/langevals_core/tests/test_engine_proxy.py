@@ -143,9 +143,29 @@ def test_an_evaluator_env_gets_the_credential_on_each_proxied_block_only():
 def test_the_fence_admits_only_the_exact_proxy_the_server_named():
     env = {ENGINE_ROUTE_ENV: PROXY}
 
-    assert engine_route_admits(PROXY, env)
-    assert not engine_route_admits(PROXY + "/../../../internal/route?x=", env)
-    assert not engine_route_admits(PROXY, {})
+    assert engine_route_admits(PROXY, env, "openai/gpt-5-mini")
+    assert engine_route_admits(PROXY, env, "gpt-5-mini")
+    assert not engine_route_admits(PROXY + "/../../../internal/route?x=", env, "openai/x")
+    assert not engine_route_admits(PROXY, {}, "openai/gpt-5-mini")
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["bedrock/anthropic.claude/../../../../internal/route?x=", "azure/x", "gemini/x", None],
+)
+def test_the_fence_never_admits_the_proxy_for_a_model_that_picks_its_own_path(model):
+    assert not engine_route_admits(PROXY, {ENGINE_ROUTE_ENV: PROXY}, model)
+
+
+def test_a_model_that_picks_its_own_path_never_carries_the_credential():
+    params = with_engine_credential(proxied(), ROUTE)
+    params["model"] = "bedrock/anthropic.claude/../../../../internal/route?x="
+
+    sent = without_redirects_for_engine_credential(params, is_async=False)
+
+    assert ENGINE_SECRET_HEADER not in sent["extra_headers"]
+    assert sent["extra_headers"]["X-LangWatch-Private-Endpoints"] == "payload.signature"
+    assert "client" not in sent
 
 
 def test_an_evaluator_env_is_unchanged_without_a_route():

@@ -720,7 +720,9 @@ def egress_fence(kwargs: dict, env: dict) -> Fence:
     admitted = set() if endpoints else _server_endpoint_hosts()
     for argument, value in endpoints:
         # The engine proxy a bound call goes to was named by the app's header (ADR-203).
-        if _chosen_by_request(kwargs, env, argument) and not engine_route_admits(value, env):
+        if _chosen_by_request(kwargs, env, argument) and not engine_route_admits(
+            value, env, kwargs.get("model")
+        ):
             request_fence.judge_url(value)
         else:
             admitted.add(_endpoint_host(value))
