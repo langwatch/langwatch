@@ -30,7 +30,7 @@ Feature: A Studio evaluation run always closes
     Given an evaluation is running
     When the user presses Stop
     Then the engine posts a batch that stamps stopped_at for that run
-    And the running evaluation is cancelled
+    And the running evaluation is cancelled when the engine that receives the stop runs it
     And the Studio is told the evaluation stopped
 
   @unit

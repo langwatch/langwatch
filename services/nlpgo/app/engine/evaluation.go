@@ -479,9 +479,10 @@ func (e *Engine) finishEvaluation(ctx, runCtx context.Context, end evaluationEnd
 			e.logger.Warn("evaluation: closing batch post failed, the run stays open", "err", closeErr)
 		}
 	}
-	// A stop may land while the final batch is in flight; it wins over success.
+	// The terminal state follows what was posted: a stop landing after every
+	// row finished leaves a finished run, and the stream says so.
 	switch {
-	case canceled || runCtx.Err() != nil:
+	case canceled:
 		emit(ctx, out, stoppedEvaluationEvent(req, traceID))
 	case err != nil:
 		emit(ctx, out, workflowErrorEvent(req, traceID, resultsNotSavedError(err), true))
