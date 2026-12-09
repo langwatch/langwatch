@@ -19,6 +19,9 @@ const (
 	VerifyKey  = "LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY"
 )
 
+// Release is the release name HelmRender renders under, which names the signing containers.
+const Release = "lw"
+
 // The templates whose containers sign, and the NLP service that only verifies.
 const (
 	App     = charts3region.App
@@ -55,7 +58,7 @@ func signerProblems(containers []charts3region.Container) []string {
 			continue
 		}
 		signers[container.Source] = true
-		if container.Source != App && container.Source != Workers {
+		if !signs(container) {
 			problems = append(problems, fmt.Sprintf("%s %s holds %s", container.Source, container.Name, SigningKey))
 		}
 	}
@@ -65,6 +68,14 @@ func signerProblems(containers []charts3region.Container) []string {
 		}
 	}
 	return problems
+}
+
+// signs reports whether the container is the app's or the workers' own, by template and name; the
+// workers container also runs as a sidecar in the app's pod when the workers Deployment is off.
+func signs(container charts3region.Container) bool {
+	inTemplate := container.Source == App || container.Source == Workers
+	named := container.Name == Release+"-app" || container.Name == Release+"-workers"
+	return inTemplate && named
 }
 
 func holds(container charts3region.Container, name string) bool {

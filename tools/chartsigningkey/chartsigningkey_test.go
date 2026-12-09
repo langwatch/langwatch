@@ -32,10 +32,20 @@ func TestRealChartScopesTheSigningKey(t *testing.T) {
 	}
 }
 
+// document renders one Deployment from source whose single container is the one that template
+// signs with (the app's or the workers'), or "c" for any other template.
 func document(source string, envs ...string) string {
+	name := map[string]string{App: Release + "-app", Workers: Release + "-workers"}[source]
+	if name == "" {
+		name = "c"
+	}
+	return documentWith(source, name, envs...)
+}
+
+func documentWith(source, name string, envs ...string) string {
 	var b strings.Builder
 	b.WriteString("---\n# Source: langwatch/" + source + "\nkind: Deployment\nspec:\n  template:\n    spec:\n")
-	b.WriteString("      containers:\n        - name: c\n          env:\n")
+	b.WriteString("      containers:\n        - name: " + name + "\n          env:\n")
 	for _, env := range envs {
 		b.WriteString("            - name: " + env + "\n              valueFrom: { secretKeyRef: { name: s, key: " + env + " } }\n")
 	}
@@ -53,6 +63,8 @@ func TestCheck(t *testing.T) {
 		{"app and workers sign, the NLP service verifies", scoped, ""},
 		{"a migrate job holding the signing key is refused", scoped + document("templates/app/migrate-pre-roll-job.yaml", SigningKey), "migrate-pre-roll-job.yaml c holds"},
 		{"the NLP service holding the signing key is refused", document(App, SigningKey) + document(Workers, SigningKey) + document(NLP, SigningKey, VerifyKey), "langwatch_nlp/deployment.yaml c holds"},
+		{"a sidecar in the app's template holding the signing key is refused", scoped + documentWith(App, "log-shipper", SigningKey), "app/deployment.yaml log-shipper holds"},
+		{"the workers sidecar in the app's pod may sign", document(App, SigningKey) + documentWith(App, Release+"-workers", SigningKey) + document(Workers, SigningKey) + document(NLP, VerifyKey), ""},
 		{"workers without the signing key are refused", document(App, SigningKey) + document(Workers) + document(NLP, VerifyKey), Workers + " carries no"},
 		{"an NLP service without the verify key is refused", document(App, SigningKey) + document(Workers, SigningKey) + document(NLP), NLP + " carries no"},
 	}
