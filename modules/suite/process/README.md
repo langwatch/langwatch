@@ -296,6 +296,7 @@ interface Body {
     string | number | boolean | Record<string, BodySchema0> | Record<string, BodySchema0>[]
   >;
   note?: string;
+  runOneAtATime?: boolean;
 }
 type BodySchema0 = string | number | boolean | null | BodySchema0[] | Record<string, BodySchema0>;
 type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:195

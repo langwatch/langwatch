@@ -106,11 +106,13 @@ The run opens as soon as it starts. Each row shows `Running` until the judge is 
 
 ## Run one at a time
 
-By default every run of a plan starts at once. When your scenarios share test data in your own environment, such as a seeded account that one scenario changes and another reads, runs side by side can interfere. Choose **Run one at a time** under **Customize your run** in the run dialog, and the plan starts its first run only, then each next run once the one before it finished. The plan keeps the setting for its next runs until you remove the block.
+By default every run of a plan starts at once. When your scenarios share test data in your own environment, such as a seeded account that one scenario changes and another reads, runs side by side can interfere. Choose **Run one at a time** under **Customize your run** in the run dialog, and the plan starts its first run only, then each next run once the one before it finished.
+
+The plan keeps the setting for its next runs until you remove the block.
 
 - The order is the plan's: each scenario against each target, each repeat in turn.
 - A run that fails, errors or cannot be queued does not hold up the rest; the next run starts.
-- Stopping the run in progress stops the plan: nothing further starts, and the runs not yet started are recorded as cancelled.
+- Stopping the run in progress stops the plan: no further run starts, and the runs not yet started are recorded as cancelled.
 
 From the CLI, `--one-at-a-time` runs one batch this way without changing the plan; in the API it is `runOneAtATime: true` on the run request.
 
