@@ -93,6 +93,7 @@ export function ConnectorAgentForm({
             code={codeOf(kind)}
             isOptional={kind !== "call"}
             error={errors[kind]}
+            errorLine={parameters.issue?.block === kind ? parameters.issue.line : undefined}
             onAdd={() => replaceBlock(kind, STARTER_BY_KIND[kind])}
             onRemove={() => replaceBlock(kind, null)}
             onEdit={() => setEditing(kind)}
@@ -100,7 +101,11 @@ export function ConnectorAgentForm({
         ))}
       </FormSection>
 
-      <ConnectorParametersSection view={parameters} isDeriving={isDerivingParameters} />
+      <ConnectorParametersSection
+        view={parameters}
+        isDeriving={isDerivingParameters}
+        onEdit={setEditing}
+      />
 
       <FormSection title="Run settings">
         <ConnectorSecretsField

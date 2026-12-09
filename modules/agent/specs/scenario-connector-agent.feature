@@ -214,7 +214,9 @@ Feature: Scenario Connector agent
     Scenario: A code error shows above the parameters naming the block and line
       Given a saved typed connector whose parameters were read from its code
       When a user edits the call block to code with a syntax error on line 3 and closes the code editor
-      Then a warning above the parameters names the call block and line 3
+      Then an error above the parameters names the call block and line 3, with a "Fix in editor" action
+      And it says the last parameters read are shown
+      And the call block's preview shows line 3 highlighted
       And the parameters read last are still listed
 
     @integration

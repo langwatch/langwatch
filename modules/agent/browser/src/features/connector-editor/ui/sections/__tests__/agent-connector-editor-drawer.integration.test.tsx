@@ -359,7 +359,10 @@ describe("AgentConnectorEditorDrawer", () => {
       writeBlock("call", "class Code:\n    def __call__(self, input: dict\n        return {}\n");
 
       const issue = await screen.findByTestId("connector-parameters-issue");
-      expect(issue).toHaveTextContent("Call block, line 3: SyntaxError: invalid syntax");
+      expect(issue).toHaveTextContent(
+        "Call, line 3: SyntaxError: invalid syntax. Showing the last parameters read.",
+      );
+      expect(within(issue).getByRole("button", { name: "Fix call in editor" })).toBeInTheDocument();
       const tier = parametersSection().getByRole("row", { name: /tier/ });
       expect(tier).toHaveTextContent("tierstringfree, goldfreeSetup, Call");
       expect(issue.compareDocumentPosition(tier) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

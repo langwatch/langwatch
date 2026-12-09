@@ -182,13 +182,11 @@ function runnerFailure(error: EngineError | undefined): ConnectorInputSchemaDeri
 function blockFailure(
   error: NonNullable<DeriveOutputs["errors"]>[number],
 ): ConnectorInputSchemaDerivation {
-  const where = error.block ? `The ${error.block} block` : "The blocks";
-  const at = error.line ? ` at line ${error.line}` : "";
   return failed({
     reason: "code_error",
     ...(error.block ? { block: error.block } : {}),
     ...(error.line ? { line: error.line } : {}),
-    message: `${where} could not be read${at}: ${error.message}`,
+    message: error.message,
   });
 }
 

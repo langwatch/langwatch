@@ -199,7 +199,7 @@ describe("given a saved typed connector", () => {
         reason: "code_error",
         block: "call",
         line: 3,
-        message: "The call block could not be read at line 3: SyntaxError: '{' was never closed",
+        message: "SyntaxError: '{' was never closed",
       });
     });
   });

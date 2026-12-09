@@ -29,7 +29,14 @@ export type ConnectorDerivedReading = {
   /** The last good derive; `schema` is null while the code declares no parameter. */
   derived?: { schema: InputSchemaDocument | null; usedBy: ConnectorInputUsedBy };
   /** Why the latest derive could not replace it. */
-  issue?: string;
+  issue?: ConnectorParametersIssue;
+};
+
+/** Why the parameters shown are not the code's latest, with the block and line to look at. */
+export type ConnectorParametersIssue = {
+  text: string;
+  block?: ConnectorBlockKind;
+  line?: number;
 };
 
 export type ConnectorParametersView = {
@@ -37,7 +44,7 @@ export type ConnectorParametersView = {
   usedBy: ConnectorInputUsedBy | undefined;
   /** "legacy": declared in the old editor, kept until the code declares typed parameters. */
   source: "code" | "legacy" | "none";
-  issue: string | undefined;
+  issue: ConnectorParametersIssue | undefined;
 };
 
 export const BLOCK_TITLE_BY_KIND: Record<ConnectorBlockKind, string> = {
@@ -95,9 +102,9 @@ export function readingAfter({
       };
     }
     case "conflict":
-      return { ...previous, issue: derivation.message };
+      return { ...previous, issue: { text: derivation.message } };
     case "failed":
-      return { ...previous, issue: issueText(derivation.issue) };
+      return { ...previous, issue: issueOf(derivation.issue) };
   }
 }
 
@@ -125,16 +132,25 @@ export function connectorParametersView({
 }
 
 /** Why a derive kept the schema before it, naming the block and line of a code error. */
-export function issueText(issue: ConnectorInputSchemaIssue): string {
+export function issueOf(issue: ConnectorInputSchemaIssue): ConnectorParametersIssue {
   switch (issue.reason) {
     case "timed_out":
-      return "Reading the parameters from your code timed out. The last ones read are shown.";
+      return {
+        text: "Reading the parameters from your code timed out. The last ones read are shown.",
+      };
     case "unavailable":
-      return "The parameters can't be read from your code right now. The last ones read are shown.";
+      return {
+        text: "The parameters can't be read from your code right now. The last ones read are shown.",
+      };
     case "code_error": {
-      if (!issue.block) return issue.message;
-      const where = `${BLOCK_TITLE_BY_KIND[issue.block]} block${issue.line ? `, line ${issue.line}` : ""}`;
-      return `${where}: ${issue.message}`;
+      const message = `${issue.message.replace(/\.$/, "")}. Showing the last parameters read.`;
+      if (!issue.block) return { text: message };
+      const where = `${BLOCK_TITLE_BY_KIND[issue.block]}${issue.line ? `, line ${issue.line}` : ""}`;
+      return {
+        text: `${where}: ${message}`,
+        block: issue.block,
+        ...(issue.line ? { line: issue.line } : {}),
+      };
     }
   }
 }
@@ -145,11 +161,11 @@ function storedDerived(savedConfig: unknown): ConnectorDerivedReading["derived"]
   return { schema: stored.schema, usedBy: usedByOf(fieldOf(savedConfig, "inputSchemaUsedBy")) };
 }
 
-function storedIssueText(savedConfig: unknown): string | undefined {
+function storedIssueText(savedConfig: unknown): ConnectorParametersIssue | undefined {
   const parsed = connectorInputSchemaIssueSchema.safeParse(
     fieldOf(savedConfig, "inputSchemaIssue"),
   );
-  return parsed.success ? issueText(parsed.data) : void 0;
+  return parsed.success ? issueOf(parsed.data) : void 0;
 }
 
 function legacySchemaOf(savedConfig: unknown): InputSchemaDocument {

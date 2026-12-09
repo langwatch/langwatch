@@ -1,4 +1,12 @@
-import { Box, Code, HStack, Spinner, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  Box,
+  Button,
+  Code,
+  HStack,
+  Spinner,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
 import { AlertCircle } from "lucide-react";
 
 import { InputSchemaParameters } from "../../../../ui/blocks/input-schema-parameters.tsx";
@@ -6,8 +14,10 @@ import { SectionTitle } from "../../../../ui/elements/section-title.tsx";
 import {
   BLOCK_TITLE_BY_KIND,
   type ConnectorInputUsedBy,
+  type ConnectorParametersIssue,
   type ConnectorParametersView,
 } from "../../model/connector-parameters.ts";
+import type { ConnectorBlockKind } from "../../model/connector-starters.ts";
 
 const DECLARE_EXAMPLE = 'def __call__(self, input: dict, tier: Literal["free", "gold"] = "free")';
 
@@ -18,9 +28,12 @@ const DECLARE_EXAMPLE = 'def __call__(self, input: dict, tier: Literal["free", "
 export function ConnectorParametersSection({
   view,
   isDeriving,
+  onEdit,
 }: {
   view: ConnectorParametersView;
   isDeriving: boolean;
+  /** Opens a block's code editor, for the block an error names. */
+  onEdit: (kind: ConnectorBlockKind) => void;
 }) {
   return (
     <VStack
@@ -33,7 +46,7 @@ export function ConnectorParametersSection({
         title="Parameters"
         hint="Defaults come from your code; override per scenario."
       />
-      {view.issue && <IssueLine text={view.issue} />}
+      {view.issue && <IssueLine issue={view.issue} onEdit={onEdit} />}
       {isDeriving && (
         <HStack gap={2} color="fg.muted">
           <Spinner size="xs" />
@@ -54,19 +67,39 @@ export function ConnectorParametersSection({
   );
 }
 
-function IssueLine({ text }: { text: string }) {
+function IssueLine({
+  issue,
+  onEdit,
+}: {
+  issue: ConnectorParametersIssue;
+  onEdit: (kind: ConnectorBlockKind) => void;
+}) {
+  const { block } = issue;
   return (
     <HStack
       gap={2}
       align="start"
       as="output"
-      color="fg.warning"
+      color="fg.error"
       data-testid="connector-parameters-issue"
     >
       <Box as="span" flexShrink={0} paddingTop="3px">
         <AlertCircle size={14} />
       </Box>
-      <Text fontSize="sm">{text}</Text>
+      <Text fontSize="sm" flex={1} minWidth={0}>
+        {issue.text}
+      </Text>
+      {block && (
+        <Button
+          size="xs"
+          variant="outline"
+          flexShrink={0}
+          aria-label={`Fix ${block} in editor`}
+          onClick={() => onEdit(block)}
+        >
+          Fix in editor
+        </Button>
+      )}
     </HStack>
   );
 }

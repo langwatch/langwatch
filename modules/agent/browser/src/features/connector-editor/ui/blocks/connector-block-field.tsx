@@ -11,6 +11,7 @@ import {
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
 
+import { previewWindow } from "../../model/connector-code-preview.ts";
 import { BLOCK_TITLE_BY_KIND } from "../../model/connector-parameters.ts";
 import type { ConnectorBlockKind } from "../../model/connector-starters.ts";
 
@@ -31,6 +32,8 @@ type ConnectorBlockFieldProps = {
   code: string | null;
   isOptional: boolean;
   error: string | undefined;
+  /** The line of this block's code the latest read of the parameters failed on. */
+  errorLine?: number | undefined;
   onAdd: () => void;
   onRemove: () => void;
   onEdit: () => void;
@@ -96,6 +99,7 @@ function AddedBlock({
   code,
   isOptional,
   error,
+  errorLine,
   onRemove,
   onEdit,
   isOpen: isOpenChoice,
@@ -107,6 +111,7 @@ function AddedBlock({
 }) {
   const isOpen = Boolean(error) || isOpenChoice;
   const title = BLOCK_TITLE_BY_KIND[kind];
+  const preview = previewWindow({ code, errorLine });
 
   return (
     <Collapsible.Root
@@ -121,7 +126,13 @@ function AddedBlock({
             Edit
           </Button>
           {isOptional && (
-            <Button size="xs" variant="ghost" aria-label={`Remove ${kind}`} onClick={onRemove}>
+            <Button
+              size="xs"
+              variant="ghost"
+              color="fg.muted"
+              aria-label={`Remove ${kind}`}
+              onClick={onRemove}
+            >
               Remove
             </Button>
           )}
@@ -136,12 +147,14 @@ function AddedBlock({
         <VStack align="stretch" gap={2} paddingTop={2} paddingStart={5}>
           <Box minWidth={0}>
             <CodePreview
-              code={code}
+              code={preview.code}
+              firstLine={preview.firstLine}
+              copyText={code}
+              {...(errorLine ? { highlightLine: errorLine } : {})}
               language="python"
               filename={`${kind}.py`}
               lineNumbers
               compact
-              wrap={false}
               maxHeight={PREVIEW_MAX_HEIGHT}
             />
           </Box>
