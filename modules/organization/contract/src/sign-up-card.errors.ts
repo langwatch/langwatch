@@ -3,7 +3,10 @@
  * the tests tell apart, whether a store or a Slack removal raised it.
  */
 /** Why a card lane gives up a run for the queue to retry, told apart by code, not by words. */
-export type SignUpCardErrorCode = "sign_up_card_scrubbed" | "sign_up_card_messages_not_removed";
+export type SignUpCardErrorCode =
+  | "sign_up_card_scrubbed"
+  | "sign_up_card_messages_not_removed"
+  | "sign_up_card_blocked_not_readable";
 
 /** A card lane failure with a stable code; its words are for the log alone. */
 export class SignUpCardError extends Error {
@@ -20,6 +23,14 @@ export class SignUpCardError extends Error {
     return new SignUpCardError({
       code: "sign_up_card_scrubbed",
       message: `Sign-up card ${cardKey} was scrubbed since its lane read it; retry`,
+    });
+  }
+
+  /** Auth has not written a blocked sign-up's address yet: the retry reads it again. */
+  static blockedNotReadable(): SignUpCardError {
+    return new SignUpCardError({
+      code: "sign_up_card_blocked_not_readable",
+      message: "A blocked sign-up's address is not readable yet; retry",
     });
   }
 

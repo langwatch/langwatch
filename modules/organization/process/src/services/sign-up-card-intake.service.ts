@@ -3,10 +3,11 @@
  * links and refusals, each turned into one card event the card service records.
  * Spec: specs/internal-notices/sign-up-cards.feature
  */
-import type {
-  SignUpCardDoor,
-  SignUpScreenedEventData,
-  SignUpVerdict,
+import {
+  type SignUpCardDoor,
+  SignUpCardError,
+  type SignUpScreenedEventData,
+  type SignUpVerdict,
 } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -189,7 +190,7 @@ export class SignUpCardIntakeService {
     const [blocked] = await this.deps.blockedSignUps.findBlockedSignUp({ blockId });
     if (!blocked) {
       if (this.deps.now().epochMilliseconds - occurredAt < BLOCKED_KEPT_MS) {
-        throw new Error("A blocked sign-up's address is not readable yet; retry");
+        throw SignUpCardError.blockedNotReadable();
       }
       return;
     }

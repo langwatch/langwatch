@@ -370,7 +370,7 @@ describe("SignUpCardService", () => {
   it("retries a blocked sign-up whose address is not readable yet, and drops one past 24 hours", async () => {
     await expect(
       world.service.recordBlocked({ blockId: "block_late", occurredAt: START.epochMilliseconds }),
-    ).rejects.toThrow("not readable");
+    ).rejects.toMatchObject({ code: "sign_up_card_blocked_not_readable" });
     await world.service.recordBlocked({
       blockId: "block_old",
       occurredAt: START.subtract({ hours: 25 }).epochMilliseconds,
