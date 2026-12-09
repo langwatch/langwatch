@@ -192,8 +192,9 @@ export class SignUpCardService {
     const row = await screening?.attempts.findById({ screeningId: fact.screeningId });
     if (!screening || !row) return;
     const company = fact.door === "company";
+    // A count names a fake pattern, so only a check that did not let the company through has one.
     const seriesCount =
-      company && row.companySeriesKey
+      company && fact.decision !== "allow" && row.companySeriesKey
         ? await screening.attempts.countCompanySeries({
             seriesKey: row.companySeriesKey,
             since: row.createdAt.subtract({ hours: screening.companySeriesWindowHours }),

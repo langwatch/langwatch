@@ -216,6 +216,45 @@ describe("organization's signup_screening pipeline", () => {
     expect(JSON.stringify(event)).not.toContain("sam@mail.example");
   });
 
+  /** @scenario "A company series holds the card with the pattern count, never the names" */
+  it("names no fake pattern for a company the series check let through", async () => {
+    const { attempts, channel, definition } = built();
+    const company = { door: "company" as const, companySeriesKey: "acme#" };
+    await attempts.create({
+      row: attempt({
+        ...company,
+        screeningId: "screening_0",
+        userId: "user_dana",
+        email: "dana@mail.example",
+        companyName: "acme1",
+        companyFoldedName: "acme1",
+        createdAt: NOW.subtract({ hours: 1 }),
+      }),
+    });
+    await attempts.create({ row: attempt({ screeningId: "screening_s", decision: "allow" }) });
+    await attempts.create({
+      row: attempt({ ...company, companyName: "acme2", companyFoldedName: "acme2" }),
+    });
+    const card = definition.eventSubscribers.get("signUpScreenedCard");
+    // The person's own allowed sign-up first, then the company the series check let through.
+    for (const [screeningId, data] of [
+      ["screening_s", { ...SCREENED, screeningId: "screening_s", decision: "allow" }],
+      ["screening_1", { ...SCREENED, door: "company", decision: "allow", decidedBy: "series" }],
+    ] as const) {
+      const [event] = new RecordSignUpScreenedCommand().handle({
+        tenantId: createTenantId("platform"),
+        aggregateId: screeningId,
+        type: RecordSignUpScreenedCommand.schema.type,
+        data: { ...data, underReview: false },
+      });
+      await card?.handle(event as never, { tenantId: "platform", aggregateId: screeningId });
+    }
+
+    const drawn = JSON.stringify(channel.posted.at(-1)?.message.blocks);
+    expect(drawn).toContain("acme2");
+    expect(drawn).not.toContain("fake pattern");
+  });
+
   /** @scenario "The screening's outcome is recorded on its gateway trace in the screening prompt project" */
   it("records the outcome on the gateway trace from a worker subscriber on the screened fact", async () => {
     const { traceChannel, definition } = built();
