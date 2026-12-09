@@ -534,10 +534,13 @@ func OutboundProviderEnv(resolved map[string]string, endpoint string, port int) 
 			env = append(env, c.key+"="+endpoint+"/services/T0SIM/"+c.bucket+"/x")
 		}
 	}
-	for _, a := range [][2]string{
-		{"SLACK_API_BASE", endpoint + "/api"}, {"SLACK_WEBHOOK_BASE", endpoint},
-		{"SLACK_SIGNUPS_CHANNEL_ID", "C0SIGNUPS"}, {"SLACK_BUG_REPORTS_BOT_TOKEN", OutboundSimBotToken},
-	} {
+	slack := [][2]string{{"SLACK_API_BASE", endpoint + "/api"}, {"SLACK_WEBHOOK_BASE", endpoint}}
+	// LANGWATCH_HAVEN_SLACK_BOT=0 keeps the sign-up cards on their webhook fallback (ADR-228).
+	if resolved["LANGWATCH_HAVEN_SLACK_BOT"] != "0" {
+		slack = append(slack, [2]string{"SLACK_SIGNUPS_CHANNEL_ID", "C0SIGNUPS"},
+			[2]string{"SLACK_BUG_REPORTS_BOT_TOKEN", OutboundSimBotToken})
+	}
+	for _, a := range slack {
 		if resolved[a[0]] == "" {
 			env = append(env, a[0]+"="+a[1])
 		}

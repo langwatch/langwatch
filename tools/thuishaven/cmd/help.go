@@ -205,6 +205,9 @@ var envHelpText = `Environment variables.
                                  identity (admin login, PATs) — see
                                  the seed script's header comment.
 
+  Outbound
+    LANGWATCH_HAVEN_SLACK_BOT=0  Leave the sign-up card bot unset, so cards use the webhook.
+
   ClickHouse
     LANGWATCH_HAVEN_CH=0         Do not manage ClickHouse (use .env CLICKHOUSE_URL).
     LANGWATCH_HAVEN_CH_STOP_IDLE=1  Daemon stops the CH container when no stacks run.

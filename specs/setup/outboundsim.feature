@@ -284,6 +284,13 @@ Feature: outboundsim, a local stand-in for Slack, webhook receivers and SQS
       And a token check or webhook test fire from the product lands in outboundsim, not at Slack
       And an address .env names is left alone
 
+    @unit
+    Scenario: LANGWATCH_HAVEN_SLACK_BOT=0 leaves the sign-up cards on the webhook
+      Given the worktree's environment sets LANGWATCH_HAVEN_SLACK_BOT to 0
+      When the developer runs "haven up +outbound"
+      Then the overlay sets neither SLACK_SIGNUPS_CHANNEL_ID nor the sim bot token
+      And sign-up cards go to the outboundsim webhook path B0SIGNUPS
+
     @unimplemented
     Scenario: The agent CLI reads and waits on records
       Given an outbound lane is running

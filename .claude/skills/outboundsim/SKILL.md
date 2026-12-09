@@ -44,6 +44,7 @@ bug-report bot posts when `SLACK_BUG_REPORTS_CHANNEL` is unset) and archived `C0
 - With `+outbound`, haven sets `SLACK_SIGNUPS_CHANNEL_ID=C0SIGNUPS` and
   `SLACK_BUG_REPORTS_BOT_TOKEN=xoxb-outboundsim` unless .env names them, so cards use the bot, not
   the webhook. The same token turns on the ops bug-report alert, which then posts to `#dev` here.
+  `LANGWATCH_HAVEN_SLACK_BOT=0` leaves both unset, so the cards take the webhook path `B0SIGNUPS`.
 
 ## Drive it from a terminal
 

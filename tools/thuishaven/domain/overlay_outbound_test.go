@@ -71,6 +71,19 @@ func TestOutboundProviderEnvPointsSlackAddressesAtOutboundsimUnlessChosen(t *tes
 	}
 }
 
+// @scenario "LANGWATCH_HAVEN_SLACK_BOT=0 leaves the sign-up cards on the webhook"
+func TestOutboundProviderEnvLeavesTheCardBotOffWhenAsked(t *testing.T) {
+	env := OutboundProviderEnv(map[string]string{"LANGWATCH_HAVEN_SLACK_BOT": "0"}, "https://outbound.feat-x.langwatch.localhost", 6970)
+	for _, line := range env {
+		if strings.HasPrefix(line, "SLACK_SIGNUPS_CHANNEL_ID=") || strings.HasPrefix(line, "SLACK_BUG_REPORTS_BOT_TOKEN=") {
+			t.Errorf("overlay %v sets %s although the bot was switched off", env, line)
+		}
+	}
+	if !slices.ContainsFunc(env, func(line string) bool { return strings.HasPrefix(line, "SLACK_CHANNEL_SIGNUPS=") }) {
+		t.Errorf("overlay %v drops the sign-ups webhook the cards fall back to", env)
+	}
+}
+
 // @scenario "The overlay points the governance pull vendors at outboundsim"
 func TestOutboundProviderEnvPointsPullVendorsAtOutboundsimUnlessChosen(t *testing.T) {
 	endpoint := "https://outbound.feat-x.langwatch.localhost"
