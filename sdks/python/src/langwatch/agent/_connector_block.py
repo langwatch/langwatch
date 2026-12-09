@@ -43,6 +43,30 @@ class _NoAgentCall:
     """A block's first parameter is never an `AgentCall`: `input` is the platform's dict."""
 
 
+class _Placeholder:
+    """Stands in for `secrets` and `params` while deriving: any read answers a placeholder.
+
+    The run sets the real ones, so a block may read them at import; the derive has none.
+    """
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return self
+
+    def __getitem__(self, key: Any) -> Any:
+        return self
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return self
+
+    def __iter__(self):
+        return iter(())
+
+    def __str__(self) -> str:
+        return ""
+
+
 def block_class(scope: Mapping[str, Any]) -> type | None:
     """The class the code runner calls: the first one that defines `__call__` itself."""
     for name, value in list(scope.items()):
@@ -142,7 +166,12 @@ def _read_block(
 ) -> tuple[AgentSignature, dict[str, Any]] | dict[str, Any]:
     """The block's signature and input schema, or why not, with its line where known."""
     filename = f"<{kind} block>"
-    scope: dict[str, Any] = {"__name__": f"connector_{kind}", **BLOCK_GLOBALS}
+    scope: dict[str, Any] = {
+        "__name__": f"connector_{kind}",
+        **BLOCK_GLOBALS,
+        "secrets": _Placeholder(),
+        "params": _Placeholder(),
+    }
     try:
         exec(compile(code, filename, "exec", dont_inherit=True), scope)  # noqa: S102 — the sandbox imports the user's own block
     except SyntaxError as error:

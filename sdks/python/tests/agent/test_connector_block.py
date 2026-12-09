@@ -242,6 +242,25 @@ class TestDeriveConnectorSchema:
             "message": "NameError: name 'Missing' is not defined",
         }
 
+    # @scenario "A block can read secrets and params at import"
+    def test_derives_a_block_that_reads_secrets_and_params_at_module_level(self):
+        code = (
+            "BASE_URL = secrets.SUPPORT_API_URL\n"
+            "TOKEN = secrets['TOKEN']\n"
+            "REGION = params.get('region')\n"
+            "LABEL = f'{secrets.X}-{params.y}'\n\n"
+            "class Code:\n"
+            "    def __call__(self, input: dict, tier: str = 'free'):\n"
+            "        return {}\n"
+        )
+
+        derived = derive_connector_schema([{"kind": "call", "code": code}])
+
+        assert "errors" not in derived
+        assert derived["inputSchema"]["properties"] == {
+            "tier": {"type": "string", "default": "free"}
+        }
+
     # @scenario "A block can use Literal and BaseModel without importing them"
     def test_an_explicit_import_still_works(self):
         derived = derive_connector_schema([{"kind": "setup", "code": TYPED_SETUP}])

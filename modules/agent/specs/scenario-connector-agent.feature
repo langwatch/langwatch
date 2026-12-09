@@ -289,6 +289,12 @@ Feature: Scenario Connector agent
       And the agent's input schema reads as that schema
 
     @unit
+    Scenario: A block can read secrets and params at import
+      Given a block that reads secrets and params above its class
+      When its parameters are derived
+      Then the derive reads the block's typed parameters
+
+    @unit
     Scenario: The derive imports the blocks with no secrets, state or params
       Given a connector with setup, call and teardown blocks and a picked secret
       When its schema is derived
