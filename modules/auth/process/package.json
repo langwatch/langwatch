@@ -18,6 +18,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./testing": {
+      "types": "./dist/__tests__/testing.d.ts",
+      "default": "./src/__tests__/testing.ts"
     }
   },
   "scripts": {
@@ -70,7 +74,14 @@
   "devDependencies": {
     "@langwatch/api-key-process": "workspace:*",
     "@langwatch/authz-process": "workspace:*",
+    "@langwatch/data-privacy-contract": "workspace:*",
+    "@langwatch/enterprise-billing-contract": "workspace:*",
+    "@langwatch/notification-process": "workspace:*",
+    "@langwatch/organization-process": "workspace:*",
+    "@langwatch/project-process": "workspace:*",
+    "@langwatch/role-contract": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/user-process": "workspace:*",
     "@types/bcrypt": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
