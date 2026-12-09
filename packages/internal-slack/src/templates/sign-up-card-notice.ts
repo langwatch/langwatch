@@ -5,7 +5,13 @@
  */
 import { z } from "zod";
 
-import { defineNotice, moment, type NoticeAction, type NoticeColour } from "../notice.ts";
+import {
+  defineNotice,
+  escapeMrkdwn,
+  moment,
+  type NoticeAction,
+  type NoticeColour,
+} from "../notice.ts";
 
 const verdictSchema = z.enum([
   "allowed",
@@ -208,7 +214,7 @@ export function renderSignUpCardLine(line: z.input<typeof signUpCardLineSchema>)
   text: string;
 } {
   const parsed = signUpCardLineSchema.parse(line);
-  const words = parsed.words.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+  const words = escapeMrkdwn(parsed.words);
   if (parsed.postedAt - parsed.at <= LATE_LINE_MS) return { text: words };
   const seconds = Math.floor(parsed.at / 1_000);
   const time = `<!date^${seconds}^{date_short_pretty} at {time}|${moment(parsed.at).plain}>`;

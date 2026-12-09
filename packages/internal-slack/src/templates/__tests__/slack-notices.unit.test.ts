@@ -213,7 +213,7 @@ describe("the sign-up card notice", () => {
     const at = Temporal.Instant.from("2026-12-08T17:15:50Z").epochMilliseconds;
     const postedAt = at + 120_000;
     expect(renderSignUpCardLine({ at, postedAt, words: "Company A&B <x>" }).text).toBe(
-      "Company A&amp;B &lt;x>",
+      "Company A&amp;B &lt;x&gt;",
     );
   });
 
