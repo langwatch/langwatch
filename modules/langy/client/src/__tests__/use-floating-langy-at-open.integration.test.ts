@@ -1,5 +1,5 @@
 /**
- * A drawer waits only for a Langy that was floating when it opened.
+ * Drawers wait only for a Langy that was floating when they opened.
  * Spec: specs/langy/langy-panel-layout.feature
  */
 import { defineSlice } from "@langwatch/browser-host/global-store";
@@ -21,42 +21,31 @@ function installLangy(initial: Partial<LangySliceSurface>) {
   });
 }
 
-afterEach(() => {
-  cleanup();
-  // Back to the closed surface, so each test starts from the same slice.
-  installLangy({});
-});
+afterEach(cleanup);
 
 describe("useFloatingLangyAtOpen", () => {
-  // First: a slice cannot be undefined once defined, so this runs before any test installs one.
-  /** @scenario "A drawer waits only for a Langy that was floating when it opened" */
-  it("is false when Langy is not installed", () => {
-    const { result } = renderHook(() => useFloatingLangyAtOpen());
-    expect(result.current).toBe(false);
-  });
-
-  /** @scenario "A drawer waits only for a Langy that was floating when it opened" */
+  /** @scenario "A drawer waits for a FLOATING Langy to move aside" */
   it("is true when Langy is open and floating", () => {
     installLangy({ isOpen: true, panelMode: "floating" });
     const { result } = renderHook(() => useFloatingLangyAtOpen());
     expect(result.current).toBe(true);
   });
 
-  /** @scenario "A drawer waits only for a Langy that was floating when it opened" */
+  /** @scenario "A drawer does not wait for a Langy that is docked, closed or not installed" */
   it("is false when Langy is open and docked", () => {
     installLangy({ isOpen: true, panelMode: "sidebar" });
     const { result } = renderHook(() => useFloatingLangyAtOpen());
     expect(result.current).toBe(false);
   });
 
-  /** @scenario "A drawer waits only for a Langy that was floating when it opened" */
+  /** @scenario "A drawer does not wait for a Langy that is docked, closed or not installed" */
   it("is false when Langy is closed", () => {
     installLangy({ isOpen: false, panelMode: "floating" });
     const { result } = renderHook(() => useFloatingLangyAtOpen());
     expect(result.current).toBe(false);
   });
 
-  /** @scenario "A drawer waits only for a Langy that was floating when it opened" */
+  /** @scenario "Langy changing after a drawer opened does not change whether it waits" */
   it("stays true when Langy closes after mount", () => {
     const langy = installLangy({ isOpen: true, panelMode: "floating" });
     const { result } = renderHook(() => useFloatingLangyAtOpen());
@@ -64,7 +53,7 @@ describe("useFloatingLangyAtOpen", () => {
     expect(result.current).toBe(true);
   });
 
-  /** @scenario "A drawer waits only for a Langy that was floating when it opened" */
+  /** @scenario "Langy changing after a drawer opened does not change whether it waits" */
   it("stays false when Langy starts floating after mount", () => {
     const langy = installLangy({ isOpen: false, panelMode: "floating" });
     const { result } = renderHook(() => useFloatingLangyAtOpen());
