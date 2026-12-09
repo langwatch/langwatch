@@ -30,7 +30,7 @@ the operator store, with no code change and no staff API call.
   "running": that changes what every existing row means. The flag is already the stop: an
   operator turns off the organization's rule in the operator store, or sets
   `RELEASE_WEEKLY_DIGEST_ENABLED=0` for every organization at once, and a store that cannot be read
-  resolves to the default, off. `setArmed` (API and tRPC) and `DigestSettings` are gone.
+  resolves to the default, off. `setArmed` (API and tRPC) is gone; `DigestSettings` keeps only `lastPlannedWeek`.
 - **Staff tests ignore the flag**, as they ignored arming, so a test can come before a release.
 
 ## Consequences
