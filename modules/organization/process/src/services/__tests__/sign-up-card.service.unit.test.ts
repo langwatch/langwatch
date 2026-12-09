@@ -367,7 +367,8 @@ describe("SignUpCardService", () => {
 
   /** @scenario "Slack down never touches the sign-up, and the card is posted once it is back" */
   it("tries a failed send again in the request, and reports it when it fails twice", async () => {
-    const errors: unknown[] = [];
+    const { logger, lines } = createTestLogger();
+    const errors = () => lines.filter((line) => line.level >= 50);
     let failures = 1;
     const quiet = SignUpCardService.create({
       cards: world.cards,
@@ -375,7 +376,7 @@ describe("SignUpCardService", () => {
       blockedSignUps: world.blocked,
       appUrl: "https://app.langwatch.ai",
       now: () => world.now,
-      logger: { warn: () => {}, error: (...args: unknown[]) => void errors.push(args) },
+      logger,
     });
     quiet.connect({
       send: async (data) => {
@@ -385,10 +386,11 @@ describe("SignUpCardService", () => {
     });
     await quiet.recordQuietly(aliasTry);
     expect(world.sent).toHaveLength(1);
-    expect(errors).toHaveLength(0);
+    expect(errors()).toHaveLength(0);
     failures = 2;
     await quiet.recordQuietly({ ...aliasTry, event: { ...aliasTry.event, eventKey: "alias:j2" } });
-    expect(errors).toHaveLength(1);
+    expect(errors()).toHaveLength(1);
+    expect(lines.findLine("error", "A sign-up card event was not recorded")).toBeDefined();
   });
 
   /** @scenario "A rate limit or a failed human check reaches the person's card" */
