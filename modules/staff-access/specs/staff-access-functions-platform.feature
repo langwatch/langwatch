@@ -219,11 +219,11 @@ Feature: Platform ops functions
     And gateway's ledger holds ACME's billed PII model batches on two days and Globex's free ones
     And data-privacy tallied ACME's Strict spans, its held span, a timeout to Presidio and an evaluator check
     When the agent calls "pii.usage_by_org" over the last 7 days
-    Then each organization carries its name, slug and plan, its ledger figures with price and estimated cost, and its tallied figures per use
-    And the organizations come most estimated cost first, one since deleted with null name, slug and plan
-    And each organization and each day carry the same figures per UTC day
+    Then each organization carries its slug and plan, never its name, its ledger figures with price and estimated cost, and its tallied figures per use
+    And the organizations come most estimated cost first, one since deleted with null slug and plan
+    And each organization and each day carry the same figures per UTC day, an organization's days as one page
     And both sources are read over the whole UTC days the range touches
-    And no text, finding or error message
+    And no text, finding or error message, only how many strings each batch carried
 
   @integration
   Scenario: pii.usage_by_org says how many ClickHouse servers it could not read

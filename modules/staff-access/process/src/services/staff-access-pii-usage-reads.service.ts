@@ -38,7 +38,6 @@ type PiiUsageReadsDeps = Readonly<{
 }>;
 
 type OrganizationFacts = {
-  name: string | null;
   slug: string | null;
   plan: string | null;
   paid: boolean | null;
@@ -112,13 +111,17 @@ export class StaffAccessPiiUsageReadsService {
           organizationId: row.organizationId,
           ...(facts.get(row.organizationId) ?? NO_FACTS),
           ...figuresOf(row),
-          days: row.days.map((day) => ({ day: isoOfMs(day.day), ...figuresOf(day) })),
+          days: pageOf({
+            rows: row.days.map((day) => ({ day: isoOfMs(day.day), ...figuresOf(day) })),
+            keyOf: (day) => day.day,
+            name: "pii.usage_by_org.organizations.days",
+          }),
         })),
       },
     };
   }
 
-  /** Each organization's name, slug and plan; an organization since deleted answers nulls. */
+  /** Each organization's slug and plan; an organization since deleted answers nulls. */
   private async organizationFactsOf(
     organizationIds: string[],
   ): Promise<Map<string, OrganizationFacts>> {
@@ -131,7 +134,6 @@ export class StaffAccessPiiUsageReadsService {
         if (!summary) return;
         const plan = await this.deps.entitlements.getActivePlan({ organizationId });
         facts.set(organizationId, {
-          name: summary.name,
           slug: summary.slug,
           plan: plan.type,
           paid: !plan.free,
@@ -142,7 +144,7 @@ export class StaffAccessPiiUsageReadsService {
   }
 }
 
-const NO_FACTS: OrganizationFacts = { name: null, slug: null, plan: null, paid: null };
+const NO_FACTS: OrganizationFacts = { slug: null, plan: null, paid: null };
 
 function figuresOf({ ledger, traceMasking, evaluator }: PiiFigures): PiiFigures {
   return { ledger, traceMasking, evaluator };

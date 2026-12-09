@@ -82,7 +82,7 @@ describe("foldPiiUsage", () => {
 
     expect(fold.ledger).toEqual({
       batches: 3,
-      texts: 4,
+      strings: 4,
       characters: 9_010,
       freeCharacters: 10,
       priceUsd: 0.0045,
@@ -90,10 +90,10 @@ describe("foldPiiUsage", () => {
     });
     expect(fold.traceMasking).toEqual({
       batches: 3,
-      texts: 3,
+      strings: 3,
       characters: 21_100,
       calls: 5,
-      heldTexts: 0,
+      heldStrings: 0,
       heldCalls: 0,
       oversizedBatches: 1,
       batchesByOutcome: { ok: 1, "unplaceable-rebuild": 1, busy: 1 },
