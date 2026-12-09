@@ -161,10 +161,13 @@ export const suiteRunOneAtATimeItemCompleted: EventHandler<
   const run = findPlannedRun(state, data.scenarioRunId);
   if (!run || state.finished.includes(data.scenarioRunId)) return unchanged(state);
 
-  const awaitsTeardown = run.teardown === true && !state.tornDown.includes(data.scenarioRunId);
+  // A run the suite run closed without queueing never ran, so no teardown of it will report.
+  const tornDown = data.notQueued ? [...state.tornDown, data.scenarioRunId] : state.tornDown;
+  const awaitsTeardown = run.teardown === true && !tornDown.includes(data.scenarioRunId);
   const counted: State = {
     ...state,
     finished: [...state.finished, data.scenarioRunId],
+    tornDown,
     ...(awaitsTeardown
       ? { teardownDueAt: Math.max(ctx.at, ctx.now) + SUITE_RUN_TEARDOWN_WAIT_MS }
       : {}),

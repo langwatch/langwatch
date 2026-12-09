@@ -84,6 +84,7 @@ export class SuiteRunOneAtATimeService {
   private close(input: CloseSuiteRunItemIntent & { status: string; error: string }): Promise<void> {
     return this.deps.runItems.completeSuiteRunItem({
       ...input,
+      notQueued: true,
       occurredAt: nowInstant().epochMilliseconds,
     });
   }

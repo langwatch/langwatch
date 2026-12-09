@@ -53,6 +53,7 @@ Feature: A suite run that goes one scenario at a time
     And it is queued once that teardown reports, whatever its outcome
     But a teardown that never reports holds the next run up for twice the hook timeout at most
     And a run against a target that declares no teardown frees the next run as soon as it finishes
+    And a run the suite run closed without queueing it frees the next run at once, as it never ran
 
   @unit
   Scenario: Repeats and several targets go one at a time in plan order

@@ -132,6 +132,8 @@ const suiteRunItemCompletedEventDataSchemaDefinition = z.object({
   durationMs: z.number().optional(),
   reasoning: z.string().optional(),
   error: z.string().optional(),
+  /** The suite run closed this run itself, never queueing it, so no hook of it will report. */
+  notQueued: z.literal(true).optional(),
 });
 export interface SuiteRunItemCompletedEventDataSchema extends Named<
   typeof suiteRunItemCompletedEventDataSchemaDefinition

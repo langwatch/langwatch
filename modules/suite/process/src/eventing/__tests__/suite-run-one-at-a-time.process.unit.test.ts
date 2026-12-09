@@ -303,6 +303,31 @@ describe("the one-at-a-time suite run manager", () => {
     });
 
     /** @scenario "The next run waits for the previous run's teardown" */
+    it.each([
+      ["the run cap refused it", "The plan's monthly scenario run cap refused this run."],
+      ["queueing it gave up", "The run could not be queued."],
+    ])("queues the next run at once when %s, since it never ran", (_reason, error) => {
+      const first = startOneAtATime(TEARDOWN_RUNS);
+
+      const closed = suiteRunOneAtATimeItemCompleted(
+        first.state,
+        { ...completed("run_a", "ERROR"), error, notQueued: true },
+        context,
+      );
+
+      expect(queuedIds(closed)).toEqual(["run_b"]);
+      expect(closed.nextWakeAt).toBeNull();
+    });
+
+    /** @scenario "The next run waits for the previous run's teardown" */
+    it("still waits on a run that errored once queued, as its teardown may yet report", () => {
+      const errored = finish(startOneAtATime(TEARDOWN_RUNS).state, "run_a", "ERROR");
+
+      expect(errored.intents ?? []).toEqual([]);
+      expect(errored.nextWakeAt).toBe(context.now + SUITE_RUN_TEARDOWN_WAIT_MS);
+    });
+
+    /** @scenario "The next run waits for the previous run's teardown" */
     it("is done once the last run finished, without waiting for its teardown", () => {
       let evolution = startOneAtATime(TEARDOWN_RUNS);
       evolution = reportTeardown(finish(evolution.state, "run_a").state, "run_a");

@@ -80,6 +80,7 @@ describe("SuiteRunOneAtATimeService", () => {
           scenarioRunId: "run_a",
           status: "ERROR",
           error: "The plan's monthly scenario run cap refused this run.",
+          notQueued: true,
         }),
       ]);
     });
@@ -118,7 +119,7 @@ describe("SuiteRunOneAtATimeService", () => {
       await service.queueRun(RUN, { attempt: SUITE_RUN_QUEUE_ATTEMPTS });
 
       expect(closed).toEqual([
-        expect.objectContaining({ scenarioRunId: "run_a", status: "ERROR" }),
+        expect.objectContaining({ scenarioRunId: "run_a", status: "ERROR", notQueued: true }),
       ]);
     });
   });
