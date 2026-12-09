@@ -806,6 +806,10 @@ const presentations = {
     title: "Dashboard not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
   },
+  dashboard_data_from_refused: {
+    title: "You can't read that data",
+    describe: () => "Pick a project or product you can read. The dashboard is unchanged.",
+  },
   dashboard_home_needs_org_scope: {
     title: "Only an LLM Ops dashboard can be shared with a project",
     describe: () => "Share it with everyone in the organization, or keep it to yourself.",

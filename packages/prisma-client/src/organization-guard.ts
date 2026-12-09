@@ -190,6 +190,8 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   OrganizationSeatLease: {},
   // A member's own sidebar order, read and written by its (userId, organizationId, product) key.
   DashboardSidebarOrder: {},
+  // A member's own sidebar placements, read and written by their (userId, organizationId) key.
+  DashboardSidebarPlacement: {},
   // One row per retention scope; read by organizationId, written by row id.
   RetentionApplyStatus: {},
   // The GDPR erasure record (ADR-217): read by organizationId, written by row id.

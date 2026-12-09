@@ -84,9 +84,9 @@ export class BoardService {
   }
 
   /**
-   * A new board at the scope Project, homed in LLM Ops unless named. A member's own My dashboard
-   * alone starts starred for them, at Only me (AC160b, AC170); the app refuses it where
-   * Dashboards is switched off (AC189). Project outside LLM Ops is refused before any write.
+   * A new board at Project, homed in LLM Ops unless named; starred for its maker when asked
+   * (ADR-003, decision 6) or when it is their My dashboard (AC160b, AC170). The app refuses it
+   * where Dashboards is off (AC189); Project outside LLM Ops is refused before any write.
    */
   async createBoard(input: {
     projectId: string;
@@ -94,8 +94,9 @@ export class BoardService {
     createdById?: string;
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
+    starred?: boolean;
   }): Promise<Board> {
-    const { createdById, scope: asked, homeProduct: home, ...fields } = input;
+    const { createdById, scope: asked, homeProduct: home, starred = false, ...fields } = input;
     const parsed = dashboardCreateInputSchema.parse(fields);
     const homeProduct = dashboardHomeProductSchema.parse(home ?? DEFAULT_DASHBOARD_HOME_PRODUCT);
     const fallback = newDashboardScope({ name: parsed.name, createdById });
@@ -125,7 +126,7 @@ export class BoardService {
       myDashboardOfUserId,
     });
     // Stored as an ordinary star, so unstarring it later removes it for good.
-    if (createdById !== undefined && parsed.name === MY_DASHBOARD_NAME) {
+    if (createdById !== undefined && (starred || parsed.name === MY_DASHBOARD_NAME)) {
       await this.#repository.addStar({
         projectId: parsed.projectId,
         userId: createdById,
