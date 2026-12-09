@@ -74,7 +74,7 @@ export type BetterAuthHookCollaborators = Readonly<{
 /** Organization reads and writes the hooks make through organization's own Api. */
 export type SsoDomainOrganizations = Pick<
   OrganizationApi,
-  "findBySsoDomain" | "createMembership" | "countMembershipsForUser"
+  "findBySsoDomain" | "createMembership" | "countMembershipsForUser" | "announceSsoJoin"
 >;
 
 /** The one identity ledger write the account hook makes: a link proposal. */
@@ -84,6 +84,7 @@ export type LinkProposals = Pick<IdentityLedgerApi, "proposeLink">;
 export type SignUpPolicy = Readonly<{
   checkSignUp(input: Readonly<{ email: string; door?: SignUpCardDoor }>): Promise<SignUpVerdict>;
 }> &
+  Pick<OrganizationApi, "recordSignUpRefusal"> &
   SignUpScreeningPeer;
 
 /** organization's one screening per sign-up (ADR-223), and the link to the account written. */
@@ -217,7 +218,7 @@ function socialScreeningOf({
 /**
  * The one place every way of creating an account passes through, federated sign-in included.
  * An organization's own connection vouches for the address it governs, but never past an inbox
- * an account already holds (ADR-221).
+ * an account already holds (ADR-221). Asked with no door, so only a standing refusal is carded.
  */
 async function refuseRestrictedSignUp({
   email,
@@ -230,11 +231,12 @@ async function refuseRestrictedSignUp({
   policy: SignUpPolicy;
   findGoverningConnections: FindGoverningConnections;
 }): Promise<void> {
-  const verdict = await policy.checkSignUp({ email, door });
+  const verdict = await policy.checkSignUp({ email });
   if (verdict.allowed) return;
   const vouched =
     !RULE_REFUSALS.has(verdict.reason) && (await findGoverningConnections({ email })).length > 0;
   if (vouched) return;
+  await policy.recordSignUpRefusal({ email, door, verdict });
 
   logger.warn({ reason: verdict.reason }, refusalLogLine({ reason: verdict.reason }));
   // Thrown rather than returned false, so Better Auth carries the code to the
@@ -303,8 +305,16 @@ const joinSsoOrganization = async ({
     email: user.email,
   });
 
+  // ADR-228: every join is a line on the person's sign-up card; organization never throws here.
+  const joinedCard = () =>
+    collaborators.organizations.announceSsoJoin({
+      userId: user.id,
+      userEmail: user.email,
+      organizationId: org.id,
+    });
   if (invite.applied) {
     announceSsoAutoJoin({ announcements, user, org, inviteId: invite.inviteId, role: invite.role });
+    await joinedCard();
     return;
   }
 
@@ -337,6 +347,7 @@ const joinSsoOrganization = async ({
     return;
   }
   announceSsoAutoJoin({ announcements, user, org, inviteId: null, role: admission.seat });
+  await joinedCard();
 };
 
 /**

@@ -41,6 +41,14 @@ describe("SlackWebApiClient", () => {
       ).rejects.toThrow("post: Slack rejected the message: channel_not_found");
     });
 
+    it("names Slack's error code on what it throws, so a caller can tell a deleted message", async () => {
+      const send = respond({ ok: false, error: "message_not_found" });
+
+      await expect(
+        clientOver(send).updateMessage({ channel: "C1", ts: "1.0", payload: {}, label: "update" }),
+      ).rejects.toMatchObject({ code: "message_not_found" });
+    });
+
     it("throws on a non-2xx status, which includes a refused redirect", async () => {
       const send = vi.fn<SlackWebApiFetch>(async () => new Response("", { status: 302 }));
 
@@ -107,6 +115,41 @@ describe("SlackWebApiClient", () => {
       expect(first.searchParams.get("oldest")).toBe("100");
       expect(second.searchParams.get("cursor")).toBe("next");
       expect(send.mock.calls[0]![1].method).toBe("GET");
+    });
+
+    it("follows the cursor past ten pages until Slack reports no next one", async () => {
+      const more = { ok: true, messages: [], response_metadata: { next_cursor: "more" } };
+      const send = respond(more, more, more, more, more, more, more, more, more, more, more, {
+        ok: true,
+        messages: [message("11", "card", "k1")],
+      });
+
+      const found = await clientOver(send).findMessagesByMetadata({
+        channel: "C1",
+        eventType: "card",
+        key: "k1",
+        oldest: 1,
+        label: "find",
+      });
+
+      expect(found).toEqual([{ ts: "11" }]);
+      expect(send).toHaveBeenCalledTimes(12);
+    });
+
+    it("throws instead of returning a partial result when the page cap is reached", async () => {
+      const send = vi.fn<SlackWebApiFetch>(async () =>
+        Response.json({ ok: true, messages: [], response_metadata: { next_cursor: "more" } }),
+      );
+
+      await expect(
+        clientOver(send).findMessagesByMetadata({
+          channel: "C1",
+          eventType: "card",
+          key: "k1",
+          oldest: 1,
+          label: "find",
+        }),
+      ).rejects.toThrow("find: search cut off after 50 pages; retry");
     });
 
     it("reads one thread through conversations.replies when threadTs is given", async () => {

@@ -19,7 +19,7 @@ import type {
 } from "@langwatch/user-contract";
 import { z } from "zod";
 
-import type { AppPage } from "./auth-lifecycle.events.ts";
+import type { AppPage, BlockedSignUpDoor, BlockedSignUpReason } from "./auth-lifecycle.events.ts";
 import type {
   BrowserSessionInventoryEntry,
   BrowserSessionResolution,
@@ -42,7 +42,6 @@ import type {
   SaveSignInSecurityResult,
   SignInSecuritySettings,
 } from "./sign-in-security.ts";
-import type { BlockedSignUpDoor, BlockedSignUpReason } from "./sign-up-blocked.events.ts";
 
 /**
  * The subject carried by an unexpired CLI access bearer. The device-session

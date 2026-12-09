@@ -293,6 +293,7 @@ function arrivalMemberships(organizations: OrganizationApi): SsoArrivalMembershi
       const summary = await organizations.findProvisioningSummary(organizationId);
       return summary ? { id: summary.id, name: summary.name } : null;
     },
+    announceSsoJoin: (args) => organizations.announceSsoJoin(args),
   };
 }
 

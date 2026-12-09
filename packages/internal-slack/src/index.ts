@@ -50,4 +50,9 @@ export {
   subscriptionProspectiveNotice,
   upgradeDiagnosticsNotice,
 } from "./templates/index.ts";
-export { SlackWebApiClient, type SlackMessagePayload, type SlackWebApiFetch } from "./web-api.ts";
+export {
+  SlackRejectedError,
+  SlackWebApiClient,
+  type SlackMessagePayload,
+  type SlackWebApiFetch,
+} from "./web-api.ts";

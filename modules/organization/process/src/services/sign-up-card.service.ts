@@ -3,7 +3,7 @@
  * sends one command to the person's card; `sync` runs in that card's ordered lane, folds the event,
  * redraws the message and threads its lines; a throw is retried. Spec: sign-up-cards.feature
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
@@ -50,6 +50,10 @@ const DIGEST_BATCH = 5_000;
 const CARD_RETENTION_DAYS = 90;
 /** One front-door refusal line per door and reason in this window, however often it is asked. */
 const REFUSAL_BUCKET_MS = 10 * 60 * 1000;
+/** Auth keeps a blocked sign-up's address this long; one missing inside it is not written yet. */
+const BLOCKED_KEPT_MS = 24 * 60 * 60 * 1000;
+/** A digest looks back this far for its own post, so a retry never posts it twice. */
+const DIGEST_LOOK_BACK_HOURS = 1;
 
 /** The screening's coarse door, as the card names it; a social door is refined by the request. */
 const cardDoorOf = (door: SignUpScreenedEventData["door"]): SignUpCardDoor =>
@@ -115,13 +119,16 @@ export class SignUpCardService {
   async record({ email, details, event }: SignUpCardRecord): Promise<void> {
     const sender = this.#sender;
     if (!sender) throw new Error("signup_card is not registered in this process");
-    const { cardKey, eventKey } = await this.#keep({
+    const kept = await this.#keep({
       email,
       eventKey: event.eventKey,
       details: { email, ...details },
     });
-    const occurredAt = event.occurredAt ?? this.deps.now().epochMilliseconds;
-    await sender.send({ ...event, eventKey, cardKey, occurredAt, tenantId: PLATFORM_TENANT_ID });
+    // The person was erased: nothing of theirs comes back until the tombstone is swept.
+    for (const { cardKey, eventKey } of kept) {
+      const occurredAt = event.occurredAt ?? this.deps.now().epochMilliseconds;
+      await sender.send({ ...event, eventKey, cardKey, occurredAt, tenantId: PLATFORM_TENANT_ID });
+    }
   }
 
   /** The inbox's random card key, and the event's key hashed with it so no name reaches the log. */
@@ -133,22 +140,24 @@ export class SignUpCardService {
     email: string;
     eventKey: string;
     details: SignUpCardDetails;
-  }): Promise<{ cardKey: string; eventKey: string }> {
-    const cardKey = await this.deps.cards.claimCard({
+  }): Promise<{ cardKey: string; eventKey: string }[]> {
+    const [cardKey] = await this.deps.cards.claimCard({
       inbox: cardInboxOf({ email }),
+      userId: details.userId ?? null,
       email,
       newCardKey: this.#newCardKey(),
       at: this.deps.now(),
     });
+    if (!cardKey) return [];
     const hashed = hashedKey(cardKey, eventKey);
     await this.deps.cards.keepDetails({ cardKey, eventKey: hashed, details });
-    return { cardKey, eventKey: hashed };
+    return [{ cardKey, eventKey: hashed }];
   }
 
-  /** For a request: a card that cannot be recorded is logged, never felt by the sign-up. */
+  /** For a request: tried twice, then logged at error; never felt by the sign-up. */
   async recordQuietly(record: SignUpCardRecord): Promise<void> {
     try {
-      await this.record(record);
+      await this.record(record).catch(() => this.record(record));
     } catch (error) {
       this.deps.logger.error(
         { error, kind: record.event.kind },
@@ -176,7 +185,10 @@ export class SignUpCardService {
     const companyName = row.companyName ?? undefined;
     await this.record({
       email: row.email,
-      ...(company && companyName ? { details: { companyName } } : {}),
+      details: {
+        ...(company && companyName ? { companyName } : {}),
+        ...(row.userId ? { userId: row.userId } : {}),
+      },
       event: {
         eventKey: company
           ? `company:${hashedKey(row.companyFoldedName ?? companyName ?? fact.screeningId)}:${fact.screeningId}`
@@ -189,11 +201,9 @@ export class SignUpCardService {
         signalIds: [...fact.signalIds],
         underReview: fact.underReview,
         mode: screening.mode,
-        screeningId: fact.screeningId,
         ...(fact.modelRefuseProbability === undefined
           ? {}
           : { modelRefuseProbability: fact.modelRefuseProbability }),
-        ...(row.userId ? { userId: row.userId } : {}),
         ...(seriesCount === undefined ? {} : { companySeriesCount: seriesCount }),
       },
     });
@@ -215,7 +225,45 @@ export class SignUpCardService {
     if (!row) return;
     await this.record({
       email: row.email,
-      event: { eventKey: `${kind}:${screeningId}`, kind, occurredAt, userId, screeningId },
+      details: { userId },
+      event: { eventKey: `${kind}:${screeningId}`, kind, occurredAt },
+    });
+  }
+
+  /** The door linked the account to its screening: the card learns it, so its buttons show. */
+  async recordLinked({
+    screeningId,
+    userId,
+  }: {
+    screeningId: string;
+    userId: string;
+  }): Promise<void> {
+    const row = await this.#screening?.attempts.findById({ screeningId });
+    if (!row) return;
+    await this.record({
+      email: row.email,
+      details: { userId },
+      event: { eventKey: `linked:${screeningId}`, kind: "linked" },
+    });
+  }
+
+  /**
+   * A new account (worker, user's created fact) joins the card its address already has, so erasing
+   * the account finds a refusal card no screening linked. No card, nothing: none is opened.
+   */
+  async recordAccount({ userId, email }: { userId: string; email: string }): Promise<void> {
+    const sender = this.#sender;
+    if (!sender) throw new Error("signup_card is not registered in this process");
+    const [cardKey] = await this.deps.cards.findLiveCardKeys({ inbox: cardInboxOf({ email }) });
+    if (!cardKey) return;
+    const eventKey = hashedKey(cardKey, `account:${userId}`);
+    await this.deps.cards.keepDetails({ cardKey, eventKey, details: { email, userId } });
+    await sender.send({
+      tenantId: PLATFORM_TENANT_ID,
+      cardKey,
+      eventKey,
+      kind: "linked",
+      occurredAt: this.deps.now().epochMilliseconds,
     });
   }
 
@@ -249,12 +297,11 @@ export class SignUpCardService {
     if (verdict.reason === "inbox_taken") {
       await this.recordQuietly({
         email: verdict.holderEmail,
-        details: { aliasEmail: email },
+        details: { aliasEmail: email, userId: verdict.holderUserId },
         event: {
           eventKey: `alias:${email.trim().toLowerCase()}:${bucket}`,
           kind: "alias",
           door,
-          userId: verdict.holderUserId,
         },
       });
       return;
@@ -271,12 +318,23 @@ export class SignUpCardService {
   }
 
   /**
-   * Auth refused a sign-up itself (worker, peer subscriber): its address is read once by `blockId`;
-   * one gone after auth's 24 hours leaves no line. A redelivery carries the same event key.
+   * Auth refused a sign-up itself (worker, peer subscriber): its address is read once by `blockId`.
+   * Missing inside auth's 24 hours it throws for a retry; gone after them it leaves no line.
    */
-  async recordBlocked({ blockId }: { blockId: string }): Promise<void> {
+  async recordBlocked({
+    blockId,
+    occurredAt,
+  }: {
+    blockId: string;
+    occurredAt: number;
+  }): Promise<void> {
     const [blocked] = await this.deps.blockedSignUps.findBlockedSignUp({ blockId });
-    if (!blocked) return;
+    if (!blocked) {
+      if (this.deps.now().epochMilliseconds - occurredAt < BLOCKED_KEPT_MS) {
+        throw new Error("A blocked sign-up's address is not readable yet; retry");
+      }
+      return;
+    }
     await this.record({
       email: blocked.email,
       event: {
@@ -292,7 +350,7 @@ export class SignUpCardService {
   /** The card lane: one event per card at a time, in order, retried by the queue on a throw. */
   async sync({ event }: { event: SignUpCardEventRecordedData }): Promise<void> {
     const [row] = await this.deps.cards.findCard({ cardKey: event.cardKey });
-    if (!row) return;
+    if (!row || row.erased) return;
     const details = row.details[event.eventKey] ?? { email: row.email };
     const carded = { ...event, details };
     const flooding = needsFloodCount({ state: row.state, event: carded })
@@ -300,7 +358,13 @@ export class SignUpCardService {
           since: this.deps.now().subtract({ minutes: FLOOD_WINDOW_MINUTES }),
         })) >= REFUSALS_BEFORE_DIGEST
       : false;
-    const { state } = applyCardEvent({ state: row.state, event: carded, flooding });
+    const { state, changed } = applyCardEvent({ state: row.state, event: carded, flooding });
+    // A replay of a card Slack already has whole: no call to Slack, nothing to save.
+    const settled =
+      row.pendingLineKey === null &&
+      linesToPost({ state, posted: row.postedLineKeys }).length === 0 &&
+      (row.slackTs !== null || !isShown(state) || !this.deps.channel?.edits);
+    if (!changed && settled) return;
     const channel = this.deps.channel;
     if (!channel || !isShown(state)) {
       await this.#save({ row, state });
@@ -325,19 +389,22 @@ export class SignUpCardService {
     const message = this.#render(state);
     let ref: SignUpCardMessageRef | undefined =
       row.slackChannel && row.slackTs ? { channel: row.slackChannel, ts: row.slackTs } : undefined;
+    let posted = [...row.postedLineKeys];
+    let pending = row.pendingLineKey;
     if (ref) {
-      await channel.update({ ref, message });
+      // Deleted in Slack (`message_not_found`): a fresh card with its whole thread.
+      [ref] = await channel.update({ ref, message });
+      if (!ref) [posted, pending] = [[], null];
     } else {
       [ref] = await channel.findCard({ cardKey: row.cardKey, since: row.createdAt });
-      if (ref) await channel.update({ ref, message });
-      else [ref] = await channel.post({ message, cardKey: row.cardKey });
+      if (ref) [ref] = await channel.update({ ref, message });
     }
+    if (!ref) [ref] = await channel.post({ message, cardKey: row.cardKey });
     if (!ref) throw new Error("Slack answered a sign-up card post without its message id");
-    const posted = [...row.postedLineKeys];
-    await this.#save({ row, state, ref, posted, pending: row.pendingLineKey });
+    await this.#save({ row, state, ref, posted, pending });
     for (const line of linesToPost({ state, posted })) {
       const lineKey = hashedKey(row.cardKey, line.key);
-      const already = row.pendingLineKey === line.key && (await channel.hasLine({ ref, lineKey }));
+      const already = pending === line.key && (await channel.hasLine({ ref, lineKey }));
       if (!already) {
         await this.#save({ row, state, ref, posted, pending: line.key });
         await channel.postLine({ ref, lineKey, text: renderSignUpCardLine(line).text });
@@ -357,8 +424,8 @@ export class SignUpCardService {
     state: SignUpCardState;
     channel: SignUpCardChannel;
   }): Promise<void> {
-    const verdict = state.verdict?.word ?? null;
-    if (verdict !== null && state.postedVerdict !== verdict) {
+    const { verdict } = cardNoticeProps({ state, appUrl: this.deps.appUrl });
+    if (state.postedVerdict !== verdict) {
       await channel.post({ message: this.#render(state) });
     }
     await this.#save({ row, state: { ...state, postedVerdict: verdict } });
@@ -413,18 +480,36 @@ export class SignUpCardService {
       })),
     );
     const watch = states.every(({ state }) => state.verdict?.word === "would_be_refused");
-    await this.deps.channel?.post({
-      message: signUpRefusalDigestNotice.render({
-        props: {
-          refused: states.length,
-          windowMinutes: FLOOD_WINDOW_MINUTES,
-          mode: watch ? "watch" : "enforce",
-          reasons,
-          appUrl: this.deps.appUrl,
-        },
-        origin: this.#origin(),
-      }),
-    });
+    // The held set is its key: a retry before the lanes marked them finds its own post.
+    const digestKey = createHash("sha256")
+      .update(
+        held
+          .map((row) => row.cardKey)
+          .toSorted()
+          .join(","),
+      )
+      .digest("hex");
+    const channel = this.deps.channel;
+    const [already] = channel
+      ? await channel.findCard({
+          cardKey: digestKey,
+          since: this.deps.now().subtract({ hours: DIGEST_LOOK_BACK_HOURS }),
+        })
+      : [];
+    if (channel && !already)
+      await channel.post({
+        cardKey: digestKey,
+        message: signUpRefusalDigestNotice.render({
+          props: {
+            refused: states.length,
+            windowMinutes: FLOOD_WINDOW_MINUTES,
+            mode: watch ? "watch" : "enforce",
+            reasons,
+            appUrl: this.deps.appUrl,
+          },
+          origin: this.#origin(),
+        }),
+      });
     // The card's own lane marks each one, so a card event in between is never overwritten.
     const sender = this.#sender;
     if (!sender) throw new Error("signup_card is not registered in this process");
@@ -433,14 +518,14 @@ export class SignUpCardService {
       await sender.send({
         tenantId: PLATFORM_TENANT_ID,
         cardKey: row.cardKey,
-        eventKey: hashedKey(row.cardKey, `digested:${at}`),
+        eventKey: hashedKey(row.cardKey, `digested:${digestKey}`),
         kind: "digested",
         occurredAt: at,
       });
     }
   }
 
-  /** An erased person's cards go: linked to the account, or holding the address. */
+  /** An erased person's cards become tombstones: linked to the account, or holding the address. */
   async eraseForPerson({
     userId,
     email,
@@ -454,10 +539,12 @@ export class SignUpCardService {
       ? ((await this.#screening?.attempts.findLatestForUsers({ userIds: [userId] })) ?? [])
       : [];
     const emails = [...(email === null ? [] : [email]), ...linked.map(({ row }) => row.email)];
-    await this.deps.cards.deleteForPerson({ userId, inbox: null });
-    for (const one of new Set(emails)) {
-      await this.deps.cards.deleteForPerson({ userId: null, inbox: cardInboxOf({ email: one }) });
-    }
+    await this.deps.cards.eraseForPerson({
+      userId,
+      inboxes: [...new Set(emails.map((one) => cardInboxOf({ email: one })))],
+      newCardKeys: () => this.#newCardKey(),
+      at: this.deps.now(),
+    });
   }
 
   /** Cards older than 90 days go with the attempts' sweep; answers how many went. */

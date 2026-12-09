@@ -37,7 +37,9 @@ export class BlockedSignUpService {
     try {
       await blockedSignUps.record({ blockId, at, ...refusal });
     } catch (error) {
+      // No fact without its address: organization would chase a blockId that was never written.
       logger.error({ error, blockId }, "a blocked sign-up's address could not be kept");
+      return;
     }
     try {
       recordFact({

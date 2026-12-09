@@ -1,7 +1,8 @@
 const SLACK_API_BASE = "https://slack.com/api";
 /** Long enough for a slow Slack, short enough that a blackholed one does not hold a caller. */
 const REQUEST_TIMEOUT_MS = 10_000;
-const MAX_HISTORY_PAGES = 10;
+/** Safety bound only: reaching it with a cursor left throws, it never reads as "not found". */
+const MAX_HISTORY_PAGES = 50;
 
 /** The request seam, injected so a suite never opens a socket. */
 export type SlackWebApiFetch = (
@@ -45,6 +46,24 @@ function matching({
   );
 }
 
+/** A base URL without its trailing slashes; a loop, as a `/\/+$/` regex backtracks on many. */
+const withoutTrailingSlashes = (base: string): string => {
+  let end = base.length;
+  while (end > 0 && base[end - 1] === "/") end--;
+  return base.slice(0, end);
+};
+
+/** Slack answered `ok: false`; `code` is Slack's own error, such as `message_not_found`. */
+export class SlackRejectedError extends Error {
+  constructor(
+    label: string,
+    readonly code: string,
+  ) {
+    super(`${label}: Slack rejected the message: ${code}`);
+    this.name = "SlackRejectedError";
+  }
+}
+
 /**
  * LangWatch's own Slack Web API client, one bot token. Slack answers 200 on a
  * logical failure, so the outcome is read from the body's `ok` flag. A redirect
@@ -68,7 +87,7 @@ export class SlackWebApiClient {
   }): SlackWebApiClient {
     return new SlackWebApiClient(
       token,
-      (apiBase ?? SLACK_API_BASE).replace(/\/+$/, ""),
+      withoutTrailingSlashes(apiBase ?? SLACK_API_BASE),
       send ?? ((url, init) => fetch(url, init)),
     );
   }
@@ -105,8 +124,9 @@ export class SlackWebApiClient {
   }
 
   /**
-   * Messages in a channel (or one thread when threadTs is given) since `oldest`
-   * (epoch seconds) whose metadata has this event type and payload key.
+   * Messages in a channel (or one thread) since `oldest` (epoch seconds) with
+   * this metadata event type and payload key. Pages to the last cursor; a
+   * cut-off throws, as a partial list would read as absence.
    */
   async findMessagesByMetadata({
     channel,
@@ -140,9 +160,9 @@ export class SlackWebApiClient {
       });
       found.push(...matching({ messages: body.messages ?? [], eventType, key }));
       cursor = body.response_metadata?.next_cursor || undefined;
-      if (!cursor) break;
+      if (!cursor) return found;
     }
-    return found;
+    throw new Error(`${label}: search cut off after ${MAX_HISTORY_PAGES} pages; retry`);
   }
 
   private async call({
@@ -172,8 +192,7 @@ export class SlackWebApiClient {
 
     const body = (await response.json().catch(() => null)) as SlackBody | null;
     if (body === null) throw new Error(`${label}: unparseable response`);
-    if (!body.ok)
-      throw new Error(`${label}: Slack rejected the message: ${body.error ?? "unknown_error"}`);
+    if (!body.ok) throw new SlackRejectedError(label, body.error ?? "unknown_error");
     return body;
   }
 }

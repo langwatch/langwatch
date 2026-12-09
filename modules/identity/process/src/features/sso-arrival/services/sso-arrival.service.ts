@@ -145,7 +145,7 @@ export class SsoArrivalService {
       email: user.email,
     });
     if (invite.applied) {
-      this.announceAutoJoin({ user, org, inviteId: invite.inviteId });
+      await this.announceAutoJoin({ user, org, inviteId: invite.inviteId });
       return;
     }
 
@@ -165,7 +165,7 @@ export class SsoArrivalService {
         requesterUserId: user.id,
         domain,
       });
-      this.announceAutoJoin({ user, org, inviteId: null });
+      await this.announceAutoJoin({ user, org, inviteId: null });
       return;
     }
     // A Lite seat is worth an organization-wide Viewer, as a SCIM create grants it.
@@ -242,7 +242,7 @@ export class SsoArrivalService {
       grantId: read.admission.grantId,
     });
     if (!completed) return;
-    this.announceAutoJoin({ user, org, inviteId: null });
+    await this.announceAutoJoin({ user, org, inviteId: null });
   }
 
   /**
@@ -435,8 +435,8 @@ export class SsoArrivalService {
     });
   }
 
-  /** The success-side announcements once the membership landed. */
-  private announceAutoJoin({
+  /** The success-side announcements once the membership landed, the sign-up card's included. */
+  private async announceAutoJoin({
     user,
     org,
     inviteId,
@@ -444,7 +444,7 @@ export class SsoArrivalService {
     user: SsoArrivingUser;
     org: JoinedOrganization;
     inviteId: string | null;
-  }): void {
+  }): Promise<void> {
     logger.info(
       { userId: user.id, organizationId: org.id, inviteId },
       inviteId
@@ -459,6 +459,15 @@ export class SsoArrivalService {
       organizationId: org.id,
       organizationName: org.name,
     });
+
+    await this.deps.memberships
+      .announceSsoJoin({ userId: user.id, userEmail: user.email, organizationId: org.id })
+      .catch((error: unknown) => {
+        logger.warn(
+          { error, userId: user.id, organizationId: org.id },
+          "a single sign-on join landed but its sign-up card line was not recorded",
+        );
+      });
   }
 }
 

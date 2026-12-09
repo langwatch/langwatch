@@ -216,6 +216,24 @@ describe("a sign-up auth refuses itself", () => {
     });
   });
 
+  describe("when the address cannot be kept", () => {
+    it("records no fact, so organization never chases an address that was never written", async () => {
+      const { app, blockedSignUps, recordSignUpBlocked } = await bootAuth();
+      vi.spyOn(blockedSignUps, "record").mockRejectedValue(new Error("redis down"));
+
+      app.recordBlockedSignUp({
+        email: "riley@acme.example",
+        reason: "caller_rate_limited",
+        door: "email",
+        country: null,
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(blockedSignUps.record).toHaveBeenCalledTimes(1);
+      expect(recordSignUpBlocked).not.toHaveBeenCalled();
+    });
+  });
+
   it("finds nothing for a blockId it never kept", async () => {
     const { app } = await bootAuth();
 

@@ -116,6 +116,7 @@ function buildOptions(
     findGoverningConnections,
     signUpPolicy: {
       checkSignUp: async () => ({ allowed: true, via: "open" }),
+      recordSignUpRefusal: async () => undefined,
       screenSignUp: async () => ({ outcome: "off" }),
       linkSignUpScreening: async () => undefined,
     },

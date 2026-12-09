@@ -876,7 +876,7 @@ exports[`given the Slack notice registry > when sign-up-card / gmail alias tries
   "blocks": [
     {
       "text": {
-        "text": "✅ *Allowed* · riley.chen@gmail.com",
+        "text": "✅ *Allowed* · riley.chen@mailbox.example",
         "type": "mrkdwn",
       },
       "type": "section",
@@ -906,7 +906,7 @@ exports[`given the Slack notice registry > when sign-up-card / gmail alias tries
     },
   ],
   "colour": "#2EB67D",
-  "text": "✅ Allowed · riley.chen@gmail.com · Email · No warning signs · 2 alias tries",
+  "text": "✅ Allowed · riley.chen@mailbox.example · Email · No warning signs · 2 alias tries",
 }
 `;
 

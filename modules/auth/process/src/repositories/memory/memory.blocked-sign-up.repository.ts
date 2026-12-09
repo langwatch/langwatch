@@ -14,7 +14,15 @@ export class MemoryBlockedSignUpRepository implements BlockedSignUpRepository {
 
   private constructor(private readonly now: () => number) {}
 
+  /** How many records the map still holds, expired or not: what a long-running process keeps. */
+  get held(): number {
+    return this.#kept.size;
+  }
+
   record(input: BlockedSignUpRecord): Promise<void> {
+    // As Redis's TTL would: a record nobody reads again still goes once its 24 hours pass.
+    const now = this.now();
+    for (const [blockId, kept] of this.#kept) if (kept.until <= now) this.#kept.delete(blockId);
     this.#kept.set(input.blockId, { record: input, until: this.now() + BLOCKED_SIGN_UP_TTL_MS });
     return Promise.resolve();
   }

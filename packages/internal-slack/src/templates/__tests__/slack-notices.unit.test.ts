@@ -197,7 +197,7 @@ describe("the sign-up card notice", () => {
   it("shows the address once, alias tries as a count", () => {
     const message = fixture("gmail alias tries");
     const shown = JSON.stringify(message.blocks);
-    expect(shown.split("riley.chen@gmail.com")).toHaveLength(2);
+    expect(shown.split("riley.chen@mailbox.example")).toHaveLength(2);
     expect(linesOf(message)[1]).toBe("Email · No warning signs · 2 alias tries");
   });
 

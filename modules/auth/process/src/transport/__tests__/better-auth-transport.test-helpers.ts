@@ -88,6 +88,7 @@ export function betterAuthTransportFor(
       findBySsoDomain: async () => null,
       createMembership: async () => ({ outcome: "created", seat: "MEMBER", pending: false }),
       countMembershipsForUser: async () => 0,
+      announceSsoJoin: async () => undefined,
     },
     announcements: {
       signUpNurturing: () => undefined,
@@ -120,6 +121,7 @@ export function betterAuthTransportFor(
     /** Sign-up is open, as on an installation that sets neither variable. */
     signUpPolicy: {
       checkSignUp: async () => ({ allowed: true, via: "open" }),
+      recordSignUpRefusal: async () => undefined,
       screenSignUp: async () => ({ outcome: "off" }),
       linkSignUpScreening: async () => undefined,
     },

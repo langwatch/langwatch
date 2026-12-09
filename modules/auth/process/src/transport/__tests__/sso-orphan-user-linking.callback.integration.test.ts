@@ -163,6 +163,7 @@ async function completeSignIn({ db, email }: { db: MemoryDb; email: string }) {
         findBySsoDomain: async () => ({ id: "org_example", name: "Example", ssoProvider: "okta" }),
         createMembership: async () => ({ outcome: "created", seat: "MEMBER", pending: false }),
         countMembershipsForUser: async () => 1,
+        announceSsoJoin: async () => undefined,
       },
       ssoMigration: createApiFixture<SsoMigrationCallbackApi>({
         decideAccountLink: async () => ({ kind: "not_migrating" }),

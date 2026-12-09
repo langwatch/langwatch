@@ -1,9 +1,10 @@
 import { PrismaRepository } from "@langwatch/prisma-client";
-import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { fromDate, type Instant, toDate } from "@langwatch/time";
 import { z } from "zod";
 
 import {
+  erasedInboxOf,
   isRefusal,
   type SignUpCardDetails,
   signUpCardDetailsSchema,
@@ -33,9 +34,27 @@ function rowOf(card: StoredCard): SignUpCardRow {
     pendingLineKey: card.pendingLineKey,
     slackChannel: card.slackChannel,
     slackTs: card.slackTs,
+    userId: card.userId,
+    erased: card.erasedAt !== null,
     createdAt: fromDate(card.createdAt),
   };
 }
+
+/** A tombstone: nothing about the person but the account id, from the moment of erasure. */
+const tombstone = ({ inbox, at }: { inbox: string; at: Instant }) => ({
+  inbox: erasedInboxOf({ inbox }),
+  email: "",
+  details: {},
+  state: Prisma.DbNull,
+  verdict: null,
+  announcement: null,
+  postedLineKeys: [],
+  pendingLineKey: null,
+  slackChannel: null,
+  slackTs: null,
+  erasedAt: toDate(at),
+  createdAt: toDate(at),
+});
 
 export class PrismaSignUpCardRepository
   extends PrismaRepository.for("SignUpCard")
@@ -52,15 +71,19 @@ export class PrismaSignUpCardRepository
   /** Insert-if-missing on the unique inbox, then one read: two first events share one key. */
   async claimCard({
     inbox,
+    userId,
     email,
     newCardKey,
     at,
   }: {
     inbox: string;
+    userId: string | null;
     email: string;
     newCardKey: string;
     at: Instant;
-  }): Promise<string> {
+  }): Promise<string[]> {
+    // Insert first, then look for a tombstone: an erasure in between either tombstones this row
+    // or is found by the look, so no live card outlives it.
     await this.prisma.signUpCard.createMany({
       data: [
         {
@@ -74,9 +97,19 @@ export class PrismaSignUpCardRepository
       ],
       skipDuplicates: true,
     });
+    const [inboxErased, accountErased] = await Promise.all([
+      this.prisma.signUpCard.count({ where: { inbox: erasedInboxOf({ inbox }) } }),
+      userId ? this.prisma.signUpCard.count({ where: { userId, erasedAt: { not: null } } }) : 0,
+    ]);
+    if (inboxErased > 0 || accountErased > 0) {
+      await this.prisma.signUpCard.deleteMany({
+        where: { inbox, erasedAt: null, ...(inboxErased > 0 ? {} : { cardKey: newCardKey }) },
+      });
+      return [];
+    }
+    // Gone by now: an erasure renamed it between the insert and this read.
     const card = await this.prisma.signUpCard.findUnique({ where: { inbox } });
-    if (!card) throw new Error("A sign-up card was claimed and not found");
-    return card.cardKey;
+    return card ? [card.cardKey] : [];
   }
 
   /** A guarded merge on `updatedAt`, retried when another merge won. */
@@ -91,16 +124,24 @@ export class PrismaSignUpCardRepository
   }): Promise<void> {
     for (let attempt = 0; attempt < MERGE_ATTEMPTS; attempt++) {
       const card = await this.prisma.signUpCard.findUnique({ where: { cardKey } });
-      if (!card) return;
+      if (!card || card.erasedAt !== null) return;
       const kept = detailsSchema.parse(card.details ?? {});
       if (kept[eventKey]) return;
       const { count } = await this.prisma.signUpCard.updateMany({
-        where: { cardKey, updatedAt: card.updatedAt },
+        where: { cardKey, updatedAt: card.updatedAt, erasedAt: null },
         data: { details: json({ ...kept, [eventKey]: details }) },
       });
       if (count === 1) return;
     }
     throw new Error(`Sign-up card details for ${eventKey} lost ${MERGE_ATTEMPTS} merges in a row`);
+  }
+
+  async findLiveCardKeys({ inbox }: { inbox: string }): Promise<string[]> {
+    const cards = await this.prisma.signUpCard.findMany({
+      where: { inbox, erasedAt: null },
+      select: { cardKey: true },
+    });
+    return cards.map((card) => card.cardKey);
   }
 
   async findCard({ cardKey }: { cardKey: string }): Promise<SignUpCardRow[]> {
@@ -124,7 +165,7 @@ export class PrismaSignUpCardRepository
     slackTs: string | null;
   }): Promise<void> {
     await this.prisma.signUpCard.updateMany({
-      where: { cardKey },
+      where: { cardKey, erasedAt: null },
       data: {
         state: json(state),
         verdict: state.verdict?.word ?? null,
@@ -150,24 +191,54 @@ export class PrismaSignUpCardRepository
 
   async findHeld({ limit }: { limit: number }): Promise<SignUpCardRow[]> {
     const cards = await this.prisma.signUpCard.findMany({
-      where: { announcement: "held" },
+      // Refusals only, before the limit: a held card staff accepted since never takes a slot.
+      where: { announcement: "held", verdict: { in: REFUSAL_VERDICTS } },
       orderBy: { createdAt: "asc" },
       take: limit,
     });
     return cards.map(rowOf).filter((row) => row.state !== null && isRefusal(row.state));
   }
 
-  async deleteForPerson({
+  /** Each matching card becomes a tombstone in place; an inbox with none gets a fresh one. */
+  async eraseForPerson({
     userId,
-    inbox,
+    inboxes,
+    newCardKeys,
+    at,
   }: {
     userId: string | null;
-    inbox: string | null;
+    inboxes: readonly string[];
+    newCardKeys: () => string;
+    at: Instant;
   }): Promise<number> {
-    const either = [...(userId ? [{ userId }] : []), ...(inbox ? [{ inbox }] : [])];
+    const either = [
+      ...(userId ? [{ userId }] : []),
+      ...(inboxes.length > 0 ? [{ inbox: { in: [...inboxes] } }] : []),
+    ];
     if (either.length === 0) return 0;
-    const { count } = await this.prisma.signUpCard.deleteMany({ where: { OR: either } });
-    return count;
+    const cards = await this.prisma.signUpCard.findMany({
+      where: { erasedAt: null, OR: either },
+      select: { cardKey: true, inbox: true },
+    });
+    for (const card of cards) {
+      await this.prisma.signUpCard.updateMany({
+        where: { cardKey: card.cardKey },
+        data: tombstone({ inbox: card.inbox, at }),
+      });
+    }
+    const covered = new Set(cards.map((card) => card.inbox));
+    const fresh = inboxes.filter((inbox) => !covered.has(inbox));
+    if (fresh.length > 0) {
+      await this.prisma.signUpCard.createMany({
+        data: fresh.map((inbox) => ({
+          cardKey: newCardKeys(),
+          userId,
+          ...tombstone({ inbox, at }),
+        })),
+        skipDuplicates: true,
+      });
+    }
+    return cards.length;
   }
 
   async deleteCreatedBefore({ before }: { before: Instant }): Promise<number> {

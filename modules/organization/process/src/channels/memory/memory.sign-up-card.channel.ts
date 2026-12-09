@@ -14,6 +14,8 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   readonly posted: Posted[] = [];
   /** Set, every call fails with it, as Slack does in an outage; null answers again. */
   outage: Error | null = null;
+  /** Every call Slack received, answered or not. */
+  calls = 0;
   #ts = 0;
 
   private constructor(readonly edits: boolean) {
@@ -25,7 +27,14 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   }
 
   #up(): void {
+    this.calls++;
     if (this.outage) throw this.outage;
+  }
+
+  /** Someone deleted the message in Slack: an update now answers `message_not_found`. */
+  deleteMessage({ ts }: { ts: string }): void {
+    const at = this.posted.findIndex((posted) => posted.ts === ts);
+    if (at >= 0) this.posted.splice(at, 1);
   }
 
   async post({
@@ -47,10 +56,12 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   }: {
     ref: SignUpCardMessageRef;
     message: SlackNoticeMessage;
-  }): Promise<void> {
+  }): Promise<SignUpCardMessageRef[]> {
     this.#up();
     const one = this.posted.find((posted) => posted.ts === ref.ts);
-    if (one) one.message = message;
+    if (!one) return [];
+    one.message = message;
+    return [ref];
   }
 
   async findCard({ cardKey }: { cardKey: string }): Promise<SignUpCardMessageRef[]> {

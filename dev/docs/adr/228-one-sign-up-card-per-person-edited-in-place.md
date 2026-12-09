@@ -45,8 +45,9 @@
    is an event, never a new `*Api` push). Identity's SSO join is a membership organization records itself. Auth and
    identity keep no Slack channel for #new-signups. Rejected: a new module (one table, one pipeline);
    `OrganizationApi.recordSignUpCardEvent` called by auth (a new `*Api` pushing a fact, ADR-179 decision 1).
-2. **One card per inbox.** The key is `sha256(inboxOf(email))` (`organization/contract/src/inbox.ts:13-24`), so
-   `riley+lw1@gmail.com` and `r.i.ley@gmail.com` land on Riley's card and a second sign-up for that inbox is a
+2. **One card per inbox.** The card is found by `inboxOf(email)` (`organization/contract/src/inbox.ts:13-24`) on
+   its row, and its key is a random id (v3; a plain inbox hash could be matched by anyone holding the address), so
+   `riley+lw1@mailbox.example` and `riley+lw2@mailbox.example` land on Riley's card and a second sign-up for that inbox is a
    thread line, not a new card. An address with no inbox shape is keyed by itself. Rejected: `userId` (none
    before the account exists, none ever for a refusal); a column on `SignUpAttempt` (several rows per person, and
    refusals have none).
@@ -127,7 +128,7 @@
 | --- | --- | --- |
 | one message per person (bot path) | every event for one inbox lands on one Slack message | unit: 6 events through the card lane, memory Slack holds 1 message and 6 replies |
 | no refusal hidden | a front-door refusal whose Slack call failed is posted on the queue's retry | unit: Slack down on the first attempt, the retry posts it |
-| one lane per card | two events for one card never run at once | eventing integration: two commands, one aggregate, handler spans do not overlap |
+| one lane per card | two events for one card never run at once | eventing integration over the Redis group queue: two commands sent together for one card, both keys applied (v4) |
 | a digested person comes back | a refusal on a `digest` card the next day posts the card | unit |
 | replay changes nothing | the same event twice leaves the same message and the same thread | unit: record twice, same render, same reply count |
 | order changes nothing | any arrival order gives the same final card | unit: all permutations of 4 events, one state |
@@ -135,8 +136,8 @@
 | crash leaves no twin | a crash after Slack's OK and before the save adopts the posted message or line | unit: Slack OK then throw, retry finds it by metadata |
 | words once | no visible top-level text on a coloured card | render unit test |
 | refusal text unchanged | a banned domain refuses with the "permanent address" words | spec `sign-up-banned-domains.feature` |
-| no personal data in events | `SignUpCardEventRecorded` and `sign_up_blocked` carry ids, enums and the random card key (v3); the Slack metadata key is that key | schema test on both events |
-| erased means gone | erasing a user deletes their card row | integration with `eraseForUser` |
+| no personal data in events | `SignUpCardEventRecorded` carries the random card key, a hashed event key and enums, no account or organisation id (v4); `sign_up_blocked` carries a `blockId` and enums; the Slack metadata key is the card key | schema test on both events; unit: no `userId` in any sent command |
+| erased means gone | erasing a user leaves only a tombstone (no address, no details, no state) that refuses a new card for that inbox or account until the 90-day sweep (v4) | unit: a late event and a late lane run after erasure post and send nothing; store contract on memory and Postgres |
 
 ## Assumptions
 
@@ -153,7 +154,7 @@
 | path | reversible? | blast radius | gate |
 | --- | --- | --- | --- |
 | `SignUpCard` table (expand only) | yes (unused table) | internal | migration reviewed; repository contract test on memory and Postgres |
-| card row holds the address | no (personal data) | internal | erased with the user (by `userId` and by address), swept at 90 days; integration test for both. Rollback path: a revert must ship `DELETE FROM "SignUpCard"` as a data migration, since base code neither erases nor sweeps the table (written in the PR description) |
+| card row holds the address | no (personal data) | internal | erased with the user (by `userId` and by address) into a tombstone, swept at 90 days with it; contract test for both. Trade-off (v4): the tombstone keeps an unkeyed sha256 of the inbox for at most 90 days, so a candidate address can be matched against it in that window; a keyed hash needs a server secret organization does not hold today (follow-up). Rollback path: a revert must ship `DELETE FROM "SignUpCard"` as a data migration, since base code neither erases nor sweeps the table (written in the PR description) |
 | bot path on | yes (unset the channel id) | #new-signups | unit tests with memory Slack; screenshot proof of real Block Kit renders |
 | token moved to shared secrets | yes | ops bug alerts | ops notifier suite unchanged and green |
 | refusal reason `banned_domain` | yes | every sign-up | the person-facing text pinned by spec |
@@ -263,3 +264,40 @@ model SignUpCard {
   holder's card and erasure by account finds it. (3) The digest marks each held card with a `digested` event in
   that card's own lane instead of writing rows, so the lane stays the only writer. (4) A crash right after a
   thread line is posted is covered by a test of the pending-line look-up.
+- v4 (2026-12-09, captain: the parent session acting as owner, an independent review from another vendor,
+  judge_vendor: other): fourteen findings, each fixed with a test that failed first. (1) Erasure: a late event
+  recreated the card. An erased card becomes a tombstone (`erasedAt`; the inbox stored as its own sha256; no
+  address, details, state or message), an inbox the person used but never carded gets one, and `claimCard`
+  refuses that inbox or account until the 90-day sweep, which counts from the erasure. The lane skips an erased
+  row. (2) The fold now ranks staff decisions above any screening whatever their times, and chips are tested
+  order-free over every pair of event kinds. (3) SSO joins get a line again, reversing v3 (3): identity's SSO
+  grant and auth's domain auto-join call `OrganizationApi.announceSsoJoin`, which records the same `joined`
+  event as an invitation. (4) The Better Auth door records a refusal only after an organisation's connection
+  declined to vouch, through `OrganizationApi.recordSignUpRefusal`. (5) `linkSignUpScreening` sends a `linked`
+  card event, so a watch refusal written before its account shows the account's button. (6) Unlinkability:
+  account and organisation ids move from the events into the row's `details`, the smaller of the two options; the
+  event log holds the random card key, hashed event keys and enums only, so once a row is erased nothing in the
+  log names a person or an account. (7) The crash look-back is bounded by the row's `createdAt` and a cut-off
+  search throws for a retry, never reads as absent. (8) `message_not_found` on update posts a fresh card with its
+  whole thread. (9) The webhook decides from the rendered verdict. (10) An organisation line is keyed by the
+  organisation id; a company check adds only its verdict line. (11) The digest is keyed by its held set and looks
+  for its own post before posting, and each mark is keyed by the card and that digest, so a retry before the
+  lanes marked the cards posts nothing twice and a card held again by a later flood is marked again. Accepted, with why: two refusals counted at the same moment can both see 10 shown and
+  both post (the flood count is a read, not a reservation); the cost is one extra card in a flood, against a
+  per-flood lock on every refusal. (12) A replay of a card Slack already holds whole makes no Slack call. The
+  group queue over Redis keeps one card's events in order (tested); the in-memory queue for dev and tests does
+  not order per aggregate, so ordering is only claimed on the group queue. (13) A command send that fails in the
+  request is tried once more, then logged at error; auth records no `sign_up_blocked` fact when it could not keep
+  the address; organization retries a missing address inside auth's 24 hours. (14) Every fixture address is an
+  `.example` address.
+- v4 review (2026-12-09, reviewer and the PR's CodeRabbit threads, judge_vendor: none): folded into the same
+  push. (1) A digest mark is keyed by the card and that digest (see v4 (11)). (2) A claim inserts first and then
+  looks for a tombstone, so an erasure racing it never leaves a live card, and details never land on a
+  tombstone. (3) A new account (user's created fact, not backfilled) joins the card its address already has
+  with a `linked` event, so erasing the account finds a refusal card that no screening linked; no card is
+  opened for it. (4) The flood count is read when a held refusal could stay the verdict, so an older allow
+  landing on it leaves it held. (5) The digest selects refusals before its limit, so held cards staff accepted
+  never take a slot. (6) The tombstone's unkeyed inbox hash is a stated trade-off in Gates. Not changed, with
+  why: the flood counts cards by creation time, so a person digested yesterday and refused again in today's
+  flood is not counted; a flood is many new addresses, and counting by shown time needs a column for a case a
+  bot run does not produce.

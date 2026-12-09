@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS "SignUpCard" (
     "pendingLineKey" TEXT,
     "slackChannel" TEXT,
     "slackTs" TEXT,
+    "erasedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
     CONSTRAINT "SignUpCard_pkey" PRIMARY KEY ("cardKey")

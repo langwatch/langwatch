@@ -21,7 +21,8 @@ import type { SignUpCardRepository } from "../../sign-up-card.repository.ts";
 import { PrismaSignUpCardRepository } from "../prisma.sign-up-card.repository.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
-const START = Temporal.Instant.from("2031-02-01T12:00:00Z").add({
+// Long past, so the sweeps below reach only this suite's own rows in a shared database.
+const START = Temporal.Instant.from("2001-02-01T12:00:00Z").add({
   seconds: Math.floor(Math.random() * 1e6),
 });
 const namespace = nanoid(8)
@@ -74,6 +75,7 @@ const stateFor = ({
   appliedKeys: ["refused:1"],
   announcement,
   postedVerdict: null,
+  decidedAt: null,
 });
 
 describe.each(stores)("SignUpCardRepository (%s)", (store, repository) => {
@@ -90,12 +92,14 @@ describe.each(stores)("SignUpCardRepository (%s)", (store, repository) => {
     state?: SignUpCardState;
   }) {
     const email = `${name}-${scope}@acme.example`;
-    const cardKey = await repository.claimCard({
+    const [cardKey] = await repository.claimCard({
       inbox: email,
+      userId: null,
       email,
       newCardKey: keyOf(name),
       at: START.add({ minutes }),
     });
+    if (!cardKey) throw new Error("a fresh inbox should get a card");
     await repository.keepDetails({ cardKey, eventKey: "refused:1", details: { email } });
     if (state) {
       await repository.save({
@@ -115,11 +119,12 @@ describe.each(stores)("SignUpCardRepository (%s)", (store, repository) => {
     await expect(
       repository.claimCard({
         inbox: email,
+        userId: null,
         email: "a+2@acme.example",
         newCardKey: keyOf("a2"),
         at: START.add({ minutes: 9 }),
       }),
-    ).resolves.toBe(cardKey);
+    ).resolves.toEqual([cardKey]);
     await repository.keepDetails({
       cardKey,
       eventKey: "refused:1",
@@ -181,35 +186,82 @@ describe.each(stores)("SignUpCardRepository (%s)", (store, repository) => {
       row.email.includes(scope),
     );
     expect(mine.map((row) => row.cardKey)).toEqual([held.cardKey]);
+    // A held card staff accepted since is no refusal, and never takes a slot from one.
+    await card({
+      name: "e0",
+      minutes: -1_000_000,
+      state: stateFor({ email: "", verdict: "allowed", announcement: "held" }),
+    });
+    expect((await repository.findHeld({ limit: 1 })).map((row) => row.cardKey)).not.toContain(
+      keyOf("e0"),
+    );
   });
 
   /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
-  it("deletes an erased person's cards by account or address, and sweeps cards created before an instant", async () => {
+  it("turns an erased person's cards into tombstones that refuse a new card, and sweeps them", async () => {
+    const userId = `user_${scope}`;
     const linked = await card({
       name: "h",
       minutes: 500,
-      state: stateFor({
-        email: "",
-        verdict: "allowed",
-        announcement: "card",
-        userId: `user_${scope}`,
-      }),
+      state: stateFor({ email: "", verdict: "allowed", announcement: "card", userId }),
     });
     const byAddress = await card({ name: "i", minutes: 500 });
+    const unseen = `k-${scope}@acme.example`;
+    const at = START.add({ minutes: 600 });
 
     await expect(
-      repository.deleteForPerson({ userId: `user_${scope}`, inbox: null }),
-    ).resolves.toBe(1);
-    await expect(
-      repository.deleteForPerson({ userId: null, inbox: byAddress.email }),
-    ).resolves.toBe(1);
-    await expect(repository.deleteForPerson({ userId: null, inbox: null })).resolves.toBe(0);
-    expect(await repository.findCard({ cardKey: linked.cardKey })).toEqual([]);
+      repository.eraseForPerson({
+        userId,
+        inboxes: [byAddress.email, unseen],
+        newCardKeys: () => keyOf(`t${nanoid(4).toLowerCase()}`),
+        at,
+      }),
+    ).resolves.toBe(2);
+    for (const { cardKey } of [linked, byAddress]) {
+      const [row] = await repository.findCard({ cardKey });
+      expect(row).toMatchObject({
+        erased: true,
+        email: "",
+        details: {},
+        state: null,
+        slackTs: null,
+      });
+      expect(row?.createdAt.epochMilliseconds).toBe(at.epochMilliseconds);
+    }
+    const claim = (inbox: string, claimant: string | null) =>
+      repository.claimCard({
+        inbox,
+        userId: claimant,
+        email: inbox,
+        newCardKey: keyOf(`n${nanoid(4).toLowerCase()}`),
+        at,
+      });
+    await expect(claim(linked.email, null)).resolves.toEqual([]);
+    expect(await repository.findLiveCardKeys({ inbox: linked.email })).toEqual([]);
+    await repository.keepDetails({
+      cardKey: linked.cardKey,
+      eventKey: "late",
+      details: { email: linked.email },
+    });
+    expect((await repository.findCard({ cardKey: linked.cardKey }))[0]?.details).toEqual({});
+    await expect(claim(unseen, null)).resolves.toEqual([]);
+    await expect(claim(`fresh-${scope}@acme.example`, userId)).resolves.toEqual([]);
+    await repository.save({
+      cardKey: linked.cardKey,
+      state: stateFor({ email: linked.email, verdict: "allowed", announcement: "card" }),
+      postedLineKeys: [],
+      pendingLineKey: null,
+      slackChannel: null,
+      slackTs: null,
+    });
+    expect((await repository.findCard({ cardKey: linked.cardKey }))[0]?.state).toBeNull();
 
     const old = await card({ name: "j", minutes: -10 });
     await expect(
       repository.deleteCreatedBefore({ before: START.subtract({ minutes: 5 }) }),
     ).resolves.toBeGreaterThanOrEqual(1);
     expect(await repository.findCard({ cardKey: old.cardKey })).toEqual([]);
+    await repository.deleteCreatedBefore({ before: at.add({ minutes: 1 }) });
+    expect(await repository.findCard({ cardKey: linked.cardKey })).toEqual([]);
   });
 });

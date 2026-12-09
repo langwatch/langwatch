@@ -28,6 +28,22 @@ Whether this address may create a new account on the installation (`SIGN_UP_MODE
 checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean; door?: SignUpCardDoor }>): Promise<SignUpVerdict>;
 ```
 
+#### `recordSignUpRefusal`
+
+Puts a door's refusal on the person's sign-up card, for a door that asked `checkSignUp` with no door because a later check could still let the sign-up in (ADR-228). Never throws.
+
+```typescript
+recordSignUpRefusal(input: Readonly<{ email: string; door: SignUpCardDoor; verdict: Extract<SignUpVerdict, { allowed: false }>; }>): Promise<void>;
+```
+
+#### `announceSsoJoin`
+
+A join single sign-on made, as a "Joined" line on the person's sign-up card (ADR-228). The organization's name is read here. Never throws: a line that fails is reported.
+
+```typescript
+announceSsoJoin(input: Readonly<{ userId: string; userEmail: string; organizationId: string }>): Promise<void>;
+```
+
 #### `screenSignUp`
 
 Screens one sign-up at the last check before its door writes the account (ADR-223); a repeat within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed` when it could not run, which never refuses.
@@ -3032,13 +3048,14 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 ### Pipeline `signup_card` (aggregate `signup_card`)
 
-Declared at `src/eventing/sign-up-card.pipeline.ts:34`. Events: `signUpCardEventRecordedEventSchema`.
+Declared at `src/eventing/sign-up-card.pipeline.ts:37`. Events: `signUpCardEventRecordedEventSchema`.
 
 | Kind            | Name                    | Handles                                                                         | Declared at                                |
 | --------------- | ----------------------- | ------------------------------------------------------------------------------- | ------------------------------------------ |
-| command         | `recordSignUpCardEvent` | –                                                                               | `src/eventing/sign-up-card.pipeline.ts:39` |
-| subscriber      | `signUpCardSync`        | `lw.organization.sign_up_card_event_recorded` from [organization](../README.md) | `src/eventing/sign-up-card.pipeline.ts:40` |
-| peer subscriber | `signUpCardAuthBlocked` | `lw.auth.sign_up_blocked` from [auth](../../auth/README.md)                     | `src/eventing/sign-up-card.pipeline.ts:47` |
+| command         | `recordSignUpCardEvent` | –                                                                               | `src/eventing/sign-up-card.pipeline.ts:42` |
+| subscriber      | `signUpCardSync`        | `lw.organization.sign_up_card_event_recorded` from [organization](../README.md) | `src/eventing/sign-up-card.pipeline.ts:43` |
+| peer subscriber | `signUpCardAuthBlocked` | `lw.auth.sign_up_blocked` from [auth](../../auth/README.md)                     | `src/eventing/sign-up-card.pipeline.ts:50` |
+| peer subscriber | `signUpCardUserCreated` | `lw.user.created` from [user](../../user/README.md)                             | `src/eventing/sign-up-card.pipeline.ts:58` |
 
 ### Pipeline `signup_screening` (aggregate `signup_screening`)
 

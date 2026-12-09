@@ -32,8 +32,8 @@ const threads: Record<string, [string, string][]> = {
   "the AI judge says no": [["9:15", "Refused"]],
   "gmail alias tries": [
     ["9:15", "Allowed"],
-    ["9:22", "Same inbox: riley.chen+lw1@gmail.com"],
-    ["9:24", "Same inbox: r.i.ley.chen@gmail.com"],
+    ["9:22", "Same inbox: riley.chen+lw1@mailbox.example"],
+    ["9:24", "Same inbox: riley.chen+lw2@mailbox.example"],
   ],
 };
 const stories = signUpCardNotice.fixtures.map((fixture) => ({

@@ -1,11 +1,35 @@
 import type { Instant } from "@langwatch/time";
 
 import {
+  erasedInboxOf,
   isRefusal,
   type SignUpCardDetails,
   type SignUpCardState,
 } from "../../rules/sign-up-card.rules.ts";
 import { SignUpCardRepository, type SignUpCardRow } from "../sign-up-card.repository.ts";
+
+const blankRow = ({
+  cardKey,
+  inbox,
+  at,
+}: {
+  cardKey: string;
+  inbox: string;
+  at: Instant;
+}): SignUpCardRow => ({
+  cardKey,
+  inbox,
+  email: "",
+  details: {},
+  state: null,
+  postedLineKeys: [],
+  pendingLineKey: null,
+  slackChannel: null,
+  slackTs: null,
+  userId: null,
+  erased: false,
+  createdAt: at,
+});
 
 /** In-memory `SignUpCardRepository`, for tests and a memory-backed boot. */
 export class MemorySignUpCardRepository extends SignUpCardRepository {
@@ -14,6 +38,8 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
   failNextSave = false;
   /** A test sets it to make the save this many saves from now throw once. */
   failSaveIn: number | null = null;
+  /** A test sets it to make each card read answer late, so two syncs at once would race. */
+  readDelayMs = 0;
 
   private constructor() {
     super();
@@ -25,30 +51,30 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
 
   async claimCard({
     inbox,
+    userId,
     email,
     newCardKey,
     at,
   }: {
     inbox: string;
+    userId: string | null;
     email: string;
     newCardKey: string;
     at: Instant;
-  }): Promise<string> {
-    const kept = [...this.rows.values()].find((row) => row.inbox === inbox);
-    if (kept) return kept.cardKey;
-    this.rows.set(newCardKey, {
-      cardKey: newCardKey,
-      inbox,
-      email,
-      details: {},
-      state: null,
-      postedLineKeys: [],
-      pendingLineKey: null,
-      slackChannel: null,
-      slackTs: null,
-      createdAt: at,
-    });
-    return newCardKey;
+  }): Promise<string[]> {
+    const rows = [...this.rows.values()];
+    const tomb = erasedInboxOf({ inbox });
+    if (
+      rows.some(
+        (row) => row.inbox === tomb || (row.erased && userId !== null && row.userId === userId),
+      )
+    ) {
+      return [];
+    }
+    const kept = rows.find((row) => row.inbox === inbox);
+    if (kept) return [kept.cardKey];
+    this.rows.set(newCardKey, { ...blankRow({ cardKey: newCardKey, inbox, at }), email });
+    return [newCardKey];
   }
 
   async keepDetails({
@@ -61,12 +87,19 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     details: SignUpCardDetails;
   }): Promise<void> {
     const row = this.rows.get(cardKey);
-    if (!row || row.details[eventKey]) return;
+    if (!row || row.erased || row.details[eventKey]) return;
     this.rows.set(cardKey, { ...row, details: { ...row.details, [eventKey]: details } });
+  }
+
+  async findLiveCardKeys({ inbox }: { inbox: string }): Promise<string[]> {
+    return [...this.rows.values()]
+      .filter((row) => row.inbox === inbox && !row.erased)
+      .map((row) => row.cardKey);
   }
 
   async findCard({ cardKey }: { cardKey: string }): Promise<SignUpCardRow[]> {
     const row = this.rows.get(cardKey);
+    if (this.readDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.readDelayMs));
     return row ? [row] : [];
   }
 
@@ -88,8 +121,9 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     }
     const row = this.rows.get(input.cardKey);
     if (!row) return;
+    if (row.erased) return;
     const { cardKey: _, ...saved } = input;
-    this.rows.set(input.cardKey, { ...row, ...saved });
+    this.rows.set(input.cardKey, { ...row, ...saved, userId: input.state.userId });
   }
 
   async countRefusalsShownSince({ since }: { since: Instant }): Promise<number> {
@@ -104,27 +138,43 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
 
   async findHeld({ limit }: { limit: number }): Promise<SignUpCardRow[]> {
     return [...this.rows.values()]
-      .filter((row) => row.state?.announcement === "held")
+      .filter((row) => row.state?.announcement === "held" && isRefusal(row.state))
       .toSorted((a, b) => a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds)
       .slice(0, limit);
   }
 
-  async deleteForPerson({
+  async eraseForPerson({
     userId,
-    inbox,
+    inboxes,
+    newCardKeys,
+    at,
   }: {
     userId: string | null;
-    inbox: string | null;
+    inboxes: readonly string[];
+    newCardKeys: () => string;
+    at: Instant;
   }): Promise<number> {
-    let deleted = 0;
+    let erased = 0;
+    const seen = new Set<string>();
     for (const [key, row] of this.rows) {
-      const linked = userId !== null && row.state?.userId === userId;
-      if (linked || (inbox !== null && row.inbox === inbox)) {
-        this.rows.delete(key);
-        deleted++;
-      }
+      if (row.erased) continue;
+      const linked = userId !== null && row.userId === userId;
+      if (!linked && !inboxes.includes(row.inbox)) continue;
+      seen.add(row.inbox);
+      this.rows.set(key, {
+        ...blankRow({ cardKey: key, inbox: erasedInboxOf({ inbox: row.inbox }), at }),
+        userId: row.userId,
+        erased: true,
+      });
+      erased++;
     }
-    return deleted;
+    for (const inbox of inboxes.filter((one) => !seen.has(one))) {
+      const tomb = erasedInboxOf({ inbox });
+      if ([...this.rows.values()].some((row) => row.inbox === tomb)) continue;
+      const cardKey = newCardKeys();
+      this.rows.set(cardKey, { ...blankRow({ cardKey, inbox: tomb, at }), userId, erased: true });
+    }
+    return erased;
   }
 
   async deleteCreatedBefore({ before }: { before: Instant }): Promise<number> {

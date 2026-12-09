@@ -45,7 +45,7 @@ Feature: One sign-up card per person in #new-signups
 
   @unit
   Scenario: The address is shown once
-    When "riley.chen@gmail.com" signs up with the name "riley.chen@gmail.com"
+    When "riley.chen@mailbox.example" signs up with the name "riley.chen@mailbox.example"
     Then the card names the address once and no name
 
   @unit
@@ -94,10 +94,10 @@ Feature: One sign-up card per person in #new-signups
 
   @unit
   Scenario: A second sign-up for the same inbox is a thread line, not a new card
-    Given "riley.chen@gmail.com" has a card
-    When "riley.chen+lw1@gmail.com" and then "r.i.ley.chen@gmail.com" try to sign up
+    Given "riley.chen@mailbox.example" has a card
+    When "riley.chen+lw1@mailbox.example" and then "riley.chen+lw2@mailbox.example" try to sign up
     Then the card reads "Email · No warning signs · 2 alias tries"
-    And its thread gains "Same inbox: riley.chen+lw1@gmail.com" and "Same inbox: r.i.ley.chen@gmail.com"
+    And its thread gains "Same inbox: riley.chen+lw1@mailbox.example" and "Same inbox: riley.chen+lw2@mailbox.example"
     And an alias try for an inbox with no card opens one
 
   @unit
@@ -112,6 +112,23 @@ Feature: One sign-up card per person in #new-signups
     When a person joins an existing organisation by invitation
     Then their card's thread gains "Joined" with the organisation's name, and no join post goes to #new-signups
     And a join through SSO posts nothing to #new-signups on its own
+
+  @unit
+  Scenario: A join through SSO is a line on the person's card
+    When single sign-on admits "kim@acme.example" to the organisation "ACME"
+    Then their card's thread gains "Joined" with "ACME"
+    And a later sign-in that already holds the membership adds no line
+
+  @unit
+  Scenario: A refusal that stands is one Refused line, recorded after the door's final decision
+    When the Google door refuses "stranger@example.com" and no organisation's connection vouches for it
+    Then the card gains one Refused line naming the Google door
+
+  @unit
+  Scenario: A refusal an organisation's own SSO connection overrides leaves no Refused line
+    Given ACME's own SSO connection governs "sam@acme.example"
+    When the sign-up policy refuses the address but the connection lets the sign-up in
+    Then no Refused line reaches the card
 
   @unit
   Scenario: Accept and Switch off redraw the card

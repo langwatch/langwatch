@@ -32,4 +32,19 @@ describe("MemoryBlockedSignUpRepository", () => {
     now += 1;
     await expect(store.find({ blockId: "signupblock_old" })).resolves.toEqual([]);
   });
+
+  it("lets an expired address go on the next write, even one nobody reads again", async () => {
+    let now = 1_765_000_000_000;
+    const store = MemoryBlockedSignUpRepository.create({ now: () => now });
+    const refusal = {
+      email: "riley@acme.example",
+      reason: "caller_rate_limited",
+      door: "email",
+      country: null,
+    } as const;
+    await store.record({ ...refusal, blockId: "signupblock_unread", at: now });
+    now += BLOCKED_SIGN_UP_TTL_MS;
+    await store.record({ ...refusal, blockId: "signupblock_next", at: now });
+    expect(store.held).toBe(1);
+  });
 });

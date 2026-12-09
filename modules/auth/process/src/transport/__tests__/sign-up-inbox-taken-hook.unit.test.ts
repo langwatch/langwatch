@@ -33,7 +33,12 @@ function userCreateBefore({
     outcome: "off",
   }));
   const before = createBeforeUserCreateHook({
-    policy: { checkSignUp, screenSignUp, linkSignUpScreening: async () => undefined },
+    policy: {
+      checkSignUp,
+      recordSignUpRefusal: async () => undefined,
+      screenSignUp,
+      linkSignUpScreening: async () => undefined,
+    },
     findGoverningConnections,
     request: NO_SIGN_UP_REQUEST_SCOPE,
   });
@@ -59,7 +64,7 @@ describe("user.create.before for an inbox an account holds", () => {
       const { body, message } = refusal as { body: unknown; message: string };
       expect(JSON.stringify(body)).not.toContain("dev@acme.example");
       expect(message).not.toContain("dev@acme.example");
-      expect(checkSignUp).toHaveBeenCalledWith({ email: "dev+ops@acme.example", door: "social" });
+      expect(checkSignUp).toHaveBeenCalledWith({ email: "dev+ops@acme.example" });
     });
 
     /** @scenario "A sign-up refused for a taken inbox is never screened" */

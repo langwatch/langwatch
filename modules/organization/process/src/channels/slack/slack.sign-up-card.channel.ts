@@ -1,4 +1,5 @@
 import {
+  SlackRejectedError,
   type SlackMessagePayload,
   type SlackNoticeMessage,
   SlackWebApiClient,
@@ -68,13 +69,19 @@ export class SlackBotSignUpCardChannel extends SignUpCardChannel {
   }: {
     ref: SignUpCardMessageRef;
     message: SlackNoticeMessage;
-  }): Promise<void> {
-    await this.client.updateMessage({
-      channel: ref.channel,
-      ts: ref.ts,
-      payload: payloadOf(message),
-      label: "Sign-up card update",
-    });
+  }): Promise<SignUpCardMessageRef[]> {
+    try {
+      await this.client.updateMessage({
+        channel: ref.channel,
+        ts: ref.ts,
+        payload: payloadOf(message),
+        label: "Sign-up card update",
+      });
+      return [ref];
+    } catch (error) {
+      if (error instanceof SlackRejectedError && error.code === "message_not_found") return [];
+      throw error;
+    }
   }
 
   async findCard({
@@ -159,7 +166,9 @@ export class SlackWebhookSignUpCardChannel extends SignUpCardChannel {
     return [];
   }
 
-  async update(): Promise<void> {}
+  async update(): Promise<SignUpCardMessageRef[]> {
+    return [];
+  }
 
   async findCard(): Promise<SignUpCardMessageRef[]> {
     return [];

@@ -50,10 +50,11 @@ function userCreateBefore({
   governingConnections?: readonly { connectionId: string; methodId: string }[];
 }) {
   const checkSignUp = vi.fn(async () => verdict);
+  const recordSignUpRefusal = vi.fn<OrganizationApi["recordSignUpRefusal"]>(async () => undefined);
   const findGoverningConnections = vi.fn(async () => governingConnections);
   const screening = screeningPolicy();
   const before = createBeforeUserCreateHook({
-    policy: { checkSignUp, ...screening },
+    policy: { checkSignUp, recordSignUpRefusal, ...screening },
     findGoverningConnections,
     request: {
       findProviderFacts: () => GITHUB_FACTS,
@@ -72,6 +73,7 @@ function userCreateBefore({
     create,
     createAt,
     checkSignUp,
+    recordSignUpRefusal,
     findGoverningConnections,
     screenSignUp: screening.screenSignUp,
   };
@@ -89,7 +91,23 @@ describe("user.create.before", () => {
       await expect(create("stranger@example.com")).rejects.toMatchObject({
         body: { code: "auth_sign_up_restricted" },
       });
-      expect(checkSignUp).toHaveBeenCalledWith({ email: "stranger@example.com", door: "social" });
+      expect(checkSignUp).toHaveBeenCalledWith({ email: "stranger@example.com" });
+    });
+
+    /** @scenario "A refusal that stands is one Refused line, recorded after the door's final decision" */
+    it("records the refusal once, with the door it came through", async () => {
+      const { createAt, recordSignUpRefusal } = userCreateBefore({ verdict: REFUSED });
+
+      await expect(
+        createAt("stranger@example.com", { path: "/callback/:id", params: { id: "google" } }),
+      ).rejects.toMatchObject({ body: { code: "auth_sign_up_restricted" } });
+
+      expect(recordSignUpRefusal).toHaveBeenCalledTimes(1);
+      expect(recordSignUpRefusal).toHaveBeenCalledWith({
+        email: "stranger@example.com",
+        door: "google",
+        verdict: REFUSED,
+      });
     });
 
     /** @scenario "The social and SSO doors do not screen an address the sign-up policy refused" */
@@ -147,7 +165,7 @@ describe("user.create.before", () => {
 
         await expect(createAt("sam@acme.io", context)).resolves.toBeUndefined();
 
-        expect(checkSignUp).toHaveBeenCalledWith({ email: "sam@acme.io", door });
+        expect(checkSignUp).toHaveBeenCalledWith({ email: "sam@acme.io" });
         const provider = door === "social" ? undefined : door;
         expect(screenSignUp.mock.calls[0]?.[0]?.provider).toBe(provider);
       },
@@ -164,6 +182,19 @@ describe("user.create.before", () => {
 
       await expect(create("sam@acme.com")).resolves.toBeUndefined();
       expect(checkSignUp).toHaveBeenCalled();
+    });
+
+    /** @scenario "A refusal an organisation's own SSO connection overrides leaves no Refused line" */
+    it("records no refusal, since the sign-up goes through", async () => {
+      const { create, checkSignUp, recordSignUpRefusal } = userCreateBefore({
+        verdict: REFUSED,
+        governingConnections: [{ connectionId: "ssoc_acme", methodId: "ssoc_acme" }],
+      });
+
+      await expect(create("sam@acme.example")).resolves.toBeUndefined();
+      // Asked without a door, the policy records nothing itself.
+      expect(checkSignUp).toHaveBeenCalledWith({ email: "sam@acme.example" });
+      expect(recordSignUpRefusal).not.toHaveBeenCalled();
     });
   });
 
@@ -246,7 +277,11 @@ describe("user.create.after", () => {
     const slot = OAuthProfileEmailChannel.create();
     const provider = slot.capturing({ mapProfileToUser: async () => ({}) });
     const before = createBeforeUserCreateHook({
-      policy: { checkSignUp: async () => ADMITTED, ...screening },
+      policy: {
+        checkSignUp: async () => ADMITTED,
+        recordSignUpRefusal: async () => undefined,
+        ...screening,
+      },
       findGoverningConnections: async () => [],
       request: slot,
     });

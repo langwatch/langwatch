@@ -8794,6 +8794,9 @@ model SignUpCard {
   pendingLineKey String?
   slackChannel   String?
   slackTs        String?
+  /// Set when the person was erased: the row is a tombstone (no address, no details) that stops a
+  /// late event recreating the card, until the 90-day sweep.
+  erasedAt       DateTime?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 

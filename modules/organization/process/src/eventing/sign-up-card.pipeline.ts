@@ -14,6 +14,7 @@ import {
   SIGN_UP_CARD_EVENT_RECORDED_EVENT_TYPE,
   type SignUpCardEventRecordedData,
 } from "@langwatch/organization-contract";
+import { USER_CREATED_EVENT_TYPE, userCreatedEventDataSchema } from "@langwatch/user-contract";
 
 import type { OrganizationModule } from "../app/organization.app.ts";
 import type { OrganizationRepositories } from "../repositories/organization.repositories.ts";
@@ -27,30 +28,43 @@ import {
 /** What the pipeline asks of the cards: an event's sync in the card's lane, and auth's refusals. */
 type SignUpCardKeeper = Readonly<{
   sync: (input: { event: SignUpCardEventRecordedData }) => Promise<void>;
-  recordBlocked: (input: { blockId: string }) => Promise<void>;
+  recordBlocked: (input: { blockId: string; occurredAt: number }) => Promise<void>;
+  recordAccount: (input: { userId: string }) => Promise<void>;
 }>;
 
 function signUpCardCommands({ cards }: { cards: SignUpCardKeeper }) {
-  return definePipeline({
-    name: SIGN_UP_CARD_PIPELINE_NAME,
-    aggregate: defineAggregate({ type: SIGN_UP_CARD_AGGREGATE_TYPE }),
-  })
-    .withEvents([signUpCardEventRecordedEventSchema])
-    .withCommand("recordSignUpCardEvent", RecordSignUpCardEventCommand)
-    .withEventSubscriber("signUpCardSync", {
-      events: [SIGN_UP_CARD_EVENT_RECORDED_EVENT_TYPE],
-      handler: async (event) => {
-        if (event.type !== SIGN_UP_CARD_EVENT_RECORDED_EVENT_TYPE) return;
-        await cards.sync({ event: event.data });
-      },
+  return (
+    definePipeline({
+      name: SIGN_UP_CARD_PIPELINE_NAME,
+      aggregate: defineAggregate({ type: SIGN_UP_CARD_AGGREGATE_TYPE }),
     })
-    .withPeerSubscriber("signUpCardAuthBlocked", {
-      eventType: SIGN_UP_BLOCKED_EVENT_TYPE,
-      data: signUpBlockedEventDataSchema,
-      handle: async (blocked) => {
-        await cards.recordBlocked({ blockId: blocked.blockId });
-      },
-    });
+      .withEvents([signUpCardEventRecordedEventSchema])
+      .withCommand("recordSignUpCardEvent", RecordSignUpCardEventCommand)
+      .withEventSubscriber("signUpCardSync", {
+        events: [SIGN_UP_CARD_EVENT_RECORDED_EVENT_TYPE],
+        handler: async (event) => {
+          if (event.type !== SIGN_UP_CARD_EVENT_RECORDED_EVENT_TYPE) return;
+          await cards.sync({ event: event.data });
+        },
+      })
+      .withPeerSubscriber("signUpCardAuthBlocked", {
+        eventType: SIGN_UP_BLOCKED_EVENT_TYPE,
+        data: signUpBlockedEventDataSchema,
+        handle: async (blocked) => {
+          await cards.recordBlocked({ blockId: blocked.blockId, occurredAt: blocked.occurredAt });
+        },
+      })
+      // A new account joins the card its address already has, so erasing the account finds it.
+      .withPeerSubscriber("signUpCardUserCreated", {
+        eventType: USER_CREATED_EVENT_TYPE,
+        data: userCreatedEventDataSchema,
+        options: { enqueue: { filter: (created) => created.backfilled !== true } },
+        handle: async (created) => {
+          if (created.backfilled === true) return;
+          await cards.recordAccount({ userId: created.userId });
+        },
+      })
+  );
 }
 
 export type SignUpCardDefinition = ReturnType<ReturnType<typeof signUpCardCommands>["build"]>;

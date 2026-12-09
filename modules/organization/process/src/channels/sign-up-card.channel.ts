@@ -15,7 +15,11 @@ export abstract class SignUpCardChannel {
     message: SlackNoticeMessage;
     cardKey?: string;
   }): Promise<SignUpCardMessageRef[]>;
-  abstract update(input: { ref: SignUpCardMessageRef; message: SlackNoticeMessage }): Promise<void>;
+  /** Redraws the message; answers none when it is gone from Slack (`message_not_found`). */
+  abstract update(input: {
+    ref: SignUpCardMessageRef;
+    message: SlackNoticeMessage;
+  }): Promise<SignUpCardMessageRef[]>;
   /** This card's message posted since `since`, found by its metadata key. */
   abstract findCard(input: { cardKey: string; since: Instant }): Promise<SignUpCardMessageRef[]>;
   abstract postLine(input: {

@@ -498,6 +498,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
     application.#infrastructure = infrastructure;
     application.#signUpCards = signUpCards;
+    application.#signUpAccounts = setup.dependencies.users;
     application.#licenseLimits = LicenseLimitService.create({
       seats: infrastructure.seats,
       notices: infrastructure.seatLimits,
@@ -977,6 +978,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #signUpReviewHold: SignUpReviewHoldService | null = null;
   /** The #new-signups card per screening and the flood digest; absent only in a test's app. */
   #signUpCards: SignUpCardService | null = null;
+  /** Reads a new account's address, so its sign-up card learns the account (ADR-228 v4). */
+  #signUpAccounts: Pick<UserApi, "findById"> | undefined;
   /** Staff accept and switch-off of screened sign-ups; absent only in a test's app. */
   #signUpReviews: SignUpReviewService | null = null;
   /** Each screening's outcome on its gateway trace; absent only in a test's app. */
@@ -1035,6 +1038,33 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return verdict;
   }
 
+  /** A refusal that stood after the door's final decision; quiet, never felt by the sign-up. */
+  async recordSignUpRefusal(
+    input: Readonly<{
+      email: string;
+      door: SignUpCardDoor;
+      verdict: Extract<SignUpVerdict, { allowed: false }>;
+    }>,
+  ): Promise<void> {
+    await this.#signUpCards?.recordRefusal(input);
+  }
+
+  /** A join single sign-on made: a "Joined" line on the person's card, as an invitation's is. */
+  async announceSsoJoin(
+    input: Readonly<{ userId: string; userEmail: string; organizationId: string }>,
+  ): Promise<void> {
+    const { signals } = this.#infrastructure;
+    try {
+      const organization = await this.#dependencies.membership.findProvisioningSummary(
+        input.organizationId,
+      );
+      if (!organization) return;
+      await signals.announceJoin({ ...input, organizationName: organization.name });
+    } catch (error) {
+      signals.reportError(error);
+    }
+  }
+
   /** One screening per sign-up; never a refusal in watch mode. */
   async screenSignUp(input: SignUpScreeningRequest): Promise<SignUpScreeningResult> {
     const result = (await this.#signUpScreening?.screen(input)) ?? { outcome: "off" };
@@ -1063,6 +1093,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: Readonly<{ screeningId: string; userId: string }>,
   ): Promise<void> {
     await this.#signUpScreening?.link(input);
+    // ADR-228: the card learns the account, so a watch refusal shows its review buttons.
+    await this.#signUpCards
+      ?.recordLinked(input)
+      .catch((error: unknown) => this.#infrastructure.signals.reportError(error));
   }
 
   /** Each named account's latest screening, for the Ops users list. */
@@ -2564,6 +2598,11 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         },
         recordBlocked: async (input) => {
           await this.#signUpCards?.recordBlocked(input);
+        },
+        recordAccount: async ({ userId }) => {
+          const account = await this.#signUpAccounts?.findById({ id: userId });
+          if (account?.email)
+            await this.#signUpCards?.recordAccount({ userId, email: account.email });
         },
       },
     });

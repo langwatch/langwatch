@@ -181,7 +181,7 @@ export const signUpCardNotice = defineNotice({
     },
     "gmail alias tries": {
       verdict: "allowed",
-      email: "riley.chen@gmail.com",
+      email: "riley.chen@mailbox.example",
       doors: ["email"],
       decidedBy: { kind: "rule", words: "No warning signs" },
       aliasTries: 2,

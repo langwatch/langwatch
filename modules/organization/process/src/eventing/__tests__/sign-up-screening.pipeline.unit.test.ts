@@ -46,6 +46,7 @@ const HELD_STATE: SignUpCardState = {
   appliedKeys: ["refused"],
   announcement: "held",
   postedVerdict: null,
+  decidedAt: null,
 };
 
 describe("organization's signup_screening pipeline", () => {
@@ -239,12 +240,14 @@ describe("organization's signup_screening pipeline", () => {
     for (const index of [1, 2]) {
       const email = `held${index}@trash-mail.example`;
       const state = { ...HELD_STATE, email };
-      const cardKey = await cardRows.claimCard({
+      const [cardKey] = await cardRows.claimCard({
         inbox: cardInboxOf({ email }),
+        userId: null,
         email,
         newCardKey: String(index).repeat(64),
         at: NOW,
       });
+      if (!cardKey) throw new Error("a fresh inbox should get a card");
       await cardRows.save({
         cardKey,
         state,

@@ -3937,6 +3937,7 @@ export const prismaModelFieldCatalogue = {
     "pendingLineKey",
     "slackChannel",
     "slackTs",
+    "erasedAt",
     "createdAt",
     "updatedAt"
   ],

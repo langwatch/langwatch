@@ -1,6 +1,5 @@
 import type { Logger } from "@langwatch/observability";
 
-import { hashedKey } from "../rules/sign-up-card.rules.ts";
 import type { SignUpCardService } from "./sign-up-card.service.ts";
 
 /**
@@ -84,29 +83,26 @@ export class OrganizationSignalsService {
       trackServerEvent: (input) => unsent(`the organization event "${input.event}"`),
       announceNewOrganization: async (input) => {
         if (!input.userEmail) return;
-        const folded = input.organizationName.trim().toLowerCase();
         await cards.record({
           email: input.userEmail,
-          details: { organisationName: input.organizationName },
-          event: {
-            eventKey: `organisation:${hashedKey(folded)}`,
-            kind: "organisation",
+          details: {
+            organisationName: input.organizationName,
             userId: input.userId,
             organizationId: input.organizationId,
           },
+          event: { eventKey: `organisation:${input.organizationId}`, kind: "organisation" },
         });
       },
       announceJoin: async (input) => {
         if (!input.userEmail) return;
         await cards.record({
           email: input.userEmail,
-          details: { organisationName: input.organizationName },
-          event: {
-            eventKey: `joined:${input.organizationId}:${input.userId}`,
-            kind: "joined",
+          details: {
+            organisationName: input.organizationName,
             userId: input.userId,
             organizationId: input.organizationId,
           },
+          event: { eventKey: `joined:${input.organizationId}:${input.userId}`, kind: "joined" },
         });
       },
       sendHubspotSignupForm: async () => unsent("a sign-up form"),

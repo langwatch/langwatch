@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Everything the auth module does for a caller: the signed-in browser session, and the signed-out front door that stands before they have one — one interface because it is one module, meeting at the same person.
 
-Peers call these through the token, declared at `../contract/src/auth.api.ts:137`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/auth.api.ts:136`; nothing else in this package is public.
 
 #### `offersPasskeys`
 

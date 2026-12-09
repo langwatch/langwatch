@@ -176,6 +176,7 @@ function serviceOver({
         : { applied: false },
     );
   const findOrganization = vi.fn().mockResolvedValue(ORG);
+  const announceSsoJoin = vi.fn<() => Promise<void>>().mockResolvedValue();
   const joinedAutomatically = vi.fn<() => Promise<void>>().mockResolvedValue();
   const startNurturing = vi.fn();
   const adopt = vi.fn<() => Promise<void>>().mockResolvedValue();
@@ -225,6 +226,7 @@ function serviceOver({
         createMembership,
         applyPendingInvite,
         findOrganization,
+        announceSsoJoin,
       },
       joinRequests: { requestFromSsoArrival, recordSsoArrival },
       notifications: { joinedAutomatically, startNurturing },
@@ -246,6 +248,7 @@ function serviceOver({
     attachBindings,
     joinedAutomatically,
     startNurturing,
+    announceSsoJoin,
     createMembership,
     readPendingAdmission,
     completeAdmission,
@@ -951,6 +954,7 @@ describe("given a process that composed nowhere for a join request to be raised"
         createMembership,
         applyPendingInvite: vi.fn(),
         findOrganization: vi.fn(),
+        announceSsoJoin: vi.fn(),
       },
       adoption: { adopt },
       addresses: usersHoldingTheArrival().users,
@@ -1619,5 +1623,50 @@ describe("given a person who changed their address to another on the connection'
 
       expect((await users.users.findById({ id: account.id }))?.emailVerified).toBe(true);
     });
+  });
+});
+
+describe("the join line on the person's sign-up card (ADR-228)", () => {
+  const SIGN_UP_CARD_JOIN = { userId: USER.id, userEmail: USER.email, organizationId: ORG.id };
+
+  /** @scenario "A join through SSO is a line on the person's card" */
+  it("announces a new automatic join once", async () => {
+    const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+
+    await admit(parts);
+
+    expect(parts.announceSsoJoin).toHaveBeenCalledTimes(1);
+    expect(parts.announceSsoJoin).toHaveBeenCalledWith(SIGN_UP_CARD_JOIN);
+  });
+
+  it("announces a join through a waiting invitation once", async () => {
+    const parts = serviceOver({
+      row: connection({ arrivalPolicy: "admit" }),
+      pendingInvite: { inviteId: "inv_1" },
+    });
+
+    await admit(parts);
+
+    expect(parts.announceSsoJoin).toHaveBeenCalledTimes(1);
+    expect(parts.announceSsoJoin).toHaveBeenCalledWith(SIGN_UP_CARD_JOIN);
+  });
+
+  /** @scenario "A join through SSO is a line on the person's card" */
+  it("announces nothing for a sign-in that already had the membership", async () => {
+    const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), member: true });
+
+    await admit(parts);
+
+    expect(parts.announceSsoJoin).not.toHaveBeenCalled();
+  });
+
+  it("still admits them when the card cannot be told", async () => {
+    const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+    parts.announceSsoJoin.mockRejectedValueOnce(new Error("card store down"));
+
+    await admit(parts);
+
+    expect(parts.attachBindings).toHaveBeenCalledTimes(1);
+    expect(parts.adopt).toHaveBeenCalledWith({ userId: USER.id });
   });
 });

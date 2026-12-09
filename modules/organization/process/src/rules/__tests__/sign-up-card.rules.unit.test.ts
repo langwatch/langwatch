@@ -11,6 +11,7 @@ import {
   applyCardEvent,
   cardInboxOf,
   cardNoticeProps,
+  needsFloodCount,
   type SignUpCardEvent,
   type SignUpCardState,
 } from "../sign-up-card.rules.ts";
@@ -19,12 +20,24 @@ const APP = "https://app.langwatch.ai";
 const T0 = Date.UTC(2026, 11, 8, 17, 15);
 const JORDAN = "jordan.mvx@acme.example";
 
-const event = (input: Partial<SignUpCardEvent> & Pick<SignUpCardEvent, "eventKey" | "kind">) =>
+type EventInput = Partial<SignUpCardEvent> &
+  Pick<SignUpCardEvent, "eventKey" | "kind"> & {
+    userId?: string;
+    organizationId?: string;
+  };
+
+/** An event as the lane sees it: ids live in the row's details, never in the event (ADR-228 v4). */
+const event = ({ userId, organizationId, details, ...input }: EventInput) =>
   ({
     cardKey: "a".repeat(64),
     occurredAt: T0,
-    details: { email: JORDAN },
     ...input,
+    details: {
+      email: JORDAN,
+      ...details,
+      ...(userId ? { userId } : {}),
+      ...(organizationId ? { organizationId } : {}),
+    },
   }) as SignUpCardEvent;
 
 const allowed = event({
@@ -36,7 +49,6 @@ const allowed = event({
   signalIds: [],
   underReview: false,
   userId: "user_jordan",
-  screeningId: "s1",
 });
 const company = event({
   eventKey: "company:lw#",
@@ -68,9 +80,9 @@ function permutations<T>(items: readonly T[]): T[][] {
 
 describe("cardInboxOf", () => {
   it("finds every alias of one inbox by the same inbox", () => {
-    const inbox = cardInboxOf({ email: "riley.chen@gmail.com" });
-    expect(cardInboxOf({ email: "Riley.Chen+lw1@gmail.com" })).toBe(inbox);
-    expect(cardInboxOf({ email: "r.i.ley.chen@googlemail.com" })).toBe(inbox);
+    const inbox = cardInboxOf({ email: "riley.chen@mailbox.example" });
+    expect(cardInboxOf({ email: "Riley.Chen+lw1@mailbox.example" })).toBe(inbox);
+    expect(cardInboxOf({ email: "riley.chen+lw2@mailbox.example" })).toBe(inbox);
     expect(cardInboxOf({ email: "riley.chen@acme.example" })).not.toBe(inbox);
   });
 });
@@ -103,9 +115,145 @@ describe("applyCardEvent", () => {
     }
     expect(held.lines.toSorted((a, b) => a.at - b.at).map((line) => line.words)).toEqual([
       "Allowed",
-      "Company acme52116",
       "Held",
     ]);
+  });
+
+  /** @scenario "Events in any order leave the same card" */
+  it("leaves the same card for every pair of event kinds in either order", () => {
+    const kinds = [
+      event({
+        eventKey: "refused:1",
+        kind: "refused",
+        door: "google",
+        refusal: "disposable_email",
+        occurredAt: T0 - 1_000,
+      }),
+      event({
+        eventKey: "screened:2",
+        kind: "screened",
+        door: "email",
+        decision: "refuse",
+        decidedBy: "model",
+        modelRefuseProbability: 0.93,
+        underReview: true,
+        mode: "enforce",
+        userId: "user_jordan",
+      }),
+      event({ eventKey: "linked:2", kind: "linked", occurredAt: T0 + 50, userId: "user_jordan" }),
+      event({
+        eventKey: "organisation:3",
+        kind: "organisation",
+        occurredAt: T0 + 500,
+        organizationId: "org_1",
+        userId: "user_jordan",
+        details: { email: JORDAN, organisationName: "acme52116" },
+      }),
+      event({
+        eventKey: "joined:4",
+        kind: "joined",
+        occurredAt: T0 + 600,
+        organizationId: "org_2",
+        details: { email: JORDAN, organisationName: "ACME" },
+      }),
+      event({
+        eventKey: "alias:5",
+        kind: "alias",
+        occurredAt: T0 + 700,
+        details: { email: JORDAN, aliasEmail: "jordan.mvx+2@acme.example" },
+      }),
+      { ...company, occurredAt: T0 + 1_000 },
+      event({
+        eventKey: "accepted:6",
+        kind: "accepted",
+        occurredAt: T0 + 2_000,
+        userId: "user_jordan",
+      }),
+      event({
+        eventKey: "switched_off:7",
+        kind: "switched_off",
+        occurredAt: T0 + 3_000,
+        userId: "user_jordan",
+      }),
+    ];
+    for (const [i, first] of kinds.entries()) {
+      for (const second of kinds.slice(i + 1)) {
+        const one = fold([first, second])!;
+        const other = fold([second, first])!;
+        const pair = `${first.kind} + ${second.kind}`;
+        expect(cardNoticeProps({ state: other, appUrl: APP }), pair).toEqual(
+          cardNoticeProps({ state: one, appUrl: APP }),
+        );
+        expect(other.lines.map((line) => line.words).toSorted(), pair).toEqual(
+          one.lines.map((line) => line.words).toSorted(),
+        );
+      }
+    }
+    const all = fold(kinds)!;
+    for (const order of permutations(kinds.slice(1, 7))) {
+      expect(
+        cardNoticeProps({ state: fold([kinds[0]!, ...order, ...kinds.slice(7)])!, appUrl: APP }),
+      ).toEqual(cardNoticeProps({ state: all, appUrl: APP }));
+    }
+  });
+
+  /** @scenario "Accept and Switch off redraw the card" */
+  it("lets a staff decision outrank any screening, older or newer, and keeps who decided", () => {
+    const judged = event({
+      eventKey: "screened:9",
+      kind: "screened",
+      door: "email",
+      decision: "refuse",
+      decidedBy: "model",
+      modelRefuseProbability: 0.93,
+      underReview: true,
+      mode: "enforce",
+      occurredAt: T0 + 9_000,
+      userId: "user_jordan",
+    });
+    const accepted = event({
+      eventKey: "accepted:9",
+      kind: "accepted",
+      occurredAt: T0 + 1_000,
+      userId: "user_jordan",
+    });
+    const off = event({
+      eventKey: "switched_off:9",
+      kind: "switched_off",
+      occurredAt: T0 + 2_000,
+      userId: "user_jordan",
+    });
+    for (const order of [
+      [judged, accepted],
+      [accepted, judged],
+    ]) {
+      expect(cardNoticeProps({ state: fold(order)!, appUrl: APP })).toMatchObject({
+        verdict: "accepted",
+        decidedBy: { kind: "model", refuseProbability: 0.93 },
+      });
+    }
+    for (const order of permutations([judged, accepted, off])) {
+      expect(cardNoticeProps({ state: fold(order)!, appUrl: APP }).verdict).toBe("switched_off");
+    }
+  });
+
+  /** @scenario "The card says Refused in enforce and Would be refused in watch" */
+  it("reads Would be refused, not Held, for an account watch let in", () => {
+    const watched = event({
+      eventKey: "screened:w",
+      kind: "screened",
+      door: "email",
+      decision: "refuse",
+      decidedBy: "score",
+      signalIds: [],
+      underReview: false,
+      mode: "watch",
+      userId: "user_w",
+    });
+    expect(cardNoticeProps({ state: fold([watched])!, appUrl: APP })).toMatchObject({
+      verdict: "would_be_refused",
+      userId: "user_w",
+    });
   });
 
   /** @scenario "The same event twice leaves the same message and the same thread" */
@@ -205,7 +353,7 @@ describe("applyCardEvent", () => {
 
   /** @scenario "A second sign-up for the same inbox is a thread line, not a new card" */
   it("counts alias tries and names each in the thread", () => {
-    const riley = "riley.chen@gmail.com";
+    const riley = "riley.chen@mailbox.example";
     const state = fold([
       event({
         eventKey: "screened:r1",
@@ -218,16 +366,16 @@ describe("applyCardEvent", () => {
         details: { email: riley },
       }),
       event({
-        eventKey: "alias:riley.chen+lw1@gmail.com",
+        eventKey: "alias:riley.chen+lw1@mailbox.example",
         kind: "alias",
         occurredAt: T0 + 7,
-        details: { email: riley, aliasEmail: "riley.chen+lw1@gmail.com" },
+        details: { email: riley, aliasEmail: "riley.chen+lw1@mailbox.example" },
       }),
       event({
-        eventKey: "alias:r.i.ley.chen@gmail.com",
+        eventKey: "alias:riley.chen+lw2@mailbox.example",
         kind: "alias",
         occurredAt: T0 + 9,
-        details: { email: riley, aliasEmail: "r.i.ley.chen@gmail.com" },
+        details: { email: riley, aliasEmail: "riley.chen+lw2@mailbox.example" },
       }),
     ])!;
     expect(state.email).toBe(riley);
@@ -235,7 +383,9 @@ describe("applyCardEvent", () => {
       verdict: "allowed",
       aliasTries: 2,
     });
-    expect(state.lines.map((line) => line.words)).toContain("Same inbox: riley.chen+lw1@gmail.com");
+    expect(state.lines.map((line) => line.words)).toContain(
+      "Same inbox: riley.chen+lw1@mailbox.example",
+    );
   });
 
   /** @scenario "A new organisation is a chip and a thread line, not its own post" */
@@ -310,6 +460,22 @@ describe("applyCardEvent", () => {
     expect(later.lines.map((line) => line.words)).toContain("Refused · Email");
   });
 
+  /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
+  it("asks for the flood count when an older allow lands on a held refusal, so it stays held", () => {
+    const refusal = event({
+      eventKey: "refused:email:disposable_email:1",
+      kind: "refused",
+      door: "email",
+      refusal: "disposable_email",
+      occurredAt: T0 + 5_000,
+    });
+    const held = applyCardEvent({ state: null, event: refusal, flooding: true }).state;
+    expect(needsFloodCount({ state: held, event: allowed })).toBe(true);
+    expect(applyCardEvent({ state: held, event: allowed, flooding: true }).state.announcement).toBe(
+      "held",
+    );
+  });
+
   /** @scenario "An existing account the screening holds shows as held on its card" */
   it("opens a held card at the old-account door, and no card for an old account it allowed", () => {
     const old = (decision: "unsure" | "allow", underReview: boolean) =>
@@ -351,6 +517,7 @@ describe("applyCardEvent", () => {
             signalIds: [],
             mode,
             userId,
+            underReview: userId !== undefined,
           }),
         ])!,
         appUrl: APP,

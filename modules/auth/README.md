@@ -11,7 +11,7 @@ Signing in and staying signed in: the browser session, the signed-out front door
 | Classification | core (`modules/catalogue.json`)                                                             |
 | Subjects       | auth, cli-bootstrap, cli-session, cli-token                                                 |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client) |
-| Api token      | `AuthApi` = `moduleApi<AuthApi>()("auth")`, `contract/src/auth.api.ts:516` (67 operations)  |
+| Api token      | `AuthApi` = `moduleApi<AuthApi>()("auth")`, `contract/src/auth.api.ts:515` (67 operations)  |
 | Other token    | `AuthCliDeviceFlowApi`, `process/src/transport/auth-cli-device-flow.rest.ts:55`             |
 | Other token    | `AuthDoorApi`, `process/src/transport/auth.rest.ts:48`                                      |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                  |

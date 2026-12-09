@@ -44,6 +44,12 @@ export interface SsoArrivalMemberships {
   >;
   /** The organization a membership lands in, as the announcement names it. */
   findOrganization(args: { organizationId: string }): Promise<JoinedOrganization | null>;
+  /** Puts the new join on the person's sign-up card (ADR-228); never throws. */
+  announceSsoJoin(args: {
+    userId: string;
+    userEmail: string;
+    organizationId: string;
+  }): Promise<void>;
 }
 
 /** `raised: false` is the cool-down swallowing it, which is not a failure. */

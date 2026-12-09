@@ -65,7 +65,10 @@ async function fakeSlack(): Promise<{ base: string; seen: Seen[]; messages: Mess
         });
         return answer({ ok: true, channel: body?.channel, ts });
       }
-      if (url.pathname.endsWith("/chat.update")) return answer({ ok: true });
+      if (url.pathname.endsWith("/chat.update")) {
+        const known = messages.some((one) => one.ts === body?.ts);
+        return answer(known ? { ok: true } : { ok: false, error: "message_not_found" });
+      }
       if (url.pathname.endsWith("/conversations.history")) {
         return answer({ ok: true, messages: messages.filter((one) => !one.thread_ts) });
       }
@@ -130,6 +133,22 @@ describe("SlackBotSignUpCardChannel", () => {
     expect(update?.path).toMatch(/\/chat\.update$/);
     expect(update?.body).toMatchObject({ channel: "C0SIGNUPS", ts: ref!.ts });
     expect(line?.body).toMatchObject({ thread_ts: ref!.ts, text: "Allowed" });
+  });
+
+  /** @scenario "Every event for one person edits one message and adds one thread line" */
+  it("answers no message when the card was deleted in Slack, and throws any other refusal", async () => {
+    const slack = await fakeSlack();
+    const channel = SlackBotSignUpCardChannel.create({
+      token: "xoxb-test",
+      channel: "C0SIGNUPS",
+      apiBase: slack.base,
+    });
+    const [ref] = await channel.post({ message: card, cardKey: CARD_KEY });
+
+    expect(await channel.update({ ref: ref!, message: card })).toEqual([ref]);
+    expect(
+      await channel.update({ ref: { channel: "C0SIGNUPS", ts: "1.000" }, message: card }),
+    ).toEqual([]);
   });
 
   it("throws what Slack refused, for the card's lane to retry", async () => {

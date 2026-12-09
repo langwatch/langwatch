@@ -744,6 +744,7 @@ export class AuthModule implements AuthApiContract {
         identity: dependencies.identity,
         organizations: {
           checkSignUp,
+          recordSignUpRefusal: (input) => dependencies.organizations.recordSignUpRefusal(input),
           screenSignUp: (input) => dependencies.organizations.screenSignUp(input),
           linkSignUpScreening: (input) => dependencies.organizations.linkSignUpScreening(input),
           getInviteLanding: (input) => dependencies.organizations.getInviteLanding(input),
@@ -910,6 +911,7 @@ export class AuthModule implements AuthApiContract {
             organizations: dependencies.organizations,
             signUpPolicy: {
               checkSignUp,
+              recordSignUpRefusal: (input) => dependencies.organizations.recordSignUpRefusal(input),
               screenSignUp: (input) => dependencies.organizations.screenSignUp(input),
               linkSignUpScreening: (input) => dependencies.organizations.linkSignUpScreening(input),
             },
@@ -1826,7 +1828,11 @@ type BuildBetterAuthOptions = Readonly<{
    */
   organizations: Pick<
     OrganizationApi,
-    "applyPendingInvite" | "findBySsoDomain" | "createMembership" | "countMembershipsForUser"
+    | "applyPendingInvite"
+    | "findBySsoDomain"
+    | "createMembership"
+    | "countMembershipsForUser"
+    | "announceSsoJoin"
   >;
   /** Who the installation lets create an account: the app's composed sign-up verdict. */
   signUpPolicy: SignUpPolicy;

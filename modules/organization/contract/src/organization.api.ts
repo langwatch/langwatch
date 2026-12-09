@@ -146,8 +146,8 @@ import type {
   PendingSeatRoleChange,
   SeatRoleChangeOutcome,
 } from "./seat-role-change.ts";
-import type { SignUpCardDoor } from "./sign-up-card.ts";
 import type {
+  SignUpCardDoor,
   SignUpReview,
   SignUpScreeningGatewayKeysCheck,
   SignUpScreeningRequest,
@@ -337,6 +337,24 @@ export interface OrganizationApi {
   checkSignUp(
     input: Readonly<{ email: string; hasAnyAccount: boolean; door?: SignUpCardDoor }>,
   ): Promise<SignUpVerdict>;
+  /**
+   * Puts a door's refusal on the person's sign-up card, for a door that asked `checkSignUp`
+   * with no door because a later check could still let the sign-up in (ADR-228). Never throws.
+   */
+  recordSignUpRefusal(
+    input: Readonly<{
+      email: string;
+      door: SignUpCardDoor;
+      verdict: Extract<SignUpVerdict, { allowed: false }>;
+    }>,
+  ): Promise<void>;
+  /**
+   * A join single sign-on made, as a "Joined" line on the person's sign-up card (ADR-228). The
+   * organization's name is read here. Never throws: a line that fails is reported.
+   */
+  announceSsoJoin(
+    input: Readonly<{ userId: string; userEmail: string; organizationId: string }>,
+  ): Promise<void>;
   /**
    * Screens one sign-up at the last check before its door writes the account (ADR-223); a repeat
    * within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed`

@@ -25,6 +25,9 @@ export const signUpCardDetailsSchema = z.object({
   aliasEmail: z.string().min(1).optional(),
   /** The door as the request named it, where the event's own door is coarser (`social`). */
   door: signUpCardDoorSchema.optional(),
+  /** The account and organisation the event names: kept here, never in the event (ADR-228 v4). */
+  userId: z.string().min(1).optional(),
+  organizationId: z.string().min(1).optional(),
 });
 export type SignUpCardDetails = z.infer<typeof signUpCardDetailsSchema>;
 
@@ -55,6 +58,8 @@ export const signUpCardStateSchema = z.object({
   email: z.string().min(1),
   verdict: z.object({ word: verdictSchema, at: z.number(), rank: z.number() }).nullable(),
   decidedBy: decidedBySchema,
+  /** When and how strongly the shown decision was made, so any order picks the same one. */
+  decidedAt: z.object({ at: z.number(), rank: z.number() }).nullable(),
   doors: z.array(z.object({ door: signUpCardDoorSchema, at: z.number() })),
   company: z.object({ name: z.string(), seriesCount: z.number().int(), at: z.number() }).nullable(),
   userId: z.string().nullable(),
@@ -71,6 +76,11 @@ export type SignUpCardState = z.infer<typeof signUpCardStateSchema>;
 /** A key that names a person's words without carrying them: for event keys and Slack metadata. */
 export function hashedKey(...parts: readonly string[]): string {
   return createHash("sha256").update(parts.join("\u0000")).digest("hex").slice(0, 32);
+}
+
+/** An erased inbox's tombstone: refuses a new card for it until the 90-day sweep (ADR-228 v4). */
+export function erasedInboxOf({ inbox }: { inbox: string }): string {
+  return `erased:${createHash("sha256").update(inbox).digest("hex")}`;
 }
 
 /** The inbox a card is found by: every alias of one inbox shares it. Kept on the row only. */
@@ -122,9 +132,12 @@ function screenedMove(event: SignUpCardEvent): VerdictMove {
   if (event.decision === "allow") return { word: "allowed", rank: RANK.screened };
   if (event.decision === "unsure") return { word: "held", rank: RANK.screened };
   if (event.decision !== "refuse") return UNCHANGED;
-  if (event.userId) return { word: "held_red", rank: RANK.screened };
+  // Let in under review is held; watch holds nobody, so it only would be refused.
+  if (event.underReview) return { word: "held_red", rank: RANK.screened };
   return { word: event.mode === "watch" ? "would_be_refused" : "refused", rank: RANK.screened };
 }
+
+const isStaff = (rank: number): boolean => rank === RANK.review;
 
 function verdictMoveOf(event: SignUpCardEvent): VerdictMove {
   switch (event.kind) {
@@ -158,7 +171,6 @@ function decidedByOf(event: SignUpCardEvent): SignUpCardState["decidedBy"] {
 function linesOf(event: SignUpCardEvent, verdict: Verdict | null): SignUpCardState["lines"] {
   const at = event.occurredAt;
   const key = event.eventKey;
-  const company = event.details.companyName ?? event.details.organisationName;
   switch (event.kind) {
     case "refused":
       return [{ key, at, words: `Refused · ${DOOR_WORDS[event.door ?? "email"]}` }];
@@ -166,16 +178,22 @@ function linesOf(event: SignUpCardEvent, verdict: Verdict | null): SignUpCardSta
       return [{ key, at, words: `Same inbox: ${event.details.aliasEmail ?? event.details.email}` }];
     case "joined":
       return [{ key, at, words: `Joined ${event.details.organisationName ?? "an organisation"}` }];
-    case "organisation":
-    case "company": {
-      const named = company
-        ? [{ key: `company:${company.trim().toLowerCase()}`, at, words: `Company ${company}` }]
-        : [];
-      const held = verdict
-        ? [{ key: `${key}:verdict`, at, words: VERDICT_WORDS[verdict.word] }]
-        : [];
-      return [...named, ...held];
+    case "organisation": {
+      // One line per organisation, by its id: two companies with one name are two lines.
+      const name = event.details.organisationName ?? "an organisation";
+      return [
+        {
+          key: `organisation:${event.details.organizationId ?? key}`,
+          at,
+          words: `Company ${name}`,
+        },
+      ];
     }
+    case "company":
+      // The company's name is the chip and its organisation's line; a check adds only a hold.
+      return verdict ? [{ key, at, words: VERDICT_WORDS[verdict.word] }] : [];
+    case "linked":
+      return [];
     default:
       return verdict ? [{ key, at, words: VERDICT_WORDS[verdict.word] }] : [];
   }
@@ -227,13 +245,16 @@ export function needsFloodCount({
 }): boolean {
   if (state?.appliedKeys.includes(event.eventKey)) return false;
   if (state?.announcement === "card" || !opens(event)) return false;
-  return event.kind === "refused" || event.decision === "refuse";
+  // A refusal already on the card may stay the verdict when an older event lands (ADR-228 v4).
+  const refusalKept = state ? isRefusal(state) : false;
+  return refusalKept || event.kind === "refused" || event.decision === "refuse";
 }
 
 const emptyState = (event: SignUpCardEvent): SignUpCardState => ({
   email: event.details.email,
   verdict: null,
   decidedBy: { kind: "none" },
+  decidedAt: null,
   doors: [],
   company: null,
   userId: null,
@@ -243,8 +264,11 @@ const emptyState = (event: SignUpCardEvent): SignUpCardState => ({
   postedVerdict: null,
 });
 
-const later = (a: { at: number; rank: number }, b: { at: number; rank: number }): boolean =>
-  a.at > b.at || (a.at === b.at && a.rank >= b.rank);
+/** A staff decision outranks any screening whatever its time; otherwise the later one wins. */
+const later = (a: { at: number; rank: number }, b: { at: number; rank: number }): boolean => {
+  if (isStaff(a.rank) !== isStaff(b.rank)) return isStaff(a.rank);
+  return a.at > b.at || (a.at === b.at && a.rank >= b.rank);
+};
 
 /** Each door the person came through once, in time order; a social door refined by the request. */
 function doorsAfter({
@@ -299,17 +323,22 @@ export function applyCardEvent({
     ...before.lines,
     ...linesOf(event, verdict).filter((line) => !known.has(line.key)),
   ];
+  // Who decided follows the latest screening or refusal by its own time; staff never replace it.
+  const decides =
+    verdict !== null &&
+    !isStaff(verdict.rank) &&
+    (before.decidedAt === null ||
+      at > before.decidedAt.at ||
+      (at === before.decidedAt.at && verdict.rank >= before.decidedAt.rank));
   const folded: SignUpCardState = {
     ...before,
     verdict: takesVerdict ? { word: verdict.word, at, rank: verdict.rank } : before.verdict,
-    decidedBy:
-      takesVerdict && event.kind !== "accepted" && event.kind !== "switched_off"
-        ? decidedByOf(event)
-        : before.decidedBy,
+    decidedBy: decides ? decidedByOf(event) : before.decidedBy,
+    decidedAt: decides ? { at, rank: verdict.rank } : before.decidedAt,
     doors,
     company,
-    userId: before.userId ?? event.userId ?? null,
-    signals: takesVerdict && event.signalIds ? [...event.signalIds] : before.signals,
+    userId: before.userId ?? event.details.userId ?? null,
+    signals: decides ? [...(event.signalIds ?? [])] : before.signals,
     lines,
     appliedKeys: [...before.appliedKeys, event.eventKey],
   };
