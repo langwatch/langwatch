@@ -17,6 +17,8 @@ import pytest
 from openai import AsyncOpenAI, OpenAI
 
 from langevals_core.engine_proxy import (
+    ENGINE_ROUTE_ENV,
+    engine_route_admits,
     ENGINE_SECRET_HEADER,
     engine_route,
     evaluator_env_with_engine_credential,
@@ -66,6 +68,12 @@ def test_a_call_to_the_engine_proxy_gets_the_credential_and_keeps_the_signed_bin
         "http://langwatch-nlp-svc/go/proxy/v1beta-elsewhere",
         "http://langwatch-nlp-svc/go/studio/execute_sync",
         "http://user:pass@langwatch-nlp-svc/go/proxy/v1",
+        "http://langwatch-nlp-svc/go/proxy/v1/../../../internal/route?x=",
+        "http://langwatch-nlp-svc/go/proxy/v1/%2e%2e/%2e%2e/internal",
+        "http://langwatch-nlp-svc/go/proxy/v1/chat",
+        "http://langwatch-nlp-svc/go/proxy/v1?x=",
+        "http://langwatch-nlp-svc/go/proxy/v1#x",
+        "http://langwatch-nlp-svc/go/proxy/v1\\..\\internal",
         "",
     ],
 )
@@ -81,7 +89,7 @@ def test_a_call_with_no_base_url_is_left_alone():
     assert with_engine_credential(params, ROUTE) == params
 
 
-def test_a_path_under_the_proxy_counts_as_the_proxy():
+def test_the_proxy_with_a_trailing_slash_counts_as_the_proxy():
     params = with_engine_credential(proxied(api_base=PROXY + "/"), ROUTE)
 
     assert ENGINE_SECRET_HEADER in json.loads(params["extra_headers"])
@@ -130,6 +138,14 @@ def test_an_evaluator_env_gets_the_credential_on_each_proxied_block_only():
     assert "engine-secret" not in json.dumps(
         {key: value for key, value in out.items() if key != "X_LITELLM_extra_headers"}
     )
+
+
+def test_the_fence_admits_only_the_exact_proxy_the_server_named():
+    env = {ENGINE_ROUTE_ENV: PROXY}
+
+    assert engine_route_admits(PROXY, env)
+    assert not engine_route_admits(PROXY + "/../../../internal/route?x=", env)
+    assert not engine_route_admits(PROXY, {})
 
 
 def test_an_evaluator_env_is_unchanged_without_a_route():

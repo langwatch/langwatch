@@ -48,7 +48,10 @@ class EngineRoute:
         self.secret = secret
 
     def serves(self, url: Any) -> bool:
-        """Whether a call to `url` goes to this proxy: same scheme, host and port, under its path."""
+        """Whether `url` is exactly this proxy: same scheme, host, port and path, no query.
+
+        Nothing under the path counts: a client resolves `..` before it sends, so a
+        prefix match would admit, and credential, any path on the proxy's host."""
         if not isinstance(url, str) or url == "":
             return False
         try:
@@ -58,11 +61,11 @@ class EngineRoute:
             return False
         if call.scheme.lower() != proxy.scheme.lower() or call.username or call.password:
             return False
+        if call.query or call.fragment or "?" in url or "#" in url:
+            return False
         if (call.hostname or "") != (proxy.hostname or "") or call_port != proxy_port:
             return False
-        base = proxy.path.rstrip("/")
-        path = call.path.rstrip("/")
-        return path == base or path.startswith(base + "/")
+        return call.path.rstrip("/") == proxy.path.rstrip("/")
 
 
 def engine_route(headers: Mapping[str, str]) -> Optional[EngineRoute]:
