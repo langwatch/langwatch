@@ -5,8 +5,10 @@
 import {
   batchCharactersOf,
   failureName,
+  oversizedOf,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
 } from "../rules/pii-redaction-model.rules.ts";
+import { usageSizesOf } from "../rules/pii-redaction-outcome.rules.ts";
 import type {
   PiiModelMetrics,
   PiiRedactionModelFallbackDetail,
@@ -49,6 +51,8 @@ export type PiiRedactionModelUsage = Readonly<{
   heldCalls?: number;
   /** On an error only: the failure's class name. */
   errorName?: string;
+  /** The batch's texts held more than 8,000 characters together, held texts included. */
+  oversized?: true;
   /** On an `error` or `unplaceable` only: which one it was. */
   detail?: PiiRedactionModelFallbackDetail;
   /** The model was tried again after a failure; a fallback's `outcome` is the first try's. */
@@ -109,7 +113,7 @@ export class PiiRedactionModelUsageService {
     error?: unknown;
   }): void {
     const { organizationId, characters } = call;
-    this.#count({ outcome, organizationId, detail, characters });
+    this.#count({ outcome, organizationId, detail, characters, call });
     const line = {
       ...call,
       findings: 0,
@@ -139,7 +143,7 @@ export class PiiRedactionModelUsageService {
       this.fellBack({ call: { ...call, organizationId }, outcome });
       return;
     }
-    this.#count({ outcome, organizationId, characters });
+    this.#count({ outcome, organizationId, characters, call });
   }
 
   /** The fallback counter, and through it the per-day tally when the organization is known. */
@@ -148,13 +152,17 @@ export class PiiRedactionModelUsageService {
     organizationId,
     detail,
     characters,
+    call,
   }: {
     outcome: FallbackOutcome;
     organizationId: string | undefined;
     detail?: PiiRedactionModelFallbackDetail | undefined;
     characters: number;
+    /** The batch as its usage line has it, for the tally's sizes. */
+    call: Omit<RoutingCall, "organizationId" | "projectId">;
   }): void {
-    this.metrics.modelFellBack(outcome, { organizationId, detail, characters });
+    const sizes = usageSizesOf({ line: call, outcome });
+    this.metrics.modelFellBack(outcome, { organizationId, detail, characters, sizes });
   }
 
   /**
@@ -173,7 +181,8 @@ export class PiiRedactionModelUsageService {
       if (flag.kind === "off") return;
       const characters = batchCharactersOf(texts);
       const { organizationId } = flag;
-      this.#count({ outcome: "level_unresolved", organizationId, characters });
+      const call = { texts: texts.length, characters, ...oversizedOf(characters) };
+      this.#count({ outcome: "level_unresolved", organizationId, characters, call });
     } catch {
       // The policy read already failed and was logged; a second warning would add nothing.
     }

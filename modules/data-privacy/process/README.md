@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:68`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:69`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -132,6 +132,14 @@ Every organization's tallied PII redaction model outcomes per UTC day over the r
 
 ```typescript
 countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
+```
+
+#### `findPiiRedactionUsage`
+
+Every organization's tallied PII redaction model usage per UTC day, use and outcome over the range, with characters, calls and held repeats. Tallied from release 2026-12-09 on.
+
+```typescript
+findPiiRedactionUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]>;
 ```
 
 #### `redactLog`

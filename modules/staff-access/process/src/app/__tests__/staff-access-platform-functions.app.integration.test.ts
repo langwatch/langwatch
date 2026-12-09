@@ -445,6 +445,218 @@ describe("the platform ops functions", () => {
     });
   });
 
+  describe("given a redeemed ops:read session naming pii.usage_by_org", () => {
+    const usd = (nano: number) => nano / 1_000_000_000;
+    const ledger = (figures: Partial<Record<string, number>>) => ({
+      batches: 0,
+      texts: 0,
+      characters: 0,
+      freeCharacters: 0,
+      priceUsd: 0,
+      estimatedCostUsd: 0,
+      ...figures,
+    });
+    const tallied = (figures: {
+      batches?: number;
+      texts?: number;
+      characters?: number;
+      calls?: number;
+      heldTexts?: number;
+      heldCalls?: number;
+      oversizedBatches?: number;
+      batchesByOutcome?: Record<string, number>;
+      presidioBatches?: number;
+      presidioCharacters?: number;
+    }) => ({
+      batches: 0,
+      texts: 0,
+      characters: 0,
+      calls: 0,
+      heldTexts: 0,
+      heldCalls: 0,
+      oversizedBatches: 0,
+      batchesByOutcome: {},
+      presidioBatches: 0,
+      presidioCharacters: 0,
+      ...figures,
+    });
+    const acmeStrict = tallied({
+      batches: 5,
+      texts: 12,
+      characters: 34_500,
+      calls: 9,
+      heldTexts: 2,
+      heldCalls: 1,
+      oversizedBatches: 2,
+      batchesByOutcome: { ok: 3, held: 1, timeout: 1 },
+      presidioBatches: 1,
+      presidioCharacters: 4_000,
+    });
+    const acmeEvaluator = tallied({
+      batches: 1,
+      texts: 1,
+      characters: 200,
+      calls: 1,
+      batchesByOutcome: { ok: 1 },
+    });
+
+    /** @scenario "pii.usage_by_org answers the PII model's use and spend per organization and day" */
+    it("answers each organization's ledger and tallied use, most estimated cost first", async () => {
+      const w = world();
+      const call = await opsRead(w, ["pii.usage_by_org"]);
+
+      const answered = await call("pii.usage_by_org", { since: "2026-10-26T10:00:00Z" });
+
+      const output = answered.output as {
+        ledgerServersUnread: number;
+        ledger: unknown;
+        traceMasking: unknown;
+        days: { items: { day: string; organizations: number }[] };
+        organizations: {
+          items: { organizationId: string; name: string | null; slug: string | null }[];
+          total: number;
+        };
+      };
+      expect(output.ledgerServersUnread).toBe(0);
+      expect(output.ledger).toEqual(
+        ledger({
+          batches: 47,
+          texts: 54,
+          characters: 430_810,
+          freeCharacters: 400_000,
+          priceUsd: usd(15_405_000),
+          estimatedCostUsd: usd(92_101_000),
+        }),
+      );
+      expect(output.traceMasking).toEqual(acmeStrict);
+      expect(output.days.items.map(({ day, organizations }) => [day, organizations])).toEqual([
+        ["2026-10-30T00:00:00.000Z", 1],
+        ["2026-10-31T00:00:00.000Z", 3],
+      ]);
+      expect(output.organizations.items.map((row) => row.organizationId)).toEqual([
+        GLOBEX.id,
+        ACME.id,
+        "org_gone",
+      ]);
+      expect(output.organizations.items[1]).toEqual({
+        organizationId: ACME.id,
+        name: ACME.name,
+        slug: ACME.slug,
+        plan: "GROWTH_SEAT_EUR_MONTHLY",
+        paid: true,
+        ledger: ledger({
+          batches: 6,
+          texts: 13,
+          characters: 30_800,
+          priceUsd: usd(15_400_000),
+          estimatedCostUsd: usd(2_100_000),
+        }),
+        traceMasking: acmeStrict,
+        evaluator: acmeEvaluator,
+        days: [
+          {
+            day: "2026-10-30T00:00:00.000Z",
+            ledger: ledger({
+              batches: 5,
+              texts: 12,
+              characters: 30_700,
+              priceUsd: usd(15_350_000),
+              estimatedCostUsd: usd(2_000_000),
+            }),
+            traceMasking: acmeStrict,
+            evaluator: acmeEvaluator,
+          },
+          {
+            day: "2026-10-31T00:00:00.000Z",
+            ledger: ledger({
+              batches: 1,
+              texts: 1,
+              characters: 100,
+              priceUsd: usd(50_000),
+              estimatedCostUsd: usd(100_000),
+            }),
+            traceMasking: tallied({}),
+            evaluator: tallied({}),
+          },
+        ],
+      });
+      expect(output.organizations.items[0]).toMatchObject({
+        name: GLOBEX.name,
+        plan: "FREE",
+        paid: false,
+        ledger: ledger({
+          batches: 40,
+          texts: 40,
+          characters: 400_000,
+          freeCharacters: 400_000,
+          estimatedCostUsd: usd(90_000_000),
+        }),
+      });
+      expect(output.organizations.items[2]).toMatchObject({
+        name: null,
+        slug: null,
+        plan: null,
+        paid: null,
+      });
+      expect(w.state.platform.piiLedgerAsks).toEqual([
+        { fromMs: Date.parse("2026-10-26T00:00:00Z"), toMs: Date.parse("2026-11-03T00:00:00Z") },
+      ]);
+      expect(w.state.platform.piiUsageAsks).toEqual([
+        { since: Date.parse("2026-10-26T10:00:00Z"), until: Date.parse("2026-11-02T10:00:00Z") },
+      ]);
+    });
+
+    it("pages the organizations on with a cursor, most estimated cost first", async () => {
+      const w = world();
+      const call = await opsRead(w, ["pii.usage_by_org"]);
+
+      const first = await call("pii.usage_by_org", { since: "2026-10-26T10:00:00Z", limit: 2 });
+      const firstPage = (
+        first.output as {
+          organizations: { items: { organizationId: string }[]; nextCursor: string | null };
+        }
+      ).organizations;
+      const second = await call("pii.usage_by_org", {
+        since: "2026-10-26T10:00:00Z",
+        limit: 2,
+        cursor: firstPage.nextCursor ?? undefined,
+      });
+
+      expect(firstPage.items.map((row) => row.organizationId)).toEqual([GLOBEX.id, ACME.id]);
+      expect(
+        (
+          second.output as { organizations: { items: { organizationId: string }[] } }
+        ).organizations.items.map((row) => row.organizationId),
+      ).toEqual(["org_gone"]);
+    });
+
+    /** @scenario "pii.usage_by_org says how many ClickHouse servers it could not read" */
+    it("counts a ClickHouse server whose ledger could not be read", async () => {
+      const w = world();
+      w.state.platform.piiLedgerServersUnread = 1;
+      const call = await opsRead(w, ["pii.usage_by_org"]);
+
+      const answered = await call("pii.usage_by_org", { since: "2026-10-26T10:00:00Z" });
+
+      expect(answered.output).toMatchObject({
+        ledgerServersUnread: 1,
+        organizations: { total: 3 },
+      });
+    });
+
+    /** @scenario "pii.usage_by_org refuses a range over 31 days" */
+    it("refuses a range of 40 days and reads neither source", async () => {
+      const w = world();
+      const call = await opsRead(w, ["pii.usage_by_org"]);
+
+      await expect(
+        codeOf(call("pii.usage_by_org", { since: "2026-09-23T10:00:00Z" })),
+      ).resolves.toBe("staff_function_bad_input");
+      expect(w.state.platform.piiLedgerAsks).toEqual([]);
+      expect(w.state.platform.piiUsageAsks).toEqual([]);
+    });
+  });
+
   describe("given a redeemed ops:read session naming platform.bug_reports", () => {
     /** @scenario "platform.bug_reports answers screening counts, busiest callers and repeated titles" */
     it("answers the counts with callers and title shapes most reports first", async () => {

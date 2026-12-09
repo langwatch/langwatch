@@ -18,6 +18,7 @@ import {
   batchCharactersOf,
   errorDetailOf,
   failureName,
+  oversizedOf,
   narrowedToPending,
   PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
   PII_REDACTION_MODEL_SPLIT_FLAG,
@@ -27,6 +28,7 @@ import {
   SPLIT_RUN_RULES,
   splitRetryFieldsOf,
 } from "../rules/pii-redaction-model.rules.ts";
+import { usageSizesOf } from "../rules/pii-redaction-outcome.rules.ts";
 import {
   clearSplitSpan,
   isBlankText,
@@ -190,7 +192,13 @@ export class PiiRedactionModelService {
     const routing = await this.#modelRoutingOf({ input, projectId, characters });
     if (!routing) return null;
     const { organizationId, priced } = routing;
-    const call = { organizationId, projectId, texts: input.texts.length, characters };
+    const call = {
+      organizationId,
+      projectId,
+      texts: input.texts.length,
+      characters,
+      ...oversizedOf(characters),
+    };
     // The whole batch passes the size gates first; holding repeats only shrinks what is sent.
     const splitting =
       characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS &&
@@ -202,8 +210,9 @@ export class PiiRedactionModelService {
     }
     // Only whitespace, which the model would trim away: nothing to find, send, hold or price.
     if (splitting && input.texts.every(isBlankText)) {
-      this.metrics.modelCleared({ organizationId, outcome: "ok" });
-      this.#logUnsent({ ...call, calls: 0, outcome: "ok" });
+      const line = { ...call, calls: 0 };
+      this.metrics.modelCleared({ organizationId, outcome: "ok", sizes: okSizesOf(line) });
+      this.#logUnsent({ ...line, outcome: "ok" });
       return input.texts.map(() => null);
     }
     const scope = {
@@ -219,8 +228,10 @@ export class PiiRedactionModelService {
     if (sent.texts.length === 0) {
       // Every text is held: priced as the batch, with no call of ours to cost.
       this.metrics.modelRepeatsHeld(input.texts.length);
-      this.metrics.modelCleared({ organizationId, outcome: "held" });
-      this.#logUnsent({ ...call, held, outcome: "held" });
+      const line = { ...call, held };
+      const sizes = usageSizesOf({ line, outcome: "held" });
+      this.metrics.modelCleared({ organizationId, outcome: "held", sizes });
+      this.#logUnsent({ ...line, outcome: "held" });
       await this.spend.record({
         organizationId,
         projectId,
@@ -241,7 +252,6 @@ export class PiiRedactionModelService {
     });
     if (!cleared) return null;
     this.metrics.modelRepeatsHeld(input.texts.length - sent.texts.length);
-    this.metrics.modelCleared({ organizationId, outcome: "ok" });
     const sentScope = { ...scope, spareNamesAndPlaces: sent.spareNamesAndPlaces };
     this.repeats.remember({ scope: sentScope, texts: sent.texts, cleared });
     return recall.merge(cleared);
@@ -276,7 +286,13 @@ export class PiiRedactionModelService {
     if (routing.kind === "model") return routing;
     if (routing.kind === "presidio") return null;
     const { organizationId } = routing;
-    const call = { organizationId, projectId, texts: input.texts.length, characters };
+    const call = {
+      organizationId,
+      projectId,
+      texts: input.texts.length,
+      characters,
+      ...oversizedOf(characters),
+    };
     // Refused routings log their line once a minute; a failed read logged its own warning.
     const line = routing.kind !== "routing_error" && routing.firstInAMinute;
     this.usage.routingFellBack({ call, outcome: routing.kind, line });
@@ -359,6 +375,7 @@ export class PiiRedactionModelService {
       { ...line, findings, outcome: "ok", durationMs },
       PII_REDACTION_MODEL_USAGE_MESSAGE,
     );
+    this.metrics.modelCleared({ organizationId, outcome: "ok", sizes: okSizesOf(line) });
     await this.spend.record({
       organizationId,
       projectId,
@@ -430,6 +447,7 @@ export class PiiRedactionModelService {
       { ...line, findings: cleared.findings, outcome: "ok", durationMs },
       PII_REDACTION_MODEL_USAGE_MESSAGE,
     );
+    this.metrics.modelCleared({ organizationId, outcome: "ok", sizes: okSizesOf(line) });
     await this.spend.record({
       organizationId,
       projectId,
@@ -473,6 +491,11 @@ export class PiiRedactionModelService {
       return "unread";
     }
   }
+}
+
+/** An answered batch's sizes for the tally, as its usage line has them. */
+function okSizesOf(line: Parameters<typeof usageSizesOf>[0]["line"]) {
+  return usageSizesOf({ line, outcome: "ok" });
 }
 
 function elapsedSince(startedAt: number): number {

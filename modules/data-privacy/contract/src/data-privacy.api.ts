@@ -15,6 +15,7 @@ import type {
   DataPrivacyScope,
   PiiRedactionOutcomeCount,
   PiiRedactionOutcomeQuery,
+  PiiRedactionUsageCount,
   PrivacyPolicyRequestMemo,
   ResolvedDataPrivacy,
 } from "./data-privacy.ts";
@@ -142,6 +143,11 @@ export interface DataPrivacyApi {
   dropsAnyContent(input: { projectId: string }): Promise<boolean>;
   /** Every organization's tallied PII redaction model outcomes per UTC day over the range. */
   countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
+  /**
+   * Every organization's tallied PII redaction model usage per UTC day, use and outcome over the
+   * range, with characters, calls and held repeats. Tallied from release 2026-12-09 on.
+   */
+  findPiiRedactionUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]>;
 
   redactLog(
     input: DataPrivacyLogRecord,
