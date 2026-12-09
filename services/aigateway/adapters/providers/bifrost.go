@@ -2083,13 +2083,18 @@ func (reg *anthropicCompatRegistry) drained(key string) {
 
 // lookupPinned is lookup that also finds an evicted private endpoint whose
 // provider is still draining. Only the proxy and key selection use it; config
-// resolution must not, so no new provider is built for an evicted key.
+// resolution must not, so no new provider is built for an evicted key. Both
+// sets are read under one lock: a key re-registered between two reads
+// could otherwise be missed in both.
 func (reg *anthropicCompatRegistry) lookupPinned(key string) (anthropicCompatEndpoint, bool) {
-	if endpoint, ok := reg.lookup(key); ok || reg == nil {
-		return endpoint, ok
+	if reg == nil {
+		return anthropicCompatEndpoint{}, false
 	}
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
+	if el, ok := reg.entries[key]; ok {
+		return el.Value.(anthropicCompatEntry).endpoint, true
+	}
 	if d := reg.draining[key]; d != nil {
 		return d.endpoint, true
 	}
