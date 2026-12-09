@@ -26,6 +26,7 @@ describe("SignUpCardService erasure", () => {
     await world.happen(allowed);
     await world.service.eraseForPerson({ userId: "user_jordan", email: null });
     expect(world.tombstonesOnly()).toBe(true);
+    const sentBefore = world.sent.length;
     await world.service.recordRefusal({
       email: "holder+2@mailbox.example",
       door: "email",
@@ -36,8 +37,15 @@ describe("SignUpCardService erasure", () => {
         holderUserId: "user_holder",
       },
     });
-    for (const { tenantId: _, ...event } of world.sent.slice(-1))
-      await world.service.sync({ event });
+    const sent = world.sent.slice(sentBefore);
+    expect(sent).toHaveLength(1);
+    for (const { tenantId: _, ...event } of sent) await world.service.sync({ event });
+    // The holder's card took the alias try and the account, before it is erased.
+    const [holder] = [...world.cards.rows.values()].filter((row) => !row.erased);
+    expect(holder).toMatchObject({ email: "holder@mailbox.example", userIds: ["user_holder"] });
+    expect(Object.values(holder!.details)).toContainEqual(
+      expect.objectContaining({ aliasEmail: "holder+2@mailbox.example", userId: "user_holder" }),
+    );
     await world.service.eraseForPerson({ userId: "user_holder", email: null });
     expect(world.tombstonesOnly()).toBe(true);
     const attempts = MemorySignUpAttemptRepository.create();
