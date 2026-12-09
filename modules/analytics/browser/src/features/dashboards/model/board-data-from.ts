@@ -191,11 +191,11 @@ export function dataFromLabel({
 }
 
 /**
- * What a board's widgets read under its Data from: these projects or all I read, and whether a
- * widget may name its own projects inside that (Revisions R9). Gateway traffic is not a set of
- * projects, so a widget naming any reads past it.
+ * What a board's widgets read under its Data from: these projects, named one by one and never
+ * "all", and whether a widget may name its own inside them (Revisions R9). Gateway traffic is not
+ * a set of projects, so a widget naming any reads past it.
  */
-export type DataFromReads = Readonly<{ projects: readonly string[] | "all"; narrows: boolean }>;
+export type DataFromReads = Readonly<{ projects: readonly string[]; narrows: boolean }>;
 
 /**
  * How a reader stands to a board's Data from: what its widgets read, or why they read nothing:
@@ -220,18 +220,27 @@ type MyOwnData = {
 };
 
 /**
- * "All your data": the projects I read and my own personal project, named one by one, so no
- * other member's personal project is ever among them (Revisions R9 narrows inside it).
+ * The projects I read and my own personal project, named one by one, so no other member's
+ * personal project is ever among them: "All your data", and Gateway and Governance until their
+ * own reads are built (ADR-003, "All your data" as built).
  */
-function allYourDataReading({
+function yourProjectsReading({
   personalProjectId,
   readableProjectIds,
   hasFailed,
-}: MyOwnData): DataFromReading {
+  narrows,
+}: MyOwnData & { narrows: boolean }): DataFromReading {
   if (hasFailed) return { kind: "failed" };
   if (personalProjectId === void 0 || readableProjectIds === void 0) return { kind: "waiting" };
   const mine = personalProjectId === null ? [] : [personalProjectId];
-  return { kind: "reads", reads: { projects: [...readableProjectIds, ...mine], narrows: true } };
+  return { kind: "reads", reads: { projects: [...readableProjectIds, ...mine], narrows } };
+}
+
+const YOUR_PROJECTS_KINDS: readonly DashboardDataFrom["kind"][] = ["all", "gateway", "governance"];
+
+/** Whether a source's widgets read the projects I read and my own personal project. */
+export function readsYourProjects(dataFrom: DashboardDataFrom | undefined): boolean {
+  return dataFrom !== void 0 && YOUR_PROJECTS_KINDS.includes(dataFrom.kind);
 }
 
 /** My own coding agents, in my personal project; nothing of another member's. */
@@ -256,16 +265,31 @@ export function dataFromReading({
 }: MyOwnData & { dataFrom: DashboardDataFrom; userId: string | undefined }): DataFromReading {
   switch (dataFrom.kind) {
     case "all":
-      return allYourDataReading(mine);
+      return yourProjectsReading({ ...mine, narrows: true });
     case "project":
       return { kind: "reads", reads: { projects: [dataFrom.projectId], narrows: true } };
     case "coding-agents":
       return codingAgentsReading({ ...mine, owner: dataFrom.userId, userId });
     case "gateway":
-      return { kind: "reads", reads: { projects: "all", narrows: false } };
+      return yourProjectsReading({ ...mine, narrows: false });
     case "governance":
-      return { kind: "reads", reads: { projects: "all", narrows: true } };
+      return yourProjectsReading({ ...mine, narrows: true });
   }
+}
+
+/**
+ * What a board's widgets read for this reader: the source picked, else "All your data" on a board
+ * reading the organization, so its runs name my projects one by one and never "all". Undefined
+ * leaves a board never picked to read the bound project, as before.
+ */
+export function boardReadSource({
+  dataFrom,
+  readsOrganization,
+}: {
+  dataFrom: DashboardDataFrom | null | undefined;
+  readsOrganization: boolean;
+}): DashboardDataFrom | undefined {
+  return dataFrom ?? (readsOrganization ? { kind: "all" } : void 0);
 }
 
 /** A run that names data past the board's Data from: nothing is read. */
@@ -273,8 +297,8 @@ export const OUTSIDE_DATA_FROM = "outside";
 
 /**
  * The projects a widget's run names: a widget naming none reads the whole Data from, one naming
- * projects inside it reads those alone, and one naming any outside it reads nothing. Undefined
- * leaves the run to read every project I read.
+ * projects inside it reads those alone, and one naming any outside it, or any at all where the
+ * source does not narrow, reads nothing.
  */
 export function dataFromRunProjects({
   reads,
@@ -282,11 +306,10 @@ export function dataFromRunProjects({
 }: {
   reads: DataFromReads;
   named: readonly string[] | undefined;
-}): readonly string[] | undefined | typeof OUTSIDE_DATA_FROM {
-  if (named === void 0) return reads.projects === "all" ? void 0 : reads.projects;
-  if (reads.projects === "all") return reads.narrows ? named : OUTSIDE_DATA_FROM;
-  const inside = reads.projects;
-  return named.every((id) => inside.includes(id)) ? named : OUTSIDE_DATA_FROM;
+}): readonly string[] | typeof OUTSIDE_DATA_FROM {
+  if (named === void 0) return reads.projects;
+  if (!reads.narrows) return OUTSIDE_DATA_FROM;
+  return named.every((id) => reads.projects.includes(id)) ? named : OUTSIDE_DATA_FROM;
 }
 
 /** What the card of a widget reading past Data from says, in place of a chart. */
@@ -300,7 +323,7 @@ export const OUTSIDE_DATA_FROM_ERROR: ChartQueryError = {
 
 /** The one project the widgets read, which a card's projects line leaves unsaid. */
 export function dataFromSingleProject(reads: DataFromReads): string | null {
-  if (reads.projects === "all" || reads.projects.length !== 1) return null;
+  if (reads.projects.length !== 1) return null;
   return reads.projects[0] ?? null;
 }
 

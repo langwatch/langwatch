@@ -7,7 +7,7 @@
  */
 
 import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -33,7 +33,7 @@ const board = ({
   id: string;
   name: string;
   homeProduct: "me" | "llm-ops" | "gateway" | "governance";
-  project?: typeof SHOP;
+  project?: typeof SHOP | null;
   scope?: string;
   updatedAt?: string;
   createdById?: string;
@@ -83,19 +83,39 @@ const AREAS = ["Coding agents", "Shop", "Gateway", "Governance", "Dashboards"] a
 type Area = (typeof AREAS)[number];
 
 /**
+ * Holds the server's answers while switched on: a placements read answers what was stored when it
+ * was asked, a removal is stored only once let go.
+ */
+type Gate = {
+  reads: boolean;
+  writes: boolean;
+  heldReads: (() => void)[];
+  heldWrites: (() => void)[];
+};
+
+const holding = (gate: Gate | undefined, kind: "reads" | "writes", answer: () => unknown) => {
+  if (!gate?.[kind]) return Promise.resolve(answer());
+  const held = kind === "reads" ? gate.heldReads : gate.heldWrites;
+  const now = kind === "reads" ? answer() : void 0;
+  return new Promise((resolve) => held.push(() => resolve(kind === "reads" ? now : answer())));
+};
+
+/**
  * Every sidebar, and a server that stores my placements and stars, each Dashboards star after
- * the others. `refuse` names the writes it refuses.
+ * the others. `refuse` names the writes it refuses; `gate` holds answers back.
  */
 function render({
   listed = [TEAM_SPEND, AGENT_HEALTH],
   placements = [],
   refuse = [],
   host = editor(),
+  gate,
 }: {
   listed?: readonly ReturnType<typeof board>[];
   placements?: readonly { sidebar: Sidebar; addedIds: string[]; removedIds: string[] }[];
   refuse?: readonly string[];
   host?: StubAnalyticsHost;
+  gate?: Gate;
 } = {}) {
   const stored = new Map<string, { sidebar: Sidebar } & Placements>(
     placements.map((placing) => [JSON.stringify(placing.sidebar), structuredClone(placing)]),
@@ -147,12 +167,14 @@ function render({
           addedIds: [...stars],
           removedIds: [],
         };
-        return Promise.resolve(structuredClone({ sidebars: [...stored.values(), dashboards] }));
+        return holding(gate, "reads", () =>
+          structuredClone({ sidebars: [...stored.values(), dashboards] }),
+        );
       }
       case "boards.addToSidebar":
         return place(input.sidebar, input.dashboardIds, "added");
       case "boards.removeFromSidebar":
-        return place(input.sidebar, [input.dashboardId], "removed");
+        return holding(gate, "writes", () => place(input.sidebar, [input.dashboardId], "removed"));
       case "boards.star":
         return place({ area: "dashboards" }, [input.star.dashboardId], "added");
       case "boards.unstar":
@@ -405,6 +427,29 @@ describe("Add existing", () => {
   });
 
   /** @scenario "Add existing is the full dashboards table" */
+  it("in Dashboards, leaves out a board in no project I read, which has no star", async () => {
+    const unread = board({
+      id: "board-unread",
+      name: "Unread spend",
+      homeProduct: "gateway",
+      project: null,
+    });
+    const { user, calls } = render({ listed: [TEAM_SPEND, AGENT_HEALTH, unread] });
+    const dialog = within(await openAddExisting(user, "Dashboards"));
+
+    expect(dialog.queryByRole("checkbox", { name: "Select Unread spend" })).toBeNull();
+    expect(dialog.getByText("1 to 2 of 2 dashboards")).toBeVisible();
+    await user.click(dialog.getByRole("checkbox", { name: "Select Team spend" }));
+    await user.click(dialog.getByRole("button", { name: "Add 1 dashboard" }));
+
+    await waitFor(() =>
+      expect(inputsTo(calls, "boards.addToSidebar")).toEqual([
+        { organizationId: ACME, sidebar: { area: "dashboards" }, dashboardIds: [TEAM_SPEND.id] },
+      ]),
+    );
+  });
+
+  /** @scenario "Add existing is the full dashboards table" */
   it("says Already here of a board my Coding agents sidebar lists, and its tick is disabled", async () => {
     const { user } = render();
     const dialog = within(await openAddExisting(user));
@@ -560,6 +605,40 @@ describe("Remove from <area>", () => {
     const ticks = await starOn(user, "Team spend", "Gateway");
     expect(ticks()).toContainEqual(["Coding agents", false]);
     expect(ticks()).toContainEqual(["Gateway", true]);
+  });
+
+  /** @scenario "Remove from <area> takes a board out of that sidebar, for me only" */
+  it("stays out when a read asked before the removal answers after it", async () => {
+    const gate: Gate = { reads: false, writes: false, heldReads: [], heldWrites: [] };
+    const { user } = render({
+      placements: [{ sidebar: { area: "me" }, addedIds: [AGENT_HEALTH.id], removedIds: [] }],
+      gate,
+    });
+    await waitFor(async () =>
+      expect(await listedIn("Coding agents")).toEqual(["Team spend", "Agent health"]),
+    );
+
+    // The first removal's re-read is held, still listing Agent health.
+    gate.reads = true;
+    await rowMenu(user, "Team spend");
+    await user.click(screen.getByRole("menuitem", { name: /Remove from Coding agents/ }));
+    await waitFor(() => expect(gate.heldReads).not.toEqual([]));
+    gate.writes = true;
+    await rowMenu(user, "Agent health");
+    await user.click(screen.getByRole("menuitem", { name: /Remove from Coding agents/ }));
+    await waitFor(async () => expect(await listedIn("Coding agents")).toEqual([]));
+
+    await act(async () => {
+      for (const release of gate.heldReads.splice(0)) release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(await listedIn("Coding agents")).toEqual([]);
+
+    gate.reads = false;
+    await act(async () => {
+      for (const release of gate.heldWrites.splice(0)) release();
+    });
+    await waitFor(async () => expect(await listedIn("Coding agents")).toEqual([]));
   });
 
   /** @scenario "Removing a board I added takes it out again" */

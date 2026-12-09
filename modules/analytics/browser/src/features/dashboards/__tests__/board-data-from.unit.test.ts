@@ -7,6 +7,7 @@ import type { DashboardDataFromSources } from "@langwatch/dashboard-contract";
 import { describe, expect, it } from "vitest";
 
 import {
+  boardReadSource,
   dataFromGroups,
   dataFromLabel,
   dataFromReading,
@@ -249,6 +250,74 @@ describe("dataFromReading of All your data", () => {
   });
 });
 
+describe.each(["gateway", "governance"] as const)("dataFromReading of %s", (kind) => {
+  const dataFrom = { kind } as const;
+
+  /** @scenario "A Gateway or Governance Data from reads only my own projects" */
+  it("names each reader's own projects and personal project, never a colleague's", () => {
+    const mine = dataFromReading({
+      dataFrom,
+      userId: ME,
+      personalProjectId: "me-personal",
+      readableProjectIds: ["shop", "ops"],
+    });
+    const theirs = dataFromReading({
+      dataFrom,
+      userId: COLLEAGUE,
+      personalProjectId: "colleague-personal",
+      readableProjectIds: ["shop"],
+    });
+
+    expect(mine).toEqual({
+      kind: "reads",
+      reads: { projects: ["shop", "ops", "me-personal"], narrows: kind === "governance" },
+    });
+    expect(theirs).toEqual({
+      kind: "reads",
+      reads: { projects: ["shop", "colleague-personal"], narrows: kind === "governance" },
+    });
+    expect(JSON.stringify(theirs)).not.toContain("me-personal");
+  });
+
+  /** @scenario "A Gateway or Governance Data from reads only my own projects" */
+  it("fails closed: reads nothing while unknown, and nothing when a read failed", () => {
+    const known = { dataFrom, userId: ME, personalProjectId: "me-personal" } as const;
+
+    expect(dataFromReading({ ...known, readableProjectIds: void 0 })).toEqual({
+      kind: "waiting",
+    });
+    expect(dataFromReading({ ...known, readableProjectIds: ["shop"], hasFailed: true })).toEqual({
+      kind: "failed",
+    });
+  });
+});
+
+describe("boardReadSource", () => {
+  /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
+  it("reads my projects one by one on an organization board never picked, never all", () => {
+    expect(boardReadSource({ dataFrom: null, readsOrganization: true })).toEqual({ kind: "all" });
+    expect(
+      dataFromReading({
+        dataFrom: { kind: "all" },
+        userId: COLLEAGUE,
+        personalProjectId: "colleague-personal",
+        readableProjectIds: ["shop"],
+      }),
+    ).toEqual({
+      kind: "reads",
+      reads: { projects: ["shop", "colleague-personal"], narrows: true },
+    });
+  });
+
+  /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
+  it("keeps a picked source, and reads as before off the organization", () => {
+    const picked = { kind: "gateway" } as const;
+
+    expect(boardReadSource({ dataFrom: picked, readsOrganization: true })).toBe(picked);
+    expect(boardReadSource({ dataFrom: void 0, readsOrganization: false })).toBeUndefined();
+  });
+});
+
 describe("dataFromRunProjects", () => {
   const readsShop = { projects: ["shop"], narrows: true } as const;
 
@@ -269,12 +338,14 @@ describe("dataFromRunProjects", () => {
     expect(dataFromRunProjects({ reads: allMine, named: void 0 })).toEqual(allMine.projects);
   });
 
-  it("narrows inside a source that reads every project, but never inside Gateway traffic", () => {
-    const everything = { projects: "all", narrows: true } as const;
-    const gateway = { projects: "all", narrows: false } as const;
+  /** @scenario "A Gateway or Governance Data from reads only my own projects" */
+  it("narrows inside Governance, but never inside Gateway traffic", () => {
+    const governance = { projects: ["shop", "ops", "me-personal"], narrows: true } as const;
+    const gateway = { ...governance, narrows: false } as const;
 
-    expect(dataFromRunProjects({ reads: everything, named: ["ops"] })).toEqual(["ops"]);
+    expect(dataFromRunProjects({ reads: governance, named: ["ops"] })).toEqual(["ops"]);
     expect(dataFromRunProjects({ reads: gateway, named: ["ops"] })).toBe(OUTSIDE_DATA_FROM);
+    expect(dataFromRunProjects({ reads: gateway, named: void 0 })).toEqual(gateway.projects);
   });
 });
 

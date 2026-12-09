@@ -103,20 +103,27 @@ describe('given a board whose Data from is "All your data"', () => {
   });
 });
 
-describe("given a board whose Data from reads every project I read", () => {
-  it("runs a widget that names one project over that project alone", async () => {
-    const { sent } = await runUnder({
-      dataFrom: { projects: "all", narrows: true },
-      projects: [OPS],
-    });
+describe("given a board whose Data from is Gateway traffic or Governance", () => {
+  const mine = [SHOP, OPS, "proj-personal-me"];
 
-    expect(sent).toMatchObject({ projects: [OPS] });
+  /** @scenario "A Gateway or Governance Data from reads only my own projects" */
+  it('runs a widget that names no projects over my projects one by one, never "all"', async () => {
+    for (const narrows of [false, true]) {
+      const { sent } = await runUnder({ dataFrom: { projects: mine, narrows } });
+
+      expect(sent).toMatchObject({ projects: mine });
+    }
   });
 
-  it('runs a widget that names no projects over "all"', async () => {
-    const { sent } = await runUnder({ dataFrom: { projects: "all", narrows: true } });
+  /** @scenario "A Gateway or Governance Data from reads only my own projects" */
+  it("runs a widget naming a project over it in Governance, and nothing in Gateway", async () => {
+    const named = { projects: [OPS] };
+    const governance = await runUnder({ dataFrom: { projects: mine, narrows: true }, ...named });
+    const gateway = await runUnder({ dataFrom: { projects: mine, narrows: false }, ...named });
 
-    expect(sent).toMatchObject({ projects: "all" });
+    expect(governance.sent).toMatchObject({ projects: [OPS] });
+    expect(gateway.sent).toBeUndefined();
+    expect(gateway.refused).toEqual(OUTSIDE_DATA_FROM_ERROR);
   });
 });
 

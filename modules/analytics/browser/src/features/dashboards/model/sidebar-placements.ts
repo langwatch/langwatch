@@ -244,6 +244,7 @@ export function addExistingPage({
   sort,
   page,
   onlyProjectId,
+  onlyInAProject = false,
 }: {
   boards: readonly LibraryBoard[];
   /** The boards the sidebar lists now, which say "Already here". */
@@ -253,6 +254,11 @@ export function addExistingPage({
   page: number;
   /** In a project's sidebar, only that project's boards are offered (ADR-003, Revisions R6). */
   onlyProjectId?: string | undefined;
+  /**
+   * In the Dashboards sidebar, which stars a board in its project, a board in no project I read is
+   * left out: the server refuses it, as the library offers no star on it.
+   */
+  onlyInAProject?: boolean | undefined;
 }): {
   rows: AddExistingRow[];
   page: number;
@@ -260,13 +266,13 @@ export function addExistingPage({
   rangeLabel: string;
   pageLabel: string;
 } {
+  const offered = boards.filter(
+    ({ project }) =>
+      (onlyProjectId === void 0 || project?.id === onlyProjectId) &&
+      (!onlyInAProject || project !== null),
+  );
   const found = filterLibraryBoards({
-    boards: libraryRows({
-      boards:
-        onlyProjectId === void 0
-          ? boards
-          : boards.filter((board) => board.project?.id === onlyProjectId),
-    }),
+    boards: libraryRows({ boards: offered }),
     filters: { ...NO_LIBRARY_FILTERS, search },
     userId: void 0,
   });

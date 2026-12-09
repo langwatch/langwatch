@@ -167,6 +167,7 @@ export function AreaDashboardsSection({
           boards={allBoards}
           hereIds={boards.map(({ id }) => id)}
           onlyProjectId={section.sidebar.area === "llm-ops" ? section.sidebar.projectId : void 0}
+          onlyInAProject={section.sidebar.area === "dashboards"}
           onAdd={(dashboardIds) =>
             section.placing.add({ sidebar: section.sidebar, label: section.label, dashboardIds })
           }

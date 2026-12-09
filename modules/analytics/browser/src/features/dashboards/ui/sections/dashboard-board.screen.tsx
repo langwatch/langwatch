@@ -286,6 +286,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
   const stage = useBoardDataFromStage({
     board,
     organizationArea,
+    readsOrganization,
     canEdit,
     isStored: unsaved === void 0,
     pickScope: headerEdits.pickScope,
@@ -586,6 +587,7 @@ export default function DashboardBoardScreen() {
 function useBoardDataFromStage({
   board,
   organizationArea,
+  readsOrganization,
   canEdit,
   isStored,
   pickScope,
@@ -593,6 +595,7 @@ function useBoardDataFromStage({
 }: {
   board: SavedBoard;
   organizationArea: boolean;
+  readsOrganization: boolean;
   canEdit: boolean;
   /** False on a new board nothing has stored yet, which has no Data from to set. */
   isStored: boolean;
@@ -602,7 +605,7 @@ function useBoardDataFromStage({
   const host = useAnalyticsHost();
   // The picker belongs to the organization area; with it off, main's chip stays.
   const mayPick = organizationArea && canEdit && isStored;
-  const dataFrom = useBoardDataFrom({ board });
+  const dataFrom = useBoardDataFrom({ board, readsOrganization });
   const shareWarning = useShareDataWarning({
     dataFrom: dataFrom.current,
     pickScope,

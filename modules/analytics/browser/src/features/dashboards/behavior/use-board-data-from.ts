@@ -12,10 +12,12 @@ import { useReadableProjects } from "../../../behavior/use-readable-projects.ts"
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
 import { personalProjectOf } from "../../../model/analytics-personal-project.ts";
 import {
+  boardReadSource,
   dataFromKey,
   dataFromLabel,
   dataFromReading,
   legacyDataFrom,
+  readsYourProjects,
   sharingWarns,
 } from "../model/board-data-from.ts";
 import type { SavedBoard } from "./use-saved-dashboards.ts";
@@ -30,45 +32,48 @@ function legacyLabel({ board, projectName }: { board: SavedBoard; projectName: s
 
 /**
  * Whether the board needs my personal project: where its widgets read my coding agents or all my
- * data, or on a Coding agents board never picked, which reads them. The host has read it already.
+ * projects, or on a Coding agents board never picked, which reads them. The host has read it.
  */
 function needsPersonalProject({
   board,
+  source,
   userId,
 }: {
   board: SavedBoard;
+  source: DashboardDataFrom | undefined;
   userId: string | undefined;
 }): boolean {
-  const { dataFrom } = board;
-  if (dataFrom?.kind === "all") return true;
-  if (dataFrom) return dataFrom.kind === "coding-agents" && dataFrom.userId === userId;
+  if (readsYourProjects(source)) return true;
+  if (source) return source.kind === "coding-agents" && source.userId === userId;
   return board.homeProduct === "me";
 }
 
 /**
  * What I may pick and my own personal project, each read only where needed: the sources when
- * the picker opens or on "All your data", whose widgets read them. A failure counts only where
- * the widgets would read what failed; the picker's own does not.
+ * the picker opens or where the widgets read my projects. A failure counts only where the widgets
+ * would read what failed; the picker's own does not.
  */
 function useMyOwnData({
   board,
+  source,
   userId,
   organizationId,
   isOpen,
 }: {
   board: SavedBoard;
+  source: DashboardDataFrom | undefined;
   userId: string | undefined;
   organizationId: string;
   isOpen: boolean;
 }) {
-  const readsAll = board.dataFrom?.kind === "all";
+  const readsAll = readsYourProjects(source);
   const sources = analyticsApi.boards.dataFromSources.useQuery(
     { organizationId },
     { enabled: (isOpen || readsAll) && organizationId !== "" },
   );
   const graph = analyticsApi.organization.getScopeGraph.useQuery(
     {},
-    { enabled: needsPersonalProject({ board, userId }) },
+    { enabled: needsPersonalProject({ board, source, userId }) },
   );
   const failedSources = readsAll && sources.isError;
   return {
@@ -84,11 +89,17 @@ function useMyOwnData({
 }
 
 /**
- * Opening a board reads nothing the host and cards have not read already: a picked project is
- * named from the cards' projects, my personal project from the host's graph, the rest is
- * {@link useMyOwnData}'s.
+ * Reads nothing new: a picked project is named from the cards' projects, my personal project from
+ * the host's graph, the rest is {@link useMyOwnData}'s. `readsOrganization`: a Gateway or
+ * Governance board in the organization area, reading my projects even with no Data from picked.
  */
-export function useBoardDataFrom({ board }: { board: SavedBoard }) {
+export function useBoardDataFrom({
+  board,
+  readsOrganization,
+}: {
+  board: SavedBoard;
+  readsOrganization: boolean;
+}) {
   const host = useAnalyticsHost();
   const userId = host.userId();
   const organizationId = host.organizationId() ?? "";
@@ -96,7 +107,8 @@ export function useBoardDataFrom({ board }: { board: SavedBoard }) {
   const utils = analyticsApi.useUtils();
   const [isOpen, setOpen] = useState(false);
   const stored = board.dataFrom ?? void 0;
-  const mine = useMyOwnData({ board, userId, organizationId, isOpen });
+  const source = boardReadSource({ dataFrom: board.dataFrom, readsOrganization });
+  const mine = useMyOwnData({ board, source, userId, organizationId, isOpen });
   const readable = useReadableProjects({
     projectId: stored?.kind === "project" ? (inView?.id ?? "") : "",
   });
@@ -139,9 +151,9 @@ export function useBoardDataFrom({ board }: { board: SavedBoard }) {
     sources: mine.sources,
     /** What the widgets read for this reader; undefined on a board that reads as before. */
     reading:
-      stored &&
+      source &&
       dataFromReading({
-        dataFrom: stored,
+        dataFrom: source,
         userId,
         personalProjectId,
         readableProjectIds: mine.sources?.projects.map(({ id }) => id),

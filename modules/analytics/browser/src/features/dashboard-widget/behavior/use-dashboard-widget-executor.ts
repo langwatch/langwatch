@@ -54,8 +54,8 @@ export function cardLimitMessages(
 }
 
 /**
- * Whether a widget naming no projects reads every project the member may read, not the bound
- * one: true on a Gateway or Governance board, which reads the organization (ADR-002, D2).
+ * Whether the board reads the organization, not the bound project: true on a Gateway or Governance
+ * board (ADR-002, D2). Its runs name the reader's projects through {@link BoardDataFromContext}.
  */
 export const WidgetReadsEveryProjectContext = createContext(false);
 
@@ -69,9 +69,9 @@ export const BoardDataFromContext = createContext<DataFromReads | undefined>(voi
 export const BoardDataFromNameContext = createContext<string | undefined>(void 0);
 
 /**
- * The `projects` a query's run sends under the board's Data from; none leaves it to the bound
- * project, or "all" where the board reads every project. Throws, so nothing is read, for a query
- * naming data past the board's Data from: the card says so instead (Revisions R9).
+ * The `projects` a query's run sends under the board's Data from, named one by one; none leaves it
+ * to the bound project, and it is never "all". Throws, so nothing is read, for a query naming
+ * data past the board's Data from: the card says so instead (Revisions R9).
  */
 function runProjectsField({
   query,
@@ -84,17 +84,6 @@ function runProjectsField({
   const projects = dataFrom ? dataFromRunProjects({ reads: dataFrom, named }) : named;
   if (projects === OUTSIDE_DATA_FROM) throw OUTSIDE_DATA_FROM_ERROR;
   return projects ? { projects } : {};
-}
-
-/** Whether a run naming no projects reads every project: an org-wide board or Data from. */
-function readsEveryProjectUnder({
-  readsOrganization,
-  dataFrom,
-}: {
-  readsOrganization: boolean;
-  dataFrom: DataFromReads | undefined;
-}): boolean {
-  return readsOrganization || dataFrom?.projects === "all";
 }
 
 /** Widgets run against the last 24 hours at an hourly step — no toolbar. */
@@ -176,8 +165,6 @@ export function useDashboardWidgetExecutor(
   // By value, not by object: a caller that builds the ids afresh each render keeps one run.
   const { dashboardId, widgetId, templateId } = telemetryIdsOf(overrides);
   const dataFrom = useContext(BoardDataFromContext);
-  const readsOrganization = useContext(WidgetReadsEveryProjectContext);
-  const readsEveryProject = readsEveryProjectUnder({ readsOrganization, dataFrom });
   const execute = useMemo(
     () =>
       createLangWatchQLExecute({
@@ -185,9 +172,8 @@ export function useDashboardWidgetExecutor(
           mutate: (input, options) => utils.client.analytics.lwql.query.mutate(input, options),
         },
         projectId,
-        readsEveryProject,
       }),
-    [utils, projectId, readsEveryProject],
+    [utils, projectId],
   );
   const [lastRuns, setLastRuns] = useState<Record<string, QueryLastRun>>({});
 

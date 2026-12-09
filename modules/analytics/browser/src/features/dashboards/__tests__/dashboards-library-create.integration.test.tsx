@@ -85,7 +85,9 @@ const ALL_DATA = "all data you can read";
 
 /** The opened board's header, "Data from <source>", as the board screen reads it. */
 function OpenedDataFrom({ board }: { board: SavedBoard }) {
-  return <BoardDataSourceLabel name={useBoardDataFrom({ board }).label} />;
+  return (
+    <BoardDataSourceLabel name={useBoardDataFrom({ board, readsOrganization: false }).label} />
+  );
 }
 
 /**

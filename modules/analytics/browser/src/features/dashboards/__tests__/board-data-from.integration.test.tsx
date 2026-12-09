@@ -12,9 +12,8 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { StubAnalyticsHost } from "../../../testing.tsx";
+import { ANALYTICS_MEMBER_PERMISSIONS, StubAnalyticsHost } from "../../../testing.tsx";
 import { useBoardDataFrom, useShareDataWarning } from "../behavior/use-board-data-from.ts";
-import { useBoardFromTemplate } from "../behavior/use-board-from-template.ts";
 import type { SavedBoard } from "../behavior/use-saved-dashboards.ts";
 import { dataFromGroups } from "../model/board-data-from.ts";
 import {
@@ -22,8 +21,8 @@ import {
   BoardDataSourceLabel,
 } from "../ui/blocks/board-data-source-label.tsx";
 import { BoardDataUnloaded } from "../ui/blocks/board-data-unloaded.tsx";
-import { BoardDataUnreadable } from "../ui/blocks/board-data-unreadable.tsx";
 import { ShareDataWarningDialog } from "../ui/blocks/share-data-warning-dialog.tsx";
+import DashboardBoardScreen from "../ui/sections/dashboard-board.screen.tsx";
 import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
 
 const ME = "user-1";
@@ -102,7 +101,7 @@ function server({
 
 /** The header's Data from as the board screen wires it. */
 function Picker({ board }: { board: SavedBoard }) {
-  const dataFrom = useBoardDataFrom({ board });
+  const dataFrom = useBoardDataFrom({ board, readsOrganization: false });
   return (
     <BoardDataFromPicker
       label={dataFrom.label}
@@ -300,7 +299,7 @@ function ShareControl({
   picked: DashboardScope[];
   changedData: string[];
 }) {
-  const dataFrom = useBoardDataFrom({ board });
+  const dataFrom = useBoardDataFrom({ board, readsOrganization: false });
   const warning = useShareDataWarning({
     dataFrom: dataFrom.current,
     pickScope: (to) => picked.push(to),
@@ -415,35 +414,46 @@ describe("sharing a board", () => {
   });
 });
 
-/** In place of the charts, as the board screen shows it to the colleague. */
-function Unreadable({ board }: { board: SavedBoard }) {
-  const copies = useBoardFromTemplate();
-  return (
-    <BoardDataUnreadable
-      isDuplicating={copies.creatingId !== void 0}
-      onDuplicate={() =>
-        void copies.duplicateBoard({
-          board,
-          existingNames: [],
-          asMine: { dataFrom: { kind: "coding-agents", userId: COLLEAGUE } },
-        })
-      }
-    />
-  );
-}
+/** A widget on the board, which would run were the reader able to read its data. */
+const WIDGET = {
+  id: "widget-1",
+  dashboardId: BOARD.id,
+  name: "Agent sessions",
+  graph: {
+    version: 1,
+    code: "export default function Widget() { return null; }",
+    queries: [{ name: "main", sql: "SELECT 1" }],
+  },
+  gridColumn: 0,
+  gridRow: 0,
+  colSpan: 4,
+  rowSpan: 3,
+};
 
 describe("a colleague on a board that reads my coding agents", () => {
   /** @scenario "A colleague who opens a board on my coding agents sees why it is empty" */
-  it("says why, and makes an Only me copy on their own coding agents", async () => {
+  it("says why, runs no widget, and makes an Only me copy on their own coding agents", async () => {
     const user = userEvent.setup();
     const calls: UiProcedureCall[] = [];
+    const shared = {
+      ...BOARD,
+      scope: "ORGANIZATION",
+      homeProduct: "me",
+      dataFrom: { kind: "coding-agents", userId: ME },
+    } as const;
     const answer = (call: UiProcedureCall): Promise<unknown> => {
       calls.push(call);
       switch (call.path) {
+        case "boards.getAll":
+          return Promise.resolve([shared]);
+        case "boards.listStarred":
+          return Promise.resolve([]);
+        case "dashboardWidgets.list":
+          return Promise.resolve([WIDGET]);
         case "boards.createAtScope":
           return Promise.resolve({ ...BOARD, id: "copy-1", name: "Agent health copy" });
-        case "dashboardWidgets.list":
-          return Promise.resolve([]);
+        case "dashboardWidgets.create":
+          return Promise.resolve({ id: "copy-widget-1" });
         case "boards.update":
         case "boards.setDataFrom":
         case "dashboardWidgets.batchUpdateLayouts":
@@ -452,24 +462,26 @@ describe("a colleague on a board that reads my coding agents", () => {
           return NO_PROCEDURES(call);
       }
     };
-    const host = new StubAnalyticsHost({ userId: COLLEAGUE, flags: { release_dashboards: true } });
-    const shared = {
-      ...BOARD,
-      scope: "ORGANIZATION",
-      homeProduct: "me",
-      dataFrom: { kind: "coding-agents", userId: ME },
-    } as const;
-    renderDashboards({ element: <Unreadable board={shared} />, host, answer });
+    const host = new StubAnalyticsHost({
+      userId: COLLEAGUE,
+      flags: { release_dashboards: true },
+      permissions: [...ANALYTICS_MEMBER_PERMISSIONS],
+      route: { params: { dashboardId: BOARD.id }, query: {} },
+    });
+    renderDashboards({ element: <DashboardBoardScreen />, host, answer });
 
-    expect(screen.getByText("You can't read this dashboard's data")).toBeVisible();
+    expect(await screen.findByText("You can't read this dashboard's data")).toBeVisible();
     expect(
       screen.getByText(/^It reads its owner's coding agents, which only they can read\./),
     ).toHaveTextContent("Duplicate it to use your own.");
+    const inputs = (path: string) =>
+      calls.filter((call) => call.path === path).map(({ input }) => input);
     await user.click(screen.getByRole("button", { name: "Duplicate with my data" }));
 
     await waitFor(() => expect(host.navigations).toHaveLength(1));
-    const inputs = (path: string) =>
-      calls.filter((call) => call.path === path).map(({ input }) => input);
+    // The copy read the widgets, so the board had them all along: none was drawn or run.
+    expect(inputs("dashboardWidgets.list")).not.toEqual([]);
+    expect(screen.queryByText(WIDGET.name)).toBeNull();
     expect(inputs("boards.createAtScope")).toEqual([
       expect.objectContaining({ scope: "PRIVATE", homeProduct: "me" }),
     ]);
@@ -480,13 +492,13 @@ describe("a colleague on a board that reads my coding agents", () => {
         dataFrom: { kind: "coding-agents", userId: COLLEAGUE },
       },
     ]);
-    expect(host.failures).toEqual([]);
+    expect(inputs("analytics.lwql.query")).toEqual([]);
   });
 });
 
 /** What the board's widgets read for this reader, as the board screen takes it. */
-function Reads({ board }: { board: SavedBoard }) {
-  const dataFrom = useBoardDataFrom({ board });
+function Reads({ board, readsOrganization }: { board: SavedBoard; readsOrganization: boolean }) {
+  const dataFrom = useBoardDataFrom({ board, readsOrganization });
   return (
     <>
       <BoardDataSourceLabel name={dataFrom.label} />
@@ -496,11 +508,21 @@ function Reads({ board }: { board: SavedBoard }) {
   );
 }
 
-function renderReads({ reader, ...answers }: Parameters<typeof server>[0] & { reader: string }) {
+function renderReads({
+  reader,
+  board = { ...BOARD, scope: "ORGANIZATION", dataFrom: { kind: "all" } },
+  readsOrganization = false,
+  ...answers
+}: Parameters<typeof server>[0] & {
+  reader: string;
+  board?: SavedBoard;
+  /** A Gateway or Governance board in the organization area, as the board screen says. */
+  readsOrganization?: boolean;
+}) {
   const backend = server({ reader, ...answers });
   const host = new StubAnalyticsHost({ flags: { release_dashboards: true }, userId: reader });
-  const board = { ...BOARD, scope: "ORGANIZATION", dataFrom: { kind: "all" } } as const;
-  renderDashboards({ element: <Reads board={board} />, host, answer: backend.answer });
+  const element = <Reads board={board} readsOrganization={readsOrganization} />;
+  renderDashboards({ element, host, answer: backend.answer });
   return backend;
 }
 
@@ -542,5 +564,39 @@ describe("my Organization board reading All your data", () => {
     expect(await readingOf()).toEqual({ kind: "failed" });
     expect(await screen.findByText("Couldn't load this dashboard's data")).toBeVisible();
     expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+  });
+});
+
+describe.each(["gateway", "governance"] as const)("an Organization board reading %s", (kind) => {
+  const theirs = { ...SOURCES, projects: SOURCES.projects.filter(({ id }) => id === "shop") };
+  const shared = { ...BOARD, scope: "ORGANIZATION", homeProduct: kind } as const;
+
+  /** @scenario "A Gateway or Governance Data from reads only my own projects" */
+  it("names the colleague's own projects one by one, never mine and never all", async () => {
+    const board = { ...shared, dataFrom: { kind } };
+    renderReads({ reader: COLLEAGUE, sources: theirs, board, readsOrganization: true });
+
+    expect(await readingOf()).toEqual({
+      kind: "reads",
+      reads: { projects: ["shop", `personal-${COLLEAGUE}`], narrows: kind === "governance" },
+    });
+  });
+
+  /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
+  it("names my own projects one by one where no Data from was ever picked", async () => {
+    renderReads({ reader: COLLEAGUE, sources: theirs, board: shared, readsOrganization: true });
+
+    expect(await readingOf()).toEqual({
+      kind: "reads",
+      reads: { projects: ["shop", `personal-${COLLEAGUE}`], narrows: true },
+    });
+  });
+
+  /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
+  it("reads as before with the organization area off: no reading, no sources asked", () => {
+    const backend = renderReads({ reader: COLLEAGUE, board: shared });
+
+    expect(screen.getByRole("status", { name: "reading" })).toHaveTextContent("null");
+    expect(backend.inputsTo("boards.dataFromSources")).toEqual([]);
   });
 });

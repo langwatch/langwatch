@@ -376,3 +376,22 @@ describe("Add existing in a project", () => {
     expect(searched.rows).toEqual([]);
   });
 });
+
+describe("Add existing in Dashboards", () => {
+  /** @scenario "Add existing is the full dashboards table" */
+  it("leaves out a board in no project I read, which the server would refuse", () => {
+    const unread = board({ id: "unread", name: "Unread spend", project: null });
+    const view = (onlyInAProject: boolean) =>
+      addExistingPage({
+        boards: [TEAM_SPEND, unread],
+        hereIds: [],
+        search: "",
+        sort: void 0,
+        page: 1,
+        onlyInAProject,
+      }).rows.map(({ board: { name } }) => name);
+
+    expect(view(true)).toEqual(["Team spend"]);
+    expect(view(false)).toEqual(expect.arrayContaining(["Team spend", "Unread spend"]));
+  });
+});

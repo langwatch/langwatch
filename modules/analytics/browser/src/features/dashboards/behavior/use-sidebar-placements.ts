@@ -72,25 +72,34 @@ export function useSidebarPlacements(): SidebarPlacing {
     reread(sidebar);
   };
 
-  const remove: SidebarPlacing["remove"] = ({ sidebar, label, board }) => {
+  const removeNow = async ({ sidebar, label, board }: Parameters<SidebarPlacing["remove"]>[0]) => {
+    // A read already on its way would put the removed board back.
+    await utils.boards.sidebarPlacements.cancel(input);
     const all = utils.boards.sidebarPlacements.getData(input) ?? NO_PLACEMENTS_ANYWHERE;
     const before = placementsOn({ all, sidebar });
     const dashboardIds = [board.id];
     setOn(sidebar, (placements) =>
       placedOnSidebar({ placements, dashboardIds, placement: "removed" }),
     );
-    utils.client.boards.removeFromSidebar
-      .mutate({ organizationId, sidebar, dashboardId: board.id })
-      .then(() => {
-        host.succeeded({ title: `Removed from ${label}` });
-        reread(sidebar);
-      })
-      .catch((error: unknown) => {
-        // Only this board goes back, so another removal made meanwhile stays.
-        setOn(sidebar, (current) => restoredPlacement({ current, before, dashboardId: board.id }));
-        host.failed({ error, fallbackTitle: `Couldn't remove ${board.name} from ${label}` });
+    try {
+      await utils.client.boards.removeFromSidebar.mutate({
+        organizationId,
+        sidebar,
+        dashboardId: board.id,
       });
+    } catch (error) {
+      // Only this board goes back, so another removal made meanwhile stays.
+      setOn(sidebar, (current) => restoredPlacement({ current, before, dashboardId: board.id }));
+      host.failed({ error, fallbackTitle: `Couldn't remove ${board.name} from ${label}` });
+      return;
+    }
+    host.succeeded({ title: `Removed from ${label}` });
+    reread(sidebar);
   };
 
-  return { all: read.data ?? NO_PLACEMENTS_ANYWHERE, add, remove };
+  return {
+    all: read.data ?? NO_PLACEMENTS_ANYWHERE,
+    add,
+    remove: (removal) => void removeNow(removal),
+  };
 }

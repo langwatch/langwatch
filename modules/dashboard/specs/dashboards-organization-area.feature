@@ -389,8 +389,9 @@ Feature: Organization-wide Dashboards area
   Scenario: A Gateway or Governance board's widget reads every project I may read
     Given an Organization board homed in Gateway or Governance, whose widget stores no projects
     When I open it
-    Then the widget's run asks for projects "all", and its header names no project
-    And a widget that stores its own projects asks for those projects instead
+    Then the widget's run names the projects I read and my own personal project one by one, never
+      "all", and its header names no project
+    And a widget that stores its own projects among those asks for those projects instead
     And with release_dashboards_organization_area off, the run asks for no projects, the header keeps
       the Project chip and an empty board offers its templates, as before
     # Evidence: the run's params with the flag on and off, and a screenshot of each header

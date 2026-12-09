@@ -281,6 +281,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     When I choose "Add existing" from the Coding agents "+"
     Then a dialog "Add to Coding agents" opens with "Search dashboards" over a table of every board I may see in "Acme", as All dashboards lists them
     And in a project, "Add to <project>" lists and searches only that project's boards
+    And in Dashboards it leaves out a board in no project I read, which the library offers no star on
     And its columns are a tick, Name, Product, Shared with, Owner and Updated, and Name and Updated sort it
     And it has no star column and no row menu
     And it is paged, saying "<first> to <last> of <total> dashboards" and "Page <n> of <pages>"
@@ -490,6 +491,17 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     When I open it
     Then its widgets read the Gateway traffic of the virtual keys I can see, by the rules of "An org-level board reads Gateway traces in the governance project, for the keys I can see"
     # Evidence: as that scenario names
+
+  # Until those reads are built, Gateway traffic and Governance read my projects, as "All your
+  # data" names them (ADR-003): "all" still holds other members' personal projects.
+  @unit @integration
+  Scenario: A Gateway or Governance Data from reads only my own projects
+    Given an Organization board whose Data from is "Gateway traffic" or "Governance"
+    When the colleague opens it
+    Then a widget naming no projects reads the colleague's projects and their own personal project, named one by one
+    And no run asks for "all", for my personal project, or for a project the colleague cannot read
+    And under "Gateway traffic" a widget naming projects runs nothing; under "Governance" it narrows inside them
+    # Evidence: the runs' params as the colleague, an organization admin
 
   @integration
   Scenario: Sharing a board that reads my coding agents warns first

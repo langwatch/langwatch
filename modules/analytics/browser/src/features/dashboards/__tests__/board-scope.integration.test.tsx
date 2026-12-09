@@ -108,10 +108,13 @@ function scopeServer({
   otherStars = 0,
   projects = [HERE, CHECKOUT],
   organizationArea = false,
+  scopeGraph,
 }: {
   boards: Board[];
   /** The organization's Dashboards area flag; off unless a scenario turns it on. */
   organizationArea?: boolean;
+  /** Whose personal workspace is whose; unanswered unless a scenario reads it. */
+  scopeGraph?: unknown;
   widgets?: ReturnType<typeof widget>[];
   otherStars?: number;
   projects?: Project[];
@@ -142,6 +145,10 @@ function scopeServer({
         return Promise.resolve({ otherStars });
       case "boards.listInOrganization":
         return Promise.resolve([]);
+      case "boards.dataFromSources":
+        return Promise.resolve({ projects, gateway: true, governance: true });
+      case "organization.getScopeGraph":
+        return scopeGraph === undefined ? NO_PROCEDURES(call) : Promise.resolve(scopeGraph);
       case "boards.scopeProjects": {
         const board = find(input.dashboardId);
         return Promise.resolve({ ownerProject: board.ownerProject ?? HERE, projects });
@@ -647,11 +654,19 @@ describe("a board's scope in the browser", () => {
       organizationId: "org-1",
       homeProduct: "gateway",
     });
+    // I am user-1; as an organization admin the graph also shows a colleague's personal project.
+    const personal = (userId: string) => ({
+      isPersonal: true,
+      personalOf: userId,
+      projects: [{ id: `personal-${userId}` }],
+    });
+    const scopeGraph = [{ id: "org-1", teams: [personal("user-1"), personal("user-colleague")] }];
     const withWidget = ({ organizationArea }: { organizationArea: boolean }) =>
       scopeServer({
         boards: [gateway],
         widgets: [widget({ id: "w-1", dashboardId: "board-1", name: "Spend" })],
         organizationArea,
+        scopeGraph,
       });
     /** Runs each widget's query as its frame would, then returns what the runs sent. */
     const widgetRuns = async (server: Server) => {
@@ -670,14 +685,18 @@ describe("a board's scope in the browser", () => {
     };
 
     /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
-    it("names no project and reads every project, with the area on (ADR-002, D2)", async () => {
+    it("names no project and reads my projects one by one, with the area on", async () => {
       const server = withWidget({ organizationArea: true });
       open({ server });
       await screen.findByRole("button", { name: "Scope: Organization" });
 
       // Its Data from was never picked: the header names no project (dashboards-v4.feature).
       expect(screen.queryByLabelText("Data from Test Project")).toBeNull();
-      expect(await widgetRuns(server)).toContainEqual(expect.objectContaining({ projects: "all" }));
+      const runs = (await widgetRuns(server)) as { projects?: unknown }[];
+      const sent = runs.map(({ projects }) => projects);
+      expect(sent).toContainEqual([HERE.id, CHECKOUT.id, "personal-user-1"]);
+      expect(sent).not.toContain("all");
+      expect(JSON.stringify(sent)).not.toContain("personal-user-colleague");
     });
 
     /** @scenario "A Gateway or Governance board's widget reads every project I may read" */

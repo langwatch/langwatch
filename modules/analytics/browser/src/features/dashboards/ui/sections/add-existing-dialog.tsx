@@ -40,6 +40,7 @@ export function AddExistingDialog({
   boards,
   hereIds,
   onlyProjectId,
+  onlyInAProject,
   onAdd,
   onClose,
 }: {
@@ -51,6 +52,8 @@ export function AddExistingDialog({
   hereIds: readonly string[];
   /** In a project's sidebar, the project whose boards alone are offered. */
   onlyProjectId?: string | undefined;
+  /** In the Dashboards sidebar, only boards in a project I read are offered. */
+  onlyInAProject?: boolean | undefined;
   /** Stores the additions; rejects when refused. */
   onAdd: (dashboardIds: readonly string[]) => Promise<void>;
   onClose: () => void;
@@ -61,7 +64,15 @@ export function AddExistingDialog({
   const [ticked, setTicked] = useState<readonly string[]>([]);
   const [isAdding, setIsAdding] = useState(false);
   const [failure, setFailure] = useState<{ error: unknown } | undefined>();
-  const view = addExistingPage({ boards, hereIds, search, sort, page, onlyProjectId });
+  const view = addExistingPage({
+    boards,
+    hereIds,
+    search,
+    sort,
+    page,
+    onlyProjectId,
+    onlyInAProject,
+  });
 
   const add = () => {
     if (ticked.length === 0 || isAdding) return;
