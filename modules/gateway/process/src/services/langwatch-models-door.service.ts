@@ -254,6 +254,7 @@ export class LangwatchModelsDoorService {
         text,
         questions: questions.map(judgeQuestionOf),
         requestKey: getRequestKey({ operation: "systemone", envelope }),
+        spendModel: model.id,
         signal: AbortSignal.timeout(LANGWATCH_MODELS_DOOR_DEADLINE_MS),
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
       });

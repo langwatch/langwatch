@@ -122,7 +122,7 @@ describe("piiRedactionSpendFact", () => {
         recordKey: "trace-1:span-1",
         texts: ["call Ana", "hello"],
       }),
-      model: "pii-redaction-model",
+      model: "langwatch/pii-redaction-1",
       rateVersion: "pii_redaction@500nano_per_char",
       characters: 13,
       texts: 2,
