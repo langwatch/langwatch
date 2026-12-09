@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +26,8 @@ import (
 const (
 	// BudgetsFile holds each evaluator's Lambda memory in MB.
 	BudgetsFile = "infra/docker/langevals-lambda-memory.json"
+	// EvaluatorNamePattern is the evaluator names langevals-ci builds its boot matrix from.
+	EvaluatorNamePattern = "^[a-z_]+$"
 	// lambdaFloorMB is the least memory AWS Lambda gives a function.
 	lambdaFloorMB = 128
 	emulatorPath  = "/aws-lambda-rie"
@@ -41,6 +44,8 @@ var (
 	// ErrBudgets is a disagreement between the budgets and the evaluators built.
 	ErrBudgets = errors.New("evaluator memory budgets")
 )
+
+var evaluatorName = regexp.MustCompile(EvaluatorNamePattern)
 
 // healthEvent is an API Gateway HTTP API event for GET /healthcheck.
 var healthEvent = []byte(`{"version":"2.0","routeKey":"$default","rawPath":"/healthcheck","rawQueryString":"",` +
@@ -236,7 +241,7 @@ func ReadBudgets(path string) (Budgets, error) {
 }
 
 // CheckCoverage fails unless every built evaluator, and only those, has a budget of at
-// least Lambda's floor.
+// least Lambda's floor, under a name langevals-ci's boot matrix keeps.
 func CheckCoverage(budgets Budgets, built []string) error {
 	var problems []string
 	for _, name := range built {
@@ -250,6 +255,9 @@ func CheckCoverage(budgets Budgets, built []string) error {
 		}
 		if mb < lambdaFloorMB {
 			problems = append(problems, fmt.Sprintf("%s has %d MB, under Lambda's %d MB", name, mb, lambdaFloorMB))
+		}
+		if !evaluatorName.MatchString(name) {
+			problems = append(problems, fmt.Sprintf("%s is not a name langevals-ci boots (%s)", name, EvaluatorNamePattern))
 		}
 	}
 	if len(problems) > 0 {
@@ -272,17 +280,25 @@ func ExecRunner(name string, args ...string) (string, error) {
 }
 
 // HTTPInvoke posts an event to the emulator; start-up runs inside this one call.
-// Only a refused connection, before the emulator listens, is tried again: any
-// later failure would start the runtime a second time.
+// Only a connection refused, reset or closed before any answer is tried again:
+// once an answer has started, another attempt would start the runtime twice.
 func HTTPInvoke(url string, body []byte) (string, error) {
 	client := &http.Client{Timeout: 5 * time.Minute}
 	for attempt := 1; ; attempt++ {
 		answer, err := post(client, url, body)
-		if err == nil || !errors.Is(err, syscall.ECONNREFUSED) || attempt == 10 {
+		if err == nil || !droppedBeforeAnswer(err) || attempt == 10 {
 			return answer, err
 		}
 		time.Sleep(time.Second)
 	}
+}
+
+// errNoAnswer marks a failure before any byte of the answer arrived.
+var errNoAnswer = errors.New("no answer")
+
+func droppedBeforeAnswer(err error) bool {
+	return errors.Is(err, errNoAnswer) &&
+		(errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.EOF))
 }
 
 func post(client *http.Client, url string, body []byte) (string, error) {
@@ -292,7 +308,7 @@ func post(client *http.Client, url string, body []byte) (string, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %w", errNoAnswer, err)
 	}
 	defer resp.Body.Close()
 	answer, err := io.ReadAll(resp.Body)

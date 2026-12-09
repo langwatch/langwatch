@@ -54,9 +54,18 @@ jobs:
           persist-credentials: false
       # The checkout above is the revision lambda-boot builds: the merge commit
       # on a pull request (lambda-boot skips pull_request_target).
+      # Fails rather than boot fewer evaluators than have a budget (tools/ciguard lambda-memory-budgets).
       - name: Read the evaluator memory budgets
         id: budgets
-        run: echo "evaluators=$(jq -c '[.evaluators | keys[] | select(test("^[a-z_]+$"))]' infra/docker/langevals-lambda-memory.json)" >> "$GITHUB_OUTPUT"
+        run: |
+          budgets=infra/docker/langevals-lambda-memory.json
+          all=$(jq -c '.evaluators | keys' "$budgets")
+          bootable=$(jq -c '[.evaluators | keys[] | select(test("^[a-z_]+$"))]' "$budgets")
+          if [ "$all" != "$bootable" ]; then
+            echo "::error file=$budgets::lambda-boot can only start evaluators named ^[a-z_]+\$; $all has others"
+            exit 1
+          fi
+          echo "evaluators=$bootable" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/detect-changes
         id: detect
         with:
