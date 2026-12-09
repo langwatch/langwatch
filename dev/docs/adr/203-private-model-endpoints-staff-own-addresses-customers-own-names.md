@@ -113,7 +113,9 @@ public address as a private endpoint address.
 `base64url(JSON) + "." + base64url(Ed25519 signature)`, signed over the first
 segment. The JSON is `{v: 1, organizationId, projectId, bindings, expiresAt}`,
 with `expiresAt` in Unix seconds. The app signs with
-`LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY`, which only the app holds.
+`LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY`, which only the app and the workers
+hold: the chart scopes it to those two containers, and the local server and
+compose strip it from nlpgo.
 `signPrivateEndpointsHeaders` in `@langwatch/model-provider-contract` builds the
 header, and `ModelProviderApi.privateEndpointsHeadersForProject` is how a module
 gets it. The app also sends `X-LangWatch-Project-Id`.
@@ -123,9 +125,20 @@ accepts the envelope only when the signature is valid, the envelope has not
 expired, and its `projectId` equals the request's project (the project header,
 and the body's `project_id` on workflow routes). Any failure is a 400 with
 reason `invalid_private_endpoints`; nlpgo never falls back to DNS for a refused
-envelope. With no verify key, nlpgo ignores the header and logs a warning.
+envelope. With no verify key, nlpgo refuses any request that carries the
+header, with the same 400. nlpgo also refuses an `expiresAt` more than one hour
+and five minutes ahead, so a stolen signing key cannot mint a long-lived
+envelope.
 nlpgo never reads bindings from a request body: the app relays some bodies
 unread (`/api/scenario/execute-sync`), so a body field could name any address.
+
+**Key rotation.** `LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY` may list several
+public keys, comma-separated; nlpgo accepts an envelope any of them verifies. To
+rotate: add the new public key to the list everywhere it is read (nlpgo, the
+app and the workers, which hand it to each NLP Lambda), roll those; switch the
+signing key and roll the app and workers; once the longest envelope (one hour)
+has expired, drop the old public key and roll again. A malformed entry fails
+nlpgo's start-up rather than being skipped.
 
 The envelope is signed, not encrypted, so its registered addresses are readable
 wherever it travels: a Lambda event, langevals' environment and request body.

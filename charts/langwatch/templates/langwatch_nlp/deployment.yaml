@@ -146,7 +146,8 @@ spec:
 
             # The public key private endpoint bindings are checked with
             # (ADR-203). Only a binding set the app signed is honoured; the
-            # internal secret above authorizes none. Unset ignores bindings.
+            # internal secret above authorizes none. Unset refuses any request
+            # carrying bindings. A comma-separated list verifies with any key (rotation).
             - name: LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY
               valueFrom:
                 secretKeyRef:

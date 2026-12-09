@@ -147,7 +147,8 @@ export function buildEnv({ ports, baseHost, overrides = {} }: EnvScaffoldInput):
   // through), so one generated value covers both ends.
   set("LANGWATCH_NLP_INTERNAL_SECRET", hex(32));
   // The app signs the organization's private endpoint bindings with the first
-  // and the engine checks them with the second (ADR-203). Both read this file.
+  // and the engine checks them with the second (ADR-203). services/nlpgo.ts
+  // strips the signing key from the engine's environment.
   const privateEndpoints = ed25519Pair();
   set("LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY", privateEndpoints.signingKey);
   set("LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY", privateEndpoints.verifyKey);
