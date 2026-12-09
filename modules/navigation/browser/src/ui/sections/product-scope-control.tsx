@@ -14,6 +14,7 @@ import {
   useProjectPickGroups,
 } from "../../behavior/use-project-pick-groups.ts";
 import { useNavigationHost } from "../../model/navigation-host.ts";
+import { isColleaguesPersonalProjectAt } from "../../model/personal-team.ts";
 import {
   isOrganizationDashboardsPath,
   isProjectScopedProduct,
@@ -96,11 +97,19 @@ function ProjectScopeMenu() {
  * (ADR-002). A board draws its home product's scope (D2); a project's Dashboards keeps its chip.
  */
 export function ProductScopeControl({ activeProductId }: { activeProductId: ProductId | null }) {
-  const pathname = useNavigationHost().pathname();
+  const host = useNavigationHost();
+  const pathname = host.pathname();
   if (activeProductId === "dashboards" && isOrganizationDashboardsPath(pathname)) return null;
   // Each scope renders its own leading divider, so a scope that has
   // nothing to show leaves no separator behind it.
   if (isProjectScopedProduct(activeProductId)) return <ProjectScopeMenu />;
-  if (activeProductId === "me") return <MeScopeChip />;
-  return null;
+  if (activeProductId !== "me") return null;
+  // An admin on a colleague's personal project sees whose it is, not their own Personal badge.
+  const isColleaguesProject = isColleaguesPersonalProjectAt({
+    team: host.team(),
+    projectSlug: host.project()?.slug,
+    pathname,
+    userId: host.currentUser()?.id,
+  });
+  return isColleaguesProject ? <ProjectScopeMenu /> : <MeScopeChip />;
 }

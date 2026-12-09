@@ -993,6 +993,44 @@ describe("the product-switcher top bar", () => {
     });
   });
 
+  describe("when an admin opens a colleague's personal project", () => {
+    const colleagueTeam = {
+      id: "team_jane",
+      name: "Jane's Workspace",
+      isPersonal: true,
+      ownerUserId: "user_2",
+      members: [{ userId: "user_2" }],
+      projects: [
+        {
+          id: "project_jane",
+          slug: "personal-jane-abc123",
+          name: "Jane's Agents",
+          isPersonal: true,
+        },
+      ],
+    };
+
+    /** @scenario A colleague's personal project shows the colleague's project, not my name */
+    it("draws Coding agents beside the colleague's project chip, never the admin's Personal badge", () => {
+      renderShell({
+        readings: {
+          organizationRole: "ADMIN",
+          pathname: "/personal-jane-abc123/messages",
+          project: colleagueTeam.projects[0],
+          team: colleagueTeam,
+        },
+      });
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Coding agents",
+      );
+      expect(screen.getByRole("button", { name: "Switch project" })).toHaveTextContent(
+        "Jane's Agents",
+      );
+      expect(screen.queryByText("Personal")).not.toBeInTheDocument();
+    });
+  });
+
   describe("when Dashboards is released to a member who holds analytics:view", () => {
     const dashboardsReadings: Partial<StubNavigationReadings> = {
       permissions: [...(BASE_READINGS.permissions ?? []), "analytics:view"],

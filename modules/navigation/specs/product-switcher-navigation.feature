@@ -168,6 +168,14 @@ Feature: Product switcher navigation
     # becomes the remembered project read the team, not the chrome, so both hold.
 
   @integration
+  Scenario: A colleague's personal project shows the colleague's project, not my name
+    Given I am an admin who opens a colleague's personal project by link
+    When its page renders
+    Then the product switcher reads Coding agents
+    And the scope shows my colleague's project as the project chip
+    And it never shows my own name with a Personal badge
+
+  @integration
   Scenario: The sidebar ignores the page's auto-hide request in the new modes
     Given a page that collapses the sidebar in the current chrome
     When it renders in the product-switcher mode
