@@ -159,3 +159,49 @@ export function decisionOf({
     signals: decider?.signals ?? [],
   };
 }
+
+type Decision = Pick<
+  SignUpCardState,
+  "verdict" | "decidedBy" | "decidedAt" | "signals" | "moves" | "links"
+>;
+
+/**
+ * The verdict, who decided and the moves after one event's `verdict` (null: it names none). Who
+ * decided follows the latest screening or refusal by its own time; staff never replace it.
+ */
+export function decisionAfter({
+  before,
+  event,
+  verdict,
+}: {
+  before: SignUpCardState;
+  event: SignUpCardEvent;
+  verdict: Verdict | null;
+}): Decision {
+  const owner = ownerOf({ before, event });
+  const bound = boundBy({ before, event });
+  const at = event.occurredAt;
+  const links = bound.links ? { links: bound.links } : {};
+  if (verdict === null) {
+    return { ...pickDecided(before), verdict: bound.verdict, moves: bound.moves, ...links };
+  }
+  const candidate = { at, rank: verdict.rank, key: event.eventKey };
+  const takes = before.verdict === null || later({ candidate, current: before.verdict });
+  const decides =
+    !isStaff(verdict.rank) &&
+    (before.decidedAt === null || later({ candidate, current: before.decidedAt }));
+  return {
+    verdict: takes ? { word: verdict.word, ...candidate, ...owner } : bound.verdict,
+    decidedBy: decides ? decidedByOf(event) : before.decidedBy,
+    decidedAt: decides ? candidate : before.decidedAt,
+    signals: decides ? [...(event.signalIds ?? [])] : before.signals,
+    moves: [...(bound.moves ?? []), moveOf({ event, verdict, owner })],
+    ...links,
+  };
+}
+
+const pickDecided = ({ decidedBy, decidedAt, signals }: SignUpCardState) => ({
+  decidedBy,
+  decidedAt,
+  signals,
+});

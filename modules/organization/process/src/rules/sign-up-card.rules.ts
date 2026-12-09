@@ -13,16 +13,7 @@ import {
   type SignUpCardEvent,
   type SignUpCardState,
 } from "./sign-up-card-state.rules.ts";
-import {
-  boundBy,
-  isStaff,
-  later,
-  moveOf,
-  ownerOf,
-  type Verdict,
-  verdictMoveOf,
-  decidedByOf,
-} from "./sign-up-card-verdict.rules.ts";
+import { decisionAfter, type Verdict, verdictMoveOf } from "./sign-up-card-verdict.rules.ts";
 import { DOOR_WORDS, VERDICT_WORDS } from "./sign-up-card-words.rules.ts";
 
 /** A key that names a person's words without carrying them: for event keys and Slack metadata. */
@@ -243,16 +234,6 @@ export function applyCardEvent({
   if (before.appliedKeys.includes(event.eventKey)) return { state: before, changed: false };
   const move = verdictMoveOf(event);
   const verdict = move.word === "unchanged" ? null : move;
-  const owner = ownerOf({ before, event });
-  const bound = boundBy({ before, event });
-  const at = event.occurredAt;
-  const takesVerdict =
-    verdict !== null &&
-    (before.verdict === null ||
-      later({
-        candidate: { at, rank: verdict.rank, key: event.eventKey },
-        current: before.verdict,
-      }));
   const doors = doorsAfter({ before, event });
   const company = companyAfter({ before, event });
   const known = new Set(before.lines.map((line) => line.key));
@@ -260,35 +241,12 @@ export function applyCardEvent({
     ...before.lines,
     ...linesOf({ event, verdict }).filter((line) => !known.has(line.key)),
   ];
-  // Who decided follows the latest screening or refusal by its own time; staff never replace it.
-  const decides =
-    verdict !== null &&
-    !isStaff(verdict.rank) &&
-    (before.decidedAt === null ||
-      later({
-        candidate: { at, rank: verdict.rank, key: event.eventKey },
-        current: before.decidedAt,
-      }));
   const folded: SignUpCardState = {
     ...before,
-    verdict: takesVerdict
-      ? {
-          word: verdict.word,
-          at,
-          rank: verdict.rank,
-          key: event.eventKey,
-          ...owner,
-        }
-      : bound.verdict,
-    decidedBy: decides ? decidedByOf(event) : before.decidedBy,
-    decidedAt: decides ? { at, rank: verdict.rank, key: event.eventKey } : before.decidedAt,
+    ...decisionAfter({ before, event, verdict }),
     doors,
     company,
     userId: before.userId ?? event.details.userId ?? null,
-    signals: decides ? [...(event.signalIds ?? [])] : before.signals,
-    moves:
-      verdict === null ? bound.moves : [...(bound.moves ?? []), moveOf({ event, verdict, owner })],
-    ...(bound.links ? { links: bound.links } : {}),
     lines,
     appliedKeys: [...before.appliedKeys, event.eventKey],
   };
