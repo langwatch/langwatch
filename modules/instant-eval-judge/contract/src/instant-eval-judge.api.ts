@@ -97,9 +97,25 @@ export interface InstantEvalOwnDecisionModel {
   readonly authHeader?: InstantEvalDecisionAuthHeader;
   /** Never logged, stored or returned. */
   readonly apiKey: string;
+  /**
+   * `gateway`: the endpoint is LangWatch's own AI gateway, which rate limits, prices and records
+   * the call, so the judge sends it once and writes no spend row of its own (ADR-223).
+   */
+  readonly meteredBy?: "gateway";
+  /** The caller's trace on the gateway: sent only when `meteredBy` is `gateway`, never logged. */
+  readonly gatewayTrace?: InstantEvalGatewayTrace;
 }
 
-/** The judge's view of a resolved own model; every caller of the judge maps it here. */
+/** A W3C traceparent the gateway's span joins, and its `X-LangWatch-Metadata`: ids, no text. */
+export interface InstantEvalGatewayTrace {
+  readonly traceparent: string;
+  readonly metadata: Readonly<Record<string, string>>;
+}
+
+/**
+ * The judge's view of an organization's resolved own model; every caller of the judge maps it
+ * here. It never carries `meteredBy`: a customer's model always writes its own spend row.
+ */
 export function instantEvalOwnDecisionModelOf(
   resolved: InstantEvalOwnDecisionModel,
 ): InstantEvalOwnDecisionModel {
@@ -138,6 +154,11 @@ export interface InstantEvalClassification {
   readonly route?: InstantEvalJudgeRouteRequest;
   /** A routed call's spend cap, shared by every call of one judged query (ADR-190 decision 13). */
   readonly costCeiling?: InstantEvalJudgeCostCeiling;
+  /**
+   * False for a caller with its own short deadline (the sign-up screening, ADR-223): it is held
+   * back while the classifier's breaker is open, but its failed sends never open it.
+   */
+  readonly countsTowardBreaker?: boolean;
 }
 
 /**

@@ -184,6 +184,7 @@ function loginWorld() {
       Promise.resolve(world.deactivated ? [] : [...world.roles.keys()]),
     findLiveProjectAnywhere: (id) =>
       Promise.resolve(projects.find((candidate) => candidate.id === id) ?? null),
+    isHeldForReview: () => Promise.resolve(false),
   };
 
   let minted = 0;

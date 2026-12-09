@@ -397,6 +397,8 @@ export function activeTraceContext(): { traceId?: string; spanId?: string } {
  * `retryable` answers that. Any other undeclared 5xx stays masked.
  */
 export const TRANSIENT_REFUSAL_CODES = [
+  // The screen reads "try again shortly" when Cloudflare cannot check a human (ADR-211 v5).
+  "auth_human_check_unavailable",
   "clickhouse_overloaded",
   // A dropped connection shows its code; the raw error stays a logged reason (Alex 2026-10-11).
   "clickhouse_unavailable",

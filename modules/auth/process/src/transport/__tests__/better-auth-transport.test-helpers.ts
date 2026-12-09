@@ -114,7 +114,11 @@ export function betterAuthTransportFor(
     signInLockout: signInSecurityFixture({ now: nowInstant }).lockout,
     findGoverningConnections: async () => [],
     /** Sign-up is open, as on an installation that sets neither variable. */
-    signUpPolicy: { checkSignUp: async () => ({ allowed: true, via: "open" }) },
+    signUpPolicy: {
+      checkSignUp: async () => ({ allowed: true, via: "open" }),
+      screenSignUp: async () => ({ outcome: "off" }),
+      linkSignUpScreening: async () => undefined,
+    },
     passkeySignUpEligibility: { enrolsLocally: async () => true },
     credentialGuard: CredentialSessionGuard.create(
       CredentialSignInPolicyService.create({

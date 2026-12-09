@@ -96,7 +96,11 @@ export interface StartConversationTurnInput {
    * conversation under this title. `countTurn` counts it against its window, or refuses; it is
    * asked once the turn is claimed, so a replay counts nothing.
    */
-  unattended?: { title: string; countTurn: () => Promise<void> };
+  unattended?: {
+    title: string;
+    countTurn: () => Promise<void>;
+    heldKeyMinRemainingMs?: number;
+  };
   /**
    * Set for a turn CI started on a pull request Langy opened: it continues that conversation
    * with the unattended ceiling, plus a GitHub token for this one repository. The recorded user
@@ -195,6 +199,17 @@ export class LangyTurnSharedService {
     return { turnId: `langyturn_${digest}`, messageId: `langymsg_${digest}` };
   }
 
+  /** Names an unattended run's held key by who and which run, never by the brief's text. */
+  heldKeyName(input: { userId: string; idempotencyKey: string }): string {
+    const digest = createHash("sha256")
+      .update(input.userId)
+      .update("\u0000")
+      .update(input.idempotencyKey)
+      .digest("hex")
+      .slice(0, 32);
+    return `langyhold_${digest}`;
+  }
+
   composeLangyTurnPrompt({
     viewer,
     contextBlock,
@@ -254,6 +269,7 @@ export class LangyTurnSharedService {
       ...(credentials.egressAllowlist ? { egressAllowlist: credentials.egressAllowlist } : {}),
       ...(credentials.mirrorTier ? { mirrorTier: credentials.mirrorTier } : {}),
       ...(credentials.harness ? { harness: credentials.harness } : {}),
+      llmVirtualKeyHash: createHash("sha256").update(credentials.llmVirtualKey).digest("hex"),
     };
   }
 

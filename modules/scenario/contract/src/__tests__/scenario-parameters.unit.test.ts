@@ -145,7 +145,7 @@ describe("scenario run parameters", () => {
     it("rejects values that together exceed the byte budget", () => {
       const chunk = "x".repeat(2000);
       const tooManyBytes = Object.fromEntries(
-        Array.from({ length: 10 }, (_, index) => [`p${index}`, chunk]),
+        Array.from({ length: 40 }, (_, index) => [`p${index}`, chunk]),
       );
 
       expect(new TextEncoder().encode(JSON.stringify(tooManyBytes)).length).toBeGreaterThan(
@@ -333,7 +333,7 @@ describe("parseRunParametersJson", () => {
     });
 
     it("drops a value the current shape cannot carry", () => {
-      expect(parseRunParametersJson(JSON.stringify({ region: "eu", extra: { a: 1 } }))).toEqual({
+      expect(parseRunParametersJson(JSON.stringify({ region: "eu", extra: [1, 2] }))).toEqual({
         region: "eu",
       });
     });

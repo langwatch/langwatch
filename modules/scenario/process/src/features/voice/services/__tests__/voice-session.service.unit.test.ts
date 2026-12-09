@@ -22,6 +22,7 @@ function build(
     runSpans?: readonly Record<string, unknown>[];
     tokenProjectId?: string;
     tokenAgentId?: string | null;
+    holdsRemovedTrace?: boolean;
   } = {},
 ) {
   const createVoiceAgent = vi.fn(async () => ({ id: "agent_new" }));
@@ -75,6 +76,7 @@ function build(
       loadRunTraceIds: async () => ["trace_1"],
       readSpanAttributes: async () => options.runSpans ?? [],
     }),
+    hasRemovedTrace: async () => options.holdsRemovedTrace ?? false,
     auditLog: createApiFixture<AuditLogApi>({
       record: async (command) => {
         audited.push(command);
@@ -302,6 +304,33 @@ describe("VoiceSessionService", () => {
 
       expect(recording.mediaType).toBe("audio/mpeg");
       expect(recordings.opened).toEqual([{ url: AUDIO_URL, headers: { "xi-api-key": "xi-key" } }]);
+    });
+  });
+
+  describe("given a run that holds a removed trace", () => {
+    /** @scenario The recording of a run with a removed trace does not play */
+    it("refuses both recording doors and opens nothing", async () => {
+      const { service, recordings, audited } = build({
+        holdsRemovedTrace: true,
+        runSpans: [{ "voice.twilio.call_sid": "CA1" }],
+      });
+
+      await expect(
+        service.streamRunAudio({
+          projectId: "project_1",
+          scenarioRunId: "scenariorun_1",
+          userId: "user_1",
+        }),
+      ).rejects.toMatchObject({ code: "voice_recording_unavailable" });
+      await expect(
+        service.streamSessionAudio({
+          projectId: "project_1",
+          conversationId: "conv_1",
+          userId: "user_1",
+        }),
+      ).rejects.toMatchObject({ code: "voice_recording_unavailable" });
+      expect(recordings.opened).toEqual([]);
+      expect(audited).toEqual([]);
     });
   });
 

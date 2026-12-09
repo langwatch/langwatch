@@ -405,6 +405,46 @@ describe("the session context hook", () => {
     });
 
     /** @scenario "A session started in rush is named as rush names it" */
+    it("names the session by rush over the title claude generated on its own", async () => {
+      const home = plantRush({
+        "0199a1f4": { id: "0199a1f4", sessionId: SESSION_ID, name: "Kanban Chat Claude" },
+      });
+      fs.mkdirSync(hook.claudeRegistryDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(hook.claudeRegistryDir, "83315.json"),
+        JSON.stringify({
+          pid: 83315,
+          sessionId: SESSION_ID,
+          name: "Kanban Code",
+          nameSource: "auto",
+          updatedAt: 1,
+        }),
+      );
+
+      await hook.runHook({ env: { RUSH_SESSION: "0199a1f4", RUSH_HOME: home } });
+
+      expect(attributesOf(posted[0]!)["langwatch.session.name"]).toBe("Kanban Chat Claude");
+    });
+
+    it("keeps the title claude generated when the session is not in rush", async () => {
+      fs.mkdirSync(hook.claudeRegistryDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(hook.claudeRegistryDir, "83315.json"),
+        JSON.stringify({
+          pid: 83315,
+          sessionId: SESSION_ID,
+          name: "Kanban Code",
+          nameSource: "auto",
+          updatedAt: 1,
+        }),
+      );
+
+      await hook.runHook();
+
+      expect(attributesOf(posted[0]!)["langwatch.session.name"]).toBe("Kanban Code");
+    });
+
+    /** @scenario "A session started in rush is named as rush names it" */
     it("gives a claude started inside a rush session nothing of it", async () => {
       const home = plantRush({
         "7e4be06f": { id: "7e4be06f", sessionId: PARENT, name: "the parent's name" },

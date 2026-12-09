@@ -1,6 +1,7 @@
 "use client";
 
 import { passkeyClient } from "@better-auth/passkey/client";
+import { PROVIDER_SIGN_IN_CHALLENGE_HEADER } from "@langwatch/auth-contract";
 import { clearPersistedUiQueries } from "@langwatch/browser-host/query-persistence";
 import { clearReaderUiStorage, clearSessionUiStorage } from "@langwatch/browser-host/storage";
 import { AUTH0_BRIDGE_METHODS, looksLikeSsoConnectionId } from "@langwatch/identity-contract";
@@ -11,6 +12,7 @@ import { z } from "zod";
 
 import { promotePendingMethod } from "../model/last-used-method.ts";
 import { hardNavigate } from "./browser-navigation.ts";
+import { providerSignInTokens } from "./provider-sign-in-challenge.ts";
 
 /**
  * The passkey plugin is declared unconditionally, and the METHOD SET decides whether anyone is
@@ -417,12 +419,17 @@ async function startHandOff({
   const bridge = AUTH0_BRIDGE_METHODS.find(({ methodId }) => methodId === provider);
   const nativeProvider = provider === "azure-ad" ? "microsoft" : provider;
   const mappedProvider = bridge === undefined ? nativeProvider : "auth0";
+  // One fresh Turnstile token per start, where the page shows the check (ADR-211 v5).
+  const challengeToken = await providerSignInTokens.take();
   const result = await client.signIn.social({
     provider: mappedProvider as "google",
     callbackURL: parkAndHandOff(target),
     disableRedirect: !shouldRedirect,
     ...(options?.loginHint ? { loginHint: options.loginHint } : {}),
     ...(bridge === undefined ? {} : { additionalParams: { connection: bridge.connection } }),
+    ...(challengeToken
+      ? { fetchOptions: { headers: { [PROVIDER_SIGN_IN_CHALLENGE_HEADER]: challengeToken } } }
+      : {}),
   });
   if (result.error) {
     return {

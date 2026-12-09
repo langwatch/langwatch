@@ -16,15 +16,31 @@ import (
 	"github.com/langwatch/langwatch/pkg/ssrf"
 )
 
-// ErrBlocked is what every refused address matches with errors.Is.
+// ErrBlocked is what every refused address matches with errors.Is, and the
+// one message every refusal carries.
 var ErrBlocked = errors.New("customer endpoint address is not allowed")
 
-// blockedError keeps each refusal's own message while matching ErrBlocked.
-type blockedError string
+// blockedError is one refusal. It reads as ErrBlocked whatever the reason, so
+// a caller cannot learn whether a name resolved or where to; the reason is for
+// the log only (RefusalReason).
+type blockedError struct{ reason string }
 
-func (e blockedError) Error() string { return string(e) }
+func (blockedError) Error() string { return ErrBlocked.Error() }
 
 func (blockedError) Is(target error) bool { return target == ErrBlocked }
+
+// Refuse is the refusal for reason, matching ErrBlocked and worded as it.
+func Refuse(reason string) error { return blockedError{reason: reason} }
+
+// RefusalReason is why err refused an address, for the log; "" when err is
+// not a refusal.
+func RefusalReason(err error) string {
+	var refused blockedError
+	if errors.As(err, &refused) {
+		return refused.reason
+	}
+	return ""
+}
 
 // Policy is the egress setting: BlockLocal refuses non-public addresses, and
 // an exact allowlisted host (or IP) may still reach one.
@@ -69,7 +85,7 @@ func (p Policy) Allowlisted(host string) bool {
 func (p Policy) AddressError(ip net.IP, host string) error {
 	addr, ok := netip.AddrFromSlice(ip)
 	if !ok {
-		return blockedError("customer endpoint resolves to an unparseable address")
+		return Refuse("unparseable_address")
 	}
 	return p.addrError(addr, NormalizeHost(host))
 }
@@ -86,7 +102,7 @@ func (p Policy) addrError(addr netip.Addr, host string) error {
 	case ssrf.CategoryGlobal:
 		return nil
 	case ssrf.CategoryMetadata:
-		return blockedError("customer endpoint resolves to a reserved address")
+		return Refuse("metadata_endpoint")
 	case ssrf.CategorySpecial:
 		return p.specialAddrError(addr, host, allowlisted)
 	}
@@ -97,13 +113,13 @@ func (p Policy) addrError(addr netip.Addr, host string) error {
 func (p Policy) specialAddrError(addr netip.Addr, host string, allowlisted bool) error {
 	switch {
 	case addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast():
-		return blockedError("customer endpoint resolves to a reserved address")
+		return Refuse("reserved_address")
 	case allowlisted:
 		return nil
 	case p.BlockLocal:
-		return blockedError("customer endpoint resolves to a non-public address")
+		return Refuse("private_address")
 	case addr.IsLoopback() && !ssrf.NamesLoopback(host):
-		return blockedError("customer endpoint resolves to loopback through a name that is not a loopback name")
+		return Refuse("loopback_through_name")
 	}
 	return nil
 }
@@ -114,11 +130,11 @@ func (p Policy) specialAddrError(addr netip.Addr, host string, allowlisted bool)
 func (p Policy) CheckDial(address, dialHost string) error {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
-		return blockedError("customer endpoint address is not host:port")
+		return Refuse("invalid_address")
 	}
 	addr, err := netip.ParseAddr(host)
 	if err != nil {
-		return blockedError("customer endpoint did not resolve to an IP address")
+		return Refuse("invalid_address")
 	}
 	if dialHost == "" {
 		dialHost = host
@@ -129,7 +145,7 @@ func (p Policy) CheckDial(address, dialHost string) error {
 // check judges every address one dial resolved.
 func (p Policy) check(host string, addrs []netip.Addr) error {
 	if len(addrs) == 0 {
-		return blockedError("customer endpoint host has no address records")
+		return Refuse("unresolvable_host")
 	}
 	host = NormalizeHost(strings.Trim(host, "[]"))
 	for _, addr := range addrs {
@@ -148,9 +164,29 @@ type Dialer struct{ pinned ssrf.PinnedDialer }
 func (p Policy) Dialer(timeout time.Duration) Dialer {
 	return Dialer{pinned: ssrf.PinnedDialer{
 		Dialer: &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second},
-		Lookup: p.lookup,
+		Lookup: p.dialLookup(),
 		Check:  p.check,
 	}}
+}
+
+// dialLookup is the resolver a dial uses. With BlockLocal a name that does not
+// resolve is the same refusal a private address gets, so the answer never says
+// which it was; a cancelled dial or a resolver outage keeps its own error.
+func (p Policy) dialLookup() ssrf.Lookup {
+	lookup := p.lookup
+	if lookup == nil {
+		lookup = ssrf.SystemLookup
+	}
+	if !p.BlockLocal {
+		return lookup
+	}
+	return func(ctx context.Context, host string) ([]netip.Addr, error) {
+		addrs, err := lookup(ctx, host)
+		if err != nil && ctx.Err() == nil && ssrf.NameNotFound(err) {
+			return nil, Refuse("unresolvable_host")
+		}
+		return addrs, err
+	}
 }
 
 // DialContext dials address, refusing it when the policy does not allow an

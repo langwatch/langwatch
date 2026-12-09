@@ -37,6 +37,7 @@ const (
 	ProviderElevenLabs  = aitrace.ProviderElevenLabs
 	ProviderLangWatch   = aitrace.ProviderLangWatch
 	ProviderOpenAICodex = aitrace.ProviderOpenAICodex
+	ProviderTypeSafe    = aitrace.ProviderTypeSafe
 )
 
 // The request types, aliased from pkg/aitrace.
@@ -52,4 +53,5 @@ const (
 	RequestTypeImageEdit       = aitrace.RequestTypeImageEdit
 	RequestTypeRealtimeSession = aitrace.RequestTypeRealtimeSession
 	RequestTypeDecisions       = aitrace.RequestTypeDecisions
+	RequestTypeSystemOne       = aitrace.RequestTypeSystemOne
 )
