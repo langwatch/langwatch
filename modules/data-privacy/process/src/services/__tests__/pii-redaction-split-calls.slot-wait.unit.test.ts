@@ -83,7 +83,7 @@ afterEach(() => {
 });
 
 describe("given a model call that waits for a slot", () => {
-  /** @scenario "Each model call records how long it waited for a slot" */
+  /** @scenario "Each split or check call records how long it queued for a slot" */
   it("records one wait of ten minutes for a split call granted a slot freed then", async () => {
     const { slots, free } = takenSlots();
     const { clear, slotWaits } = setup({ slots });
@@ -109,7 +109,7 @@ describe("given a model call that waits for a slot", () => {
     ).toBe(true);
   });
 
-  /** @scenario "Each model call records how long it waited for a slot" */
+  /** @scenario "Each split or check call records how long it queued for a slot" */
   it("records a wait of 0 ms for every call that finds a free slot", async () => {
     const { clear, slotWaits } = setup();
     const text = filler(40_000);
@@ -124,7 +124,7 @@ describe("given a model call that waits for a slot", () => {
     }
   });
 
-  /** @scenario "Each model call records how long it waited for a slot" */
+  /** @scenario "Each split or check call records how long it queued for a slot" */
   it("records an evaluator check's wait for the context check", async () => {
     const { check, calls, waits } = checkOver(
       new ConcurrencyLimiter({ maxConcurrent: 1, maxQueued: 100 }),

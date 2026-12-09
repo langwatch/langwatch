@@ -139,7 +139,7 @@ describe("given the PII analysis metrics pushed over OTLP", () => {
     expect(metrics.valueOf("pii_redaction_model_repeats_held", {})).toBe(3);
   });
 
-  /** @scenario "Each model call records how long it waited for a slot" */
+  /** @scenario "Each split or check call records how long it queued for a slot" */
   it("observes each slot wait by context and outcome only", () => {
     const adapter = PiiAnalysisMetricsOtelService.create();
 

@@ -797,7 +797,7 @@ Feature: Redacting personal data out of a span at ingestion
   # and outcome only. A call refused before it queues (open breaker, full queue) records nothing.
 
   @unit
-  Scenario: Each model call records how long it waited for a slot
+  Scenario: Each split or check call records how long it queued for a slot
     Given a process whose split slots are all taken by other spans
     When a split batch arrives and a slot is freed ten minutes later
     Then one wait of ten minutes is recorded for the context split with the outcome granted
