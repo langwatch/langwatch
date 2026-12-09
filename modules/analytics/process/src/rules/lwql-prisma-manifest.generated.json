@@ -33299,7 +33299,7 @@
     {
       "name": "SignUpCard",
       "tableName": "SignUpCard",
-      "documentation": "One person's card in #new-signups (ADR-228): the state it is drawn from, each event's personal\ndetails, and its Slack message. Found by its inbox; swept at 90 days, deleted on erasure.\nPlatform-wide. Owned by the organization module.",
+      "documentation": "One person's card in #new-signups (ADR-228): the state it is drawn from, each event's personal\ndetails, and its Slack message. Found by its inbox; swept at 90 days. Erasure tombstones the\nrow (no address, details or state left); what stays in Slack follows ADR-228's own cleanup\nrules, not this row's. Platform-wide. Owned by the organization module.",
       "primaryKey": [
         "cardKey"
       ],
