@@ -178,6 +178,9 @@ class Triggers extends TriggerRepository {
   findClaimedTraceIds() {
     return Promise.resolve(new Set<string>());
   }
+  eraseSendsOfTraces() {
+    return Promise.resolve(0);
+  }
   updateLastRunAt() {
     return Promise.resolve();
   }

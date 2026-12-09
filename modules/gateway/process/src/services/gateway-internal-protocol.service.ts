@@ -28,6 +28,7 @@ import {
   type GatewayInternalSpendSubmission,
   type GatewayKeyDispatchChain,
   type GatewayProjectKeyRef,
+  type GatewayVirtualKeyOpsFacts,
   type VirtualKeyWithScopes,
   type GatewayPresentedVirtualKey,
 } from "@langwatch/gateway-contract";
@@ -216,6 +217,11 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
     projectId: string;
   }): Promise<GatewayProjectKeyRef[]> {
     return this.#chains.findVirtualKeysForProject(input);
+  }
+
+  /** Each named key's owner and lifecycle, in any organization, with no key material. */
+  findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]> {
+    return this.#chains.findVirtualKeyOpsFacts(input);
   }
 
   materialiseConfig(

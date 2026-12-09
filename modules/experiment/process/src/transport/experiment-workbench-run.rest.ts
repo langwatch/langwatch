@@ -27,6 +27,7 @@ export const experimentWorkbenchRunRest = defineRestRouter(ExperimentV3RestApi)
   .withPermission("evaluations:manage", { at: "route", param: "projectId" })
   .withoutAudit("run, not a change")
   .spends()
+  .runsCode()
   .withResponse("sse", {})
   .withDocs({ hide: true })
   .handle(async ({ app, input, actor, response }) =>

@@ -1013,6 +1013,7 @@ function enterSelectQuery({ node, frame, ctx }: NodeArgs): Frame {
     filteredColumns: [],
     groupByColumns: [],
     referencedColumns: [],
+    columnSetQualifiers: [],
     projectedColumns: [],
     appFunctionAliases: aliases,
     hasGroupBy:
@@ -1307,10 +1308,23 @@ const WILDCARD_NOT_ALLOWED_MESSAGE =
  */
 function visitColumnSet({ node, frame, ctx }: NodeArgs): Frame | null {
   if (!UNRESOLVABLE_COLUMN_SETS.includes(node.type)) return frame;
-  if (ctx.policy.gatedColumns.size === 0) return frame;
   if (frame.isBareCountStarArgument === true) return frame;
+  noteColumnSet({ node, frame });
+  if (ctx.policy.gatedColumns.size === 0) return frame;
   report({ ctx, frame, code: "WILDCARD_NOT_ALLOWED", message: WILDCARD_NOT_ALLOWED_MESSAGE, node });
   return null;
+}
+
+/**
+ * Records that the block reads a whole column set, under its qualifier's leaf (`t` for `t.*`,
+ * `spans` for `analytics.spans.*`), or `*` when unqualified.
+ */
+function noteColumnSet({ node, frame }: { node: SqlAstNode; frame: Frame }): void {
+  if (!frame.block) return;
+  const { qualifier } = node;
+  const name = isNode(qualifier) && typeof qualifier.name === "string" ? qualifier.name : "*";
+  const leaf = name.split(".").at(-1)?.trim().toLowerCase();
+  addOnce(frame.block.columnSetQualifiers, leaf || "*");
 }
 
 /**
@@ -1318,12 +1332,13 @@ function visitColumnSet({ node, frame, ctx }: NodeArgs): Frame | null {
  * like any reference; refused like a wildcard when a member is not (`COLUMNS('a', 'b')`).
  */
 function visitColumnListMatcher({ node, frame, ctx }: NodeArgs): Frame | null {
-  if (ctx.policy.gatedColumns.size === 0) return frame;
   const members = node.columns;
   const isEveryMemberNamed =
     Array.isArray(members) &&
     members.every((member) => isNode(member) && member.type === "Identifier");
   if (isEveryMemberNamed) return frame;
+  noteColumnSet({ node, frame });
+  if (ctx.policy.gatedColumns.size === 0) return frame;
   report({ ctx, frame, code: "WILDCARD_NOT_ALLOWED", message: WILDCARD_NOT_ALLOWED_MESSAGE, node });
   return null;
 }

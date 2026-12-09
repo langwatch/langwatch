@@ -25,6 +25,10 @@ async function appWith({
     relayTurnCeilingMs: void 0,
     publicBaseUrl: void 0,
     nlpCodeBlockTimeoutSeconds: void 0,
+    isSaas: false,
+    blockLocalHttpCalls: false,
+    allowedProxyHosts: [],
+    deploymentEnvironment: "local",
   };
   const secrets = new ScopedSecrets(async (_handle, build) => build(undefined));
   return WorkflowModule.create({

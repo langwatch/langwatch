@@ -117,6 +117,10 @@ export interface RunHookOptions {
    * an environment. Every other run seeds `OTEL_EXPORTER_OTLP_ENDPOINT`.
    */
   shouldOmitExporterEnv?: boolean;
+  /** The attribute providers folder. Defaults to an empty per-test one. */
+  providersDir?: string;
+  /** Answers each provider run, standing in for the child processes. */
+  runProvider?: Parameters<typeof hookCommand>[0]["runProvider"];
 }
 
 export interface HookHarness {
@@ -202,6 +206,8 @@ export const installHookHarness = (): HookHarness => {
       healRevokedKey = async () => ({ status: "declined" }) as const,
       readWiredTarget = () => null,
       shouldOmitExporterEnv = false,
+      providersDir,
+      runProvider,
     }: RunHookOptions = {}) =>
       hookCommand({
         tool,
@@ -223,6 +229,9 @@ export const installHookHarness = (): HookHarness => {
         readCliConfig,
         healRevokedKey,
         readWiredTarget,
+        // Empty by default, so no test ever runs the machine's real providers.
+        providersDir: providersDir ?? path.join(stateDir, "attribute-providers"),
+        ...(runProvider ? { runProvider } : {}),
       }),
   };
 };

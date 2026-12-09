@@ -34,6 +34,7 @@ export type {
   AgentMessage,
   AgentParameterValue,
   JsonSchemaObject,
+  ScenarioFixtures,
   ScenarioState,
 } from "./protocol";
 export { AgentStateError, STATE_MAX_BYTES } from "./state";

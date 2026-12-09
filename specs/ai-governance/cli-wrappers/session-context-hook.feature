@@ -259,6 +259,7 @@ Rule: The session's own name travels with its context
     And the person gave the session no name in claude
     When the hook runs
     Then the record carries the rush session's name as the session name
+    And the rush name wins over the title claude generated on its own (name source "auto")
     And a claude started inside that rush session under another session id gets neither its name nor a parent
 
   @unit

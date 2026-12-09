@@ -164,6 +164,12 @@ export interface FoldProjectionStore<State> {
   /** The folded state for an aggregate, or `empty` when nothing has been folded yet. */
   get: (aggregateId: string, context: ProjectionStoreContext) => Promise<FoldStateRead<State>>;
 
+  /**
+   * Deletes an aggregate's folded state, for a rebuild that finds no events left (ADR-217 §12).
+   * Optional: a store without it refuses such a rebuild by name. Deleting no row is not an error.
+   */
+  delete?: (aggregateId: string, context: ProjectionStoreContext) => Promise<void>;
+
   // Retrieves state with ids of already-folded events for redelivery dedup.
   // Executor prefers this over get() so dedup survives cache loss.
   getWithApplied?: (

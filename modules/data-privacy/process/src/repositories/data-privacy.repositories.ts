@@ -1,6 +1,7 @@
 import type { DataPrivacyDirectoryReader } from "../app/data-privacy.app.ts";
 import type { DataPrivacyProjectScopeRepository } from "./data-privacy-project-scope.repository.ts";
 import type { DataPrivacyPolicyRepository } from "./data-privacy.repository.ts";
+import type { PiiPieceAnswerRepository } from "./pii-piece-answer.repository.ts";
 import type { PiiRedactionOutcomeRepository } from "./pii-redaction-outcome.repository.ts";
 
 export interface DataPrivacyRepositories {
@@ -11,4 +12,6 @@ export interface DataPrivacyRepositories {
   readonly directory: DataPrivacyDirectoryReader;
   /** How routed Strict batches ended, per UTC day, organization and outcome. */
   readonly outcomes: PiiRedactionOutcomeRepository;
+  /** The PII model's answers for pieces it already checked, shared by every process. */
+  readonly pieceAnswers: PiiPieceAnswerRepository;
 }

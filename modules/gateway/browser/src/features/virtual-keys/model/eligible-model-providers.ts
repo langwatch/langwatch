@@ -1,4 +1,4 @@
-import { isDispatchableProvider } from "@langwatch/model-provider-contract";
+import { isChatProvider, isDispatchableProvider } from "@langwatch/model-provider-contract";
 import type { Instant } from "@langwatch/time";
 
 import { SCOPE_BREADTH, scopeBreadthRank } from "./scope-breadth.ts";
@@ -241,5 +241,7 @@ export function firstEligibleDefaultModel(args: {
 }): string | undefined {
   const { scopes, providers, availableProjects, organizationId } = args;
   const hierarchy = buildScopeHierarchy(availableProjects, organizationId);
-  return resolveEligible({ scopes, providers, hierarchy })[0]?.defaultModel;
+  return resolveEligible({ scopes, providers, hierarchy }).find((eligible) =>
+    isChatProvider(eligible.provider),
+  )?.defaultModel;
 }
