@@ -193,3 +193,14 @@ card says so. Gateway traffic is not a set of projects, so a widget naming any r
 Until the governance-project read of ADR-002 decision 11 is built, "Gateway traffic" reads what a
 Gateway board read before: every project the member reads. Coding agents read the member's own
 personal project; a reader who is not the source's member runs nothing and is offered a copy.
+
+### "All your data" as built (build, 9 Dec 2026)
+
+Stored as `{ kind: "all" }`, with no member in it, and open to every editor to pick. Each reader's
+browser names its runs' projects one by one: the projects `boards.dataFromSources` offers that
+reader (live, non-personal, `analytics:view`) and that reader's own personal project. It never
+sends `"all"`, whose list does not yet leave out other members' personal projects. A widget
+narrows inside that list (R9). Opening such a board reads the sources and the scope graph once;
+either failing runs nothing and offers Retry. More than 100 projects is the query layer's own
+refusal on the card. Until the governance-project Gateway read is built, "All your data" reads no
+Gateway traces and nothing for Governance beyond the projects; sharing it never warns.

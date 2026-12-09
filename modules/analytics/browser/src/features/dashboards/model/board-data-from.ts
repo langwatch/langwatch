@@ -26,10 +26,16 @@ export type DataFromChoice = {
   dataFrom: DashboardDataFrom;
 };
 
-/** One product's group: its name, a count where it has one, its choices and a closing hint. */
+/** Where a group's sources come from: a product, or all of the reader's own data. */
+export type DataFromGroupSource = DashboardHomeProduct | "all";
+
+/**
+ * One group: its name, a count where it has one, its choices and a closing hint. "All your
+ * data" stands alone, with no heading.
+ */
 export type DataFromGroup = {
-  product: DashboardHomeProduct;
-  label: string;
+  source: DataFromGroupSource;
+  label?: string;
   count?: string;
   choices: DataFromChoice[];
   more?: string;
@@ -38,6 +44,8 @@ export type DataFromGroup = {
 /** Identifies a source, so the one a board reads can be ticked. */
 export function dataFromKey(dataFrom: DashboardDataFrom): string {
   switch (dataFrom.kind) {
+    case "all":
+      return "all";
     case "project":
       return `project:${dataFrom.projectId}`;
     case "coding-agents":
@@ -47,6 +55,13 @@ export function dataFromKey(dataFrom: DashboardDataFrom): string {
       return dataFrom.kind;
   }
 }
+
+/** The picker's first entry: every source the reader can read, each reader their own. */
+const ALL_YOUR_DATA = {
+  dataFrom: { kind: "all" },
+  title: "All your data",
+  note: "Your coding agents, every project you can read, Gateway, Governance",
+} as const;
 
 const choiceOf = ({ dataFrom, title, note }: Omit<DataFromChoice, "key">): DataFromChoice => ({
   key: dataFromKey(dataFrom),
@@ -74,7 +89,7 @@ function projectsGroup({
   const isLastUsed = (id: string) => query === "" && id === lastUsedProjectId;
   const hasMore = query === "" && projects.length > DATA_FROM_SHOWN_PROJECTS;
   return {
-    product: "llm-ops",
+    source: "llm-ops",
     label: HOME_PRODUCT_LABELS["llm-ops"],
     count: query === "" ? projectCount(projects.length) : `${matches.length} of ${projects.length}`,
     choices: shown.map(({ id, name }) =>
@@ -89,9 +104,9 @@ function projectsGroup({
 }
 
 /**
- * The picker's groups, in the product switcher's order: my own coding agents, the projects I
- * read, then Gateway and Governance where I may open them. A search keeps the choices whose name,
- * or whose product's name, holds it, whatever the case; a project matches on its own name.
+ * The picker's groups: "All your data" first, then the product switcher's order: my own coding
+ * agents, the projects I read, then Gateway and Governance where I may open them. A search keeps
+ * the choices whose name, or product's name, holds it, whatever the case.
  */
 export function dataFromGroups({
   sources,
@@ -109,13 +124,17 @@ export function dataFromGroups({
     key: Exclude<DashboardHomeProduct, "llm-ops">,
     choice: Omit<DataFromChoice, "key">,
   ): DataFromGroup => ({
-    product: key,
+    source: key,
     label: HOME_PRODUCT_LABELS[key],
     choices: `${HOME_PRODUCT_LABELS[key]} ${choice.title}`.toLowerCase().includes(query)
       ? [choiceOf(choice)]
       : [],
   });
-  const groups = [
+  const groups: DataFromGroup[] = [
+    {
+      source: "all",
+      choices: ALL_YOUR_DATA.title.toLowerCase().includes(query) ? [choiceOf(ALL_YOUR_DATA)] : [],
+    },
     product("me", {
       dataFrom: { kind: "coding-agents", userId },
       title: "Your coding agents",
@@ -155,6 +174,8 @@ export function dataFromLabel({
   projects: readonly { id: string; name: string }[];
 }): string {
   switch (dataFrom.kind) {
+    case "all":
+      return ALL_YOUR_DATA.title;
     case "project": {
       const named = projects.find(({ id }) => id === dataFrom.projectId);
       // Unnamed while the projects I read have not answered, or when I read none of that name.
@@ -178,34 +199,68 @@ export type DataFromReads = Readonly<{ projects: readonly string[] | "all"; narr
 
 /**
  * How a reader stands to a board's Data from: what its widgets read, or why they read nothing:
- * another member's coding agents, or no coding agents of my own yet. Waiting while my personal
- * project is not known.
+ * another member's coding agents, no coding agents of my own yet, or what I read failed to load.
+ * Waiting while what I read of my own is not known.
  */
 export type DataFromReading =
   | Readonly<{ kind: "reads"; reads: DataFromReads }>
   | Readonly<{ kind: "unreadable" }>
   | Readonly<{ kind: "no-coding-agents" }>
+  | Readonly<{ kind: "failed" }>
   | Readonly<{ kind: "waiting" }>;
 
-/** How I stand to a board's Data from, given my own personal project. */
+/** What I read of my own, as far as it is known; undefined while unread. */
+type MyOwnData = {
+  /** My own personal project, where my coding agents' data is; null with none. */
+  personalProjectId: string | null | undefined;
+  /** The projects I read, never a personal one. */
+  readableProjectIds?: readonly string[] | undefined;
+  /** A read of these failed: nothing is read, never more. */
+  hasFailed?: boolean | undefined;
+};
+
+/**
+ * "All your data": the projects I read and my own personal project, named one by one, so no
+ * other member's personal project is ever among them (Revisions R9 narrows inside it).
+ */
+function allYourDataReading({
+  personalProjectId,
+  readableProjectIds,
+  hasFailed,
+}: MyOwnData): DataFromReading {
+  if (hasFailed) return { kind: "failed" };
+  if (personalProjectId === void 0 || readableProjectIds === void 0) return { kind: "waiting" };
+  const mine = personalProjectId === null ? [] : [personalProjectId];
+  return { kind: "reads", reads: { projects: [...readableProjectIds, ...mine], narrows: true } };
+}
+
+/** My own coding agents, in my personal project; nothing of another member's. */
+function codingAgentsReading({
+  owner,
+  userId,
+  personalProjectId,
+  hasFailed,
+}: MyOwnData & { owner: string; userId: string | undefined }): DataFromReading {
+  if (owner !== userId) return { kind: "unreadable" };
+  if (hasFailed) return { kind: "failed" };
+  if (personalProjectId === void 0) return { kind: "waiting" };
+  if (personalProjectId === null) return { kind: "no-coding-agents" };
+  return { kind: "reads", reads: { projects: [personalProjectId], narrows: true } };
+}
+
+/** How I stand to a board's Data from, given what I read of my own. */
 export function dataFromReading({
   dataFrom,
   userId,
-  personalProjectId,
-}: {
-  dataFrom: DashboardDataFrom;
-  userId: string | undefined;
-  /** My own personal project, where my coding agents' data is; null with none, undefined unread. */
-  personalProjectId: string | null | undefined;
-}): DataFromReading {
+  ...mine
+}: MyOwnData & { dataFrom: DashboardDataFrom; userId: string | undefined }): DataFromReading {
   switch (dataFrom.kind) {
+    case "all":
+      return allYourDataReading(mine);
     case "project":
       return { kind: "reads", reads: { projects: [dataFrom.projectId], narrows: true } };
     case "coding-agents":
-      if (dataFrom.userId !== userId) return { kind: "unreadable" };
-      if (personalProjectId === void 0) return { kind: "waiting" };
-      if (personalProjectId === null) return { kind: "no-coding-agents" };
-      return { kind: "reads", reads: { projects: [personalProjectId], narrows: true } };
+      return codingAgentsReading({ ...mine, owner: dataFrom.userId, userId });
     case "gateway":
       return { kind: "reads", reads: { projects: "all", narrows: false } };
     case "governance":

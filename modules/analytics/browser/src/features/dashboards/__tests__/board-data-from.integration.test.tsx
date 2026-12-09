@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  * A board's Data from in the browser over the real tRPC hooks: the picker, a change the server
- * refuses, the warning before sharing a board on my coding agents, and a colleague's copy.
+ * refuses, the warning before sharing a board on my coding agents, a colleague's copy, and
+ * what a board reading "All your data" reads for each reader.
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
@@ -16,7 +17,11 @@ import { useBoardDataFrom, useShareDataWarning } from "../behavior/use-board-dat
 import { useBoardFromTemplate } from "../behavior/use-board-from-template.ts";
 import type { SavedBoard } from "../behavior/use-saved-dashboards.ts";
 import { dataFromGroups } from "../model/board-data-from.ts";
-import { BoardDataFromPicker } from "../ui/blocks/board-data-source-label.tsx";
+import {
+  BoardDataFromPicker,
+  BoardDataSourceLabel,
+} from "../ui/blocks/board-data-source-label.tsx";
+import { BoardDataUnloaded } from "../ui/blocks/board-data-unloaded.tsx";
 import { BoardDataUnreadable } from "../ui/blocks/board-data-unreadable.tsx";
 import { ShareDataWarningDialog } from "../ui/blocks/share-data-warning-dialog.tsx";
 import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
@@ -48,19 +53,36 @@ const BOARD: SavedBoard = {
   updatedAt: "2026-12-09T10:00:00.000Z",
 };
 
-/** The server: what I may pick, my own personal project, and the change, stored or refused. */
-function server({ refuseChange = false }: { refuseChange?: boolean } = {}) {
+/**
+ * The server as one reader sees it: what they may pick, their own personal project, and the
+ * change, stored or refused.
+ */
+function server({
+  refuseChange = false,
+  refuseSources = false,
+  reader = ME,
+  sources = SOURCES,
+}: {
+  refuseChange?: boolean;
+  refuseSources?: boolean;
+  reader?: string;
+  sources?: typeof SOURCES;
+} = {}) {
   const calls: UiProcedureCall[] = [];
   const answer = (call: UiProcedureCall): Promise<unknown> => {
     calls.push(call);
     switch (call.path) {
       case "boards.dataFromSources":
-        return Promise.resolve(SOURCES);
+        return refuseSources
+          ? Promise.reject(new UiProcedureRefusal("permission_denied", 403))
+          : Promise.resolve(sources);
       case "organization.getScopeGraph":
         return Promise.resolve([
           {
             id: "org-1",
-            teams: [{ isPersonal: true, personalOf: ME, projects: [{ id: "personal-me" }] }],
+            teams: [
+              { isPersonal: true, personalOf: reader, projects: [{ id: `personal-${reader}` }] },
+            ],
           },
         ]);
       case "boards.setDataFrom":
@@ -142,6 +164,22 @@ describe("the Data from picker", () => {
     expect(within(list).getByRole("button", { name: "Ops" })).toHaveAttribute(
       "aria-pressed",
       "false",
+    );
+  });
+
+  /** @scenario '"All your data" is the first entry of Data from' */
+  it("lists All your data first, before any product's group", async () => {
+    const user = userEvent.setup();
+    renderPicker();
+
+    await user.click(screen.getByRole("button", { name: "Data from Test Project" }));
+    const list = await screen.findByRole("group", { name: "Data from" });
+    await waitFor(() => expect(within(list).getByText("4 projects")).toBeVisible());
+    const [first] = within(list).getAllByRole("button");
+
+    expect(first).toHaveAccessibleName("All your data");
+    expect(first).toHaveTextContent(
+      "Your coding agents, every project you can read, Gateway, Governance",
     );
   });
 
@@ -304,6 +342,17 @@ describe("sharing a board", () => {
     expect(picked).toEqual(["ORGANIZATION"]);
   });
 
+  /** @scenario 'A shared board reading "All your data" shows each reader their own data' */
+  it("shares a board reading All your data at once: nobody reads data not theirs", async () => {
+    const user = userEvent.setup();
+    const { picked } = renderShare({ ...BOARD, dataFrom: { kind: "all" } });
+
+    await user.click(screen.getByRole("button", { name: "Organization" }));
+
+    expect(picked).toEqual(["ORGANIZATION"]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   /** @scenario "Sharing a board whose data others can read does not warn" */
   it("shares a board reading a project at once, with no dialog", async () => {
     const user = userEvent.setup();
@@ -382,5 +431,66 @@ describe("a colleague on a board that reads my coding agents", () => {
       },
     ]);
     expect(host.failures).toEqual([]);
+  });
+});
+
+/** What the board's widgets read for this reader, as the board screen takes it. */
+function Reads({ board }: { board: SavedBoard }) {
+  const dataFrom = useBoardDataFrom({ board });
+  return (
+    <>
+      <BoardDataSourceLabel name={dataFrom.label} />
+      <output aria-label="reading">{JSON.stringify(dataFrom.reading ?? null)}</output>
+      {dataFrom.reading?.kind === "failed" && <BoardDataUnloaded onRetry={dataFrom.retry} />}
+    </>
+  );
+}
+
+function renderReads({ reader, ...answers }: Parameters<typeof server>[0] & { reader: string }) {
+  const backend = server({ reader, ...answers });
+  const host = new StubAnalyticsHost({ flags: { release_dashboards: true }, userId: reader });
+  const board = { ...BOARD, scope: "ORGANIZATION", dataFrom: { kind: "all" } } as const;
+  renderDashboards({ element: <Reads board={board} />, host, answer: backend.answer });
+  return backend;
+}
+
+const readingOf = async () => {
+  const output = screen.getByRole("status", { name: "reading" });
+  await waitFor(() => expect(output.textContent).not.toMatch(/waiting|null/));
+  return JSON.parse(output.textContent ?? "null") as unknown;
+};
+
+describe("my Organization board reading All your data", () => {
+  /** @scenario 'A shared board reading "All your data" shows each reader their own data' */
+  it("reads my projects and my own coding agents when I open it", async () => {
+    renderReads({ reader: ME });
+
+    expect(screen.getByLabelText("Data from All your data")).toBeVisible();
+    expect(await readingOf()).toEqual({
+      kind: "reads",
+      reads: {
+        projects: ["proj-1", "ops", "shop", "workshop", `personal-${ME}`],
+        narrows: true,
+      },
+    });
+  });
+
+  /** @scenario 'A shared board reading "All your data" shows each reader their own data' */
+  it("reads the colleague's own sources and coding agents, never mine", async () => {
+    const theirs = { ...SOURCES, projects: SOURCES.projects.filter(({ id }) => id === "shop") };
+    renderReads({ reader: COLLEAGUE, sources: theirs });
+
+    expect(await readingOf()).toEqual({
+      kind: "reads",
+      reads: { projects: ["shop", `personal-${COLLEAGUE}`], narrows: true },
+    });
+  });
+
+  it("fails closed: when what I read cannot be listed, nothing runs, with Retry", async () => {
+    renderReads({ reader: ME, refuseSources: true });
+
+    expect(await readingOf()).toEqual({ kind: "failed" });
+    expect(await screen.findByText("Couldn't load this dashboard's data")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
   });
 });

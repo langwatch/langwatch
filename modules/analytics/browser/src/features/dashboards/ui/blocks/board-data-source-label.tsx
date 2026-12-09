@@ -4,7 +4,7 @@
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
-import type { DashboardDataFrom, DashboardHomeProduct } from "@langwatch/dashboard-contract";
+import type { DashboardDataFrom } from "@langwatch/dashboard-contract";
 import { Popover } from "@langwatch/design-system/popover";
 import { Box, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { SearchInput } from "@langwatch/design-system/search-input";
@@ -13,25 +13,33 @@ import {
   Building2,
   Check,
   ChevronDown,
+  Layers,
   type LucideIcon,
   UserRound,
   Waypoints,
 } from "lucide-react";
 import { useState } from "react";
 
-import type { DataFromChoice, DataFromGroup } from "../../model/board-data-from.ts";
+import type {
+  DataFromChoice,
+  DataFromGroup,
+  DataFromGroupSource,
+} from "../../model/board-data-from.ts";
 
-/** Each product as the product switcher draws it. */
-const PRODUCT_ICONS: Readonly<Record<DashboardHomeProduct, LucideIcon>> = {
+/** Each product as the product switcher draws it; all of my data as layers of them. */
+const SOURCE_ICONS: Readonly<Record<DataFromGroupSource, LucideIcon>> = {
+  all: Layers,
   me: UserRound,
   "llm-ops": Boxes,
   gateway: Waypoints,
   governance: Building2,
 };
 
-/** The product a source belongs to, for its icon. */
-function productOf(dataFrom: DashboardDataFrom | undefined): DashboardHomeProduct {
+/** Where a source comes from, for its icon. */
+function sourceOf(dataFrom: DashboardDataFrom | undefined): DataFromGroupSource {
   switch (dataFrom?.kind) {
+    case "all":
+      return "all";
     case "coding-agents":
       return "me";
     case "gateway":
@@ -55,7 +63,8 @@ export function BoardDataSourceLabel({ name }: { name: string }) {
 }
 
 function GroupHeading({ group }: { group: DataFromGroup }) {
-  const Icon = PRODUCT_ICONS[group.product];
+  const Icon = SOURCE_ICONS[group.source];
+  if (group.label === void 0) return null;
   return (
     <HStack gap={1.5} height={6} paddingX={2} color="fg.subtle" textStyle="caption">
       <Icon size={12} aria-hidden />
@@ -71,16 +80,16 @@ function GroupHeading({ group }: { group: DataFromGroup }) {
 
 function ChoiceRow({
   choice,
-  product,
+  source,
   isCurrent,
   onPick,
 }: {
   choice: DataFromChoice;
-  product: DashboardHomeProduct;
+  source: DataFromGroupSource;
   isCurrent: boolean;
   onPick: () => void;
 }) {
-  const Icon = PRODUCT_ICONS[product];
+  const Icon = SOURCE_ICONS[source];
   return (
     <Button
       variant="ghost"
@@ -149,7 +158,7 @@ export function BoardDataFromPicker({
   onPick: (dataFrom: DashboardDataFrom) => void;
 }) {
   const [search, setSearch] = useState("");
-  const TriggerIcon = PRODUCT_ICONS[productOf(current)];
+  const TriggerIcon = SOURCE_ICONS[sourceOf(current)];
   const groups = groupsFor(search);
   return (
     <Popover.Root
@@ -206,7 +215,7 @@ export function BoardDataFromPicker({
         >
           {groups.map((group) => (
             <VStack
-              key={group.product}
+              key={group.source}
               align="stretch"
               gap={0}
               _notFirst={{ borderTopWidth: "1px", borderColor: "border.muted", marginTop: 0.5 }}
@@ -216,7 +225,7 @@ export function BoardDataFromPicker({
                 <ChoiceRow
                   key={choice.key}
                   choice={choice}
-                  product={group.product}
+                  source={group.source}
                   isCurrent={choice.key === currentKey}
                   onPick={() => onPick(choice.dataFrom)}
                 />

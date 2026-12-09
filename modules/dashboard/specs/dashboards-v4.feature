@@ -411,7 +411,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
 
   # Revisions (ADR-003): Data from is the board's outer limit; a widget narrows inside it. If
   # narrowing proves too hard, the fallback is the error of the second half of this scenario.
-  @integration @unimplemented
+  @integration
   Scenario: A widget can narrow inside Data from, never reach past it
     Given a board whose Data from is "All your data"
     When a widget's query names "Ops" only
@@ -517,12 +517,14 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   # ---- Item 9: "All your data" ----
   # It reads Gateway traces in the governance project, with no security review (ADR-003,
   # Revisions): it includes Gateway for a member who may see Gateway.
-  @integration @unimplemented
+  @integration
   Scenario: "All your data" is the first entry of Data from
     When I open Data from on a board I may edit
     Then its first entry is "All your data", "Your coding agents, every project you can read, Gateway, Governance"
     # Evidence: a screenshot of the picker
 
+  # Built: my projects and my own coding agents. Unbuilt: the Gateway read in the governance
+  # project (dashboards-organization-area.feature), so no Gateway or Governance row is read yet.
   @integration @unimplemented
   Scenario: A board reading "All your data" mixes every source I can read
     Given my board whose Data from is "All your data"
@@ -533,7 +535,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And reading more than 100 projects says so on the card, as an org-level board's "All projects" does
     # Evidence: the runs' params and a row count per source, for a member and for an organization admin
 
-  @integration @unimplemented
+  @integration
   Scenario: A shared board reading "All your data" shows each reader their own data
     Given my Organization board whose Data from is "All your data"
     When the colleague opens it
@@ -541,6 +543,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And making it Organization gave no warning, since nobody reads data that is not theirs
     # Evidence: screenshots and runs' params as me and as the colleague
 
+  # Built: a failed read of what I may read runs nothing. Unbuilt: the key read, with Gateway.
   @integration @unimplemented
   Scenario: "All your data" fails closed
     Given my board whose Data from is "All your data"

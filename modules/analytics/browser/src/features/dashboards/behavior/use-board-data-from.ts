@@ -29,8 +29,8 @@ function legacyLabel({ board, projectName }: { board: SavedBoard; projectName: s
 }
 
 /**
- * Whose personal project the board needs: mine, where its widgets read my coding agents, or
- * where the open picker ticks a Coding agents board never picked. Nothing else reads it.
+ * Whether the board needs my personal project: where its widgets read my coding agents or all my
+ * data, or where the open picker ticks a Coding agents board never picked. Nothing else reads it.
  */
 function needsPersonalProject({
   board,
@@ -42,14 +42,52 @@ function needsPersonalProject({
   isOpen: boolean;
 }): boolean {
   const { dataFrom } = board;
+  if (dataFrom?.kind === "all") return true;
   if (dataFrom) return dataFrom.kind === "coding-agents" && dataFrom.userId === userId;
   return isOpen && board.homeProduct === "me";
 }
 
 /**
- * Opening a board reads nothing new: what may be picked is read when the picker opens, a picked
- * project is named from the projects the widget cards already read, and the reader's personal
- * project only where {@link needsPersonalProject} says.
+ * What I may pick and my own personal project, each read only where needed: the sources when
+ * the picker opens or on "All your data", whose widgets read them. A failure counts only where
+ * the widgets would read what failed; the picker's own does not.
+ */
+function useMyOwnData({
+  board,
+  userId,
+  organizationId,
+  isOpen,
+}: {
+  board: SavedBoard;
+  userId: string | undefined;
+  organizationId: string;
+  isOpen: boolean;
+}) {
+  const readsAll = board.dataFrom?.kind === "all";
+  const sources = analyticsApi.boards.dataFromSources.useQuery(
+    { organizationId },
+    { enabled: (isOpen || readsAll) && organizationId !== "" },
+  );
+  const graph = analyticsApi.organization.getScopeGraph.useQuery(
+    {},
+    { enabled: needsPersonalProject({ board, userId, isOpen }) },
+  );
+  const failedSources = readsAll && sources.isError;
+  return {
+    sources: sources.data,
+    personalProjectId:
+      graph.data && personalProjectOf({ graph: graph.data, organizationId, userId }),
+    hasFailed: graph.isError || failedSources,
+    retry: () => {
+      if (graph.isError) void graph.refetch();
+      if (failedSources) void sources.refetch();
+    },
+  };
+}
+
+/**
+ * A board never picked reads nothing new on open. A picked project is named from what the cards
+ * already read; what else the board reads is {@link useMyOwnData}'s.
  */
 export function useBoardDataFrom({ board }: { board: SavedBoard }) {
   const host = useAnalyticsHost();
@@ -59,25 +97,14 @@ export function useBoardDataFrom({ board }: { board: SavedBoard }) {
   const utils = analyticsApi.useUtils();
   const [isOpen, setOpen] = useState(false);
   const stored = board.dataFrom ?? void 0;
-  const sources = analyticsApi.boards.dataFromSources.useQuery(
-    { organizationId },
-    { enabled: isOpen && organizationId !== "" },
-  );
+  const mine = useMyOwnData({ board, userId, organizationId, isOpen });
   const readable = useReadableProjects({
     projectId: stored?.kind === "project" ? (inView?.id ?? "") : "",
   });
-  const graph = analyticsApi.organization.getScopeGraph.useQuery(
-    {},
-    { enabled: needsPersonalProject({ board, userId, isOpen }) },
-  );
   const set = analyticsApi.boards.setDataFrom.useMutation();
-
-  const personalProjectId =
-    graph.data === void 0
-      ? void 0
-      : personalProjectOf({ graph: graph.data, organizationId, userId });
+  const { personalProjectId } = mine;
   // The project in view names itself before any list answers.
-  const projects = [...(sources.data?.projects ?? []), ...readable, ...(inView ? [inView] : [])];
+  const projects = [...(mine.sources?.projects ?? []), ...readable, ...(inView ? [inView] : [])];
   const current =
     stored ??
     legacyDataFrom({
@@ -109,9 +136,19 @@ export function useBoardDataFrom({ board }: { board: SavedBoard }) {
     current,
     currentKey: current && dataFromKey(current),
     /** What the reader may pick; undefined until it answers. */
-    sources: sources.data,
+    sources: mine.sources,
     /** What the widgets read for this reader; undefined on a board that reads as before. */
-    reading: stored && dataFromReading({ dataFrom: stored, userId, personalProjectId }),
+    reading:
+      stored &&
+      dataFromReading({
+        dataFrom: stored,
+        userId,
+        personalProjectId,
+        readableProjectIds: mine.sources?.projects.map(({ id }) => id),
+        hasFailed: mine.hasFailed,
+      }),
+    /** Reads again what the board's reading failed on. */
+    retry: mine.retry,
     lastUsedProjectId: inView?.id,
     userId: userId ?? "",
     isOpen,

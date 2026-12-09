@@ -133,6 +133,7 @@ describe("a board's Data from", () => {
       const { as, board, stored } = world();
       const mine = await board("PRIVATE");
       const sources = [
+        { kind: "all" },
         { kind: "project", projectId: OPS },
         { kind: "coding-agents", userId: ME },
         { kind: "gateway" },
@@ -207,6 +208,20 @@ describe("a board's Data from", () => {
       expect([sources.gateway, sources.governance]).toEqual([false, false]);
       expect(refused).toEqual(["dashboard_data_from_refused", "dashboard_data_from_refused"]);
       expect((await stored(mine.id))?.dataFrom ?? null).toBeNull();
+    });
+  });
+
+  describe('given my Organization board whose Data from is "All your data"', () => {
+    /** @scenario 'A shared board reading "All your data" shows each reader their own data' */
+    it("stores no member's identity in it, so each reader reads their own", async () => {
+      const { as, board } = world({ permissions: EDITOR });
+      const shared = await board("ORGANIZATION");
+
+      const saved = await as(ME).setDataFrom({ ...ref(shared.id), dataFrom: { kind: "all" } });
+      const [listed] = await as(COLLEAGUE).getAll({ projectId: SHOP });
+
+      expect(saved).toMatchObject({ scope: "ORGANIZATION", dataFrom: { kind: "all" } });
+      expect(listed?.dataFrom).toEqual({ kind: "all" });
     });
   });
 

@@ -81,11 +81,25 @@ describe("given a board whose Data from is a project", () => {
     expect(sent).toMatchObject({ projects: [OPS] });
   });
 
+  /** @scenario "A widget can narrow inside Data from, never reach past it" */
   it("runs nothing for a widget that names a project outside it, and says why", async () => {
     const { sent, refused } = await runUnder({ dataFrom: readsOps, projects: [SHOP] });
 
     expect(sent).toBeUndefined();
     expect(refused).toEqual(OUTSIDE_DATA_FROM_ERROR);
+  });
+});
+
+describe('given a board whose Data from is "All your data"', () => {
+  const allMine: DataFromReads = { projects: [SHOP, OPS, "proj-personal-me"], narrows: true };
+
+  /** @scenario "A widget can narrow inside Data from, never reach past it" */
+  it('runs a widget naming "Ops" only over Ops alone, and the others over all of it', async () => {
+    const narrowed = await runUnder({ dataFrom: allMine, projects: [OPS] });
+    const whole = await runUnder({ dataFrom: allMine });
+
+    expect(narrowed.sent).toMatchObject({ projects: [OPS] });
+    expect(whole.sent).toMatchObject({ projects: allMine.projects });
   });
 });
 

@@ -77,6 +77,7 @@ import { DRAFT_SEGMENT, myDashboardId, offersTemplates } from "../../model/board
 import { mayRenameBoard } from "../../model/organization-library.ts";
 import { AddBlockCard, EmptyBoard } from "../blocks/blank-board.tsx";
 import { BoardDataFromPicker, BoardDataSourceLabel } from "../blocks/board-data-source-label.tsx";
+import { BoardDataUnloaded } from "../blocks/board-data-unloaded.tsx";
 import { BoardDataUnreadable } from "../blocks/board-data-unreadable.tsx";
 import { BoardHeader } from "../blocks/board-header.tsx";
 import { BoardPage } from "../blocks/board-page.tsx";
@@ -390,6 +391,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
           reading={dataFrom.reading}
           isDuplicating={stage.isDuplicating}
           onDuplicate={stage.duplicateMine}
+          onRetry={dataFrom.retry}
         />
         {boardWidgets.status === "error" && (
           <HandledErrorAlert
@@ -622,14 +624,18 @@ function DataFromStatus({
   reading,
   isDuplicating,
   onDuplicate,
+  onRetry,
 }: {
   reading: DataFromReading | undefined;
   isDuplicating: boolean;
   onDuplicate: () => void;
+  onRetry: () => void;
 }) {
   switch (reading?.kind) {
     case "waiting":
       return <Spinner size="sm" />;
+    case "failed":
+      return <BoardDataUnloaded onRetry={onRetry} />;
     case "unreadable":
       return <BoardDataUnreadable isDuplicating={isDuplicating} onDuplicate={onDuplicate} />;
     case "no-coding-agents":

@@ -42,12 +42,14 @@ describe("dataFromGroups", () => {
     });
 
     expect(groups.map(({ label }) => label)).toEqual([
+      void 0,
       "Coding agents",
       "LLM Ops",
       "Gateway",
       "Governance",
     ]);
     expect(groups.map(({ choices }) => choices.map(({ title, note }) => [title, note]))).toEqual([
+      [["All your data", "Your coding agents, every project you can read, Gateway, Governance"]],
       [["Your coding agents", "Only yours. Other people's are never listed."]],
       [
         ["Ops", "Last used"],
@@ -61,7 +63,7 @@ describe("dataFromGroups", () => {
 
   /** @scenario "Data from is a picker grouped by product" */
   it("says how many projects I read, and that typing searches them all", () => {
-    const [, llmOps] = dataFromGroups({
+    const [, , llmOps] = dataFromGroups({
       sources: ALL,
       userId: ME,
       lastUsedProjectId: "ops",
@@ -74,7 +76,7 @@ describe("dataFromGroups", () => {
 
   /** @scenario "Coding agents offers only my own, to every member" */
   it("offers my own coding agents alone, whoever I am", () => {
-    const [codingAgents] = dataFromGroups({
+    const [, codingAgents] = dataFromGroups({
       sources: ALL,
       userId: ME,
       lastUsedProjectId: void 0,
@@ -95,7 +97,7 @@ describe("dataFromGroups", () => {
       search: "",
     });
 
-    expect(groups.map(({ product }) => product)).toEqual(["me", "llm-ops"]);
+    expect(groups.map(({ source }) => source)).toEqual(["all", "me", "llm-ops"]);
   });
 
   /** @scenario "Typing in Data from finds any project I read" */
@@ -124,6 +126,21 @@ describe("dataFromGroups", () => {
 
     expect(groups.map(({ choices }) => choices.map(({ title }) => title))).toEqual([
       ["Gateway traffic"],
+    ]);
+  });
+
+  /** @scenario '"All your data" is the first entry of Data from' */
+  it("offers All your data first, to a member who may open no product too", () => {
+    const [first] = dataFromGroups({
+      sources: { ...ALL, gateway: false, governance: false },
+      userId: ME,
+      lastUsedProjectId: void 0,
+      search: "",
+    });
+
+    expect(first?.label).toBeUndefined();
+    expect(first?.choices.map(({ dataFrom, title }) => [dataFrom, title])).toEqual([
+      [{ kind: "all" }, "All your data"],
     ]);
   });
 });
@@ -181,6 +198,57 @@ describe("dataFromReading", () => {
   });
 });
 
+describe("dataFromReading of All your data", () => {
+  const dataFrom = { kind: "all" } as const;
+
+  /** @scenario 'A shared board reading "All your data" shows each reader their own data' */
+  it("reads each reader's own projects and personal project, never the board owner's", () => {
+    const mine = dataFromReading({
+      dataFrom,
+      userId: ME,
+      personalProjectId: "me-personal",
+      readableProjectIds: ["shop", "ops"],
+    });
+    const theirs = dataFromReading({
+      dataFrom,
+      userId: COLLEAGUE,
+      personalProjectId: "colleague-personal",
+      readableProjectIds: ["shop"],
+    });
+
+    expect(mine).toEqual({
+      kind: "reads",
+      reads: { projects: ["shop", "ops", "me-personal"], narrows: true },
+    });
+    expect(theirs).toEqual({
+      kind: "reads",
+      reads: { projects: ["shop", "colleague-personal"], narrows: true },
+    });
+  });
+
+  it("reads the projects alone for a reader with no coding agents yet", () => {
+    expect(
+      dataFromReading({ dataFrom, userId: ME, personalProjectId: null, readableProjectIds: [] }),
+    ).toEqual({ kind: "reads", reads: { projects: [], narrows: true } });
+  });
+
+  it("fails closed: reads nothing while unknown, and nothing when a read failed", () => {
+    const known = { dataFrom, userId: ME, personalProjectId: "me-personal" } as const;
+
+    expect(dataFromReading({ ...known, readableProjectIds: void 0 })).toEqual({
+      kind: "waiting",
+    });
+    expect(dataFromReading({ ...known, readableProjectIds: ["shop"], hasFailed: true })).toEqual({
+      kind: "failed",
+    });
+  });
+
+  it("is named All your data, and sharing it never warns", () => {
+    expect(dataFromLabel({ dataFrom, userId: ME, projects: [] })).toBe("All your data");
+    expect(sharingWarns({ dataFrom, userId: ME, to: "ORGANIZATION" })).toBe(false);
+  });
+});
+
 describe("dataFromRunProjects", () => {
   const readsShop = { projects: ["shop"], narrows: true } as const;
 
@@ -188,8 +256,17 @@ describe("dataFromRunProjects", () => {
     expect(dataFromRunProjects({ reads: readsShop, named: void 0 })).toEqual(["shop"]);
   });
 
+  /** @scenario "A widget can narrow inside Data from, never reach past it" */
   it("reads past nothing: a widget naming a project outside reads nothing", () => {
     expect(dataFromRunProjects({ reads: readsShop, named: ["ops"] })).toBe(OUTSIDE_DATA_FROM);
+  });
+
+  /** @scenario "A widget can narrow inside Data from, never reach past it" */
+  it("narrows inside All your data: a widget naming Ops reads Ops alone, others all of it", () => {
+    const allMine = { projects: ["shop", "ops", "me-personal"], narrows: true } as const;
+
+    expect(dataFromRunProjects({ reads: allMine, named: ["ops"] })).toEqual(["ops"]);
+    expect(dataFromRunProjects({ reads: allMine, named: void 0 })).toEqual(allMine.projects);
   });
 
   it("narrows inside a source that reads every project, but never inside Gateway traffic", () => {

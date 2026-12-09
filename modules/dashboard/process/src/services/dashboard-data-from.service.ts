@@ -96,13 +96,18 @@ export class DashboardDataFromService {
     return this.#repository.updateBoard({ projectId, dashboardId, data: { dataFrom } });
   }
 
-  /** Coding agents are the member's own alone, to an organization admin too. */
+  /**
+   * "All your data" is open to anyone: each reader reads only their own. Coding agents are the
+   * member's own alone, to an organization admin too.
+   */
   async #mayPick({
     dataFrom,
     organizationId,
     viewer,
   }: Reading & { dataFrom: DashboardDataFrom }): Promise<boolean> {
     switch (dataFrom.kind) {
+      case "all":
+        return true;
       case "coding-agents":
         return dataFrom.userId === viewer.userId;
       case "project": {

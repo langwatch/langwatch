@@ -150,10 +150,11 @@ export type DashboardSidebarPlacing = DashboardSidebarPlacements["sidebars"][num
 
 /**
  * Where a board's widgets read, one setting of the board for every reader (ADR-003, decision 5):
- * a project, one member's own coding agents, Gateway traffic or Governance. Each reader reads it
- * under their own permissions; null or absent, the board reads what it read before.
+ * all of each reader's own data, a project, one member's own coding agents, Gateway traffic or
+ * Governance. Each reads it under their own permissions; null or absent, it reads as before.
  */
 const dashboardDataFromSchemaDefinition = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("all") }).strict(),
   z.object({ kind: z.literal("project"), projectId: projectIdSchema }).strict(),
   z.object({ kind: z.literal("coding-agents"), userId: z.string().min(1) }).strict(),
   z.object({ kind: z.literal("gateway") }).strict(),
