@@ -47,7 +47,7 @@ Setup creates the records in order, replaces each `$ref` with the real id, and r
 
 **6. Setup must be fast.** Each hook or block has 60 seconds, and you cannot change that per scenario. A setup that runs past it fails, and the run shows as **Not scored**. Anything slow, such as documents that go through OCR or a model, a large corpus, or an index, is not built in setup. Seed it once per organisation ahead of the runs with a script that skips what already exists. A scenario then asks for it by a value (`{"kind": "invoice"}`), setup picks a matching seeded record and puts its id in the state, and teardown leaves it alone, because every later run reuses it.
 
-Today, the SDK registers only an agent's plain parameters with LangWatch. Record values reach a hook as `run.fixtures`, LangWatch fills no defaults for them, and the scenario editor adds them with **+ Fixture**; a Scenario Connector declares its record schemas as fixture types, and LangWatch fills their defaults before setup runs.
+Today, the SDK registers only an agent's plain parameters with LangWatch. Record values reach a hook as `run.fixtures`, LangWatch fills no defaults for them, and the scenario editor adds them with **+ Fixture**; a Scenario Connector declares its record schemas as typed arguments in its setup block, and the defaults are the arguments' defaults in that code.
 
 ### The shared module
 
@@ -144,9 +144,9 @@ All three ways use the core above. They differ in where setup runs, where the sc
 |---|---|---|---|
 | Scenarios live in | LangWatch | LangWatch | The test files |
 | Setup runs in | The agent's own process | LangWatch's code runner | The test process |
-| Schema lives in | The agent's code: the connect function and `test_world.py` | The connector's configuration | The test code: `test_world.py` |
-| Record values arrive as | `run.fixtures` | `input["params"]` | The test's own dict |
-| Defaults applied by | Setup | LangWatch, before setup | Setup |
+| Schema lives in | The agent's code: the connect function and `test_world.py` | The connector's setup block, as typed arguments | The test code: `test_world.py` |
+| Record values arrive as | `run.fixtures` | The setup block's typed arguments | The test's own dict |
+| Defaults applied by | Setup | The arguments' defaults in the block | Setup |
 | Judge sees the seeded data | `Current test state:` every turn | `Current test state:` every turn | Criteria written from the created data |
 
 Pick A when the agent runs in a process the user controls, B when it is reachable only through an API, and C when the scenarios belong in the repository's test suite.
@@ -236,20 +236,34 @@ Read `langwatch docs agent-testing/setup-and-teardown-hooks` for the failure tab
 
 ### B. Scenario Connector
 
-The ideal flow: create one connector for the API, declare its parameters with their defaults, write one setup block that creates any record and one teardown block that deletes them, set each scenario's parameter values, and run. No process of the user's own runs.
+The ideal flow: create one connector for the API, write one setup block that creates any record, with typed arguments that declare the parameters and their defaults, and one teardown block that deletes them, set each scenario's parameter values, and run. No process of the user's own runs.
 
 1. In **Agents**, click **New Agent** and choose **Scenario Connector**. Write the **Call** block, which sends each turn to the API.
-2. Declare the record schemas under **Fixture types**, derived from the API spec as in Step 3, one per record parameter, in dependency order: `customers` before `orders`. Each is a JSON Schema whose `default` values are the defaults. Leave out a default for a field setup generates, such as `email`, and mark a field `required` only when setup cannot make it up, such as an order's `customerId`.
-3. Declare `org_id` with its default under **Run parameters**. It cannot share a name with a record schema.
+2. Declare the record schemas as typed arguments of the **Setup** block, after `input`, derived from the API spec as in Step 3: one `list[...]` argument per record parameter, in dependency order, `customers` before `orders`. Each is a small `BaseModel` (a `TypedDict` also works) whose field defaults are the defaults. Leave out a default for a field setup generates, such as `email` (`Optional[str] = None`), and give no default to a field setup cannot make up, such as an order's `customerId`. `BaseModel`, `Literal` and `Optional` need no import.
+3. Declare `org_id` the same way: `org_id: str = "org_sandbox"`. The connector has no list of parameters to fill in; the editor's **Parameters** table shows what the code declares, read-only, with its defaults and which blocks use it. A parameter used by more than one block must have the same type and default in each.
 4. Pick the **Secrets** the blocks need, such as the API's URL and key. A block reads one as `secrets.NAME`. Never pass a credential through the state.
 
-LangWatch applies the defaults before setup runs, so the setup block only generates the missing fields, creates, and resolves `$ref`:
+LangWatch passes each run's values in as those arguments, and a value the run leaves out takes the default in the code. The setup block therefore only generates the missing fields, creates, and resolves `$ref`:
 
 ```python
 # Setup
 import json
 import re
 import urllib.request
+
+# Mirror the API's request bodies, cut down as in Step 3.
+class Customer(BaseModel):
+    name: str = "Test Customer"
+    email: Optional[str] = None  # no default: setup generates a unique one
+    plan: str = "pro"
+    loyaltyTier: Literal["standard", "silver", "gold"] = "standard"
+
+
+class Order(BaseModel):
+    customerId: Any  # no default: a {"$ref": ...} that setup resolves
+    status: Literal["pending", "shipped", "delivered"] = "pending"
+    total: float = 20
+
 
 PATHS = {"customers": "/customers", "orders": "/orders"}  # the record parameters, in their order
 REF = re.compile(r"(\w+)(?:\[(\d+)\])?\.(\w+)")
@@ -279,28 +293,32 @@ def resolve(value, created):
     return value
 
 
+def plain(item):
+    return item.model_dump(exclude_none=True) if isinstance(item, BaseModel) else dict(item)
+
+
 class Code:
-    def __call__(self, input: dict):
+    def __call__(
+        self,
+        input: dict,
+        customers: list[Customer] = [],
+        orders: list[Order] = [],
+        org_id: str = "org_sandbox",
+    ):
         run_id = input["run"].get("scenarioRunId", "local")
-        org_id = input["params"]["org_id"]
         created = {}
-        for name, value in input["params"].items():
-            if name not in PATHS:
-                continue  # a plain parameter, such as org_id
-            made = []
-            created[name] = made
-            for index, item in enumerate(value if isinstance(value, list) else [value]):
-                body = resolve(item, created)
+        for name, items in {"customers": customers, "orders": orders}.items():  # in dependency order
+            created[name] = []
+            for index, item in enumerate(items):
+                body = resolve(plain(item), created)
                 if name == "customers":
                     body.setdefault("email", f"test-{run_id}-{index}@example.com")
                 record = api("POST", f"/orgs/{org_id}{PATHS[name]}", body)
-                made.append({**body, "id": record["id"]})
-            if not isinstance(value, list):
-                created[name] = made[0]
+                created[name].append({**body, "id": record["id"]})
         return {"state": created}
 ```
 
-The teardown block reads `input["state"]` and deletes each record in reverse order of `PATHS`. The `/orgs/{org_id}` path stands for however the API scopes a request to an organisation. Before you write the blocks, read `langwatch docs agent-testing/scenario-connector` and `langwatch docs cookbooks/scenario-testing-in-the-app`: the cookbook's blocks also undo a partial setup and send an idempotency key, which a real connector needs.
+The teardown block takes no parameters: it reads `input["state"]` and deletes each record in reverse order of `PATHS`. The `/orgs/{org_id}` path stands for however the API scopes a request to an organisation. Before you write the blocks, read `langwatch docs agent-testing/scenario-connector` and `langwatch docs cookbooks/scenario-testing-in-the-app`: the cookbook's blocks also undo a partial setup and send an idempotency key, which a real connector needs.
 
 ### C. Scenarios in code (pytest)
 
@@ -469,26 +487,7 @@ An optional field with no default is left out, so the API applies its own defaul
 
 4. **Keep the schema where the way reads it.**
    - **A. SDK hooks:** in code, in `test_world.py`, and setup validates and fills against it. LangWatch does not receive it today; a planned SDK release sends it when the agent connects (ADR-226 in the LangWatch repository). Keep it in code either way.
-   - **B. Scenario Connector:** paste each record schema under **Fixture types**. They accept only `type`, `description`, `default`, `enum`, `properties`, `required` and `items`, with no `$ref`, so cut the schema down first. Then trim `required` to the fields setup cannot make up, such as an order's `customerId`, and have the setup block generate the rest, such as `email`, whose format the cut drops:
-
-     ```python
-     KEPT = {"type", "description", "default", "enum", "properties", "required", "items"}
-
-
-     def for_connector(schema: dict, spec: dict) -> dict:
-         """The schema cut to what Fixture types accept, with every $ref inlined."""
-         node = {key: value for key, value in deref(schema, spec).items() if key in KEPT}
-         if isinstance(node.get("type"), list):
-             node["type"] = next(k for k in node["type"] if k != "null")
-         if "properties" in node:
-             node["properties"] = {name: for_connector(prop, spec) for name, prop in node["properties"].items()}
-         if "items" in node:
-             node["items"] = for_connector(node["items"], spec)
-         return node
-
-
-     print(json.dumps(for_connector(SCHEMA["customers"], SPEC), indent=2))
-     ```
+   - **B. Scenario Connector:** write each record as a typed argument of the setup block, in code. For each record schema, make a `BaseModel` with the kept fields: a default becomes the field's default, an enum a `Literal[...]`, a nested object a nested `BaseModel`, an array a `list[...]`, and a `$ref` is replaced by the schema it points at. A field setup generates, such as `email`, is `Optional[str] = None`, and a field setup cannot make up, such as an order's `customerId`, has no default (use `Any` for one that takes a `{"$ref": ...}` link). Then declare `customers: list[Customer] = []` and `orders: list[Order] = []` after `input`. Nothing is pasted into the connector's settings.
    - **C. pytest:** in `test_world.py`, as above. When the API is FastAPI, you can instead import its pydantic request models and subclass them to add defaults.
 5. **Keep defaults deliberate.** A default is a value every scenario that leaves the field out shares, so set one only when it means something in the domain, such as `plan: "pro"` for the usual customer. Generate everything else: generated values are unique per run, so runs never collide, and no scenario quietly depends on a value it did not set.
 
@@ -497,7 +496,7 @@ An optional field with no default is left out, so the API applies its own defaul
 The organisation, tenant or region is a plain parameter, not part of any record, so one scenario runs against each of them.
 
 - **SDK agent:** the keyword argument in Python, or the `parameters` schema in TypeScript, as in way A.
-- **Connector:** a **Run parameters** entry, read as `input["params"]["org_id"]`.
+- **Connector:** a typed argument of the blocks, `org_id: str = "org_sandbox"`, which the editor lists under **Parameters**.
 - **Scenario text:** the situation and the criteria read `{{ params.org_id }}` only when the scenario declares the parameter. Declare it inline in the situation as `{ org_id: org_sandbox }`, which also sets the default, or in the scenario's parameters (**+ add** beside **Parameters** in the editor's footer). A scenario with no declared parameter is not a template, and its `{{ }}` stays as written.
 - **In code:** an environment variable, as `ORG_ID` in way C.
 

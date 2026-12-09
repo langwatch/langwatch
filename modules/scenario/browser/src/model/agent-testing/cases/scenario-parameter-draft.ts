@@ -4,12 +4,7 @@
  * @see specs/features/agent-testing/cases-table.feature
  */
 
-import {
-  type ConnectorFixtureType,
-  type FixtureJsonSchema,
-  type FixtureJsonValue,
-  fillFixture,
-} from "@langwatch/agent-contract";
+import type { FixtureJsonValue } from "@langwatch/agent-contract";
 import {
   displayTypedValue,
   displayValue,
@@ -41,20 +36,6 @@ export type ParameterDraftProblem = {
   /** Where inside a fixture, read like a `$ref`: `users[0].role`. */
   path?: string;
   message: string;
-};
-
-/** A fixture type one of the project's connectors declares, and which connector. */
-export type DeclaredFixtureType = { agentName: string; type: ConnectorFixtureType };
-
-/** Where a fixture entity's field comes from when setup creates it. */
-export type FixtureFieldSource = "scenario" | "default" | "setup" | "missing";
-
-/** One field of one entity, and what clicking it adds when the scenario leaves it unset. */
-export type FixtureFieldStatus = {
-  field: string;
-  source: FixtureFieldSource;
-  /** The default, or an empty value of the field's type; absent when the scenario sets it. */
-  value?: FixtureJsonValue;
 };
 
 const NOT_A_FIXTURE = "A fixture is one object or a list of objects";
@@ -141,26 +122,16 @@ export function draftFromJson(
 
 /**
  * What a save would refuse, per row and path: JSON that does not parse, the run limits (depth,
- * keys, size), a `$ref` to no earlier entity, and a fixture no declared type of its name accepts.
+ * keys, size) and a `$ref` to no earlier entity.
  */
-export function draftProblems({
-  draft,
-  fixtureTypes,
-}: {
-  draft: ScenarioParameterDraft;
-  /** Every fixture type the project's connectors declare; one name may come more than once. */
-  fixtureTypes: readonly ConnectorFixtureType[];
-}): ParameterDraftProblem[] {
+export function draftProblems(draft: ScenarioParameterDraft): ParameterDraftProblem[] {
   const { values, rows, problems } = readDraft(draft);
   if (problems.length > 0) return problems;
 
   const parsed = runParameterValuesSchema.safeParse(values);
   if (!parsed.success) return parsed.error.issues.map((issue) => issueProblem({ issue, rows }));
 
-  return [
-    ...referenceProblems({ values, rows }),
-    ...fixtureTypeProblems({ values, rows, fixtureTypes }),
-  ];
+  return referenceProblems({ values, rows });
 }
 
 /** A run-limit issue on its row, its path read like a `$ref`. */
@@ -198,125 +169,6 @@ function referenceProblems({
         "Link only to an earlier fixture, or an earlier item of the same list.",
     },
   ];
-}
-
-/** Each fixture no declared type of its name accepts, on its row at the refused path. */
-function fixtureTypeProblems({
-  values,
-  rows,
-  fixtureTypes,
-}: {
-  values: RunParameterValues;
-  rows: ReadonlyMap<string, number>;
-  fixtureTypes: readonly ConnectorFixtureType[];
-}): ParameterDraftProblem[] {
-  return Object.entries(values).flatMap(([name, value]): ParameterDraftProblem[] => {
-    if (!isFixtureValue(value)) return [];
-    const refusal = fixtureRefusal({
-      value,
-      types: fixtureTypes.filter((type) => type.name === name),
-    });
-    if (!refusal) return [];
-    return [
-      {
-        ...rowField(rows.get(name)),
-        path: refusal.path,
-        message: `${refusal.path} ${refusal.reason}`,
-      },
-    ];
-  });
-}
-
-/**
- * Where each field of each entity comes from: `scenario` when it is set, `default` when the fill
- * adds the schema's default, `setup` when setup generates it, `missing` when it is required with
- * no default. One list per entity; a value of the wrong shape has none.
- */
-export function fixtureFieldSources({
-  value,
-  type,
-}: {
-  value: unknown;
-  type: ConnectorFixtureType;
-}): FixtureFieldStatus[][] {
-  const entities = entitiesOf({ value, list: type.list });
-  const properties = type.schema.properties ?? {};
-  const required = new Set(type.schema.required ?? []);
-  return entities.map((entity) => {
-    if (!isJsonObject(entity)) return [];
-    const declared = Object.entries(properties).map(([field, node]): FixtureFieldStatus => {
-      if (Object.hasOwn(entity, field)) return { field, source: "scenario" };
-      if (node.default !== undefined) return { field, source: "default", value: node.default };
-      return {
-        field,
-        source: required.has(field) ? "missing" : "setup",
-        value: emptyValueOf(node),
-      };
-    });
-    const extra = Object.keys(entity)
-      .filter((field) => !Object.hasOwn(properties, field))
-      .map((field): FixtureFieldStatus => ({ field, source: "scenario" }));
-    return [...declared, ...extra];
-  });
-}
-
-/** The entities a fixture holds, or none when it has the wrong shape for its type. */
-function entitiesOf({ value, list }: { value: unknown; list: boolean }): unknown[] {
-  if (list) return Array.isArray(value) ? value : [];
-  return isJsonObject(value) ? [value] : [];
-}
-
-/** A fixture's JSON with one field set on one entity; nothing while the JSON does not parse. */
-export function withFixtureField({
-  json,
-  entity,
-  field,
-  value,
-}: {
-  json: string;
-  /** The entity's place in a list fixture; ignored for a single one. */
-  entity: number;
-  field: string;
-  value: FixtureJsonValue;
-}): string | undefined {
-  const parsed = parseFixtureJson(json);
-  if (!parsed.ok) return undefined;
-  const fixture = parsed.value;
-  const target = Array.isArray(fixture) ? fixture[entity] : fixture;
-  if (!isJsonObject(target)) return undefined;
-  target[field] = value;
-  return fixtureJson(fixture);
-}
-
-/** What a new fixture of a type starts as: one empty entity, in a list when the type is one. */
-export function newFixtureJson(type: ConnectorFixtureType | undefined): string {
-  return type?.list ? "[{}]" : "{}";
-}
-
-/** The fixture types every connector of the project declares, each with its connector's name. */
-export function declaredFixtureTypesOf(
-  agents: readonly {
-    name?: string | undefined;
-    type?: string | undefined;
-    fixtureTypes?: readonly ConnectorFixtureType[] | undefined;
-  }[],
-): DeclaredFixtureType[] {
-  return agents
-    .filter((agent) => agent.type === "connector")
-    .flatMap((agent) =>
-      (agent.fixtureTypes ?? []).map((type) => ({ agentName: agent.name ?? "", type })),
-    );
-}
-
-/** The declared type a fixture's field line reads: the first that accepts it, else the first. */
-export function fieldTypeFor({
-  value,
-  types,
-}: {
-  value: unknown;
-  types: readonly ConnectorFixtureType[];
-}): ConnectorFixtureType | undefined {
-  return types.find((type) => fillFixture({ value, type }).ok) ?? types[0];
 }
 
 /** A fixture value as the editor shows it. */
@@ -394,20 +246,6 @@ function readRowValue(
   return { ok: true, value: parsed.value as ScenarioParameterValue };
 }
 
-/** The first refusal when no declared type accepts the fixture; nothing if one does or none is. */
-function fixtureRefusal({
-  value,
-  types,
-}: {
-  value: unknown;
-  types: readonly ConnectorFixtureType[];
-}): { path: string; reason: string } | undefined {
-  const results = types.map((type) => fillFixture({ value, type }));
-  if (results.length === 0 || results.some((result) => result.ok)) return undefined;
-  const [first] = results;
-  return first && !first.ok ? { path: first.path, reason: first.reason } : undefined;
-}
-
 function rowField(row: number | undefined): { row?: number } {
   return row === undefined ? {} : { row };
 }
@@ -418,26 +256,6 @@ function pathText(name: string, rest: readonly PropertyKey[]): string {
     (text, key) => (typeof key === "number" ? `${text}[${key}]` : `${text}.${String(key)}`),
     name,
   );
-}
-
-/** What clicking a field with no default adds: its first option, or an empty value of its type. */
-function emptyValueOf(node: FixtureJsonSchema): FixtureJsonValue {
-  if (node.enum && node.enum.length > 0) return node.enum[0] ?? null;
-  switch (node.type) {
-    case "string":
-      return "";
-    case "number":
-    case "integer":
-      return 0;
-    case "boolean":
-      return false;
-    case "object":
-      return {};
-    case "array":
-      return [];
-    default:
-      return null;
-  }
 }
 
 /**

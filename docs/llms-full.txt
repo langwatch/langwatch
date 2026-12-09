@@ -515,7 +515,7 @@ A link between entities is an explicit `{"$ref": "customers[0].id"}` that points
 
 Write each fixture with your API's own entity and field names, as the body of its create call: `loyaltyTier` if the API says `loyaltyTier`. Then a fixture reads like a request a developer already knows, and a typo is a field the API does not have.
 
-- **Set only what the scenario needs.** Each field is fixed, defaulted or generated: the scenario sets the fields its criteria depend on, a factory default covers the other fields the API needs, and setup generates what must be unique, such as an email. Keep one factory per entity type, so the data stays valid when the API adds a field. A Scenario Connector keeps its factory as the [fixture types](/agent-testing/scenario-connector#fixed-default-or-generated) it declares.
+- **Set only what the scenario needs.** Each field is fixed, defaulted or generated: the scenario sets the fields its criteria depend on, a factory default covers the other fields the API needs, and setup generates what must be unique, such as an email. Keep one factory per entity type, so the data stays valid when the API adds a field. A Scenario Connector keeps its factory in its setup block: see [Fixed or generated](/agent-testing/scenario-connector#fixed-or-generated).
 - **Check every request body before you create anything.** Refuse a field the API's schema does not list: many servers drop an unknown field without an error, and the scenario then runs against data that is not what it says.
 - **Create through the real create API, not the database.** The API applies the same rules, defaults and side effects as production.
 
@@ -560,7 +560,7 @@ The rules above hold everywhere. Where the code runs depends on your path.
 | Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks (`langwatch` SDK 2.6.0 or later in TypeScript, 2.1.0 or later in Python) | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
 | Scenarios in the platform, agent behind an API | The setup and teardown blocks of a Scenario Connector | LangWatch's code runner, so your API must be reachable from it | [Scenario Connector](/agent-testing/scenario-connector) |
 
-A Scenario Connector and setup hooks read their fixtures from the scenario's parameters: `input["params"]` in a block, with the defaults of the connector's fixture types filled in, and `run.fixtures` in a hook (`langwatch` SDK 2.6.0 or later in TypeScript, 2.1.0 or later in Python), as the scenario set it, so the hook applies its own defaults. Test code keeps its fixtures, and its factories, in the test files.
+A Scenario Connector and setup hooks read their fixtures from the scenario's parameters: `input["params"]` in a block and `run.fixtures` in a hook (`langwatch` SDK 2.6.0 or later in TypeScript, 2.1.0 or later in Python), each as the scenario set it, so setup applies its own defaults. Test code keeps its fixtures, and its factories, in the test files.
 
 Next: [Parameters and suites](/agent-testing/best-practices/parameters-and-suites), for what varies from run to run.
 
@@ -3635,47 +3635,15 @@ An agent declares up to 20 parameters. A type the platform cannot map is offered
 
 ### Declared in the agent's config
 
-Every other kind of agent, except a voice agent, declares its parameters in its own config as `runParameters`: a Scenario Connector, an HTTP agent, a code agent, a signature agent and a workflow agent. A declaration has the same fields as a connected agent's: `name`, `description`, `defaultValue`, `type`, `options` and `required`.
+A Scenario Connector takes its parameters from its block code: each typed argument after `input` in a block's `__call__` is one, with its default in the code (see [Scenario Connector](/agent-testing/scenario-connector#how-do-run-parameters-work-in-a-scenario-connector)). Every other kind of agent, except a voice agent, declares its parameters in its own config as `runParameters`: an HTTP agent, a code agent, a signature agent and a workflow agent. A declaration has the same fields as a connected agent's: `name`, `description`, `defaultValue`, `type`, `options` and `required`.
 
 A secret parameter stays on the scenario, so a declaration marked `secret` is refused.
 
 When a scenario of the run declares the same name, the scenario's default wins, as it does for a connected agent.
 
-Set them in the agent's editor: the HTTP, code, workflow and [Scenario Connector](/agent-testing/scenario-connector) editors each have a **Run parameters** section, one row per parameter with its name, type, options (comma-separated), default, whether it is required and a description. A signature agent has no editor yet, so set its parameters through the API, with the agent's create or update call, which works for every kind.
+Set them in the agent's editor: the HTTP, code and workflow editors each have a **Run parameters** section, one row per parameter with its name, type, options (comma-separated), default, whether it is required and a description. A signature agent has no editor yet, so set its parameters through the API, with the agent's create or update call, which works for every kind except a connector. The [Scenario Connector](/agent-testing/scenario-connector) editor has no such section: its **Parameters** table is read-only and follows the code.
 
-A Scenario Connector declares the entity types its setup creates as `fixtureTypes`, each with a JSON Schema whose defaults are the factory, in dependency order:
-
-```json title="PATCH /api/agents/{id}"
-{
-  "config": {
-    "call": { "language": "python", "code": "..." },
-    "setup": { "language": "python", "code": "..." },
-    "fixtureTypes": [
-      {
-        "name": "customers",
-        "list": true,
-        "description": "The customers setup creates",
-        "schema": {
-          "type": "object",
-          "properties": { "loyaltyTier": { "type": "string", "default": "standard" } }
-        }
-      },
-      {
-        "name": "orders",
-        "list": true,
-        "description": "The orders setup creates, each linked to a customer",
-        "schema": {
-          "type": "object",
-          "properties": { "customerId": { "type": "string" } },
-          "required": ["customerId"]
-        }
-      }
-    ]
-  }
-}
-```
-
-Each scenario sets its own fixtures of these types, and the setup, call and teardown blocks read them as `input["params"]["customers"]` and `input["params"]["orders"]`, with the schema defaults filled in. See [Fixed, default or generated](/agent-testing/scenario-connector#fixed-default-or-generated). An update that leaves `runParameters` out keeps the declarations the agent already has, so saving the agent from its editor never drops them. Send an empty list to remove them. The agent's `parameters` field in the API response lists what it declares.
+An update that leaves `runParameters` out keeps the declarations the agent already has, so saving the agent from its editor never drops them. Send an empty list to remove them. The agent's `parameters` field in the API response lists what it declares.
 
 ### How the run dialog offers them
 
@@ -3949,8 +3917,7 @@ Also check: [Testing agents behind authentication](/agent-testing/authenticated-
 | `scenario_parameter_missing`          | The situation or a criterion reads a name with no value: the run set none and the scenario has no default. The message names the parameter and the field.                                                    | Set a value for the run, or give the parameter a default.                                     |
 | `scenario_parameter_template_invalid` | A field references a parameter in a form that cannot be rendered.                                                                                                                                            | Write the reference as `{{ params.name }}`.                                                   |
 | `scenario_parameter_fixture_invalid`  | A fixture's `{"$ref": ...}` does not point at an entity before it: an earlier parameter, or an earlier item of the same list. The message names the parameter and the path. | Fix the path, or declare the entity it links to before the one that holds the link. |
-| `scenario_parameter_fixture_schema_invalid` | A fixture does not fit the schema the target connector declares for its entity type: a required field with no value and no default, a value of the wrong type or outside the `enum`, or a list where the type holds one object (or the reverse). The message names the path, such as `customers[0].loyaltyTier must be one of "standard", "silver", "gold"`. Saving a scenario is refused the same way when no connector of the project accepts the fixture. | Fix the fixture at that path, or change the fixture type's schema on the connector. |
-| `scenario_parameter_values_too_large` | The run's values, with the scenario's own defaults and the schema defaults merged in, come to more than 64 KiB. Saving a scenario whose defaults alone pass the cap is refused the same way. The message gives the size and the limit. | Shrink the fixtures or other values, or split the world across scenarios. |
+| `scenario_parameter_values_too_large` | The run's values, with the scenario's own defaults merged in, come to more than 64 KiB. Saving a scenario whose defaults alone pass the cap is refused the same way. The message gives the size and the limit. | Shrink the fixtures or other values, or split the world across scenarios. |
 | `scenario_secret_parameter_missing`   | A scenario declares a secret parameter and the run set no value for it. A secret has no default, so the run cannot fall back.                                                                                | Set the value when you start the run.                                                         |
 | `scenario_secret_parameter_in_text`   | The situation or a criterion reads a secret parameter. Scenario text is recorded with the run, so it cannot carry a secret.                                                                                  | Read the value from the target instead, as `{{ secrets.NAME }}`.                              |
 | `scenario_secret_parameter_conflict`  | One scenario in the run declares the name as secret and another declares it as plain.                                                                                                                        | Give the two parameters different names, or make both declarations agree.                     |
@@ -4116,7 +4083,7 @@ Also check: [Results](/agent-testing/results), [Compare agents](/agent-testing/c
 ---
 title: Scenario Connector
 sidebarTitle: Scenario Connector
-keywords: langwatch, agent testing, scenario connector, connector agent, setup, call, teardown, secrets, test data, fixtures, $ref, params, run parameters, timeout, code runner, not scored, fixture types, json schema, factory defaults
+keywords: langwatch, agent testing, scenario connector, connector agent, setup, call, teardown, secrets, test data, fixtures, $ref, params, run parameters, timeout, code runner, not scored
 description: Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks that build each scenario's test data from fixtures.
 ---
 
@@ -4133,10 +4100,10 @@ Use [`connectAgent`](/agent-testing/connect-your-agent) when the agent's code, d
 1. Open **Agents** in the sidebar, click **New Agent**, and choose **Scenario Connector**, listed after Code Agent.
 2. Enter a **Name**.
 3. Write the **Call** block. Add a **Setup** or **Teardown** block if the scenario needs test data.
-4. Pick the **Secrets** the blocks may read, declare the **Fixture types** setup can create, and set any **Run parameters** and an optional **Call timeout (seconds)**.
+4. Pick the **Secrets** the blocks may read, and set an optional **Call timeout (seconds)**.
 5. Create the agent, then choose it as the run target of a scenario.
 
-You can also create a connector with `POST /api/v1/agents` and the agent type `connector`. Its config holds the fields `call`, `setup`, `teardown`, `secretNames`, `fixtureTypes`, `timeoutMs` and `runParameters`. A `fixturesDatasetId` from an earlier version is still accepted, and LangWatch ignores it.
+You can also create a connector with `POST /api/v1/agents` and the agent type `connector`. Its config holds the fields `call`, `setup`, `teardown`, `secretNames` and `timeoutMs`. A `fixturesDatasetId` from an earlier version is still accepted, and LangWatch ignores it.
 
 ## What are the setup, call and teardown blocks
 
@@ -4157,7 +4124,7 @@ Every block receives its inputs in the `input` dict. The table shows which block
 | `message` | No | Yes | No | The user's message this turn |
 | `history` | No | Yes | No | The whole conversation, this message included, as `{"role": ..., "content": ...}` items |
 | `state` | No | Yes | Yes | The run's state: setup's, or the latest a call block returned |
-| `params` | Yes | Yes | Yes | The run's parameters, fixtures included, with the schema defaults filled in |
+| `params` | Yes | Yes | Yes | The run's parameters, fixtures included, as the scenario and the run set them |
 | `threadId` | Yes | Yes | Yes | The scenario's conversation id, the same for every block of the run, when the block runs in a scenario run |
 | `idempotencyKey` | Yes | Yes | Yes | A key to send to your API so a retried turn is not applied twice: `<scenarioRunId>:<attemptId>:<kind>`, with the turn added for a call block, so the first call's ends in `:call:0` |
 
@@ -4264,84 +4231,55 @@ For example, a refund scenario needs Anna, a gold customer, with a delivered ord
 }
 ```
 
-1. **The connector declares the fixture types.** Open its **Fixture types** section and press **Fixture type** once per entity type setup can create, in dependency order: `customers` before `orders`. Each type has a name, **Single** or **List**, an optional description and a JSON Schema of its fields. The schema's defaults are the factory: the values an entity gets for the fields a fixture leaves out.
-2. **The scenario holds the fixtures.** In the scenario editor, choose **Add parameters**, then **+ Fixture**, which offers the types the project's connectors declare. Each fixture has a JSON editor. Below it, the fields it leaves out show greyed, such as `plan: "pro" (default)` or `email (made by setup)`, and a click adds one to the JSON. **View as JSON** shows every parameter as one object.
-3. **The API sets the same values.** `POST /api/v1/scenarios` and `PATCH /api/v1/scenarios/{id}` take each fixture as a parameter's `defaultValue`. A run can override one through the `parameters` of the run REST body, which replaces that entity type's whole value. The run dialog and the CLI take plain values only. A different world, such as a customer with no orders, is a different scenario.
-4. **Entities link with `$ref`.** A link is an object with only the key `$ref`, whose value is `entity[index].field`, or `entity.field` for a parameter that holds one object, such as `project.id`. It must point at an entity before it: an earlier parameter, or an earlier item of the same list. A plain string such as `"customers[0].id"` is just text.
-5. **LangWatch fills in the defaults.** When the run starts, each fixture of a type the connector declares gets the schema's defaults for the fields it leaves out. A field with no default stays absent.
-6. **Setup creates and returns the same shape.** It reads `input["params"]`, generates each field still absent, such as a unique email, creates each entity in order, replaces every `$ref` with the real id, and returns `{"state": ...}` with the ids filled in.
-7. **Teardown deletes in reverse.** It reads the state, removes the orders and then the customers, and can return what it deleted.
+1. **The scenario holds the fixtures.** In the scenario editor, choose **Add parameters**, then **+ Fixture**, name it after the entity type and write its JSON: one object, or a list of them. Declare them in dependency order: `customers` before `orders`. **View as JSON** shows every parameter as one object.
+2. **The API sets the same values.** `POST /api/v1/scenarios` and `PATCH /api/v1/scenarios/{id}` take each fixture as a parameter's `defaultValue`. A run can override one through the `parameters` of the run REST body, which replaces that entity type's whole value. The run dialog and the CLI take plain values only. A different world, such as a customer with no orders, is a different scenario.
+3. **Entities link with `$ref`.** A link is an object with only the key `$ref`, whose value is `entity[index].field`, or `entity.field` for a parameter that holds one object, such as `project.id`. It must point at an entity before it: an earlier parameter, or an earlier item of the same list. A plain string such as `"customers[0].id"` is just text.
+4. **Setup creates and returns the same shape.** It reads `input["params"]`, generates each field the fixture leaves out, such as a unique email, creates each entity in order, replaces every `$ref` with the real id, and returns `{"state": ...}` with the ids filled in.
+5. **Teardown deletes in reverse.** It reads the state, removes the orders and then the customers, and can return what it deleted.
 
-For this example, the connector declares two fixture types, both **List**. `customers`:
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "name": { "type": "string", "default": "Test Customer" },
-    "email": { "type": "string", "description": "Made unique by setup" },
-    "plan": { "type": "string", "default": "pro" },
-    "loyaltyTier": { "type": "string", "enum": ["standard", "silver", "gold"], "default": "standard" }
-  }
-}
-```
-
-`orders`:
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "customerId": { "type": "string", "description": "A $ref to the order's customer" },
-    "status": { "type": "string", "enum": ["pending", "shipped", "delivered"], "default": "pending" },
-    "total": { "type": "number", "default": 20 }
-  },
-  "required": ["customerId"]
-}
-```
-
-For the fixtures above, setup receives Anna with `"plan": "pro"` filled in, and returns:
+For the fixtures above, setup receives Anna as the scenario set her, and returns:
 
 ```json
 {
   "state": {
     "customers": [
-      { "id": "cus_1", "name": "Anna", "loyaltyTier": "gold", "plan": "pro", "email": "test-run_1-customers-0@example.com" }
+      { "id": "cus_1", "name": "Anna", "loyaltyTier": "gold", "email": "test-run_1-customers-0@example.com" }
     ],
     "orders": [{ "id": "ord_1", "customerId": "cus_1", "status": "delivered", "total": 49.9 }]
   }
 }
 ```
 
-### Fixed, default or generated
+### Fixed or generated
 
-Each field of a fixture gets its value in one of three ways:
+Each field of a fixture gets its value in one of two ways:
 
 | The field | Its value |
 |---|---|
 | Set by the scenario | Fixed: what the scenario wrote, such as Anna's `loyaltyTier` |
-| Left out, and the schema has a default | The default, filled in when the run starts, such as `plan` |
-| Left out, and the schema has no default | Absent: setup generates it, such as a unique `email` |
+| Left out | Absent: setup generates it, such as a unique `email` |
 
-Set every field the scenario's criteria depend on, even when it matches a default, such as the order's `total`. Mark a field `required` only when setup cannot make the value up, such as the customer an order belongs to.
+Set every field the scenario's criteria depend on, even when it matches what setup would pick, such as the order's `total`.
 
-When the run starts, a fixture that leaves a required field out, holds a value of the wrong type or outside the `enum`, or holds a list where the type is **Single** (or one object where it is **List**) refuses the run with a 422 `scenario_parameter_fixture_schema_invalid`. The message names the path, such as `orders[0].customerId is required and has no default`.
-
-A `$ref` passes any field's check. Fields the schema does not list, and fixtures whose names no connector declares, pass through unchanged. Defaults are filled in only when the run's target is a connector that declares the type: a [connected agent's hooks](/agent-testing/setup-and-teardown-hooks) receive each fixture as the scenario set it.
-
-Saving a scenario runs the same check against every connector of the project that declares the fixture's name, and refuses the fixture only when none of them accepts it. The editor checks the JSON before it saves, and names the problem under the fixture.
-
-`input["params"]` lists the connector's fixture types first, in the order it declares them, and that is the order setup creates them in. A fixture type cannot share its name with one of the connector's run parameters: saving the connector refuses it.
-
-LangWatch checks every `$ref` when the run starts, before anything is scheduled, and refuses the run with a 422 `scenario_parameter_fixture_invalid` when one does not point at an earlier entity. It does not resolve them: it passes the fixtures to every block with only the defaults added, because only setup learns the real ids. The [in-the-app cookbook](/cookbooks/scenario-testing-in-the-app) has setup, call and teardown blocks that do this, in full.
+LangWatch checks every `$ref` when the run starts, before anything is scheduled, and refuses the run with a 422 `scenario_parameter_fixture_invalid` when one does not point at an earlier entity. It does not resolve them: it passes the fixtures to every block as they are, because only setup learns the real ids. The [in-the-app cookbook](/cookbooks/scenario-testing-in-the-app) has setup, call and teardown blocks that do this, in full.
 
 ### Recommended: one generic setup
 
-One connector serves every scenario that calls the same API. Its setup block creates whatever the scenario sets, for any fixture type the connector declares: the scenario's values kept, the defaults already filled in, and the fields still absent generated. A new scenario is then new values, not a new connector or a new block. Teardown deletes what the state names.
+One connector serves every scenario that calls the same API. Its setup block creates whatever the scenario sets, for any entity type it knows: the scenario's values kept, and the fields left out generated. A new scenario is then new values, not a new connector or a new block. Teardown deletes what the state names.
 
 ## How do run parameters work in a Scenario Connector
 
-The connector editor has a run-parameters list. Every block receives the values of a run as `input["params"]`: the fixtures, and any plain values the scenario or the run sets. See [Run parameters](/agent-testing/run-parameters).
+A connector does not declare its parameters in a list. They come from the code: each typed argument after `input` in a block's `__call__` is a parameter, and its default in the code is its default value.
+
+```python
+class Code:
+    def __call__(self, input: SetupInput, tier: Literal["free", "gold"] = "free", org_id: str = "org_sandbox"):
+        ...
+```
+
+`Literal`, `BaseModel` and the other typing names in the starter's header need no import. A `Literal` becomes a closed list of options, and a `BaseModel` or `TypedDict` argument takes a structured value.
+
+The editor's **Parameters** table shows what the code declares, read-only, with each parameter's default and which blocks use it under **Used by**. Each scenario overrides the values it cares about. The block receives them as the arguments, and `input["params"]` still holds the whole set. HTTP, code and workflow agents declare theirs in their config instead: see [Run parameters](/agent-testing/run-parameters).
 
 ## What are the limits
 
@@ -4349,13 +4287,9 @@ The connector editor has a run-parameters list. Every block receives the values 
 |---|---|
 | A block's code | 64 KiB |
 | A block's state | An object of at most 64 KiB. A larger state from setup fails setup; from a call, it fails the turn. |
-| All of a run's parameter values together, fixtures included | 64 KiB, checked when the run starts. The scenario's own defaults count, and so do the schema defaults filled in when the run starts; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. A scenario whose defaults alone pass the cap is refused with the same error when it is saved. |
+| All of a run's parameter values together, fixtures included | 64 KiB, checked when the run starts. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. A scenario whose defaults alone pass the cap is refused with the same error when it is saved. |
 | How deep one fixture nests | 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts |
 | One plain text parameter value | 4,096 characters |
-| Fixture types a connector declares | At most 20, and 64 KiB together |
-| A fixture type's schema | At most 8 levels deep, defaults included; at most 100 properties in one object; an `enum` of 1 to 50 values. The root is `"type": "object"`, and each default must fit its own schema. |
-| A fixture type's name | 64 characters: letters, digits and underscores, starting with a letter or an underscore |
-| A description, of a fixture type or of a field in its schema | 500 characters |
 | Secrets a setup returns | At most 50, and 64 KiB together |
 | Secrets a connector names | At most 50 |
 | A secret name | Capital letters, digits and underscores |
@@ -4372,7 +4306,6 @@ Setup and teardown each have 60 seconds, and you cannot change that.
 | Situation | What happens |
 |---|---|
 | A fixture's `$ref` does not point at an earlier entity | The run is refused with `scenario_parameter_fixture_invalid` before anything is scheduled. |
-| A fixture does not fit its type's schema | The run is refused with `scenario_parameter_fixture_schema_invalid` before anything is scheduled, and the message names the path. |
 | Setup raises an error or runs longer than 60 seconds | No call block runs. The run shows as **Not scored**. Teardown still runs, with `{}` when setup raised or timed out, or with the state setup returned when that state failed a check. So setup must undo its own partial work before it raises. |
 | A call block raises an error | The turn fails with the error, with secrets replaced by `[redacted]`. |
 | Teardown fails | The run's verdict does not change, and teardown shows as failed. |
@@ -34202,7 +34135,7 @@ Then give the scenario its fixtures: two parameters, `customers` then `orders`, 
 }
 ```
 
-Press **View as rows** to check them, then **Save**. A connected agent cannot declare fixture types yet, so **+ Fixture** offers these names only when a connector of the project declares them, and no schema defaults are filled in: the `FACTORIES` in [step 1](#1-write-the-fixtures-module) apply their own.
+Press **View as rows** to check them, then **Save**. LangWatch fills in no defaults: the `FACTORIES` in [step 1](#1-write-the-fixtures-module) apply their own.
 
 To set them from a script instead, send one call to the scenario REST API (see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)). Copy the scenario id from the address bar after `drawer.scenarioId=`, and create a key in **Settings > API Keys** (see [API keys](/platform/api-keys)). Set both as `SCENARIO_ID` and `LANGWATCH_API_KEY`, then send:
 
@@ -34686,7 +34619,7 @@ Also check: [Write scenarios in code](/agent-testing/scenarios-in-code), [Test a
 ---
 title: "Test an Agent in the App with a Scenario Connector"
 sidebarTitle: In the app
-keywords: langwatch, scenario, cookbook, no code, scenario connector, fixtures, fixture types, $ref, run parameters, test suite, not scored, product managers, refund
+keywords: langwatch, scenario, cookbook, no code, scenario connector, fixtures, typed arguments, parameters, $ref, test suite, not scored, product managers, refund
 description: Build Anna's refund scenario in the platform, with a Scenario Connector that creates her customer and order before the run and deletes them after, then run it and read the results.
 ---
 
@@ -34704,7 +34637,7 @@ Most of it happens in the platform. One step needs a developer: step 2, where th
 
 ### If your API differs from the example
 
-The blocks below call `POST /customers`, `POST /orders`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`, with camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field. If your app's API uses other paths or names, the developer changes the fixture types, the `PATHS` tables and the call block to match. Send them this, with the blanks filled in if you know them:
+The blocks below call `POST /customers`, `POST /orders`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`, with camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field. If your app's API uses other paths or names, the developer changes the model classes, the `PATHS` tables and the call block to match. Send them this, with the blanks filled in if you know them:
 
 ```text
 Please adapt the Scenario Connector blocks in
@@ -34726,46 +34659,30 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 1. Open **Agents** in the sidebar, click **New Agent**, and choose **Scenario Connector**.
 2. **Name**: `Refund support`.
 3. **Secrets**: pick `SUPPORT_API_URL` and `SUPPORT_API_KEY`.
-4. **Fixture types**: open the section and press **Fixture type** twice. Name the first `customers` and the second `orders`, in that order, and set both to **List**. Their order is the order setup creates them in. Replace each one's schema with the one below.
-5. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
-6. Create the agent.
+4. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
+5. Create the agent.
 
-The `customers` schema. Its defaults are the factory: the values a customer gets for the fields a scenario leaves out. `email` has no default, so setup generates it:
+The connector has no list of parameters to fill in. Its parameters are the typed arguments the **Setup** block takes after `input`: `customers` and `orders`, each a list of a small model class that mirrors your API's request body. The defaults are in the code, as the factory: the values a customer gets for the fields a scenario leaves out. `email` has no default, so setup generates it, and an order's `customerId` has none because setup cannot make up which customer an order belongs to. After you create the agent, the editor's **Parameters** table lists both, read-only, with their defaults and **Used by** `setup`. A scenario overrides the values it cares about: step 4. `Literal`, `BaseModel` and `Optional` need no import. [How run parameters work](/agent-testing/scenario-connector#how-do-run-parameters-work-in-a-scenario-connector) has the rules.
 
-```json
-{
-  "type": "object",
-  "properties": {
-    "name": { "type": "string", "default": "Test Customer" },
-    "email": { "type": "string", "description": "Made unique by setup" },
-    "plan": { "type": "string", "default": "pro" },
-    "loyaltyTier": { "type": "string", "enum": ["standard", "silver", "gold"], "default": "standard" }
-  }
-}
-```
-
-The `orders` schema. `customerId` is required, because setup cannot make up which customer an order belongs to:
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "customerId": { "type": "string", "description": "A $ref to the order's customer" },
-    "status": { "type": "string", "enum": ["pending", "shipped", "delivered"], "default": "pending" },
-    "total": { "type": "number", "default": 20 }
-  },
-  "required": ["customerId"]
-}
-```
-
-When the run starts, LangWatch fills these defaults into each fixture before setup reads it. [Fixed, default or generated](/agent-testing/scenario-connector#fixed-default-or-generated) explains which field gets its value where.
-
-**Setup** creates each entity in order, generates a unique email for each customer that has none, replaces every `$ref` (a pointer, explained in step 4) with the real id, and returns the same shape as the run's state. If a create fails partway, it deletes what it already made and raises the original error. Each customer gets an `externalRef` holding the run id, a field the fixtures never set, so the app owner can find a run's leftovers.
+**Setup** creates each entity in order, generates a unique email for each customer that has none, replaces every `$ref` (a pointer, explained in step 4) with the real id, and returns what it made as the run's state. If a create fails partway, it deletes what it already made and raises the original error. Each customer gets an `externalRef` holding the run id, a field the fixtures never set, so the app owner can find a run's leftovers.
 
 ```python
 import json
 import re
 import urllib.request
+
+
+class Customer(BaseModel):
+    name: str = "Test Customer"
+    email: Optional[str] = None  # no default: setup generates a unique one
+    plan: str = "pro"
+    loyaltyTier: Literal["standard", "silver", "gold"] = "standard"
+
+
+class Order(BaseModel):
+    customerId: Any  # no default: a {"$ref": ...} that setup resolves
+    status: Literal["pending", "shipped", "delivered"] = "pending"
+    total: float = 20
 
 
 def api(method, path, body=None, key=""):
@@ -34784,7 +34701,7 @@ def api(method, path, body=None, key=""):
         return json.loads(raw) if raw else {}
 
 
-# One create endpoint per entity type. The fixture types hold the defaults, filled in before setup.
+# One create endpoint per entity type, in the order setup creates them.
 PATHS = {"customers": "/customers", "orders": "/orders"}
 REF_PATH = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
 
@@ -34802,8 +34719,18 @@ def resolve(value, created):
     return value
 
 
+def plain(item):
+    """The item as a plain dict, whether the run hands it over as a model or as JSON."""
+    return item.model_dump(exclude_none=True) if isinstance(item, BaseModel) else dict(item)
+
+
 class Code:
-    def __call__(self, input: dict):
+    def __call__(
+        self,
+        input: dict,
+        customers: list[Customer] = [],
+        orders: list[Order] = [],
+    ):
         key = input["idempotencyKey"]
         run_id = input["run"].get("scenarioRunId", "")
         created = {}  # the fixtures with generated fields and real ids filled in
@@ -34811,28 +34738,21 @@ class Code:
 
         def create(entity, item, suffix):
             path = PATHS[entity]
-            body = resolve(item, created)
+            body = resolve(plain(item), created)
             if entity == "customers":
                 # A field the fixtures never set, so a run's leftovers can be found
                 body["externalRef"] = run_id
-                # No schema default: generate a unique one
+                # No default: generate a unique one
                 body.setdefault("email", f"test-{run_id}-{suffix.replace(':', '-')}@example.com")
             record = api("POST", path, body, key + ":" + suffix)
             made.append(path + "/" + record["id"])
             return {**body, "id": record["id"]}
 
         try:
-            for entity, fixture in input["params"].items():
-                if not isinstance(fixture, (dict, list)):
-                    continue  # a plain parameter, not an entity
-                if entity not in PATHS:
-                    raise ValueError("No create path for the entity type " + entity)
-                if isinstance(fixture, list):
-                    created[entity] = []
-                    for index, item in enumerate(fixture):
-                        created[entity].append(create(entity, item, f"{entity}:{index}"))
-                else:
-                    created[entity] = create(entity, fixture, entity)
+            for entity, items in {"customers": customers, "orders": orders}.items():
+                created[entity] = []
+                for index, item in enumerate(items):
+                    created[entity].append(create(entity, item, f"{entity}:{index}"))
         except Exception:
             for path in reversed(made):
                 try:
@@ -34867,7 +34787,7 @@ class Code:
             return {"reply": json.loads(response.read())["reply"]}
 ```
 
-**Teardown** deletes in reverse order, the orders before the customers, treats a record that is already gone as removed, and returns what it deleted:
+**Teardown** takes no parameters: it reads the ids from the state, deletes in reverse order, the orders before the customers, treats a record that is already gone as removed, and returns what it deleted:
 
 ```python
 import urllib.error
@@ -34894,11 +34814,10 @@ class Code:
     def __call__(self, input: dict):
         state = input.get("state") or {}
         deleted = {}
-        for entity in reversed(list(input["params"])):
-            fixture = state.get(entity)
-            if entity not in PATHS or not fixture:
+        for entity in reversed(list(state)):
+            if entity not in PATHS:
                 continue
-            for item in reversed(fixture if isinstance(fixture, list) else [fixture]):
+            for item in reversed(state[entity]):
                 if item.get("id"):
                     delete(PATHS[entity] + "/" + item["id"])
                     deleted[entity] = deleted.get(entity, 0) + 1
@@ -34925,7 +34844,7 @@ class Code:
 The fixtures are Anna's world: one gold customer and one delivered order linked to her with `{"$ref": "customers[0].id"}`, a pointer to another record, filled in with its real id when the run starts.
 
 1. Open the scenario from the `Refunds` suite and choose **Add parameters**, under **Customize scenario**.
-2. Press **+ Fixture** and choose `customers`. Replace its JSON with:
+2. Press **+ Fixture** and choose `customers`, one of the parameters the connector's code declares. Replace its JSON with:
 
    ```json
    [{ "name": "Anna", "loyaltyTier": "gold" }]
@@ -34939,7 +34858,7 @@ The fixtures are Anna's world: one gold customer and one delivered order linked 
 
 4. Press **Save**.
 
-Below each fixture, the fields it leaves out show greyed: `plan: "pro" (default)` and `email (made by setup)` for Anna. The order sets its `status` and `total` even though the schema has defaults for both, because the criteria depend on them. Keep `customers` before `orders`: a `$ref` must point at an entity declared before it. One that does not is refused with `scenario_parameter_fixture_invalid` when the run starts, and no run is scheduled.
+The fields a fixture leaves out take the code's defaults, `plan: "pro"` for Anna, and setup generates her `email`. The order sets its `status` and `total` even though the model has defaults for both, because the criteria depend on them. Keep `customers` before `orders` in the setup's arguments: a `$ref` must point at an entity declared before it. One that does not is refused with `scenario_parameter_fixture_invalid` when the run starts, and no run is scheduled.
 
 To set the same fixtures from a script, see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
 
@@ -94910,7 +94829,7 @@ Setup creates the records in order, replaces each `$ref` with the real id, and r
 
 **6. Setup must be fast.** Each hook or block has 60 seconds, and you cannot change that per scenario. A setup that runs past it fails, and the run shows as **Not scored**. Anything slow, such as documents that go through OCR or a model, a large corpus, or an index, is not built in setup. Seed it once per organisation ahead of the runs with a script that skips what already exists. A scenario then asks for it by a value (`{"kind": "invoice"}`), setup picks a matching seeded record and puts its id in the state, and teardown leaves it alone, because every later run reuses it.
 
-Today, the SDK registers only an agent's plain parameters with LangWatch. Record values reach a hook as `run.fixtures`, LangWatch fills no defaults for them, and the scenario editor adds them with **+ Fixture**; a Scenario Connector declares its record schemas as fixture types, and LangWatch fills their defaults before setup runs.
+Today, the SDK registers only an agent's plain parameters with LangWatch. Record values reach a hook as `run.fixtures`, LangWatch fills no defaults for them, and the scenario editor adds them with **+ Fixture**; a Scenario Connector declares its record schemas as typed arguments in its setup block, and the defaults are the arguments' defaults in that code.
 
 ### The shared module
 
@@ -95021,9 +94940,9 @@ All three ways use the core above. They differ in where setup runs, where the sc
 |---|---|---|---|
 | Scenarios live in | LangWatch | LangWatch | The test files |
 | Setup runs in | The agent's own process | LangWatch's code runner | The test process |
-| Schema lives in | The agent's code: the connect function and `test_world.py` | The connector's configuration | The test code: `test_world.py` |
-| Record values arrive as | `run.fixtures` | `input["params"]` | The test's own dict |
-| Defaults applied by | Setup | LangWatch, before setup | Setup |
+| Schema lives in | The agent's code: the connect function and `test_world.py` | The connector's setup block, as typed arguments | The test code: `test_world.py` |
+| Record values arrive as | `run.fixtures` | The setup block's typed arguments | The test's own dict |
+| Defaults applied by | Setup | The arguments' defaults in the block | Setup |
 | Judge sees the seeded data | `Current test state:` every turn | `Current test state:` every turn | Criteria written from the created data |
 
 Pick A when the agent runs in a process the user controls, B when it is reachable only through an API, and C when the scenarios belong in the repository's test suite.
@@ -95113,20 +95032,34 @@ Read `langwatch docs agent-testing/setup-and-teardown-hooks` for the failure tab
 
 ### B. Scenario Connector
 
-The ideal flow: create one connector for the API, declare its parameters with their defaults, write one setup block that creates any record and one teardown block that deletes them, set each scenario's parameter values, and run. No process of the user's own runs.
+The ideal flow: create one connector for the API, write one setup block that creates any record, with typed arguments that declare the parameters and their defaults, and one teardown block that deletes them, set each scenario's parameter values, and run. No process of the user's own runs.
 
 1. In **Agents**, click **New Agent** and choose **Scenario Connector**. Write the **Call** block, which sends each turn to the API.
-2. Declare the record schemas under **Fixture types**, derived from the API spec as in Step 3, one per record parameter, in dependency order: `customers` before `orders`. Each is a JSON Schema whose `default` values are the defaults. Leave out a default for a field setup generates, such as `email`, and mark a field `required` only when setup cannot make it up, such as an order's `customerId`.
-3. Declare `org_id` with its default under **Run parameters**. It cannot share a name with a record schema.
+2. Declare the record schemas as typed arguments of the **Setup** block, after `input`, derived from the API spec as in Step 3: one `list[...]` argument per record parameter, in dependency order, `customers` before `orders`. Each is a small `BaseModel` (a `TypedDict` also works) whose field defaults are the defaults. Leave out a default for a field setup generates, such as `email` (`Optional[str] = None`), and give no default to a field setup cannot make up, such as an order's `customerId`. `BaseModel`, `Literal` and `Optional` need no import.
+3. Declare `org_id` the same way: `org_id: str = "org_sandbox"`. The connector has no list of parameters to fill in; the editor's **Parameters** table shows what the code declares, read-only, with its defaults and which blocks use it. A parameter used by more than one block must have the same type and default in each.
 4. Pick the **Secrets** the blocks need, such as the API's URL and key. A block reads one as `secrets.NAME`. Never pass a credential through the state.
 
-LangWatch applies the defaults before setup runs, so the setup block only generates the missing fields, creates, and resolves `$ref`:
+LangWatch passes each run's values in as those arguments, and a value the run leaves out takes the default in the code. The setup block therefore only generates the missing fields, creates, and resolves `$ref`:
 
 ```python
 # Setup
 import json
 import re
 import urllib.request
+
+# Mirror the API's request bodies, cut down as in Step 3.
+class Customer(BaseModel):
+    name: str = "Test Customer"
+    email: Optional[str] = None  # no default: setup generates a unique one
+    plan: str = "pro"
+    loyaltyTier: Literal["standard", "silver", "gold"] = "standard"
+
+
+class Order(BaseModel):
+    customerId: Any  # no default: a {"$ref": ...} that setup resolves
+    status: Literal["pending", "shipped", "delivered"] = "pending"
+    total: float = 20
+
 
 PATHS = {"customers": "/customers", "orders": "/orders"}  # the record parameters, in their order
 REF = re.compile(r"(\w+)(?:\[(\d+)\])?\.(\w+)")
@@ -95156,28 +95089,32 @@ def resolve(value, created):
     return value
 
 
+def plain(item):
+    return item.model_dump(exclude_none=True) if isinstance(item, BaseModel) else dict(item)
+
+
 class Code:
-    def __call__(self, input: dict):
+    def __call__(
+        self,
+        input: dict,
+        customers: list[Customer] = [],
+        orders: list[Order] = [],
+        org_id: str = "org_sandbox",
+    ):
         run_id = input["run"].get("scenarioRunId", "local")
-        org_id = input["params"]["org_id"]
         created = {}
-        for name, value in input["params"].items():
-            if name not in PATHS:
-                continue  # a plain parameter, such as org_id
-            made = []
-            created[name] = made
-            for index, item in enumerate(value if isinstance(value, list) else [value]):
-                body = resolve(item, created)
+        for name, items in {"customers": customers, "orders": orders}.items():  # in dependency order
+            created[name] = []
+            for index, item in enumerate(items):
+                body = resolve(plain(item), created)
                 if name == "customers":
                     body.setdefault("email", f"test-{run_id}-{index}@example.com")
                 record = api("POST", f"/orgs/{org_id}{PATHS[name]}", body)
-                made.append({**body, "id": record["id"]})
-            if not isinstance(value, list):
-                created[name] = made[0]
+                created[name].append({**body, "id": record["id"]})
         return {"state": created}
 ```
 
-The teardown block reads `input["state"]` and deletes each record in reverse order of `PATHS`. The `/orgs/{org_id}` path stands for however the API scopes a request to an organisation. Before you write the blocks, read `langwatch docs agent-testing/scenario-connector` and `langwatch docs cookbooks/scenario-testing-in-the-app`: the cookbook's blocks also undo a partial setup and send an idempotency key, which a real connector needs.
+The teardown block takes no parameters: it reads `input["state"]` and deletes each record in reverse order of `PATHS`. The `/orgs/{org_id}` path stands for however the API scopes a request to an organisation. Before you write the blocks, read `langwatch docs agent-testing/scenario-connector` and `langwatch docs cookbooks/scenario-testing-in-the-app`: the cookbook's blocks also undo a partial setup and send an idempotency key, which a real connector needs.
 
 ### C. Scenarios in code (pytest)
 
@@ -95346,26 +95283,7 @@ An optional field with no default is left out, so the API applies its own defaul
 
 4. **Keep the schema where the way reads it.**
    - **A. SDK hooks:** in code, in `test_world.py`, and setup validates and fills against it. LangWatch does not receive it today; a planned SDK release sends it when the agent connects (ADR-226 in the LangWatch repository). Keep it in code either way.
-   - **B. Scenario Connector:** paste each record schema under **Fixture types**. They accept only `type`, `description`, `default`, `enum`, `properties`, `required` and `items`, with no `$ref`, so cut the schema down first. Then trim `required` to the fields setup cannot make up, such as an order's `customerId`, and have the setup block generate the rest, such as `email`, whose format the cut drops:
-
-     ```python
-     KEPT = {"type", "description", "default", "enum", "properties", "required", "items"}
-
-
-     def for_connector(schema: dict, spec: dict) -> dict:
-         """The schema cut to what Fixture types accept, with every $ref inlined."""
-         node = {key: value for key, value in deref(schema, spec).items() if key in KEPT}
-         if isinstance(node.get("type"), list):
-             node["type"] = next(k for k in node["type"] if k != "null")
-         if "properties" in node:
-             node["properties"] = {name: for_connector(prop, spec) for name, prop in node["properties"].items()}
-         if "items" in node:
-             node["items"] = for_connector(node["items"], spec)
-         return node
-
-
-     print(json.dumps(for_connector(SCHEMA["customers"], SPEC), indent=2))
-     ```
+   - **B. Scenario Connector:** write each record as a typed argument of the setup block, in code. For each record schema, make a `BaseModel` with the kept fields: a default becomes the field's default, an enum a `Literal[...]`, a nested object a nested `BaseModel`, an array a `list[...]`, and a `$ref` is replaced by the schema it points at. A field setup generates, such as `email`, is `Optional[str] = None`, and a field setup cannot make up, such as an order's `customerId`, has no default (use `Any` for one that takes a `{"$ref": ...}` link). Then declare `customers: list[Customer] = []` and `orders: list[Order] = []` after `input`. Nothing is pasted into the connector's settings.
    - **C. pytest:** in `test_world.py`, as above. When the API is FastAPI, you can instead import its pydantic request models and subclass them to add defaults.
 5. **Keep defaults deliberate.** A default is a value every scenario that leaves the field out shares, so set one only when it means something in the domain, such as `plan: "pro"` for the usual customer. Generate everything else: generated values are unique per run, so runs never collide, and no scenario quietly depends on a value it did not set.
 
@@ -95374,7 +95292,7 @@ An optional field with no default is left out, so the API applies its own defaul
 The organisation, tenant or region is a plain parameter, not part of any record, so one scenario runs against each of them.
 
 - **SDK agent:** the keyword argument in Python, or the `parameters` schema in TypeScript, as in way A.
-- **Connector:** a **Run parameters** entry, read as `input["params"]["org_id"]`.
+- **Connector:** a typed argument of the blocks, `org_id: str = "org_sandbox"`, which the editor lists under **Parameters**.
 - **Scenario text:** the situation and the criteria read `{{ params.org_id }}` only when the scenario declares the parameter. Declare it inline in the situation as `{ org_id: org_sandbox }`, which also sets the default, or in the scenario's parameters (**+ add** beside **Parameters** in the editor's footer). A scenario with no declared parameter is not a template, and its `{{ }}` stays as written.
 - **In code:** an environment variable, as `ORG_ID` in way C.
 

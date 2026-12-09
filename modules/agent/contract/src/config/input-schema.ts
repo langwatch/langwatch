@@ -8,7 +8,32 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import type { ConnectedParameterDefinition } from "./connected.ts";
-import type { FixtureJsonSchema } from "./connector.ts";
+
+/** The JSON Schema `type`s an input schema node may name. */
+export type FixtureSchemaType =
+  | "object"
+  | "array"
+  | "string"
+  | "number"
+  | "integer"
+  | "boolean"
+  | "null";
+
+const jsonValueSchema = z.json();
+/** Any JSON value: what a default holds and what an entity value is made of. */
+export type FixtureJsonValue = z.infer<typeof jsonValueSchema>;
+type FixtureSchemaScalar = string | number | boolean | null;
+
+/** One node of an input schema: the JSON Schema keywords LangWatch reads, and no others. */
+export type FixtureJsonSchema = {
+  type?: FixtureSchemaType;
+  description?: string;
+  default?: FixtureJsonValue;
+  enum?: FixtureSchemaScalar[];
+  properties?: Record<string, FixtureJsonSchema>;
+  required?: string[];
+  items?: FixtureJsonSchema;
+};
 
 /** A link to an entity schema in `$defs`; never a value link, which lives in values. */
 export type InputSchemaReference = { $ref: string };

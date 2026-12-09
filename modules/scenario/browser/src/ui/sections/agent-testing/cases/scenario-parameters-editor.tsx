@@ -1,13 +1,10 @@
 /**
  * The scenario's parameters as rows: a name and a value per scalar, a JSON entity or list per
- * fixture, with the fields its connector's setup fills in shown under it.
+ * fixture.
  * @see specs/features/agent-testing/cases-table.feature
  */
 
-import type { ConnectorFixtureType, FixtureJsonValue } from "@langwatch/agent-contract";
 import { Card } from "@langwatch/design-system/card";
-import { displayValue } from "@langwatch/design-system/json-value-text";
-import { Menu } from "@langwatch/design-system/menu";
 import {
   Badge,
   Box,
@@ -24,20 +21,14 @@ import { Plus, X } from "lucide-react";
 
 import type { DeclaredParameter } from "../../../../behavior/suites/use-run-suite.ts";
 import {
-  type DeclaredFixtureType,
   draftFromJson,
-  fieldTypeFor,
-  type FixtureFieldStatus,
-  fixtureFieldSources,
   type FixtureParameterRow,
   jsonFromDraft,
-  newFixtureJson,
   type ParameterDraftProblem,
   parseFixtureJson,
   type ScalarParameterRow,
   type ScenarioParameterDraft,
   type ScenarioParameterRow,
-  withFixtureField,
 } from "../../../../model/agent-testing/cases/scenario-parameter-draft.ts";
 import {
   DIALOG_FIELD_STYLE,
@@ -60,7 +51,6 @@ export function ScenarioParametersEditor({
   onChange,
   problems,
   jsonProblem,
-  fixtureTypes,
   existing,
   definitions,
 }: {
@@ -72,8 +62,6 @@ export function ScenarioParametersEditor({
   problems: readonly ParameterDraftProblem[];
   /** Why the JSON view cannot go back to rows. */
   jsonProblem: string | undefined;
-  /** The fixture types the project's connectors declare. */
-  fixtureTypes: readonly DeclaredFixtureType[];
   /** What the stored scenario declares, for the type each scalar is read as. */
   existing: readonly ScenarioParameterDefinition[];
   /** The parameters the agents declare, which a scalar row's name and value offer. */
@@ -85,8 +73,6 @@ export function ScenarioParametersEditor({
     onChange({ parameters: rows.filter((_, at) => at !== index) });
   const addRow = (row: ScenarioParameterRow) => onChange({ parameters: [...rows, row] });
   const problemsOf = (index: number) => problems.filter((problem) => problem.row === index);
-  const typesNamed = (name: string) =>
-    fixtureTypes.filter(({ type }) => type.name === name.trim()).map(({ type }) => type);
 
   return (
     <VStack align="stretch" gap={2} data-testid="scenario-parameters-editor">
@@ -110,7 +96,6 @@ export function ScenarioParametersEditor({
               index={index}
               onChange={(next) => setRow(index, next)}
               onRemove={() => removeRow(index)}
-              types={typesNamed(row.name)}
               problems={problemsOf(index)}
             />
           ),
@@ -130,10 +115,7 @@ export function ScenarioParametersEditor({
       <ParametersToolbar
         isJsonView={json !== null}
         onAddScalar={() => addRow({ kind: "scalar", name: "", raw: "" })}
-        onAddFixture={(type) =>
-          addRow({ kind: "fixture", name: type?.name ?? "", json: newFixtureJson(type) })
-        }
-        fixtureTypes={fixtureTypes}
+        onAddFixture={() => addRow({ kind: "fixture", name: "", json: "{}" })}
         jsonOfRows={json === null ? jsonFromDraft({ draft: rows, existing }) : undefined}
         canLeaveJson={jsonProblem === undefined}
         onToggleJson={(text) => onChange({ parametersJson: text })}
@@ -203,26 +185,22 @@ function ScalarRow({
   );
 }
 
-/** One fixture: its entity type, whether it is a list, its JSON and the fields setup fills. */
+/** One fixture: its entity type, whether its JSON is a list, and the JSON. */
 function FixtureRow({
   row,
   index,
   onChange,
   onRemove,
-  types,
   problems,
 }: {
   row: FixtureParameterRow;
   index: number;
   onChange: (row: FixtureParameterRow) => void;
   onRemove: () => void;
-  /** The declared types of this name; none for an undeclared fixture. */
-  types: readonly ConnectorFixtureType[];
   problems: readonly ParameterDraftProblem[];
 }) {
   const parsed = parseFixtureJson(row.json);
-  const fieldType = parsed.ok ? fieldTypeFor({ value: parsed.value, types }) : undefined;
-  const shape = shapeOf({ type: types[0], parsed: parsed.ok ? parsed.value : undefined });
+  const shape = parsed.ok ? shapeOf(parsed.value) : undefined;
   const invalid = problems.length > 0;
 
   return (
@@ -264,116 +242,15 @@ function FixtureRow({
           onChange={(event) => onChange({ ...row, json: event.target.value })}
           data-testid={`case-fixture-json-${index}`}
         />
-        {parsed.ok && fieldType && (
-          <FixtureFieldLines
-            index={index}
-            entities={fixtureFieldSources({ value: parsed.value, type: fieldType })}
-            list={fieldType.list}
-            onAdd={({ entity, field, value }) => {
-              const json = withFixtureField({ json: row.json, entity, field, value });
-              if (json !== undefined) onChange({ ...row, json });
-            }}
-          />
-        )}
         <RowProblems index={index} problems={problems} />
       </VStack>
     </Card>
   );
 }
 
-/** "list" or "single": the declared type says, else the JSON itself. */
-function shapeOf({
-  type,
-  parsed,
-}: {
-  type: ConnectorFixtureType | undefined;
-  parsed: unknown;
-}): "list" | "single" | undefined {
-  if (type) return type.list ? "list" : "single";
-  if (parsed === undefined) return undefined;
-  return Array.isArray(parsed) ? "list" : "single";
-}
-
-/** One line of fields per entity: set ones plain, unset ones greyed and clickable. */
-function FixtureFieldLines({
-  index,
-  entities,
-  list,
-  onAdd,
-}: {
-  index: number;
-  entities: FixtureFieldStatus[][];
-  list: boolean;
-  onAdd: (added: { entity: number; field: string; value: FixtureJsonValue }) => void;
-}) {
-  return (
-    <VStack align="stretch" gap={0.5}>
-      {entities.map((fields, entity) => (
-        <HStack
-          key={entity}
-          gap={2}
-          flexWrap="wrap"
-          textStyle="micro"
-          fontFamily="mono"
-          data-testid={`case-fixture-fields-${index}-${entity}`}
-        >
-          {list && <Text color="fg.subtle">[{entity}]</Text>}
-          {fields.map((status) => (
-            <FixtureFieldChip
-              key={status.field}
-              status={status}
-              testId={`case-fixture-field-${index}-${entity}-${status.field}`}
-              onAdd={(value) => onAdd({ entity, field: status.field, value })}
-            />
-          ))}
-        </HStack>
-      ))}
-    </VStack>
-  );
-}
-
-/** What an unset field reads as, by where its value will come from. */
-function unsetFieldText(status: FixtureFieldStatus): string {
-  if (status.source === "default") {
-    return `${status.field}: ${displayValue(status.value)} (default)`;
-  }
-  if (status.source === "setup") return `${status.field} (made by setup)`;
-  return `${status.field} (required)`;
-}
-
-function FixtureFieldChip({
-  status,
-  testId,
-  onAdd,
-}: {
-  status: FixtureFieldStatus;
-  testId: string;
-  onAdd: (value: FixtureJsonValue) => void;
-}) {
-  if (status.source === "scenario" || status.value === undefined) {
-    return (
-      <Text color="fg" data-source={status.source} data-testid={testId}>
-        {status.field}
-      </Text>
-    );
-  }
-  const { value } = status;
-  return (
-    <chakra.button
-      type="button"
-      color={status.source === "missing" ? "red.fg" : "fg.subtle"}
-      cursor="pointer"
-      boxShadow="none"
-      _hover={{ color: status.source === "missing" ? "red.fg" : "fg.muted" }}
-      textDecoration={status.source === "missing" ? "underline" : undefined}
-      title={`Add ${status.field} to the JSON`}
-      data-source={status.source}
-      data-testid={testId}
-      onClick={() => onAdd(value)}
-    >
-      {unsetFieldText(status)}
-    </chakra.button>
-  );
+/** "list" or "single", read off the fixture's JSON. */
+function shapeOf(value: unknown): "list" | "single" {
+  return Array.isArray(value) ? "list" : "single";
 }
 
 /** The whole non-secret parameters as one JSON object. */
@@ -429,16 +306,13 @@ function ParametersToolbar({
   isJsonView,
   onAddScalar,
   onAddFixture,
-  fixtureTypes,
   jsonOfRows,
   canLeaveJson,
   onToggleJson,
 }: {
   isJsonView: boolean;
   onAddScalar: () => void;
-  /** Adds a fixture of a declared type, or of a name typed by hand. */
-  onAddFixture: (type: ConnectorFixtureType | undefined) => void;
-  fixtureTypes: readonly DeclaredFixtureType[];
+  onAddFixture: () => void;
   /** The rows as one JSON object; absent while a fixture's JSON does not parse. */
   jsonOfRows: string | undefined;
   canLeaveJson: boolean;
@@ -453,7 +327,7 @@ function ParametersToolbar({
             onClick={onAddScalar}
             testId="case-parameters-add-parameter"
           />
-          <AddFixtureMenu fixtureTypes={fixtureTypes} onAdd={onAddFixture} />
+          <AddButton label="Fixture" onClick={onAddFixture} testId="case-parameters-add-fixture" />
         </>
       )}
       <Box flex={1} />
@@ -480,57 +354,7 @@ function ParametersToolbar({
   );
 }
 
-/** "+ Fixture": the types the connectors declare, the agent named where a name repeats. */
-function AddFixtureMenu({
-  fixtureTypes,
-  onAdd,
-}: {
-  fixtureTypes: readonly DeclaredFixtureType[];
-  onAdd: (type: ConnectorFixtureType | undefined) => void;
-}) {
-  const declaredCount = new Map<string, number>();
-  for (const { type } of fixtureTypes) {
-    declaredCount.set(type.name, (declaredCount.get(type.name) ?? 0) + 1);
-  }
-  return (
-    <Menu.Root positioning={{ placement: "bottom-start" }}>
-      <Menu.Trigger asChild>
-        <Button
-          size="xs"
-          variant="ghost"
-          paddingX={1.5}
-          color="fg.muted"
-          fontWeight="medium"
-          data-testid="case-parameters-add-fixture"
-        >
-          <Plus size={12} />
-          Fixture
-        </Button>
-      </Menu.Trigger>
-      <Menu.Content>
-        {fixtureTypes.map(({ agentName, type }, index) => (
-          <Menu.Item
-            key={`${agentName}-${type.name}`}
-            value={`fixture-${index}`}
-            data-testid={`case-parameters-fixture-option-${type.name}`}
-            onClick={() => onAdd(type)}
-          >
-            {(declaredCount.get(type.name) ?? 0) > 1 ? `${type.name} · ${agentName}` : type.name}
-          </Menu.Item>
-        ))}
-        <Menu.Item
-          value="other"
-          data-testid="case-parameters-fixture-option-other"
-          onClick={() => onAdd(undefined)}
-        >
-          Other name
-        </Menu.Item>
-      </Menu.Content>
-    </Menu.Root>
-  );
-}
-
-/** "+ Parameter"; "+ Fixture" spells this button out so its menu trigger can lend it props. */
+/** "+ Parameter" and "+ Fixture". */
 function AddButton({
   label,
   onClick,

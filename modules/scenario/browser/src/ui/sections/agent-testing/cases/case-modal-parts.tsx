@@ -415,7 +415,6 @@ function ParametersBlock({ editor, onRemove }: { editor: CaseEditorState; onRemo
         onChange={setDraft}
         problems={editor.parameterProblems}
         jsonProblem={editor.parametersJsonProblem}
-        fixtureTypes={editor.fixtureTypes}
         existing={editor.existingParameters}
         definitions={definitions}
       />

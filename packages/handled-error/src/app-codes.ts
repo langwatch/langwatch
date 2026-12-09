@@ -835,7 +835,6 @@ export const APP_ERROR_CODES = [
   "scenario_generation_timed_out",
   "scenario_not_found",
   "scenario_parameter_fixture_invalid",
-  "scenario_parameter_fixture_schema_invalid",
   "scenario_parameter_missing",
   "scenario_parameter_option_invalid",
   "scenario_parameter_required",

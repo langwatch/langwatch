@@ -1602,39 +1602,6 @@ func (e TraceSpans2Type16) Valid() bool {
 	}
 }
 
-// Defines values for Hoisted0Type.
-const (
-	Hoisted0TypeArray   Hoisted0Type = "array"
-	Hoisted0TypeBoolean Hoisted0Type = "boolean"
-	Hoisted0TypeInteger Hoisted0Type = "integer"
-	Hoisted0TypeNull    Hoisted0Type = "null"
-	Hoisted0TypeNumber  Hoisted0Type = "number"
-	Hoisted0TypeObject  Hoisted0Type = "object"
-	Hoisted0TypeString  Hoisted0Type = "string"
-)
-
-// Valid indicates whether the value is a known member of the Hoisted0Type enum.
-func (e Hoisted0Type) Valid() bool {
-	switch e {
-	case Hoisted0TypeArray:
-		return true
-	case Hoisted0TypeBoolean:
-		return true
-	case Hoisted0TypeInteger:
-		return true
-	case Hoisted0TypeNull:
-		return true
-	case Hoisted0TypeNumber:
-		return true
-	case Hoisted0TypeObject:
-		return true
-	case Hoisted0TypeString:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for GetApiGatewayV1Budgets200JSONResponseBodyDataOnBreach.
 const (
 	GetApiGatewayV1Budgets200JSONResponseBodyDataOnBreachBlock GetApiGatewayV1Budgets200JSONResponseBodyDataOnBreach = "block"
@@ -10884,6 +10851,69 @@ func (e CreateAgentJSONBody6ConfigCallLanguage) Valid() bool {
 	}
 }
 
+// Defines values for CreateAgentJSONBody6ConfigInputSchemaIssueBlock.
+const (
+	CreateAgentJSONBody6ConfigInputSchemaIssueBlockCall     CreateAgentJSONBody6ConfigInputSchemaIssueBlock = "call"
+	CreateAgentJSONBody6ConfigInputSchemaIssueBlockSetup    CreateAgentJSONBody6ConfigInputSchemaIssueBlock = "setup"
+	CreateAgentJSONBody6ConfigInputSchemaIssueBlockTeardown CreateAgentJSONBody6ConfigInputSchemaIssueBlock = "teardown"
+)
+
+// Valid indicates whether the value is a known member of the CreateAgentJSONBody6ConfigInputSchemaIssueBlock enum.
+func (e CreateAgentJSONBody6ConfigInputSchemaIssueBlock) Valid() bool {
+	switch e {
+	case CreateAgentJSONBody6ConfigInputSchemaIssueBlockCall:
+		return true
+	case CreateAgentJSONBody6ConfigInputSchemaIssueBlockSetup:
+		return true
+	case CreateAgentJSONBody6ConfigInputSchemaIssueBlockTeardown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateAgentJSONBody6ConfigInputSchemaIssueReason.
+const (
+	CreateAgentJSONBody6ConfigInputSchemaIssueReasonCodeError   CreateAgentJSONBody6ConfigInputSchemaIssueReason = "code_error"
+	CreateAgentJSONBody6ConfigInputSchemaIssueReasonTimedOut    CreateAgentJSONBody6ConfigInputSchemaIssueReason = "timed_out"
+	CreateAgentJSONBody6ConfigInputSchemaIssueReasonUnavailable CreateAgentJSONBody6ConfigInputSchemaIssueReason = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the CreateAgentJSONBody6ConfigInputSchemaIssueReason enum.
+func (e CreateAgentJSONBody6ConfigInputSchemaIssueReason) Valid() bool {
+	switch e {
+	case CreateAgentJSONBody6ConfigInputSchemaIssueReasonCodeError:
+		return true
+	case CreateAgentJSONBody6ConfigInputSchemaIssueReasonTimedOut:
+		return true
+	case CreateAgentJSONBody6ConfigInputSchemaIssueReasonUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateAgentJSONBody6ConfigInputSchemaUsedBy.
+const (
+	CreateAgentJSONBody6ConfigInputSchemaUsedByCall     CreateAgentJSONBody6ConfigInputSchemaUsedBy = "call"
+	CreateAgentJSONBody6ConfigInputSchemaUsedBySetup    CreateAgentJSONBody6ConfigInputSchemaUsedBy = "setup"
+	CreateAgentJSONBody6ConfigInputSchemaUsedByTeardown CreateAgentJSONBody6ConfigInputSchemaUsedBy = "teardown"
+)
+
+// Valid indicates whether the value is a known member of the CreateAgentJSONBody6ConfigInputSchemaUsedBy enum.
+func (e CreateAgentJSONBody6ConfigInputSchemaUsedBy) Valid() bool {
+	switch e {
+	case CreateAgentJSONBody6ConfigInputSchemaUsedByCall:
+		return true
+	case CreateAgentJSONBody6ConfigInputSchemaUsedBySetup:
+		return true
+	case CreateAgentJSONBody6ConfigInputSchemaUsedByTeardown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateAgentJSONBody6ConfigInputsType.
 const (
 	CreateAgentJSONBody6ConfigInputsTypeBool               CreateAgentJSONBody6ConfigInputsType = "bool"
@@ -11085,27 +11115,6 @@ func (e CreateAgentJSONBody6ConfigParametersType) Valid() bool {
 	case CreateAgentJSONBody6ConfigParametersTypeSignature:
 		return true
 	case CreateAgentJSONBody6ConfigParametersTypeStr:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for CreateAgentJSONBody6ConfigRunParametersType.
-const (
-	CreateAgentJSONBody6ConfigRunParametersTypeBoolean CreateAgentJSONBody6ConfigRunParametersType = "boolean"
-	CreateAgentJSONBody6ConfigRunParametersTypeNumber  CreateAgentJSONBody6ConfigRunParametersType = "number"
-	CreateAgentJSONBody6ConfigRunParametersTypeString  CreateAgentJSONBody6ConfigRunParametersType = "string"
-)
-
-// Valid indicates whether the value is a known member of the CreateAgentJSONBody6ConfigRunParametersType enum.
-func (e CreateAgentJSONBody6ConfigRunParametersType) Valid() bool {
-	switch e {
-	case CreateAgentJSONBody6ConfigRunParametersTypeBoolean:
-		return true
-	case CreateAgentJSONBody6ConfigRunParametersTypeNumber:
-		return true
-	case CreateAgentJSONBody6ConfigRunParametersTypeString:
 		return true
 	default:
 		return false
@@ -44531,22 +44540,22 @@ func (e PatchApiWebhooksV1EndpointsById200JSONResponseBodyData1Status) Valid() b
 
 // Defines values for GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome.
 const (
-	Pending   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "pending"
-	Retryable GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "retryable"
-	Success   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "success"
-	Terminal  GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "terminal"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomePending   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "pending"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeRetryable GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "retryable"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeSuccess   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "success"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeTerminal  GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "terminal"
 )
 
 // Valid indicates whether the value is a known member of the GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome enum.
 func (e GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome) Valid() bool {
 	switch e {
-	case Pending:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomePending:
 		return true
-	case Retryable:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeRetryable:
 		return true
-	case Success:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeSuccess:
 		return true
-	case Terminal:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeTerminal:
 		return true
 	default:
 		return false
@@ -47252,34 +47261,6 @@ type Trace_Spans_2_Type struct {
 type Trace_Spans_Item struct {
 	union json.RawMessage
 }
-
-// UnderscoreUnderscoreHoisted0 defines model for __hoisted0.
-type UnderscoreUnderscoreHoisted0 struct {
-	Default     *JsonValue                               `json:"default,omitempty"`
-	Description *string                                  `json:"description,omitempty"`
-	Enum        *[]*Hoisted0_Enum_Item                   `json:"enum,omitempty"`
-	Items       *UnderscoreUnderscoreHoisted0            `json:"items,omitempty"`
-	Properties  *map[string]UnderscoreUnderscoreHoisted0 `json:"properties,omitempty"`
-	Required    *[]string                                `json:"required,omitempty"`
-	Type        *Hoisted0Type                            `json:"type,omitempty"`
-}
-
-// Hoisted0Enum0 defines model for .
-type Hoisted0Enum0 = string
-
-// Hoisted0Enum1 defines model for .
-type Hoisted0Enum1 = float32
-
-// Hoisted0Enum2 defines model for .
-type Hoisted0Enum2 = bool
-
-// Hoisted0_Enum_Item defines model for __hoisted0.enum.Item.
-type Hoisted0_Enum_Item struct {
-	union json.RawMessage
-}
-
-// Hoisted0Type defines model for Hoisted0.Type.
-type Hoisted0Type string
 
 // adminApiKeyContextKey is the context key for admin_api_key security scheme
 type adminApiKeyContextKey string
@@ -51477,16 +51458,17 @@ type CreateAgentJSONBody6 struct {
 		Cls         *string `json:"cls,omitempty"`
 		Description *string `json:"description,omitempty"`
 
-		// FixtureTypes The fixture entity types this connector's setup creates, up to 20: name, list, description and a JSON Schema whose defaults fill the fields a scenario leaves out.
-		FixtureTypes *[]struct {
-			Description *string                      `json:"description,omitempty"`
-			List        bool                         `json:"list"`
-			Name        string                       `json:"name"`
-			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-		} `json:"fixtureTypes,omitempty"`
-
 		// FixturesDatasetId Deprecated and ignored. Kept so stored configs read and save unchanged.
-		FixturesDatasetId *string `json:"fixturesDatasetId,omitempty"`
+		FixturesDatasetId *string                 `json:"fixturesDatasetId,omitempty"`
+		InputSchema       *map[string]interface{} `json:"inputSchema,omitempty"`
+		InputSchemaHash   *string                 `json:"inputSchemaHash,omitempty"`
+		InputSchemaIssue  *struct {
+			Block   *CreateAgentJSONBody6ConfigInputSchemaIssueBlock `json:"block,omitempty"`
+			Line    *int                                             `json:"line,omitempty"`
+			Message string                                           `json:"message"`
+			Reason  CreateAgentJSONBody6ConfigInputSchemaIssueReason `json:"reason"`
+		} `json:"inputSchemaIssue,omitempty"`
+		InputSchemaUsedBy *map[string][]CreateAgentJSONBody6ConfigInputSchemaUsedBy `json:"inputSchemaUsedBy,omitempty"`
 		Inputs            *[]struct {
 			Desc       *string                              `json:"desc,omitempty"`
 			Hidden     *bool                                `json:"hidden,omitempty"`
@@ -51519,16 +51501,6 @@ type CreateAgentJSONBody6 struct {
 			Type       CreateAgentJSONBody6ConfigParametersType `json:"type"`
 			Value      interface{}                              `json:"value,omitempty"`
 		} `json:"parameters,omitempty"`
-
-		// RunParameters The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.
-		RunParameters *[]struct {
-			DefaultValue *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue   `json:"defaultValue,omitempty"`
-			Description  *string                                                    `json:"description,omitempty"`
-			Name         string                                                     `json:"name"`
-			Options      *[]CreateAgentJSONBody_6_Config_RunParameters_Options_Item `json:"options,omitempty"`
-			Required     *bool                                                      `json:"required,omitempty"`
-			Type         *CreateAgentJSONBody6ConfigRunParametersType               `json:"type,omitempty"`
-		} `json:"runParameters,omitempty"`
 		SecretNames *[]string `json:"secretNames,omitempty"`
 		Setup       *struct {
 			Code     string                                  `json:"code"`
@@ -51552,6 +51524,15 @@ type CreateAgentJSONBody6ConfigBehaveAs string
 // CreateAgentJSONBody6ConfigCallLanguage defines parameters for CreateAgent.
 type CreateAgentJSONBody6ConfigCallLanguage string
 
+// CreateAgentJSONBody6ConfigInputSchemaIssueBlock defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigInputSchemaIssueBlock string
+
+// CreateAgentJSONBody6ConfigInputSchemaIssueReason defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigInputSchemaIssueReason string
+
+// CreateAgentJSONBody6ConfigInputSchemaUsedBy defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigInputSchemaUsedBy string
+
 // CreateAgentJSONBody6ConfigInputsType defines parameters for CreateAgent.
 type CreateAgentJSONBody6ConfigInputsType string
 
@@ -51560,37 +51541,6 @@ type CreateAgentJSONBody6ConfigOutputsType string
 
 // CreateAgentJSONBody6ConfigParametersType defines parameters for CreateAgent.
 type CreateAgentJSONBody6ConfigParametersType string
-
-// CreateAgentJSONBody6ConfigRunParametersDefaultValue0 defines parameters for CreateAgent.
-type CreateAgentJSONBody6ConfigRunParametersDefaultValue0 = string
-
-// CreateAgentJSONBody6ConfigRunParametersDefaultValue1 defines parameters for CreateAgent.
-type CreateAgentJSONBody6ConfigRunParametersDefaultValue1 = float32
-
-// CreateAgentJSONBody6ConfigRunParametersDefaultValue2 defines parameters for CreateAgent.
-type CreateAgentJSONBody6ConfigRunParametersDefaultValue2 = bool
-
-// CreateAgentJSONBody_6_Config_RunParameters_DefaultValue defines parameters for CreateAgent.
-type CreateAgentJSONBody_6_Config_RunParameters_DefaultValue struct {
-	union json.RawMessage
-}
-
-// CreateAgentJSONBody6ConfigRunParametersOptions0 defines parameters for CreateAgent.
-type CreateAgentJSONBody6ConfigRunParametersOptions0 = string
-
-// CreateAgentJSONBody6ConfigRunParametersOptions1 defines parameters for CreateAgent.
-type CreateAgentJSONBody6ConfigRunParametersOptions1 = float32
-
-// CreateAgentJSONBody6ConfigRunParametersOptions2 defines parameters for CreateAgent.
-type CreateAgentJSONBody6ConfigRunParametersOptions2 = bool
-
-// CreateAgentJSONBody_6_Config_RunParameters_Options_Item defines parameters for CreateAgent.
-type CreateAgentJSONBody_6_Config_RunParameters_Options_Item struct {
-	union json.RawMessage
-}
-
-// CreateAgentJSONBody6ConfigRunParametersType defines parameters for CreateAgent.
-type CreateAgentJSONBody6ConfigRunParametersType string
 
 // CreateAgentJSONBody6ConfigSetupLanguage defines parameters for CreateAgent.
 type CreateAgentJSONBody6ConfigSetupLanguage string
@@ -90794,94 +90744,6 @@ func (t *Trace_Spans_Item) UnmarshalJSON(b []byte) error {
 	return err
 }
 
-// AsHoisted0Enum0 returns the union data inside the Hoisted0_Enum_Item as a Hoisted0Enum0
-func (t Hoisted0_Enum_Item) AsHoisted0Enum0() (Hoisted0Enum0, error) {
-	var body Hoisted0Enum0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromHoisted0Enum0 overwrites any union data inside the Hoisted0_Enum_Item as the provided Hoisted0Enum0
-func (t *Hoisted0_Enum_Item) FromHoisted0Enum0(v Hoisted0Enum0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeHoisted0Enum0 performs a merge with any union data inside the Hoisted0_Enum_Item, using the provided Hoisted0Enum0
-func (t *Hoisted0_Enum_Item) MergeHoisted0Enum0(v Hoisted0Enum0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsHoisted0Enum1 returns the union data inside the Hoisted0_Enum_Item as a Hoisted0Enum1
-func (t Hoisted0_Enum_Item) AsHoisted0Enum1() (Hoisted0Enum1, error) {
-	var body Hoisted0Enum1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromHoisted0Enum1 overwrites any union data inside the Hoisted0_Enum_Item as the provided Hoisted0Enum1
-func (t *Hoisted0_Enum_Item) FromHoisted0Enum1(v Hoisted0Enum1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeHoisted0Enum1 performs a merge with any union data inside the Hoisted0_Enum_Item, using the provided Hoisted0Enum1
-func (t *Hoisted0_Enum_Item) MergeHoisted0Enum1(v Hoisted0Enum1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsHoisted0Enum2 returns the union data inside the Hoisted0_Enum_Item as a Hoisted0Enum2
-func (t Hoisted0_Enum_Item) AsHoisted0Enum2() (Hoisted0Enum2, error) {
-	var body Hoisted0Enum2
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromHoisted0Enum2 overwrites any union data inside the Hoisted0_Enum_Item as the provided Hoisted0Enum2
-func (t *Hoisted0_Enum_Item) FromHoisted0Enum2(v Hoisted0Enum2) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeHoisted0Enum2 performs a merge with any union data inside the Hoisted0_Enum_Item, using the provided Hoisted0Enum2
-func (t *Hoisted0_Enum_Item) MergeHoisted0Enum2(v Hoisted0Enum2) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t Hoisted0_Enum_Item) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *Hoisted0_Enum_Item) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
 // AsPostApiGatewayV1BudgetsJSONBodyLimitUsd0 returns the union data inside the PostApiGatewayV1BudgetsJSONBody_LimitUsd as a PostApiGatewayV1BudgetsJSONBodyLimitUsd0
 func (t PostApiGatewayV1BudgetsJSONBody_LimitUsd) AsPostApiGatewayV1BudgetsJSONBodyLimitUsd0() (PostApiGatewayV1BudgetsJSONBodyLimitUsd0, error) {
 	var body PostApiGatewayV1BudgetsJSONBodyLimitUsd0
@@ -100160,182 +100022,6 @@ func (t CreateAgentJSONBody_5_Config) MarshalJSON() ([]byte, error) {
 }
 
 func (t *CreateAgentJSONBody_5_Config) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsCreateAgentJSONBody6ConfigRunParametersDefaultValue0 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as a CreateAgentJSONBody6ConfigRunParametersDefaultValue0
-func (t CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue0() (CreateAgentJSONBody6ConfigRunParametersDefaultValue0, error) {
-	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCreateAgentJSONBody6ConfigRunParametersDefaultValue0 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue0
-func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody6ConfigRunParametersDefaultValue0(v CreateAgentJSONBody6ConfigRunParametersDefaultValue0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue0 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue0
-func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue0(v CreateAgentJSONBody6ConfigRunParametersDefaultValue0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsCreateAgentJSONBody6ConfigRunParametersDefaultValue1 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as a CreateAgentJSONBody6ConfigRunParametersDefaultValue1
-func (t CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue1() (CreateAgentJSONBody6ConfigRunParametersDefaultValue1, error) {
-	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCreateAgentJSONBody6ConfigRunParametersDefaultValue1 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue1
-func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody6ConfigRunParametersDefaultValue1(v CreateAgentJSONBody6ConfigRunParametersDefaultValue1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue1 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue1
-func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue1(v CreateAgentJSONBody6ConfigRunParametersDefaultValue1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsCreateAgentJSONBody6ConfigRunParametersDefaultValue2 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as a CreateAgentJSONBody6ConfigRunParametersDefaultValue2
-func (t CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue2() (CreateAgentJSONBody6ConfigRunParametersDefaultValue2, error) {
-	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue2
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCreateAgentJSONBody6ConfigRunParametersDefaultValue2 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue2
-func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody6ConfigRunParametersDefaultValue2(v CreateAgentJSONBody6ConfigRunParametersDefaultValue2) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue2 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue2
-func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue2(v CreateAgentJSONBody6ConfigRunParametersDefaultValue2) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsCreateAgentJSONBody6ConfigRunParametersOptions0 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item as a CreateAgentJSONBody6ConfigRunParametersOptions0
-func (t CreateAgentJSONBody_6_Config_RunParameters_Options_Item) AsCreateAgentJSONBody6ConfigRunParametersOptions0() (CreateAgentJSONBody6ConfigRunParametersOptions0, error) {
-	var body CreateAgentJSONBody6ConfigRunParametersOptions0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCreateAgentJSONBody6ConfigRunParametersOptions0 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody6ConfigRunParametersOptions0
-func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) FromCreateAgentJSONBody6ConfigRunParametersOptions0(v CreateAgentJSONBody6ConfigRunParametersOptions0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCreateAgentJSONBody6ConfigRunParametersOptions0 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody6ConfigRunParametersOptions0
-func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody6ConfigRunParametersOptions0(v CreateAgentJSONBody6ConfigRunParametersOptions0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsCreateAgentJSONBody6ConfigRunParametersOptions1 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item as a CreateAgentJSONBody6ConfigRunParametersOptions1
-func (t CreateAgentJSONBody_6_Config_RunParameters_Options_Item) AsCreateAgentJSONBody6ConfigRunParametersOptions1() (CreateAgentJSONBody6ConfigRunParametersOptions1, error) {
-	var body CreateAgentJSONBody6ConfigRunParametersOptions1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCreateAgentJSONBody6ConfigRunParametersOptions1 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody6ConfigRunParametersOptions1
-func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) FromCreateAgentJSONBody6ConfigRunParametersOptions1(v CreateAgentJSONBody6ConfigRunParametersOptions1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCreateAgentJSONBody6ConfigRunParametersOptions1 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody6ConfigRunParametersOptions1
-func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody6ConfigRunParametersOptions1(v CreateAgentJSONBody6ConfigRunParametersOptions1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsCreateAgentJSONBody6ConfigRunParametersOptions2 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item as a CreateAgentJSONBody6ConfigRunParametersOptions2
-func (t CreateAgentJSONBody_6_Config_RunParameters_Options_Item) AsCreateAgentJSONBody6ConfigRunParametersOptions2() (CreateAgentJSONBody6ConfigRunParametersOptions2, error) {
-	var body CreateAgentJSONBody6ConfigRunParametersOptions2
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCreateAgentJSONBody6ConfigRunParametersOptions2 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item as the provided CreateAgentJSONBody6ConfigRunParametersOptions2
-func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) FromCreateAgentJSONBody6ConfigRunParametersOptions2(v CreateAgentJSONBody6ConfigRunParametersOptions2) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCreateAgentJSONBody6ConfigRunParametersOptions2 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_Options_Item, using the provided CreateAgentJSONBody6ConfigRunParametersOptions2
-func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) MergeCreateAgentJSONBody6ConfigRunParametersOptions2(v CreateAgentJSONBody6ConfigRunParametersOptions2) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t CreateAgentJSONBody_6_Config_RunParameters_Options_Item) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *CreateAgentJSONBody_6_Config_RunParameters_Options_Item) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -185532,14 +185218,6 @@ type ListAgentsResponse struct {
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
 
-			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-			FixtureTypes *[]struct {
-				Description *string                      `json:"description,omitempty"`
-				List        bool                         `json:"list"`
-				Name        string                       `json:"name"`
-				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-			} `json:"fixtureTypes,omitempty"`
-
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
 			Id        string  `json:"id"`
@@ -185653,14 +185331,6 @@ type CreateAgentResponse struct {
 
 		// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 		Environment *string `json:"environment"`
-
-		// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-		FixtureTypes *[]struct {
-			Description *string                      `json:"description,omitempty"`
-			List        bool                         `json:"list"`
-			Name        string                       `json:"name"`
-			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-		} `json:"fixtureTypes,omitempty"`
 
 		// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 		HostLabel *string `json:"hostLabel"`
@@ -186023,14 +185693,6 @@ type GetAgentResponse struct {
 		// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 		Environment *string `json:"environment"`
 
-		// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-		FixtureTypes *[]struct {
-			Description *string                      `json:"description,omitempty"`
-			List        bool                         `json:"list"`
-			Name        string                       `json:"name"`
-			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-		} `json:"fixtureTypes,omitempty"`
-
 		// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 		HostLabel *string `json:"hostLabel"`
 		Id        string  `json:"id"`
@@ -186138,14 +185800,6 @@ type UpdateAgentResponse struct {
 		// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 		Environment *string `json:"environment"`
 
-		// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-		FixtureTypes *[]struct {
-			Description *string                      `json:"description,omitempty"`
-			List        bool                         `json:"list"`
-			Name        string                       `json:"name"`
-			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-		} `json:"fixtureTypes,omitempty"`
-
 		// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 		HostLabel *string `json:"hostLabel"`
 		Id        string  `json:"id"`
@@ -186252,14 +185906,6 @@ type ReplaceAgentResponse struct {
 
 		// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 		Environment *string `json:"environment"`
-
-		// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-		FixtureTypes *[]struct {
-			Description *string                      `json:"description,omitempty"`
-			List        bool                         `json:"list"`
-			Name        string                       `json:"name"`
-			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-		} `json:"fixtureTypes,omitempty"`
 
 		// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 		HostLabel *string `json:"hostLabel"`
@@ -224104,14 +223750,6 @@ func ParseListAgentsResponse(rsp *http.Response) (*ListAgentsResponse, error) {
 				// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 				Environment *string `json:"environment"`
 
-				// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-				FixtureTypes *[]struct {
-					Description *string                      `json:"description,omitempty"`
-					List        bool                         `json:"list"`
-					Name        string                       `json:"name"`
-					Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-				} `json:"fixtureTypes,omitempty"`
-
 				// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 				HostLabel *string `json:"hostLabel"`
 				Id        string  `json:"id"`
@@ -224221,14 +223859,6 @@ func ParseCreateAgentResponse(rsp *http.Response) (*CreateAgentResponse, error) 
 
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
-
-			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-			FixtureTypes *[]struct {
-				Description *string                      `json:"description,omitempty"`
-				List        bool                         `json:"list"`
-				Name        string                       `json:"name"`
-				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-			} `json:"fixtureTypes,omitempty"`
 
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
@@ -224559,14 +224189,6 @@ func ParseGetAgentResponse(rsp *http.Response) (*GetAgentResponse, error) {
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
 
-			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-			FixtureTypes *[]struct {
-				Description *string                      `json:"description,omitempty"`
-				List        bool                         `json:"list"`
-				Name        string                       `json:"name"`
-				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-			} `json:"fixtureTypes,omitempty"`
-
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
 			Id        string  `json:"id"`
@@ -224670,14 +224292,6 @@ func ParseUpdateAgentResponse(rsp *http.Response) (*UpdateAgentResponse, error) 
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
 
-			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-			FixtureTypes *[]struct {
-				Description *string                      `json:"description,omitempty"`
-				List        bool                         `json:"list"`
-				Name        string                       `json:"name"`
-				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-			} `json:"fixtureTypes,omitempty"`
-
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
 			Id        string  `json:"id"`
@@ -224780,14 +224394,6 @@ func ParseReplaceAgentResponse(rsp *http.Response) (*ReplaceAgentResponse, error
 
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
-
-			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-			FixtureTypes *[]struct {
-				Description *string                      `json:"description,omitempty"`
-				List        bool                         `json:"list"`
-				Name        string                       `json:"name"`
-				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-			} `json:"fixtureTypes,omitempty"`
 
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`

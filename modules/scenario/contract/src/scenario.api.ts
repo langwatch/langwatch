@@ -1,7 +1,6 @@
 import type {
   AgentTestRunResult,
   AgentTestTurnResult,
-  ConnectorFixtureType,
   HttpAgentTestInput,
   HttpProxyResult,
 } from "@langwatch/agent-contract";
@@ -142,8 +141,6 @@ export interface CancelScenarioBatchInput {
 /** What the run's target agent declares on its own, read after the scenario's declarations. */
 export type RunTargetDeclarations = {
   targetDefinitions?: readonly ScenarioParameterDefinition[];
-  /** The fixture types a connector target declares; each fills its fixture's defaults. */
-  targetFixtureTypes?: readonly ConnectorFixtureType[];
   /** What the target is called, for a refusal that names it. */
   targetLabel?: string;
 };

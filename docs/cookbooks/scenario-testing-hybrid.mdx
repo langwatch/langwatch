@@ -304,7 +304,7 @@ Then give the scenario its fixtures: two parameters, `customers` then `orders`, 
 }
 ```
 
-Press **View as rows** to check them, then **Save**. A connected agent cannot declare fixture types yet, so **+ Fixture** offers these names only when a connector of the project declares them, and no schema defaults are filled in: the `FACTORIES` in [step 1](#1-write-the-fixtures-module) apply their own.
+Press **View as rows** to check them, then **Save**. LangWatch fills in no defaults: the `FACTORIES` in [step 1](#1-write-the-fixtures-module) apply their own.
 
 To set them from a script instead, send one call to the scenario REST API (see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)). Copy the scenario id from the address bar after `drawer.scenarioId=`, and create a key in **Settings > API Keys** (see [API keys](/platform/api-keys)). Set both as `SCENARIO_ID` and `LANGWATCH_API_KEY`, then send:
 

@@ -220,7 +220,14 @@ from .create_agent_body_type_6 import CreateAgentBodyType6
 from .create_agent_body_type_6_config import CreateAgentBodyType6Config
 from .create_agent_body_type_6_config_call import CreateAgentBodyType6ConfigCall
 from .create_agent_body_type_6_config_call_language import CreateAgentBodyType6ConfigCallLanguage
-from .create_agent_body_type_6_config_fixture_types_item import CreateAgentBodyType6ConfigFixtureTypesItem
+from .create_agent_body_type_6_config_input_schema import CreateAgentBodyType6ConfigInputSchema
+from .create_agent_body_type_6_config_input_schema_issue import CreateAgentBodyType6ConfigInputSchemaIssue
+from .create_agent_body_type_6_config_input_schema_issue_block import CreateAgentBodyType6ConfigInputSchemaIssueBlock
+from .create_agent_body_type_6_config_input_schema_issue_reason import CreateAgentBodyType6ConfigInputSchemaIssueReason
+from .create_agent_body_type_6_config_input_schema_used_by import CreateAgentBodyType6ConfigInputSchemaUsedBy
+from .create_agent_body_type_6_config_input_schema_used_by_additional_property_item import (
+    CreateAgentBodyType6ConfigInputSchemaUsedByAdditionalPropertyItem,
+)
 from .create_agent_body_type_6_config_inputs_item import CreateAgentBodyType6ConfigInputsItem
 from .create_agent_body_type_6_config_inputs_item_json_schema import CreateAgentBodyType6ConfigInputsItemJsonSchema
 from .create_agent_body_type_6_config_inputs_item_type import CreateAgentBodyType6ConfigInputsItemType
@@ -232,8 +239,6 @@ from .create_agent_body_type_6_config_parameters_item_json_schema import (
     CreateAgentBodyType6ConfigParametersItemJsonSchema,
 )
 from .create_agent_body_type_6_config_parameters_item_type import CreateAgentBodyType6ConfigParametersItemType
-from .create_agent_body_type_6_config_run_parameters_item import CreateAgentBodyType6ConfigRunParametersItem
-from .create_agent_body_type_6_config_run_parameters_item_type import CreateAgentBodyType6ConfigRunParametersItemType
 from .create_agent_body_type_6_config_setup import CreateAgentBodyType6ConfigSetup
 from .create_agent_body_type_6_config_setup_language import CreateAgentBodyType6ConfigSetupLanguage
 from .create_agent_body_type_6_config_teardown import CreateAgentBodyType6ConfigTeardown
@@ -241,7 +246,6 @@ from .create_agent_body_type_6_config_teardown_language import CreateAgentBodyTy
 from .create_agent_response_201 import CreateAgentResponse201
 from .create_agent_response_201_config_type_0 import CreateAgentResponse201ConfigType0
 from .create_agent_response_201_created_by_type_0 import CreateAgentResponse201CreatedByType0
-from .create_agent_response_201_fixture_types_item import CreateAgentResponse201FixtureTypesItem
 from .create_agent_response_201_instances_item import CreateAgentResponse201InstancesItem
 from .create_agent_response_201_instances_item_sdk import CreateAgentResponse201InstancesItemSdk
 from .create_agent_response_201_labels_item import CreateAgentResponse201LabelsItem
@@ -825,7 +829,6 @@ from .explain_click_house_query_body_type import ExplainClickHouseQueryBodyType
 from .get_agent_response_200 import GetAgentResponse200
 from .get_agent_response_200_config_type_0 import GetAgentResponse200ConfigType0
 from .get_agent_response_200_created_by_type_0 import GetAgentResponse200CreatedByType0
-from .get_agent_response_200_fixture_types_item import GetAgentResponse200FixtureTypesItem
 from .get_agent_response_200_instances_item import GetAgentResponse200InstancesItem
 from .get_agent_response_200_instances_item_sdk import GetAgentResponse200InstancesItemSdk
 from .get_agent_response_200_labels_item import GetAgentResponse200LabelsItem
@@ -4377,9 +4380,6 @@ from .get_test_suite_response_200_fields_item import GetTestSuiteResponse200Fiel
 from .get_test_suite_response_200_fields_item_type import GetTestSuiteResponse200FieldsItemType
 from .get_test_suite_response_200_scenarios_item import GetTestSuiteResponse200ScenariosItem
 from .get_test_suite_response_404 import GetTestSuiteResponse404
-from .hoisted_0 import Hoisted0
-from .hoisted_0_properties import Hoisted0Properties
-from .hoisted_0_type import Hoisted0Type
 from .ingest_turn_result_body import IngestTurnResultBody
 from .ingest_turn_result_body_status import IngestTurnResultBodyStatus
 from .ingest_turn_result_body_tool_calls_item import IngestTurnResultBodyToolCallsItem
@@ -4431,7 +4431,6 @@ from .list_agents_response_200 import ListAgentsResponse200
 from .list_agents_response_200_data_item import ListAgentsResponse200DataItem
 from .list_agents_response_200_data_item_config_type_0 import ListAgentsResponse200DataItemConfigType0
 from .list_agents_response_200_data_item_created_by_type_0 import ListAgentsResponse200DataItemCreatedByType0
-from .list_agents_response_200_data_item_fixture_types_item import ListAgentsResponse200DataItemFixtureTypesItem
 from .list_agents_response_200_data_item_instances_item import ListAgentsResponse200DataItemInstancesItem
 from .list_agents_response_200_data_item_instances_item_sdk import ListAgentsResponse200DataItemInstancesItemSdk
 from .list_agents_response_200_data_item_labels_item import ListAgentsResponse200DataItemLabelsItem
@@ -11059,7 +11058,6 @@ from .replace_agent_body_type import ReplaceAgentBodyType
 from .replace_agent_response_200 import ReplaceAgentResponse200
 from .replace_agent_response_200_config_type_0 import ReplaceAgentResponse200ConfigType0
 from .replace_agent_response_200_created_by_type_0 import ReplaceAgentResponse200CreatedByType0
-from .replace_agent_response_200_fixture_types_item import ReplaceAgentResponse200FixtureTypesItem
 from .replace_agent_response_200_instances_item import ReplaceAgentResponse200InstancesItem
 from .replace_agent_response_200_instances_item_sdk import ReplaceAgentResponse200InstancesItemSdk
 from .replace_agent_response_200_labels_item import ReplaceAgentResponse200LabelsItem
@@ -11739,7 +11737,6 @@ from .update_agent_body_type import UpdateAgentBodyType
 from .update_agent_response_200 import UpdateAgentResponse200
 from .update_agent_response_200_config_type_0 import UpdateAgentResponse200ConfigType0
 from .update_agent_response_200_created_by_type_0 import UpdateAgentResponse200CreatedByType0
-from .update_agent_response_200_fixture_types_item import UpdateAgentResponse200FixtureTypesItem
 from .update_agent_response_200_instances_item import UpdateAgentResponse200InstancesItem
 from .update_agent_response_200_instances_item_sdk import UpdateAgentResponse200InstancesItemSdk
 from .update_agent_response_200_labels_item import UpdateAgentResponse200LabelsItem
@@ -11999,7 +11996,12 @@ __all__ = (
     "CreateAgentBodyType6Config",
     "CreateAgentBodyType6ConfigCall",
     "CreateAgentBodyType6ConfigCallLanguage",
-    "CreateAgentBodyType6ConfigFixtureTypesItem",
+    "CreateAgentBodyType6ConfigInputSchema",
+    "CreateAgentBodyType6ConfigInputSchemaIssue",
+    "CreateAgentBodyType6ConfigInputSchemaIssueBlock",
+    "CreateAgentBodyType6ConfigInputSchemaIssueReason",
+    "CreateAgentBodyType6ConfigInputSchemaUsedBy",
+    "CreateAgentBodyType6ConfigInputSchemaUsedByAdditionalPropertyItem",
     "CreateAgentBodyType6ConfigInputsItem",
     "CreateAgentBodyType6ConfigInputsItemJsonSchema",
     "CreateAgentBodyType6ConfigInputsItemType",
@@ -12009,8 +12011,6 @@ __all__ = (
     "CreateAgentBodyType6ConfigParametersItem",
     "CreateAgentBodyType6ConfigParametersItemJsonSchema",
     "CreateAgentBodyType6ConfigParametersItemType",
-    "CreateAgentBodyType6ConfigRunParametersItem",
-    "CreateAgentBodyType6ConfigRunParametersItemType",
     "CreateAgentBodyType6ConfigSetup",
     "CreateAgentBodyType6ConfigSetupLanguage",
     "CreateAgentBodyType6ConfigTeardown",
@@ -12018,7 +12018,6 @@ __all__ = (
     "CreateAgentResponse201",
     "CreateAgentResponse201ConfigType0",
     "CreateAgentResponse201CreatedByType0",
-    "CreateAgentResponse201FixtureTypesItem",
     "CreateAgentResponse201InstancesItem",
     "CreateAgentResponse201InstancesItemSdk",
     "CreateAgentResponse201LabelsItem",
@@ -12390,7 +12389,6 @@ __all__ = (
     "GetAgentResponse200",
     "GetAgentResponse200ConfigType0",
     "GetAgentResponse200CreatedByType0",
-    "GetAgentResponse200FixtureTypesItem",
     "GetAgentResponse200InstancesItem",
     "GetAgentResponse200InstancesItemSdk",
     "GetAgentResponse200LabelsItem",
@@ -14200,9 +14198,6 @@ __all__ = (
     "GetTestSuiteResponse200FieldsItemType",
     "GetTestSuiteResponse200ScenariosItem",
     "GetTestSuiteResponse404",
-    "Hoisted0",
-    "Hoisted0Properties",
-    "Hoisted0Type",
     "IngestTurnResultBody",
     "IngestTurnResultBodyStatus",
     "IngestTurnResultBodyToolCallsItem",
@@ -14243,7 +14238,6 @@ __all__ = (
     "ListAgentsResponse200DataItem",
     "ListAgentsResponse200DataItemConfigType0",
     "ListAgentsResponse200DataItemCreatedByType0",
-    "ListAgentsResponse200DataItemFixtureTypesItem",
     "ListAgentsResponse200DataItemInstancesItem",
     "ListAgentsResponse200DataItemInstancesItemSdk",
     "ListAgentsResponse200DataItemLabelsItem",
@@ -17466,7 +17460,6 @@ __all__ = (
     "ReplaceAgentResponse200",
     "ReplaceAgentResponse200ConfigType0",
     "ReplaceAgentResponse200CreatedByType0",
-    "ReplaceAgentResponse200FixtureTypesItem",
     "ReplaceAgentResponse200InstancesItem",
     "ReplaceAgentResponse200InstancesItemSdk",
     "ReplaceAgentResponse200LabelsItem",
@@ -17898,7 +17891,6 @@ __all__ = (
     "UpdateAgentResponse200",
     "UpdateAgentResponse200ConfigType0",
     "UpdateAgentResponse200CreatedByType0",
-    "UpdateAgentResponse200FixtureTypesItem",
     "UpdateAgentResponse200InstancesItem",
     "UpdateAgentResponse200InstancesItemSdk",
     "UpdateAgentResponse200LabelsItem",

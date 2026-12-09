@@ -1,7 +1,7 @@
 ---
 title: "Test an Agent in the App with a Scenario Connector"
 sidebarTitle: In the app
-keywords: langwatch, scenario, cookbook, no code, scenario connector, fixtures, fixture types, $ref, run parameters, test suite, not scored, product managers, refund
+keywords: langwatch, scenario, cookbook, no code, scenario connector, fixtures, typed arguments, parameters, $ref, test suite, not scored, product managers, refund
 description: Build Anna's refund scenario in the platform, with a Scenario Connector that creates her customer and order before the run and deletes them after, then run it and read the results.
 ---
 
@@ -19,7 +19,7 @@ Most of it happens in the platform. One step needs a developer: step 2, where th
 
 ### If your API differs from the example
 
-The blocks below call `POST /customers`, `POST /orders`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`, with camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field. If your app's API uses other paths or names, the developer changes the fixture types, the `PATHS` tables and the call block to match. Send them this, with the blanks filled in if you know them:
+The blocks below call `POST /customers`, `POST /orders`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`, with camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field. If your app's API uses other paths or names, the developer changes the model classes, the `PATHS` tables and the call block to match. Send them this, with the blanks filled in if you know them:
 
 ```text
 Please adapt the Scenario Connector blocks in
@@ -41,46 +41,30 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 1. Open **Agents** in the sidebar, click **New Agent**, and choose **Scenario Connector**.
 2. **Name**: `Refund support`.
 3. **Secrets**: pick `SUPPORT_API_URL` and `SUPPORT_API_KEY`.
-4. **Fixture types**: open the section and press **Fixture type** twice. Name the first `customers` and the second `orders`, in that order, and set both to **List**. Their order is the order setup creates them in. Replace each one's schema with the one below.
-5. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
-6. Create the agent.
+4. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
+5. Create the agent.
 
-The `customers` schema. Its defaults are the factory: the values a customer gets for the fields a scenario leaves out. `email` has no default, so setup generates it:
+The connector has no list of parameters to fill in. Its parameters are the typed arguments the **Setup** block takes after `input`: `customers` and `orders`, each a list of a small model class that mirrors your API's request body. The defaults are in the code, as the factory: the values a customer gets for the fields a scenario leaves out. `email` has no default, so setup generates it, and an order's `customerId` has none because setup cannot make up which customer an order belongs to. After you create the agent, the editor's **Parameters** table lists both, read-only, with their defaults and **Used by** `setup`. A scenario overrides the values it cares about: step 4. `Literal`, `BaseModel` and `Optional` need no import. [How run parameters work](/agent-testing/scenario-connector#how-do-run-parameters-work-in-a-scenario-connector) has the rules.
 
-```json
-{
-  "type": "object",
-  "properties": {
-    "name": { "type": "string", "default": "Test Customer" },
-    "email": { "type": "string", "description": "Made unique by setup" },
-    "plan": { "type": "string", "default": "pro" },
-    "loyaltyTier": { "type": "string", "enum": ["standard", "silver", "gold"], "default": "standard" }
-  }
-}
-```
-
-The `orders` schema. `customerId` is required, because setup cannot make up which customer an order belongs to:
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "customerId": { "type": "string", "description": "A $ref to the order's customer" },
-    "status": { "type": "string", "enum": ["pending", "shipped", "delivered"], "default": "pending" },
-    "total": { "type": "number", "default": 20 }
-  },
-  "required": ["customerId"]
-}
-```
-
-When the run starts, LangWatch fills these defaults into each fixture before setup reads it. [Fixed, default or generated](/agent-testing/scenario-connector#fixed-default-or-generated) explains which field gets its value where.
-
-**Setup** creates each entity in order, generates a unique email for each customer that has none, replaces every `$ref` (a pointer, explained in step 4) with the real id, and returns the same shape as the run's state. If a create fails partway, it deletes what it already made and raises the original error. Each customer gets an `externalRef` holding the run id, a field the fixtures never set, so the app owner can find a run's leftovers.
+**Setup** creates each entity in order, generates a unique email for each customer that has none, replaces every `$ref` (a pointer, explained in step 4) with the real id, and returns what it made as the run's state. If a create fails partway, it deletes what it already made and raises the original error. Each customer gets an `externalRef` holding the run id, a field the fixtures never set, so the app owner can find a run's leftovers.
 
 ```python
 import json
 import re
 import urllib.request
+
+
+class Customer(BaseModel):
+    name: str = "Test Customer"
+    email: Optional[str] = None  # no default: setup generates a unique one
+    plan: str = "pro"
+    loyaltyTier: Literal["standard", "silver", "gold"] = "standard"
+
+
+class Order(BaseModel):
+    customerId: Any  # no default: a {"$ref": ...} that setup resolves
+    status: Literal["pending", "shipped", "delivered"] = "pending"
+    total: float = 20
 
 
 def api(method, path, body=None, key=""):
@@ -99,7 +83,7 @@ def api(method, path, body=None, key=""):
         return json.loads(raw) if raw else {}
 
 
-# One create endpoint per entity type. The fixture types hold the defaults, filled in before setup.
+# One create endpoint per entity type, in the order setup creates them.
 PATHS = {"customers": "/customers", "orders": "/orders"}
 REF_PATH = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
 
@@ -117,8 +101,18 @@ def resolve(value, created):
     return value
 
 
+def plain(item):
+    """The item as a plain dict, whether the run hands it over as a model or as JSON."""
+    return item.model_dump(exclude_none=True) if isinstance(item, BaseModel) else dict(item)
+
+
 class Code:
-    def __call__(self, input: dict):
+    def __call__(
+        self,
+        input: dict,
+        customers: list[Customer] = [],
+        orders: list[Order] = [],
+    ):
         key = input["idempotencyKey"]
         run_id = input["run"].get("scenarioRunId", "")
         created = {}  # the fixtures with generated fields and real ids filled in
@@ -126,28 +120,21 @@ class Code:
 
         def create(entity, item, suffix):
             path = PATHS[entity]
-            body = resolve(item, created)
+            body = resolve(plain(item), created)
             if entity == "customers":
                 # A field the fixtures never set, so a run's leftovers can be found
                 body["externalRef"] = run_id
-                # No schema default: generate a unique one
+                # No default: generate a unique one
                 body.setdefault("email", f"test-{run_id}-{suffix.replace(':', '-')}@example.com")
             record = api("POST", path, body, key + ":" + suffix)
             made.append(path + "/" + record["id"])
             return {**body, "id": record["id"]}
 
         try:
-            for entity, fixture in input["params"].items():
-                if not isinstance(fixture, (dict, list)):
-                    continue  # a plain parameter, not an entity
-                if entity not in PATHS:
-                    raise ValueError("No create path for the entity type " + entity)
-                if isinstance(fixture, list):
-                    created[entity] = []
-                    for index, item in enumerate(fixture):
-                        created[entity].append(create(entity, item, f"{entity}:{index}"))
-                else:
-                    created[entity] = create(entity, fixture, entity)
+            for entity, items in {"customers": customers, "orders": orders}.items():
+                created[entity] = []
+                for index, item in enumerate(items):
+                    created[entity].append(create(entity, item, f"{entity}:{index}"))
         except Exception:
             for path in reversed(made):
                 try:
@@ -182,7 +169,7 @@ class Code:
             return {"reply": json.loads(response.read())["reply"]}
 ```
 
-**Teardown** deletes in reverse order, the orders before the customers, treats a record that is already gone as removed, and returns what it deleted:
+**Teardown** takes no parameters: it reads the ids from the state, deletes in reverse order, the orders before the customers, treats a record that is already gone as removed, and returns what it deleted:
 
 ```python
 import urllib.error
@@ -209,11 +196,10 @@ class Code:
     def __call__(self, input: dict):
         state = input.get("state") or {}
         deleted = {}
-        for entity in reversed(list(input["params"])):
-            fixture = state.get(entity)
-            if entity not in PATHS or not fixture:
+        for entity in reversed(list(state)):
+            if entity not in PATHS:
                 continue
-            for item in reversed(fixture if isinstance(fixture, list) else [fixture]):
+            for item in reversed(state[entity]):
                 if item.get("id"):
                     delete(PATHS[entity] + "/" + item["id"])
                     deleted[entity] = deleted.get(entity, 0) + 1
@@ -240,7 +226,7 @@ class Code:
 The fixtures are Anna's world: one gold customer and one delivered order linked to her with `{"$ref": "customers[0].id"}`, a pointer to another record, filled in with its real id when the run starts.
 
 1. Open the scenario from the `Refunds` suite and choose **Add parameters**, under **Customize scenario**.
-2. Press **+ Fixture** and choose `customers`. Replace its JSON with:
+2. Press **+ Fixture** and choose `customers`, one of the parameters the connector's code declares. Replace its JSON with:
 
    ```json
    [{ "name": "Anna", "loyaltyTier": "gold" }]
@@ -254,7 +240,7 @@ The fixtures are Anna's world: one gold customer and one delivered order linked 
 
 4. Press **Save**.
 
-Below each fixture, the fields it leaves out show greyed: `plan: "pro" (default)` and `email (made by setup)` for Anna. The order sets its `status` and `total` even though the schema has defaults for both, because the criteria depend on them. Keep `customers` before `orders`: a `$ref` must point at an entity declared before it. One that does not is refused with `scenario_parameter_fixture_invalid` when the run starts, and no run is scheduled.
+The fields a fixture leaves out take the code's defaults, `plan: "pro"` for Anna, and setup generates her `email`. The order sets its `status` and `total` even though the model has defaults for both, because the criteria depend on them. Keep `customers` before `orders` in the setup's arguments: a `$ref` must point at an entity declared before it. One that does not is refused with `scenario_parameter_fixture_invalid` when the run starts, and no run is scheduled.
 
 To set the same fixtures from a script, see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
 

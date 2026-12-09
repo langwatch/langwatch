@@ -3711,16 +3711,6 @@ const presentations = {
       return `${ref === "" ? "A $ref" : `The $ref ${ref}`} in ${name} does not point at an entity before it. Link only to an earlier fixture, or an earlier item of the same list, so setup can create that entity first.`;
     },
   },
-  scenario_parameter_fixture_schema_invalid: {
-    // The names, path and reason come from the scenario's fixture and the connector's own schema.
-    title: "A fixture does not fit its connector's schema",
-    describe: (error) => {
-      const path = str(error, "path", str(error, "name", "A fixture"));
-      const reason = str(error, "reason", "does not fit the schema");
-      const target = str(error, "targetLabel", "the connector");
-      return `${path} ${reason}. Change the fixture so it fits the schema ${target} declares for it, or update that schema.`;
-    },
-  },
   scenario_parameter_values_too_large: {
     title: "This run's parameter values are too large",
     describe: (error) => {

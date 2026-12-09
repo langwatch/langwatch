@@ -3744,62 +3744,6 @@
           }
         ]
       },
-      "__hoisted0": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "object",
-              "array",
-              "string",
-              "number",
-              "integer",
-              "boolean",
-              "null"
-            ]
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 500
-          },
-          "default": {
-            "$ref": "#/components/schemas/JsonValue"
-          },
-          "enum": {
-            "minItems": 1,
-            "maxItems": 50,
-            "type": "array",
-            "items": {
-              "type": [
-                "string",
-                "number",
-                "boolean",
-                "null"
-              ]
-            }
-          },
-          "properties": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/__hoisted0"
-            }
-          },
-          "required": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "items": {
-            "$ref": "#/components/schemas/__hoisted0"
-          }
-        },
-        "additionalProperties": false
-      },
       "JsonValue": {
         "anyOf": [
           {
@@ -5560,37 +5504,6 @@
                             },
                             "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                           },
-                          "fixtureTypes": {
-                            "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "name": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 64,
-                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                                },
-                                "list": {
-                                  "type": "boolean"
-                                },
-                                "description": {
-                                  "type": "string",
-                                  "maxLength": 500
-                                },
-                                "schema": {
-                                  "$ref": "#/components/schemas/__hoisted0"
-                                }
-                              },
-                              "required": [
-                                "name",
-                                "list",
-                                "schema"
-                              ],
-                              "additionalProperties": false
-                            }
-                          },
                           "owner": {
                             "anyOf": [
                               {
@@ -6048,37 +5961,6 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                    },
-                    "fixtureTypes": {
-                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                          },
-                          "list": {
-                            "type": "boolean"
-                          },
-                          "description": {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          "schema": {
-                            "$ref": "#/components/schemas/__hoisted0"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "list",
-                          "schema"
-                        ],
-                        "additionalProperties": false
-                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -8449,73 +8331,6 @@
                             "type": "string",
                             "const": "evaluator"
                           },
-                          "runParameters": {
-                            "description": "The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.",
-                            "maxItems": 20,
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "name": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 64,
-                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                                },
-                                "description": {
-                                  "type": "string",
-                                  "maxLength": 500
-                                },
-                                "defaultValue": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string",
-                                      "maxLength": 4096
-                                    },
-                                    {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
-                                    }
-                                  ]
-                                },
-                                "type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "string",
-                                    "number",
-                                    "boolean"
-                                  ]
-                                },
-                                "options": {
-                                  "maxItems": 50,
-                                  "type": "array",
-                                  "items": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string",
-                                        "maxLength": 4096
-                                      },
-                                      {
-                                        "type": "number"
-                                      },
-                                      {
-                                        "type": "boolean"
-                                      }
-                                    ]
-                                  }
-                                },
-                                "required": {
-                                  "type": "boolean"
-                                }
-                              },
-                              "required": [
-                                "name"
-                              ],
-                              "additionalProperties": false
-                            }
-                          },
                           "call": {
                             "type": "object",
                             "properties": {
@@ -8587,37 +8402,65 @@
                             "type": "string",
                             "minLength": 1
                           },
-                          "fixtureTypes": {
-                            "description": "The fixture entity types this connector's setup creates, up to 20: name, list, description and a JSON Schema whose defaults fill the fields a scenario leaves out.",
-                            "maxItems": 20,
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "name": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 64,
-                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                                },
-                                "list": {
-                                  "type": "boolean"
-                                },
-                                "description": {
-                                  "type": "string",
-                                  "maxLength": 500
-                                },
-                                "schema": {
-                                  "$ref": "#/components/schemas/__hoisted0"
-                                }
-                              },
-                              "required": [
-                                "name",
-                                "list",
-                                "schema"
-                              ],
-                              "additionalProperties": false
+                          "inputSchema": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          "inputSchemaHash": {
+                            "type": "string"
+                          },
+                          "inputSchemaUsedBy": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "setup",
+                                  "call",
+                                  "teardown"
+                                ]
+                              }
                             }
+                          },
+                          "inputSchemaIssue": {
+                            "type": "object",
+                            "properties": {
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "code_error",
+                                  "timed_out",
+                                  "unavailable"
+                                ]
+                              },
+                              "block": {
+                                "type": "string",
+                                "enum": [
+                                  "setup",
+                                  "call",
+                                  "teardown"
+                                ]
+                              },
+                              "line": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "reason",
+                              "message"
+                            ]
                           },
                           "timeoutMs": {
                             "type": "integer",
@@ -8770,37 +8613,6 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                    },
-                    "fixtureTypes": {
-                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                          },
-                          "list": {
-                            "type": "boolean"
-                          },
-                          "description": {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          "schema": {
-                            "$ref": "#/components/schemas/__hoisted0"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "list",
-                          "schema"
-                        ],
-                        "additionalProperties": false
-                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -9230,37 +9042,6 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                    },
-                    "fixtureTypes": {
-                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                          },
-                          "list": {
-                            "type": "boolean"
-                          },
-                          "description": {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          "schema": {
-                            "$ref": "#/components/schemas/__hoisted0"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "list",
-                          "schema"
-                        ],
-                        "additionalProperties": false
-                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -9716,37 +9497,6 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                    },
-                    "fixtureTypes": {
-                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                          },
-                          "list": {
-                            "type": "boolean"
-                          },
-                          "description": {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          "schema": {
-                            "$ref": "#/components/schemas/__hoisted0"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "list",
-                          "schema"
-                        ],
-                        "additionalProperties": false
-                      }
                     },
                     "owner": {
                       "anyOf": [

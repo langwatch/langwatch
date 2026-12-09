@@ -696,14 +696,6 @@ const registry = {
     ],
     docsPath: "/agent-testing/scenario-connector",
   },
-  scenario_parameter_fixture_schema_invalid: {
-    tips: [
-      "Leave out a field to take the default the connector's schema gives it",
-      "A list fixture type takes a list of objects; a single type takes one object",
-      "A required field with no default must be set by the scenario",
-    ],
-    docsPath: "/agent-testing/scenario-connector",
-  },
   scenario_parameter_values_too_large: {
     tips: [
       "Every value a run reads counts toward the cap, a scenario's fixture defaults as well as the values supplied for the run",

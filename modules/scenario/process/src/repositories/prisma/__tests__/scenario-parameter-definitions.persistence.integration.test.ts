@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-import type { AgentApi, AgentOverview, ConnectorFixtureType } from "@langwatch/agent-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
@@ -16,7 +15,6 @@ import {
   type Scenario,
   type ScenarioParameterDefinition,
 } from "@langwatch/scenario-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { nowInstant, type Instant } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -85,14 +83,7 @@ let organizationId = "";
 let teamId = "";
 let projectId = "";
 let scenarios: ScenarioService;
-/** The same service with a project connector whose "users" type needs an email. */
-let guarded: ScenarioService;
 
-const needsEmail: ConnectorFixtureType = {
-  name: "users",
-  list: true,
-  schema: { type: "object", properties: { email: { type: "string" } }, required: ["email"] },
-};
 const fittingDefaults = [{ name: "customers", defaultValue: [{ name: "Anna" }] }];
 /** Two fixture defaults that each fit the cap alone and pass it together. */
 const oversizedDefaults = ["customers", "orders"].map((name) => ({
@@ -197,20 +188,12 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
       recordRedTeamReport: async () => {},
     } satisfies SimulationService;
 
-    const options = {
+    scenarios = ScenarioService.create({
       repository: PrismaScenarioRepository.create(db, new TestSecretCipher()),
       simulations: mockSimulations,
       ids: new ScenarioIds(),
       testSuiteIds: new TestSuiteIds(),
       clock: new TestClock(),
-    };
-    scenarios = ScenarioService.create(options);
-    const connector = { id: "agent_shop", name: "Shop connector", type: "connector" };
-    guarded = ScenarioService.create({
-      ...options,
-      agents: createApiFixture<AgentApi>({
-        getAll: async () => [{ ...connector, fixtureTypes: [needsEmail] } as AgentOverview],
-      }),
     });
   });
 
@@ -318,21 +301,6 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
         version: 3,
         situation: "situation v1",
         parameters: fittingDefaults,
-      });
-    });
-
-    /** @scenario "A scenario whose fixture default no declaring connector accepts is refused when saved" */
-    it("refuses a users default no declaring connector accepts and restores nothing", async () => {
-      const usersWithoutEmail = [{ name: "users", defaultValue: [{ role: "ADMIN" }] }];
-      const { id } = await scenarioWithFirstVersion(usersWithoutEmail);
-
-      await expect(restoreFirst(guarded, id)).rejects.toMatchObject({
-        code: "scenario_parameter_fixture_schema_invalid",
-        meta: { name: "users", path: "users[0].email", targetLabel: "Shop connector" },
-      });
-      await expect(scenarios.getById({ id, projectId })).resolves.toMatchObject({
-        version: 2,
-        situation: "situation v2",
       });
     });
   });

@@ -1201,37 +1201,6 @@ describe("the scenario dialog on a red team scenario", () => {
 });
 
 describe("the scenario dialog's parameters and fixtures", () => {
-  const USERS = {
-    name: "users",
-    list: true,
-    schema: {
-      type: "object",
-      properties: {
-        email: { type: "string" },
-        role: { type: "string", enum: ["ADMIN", "MEMBER"], default: "MEMBER" },
-        name: { type: "string" },
-        nickname: { type: "string" },
-      },
-      required: ["name"],
-    },
-  };
-  const PROJECT = {
-    name: "project",
-    list: false,
-    schema: { type: "object", properties: { name: { type: "string" } } },
-  };
-
-  const connector = (name: string, fixtureTypes: unknown[]) => ({
-    id: `agent_${name}`,
-    name,
-    type: "connector",
-    config: {},
-    environment: null,
-    owner: null,
-    parameters: [],
-    fixtureTypes,
-  });
-
   beforeEach(() => {
     vi.clearAllMocks();
     mockVoiceAgentsEnabled = true;
@@ -1278,7 +1247,6 @@ describe("the scenario dialog's parameters and fixtures", () => {
 
   /** @scenario "The parameters are rows, with one fixture per entity type" */
   it("reads a scalar as a name and a value, and each fixture as its JSON and shape", async () => {
-    mockAgentsGetAll.mockReturnValue({ data: [connector("Support connector", [USERS, PROJECT])] });
     openStored([
       { name: "plan", defaultValue: "pro" },
       { name: "users", defaultValue: [{ role: "ADMIN", name: "Ann" }] },
@@ -1295,58 +1263,32 @@ describe("the scenario dialog's parameters and fixtures", () => {
     expect(jsonOf("case-fixture-json-2")).toEqual({ name: "Acme" });
   });
 
-  /** @scenario '"+ Fixture" lists the fixture types the connectors of the project declare' */
-  it("offers each declared type, names the connector where a name repeats, and starts it empty", async () => {
+  /** @scenario '"+ Fixture" adds a fixture row that starts as one empty entity' */
+  it("adds an unnamed fixture row holding one empty entity", async () => {
     const user = userEvent.setup();
-    mockAgentsGetAll.mockReturnValue({
-      data: [
-        connector("Support connector", [USERS, PROJECT]),
-        connector("Billing connector", [USERS]),
-      ],
-    });
     openDrawerAs({ testSuiteId: REFUNDS.id });
     renderEditor();
     await screen.findByTestId("case-modal");
     await user.click(screen.getByTestId("customize-chip-case-parameters"));
 
     await user.click(screen.getByTestId("case-parameters-add-fixture"));
-    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual([
-      "users · Support connector",
-      "project",
-      "users · Billing connector",
-      "Other name",
-    ]);
-    await user.click(screen.getByRole("menuitem", { name: "project" }));
 
-    expect(screen.getByTestId("case-fixture-name-0")).toHaveValue("project");
+    expect(screen.getByTestId("case-fixture-name-0")).toHaveValue("");
     expect(jsonOf("case-fixture-json-0")).toEqual({});
-
-    await user.click(screen.getByTestId("case-parameters-add-fixture"));
-    await user.click(await screen.findByRole("menuitem", { name: "users · Support connector" }));
-
-    expect(screen.getByTestId("case-fixture-name-1")).toHaveValue("users");
-    expect(jsonOf("case-fixture-json-1")).toEqual([{}]);
   });
 
-  /** @scenario "A fixture's JSON is checked against its type's schema before save" */
-  it("names the path the schema refuses, sends nothing, and names JSON that does not parse", async () => {
+  /** @scenario "A fixture whose JSON does not parse is named under its row and not saved" */
+  it("names JSON that does not parse under its row and sends nothing", async () => {
     const user = userEvent.setup();
-    mockAgentsGetAll.mockReturnValue({ data: [connector("Support connector", [USERS])] });
     openStored([{ name: "users", defaultValue: [{ role: "ADMIN", name: "Ann" }] }]);
     const json = await screen.findByTestId("case-fixture-json-0");
     expect(screen.queryByTestId("case-parameter-error-0")).not.toBeInTheDocument();
 
-    await replaceText(user, json, '[{"role": "OWNER", "name": "Ann"}]');
-
-    expect(screen.getByTestId("case-parameter-error-0")).toHaveTextContent(
-      'users[0].role must be one of "ADMIN", "MEMBER"',
-    );
-    await user.click(screen.getByTestId("case-modal-save"));
-    expect(mockUpdate).not.toHaveBeenCalled();
-
     await replaceText(user, json, '[{"role": ');
 
     expect(screen.getByTestId("case-parameter-error-0")).toHaveTextContent("Not valid JSON");
+    await user.click(screen.getByTestId("case-modal-save"));
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
   /** @scenario "The parameters open as one JSON object and back" */
@@ -1381,41 +1323,6 @@ describe("the scenario dialog's parameters and fixtures", () => {
     expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("free");
     expect(screen.getByTestId("case-fixture-name-1")).toHaveValue("users");
     expect(jsonOf("case-fixture-json-1")).toEqual([]);
-  });
-
-  /** @scenario "Fields a fixture leaves unset show greyed, as from a default or made by setup" */
-  it("reads a set field plainly, and an unset one by where its value comes from", async () => {
-    mockAgentsGetAll.mockReturnValue({ data: [connector("Support connector", [USERS])] });
-    openStored([{ name: "users", defaultValue: [{ email: "ann@example.com" }] }]);
-
-    const email = await screen.findByTestId("case-fixture-field-0-0-email");
-    expect(email).toHaveTextContent("email");
-    expect(email).toHaveAttribute("data-source", "scenario");
-    const role = screen.getByTestId("case-fixture-field-0-0-role");
-    expect(role).toHaveTextContent("role: MEMBER (default)");
-    expect(role).toHaveAttribute("data-source", "default");
-    const nickname = screen.getByTestId("case-fixture-field-0-0-nickname");
-    expect(nickname).toHaveTextContent("nickname (made by setup)");
-    expect(nickname).toHaveAttribute("data-source", "setup");
-    expect(screen.getByTestId("case-fixture-field-0-0-name")).toHaveAttribute(
-      "data-source",
-      "missing",
-    );
-  });
-
-  /** @scenario "Clicking a greyed field adds it to the fixture's JSON" */
-  it("writes the default into that user's JSON and reads the field as set", async () => {
-    const user = userEvent.setup();
-    mockAgentsGetAll.mockReturnValue({ data: [connector("Support connector", [USERS])] });
-    openStored([{ name: "users", defaultValue: [{ email: "ann@example.com" }] }]);
-
-    await user.click(await screen.findByTestId("case-fixture-field-0-0-role"));
-
-    expect(jsonOf("case-fixture-json-0")).toEqual([{ email: "ann@example.com", role: "MEMBER" }]);
-    expect(screen.getByTestId("case-fixture-field-0-0-role")).toHaveAttribute(
-      "data-source",
-      "scenario",
-    );
   });
 
   /** @scenario "Saving a scenario keeps the fixtures it already holds" */
