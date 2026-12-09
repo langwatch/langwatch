@@ -137,15 +137,8 @@ Feature: Scenario Connector agent
     Scenario: Reopening a connector loads its saved config
       Given a saved connector with setup, call and teardown code, a secret, a fixture type and a timeout
       When a user opens it from the Agents page
-      Then the editor shows each block's code, the picked secret, the fixture type and the timeout
+      Then the editor shows each block's code, the picked secret, the fixture type read only and the timeout
       And saving it unchanged updates the agent with the same config
-
-    @integration
-    Scenario: A user declares a fixture type in the connector editor
-      Given a user writing a new connector
-      When they add a fixture type named "users", mark it a list, describe it and write its schema
-      And create the connector
-      Then the connector is created with that fixture type and its schema
 
     @integration
     Scenario: The connector editor offers no fixtures dataset, and a saved one is kept on save
@@ -154,19 +147,12 @@ Feature: Scenario Connector agent
       Then the editor offers no fixtures dataset field
       And saving it writes the fixturesDatasetId back unchanged
 
-    @integration
-    Scenario: An invalid fixture type schema shows its error on the row
-      Given a user adds a fixture type whose schema is not valid JSON, or lists properties on a non-object
-      When they save the connector
-      Then that fixture type's row shows the problem
-      And no agent is created
-
     @unit
     Scenario: The connector editor form keeps a saved connector's fixture types
       Given a saved connector with fixture types
-      When its editor form is seeded from it and saved without touching them
+      When its editor form is seeded from it and saved
       Then the save writes the stored fixture types back unchanged
-      And edited rows save as checked fixture types, while a new connector with none saves no fixtureTypes key
+      And a new connector with none saves no fixtureTypes key
 
     @unit
     Scenario: Reopening a connector whose saved config no longer parses keeps its blocks
@@ -200,33 +186,51 @@ Feature: Scenario Connector agent
       Then the connector editor opens on that agent
 
     @integration
-    Scenario: Setup and teardown collapse to their title
+    Scenario: Every block collapses to its title, Call open by default
       Given a saved connector with a setup block and no teardown block
       When a user opens it in the connector editor
-      Then Setup shows collapsed with "Added" and Teardown collapsed with "Not added"
-      And the call block shows its code
-      And opening Setup shows its code preview
+      Then each block shows its step, name and purpose on one header row, its actions on the right
+      And Setup shows collapsed and Call shows open with its code
+      And Call has no Remove action
+      And opening Setup shows its code preview and collapsing Call hides its code
 
     @integration
-    Scenario: Run parameters and fixture types show as one Parameters section
-      Given a saved connector with a run parameter "tier" with options gold and silver and a list fixture type "users"
+    Scenario: A block not added offers only its Add action
+      Given a saved connector with a setup block and no teardown block
       When a user opens it in the connector editor
-      Then one "Parameters" section lists "tier" with its options and "users" as a list of objects
-      And no "Fixture types" or "Run parameters" heading is shown
+      Then Teardown shows its title and an "Add teardown" action
+      And no "Added" or "Not added" badge is shown
+
+    # Parameters come from the blocks' typed code (ADR-226): the editor shows them, never edits them.
+    @integration
+    Scenario: Parameters show read-only from the code with Used by
+      Given a user editing a connector whose setup and call blocks take tier: Literal["free", "gold"] = "free"
+      When they close the code editor
+      Then the editor derives the schema of the unsaved blocks
+      And the Parameters section lists tier as a string with the options free and gold, the default free, used by Setup and Call
+      And nothing in the section can be edited
 
     @integration
-    Scenario: A default set in the Parameters section is saved where runs read it
-      Given a saved connector with a run parameter "tier" with options gold and silver and a list fixture type "users"
-      When a user picks "gold" as the default of "tier" and saves
-      Then the saved run parameter "tier" has the default "gold"
-      And the fixture types are saved as stored
+    Scenario: A code error shows above the parameters naming the block and line
+      Given a saved typed connector whose parameters were read from its code
+      When a user edits the call block to code with a syntax error on line 3 and closes the code editor
+      Then a warning above the parameters names the call block and line 3
+      And the parameters read last are still listed
 
     @integration
-    Scenario: A connector saved before the merge saves back unchanged
-      Given a saved connector with run parameters and fixture types
-      When a user opens it in the connector editor and saves without an edit
-      Then the fixture types are saved as stored and the run parameters are left out, so the stored list is kept
-      And the stored config is otherwise written back unchanged
+    Scenario: A legacy connector's parameters show read-only
+      Given a saved connector with a run parameter "tier" with options gold and silver, a list fixture type "users" and blocks that take only input
+      When a user opens it in the connector editor
+      Then the Parameters section lists "users" as a list of objects and "tier" with its options, read only
+      And it says they were declared in the old editor and that adding types in code changes them
+      And saving without an edit writes the fixture types back as stored and leaves the run parameters out, so the stored list is kept
+
+    @integration
+    Scenario: No hand-written schema editor
+      Given a user writing a new connector whose blocks declare no parameters
+      When they open the connector editor
+      Then the Parameters section offers no way to add, name, type or describe a parameter
+      And it says how to declare a parameter in a block's code
 
     @integration
     Scenario: A connector with no call code is not saved
@@ -241,3 +245,79 @@ Feature: Scenario Connector agent
       When a user picks it for a new connector and saves
       Then the secrets field says a secret name is capital letters, digits and underscores
       And no agent is created
+
+  # Typed blocks (ADR-226): a block's run parameters are what its Code.__call__ takes after input,
+  # typed and defaulted in code, merged across blocks with the SDK's rules. Defaults live in code.
+  Rule: Run parameters typed in the blocks' code
+
+    @unit
+    Scenario: A typed block gets validated params
+      Given a setup block whose __call__ takes tier: Literal["free", "gold"] = "free" after input
+      When it runs with the params tier "gold", or with no tier
+      Then its code is called with tier "gold", or with its code default "free"
+
+    @unit
+    Scenario: A wrong param value fails the block naming the field
+      Given a setup block whose __call__ takes tier: Literal["free", "gold"] = "free" after input
+      When it runs with the params tier "platinum"
+      Then the block fails before its code runs, with an error naming "tier"
+
+    @unit
+    Scenario: An untyped block runs as before
+      Given a block whose __call__ takes only input
+      When it runs
+      Then the code runner gets the block's code unchanged, line for line, with the typed-block check after it
+      And that check leaves the block as written without importing the SDK
+
+    @unit
+    Scenario: Saving typed blocks stores the merged schema
+      Given a setup block taking tier: str = "free" and a call block taking tier: str = "free" and retries: int = 2
+      When the connector is saved
+      Then its config stores one input schema with tier and retries, its hash, and which blocks use each
+      And the agent's input schema reads as that schema
+
+    @unit
+    Scenario: The derive imports the blocks with no secrets, state or params
+      Given a connector with setup, call and teardown blocks and a picked secret
+      When its schema is derived
+      Then the code runner gets the three blocks in run order and no secret, state, params or run key
+
+    @unit
+    Scenario: Conflicting types across blocks refuse the save
+      Given a setup block taking tier: str and a call block taking tier: int
+      When the connector is saved
+      Then the save is refused with a message naming tier and the setup and call blocks
+      And nothing is stored
+
+    @unit
+    Scenario: Code that doesn't parse shows its line
+      Given a saved typed connector whose call block is edited to code with a syntax error on line 3
+      When it is saved
+      Then the save is kept with the input schema from the last good derive
+      And the config names the call block and line 3 as why the schema was not derived
+
+    @unit
+    Scenario: A derive timeout keeps the last schema
+      Given a saved typed connector
+      When it is saved and the derive runs out of its time
+      Then the last input schema is kept and the config flags that the derive timed out
+
+    @unit
+    Scenario: A legacy connector keeps its declared parameters
+      Given a connector whose blocks take only input, with run parameters and fixture types
+      When it is saved
+      Then no input schema is stored and its run parameters and fixture types are kept
+      And the agent's input schema reads from them
+
+    @unit
+    Scenario: The editor derives the schema of blocks it has not saved
+      Given a user editing a connector's blocks
+      When the editor asks for their schema
+      Then it gets each block's schema and the merged one, and nothing is stored
+
+    @unit
+    Scenario: A typed connector's run gets no defaults from the platform
+      Given a saved typed connector whose code defaults tier to "free" and takes a users list
+      When a run reads what it declares
+      Then tier and users are declared with their types and options but no default
+      And no fixture type is declared, so only the block's code fills what the scenario left out

@@ -3,6 +3,7 @@
  * checked, and how a refused connector fails before the code runner is called.
  * @vitest-environment node
  * @see modules/scenario/specs/scenario-run-hooks.feature
+ * @see modules/agent/specs/scenario-connector-agent.feature
  */
 
 import type { ConnectorAgentData } from "@langwatch/scenario-contract";
@@ -12,7 +13,9 @@ import type { ConnectorBlockChannel } from "../channels/connector-block.channel.
 import {
   CONNECTOR_BLOCK_NODE_ID,
   ConnectorBlockError,
+  connectorBlockCode,
   connectorRunThreadId,
+  TYPED_BLOCK_SUFFIX,
 } from "../rules/connector-block.rules.ts";
 import { ScenarioConnectorService } from "../services/scenario-connector.service.ts";
 import {
@@ -197,7 +200,7 @@ describe("ScenarioConnectorService", () => {
       const code = nodes.filter(({ type }) => type === "code");
       expect(code).toHaveLength(1);
       expect(code[0]?.data.parameters).toEqual([
-        { identifier: "code", type: "code", value: block.code },
+        { identifier: "code", type: "code", value: connectorBlockCode(block.code) },
         { identifier: "timeout_ms", type: "int", value: 55_000 },
       ]);
       expect(post?.timeoutMs).toBe(60_000);
@@ -650,6 +653,31 @@ describe("ScenarioConnectorService", () => {
       expect(posts).toEqual([]);
       expect(recorded.setup).toMatchObject({ status: "failed", error: refusal });
       await expect(connector.callTurn(turn)).rejects.toThrow(refusal);
+    });
+  });
+
+  describe("when a block runs", () => {
+    /** @scenario "An untyped block runs as before" */
+    it("sends the block's code unchanged, line for line, with the typed-block check after it", async () => {
+      const untyped = "class Code:\n    def __call__(self, input: dict):\n        return {}\n";
+      const { connector, hooks, posts } = connectorWith({
+        setup: { language: "python", code: untyped },
+      });
+
+      await hooks.around(() => connector.callTurn(turn));
+
+      const nodes = (posts[0]?.workflow.nodes ?? []) as {
+        id: string;
+        data: { parameters: { identifier: string; value: unknown }[] };
+      }[];
+      const code = String(
+        nodes
+          .find(({ id }) => id === CONNECTOR_BLOCK_NODE_ID)
+          ?.data.parameters.find(({ identifier }) => identifier === "code")?.value,
+      );
+      expect(code).toBe(`${untyped}${TYPED_BLOCK_SUFFIX}`);
+      expect(code.split("\n").slice(0, 3)).toEqual(untyped.split("\n").slice(0, 3));
+      expect(TYPED_BLOCK_SUFFIX).toMatch(/^\n\n/);
     });
   });
 });

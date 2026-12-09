@@ -7,15 +7,33 @@
 import type { InputSchemaDocument } from "@langwatch/agent-contract";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Badge, Box, HStack, Text } from "@langwatch/design-system/primitives";
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 
 import { inputSchemaRows, type InputSchemaRow } from "../../model/input-schema-rows.ts";
 
 const COLUMNS = ["Name", "Type", "Options", "Default"] as const;
 
-/** The parameters table of an input schema, or a line saying it declares none. */
-export function InputSchemaParameters({ schema }: { schema: InputSchemaDocument | undefined }) {
+const DEFAULT_EMPTY = (
+  <Text fontSize="sm" color="fg.muted">
+    This agent declares no run parameters.
+  </Text>
+);
+
+/**
+ * The parameters table of an input schema, or `empty` while it declares none. `usedBy`, when
+ * given, adds a column naming what uses each top-level input.
+ */
+export function InputSchemaParameters({
+  schema,
+  usedBy,
+  empty = DEFAULT_EMPTY,
+}: {
+  schema: InputSchemaDocument | undefined;
+  usedBy?: Readonly<Record<string, string>>;
+  empty?: ReactNode;
+}) {
   const rows = inputSchemaRows(schema);
+  const columnCount = COLUMNS.length + 1 + (usedBy ? 1 : 0);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const expandable = rows.some((row) => row.fields.length > 0);
   const toggle = (name: string) =>
@@ -25,13 +43,7 @@ export function InputSchemaParameters({ schema }: { schema: InputSchemaDocument 
       return next;
     });
 
-  if (rows.length === 0) {
-    return (
-      <Text fontSize="sm" color="fg.muted">
-        This agent declares no run parameters.
-      </Text>
-    );
-  }
+  if (rows.length === 0) return empty;
 
   return (
     <ListTable density="compact" scroll="x" scrollLabel="Parameters">
@@ -41,6 +53,7 @@ export function InputSchemaParameters({ schema }: { schema: InputSchemaDocument 
           {COLUMNS.map((column) => (
             <ListTable.ColumnHeader key={column}>{column}</ListTable.ColumnHeader>
           ))}
+          {usedBy && <ListTable.ColumnHeader>Used by</ListTable.ColumnHeader>}
         </ListTable.Row>
       </ListTable.Header>
       <ListTable.Body>
@@ -62,9 +75,14 @@ export function InputSchemaParameters({ schema }: { schema: InputSchemaDocument 
                     <ListTable.Cell />
                   ))}
                 <RowCells row={row} />
+                {usedBy && (
+                  <ListTable.Cell tone={usedBy[row.name] ? "default" : "muted"}>
+                    {usedBy[row.name] ?? "none"}
+                  </ListTable.Cell>
+                )}
               </ListTable.Row>
               {isOpen && (
-                <ListTable.SpanRow columns={COLUMNS.length + 1} id={panelId}>
+                <ListTable.SpanRow columns={columnCount} id={panelId}>
                   <FieldsTable name={row.name} fields={row.fields} />
                 </ListTable.SpanRow>
               )}

@@ -15,6 +15,8 @@ import {
   type ListAgentsInput,
   type CreateAgentCommand,
   type UpdateAgentCommand,
+  type ConnectorInputSchemaDerivation,
+  type DeriveConnectorInputSchemaInput,
   type CopyAgentCommand,
   type AgentCopiesInput,
   type AgentReferenceInput,
@@ -102,6 +104,7 @@ import {
   type AgentPresence,
 } from "../services/connected-agent-presence.service.ts";
 import { ConnectedAgentService } from "../services/connected-agent.service.ts";
+import { ConnectorInputSchemaService } from "../services/connector-input-schema.service.ts";
 
 /**
  * The app's KSUID resource for a call's thread id (`KSUID_RESOURCES.THREAD`).
@@ -148,6 +151,7 @@ export class AgentModule implements AgentApi {
   readonly #voiceRelease: AgentVoiceReleaseService;
   readonly #connected: ConnectedAgentService | undefined;
   readonly #httpSecrets: AgentHttpSecretsService;
+  readonly #connectorInputSchema: ConnectorInputSchemaService;
   readonly #auditLog: AuditLogApi;
   readonly #permissions: AuthzApi;
   readonly #projects: ProjectApi;
@@ -166,6 +170,10 @@ export class AgentModule implements AgentApi {
     });
     this.#httpSecrets = AgentHttpSecretsService.create({
       secrets: dependencies.secrets,
+      agents: this.#agents,
+    });
+    this.#connectorInputSchema = ConnectorInputSchemaService.create({
+      codeRunner: channels.codeRunner,
       agents: this.#agents,
     });
     this.#voiceRelease = AgentVoiceReleaseService.create({
@@ -252,10 +260,10 @@ export class AgentModule implements AgentApi {
 
   async create(input: CreateAgentCommand & { caller?: AgentCaller }): Promise<AgentWithFields> {
     await this.#voiceRelease.assertWritable({ type: input.type, projectIds: [input.projectId] });
-    const created = await this.#agents.create({
-      ...(await this.#httpSecrets.forCreate(input)),
-      caller: input.caller,
-    });
+    const command = await this.#connectorInputSchema.forCreate(
+      await this.#httpSecrets.forCreate(input),
+    );
+    const created = await this.#agents.create({ ...command, caller: input.caller });
     await this.#recordChanged(created);
     return agentWithResolvedFields(created);
   }
@@ -267,12 +275,18 @@ export class AgentModule implements AgentApi {
         ? input.type
         : (await this.#agents.getById({ id: input.id, projectId: input.projectId })).type;
     await this.#voiceRelease.assertWritable({ type, projectIds: [input.projectId] });
-    const updated = await this.#agents.update({
-      ...(await this.#httpSecrets.forUpdate(input)),
-      caller: input.caller,
-    });
+    const command = await this.#connectorInputSchema.forUpdate(
+      await this.#httpSecrets.forUpdate(input),
+    );
+    const updated = await this.#agents.update({ ...command, caller: input.caller });
     await this.#recordChanged(updated);
     return agentWithResolvedFields(updated);
+  }
+
+  deriveConnectorInputSchema(
+    input: DeriveConnectorInputSchemaInput,
+  ): Promise<ConnectorInputSchemaDerivation> {
+    return this.#connectorInputSchema.derive(input);
   }
 
   async archive(input: GetAgentInput & { caller?: AgentCaller }): Promise<Agent> {

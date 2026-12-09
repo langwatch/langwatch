@@ -1,5 +1,9 @@
 /** The connector editor's module doubles, imported by each test's `vi.mock` factory. */
 
+import type {
+  ConnectorInputSchemaDerivation,
+  DeriveConnectorInputSchemaInput,
+} from "@langwatch/agent-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { vi } from "vitest";
 
@@ -18,13 +22,27 @@ export const connectorState: {
   /** A save in flight, as the mutation reports it. */
   savePending: boolean;
   secrets: readonly { name: string }[];
+  /** What the next derive of the unsaved blocks answers. */
+  derivation: ConnectorInputSchemaDerivation;
 } = {
   flagOn: true,
   agentById: void 0,
   agentByIdError: void 0,
   savePending: false,
   secrets: [],
+  derivation: nothingDeclared(),
 };
+
+/** A derive of blocks that take only `input`. */
+export function nothingDeclared(): ConnectorInputSchemaDerivation {
+  return { status: "derived", blocks: {}, inputSchema: null, usedBy: {} };
+}
+
+/** Stands in for the server's derive: answers `connectorState.derivation`. */
+export const deriveMock = vi.fn(
+  async (_input: DeriveConnectorInputSchemaInput): Promise<ConnectorInputSchemaDerivation> =>
+    connectorState.derivation,
+);
 
 /** What a save answers: the stored agent, at once unless a test holds it back. */
 export const createMock = vi.fn(async (input: { name: string }) => ({ id: "agent_new", ...input }));
@@ -71,23 +89,6 @@ export const agentApiDouble = {
       })) as never,
     },
     "agentApi",
-  ),
-};
-
-/** Stands in for Monaco under a fixture type's schema: a plain text area. */
-export const schemaEditorDouble = {
-  HttpBodyCodeEditor: ({
-    value,
-    onChange,
-  }: {
-    value: string;
-    onChange: (value: string) => void;
-  }) => (
-    <textarea
-      aria-label="Schema"
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-    />
   ),
 };
 

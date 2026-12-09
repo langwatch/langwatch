@@ -23,6 +23,10 @@ import {
   agentApiPushToCopiesInputSchema,
 } from "./agent.schemas.ts";
 import { AGENT_READ_HINTS, agentSchema, agentWithFieldsSchema } from "./agent.ts";
+import {
+  connectorInputSchemaDerivationSchema,
+  deriveConnectorInputSchemaInputSchema,
+} from "./config/connector.ts";
 
 export const agentTrpc = defineTrpcContract("agents")
   .query("getAll", { invalidatedBy: AGENT_READ_HINTS })
@@ -40,6 +44,11 @@ export const agentTrpc = defineTrpcContract("agents")
   .mutation("update")
   .withInput(updateAgentCommandSchema)
   .withOutput(agentWithFieldsSchema)
+
+  // A mutation, not a query: it runs the blocks' code in the sandbox each time it is asked.
+  .mutation("deriveConnectorInputSchema")
+  .withInput(deriveConnectorInputSchemaInputSchema)
+  .withOutput(connectorInputSchemaDerivationSchema)
 
   .mutation("cascadeArchive")
   .withInput(agentApiAgentInputSchema)

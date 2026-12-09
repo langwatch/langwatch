@@ -592,7 +592,7 @@ Feature: Scenario run parameters
     Then the agent is saved declaring "max_items" with the options 5 and 10 and the default 10, as numbers
 
   @integration
-  Scenario: The HTTP, code, workflow and Scenario Connector editors each save the run parameters they show
+  Scenario: The HTTP, code and workflow editors each save the run parameters they show
     Given each of those editors open on an agent
     When the user adds "world" in its run parameters section and saves
     Then each one saves "world" in the agent's config

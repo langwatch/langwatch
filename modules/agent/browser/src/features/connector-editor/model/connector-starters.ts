@@ -19,13 +19,15 @@ export const CALL_STARTER = `class Code:
         return {"reply": f"You said: {input['message']}"}
 `;
 
-export const SETUP_STARTER = `class Code:
-    def __call__(self, input: dict):
+export const SETUP_STARTER = `from typing import Literal
+
+
+class Code:
+    def __call__(self, input: dict, tier: Literal["free", "gold"] = "free"):
         # Make the test data this run needs, for example an account in your API.
-        # input["params"]: the run's parameters. A fixture field the scenario left out holds its
-        # schema default, or is absent: generate it (e.g. a unique email).
+        # Each argument after input is a run parameter: typed and defaulted here, set per scenario.
         # Return the state the call and teardown blocks get, and optional run-scoped secrets.
-        return {"state": {"accountId": "acc_1"}}
+        return {"state": {"accountId": "acc_1", "tier": tier}}
 `;
 
 export const TEARDOWN_STARTER = `class Code:

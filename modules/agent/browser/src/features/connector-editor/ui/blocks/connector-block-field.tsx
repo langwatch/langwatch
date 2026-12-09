@@ -1,29 +1,30 @@
 import { CodePreview } from "@langwatch/design-system/code-preview";
 import {
-  Badge,
+  Box,
   Button,
   Collapsible,
-  Field,
   HStack,
+  IconButton,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { useState } from "react";
 
+import { BLOCK_TITLE_BY_KIND } from "../../model/connector-parameters.ts";
 import type { ConnectorBlockKind } from "../../model/connector-starters.ts";
 
-const TITLE_BY_KIND: Record<ConnectorBlockKind, string> = {
-  setup: "Setup",
-  call: "Call",
-  teardown: "Teardown",
+/** A block's place in the run, so the numbers read as the order blocks run in. */
+const STEP_BY_KIND: Record<ConnectorBlockKind, number> = { setup: 1, call: 2, teardown: 3 };
+
+const PURPOSE_BY_KIND: Record<ConnectorBlockKind, string> = {
+  setup: "Creates test data before the run",
+  call: "Sends each message to your agent",
+  teardown: "Cleans up after the run",
 };
 
-const HELP_BY_KIND: Record<ConnectorBlockKind, string> = {
-  setup: "Runs once before the first turn. Return { state, secrets? }.",
-  call: "Runs every turn: send the message to your API and return { reply, state? }.",
-  teardown: "Runs once after the last turn, with the run's latest state.",
-};
+/** About six lines of code: enough to recognise a block, short enough to keep the drawer calm. */
+const PREVIEW_MAX_HEIGHT = "132px";
 
 type ConnectorBlockFieldProps = {
   kind: ConnectorBlockKind;
@@ -36,86 +37,114 @@ type ConnectorBlockFieldProps = {
 };
 
 /**
- * One block's code. The call block is always open; an optional block collapses to its title and
- * whether it is added, and opens on an error or once added.
+ * One block on one header row: its step, name and purpose, with its actions on the right. Call
+ * opens by default, a freshly added block opens, a saved optional one stays closed, and any block
+ * opens on an error. A block not added offers only its Add action.
  */
 export function ConnectorBlockField(props: ConnectorBlockFieldProps) {
-  return props.isOptional ? <OptionalBlockField {...props} /> : <CallBlockField {...props} />;
-}
-
-function CallBlockField({ kind, code, error, onEdit }: ConnectorBlockFieldProps) {
-  const title = TITLE_BY_KIND[kind];
+  const { kind, code, isOptional, onAdd } = props;
+  // The block's own state, so a freshly added block opens while a saved optional one stays closed.
+  const [openChoice, setOpenChoice] = useState(!isOptional);
+  if (isOptional && code === null) {
+    return (
+      <HStack gap={3} justify="space-between" data-testid={`connector-block-${kind}`}>
+        <BlockHeading kind={kind} />
+        <Button
+          size="xs"
+          variant="outline"
+          aria-label={`Add ${kind}`}
+          onClick={() => {
+            setOpenChoice(true);
+            onAdd();
+          }}
+        >
+          <Plus size={14} /> Add
+        </Button>
+      </HStack>
+    );
+  }
   return (
-    <Field.Root required invalid={Boolean(error)} data-testid={`connector-block-${kind}`}>
-      <Field.Label>{title}</Field.Label>
-      <Field.HelperText>{HELP_BY_KIND[kind]}</Field.HelperText>
-      <BlockCode kind={kind} code={code ?? ""} onEdit={onEdit} />
-      {error && <Field.ErrorText>{error}</Field.ErrorText>}
-    </Field.Root>
+    <AddedBlock {...props} code={code ?? ""} isOpen={openChoice} onOpenChange={setOpenChoice} />
   );
 }
 
-function OptionalBlockField({
+function BlockHeading({ kind }: { kind: ConnectorBlockKind }) {
+  return (
+    <HStack gap={2.5} minWidth={0} align="baseline">
+      <Text
+        as="span"
+        fontSize="xs"
+        color="fg.subtle"
+        fontVariantNumeric="tabular-nums"
+        width={3}
+        flexShrink={0}
+      >
+        {STEP_BY_KIND[kind]}
+      </Text>
+      <Text as="span" fontSize="sm" fontWeight="medium" flexShrink={0}>
+        {BLOCK_TITLE_BY_KIND[kind]}
+      </Text>
+      <Text as="span" fontSize="sm" color="fg.muted" truncate>
+        {PURPOSE_BY_KIND[kind]}
+      </Text>
+    </HStack>
+  );
+}
+
+function AddedBlock({
   kind,
   code,
+  isOptional,
   error,
-  onAdd,
   onRemove,
   onEdit,
-}: ConnectorBlockFieldProps) {
-  const [openChoice, setOpenChoice] = useState(false);
-  const isOpen = Boolean(error) || openChoice;
-  const title = TITLE_BY_KIND[kind];
-  const isAdded = code !== null;
+  isOpen: isOpenChoice,
+  onOpenChange,
+}: Omit<ConnectorBlockFieldProps, "code" | "onAdd"> & {
+  code: string;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const isOpen = Boolean(error) || isOpenChoice;
+  const title = BLOCK_TITLE_BY_KIND[kind];
 
   return (
     <Collapsible.Root
       open={isOpen}
-      onOpenChange={({ open }) => setOpenChoice(open)}
+      onOpenChange={({ open }) => onOpenChange(open)}
       data-testid={`connector-block-${kind}`}
     >
-      <HStack gap={2}>
-        <Collapsible.Trigger
-          display="flex"
-          alignItems="center"
-          gap={2}
-          flex={1}
-          cursor="pointer"
-          textAlign="start"
-        >
-          {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          <Text as="span" fontSize="sm" fontWeight="medium">
-            {title}
-          </Text>
-          <Badge size="sm" variant="subtle" colorPalette={isAdded ? "green" : "gray"}>
-            {isAdded ? "Added" : "Not added"}
-          </Badge>
-        </Collapsible.Trigger>
-        {!isAdded && (
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => {
-              setOpenChoice(true);
-              onAdd();
-            }}
-          >
-            <Plus size={14} /> Add {title.toLowerCase()}
+      <HStack gap={3} justify="space-between">
+        <BlockHeading kind={kind} />
+        <HStack gap={1} flexShrink={0}>
+          <Button size="xs" variant="outline" aria-label={`Edit ${kind} code`} onClick={onEdit}>
+            Edit
           </Button>
-        )}
+          {isOptional && (
+            <Button size="xs" variant="ghost" aria-label={`Remove ${kind}`} onClick={onRemove}>
+              Remove
+            </Button>
+          )}
+          <Collapsible.Trigger asChild>
+            <IconButton size="xs" variant="ghost" aria-label={`${title} code`}>
+              {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            </IconButton>
+          </Collapsible.Trigger>
+        </HStack>
       </HStack>
       <Collapsible.Content>
-        <VStack align="stretch" gap={2} paddingTop={2}>
-          <Text fontSize="sm" color="fg.muted">
-            {HELP_BY_KIND[kind]}
-          </Text>
-          {isAdded && (
-            <BlockCode kind={kind} code={code} onEdit={onEdit}>
-              <Button size="xs" variant="ghost" onClick={onRemove}>
-                <Trash2 size={14} /> Remove {title.toLowerCase()}
-              </Button>
-            </BlockCode>
-          )}
+        <VStack align="stretch" gap={2} paddingTop={2} paddingStart={5}>
+          <Box minWidth={0}>
+            <CodePreview
+              code={code}
+              language="python"
+              filename={`${kind}.py`}
+              lineNumbers
+              compact
+              wrap={false}
+              maxHeight={PREVIEW_MAX_HEIGHT}
+            />
+          </Box>
           {error && (
             <Text fontSize="sm" color="fg.error" role="alert">
               {error}
@@ -124,30 +153,5 @@ function OptionalBlockField({
         </VStack>
       </Collapsible.Content>
     </Collapsible.Root>
-  );
-}
-
-/** A block's code preview and the control that opens its editor, with any extra controls. */
-function BlockCode({
-  kind,
-  code,
-  onEdit,
-  children,
-}: {
-  kind: ConnectorBlockKind;
-  code: string;
-  onEdit: () => void;
-  children?: ReactNode;
-}) {
-  return (
-    <VStack align="stretch" gap={2} width="full">
-      <CodePreview code={code} language="python" filename={`${kind}.py`} lineNumbers compact />
-      <HStack gap={2}>
-        <Button size="xs" variant="outline" onClick={onEdit}>
-          Edit {TITLE_BY_KIND[kind].toLowerCase()} code
-        </Button>
-        {children}
-      </HStack>
-    </VStack>
   );
 }

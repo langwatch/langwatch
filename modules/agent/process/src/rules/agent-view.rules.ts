@@ -11,6 +11,7 @@ import {
   type ConnectedParameterDefinition,
   type ConnectorFixtureType,
   type InputSchemaDocument,
+  type RegisteredInputSchema,
   type WorkflowAgentConfig,
   readConnectorFixtureTypes,
   registeredInputSchemaOf,
@@ -25,14 +26,39 @@ import {
 type StoredAgent = { type?: AgentType | null; config: unknown };
 
 /**
- * Every input an agent declares, as one schema (ADR-226): a connected agent's as its code
- * registered it, else its run parameters and a connector's fixture types. Runs still read those.
+ * Every input an agent declares, as one schema (ADR-226): a connected agent's or a typed
+ * connector's as its code declares it, else its run parameters and a connector's fixture types.
  * @see modules/agent/specs/agent-input-schema.feature
  */
 export function readAgentInputSchema(agent: StoredAgent): InputSchemaDocument {
-  if (agent.type !== "connected") return declaredInputSchema(agent);
-  const registered = registeredInputSchemaOf(agent.config);
-  return registered.registered ? registered.schema : declaredInputSchema(agent);
+  const fromCode = codeInputSchemaOf(agent);
+  return fromCode.registered ? fromCode.schema : declaredInputSchema(agent);
+}
+
+/** What the SDK registered, or what a connector's typed blocks derived on save. */
+function codeInputSchemaOf(agent: StoredAgent): RegisteredInputSchema {
+  if (agent.type !== "connected" && agent.type !== "connector") return { registered: false };
+  return registeredInputSchemaOf(agent.config);
+}
+
+function typedConnectorSchemaOf(agent: StoredAgent): RegisteredInputSchema {
+  return agent.type === "connector" ? codeInputSchemaOf(agent) : { registered: false };
+}
+
+/**
+ * A typed connector's inputs as a run reads them: names, types, options and required, never a
+ * default, since only the block's code fills what a scenario leaves out (ADR-226).
+ */
+function typedConnectorParameters(schema: InputSchemaDocument): ConnectedParameterDefinition[] {
+  const scalars = new Map(
+    inputSchemaParameters(schema as AgentInputSchema).map(
+      ({ defaultValue: _codeDefault, ...definition }) => [definition.name, definition],
+    ),
+  );
+  const required = new Set(schema.required ?? []);
+  return Object.keys(schema.properties).map(
+    (name) => scalars.get(name) ?? { name, ...(required.has(name) ? { required: true } : {}) },
+  );
 }
 
 /** Today's declarations as one input schema, whatever the agent registered. */
@@ -45,6 +71,8 @@ function declaredInputSchema(agent: StoredAgent): AgentInputSchema {
 
 /** The run parameters an agent declares, read through its input schema. */
 export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
+  const typed = typedConnectorSchemaOf(agent);
+  if (typed.registered) return typedConnectorParameters(typed.schema);
   return inputSchemaParameters(declaredInputSchema(agent));
 }
 
@@ -78,6 +106,7 @@ function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition
  * entry, a repeated name or one its run parameters also declare is dropped. Other kinds have none.
  */
 export function declaredAgentFixtureTypes(agent: StoredAgent): ConnectorFixtureType[] {
+  if (typedConnectorSchemaOf(agent).registered) return [];
   return inputSchemaFixtureTypes(declaredInputSchema(agent));
 }
 

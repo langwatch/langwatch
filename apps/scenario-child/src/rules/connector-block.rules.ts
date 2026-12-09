@@ -144,6 +144,40 @@ export function connectorCodeTimeoutMs(budgetMs: number): number {
 }
 
 /**
+ * After a block's code, so its lines hold: a first `__call__` class taking parameters after `input`
+ * is swapped in place for the SDK's typed block, which validates `input["params"]` into keywords
+ * (ADR-226). Others run as written, SDK unimported. sdks/python's test_connector_block runs this.
+ */
+export const TYPED_BLOCK_SUFFIX = `
+
+def _langwatch_typed_block(scope):
+    import inspect
+
+    for name, value in list(scope.items()):
+        call = value.__dict__.get("__call__") if inspect.isclass(value) else None
+        if not callable(call):
+            continue
+        try:
+            taken = list(inspect.signature(call).parameters.values())[2:]
+        except (TypeError, ValueError):
+            return
+        if any(p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD) for p in taken):
+            from langwatch.agent._connector_block import typed_block
+
+            scope[name] = typed_block(value)
+        return
+
+
+_langwatch_typed_block(globals())
+del _langwatch_typed_block
+`;
+
+/** A block's code as the code runner gets it: as written, then the typed-block check. */
+export function connectorBlockCode(code: string): string {
+  return `${code}${TYPED_BLOCK_SUFFIX}`;
+}
+
+/**
  * The `entry -> code -> end` workflow one block runs as, the shape a code agent's turn uses.
  * The secrets ride `workflow.secrets`, which the engine redacts from what it reports.
  */
@@ -200,7 +234,7 @@ export function connectorBlockWorkflow({
           inputs: [{ ...inputField, value: input }],
           outputs: [],
           parameters: [
-            { identifier: "code", type: "code", value: block.code },
+            { identifier: "code", type: "code", value: connectorBlockCode(block.code) },
             { identifier: "timeout_ms", type: "int", value: codeTimeoutMs },
           ],
           cls: "Code",

@@ -156,6 +156,7 @@ class ParameterConflict(ValueError):
             "one value per name, so they must declare it alike"
         )
         self.parameter = parameter
+        self.reason = reason
 
 
 def coerce_state(value: Any) -> dict[str, Any] | None:

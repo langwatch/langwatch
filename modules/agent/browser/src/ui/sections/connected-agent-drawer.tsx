@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import type { ConnectedAgentBrowser } from "../../model/agent-client.ts";
 import { presenceLabel, scopeOf, sdkLabel } from "../../model/connected-agent-rows.ts";
 import { InputSchemaParameters } from "../blocks/input-schema-parameters.tsx";
+import { SectionTitle } from "../elements/section-title.tsx";
 import { AgentTestPanel } from "./agent-test-panel.tsx";
 
 export interface ConnectedAgentDrawerProps {
@@ -151,13 +152,5 @@ function InstancesTable({ agent }: { agent: ConnectedAgentBrowser }) {
         </ListTable>
       )}
     </VStack>
-  );
-}
-
-function SectionTitle({ title }: { title: string }) {
-  return (
-    <Text fontSize="sm" fontWeight="medium">
-      {title}
-    </Text>
   );
 }
