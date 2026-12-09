@@ -3,6 +3,7 @@
  * counts nothing at all (dashboards-v2 AC200, AC200m).
  */
 
+import { canFollowSources, PRESENCE_QUERY } from "@langwatch/analytics-catalogue";
 import {
   DEFAULT_WIDGET_SOURCES,
   effectiveSources,
@@ -11,8 +12,6 @@ import {
   type TraceSource,
 } from "@langwatch/analytics-contract";
 import { type DashboardWidgetQuery } from "@langwatch/analytics-contract/dashboard-widget-definition";
-
-import { canFollowSources, PRESENCE_QUERY } from "./sources-parameter.ts";
 
 type Sourced = Pick<DashboardWidgetQuery, "name" | "sources" | "sql">;
 

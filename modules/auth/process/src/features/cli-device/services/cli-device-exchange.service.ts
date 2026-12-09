@@ -4,7 +4,11 @@
  */
 
 import type { clientInfoSchema } from "@langwatch/auth-contract";
-import { CliDeviceFlowRefusedError, exchangeRequestSchema } from "@langwatch/auth-contract";
+import {
+  AccountUnderReviewError,
+  CliDeviceFlowRefusedError,
+  exchangeRequestSchema,
+} from "@langwatch/auth-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import type { z } from "zod";
@@ -167,6 +171,7 @@ async function exchange({
 
   const record = await redeemableRecord({ flow, deviceCode: device_code });
   const { user, organization } = await activeMemberOf({ flow, record, deviceCode: device_code });
+  await assertMayMintKey({ flow, record, userId: user.id });
 
   const endpoint = controlPlaneBaseUrlOf(flow);
 
@@ -203,6 +208,27 @@ async function exchange({
     endpoint,
     clientInfo: parsed.data.client_info,
   });
+}
+
+/**
+ * A login that mints an API key is held while its account waits on sign-up review, as the door
+ * holds a route marked `mintsCredential` (ADR-223 decision 3). Nothing was handed out, so the claim
+ * goes back and the code stays redeemable once the review is accepted.
+ */
+async function assertMayMintKey({
+  flow,
+  record,
+  userId,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  record: CliDeviceCodeRecord;
+  userId: string;
+}): Promise<void> {
+  const mintsKey = record.key_selection !== undefined || (record.reach && record.login_plan);
+  if (!mintsKey || (record.credential_type ?? "device_session") === "project_api_key") return;
+  if (!(await flow.directory().isHeldForReview({ userId }))) return;
+  await flow.sessions().releaseExchangeClaim(record.device_code);
+  throw new AccountUnderReviewError();
 }
 
 /** A login in one organization, the flow older CLIs ask for: one key, one session. */

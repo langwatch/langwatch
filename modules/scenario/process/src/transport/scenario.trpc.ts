@@ -152,6 +152,8 @@ export const scenarioTrpcTransport: TrpcRouterDeclaration<ScenarioApi, typeof sc
 
     // -- running one -----------------------------------------------------------
     .procedure("run")
+    .spends()
+    .runsCode()
     .withPermission("scenarios:manage")
     .handle(({ app, input, actor }) =>
       app.launchRun({ ...input, actor: { id: actor.id, label: "user" } }),
@@ -340,6 +342,7 @@ export const scenarioTrpcTransport: TrpcRouterDeclaration<ScenarioApi, typeof sc
 
     // -- "Talk to it": main's voice-session doors ---------------------------------
     .procedure("mintVoiceSession")
+    .spends()
     .serviceAuthorized(voiceSessionAuthorization)
     .handle(({ app, input, actor }) => app.mintVoiceSession({ ...input, userId: actor.id }))
 
@@ -349,12 +352,16 @@ export const scenarioTrpcTransport: TrpcRouterDeclaration<ScenarioApi, typeof sc
 
     // -- "Test agent": main's agents.testTurn and agents.testRun -------------------
     .procedure("testAgentTurn")
+    .spends()
+    .runsCode()
     .withPermission("evaluations:manage")
     .handle(({ app, input: { id, ...turn }, actor }) =>
       app.testAgentTurn({ ...turn, agentId: id, actor: { id: actor.id, label: "user" } }),
     )
 
     .procedure("testAgentRun")
+    .spends()
+    .runsCode()
     .withPermission("scenarios:create")
     .handle(({ app, input, actor }) =>
       app.testAgentRun({ ...input, actor: { id: actor.id, label: "user" } }),
@@ -362,6 +369,8 @@ export const scenarioTrpcTransport: TrpcRouterDeclaration<ScenarioApi, typeof sc
 
     // -- main's httpProxy.execute: the HTTP agent editor's and studio node's test call --
     .procedure("testHttpAgent")
+    .runsCode()
+    .sendsToUrl({ when: () => true })
     .withPermission("evaluations:manage")
     .handle(({ input, app, actor }) => app.testHttpAgent({ ...input, actorId: actor.id }))
     .build();

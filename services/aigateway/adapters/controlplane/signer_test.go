@@ -62,3 +62,37 @@ func TestSign_DeterministicMAC(t *testing.T) {
 	assert.NotEmpty(t, sig1)
 	assert.NotEmpty(t, sig2)
 }
+
+// The same vector is checked by packages/process/src/__tests__/gateway-internal-signature.unit.test.ts.
+func TestSignatureV2_MatchesTheSharedVector(t *testing.T) {
+	got := signatureV2([]byte("vector-secret-0123456789abcdef0123456789"), signedCallV2{
+		method: "POST", path: "/api/internal/gateway/codex/refresh", rawQuery: "organization_id=org-1&since=0",
+		ts: "1765000000", nonce: "00112233445566778899aabbccddeeff", body: []byte(`{"provider_row_id":"mp_1"}`),
+	})
+	assert.Equal(t, "09796b17d33ff503690ee984f479afdf986fe266c957e44edd9c5248b21a9173", got)
+}
+
+// @scenario "the gateway signs each call with a v2 signature over the query and a fresh nonce"
+func TestSign_AddsAV2SignatureOverTheQueryAndAFreshNonce(t *testing.T) {
+	s, err := NewSigner("vector-secret-0123456789abcdef0123456789", "node-1")
+	require.NoError(t, err)
+	sign := func() *http.Request {
+		req, err := http.NewRequest(http.MethodGet, "http://localhost/api/internal/gateway/changes?organization_id=org-1&since=0", nil)
+		require.NoError(t, err)
+		s.Sign(req, nil)
+		return req
+	}
+
+	first, second := sign(), sign()
+
+	assert.NotEmpty(t, first.Header.Get("X-LangWatch-Gateway-Signature"), "v1 stays for older control planes")
+	nonce := first.Header.Get("X-LangWatch-Gateway-Nonce")
+	assert.Regexp(t, `^[0-9a-f]{32}$`, nonce)
+	assert.NotEqual(t, nonce, second.Header.Get("X-LangWatch-Gateway-Nonce"))
+	assert.Equal(t,
+		signatureV2([]byte("vector-secret-0123456789abcdef0123456789"), signedCallV2{
+			method: http.MethodGet, path: "/api/internal/gateway/changes", rawQuery: "organization_id=org-1&since=0",
+			ts: first.Header.Get("X-LangWatch-Gateway-Timestamp"), nonce: nonce,
+		}),
+		first.Header.Get("X-LangWatch-Gateway-Signature-V2"))
+}

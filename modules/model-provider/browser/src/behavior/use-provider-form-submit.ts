@@ -158,13 +158,15 @@ function modelImportToast({
   };
 }
 
+/** The save refusals about the base URL: the policy refused it, or it is not an http(s) URL. */
+const BASE_URL_REFUSALS = new Set(["endpoint_not_allowed", "endpoint_invalid_url"]);
+
 /** A save refused for its base URL or a missing key belongs beside the credential fields. */
 function isCredentialRefusal(error: unknown): boolean {
   const handled = readHandledError(error);
   if (handled?.code === "model_provider_credentials_required") return true;
-  return (
-    handled?.code === "model_provider_invalid" && handled.meta?.reason === "endpoint_not_allowed"
-  );
+  if (handled?.code !== "model_provider_invalid") return false;
+  return BASE_URL_REFUSALS.has(String(handled.meta?.reason));
 }
 
 /** A credential refusal is shown beside the credential fields; anything else is a toast. */

@@ -158,6 +158,87 @@ describe("classifyEventLogRowRetention", () => {
     );
   });
 
+  describe("given an owner's erased and failed facts of traces deleted forever", () => {
+    /** @scenario "An erasure's facts outlive the project's retention, whichever module recorded them" */
+    it.each([
+      ["trace_erasure", "lw.trace_erasure.traces_erased", "lw.trace_erasure.failed"],
+      [
+        "evaluation_lifecycle",
+        "lw.evaluation.trace_rows_erased",
+        "lw.evaluation.trace_rows_erase_failed",
+      ],
+      [
+        "experiment_trace_erasure",
+        "lw.experiment.trace_rows_erased",
+        "lw.experiment.trace_rows_erase_failed",
+      ],
+      ["annotation", "lw.annotation.trace_rows_erased", "lw.annotation.trace_rows_erase_failed"],
+      [
+        "data_retention_project",
+        "lw.data_retention.trace_rows_erased",
+        "lw.data_retention.trace_rows_erase_failed",
+      ],
+      [
+        "analytics_trace_erasure",
+        "lw.analytics.trace_rows_erased",
+        "lw.analytics.trace_rows_erase_failed",
+      ],
+      [
+        "instant_eval_trace_erasure",
+        "lw.instant_eval.trace_rows_erased",
+        "lw.instant_eval.trace_rows_erase_failed",
+      ],
+      ["log_trace_erasure", "lw.log.trace_rows_erased", "lw.log.trace_rows_erase_failed"],
+      [
+        "coding_agent_trace_erasure",
+        "lw.coding_agent.trace_rows_erased",
+        "lw.coding_agent.trace_rows_erase_failed",
+      ],
+      [
+        "scenario_trace_erasure",
+        "lw.scenario.trace_rows_erased",
+        "lw.scenario.trace_rows_erase_failed",
+      ],
+      [
+        "governance_trace_erasure",
+        "lw.governance.trace_rows_erased",
+        "lw.governance.trace_rows_erase_failed",
+      ],
+      [
+        "automation_trace_erasure",
+        "lw.automation.trace_rows_erased",
+        "lw.automation.trace_rows_erase_failed",
+      ],
+      [
+        "gateway_trace_erasure",
+        "lw.gateway.trace_rows_erased",
+        "lw.gateway.trace_rows_erase_failed",
+      ],
+      [
+        "webhook_trace_erasure",
+        "lw.webhook.trace_rows_erased",
+        "lw.webhook.trace_rows_erase_failed",
+      ],
+    ])("keeps both of %s forever", (aggregateType, erased, failed) => {
+      for (const eventType of [erased, failed]) {
+        expect(
+          classifyEventLogRowRetention({ AggregateType: aggregateType, EventType: eventType }),
+          eventType,
+        ).toBe("indefinite");
+      }
+    });
+  });
+
+  /** @scenario "Customer telemetry event families remain policy-bound" */
+  it("ages the runs an erasure found with the experiments category", () => {
+    expect(
+      classifyEventLogRowRetention({
+        AggregateType: "experiment_trace_erasure",
+        EventType: "lw.experiment.trace_runs_found",
+      }),
+    ).toBe("experiments");
+  });
+
   /** @scenario "An aggregate type the policy does not list is retained indefinitely" */
   it("keeps an aggregate type it does not recognise forever", () => {
     expect(

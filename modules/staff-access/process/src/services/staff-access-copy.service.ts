@@ -40,6 +40,7 @@ import type {
   StaffAccessRequestRepository,
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
+import { customerAuditAddress } from "../rules/staff-access-audit-address.rules.ts";
 import {
   auditedPlan,
   COPY_SOURCE_SCOPES,
@@ -48,6 +49,7 @@ import {
   holdsScopes,
 } from "../rules/staff-access-copy.rules.ts";
 import { hasPassed, parseToken, secretMatches } from "../rules/staff-access.rules.ts";
+import type { StaffAccessAvailabilityService } from "./staff-access-availability.service.ts";
 import { StaffAccessCopyRunService } from "./staff-access-copy-run.service.ts";
 import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 
@@ -68,9 +70,10 @@ type CopyDeps = Readonly<{
   events: StaffAccessEventRepository;
   ledger: StaffAccessCopyLedgerRepository;
   ops: Pick<OpsApi, "listPlatformOperators">;
+  availability: Pick<StaffAccessAvailabilityService, "isOpen">;
   organizations: Pick<OrganizationApi, "findProvisioningSummary" | "listTeams">;
   projects: Pick<ProjectApi, "listByOrganization" | "findById" | "createInOrganization">;
-  evaluators: Pick<EvaluatorApi, "getAll" | "create">;
+  evaluators: Pick<EvaluatorApi, "getAll" | "create" | "getById">;
   monitors: Pick<MonitorApi, "list" | "create">;
   prompts: Pick<PromptApi, "getAllPrompts" | "getAllVersions" | "createPrompt" | "updatePrompt">;
   datasets: Pick<DatasetApi, "findDatasetSummaries" | "copyDataset">;
@@ -211,7 +214,10 @@ export class StaffAccessCopyService {
     };
   }
 
-  /** Rereads both approvals: a revoke, kill switch or lapse on either side stops the copy. */
+  /**
+   * What the door asks on every request (ADR-202), asked before each item: both approvals live,
+   * the surface open, the approving operator still one. A check that cannot be read stops it too.
+   */
   private async stopReason({
     source,
     target,
@@ -219,14 +225,35 @@ export class StaffAccessCopyService {
     source: Side;
     target: Side;
   }): Promise<string | null> {
-    const at = this.deps.now();
-    for (const [side, reason] of [
-      [source, "source_approval_ended"],
-      [target, "target_approval_ended"],
-    ] as const) {
-      const [row] = await this.deps.requests.findById({ id: side.row.id });
-      if (!row || !isLive({ row, at })) return reason;
+    try {
+      return await this.endedReason({ source, target });
+    } catch (error) {
+      logger.error(
+        { error, sourceApproval: source.row.id, targetApproval: target.row.id },
+        "a running copy could not check that it may go on",
+      );
+      return "liveness_unreadable";
     }
+  }
+
+  private async endedReason({
+    source,
+    target,
+  }: {
+    source: Side;
+    target: Side;
+  }): Promise<string | null> {
+    const [sourceRow] = await this.deps.requests.findById({ id: source.row.id });
+    const [targetRow] = await this.deps.requests.findById({ id: target.row.id });
+    const open = await this.deps.availability.isOpen();
+    const operators = await this.deps.ops.listPlatformOperators();
+    // Taken after every read, so an approval that lapsed during them counts as lapsed.
+    const at = this.deps.now();
+    if (!sourceRow || !isLive({ row: sourceRow, at })) return "source_approval_ended";
+    if (!targetRow || !isLive({ row: targetRow, at })) return "target_approval_ended";
+    if (!open) return "access_unavailable";
+    const approver = source.row.ownerUserId;
+    if (!operators.some((operator) => operator.userId === approver)) return "operator_lost";
     return null;
   }
 
@@ -321,7 +348,7 @@ export class StaffAccessCopyService {
         action,
         targetKind: "staffAccess",
         targetId: side.row.id,
-        ...(bearer.ipAddress ? { ipAddress: bearer.ipAddress } : {}),
+        ...customerAuditAddress({ address: bearer.ipAddress }),
         ...(bearer.userAgent ? { userAgent: bearer.userAgent } : {}),
         metadata: {
           principal: STAFF_ACCESS_PRINCIPAL,
