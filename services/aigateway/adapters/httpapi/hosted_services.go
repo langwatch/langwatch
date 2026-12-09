@@ -120,11 +120,22 @@ type readCall struct {
 func answerHostedModelsCall(deps RouterDeps, op domain.HostedServiceOperation, c readCall) {
 	ctx := c.r.Context()
 	answer, err := deps.App.CallHostedService(ctx, c.bundle, app.HostedCall{
-		Operation: op, Body: c.body, IdempotencyKey: c.r.Header.Get("Idempotency-Key"),
+		Operation: op, Body: c.body, IdempotencyKey: idempotencyKey(c.r),
 	})
 	if err != nil {
 		writeError(deps.Logger, c.w, ctx, err)
 		return
 	}
 	writeHostedAnswer(c.w, answer)
+}
+
+// idempotencyKey is the first nonempty Idempotency-Key the call carried: a
+// repeated header with an empty first value must not hide a real key.
+func idempotencyKey(r *http.Request) string {
+	for _, v := range r.Header.Values("Idempotency-Key") {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
