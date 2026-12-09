@@ -8769,8 +8769,9 @@ model SignUpReview {
 }
 
 /// One person's card in #new-signups (ADR-228): the state it is drawn from, each event's personal
-/// details, and its Slack message. Found by its inbox; swept at 90 days, deleted on erasure.
-/// Platform-wide. Owned by the organization module.
+/// details, and its Slack message. Found by its inbox; swept at 90 days. Erasure tombstones the
+/// row (no address, details or state left); what stays in Slack follows ADR-228's own cleanup
+/// rules, not this row's. Platform-wide. Owned by the organization module.
 model SignUpCard {
   /// A random id, the card's aggregate id in the event log: nothing links it to a person once
   /// this row is erased.
