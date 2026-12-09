@@ -2,6 +2,7 @@ import {
   MASKED_KEY_PLACEHOLDER,
   findModelProviderDefinition,
   ModelProviderInvalidError,
+  ProviderEndpointRefusedError,
   ProviderKeyMissingError,
   type ModelProviderCredentialVerdict,
   type ModelProviderApi,
@@ -19,6 +20,7 @@ import {
   providerDefaultBaseUrls,
 } from "../../../rules/model-provider-probe-targets.rules.ts";
 import { refused, unchecked } from "../../../rules/model-provider-probe-upstream.rules.ts";
+import { isUnpinnableBoundEndpoint } from "../../../rules/private-endpoint-providers.rules.ts";
 import { buildProbeCandidates, runProbeChain } from "./model-provider-probe-chain.service.ts";
 import type { ModelProviderEgress } from "./ssrf-model-provider-egress.service.ts";
 
@@ -320,6 +322,9 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
 
     const apiKey = customKeys[apiKeyField]?.trim() ?? "";
     const baseUrl = endpointField ? (customKeys[endpointField]?.trim() ?? "") : "";
+    if (isUnpinnableBoundEndpoint({ provider, endpoint: baseUrl, privateEndpoints })) {
+      return refused(new ProviderEndpointRefusedError({ provider }).serialize());
+    }
 
     // Get auth strategy (default to bearer) and base URL
     const authStrategy = PROVIDER_AUTH_OVERRIDES[provider] ?? "bearer";
@@ -413,6 +418,10 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
     const endpointField = findModelProviderDefinition(input.provider)?.endpointKey;
     const endpoint = endpointField ? input.customKeys[endpointField] : undefined;
     if (typeof endpoint !== "string" || endpoint.trim() === "") return;
+    const { provider, privateEndpoints } = input;
+    if (isUnpinnableBoundEndpoint({ provider, endpoint: endpoint.trim(), privateEndpoints })) {
+      throw new ModelProviderInvalidError("The endpoint is not allowed", "endpoint_not_allowed");
+    }
 
     const destination = { privateEndpoints: input.privateEndpoints };
     await this.egress.assertDestination(endpoint.trim(), destination).catch((error: unknown) => {

@@ -1236,6 +1236,41 @@ describe("given a check that never reached the provider", () => {
     });
   });
 
+  describe("given an Azure endpoint whose host the organization bound (ADR-203)", () => {
+    const binding = { hostname: "llm.internal.acme.test", addresses: ["10.20.1.21"], port: 443 };
+    const azureKeys = {
+      AZURE_OPENAI_API_KEY: "azure-key",
+      AZURE_OPENAI_ENDPOINT: "https://llm.internal.acme.test",
+    };
+
+    /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
+    it("refuses the probe before any request reaches the private endpoint", async () => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "azure",
+        customKeys: azureKeys,
+        model: "D",
+        egress,
+        privateEndpoints: [binding],
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
+    it("refuses saving the endpoint", async () => {
+      const probe = HttpModelProviderCredentialProbeService.create({ egress });
+
+      await expect(
+        probe.assertEndpointAllowed({
+          provider: "azure",
+          customKeys: azureKeys,
+          privateEndpoints: [binding],
+        }),
+      ).rejects.toMatchObject({ meta: { reason: "endpoint_not_allowed" } });
+    });
+  });
+
   describe("given a base URL the outbound policy refuses", () => {
     // The real fence, not the stand-in: the refusal has to be recognised by the type the
     // validator actually throws. Both URLs are refused before any DNS lookup.

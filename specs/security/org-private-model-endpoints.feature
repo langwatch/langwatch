@@ -414,6 +414,13 @@ Feature: Private model endpoints for one organization
 
   Rule: Paths that do not honour bindings yet
 
+    @unit
+    Scenario: Test Connection and save refuse an Azure endpoint whose host is bound
+      Given "acme-prod" has bound "llm.internal.acme.test"
+      When a manager tests or saves an Azure OpenAI provider whose endpoint host is "llm.internal.acme.test"
+      Then the endpoint is refused before any request is sent
+      And the call never reaches the private endpoint
+
     @unimplemented
     Scenario Outline: <path> does not honour bindings yet
       Given "acme-prod" has a provider whose endpoint host "llm.internal.acme.test" is bound

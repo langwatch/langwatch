@@ -108,13 +108,14 @@ export class ModelProviderConnectionPingService {
     projectId: string;
     privateEndpoints: readonly PrivateEndpointBindingWire[] | undefined;
   }): Promise<ModelProviderPingReply> {
+    // nlpgo takes bindings only in an envelope signed for this project (ADR-203). Outside the
+    // catch: a deployment that cannot sign refuses by name, not as an unreachable provider.
+    const privateEndpointsHeaders =
+      privateEndpoints && privateEndpoints.length > 0
+        ? await this.options.privateEndpoints?.headersForProject({ projectId })
+        : undefined;
     try {
       const parameters = await this.options.execution.prepareRow({ id: row.id, model, projectId });
-      // nlpgo takes bindings only in an envelope signed for this project (ADR-203).
-      const privateEndpointsHeaders =
-        privateEndpoints && privateEndpoints.length > 0
-          ? await this.options.privateEndpoints?.headersForProject({ projectId })
-          : undefined;
       return await this.options.channel.ping({
         providerKey: row.provider,
         model: `${row.provider}/${model}`,
