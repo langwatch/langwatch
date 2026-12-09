@@ -6453,42 +6453,49 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 
 ## Error codes
 
-| `code`                           | HTTP | Cause                                                                                                                                                      | What the caller does                                                                            |
-| -------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `invalid_api_key`                | 401  | The presented credential matches no virtual key.                                                                                                           | Check the key in `Authorization`, `X-Api-Key`, `X-Goog-Api-Key` or `Xi-Api-Key`.                |
-| `virtual_key_revoked`            | 403  | The key was revoked. Revocation is one way.                                                                                                                | Mint a new key.                                                                                 |
-| `virtual_key_disabled`           | 403  | The key was disabled. The secret is intact.                                                                                                                | Ask an administrator to enable it.                                                              |
-| `virtual_key_expired`            | 403  | The key's expiration date has passed.                                                                                                                      | Extend the expiration date, or create a new key.                                                |
-| `budget_exceeded`                | 402  | A budget that applies to this request is over its limit.                                                                                                   | Raise the limit named in `meta`, or wait for the window to roll over.                           |
-| `rate_limited`                   | 429  | The key is over its requests-per-minute or requests-per-day ceiling.                                                                                       | Back off and retry.                                                                             |
-| `realtime_session_limit`         | 429  | The key already holds its maximum of open realtime voice sessions.                                                                                         | Retry when a call ends.                                                                         |
-| `guardrail_blocked`              | 403  | A pre-call or post-call guardrail returned `block`.                                                                                                        | Change the content, or change the guardrail on the key.                                         |
-| `guardrail_upstream_unavailable` | 503  | A guardrail evaluator could not be reached, and the key fails closed.                                                                                      | Retry, or set the key's guardrails to fail open.                                                |
-| `policy_violation`               | 403  | The request content matched a deny rule in the key's policy rules.                                                                                         | Change the request, or change the policy rule.                                                  |
-| `model_not_allowed`              | 400  | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain.                           | Send a model the key allows, or widen the key.                                                  |
-| `model_provider_not_bound`       | 400  | The request names a provider the key holds no credential for.                                                                                              | Bind that provider to the key, or send the model to a provider the key holds.                   |
-| `model_not_recognized`           | 400  | No provider on the key declares the model, its name matches no vendor prefix, and the key holds more than one provider.                                    | Send the model as `provider/model`.                                                             |
-| `missing_model`                  | 400  | The request names no model. `meta.request_type` says where the endpoint expects one.                                                                       | Add the model to the request.                                                                   |
-| `unsupported_parameter`          | 400  | The target lane cannot honor a parameter, or `drop_tuning_params` is `false` and the lane has no mapping for it.                                           | Remove the parameter, or allow the drop.                                                        |
-| `end_user_required`              | 400  | A per-end-user budget is active on the key and the request carried no end-user id.                                                                         | Send the `user` body field or the `X-LangWatch-End-User-Id` header, then retry.                 |
-| `no_provider_configured`         | 400  | The key's bundle carries no provider credential at all.                                                                                                    | Configure a model provider for the organization.                                                |
-| `provider_credential_invalid`    | 400  | The stored credential cannot produce an authenticated call, so the request never left LangWatch.                                                           | Re-save the credential in Settings, Model Providers. Retrying does not clear it.                |
-| `provider_config_invalid`        | 400  | The provider slot cannot serve this request: no key declares the model, a deployment mapping is missing, or the provider does not implement the operation. | Add the model or the deployment mapping to the provider.                                        |
-| `provider_credential_rejected`   | 401  | The provider received the credential and refused it.                                                                                                       | Check the key or service account is not revoked, expired, or short of permission for the model. |
-| `bad_request`                    | 400  | The request body or a required part failed validation.                                                                                                     | Read `message` for the field, and send the request again.                                       |
-| `payload_too_large`              | 413  | The body is over the server's maximum request size. It is rejected at the edge, before auth and before any provider call.                                  | Send a smaller body.                                                                            |
-| `not_found`                      | 404  | The resource the request named does not exist.                                                                                                             | Check the path.                                                                                 |
-| `provider_error`                 | 502  | An upstream provider failed and no credential in the chain answered.                                                                                       | Retry with backoff, then check the provider's status page.                                      |
-| `provider_timeout`               | 504  | The provider accepted the request and did not answer in time.                                                                                              | Retry with backoff.                                                                             |
-| `provider_connection_failed`     | 502  | The provider's address did not answer, so the request never reached it.                                                                                    | Retry. Check a custom base URL is correct and reachable.                                        |
-| `chain_exhausted`                | 502  | Every credential in the fallback chain failed.                                                                                                             | Retry, then check the providers on the key.                                                     |
-| `circuit_open`                   | 503  | Repeated upstream failures opened the credential's circuit breaker, so the gateway declined to dial the provider.                                          | Retry after the cooldown. Answered 4xx responses never open the breaker.                        |
-| `codex_session_expired`          | 401  | The codex provider's OpenAI sign-in is dead.                                                                                                               | Sign in with OpenAI again on the model provider.                                                |
-| `request_abandoned`              | 499  | The caller disconnected, or its deadline expired before the provider answered.                                                                             | Send the request again if you still need the answer.                                            |
-| `auth_upstream_unavailable`      | 503  | The gateway could not reach the LangWatch control plane to resolve the key.                                                                                | Retry.                                                                                          |
-| `realtime_registry_unavailable`  | 503  | The control plane could not record a realtime voice session, so the gateway did not mint a session.                                                        | Retry.                                                                                          |
-| `voice_broker_unavailable`       | 503  | The gateway instance is at its limit of supervised voice calls, or is shutting down. No call was created.                                                  | Retry after the `Retry-After` header.                                                           |
-| `internal_error`                 | 500  | An unclassified gateway failure.                                                                                                                           | Retry, and quote `trace_id` in a support ticket.                                                |
+| `code`                           | HTTP | Cause                                                                                                                                                                                                                                                                                                                | What the caller does                                                                            |
+| -------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `invalid_api_key`                | 401  | The presented credential matches no virtual key or LangWatch API key, or a LangWatch API key's organization has LangWatch models off.                                                                                                                                                                                | Check the key in `Authorization`, `X-Api-Key`, `X-Goog-Api-Key` or `Xi-Api-Key`.                |
+| `permission_denied`              | 403  | A LangWatch API key does not hold `models:call`, or it is a legacy project key.                                                                                                                                                                                                                                      | Use a key that holds `models:call`. See [RBAC](/ai-gateway/rbac).                               |
+| `project_required`               | 400  | A LangWatch API key reaches more than one project: a team, organization or multi-project key.                                                                                                                                                                                                                        | Use a key bound to one project.                                                                 |
+| `virtual_key_revoked`            | 403  | The key was revoked. Revocation is one way.                                                                                                                                                                                                                                                                          | Mint a new key.                                                                                 |
+| `virtual_key_disabled`           | 403  | The key was disabled. The secret is intact.                                                                                                                                                                                                                                                                          | Ask an administrator to enable it.                                                              |
+| `virtual_key_expired`            | 403  | The key's expiration date has passed.                                                                                                                                                                                                                                                                                | Extend the expiration date, or create a new key.                                                |
+| `budget_exceeded`                | 402  | A budget that applies to this request is over its limit. On [System One](/ai-gateway/api/systemone) with a LangWatch API key, also when the organization used its free LangWatch models allowance.                                                                                                                   | Raise the limit named in `meta`, or wait for the window to roll over.                           |
+| `rate_limited`                   | 429  | The key is over its requests-per-minute or requests-per-day ceiling. On System One with a LangWatch API key, also when LangWatch models are busy.                                                                                                                                                                    | Back off and retry.                                                                             |
+| `realtime_session_limit`         | 429  | The key already holds its maximum of open realtime voice sessions.                                                                                                                                                                                                                                                   | Retry when a call ends.                                                                         |
+| `guardrail_blocked`              | 403  | A pre-call or post-call guardrail returned `block`.                                                                                                                                                                                                                                                                  | Change the content, or change the guardrail on the key.                                         |
+| `guardrail_upstream_unavailable` | 503  | A guardrail evaluator could not be reached, and the key fails closed.                                                                                                                                                                                                                                                | Retry, or set the key's guardrails to fail open.                                                |
+| `policy_violation`               | 403  | The request content matched a deny rule in the key's policy rules.                                                                                                                                                                                                                                                   | Change the request, or change the policy rule.                                                  |
+| `model_not_allowed`              | 400  | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain. Also: a virtual key names a [LangWatch model](/ai-gateway/api/models#langwatch-models) or calls `/v1/pii/*`, or a LangWatch API key names any other model or calls any other route. | Send a model the key allows, or widen the key.                                                  |
+| `operation_unsupported`          | 400  | A LangWatch model was named on a route that does not answer it, such as chat completions, or a System One call asked to stream.                                                                                                                                                                                      | Call `/v1/systemone` or `/v1/pii/*` without `stream`.                                           |
+| `invalid_request`                | 400  | A [System One](/ai-gateway/api/systemone) or [PII](/ai-gateway/api/pii) body is missing a field or breaks a rule, named in `message`.                                                                                                                                                                                | Fix the field, and send the request again.                                                      |
+| `pii_price_not_accepted`         | 403  | No organization admin has accepted the PII Redaction 1 price, so [PII](/ai-gateway/api/pii) calls are refused and not charged.                                                                                                                                                                                       | Ask an organization admin to accept the price.                                                  |
+| `model_provider_not_bound`       | 400  | The request names a provider the key holds no credential for.                                                                                                                                                                                                                                                        | Bind that provider to the key, or send the model to a provider the key holds.                   |
+| `model_not_recognized`           | 400  | No provider on the key declares the model, its name matches no vendor prefix, and the key holds more than one provider.                                                                                                                                                                                              | Send the model as `provider/model`.                                                             |
+| `missing_model`                  | 400  | The request names no model. `meta.request_type` says where the endpoint expects one.                                                                                                                                                                                                                                 | Add the model to the request.                                                                   |
+| `unsupported_parameter`          | 400  | The target lane cannot honor a parameter, or `drop_tuning_params` is `false` and the lane has no mapping for it.                                                                                                                                                                                                     | Remove the parameter, or allow the drop.                                                        |
+| `end_user_required`              | 400  | A per-end-user budget is active on the key and the request carried no end-user id.                                                                                                                                                                                                                                   | Send the `user` body field or the `X-LangWatch-End-User-Id` header, then retry.                 |
+| `no_provider_configured`         | 400  | The key's bundle carries no provider credential at all.                                                                                                                                                                                                                                                              | Configure a model provider for the organization.                                                |
+| `provider_credential_invalid`    | 400  | The stored credential cannot produce an authenticated call, so the request never left LangWatch.                                                                                                                                                                                                                     | Re-save the credential in Settings, Model Providers. Retrying does not clear it.                |
+| `provider_config_invalid`        | 400  | The provider slot cannot serve this request: no key declares the model, a deployment mapping is missing, or the provider does not implement the operation.                                                                                                                                                           | Add the model or the deployment mapping to the provider.                                        |
+| `provider_credential_rejected`   | 401  | The provider received the credential and refused it.                                                                                                                                                                                                                                                                 | Check the key or service account is not revoked, expired, or short of permission for the model. |
+| `bad_request`                    | 400  | The request body or a required part failed validation.                                                                                                                                                                                                                                                               | Read `message` for the field, and send the request again.                                       |
+| `payload_too_large`              | 413  | The body is over the server's maximum request size. It is rejected at the edge, before auth and before any provider call. With a LangWatch API key the gateway answers it after auth: a body over 2 MiB, a System One text too long for the model, or a PII text over 8,000 characters.                              | Send a smaller body, or split the text across calls.                                            |
+| `model_call_incomplete`          | 422  | A LangWatch model was paid for and gave no answer. `usage` beside `error` shows what the call was charged.                                                                                                                                                                                                           | Send the call again if you still need the answer; the retry is charged on its own.              |
+| `not_found`                      | 404  | The resource the request named does not exist.                                                                                                                                                                                                                                                                       | Check the path.                                                                                 |
+| `provider_error`                 | 502  | An upstream provider failed and no credential in the chain answered.                                                                                                                                                                                                                                                 | Retry with backoff, then check the provider's status page.                                      |
+| `provider_timeout`               | 504  | The provider accepted the request and did not answer in time.                                                                                                                                                                                                                                                        | Retry with backoff.                                                                             |
+| `provider_connection_failed`     | 502  | The provider's address did not answer, so the request never reached it.                                                                                                                                                                                                                                              | Retry. Check a custom base URL is correct and reachable.                                        |
+| `chain_exhausted`                | 502  | Every credential in the fallback chain failed.                                                                                                                                                                                                                                                                       | Retry, then check the providers on the key.                                                     |
+| `circuit_open`                   | 503  | Repeated upstream failures opened the credential's circuit breaker, so the gateway declined to dial the provider.                                                                                                                                                                                                    | Retry after the cooldown. Answered 4xx responses never open the breaker.                        |
+| `codex_session_expired`          | 401  | The codex provider's OpenAI sign-in is dead.                                                                                                                                                                                                                                                                         | Sign in with OpenAI again on the model provider.                                                |
+| `request_abandoned`              | 499  | The caller disconnected, or its deadline expired before the provider answered.                                                                                                                                                                                                                                       | Send the request again if you still need the answer.                                            |
+| `hosted_service_unavailable`     | 503  | LangWatch could not answer a hosted call. On LangWatch models a call LangWatch could not answer is not charged; one that "did not answer in time" may have been.                                                                                                                                                     | Read `message`. Retry, after checking usage when it says the call may have been charged.        |
+| `auth_upstream_unavailable`      | 503  | The gateway could not reach the LangWatch control plane to resolve the key.                                                                                                                                                                                                                                          | Retry.                                                                                          |
+| `realtime_registry_unavailable`  | 503  | The control plane could not record a realtime voice session, so the gateway did not mint a session.                                                                                                                                                                                                                  | Retry.                                                                                          |
+| `voice_broker_unavailable`       | 503  | The gateway instance is at its limit of supervised voice calls, or is shutting down. No call was created.                                                                                                                                                                                                            | Retry after the `Retry-After` header.                                                           |
+| `internal_error`                 | 500  | An unclassified gateway failure.                                                                                                                                                                                                                                                                                     | Retry, and quote `trace_id` in a support ticket.                                                |
 
 ## Provider errors
 
@@ -6520,24 +6527,24 @@ When only the status and the message are available, the gateway writes the same 
 
 Calls to `/a2a/{target}` answer in the A2A binding the caller used. A JSON-RPC call gets a JSON-RPC error with `error.code`, `error.message` and `error.data.reason`. An HTTP+JSON call gets the HTTP status and a body with `error.code` (the status), `error.status`, `error.message` and `error.reason`. Branch on the reason.
 
-| Reason                        | JSON-RPC code | HTTP | Cause                                                                              |
-| ----------------------------- | ------------- | ---- | ---------------------------------------------------------------------------------- |
-| `a2a_invalid_request`         | -32600        | 400  | The body or path is not a valid A2A request.                                       |
-| `a2a_operation_not_supported` | -32601        | 404  | The method and path is not an A2A operation.                                       |
-| `a2a_target_blocked`          | -32011        | 403  | An administrator blocked the A2A agent.                                            |
-| `a2a_content_blocked`         | -32012        | 403  | A guardrail blocked the message or the reply.                                      |
-| `a2a_target_not_found`        | -32013        | 404  | No such A2A agent in the project, or the key is not on its allow list.             |
-| `a2a_scan_unavailable`        | -32014        | 503  | The guardrail scan could not complete and the key fails closed.                    |
-| `a2a_upstream_unreachable`    | -32015        | 502  | The A2A agent did not answer, redirected, or its stream broke off.                 |
-| `a2a_unauthenticated`         | -32016        | 401  | The request carried no virtual key.                                                |
-| `a2a_registry_unavailable`    | -32017        | 503  | The gateway could not read the key's A2A agents.                                   |
-| `a2a_content_unscannable`     | -32018        | 422  | The request is not JSON the guardrail scan can read. A reply like that gets 502.   |
-| `a2a_payload_too_large`       | -32019        | 413  | The request body is over 1 MiB. A reply or stream event over 1 MiB gets 502.       |
-| `a2a_too_many_requests`       | -32020        | 429  | The key has 8 A2A calls in flight.                                                 |
-| `a2a_rate_limited`            | -32021        | 429  | The key is over its requests-per-minute or requests-per-day limit.                 |
-| `a2a_budget_exceeded`         | -32022        | 402  | A budget on the key is used up.                                                    |
-| `a2a_target_not_https`        | -32023        | 502  | The gateway calls customer endpoints over https only and the agent's URL is http.  |
-| `a2a_public_url_unset`        | -32024        | 503  | The gateway has no `A2A_PUBLIC_BASE_URL`, so it refuses Agent Card calls.          |
+| Reason                        | JSON-RPC code | HTTP | Cause                                                                             |
+| ----------------------------- | ------------- | ---- | --------------------------------------------------------------------------------- |
+| `a2a_invalid_request`         | -32600        | 400  | The body or path is not a valid A2A request.                                      |
+| `a2a_operation_not_supported` | -32601        | 404  | The method and path is not an A2A operation.                                      |
+| `a2a_target_blocked`          | -32011        | 403  | An administrator blocked the A2A agent.                                           |
+| `a2a_content_blocked`         | -32012        | 403  | A guardrail blocked the message or the reply.                                     |
+| `a2a_target_not_found`        | -32013        | 404  | No such A2A agent in the project, or the key is not on its allow list.            |
+| `a2a_scan_unavailable`        | -32014        | 503  | The guardrail scan could not complete and the key fails closed.                   |
+| `a2a_upstream_unreachable`    | -32015        | 502  | The A2A agent did not answer, redirected, or its stream broke off.                |
+| `a2a_unauthenticated`         | -32016        | 401  | The request carried no virtual key.                                               |
+| `a2a_registry_unavailable`    | -32017        | 503  | The gateway could not read the key's A2A agents.                                  |
+| `a2a_content_unscannable`     | -32018        | 422  | The request is not JSON the guardrail scan can read. A reply like that gets 502.  |
+| `a2a_payload_too_large`       | -32019        | 413  | The request body is over 1 MiB. A reply or stream event over 1 MiB gets 502.      |
+| `a2a_too_many_requests`       | -32020        | 429  | The key has 8 A2A calls in flight.                                                |
+| `a2a_rate_limited`            | -32021        | 429  | The key is over its requests-per-minute or requests-per-day limit.                |
+| `a2a_budget_exceeded`         | -32022        | 402  | A budget on the key is used up.                                                   |
+| `a2a_target_not_https`        | -32023        | 502  | The gateway calls customer endpoints over https only and the agent's URL is http. |
+| `a2a_public_url_unset`        | -32024        | 503  | The gateway has no `A2A_PUBLIC_BASE_URL`, so it refuses Agent Card calls.         |
 
 The gateway calls an A2A agent under the same egress rule as provider endpoints. With `BLOCK_LOCAL_HTTP_CALLS` on, a private address is refused (`a2a_upstream_unreachable`) unless the host in the agent's URL is in `ALLOWED_PROXY_HOSTS`.
 
@@ -7397,7 +7404,7 @@ Codes this endpoint raises before the provider is called: `missing_model`, `mode
 
 ---
 title: GET /v1/models
-description: List the models a virtual key can access through the LangWatch AI Gateway.
+description: List the models a virtual key or a LangWatch API key can call through the LangWatch AI Gateway.
 sidebarTitle: Models
 ---
 
@@ -7408,7 +7415,7 @@ curl https://gateway.langwatch.ai/v1/models \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY"
 ```
 
-A valid virtual key is the only requirement. The list is what that key can dispatch, so two keys in the same project can return different lists.
+A valid key is the only requirement: a virtual key, or a LangWatch API key (`sk-lw-`) that may call [LangWatch models](#langwatch-models). The list is what that key can call, so two keys in the same project can return different lists. A LangWatch API key lists only LangWatch models, with their prices.
 
 ## Response
 
@@ -7437,7 +7444,7 @@ Entries are sorted by `id` and deduplicated. `data` is always an array, empty ra
 
 ## What the list holds
 
-Three sources, filtered to what the key can actually call:
+For a virtual key, three sources, filtered to what the key can actually call:
 
 1. **Model aliases** on the key, under the alias name. An alias whose target the key cannot dispatch to is left out.
 2. **Allowlist entries**, when the key sets `models_allowed`. An allowlist of literal model ids is authoritative on its own, so no provider catalog is queried. A wildcard entry such as `claude-haiku-*` is a pattern rather than a model name, so it is left out of the list, and an allowlist that holds one runs discovery to get the concrete ids behind the pattern.
@@ -7452,6 +7459,88 @@ When the key runs on a routing policy, the reserved tier names `complex`, `reaso
 ### Providers with an instance handle
 
 A model from a provider that has an [instance handle](/ai-gateway/model-naming#instance-handles) is listed under the handle-qualified id, for example `europe/gpt-6-luna`. That id is the only name that reaches that provider when the key holds two of the same family. `owned_by` stays the provider family, because that is what a model picker groups by.
+
+## LangWatch models
+
+<Note>
+  LangWatch models are in preview. They are off unless LangWatch turned them on
+  for your organization, and the prices and shapes may still change.
+</Note>
+
+LangWatch hosts models of its own. A LangWatch API key that holds `models:call` lists them and only them, since it cannot call a provider model. A virtual key never lists them, since it cannot call them.
+
+```bash
+curl https://gateway.langwatch.ai/v1/models \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY"
+```
+
+```json
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "langwatch/evals-preview",
+      "object": "model",
+      "created": 0,
+      "owned_by": "langwatch",
+      "pricing": {
+        "is_average": true,
+        "pricing_version": "2026-12-02",
+        "input_per_1m_tokens_usd": 0.13,
+        "output_per_1m_tokens_usd": 0.65
+      }
+    },
+    {
+      "id": "langwatch/instant-evals",
+      "object": "model",
+      "created": 0,
+      "owned_by": "langwatch",
+      "pricing": {
+        "is_average": false,
+        "input_per_1m_tokens_usd": 0.055,
+        "output_per_1m_tokens_usd": 0
+      }
+    },
+    {
+      "id": "langwatch/instant-preview",
+      "object": "model",
+      "created": 0,
+      "owned_by": "langwatch",
+      "pricing": {
+        "is_average": false,
+        "input_per_1m_tokens_usd": 0.055,
+        "output_per_1m_tokens_usd": 0
+      }
+    },
+    {
+      "id": "langwatch/pii-redaction-1",
+      "object": "model",
+      "created": 0,
+      "owned_by": "langwatch",
+      "pricing": { "is_average": false, "per_1m_characters_usd": 0.5 }
+    }
+  ]
+}
+```
+
+| Model                       | Answers on                                   | Price, in US dollars                                         |
+| --------------------------- | -------------------------------------------- | ------------------------------------------------------------ |
+| `langwatch/instant-preview` | [System One](/ai-gateway/api/systemone)      | 0.055 per 1M input tokens. Output tokens are free.           |
+| `langwatch/instant-evals`   | [System One](/ai-gateway/api/systemone)      | The older name of `langwatch/instant-preview`, at its price. |
+| `langwatch/evals-preview`   | [System One](/ai-gateway/api/systemone)      | On average 0.13 per 1M input and 0.65 per 1M output tokens.  |
+| `langwatch/pii-redaction-1` | [PII detect and redact](/ai-gateway/api/pii) | 0.50 per 1M characters.                                      |
+
+Instant and PII Redaction 1 are charged exactly their listed price. Evals sends each question to an LLM judge, and each call is charged from what its judge calls cost; the listed price is the average of those charges, so one call can cost more or less than it. Every answer carries its own charge in `usage.cost_usd`.
+
+The `pricing` object holds only the prices its unit has, and an explicit `0` stays in it:
+
+| Field                      | What it is                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------- |
+| `input_per_1m_tokens_usd`  | US dollars per 1M input tokens.                                                     |
+| `output_per_1m_tokens_usd` | US dollars per 1M output tokens.                                                    |
+| `per_1m_characters_usd`    | US dollars per 1M characters of text, for the PII model.                            |
+| `is_average`               | `true` when the prices are an average of per-call charges rather than a fixed rate. |
+| `pricing_version`          | Present on an average: the version of the judge pricing the average was taken from. |
 
 ## Incomplete discovery
 
@@ -7470,16 +7559,137 @@ The header is absent when the list is complete, and when the key sets a literal 
 
 ## Errors
 
-| Code                   | Status | Cause                                            |
-| ---------------------- | ------ | ------------------------------------------------ |
-| `invalid_api_key`      | 401    | The presented credential matches no virtual key. |
-| `virtual_key_revoked`  | 403    | The key was revoked.                             |
-| `virtual_key_disabled` | 403    | The key was disabled.                            |
-| `virtual_key_expired`  | 403    | The key's expiration date has passed.            |
+| Code                   | Status | Cause                                                                                                                                          |
+| ---------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_api_key`      | 401    | The presented credential matches no virtual key or LangWatch API key, or LangWatch models are off for the organization of a LangWatch API key. |
+| `virtual_key_revoked`  | 403    | The key was revoked.                                                                                                                           |
+| `virtual_key_disabled` | 403    | The key was disabled.                                                                                                                          |
+| `virtual_key_expired`  | 403    | The key's expiration date has passed.                                                                                                          |
+| `permission_denied`    | 403    | A LangWatch API key does not hold `models:call`, or it is a legacy project key.                                                                |
+| `project_required`     | 400    | A LangWatch API key reaches more than one project. Use a key bound to one project.                                                             |
 
 The full table is on [Errors](/ai-gateway/api/errors).
 
 **Also check:** [Model naming](/ai-gateway/model-naming), [Model aliases](/ai-gateway/model-aliases), [Routing policies](/ai-gateway/governance/routing-policies).
+
+---
+
+# FILE: ./ai-gateway/api/pii.mdx
+
+---
+title: POST /v1/pii/detect and /v1/pii/redact
+description: Find or mask personal data in a text with LangWatch's PII Redaction 1 model.
+sidebarTitle: PII
+tag: "Preview"
+---
+
+<Note>
+  LangWatch models are in preview. They are off unless LangWatch turned them on
+  for your organization, and the request and response shapes may still change.
+  While they are off, a LangWatch API key is refused with `401 invalid_api_key`.
+</Note>
+
+## Endpoints
+
+```http
+POST /v1/pii/detect
+POST /v1/pii/redact
+Authorization: Bearer sk-lw-<key>
+Content-Type: application/json
+```
+
+Both run the `langwatch/pii-redaction-1` model on one text. Detect lists the personal data it found. Redact also returns the text with each finding replaced by its type marker.
+
+Call them with a project API key, the same `sk-lw-` key that sends your traces. It needs the `models:call` permission (see [RBAC](/ai-gateway/rbac)) and must be bound to one project. A virtual key is refused with `400 model_not_allowed`.
+
+## Before the first call
+
+An organization admin must accept the PII Redaction 1 price first, the same acceptance [Strict PII redaction](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model) asks for. Until then every call answers `403 pii_price_not_accepted` and is not charged.
+
+## Request
+
+```bash
+curl https://gateway.langwatch.ai/v1/pii/redact \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "text": "Maria Lopez wrote from maria@example.com about her order."
+  }'
+```
+
+| Field      | Required | What it is                                                                                            |
+| ---------- | -------- | ----------------------------------------------------------------------------------------------------- |
+| `text`     | yes      | The text to check. Not empty, and at most 8,000 characters.                                           |
+| `entities` | no       | The entity types to look for, for example `["PERSON", "EMAIL_ADDRESS"]`. Absent, the model's own set. |
+
+## Response
+
+Both endpoints answer with the header `X-Langwatch-Route: pii`.
+
+Detect:
+
+```json
+{
+  "entities": [
+    { "type": "PERSON", "start": 0, "end": 11, "score": 0.9 },
+    { "type": "EMAIL_ADDRESS", "start": 23, "end": 40, "score": 0.9 }
+  ],
+  "usage": { "characters": 57, "cost_usd": 0.0000285 }
+}
+```
+
+Redact:
+
+```json
+{
+  "text": "<PERSON> wrote from <EMAIL_ADDRESS> about her order.",
+  "entities": [
+    { "type": "PERSON", "start": 0, "end": 11, "score": 0.9 },
+    { "type": "EMAIL_ADDRESS", "start": 23, "end": 40, "score": 0.9 }
+  ],
+  "usage": { "characters": 57, "cost_usd": 0.0000285 }
+}
+```
+
+| Field              | What it is                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------- |
+| `text`             | Redact only. The text with each finding replaced by its type marker, such as `<PERSON>`.          |
+| `entities[].type`  | The kind of personal data found.                                                                  |
+| `entities[].start` | Where it starts in the text you sent, counted in characters from 0.                               |
+| `entities[].end`   | Where it ends, exclusive: `text.slice(start, end)` is the finding.                                |
+| `entities[].score` | The model's confidence, from 0 to 1.                                                              |
+| `usage.characters` | The characters charged: the whole text, found data or not.                                        |
+| `usage.cost_usd`   | What this call was charged, in US dollars. `0` where the model is included for your organization. |
+
+An empty `entities` list means the text holds no personal data the model found. The call is still charged.
+
+## What a call is charged
+
+Each call is charged once, by the characters of its text, at the price on [Models](/ai-gateway/api/models#langwatch-models), on the project that owns the key. The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
+
+Replay with Idempotency-Key is not supported yet: every call runs on its own.
+
+A refusal is not charged, and neither is a call the model failed on, timed out on or answered unreadably: those answer `503 hosted_service_unavailable` and may be retried. The one exception is a `503` saying LangWatch models "did not answer in time": the gateway stopped waiting, so the call may have been charged. Check your usage before you retry it.
+
+## Errors
+
+| `code`                       | HTTP | Cause                                                                                                                  |
+| ---------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------- |
+| `invalid_api_key`            | 401  | The key is unknown or revoked, or LangWatch models are off for the organization.                                       |
+| `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                    |
+| `project_required`           | 400  | The key reaches more than one project: a team, organization or multi-project key. Use a key bound to one project.      |
+| `model_not_allowed`          | 400  | The call was made with a virtual key.                                                                                  |
+| `invalid_request`            | 400  | The body has no `text`, or `entities` is not a list of names.                                                          |
+| `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent.                                                                     |
+| `pii_price_not_accepted`     | 403  | No organization admin has accepted the PII Redaction 1 price.                                                          |
+| `payload_too_large`          | 413  | The text is over 8,000 characters, or the body is over 2 MiB. Split the text across calls.                             |
+| `hosted_service_unavailable` | 503  | The PII model failed, timed out, answered unreadably or is off for the organization. Read the message before retrying. |
+
+Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
+
+## Streaming
+
+These endpoints do not stream.
 
 ---
 
@@ -7962,6 +8172,209 @@ On the codex lane the backend's own SSE frames reach the client as sent, with no
 | `codex_session_expired` | 401 | The codex credential's sign-in expired. Sign in with OpenAI again on the model provider. |
 
 A provider's own error is forwarded with its status and body, under `X-LangWatch-Provider`. The full table is on [Errors](/ai-gateway/api/errors).
+
+---
+
+# FILE: ./ai-gateway/api/systemone.mdx
+
+---
+title: POST /v1/systemone
+description: Ask questions about a text and get a verdict per question, on LangWatch models or on your own TypeSafe provider.
+sidebarTitle: System One
+tag: "Preview"
+---
+
+<Note>
+  LangWatch models are in preview. They are off unless LangWatch turned them on
+  for your organization, and the request and response shapes may still change.
+  While they are off, a LangWatch API key is refused with `401 invalid_api_key`.
+</Note>
+
+## Endpoint
+
+```http
+POST /v1/systemone
+Authorization: Bearer <key>
+Content-Type: application/json
+```
+
+One route, two callers. The key decides which one answers:
+
+| Key                               | Who answers                                                                                                                           |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A LangWatch API key (`sk-lw-...`) | [LangWatch models](#with-a-langwatch-api-key): Instant or Evals answers each question with a verdict, and LangWatch charges the call. |
+| A virtual key (`vk-lw-...`)       | [Your TypeSafe provider](#with-a-virtual-key): the body is relayed to TypeSafe and the answer comes back as TypeSafe wrote it.        |
+
+A virtual key cannot call a LangWatch model: a body naming a `langwatch/*` model with a virtual key answers `400 model_not_allowed`. A LangWatch API key cannot reach a provider model: any other model answers `400 model_not_allowed`.
+
+## With a LangWatch API key
+
+Use a project API key, the same `sk-lw-` key that sends your traces. It needs the `models:call` permission, which Team Members and Team Admins hold (see [RBAC](/ai-gateway/rbac)), and it must be bound to one project. A legacy project key is refused.
+
+### Request
+
+```bash
+curl https://gateway.langwatch.ai/v1/systemone \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "langwatch/instant-preview",
+    "text": "Customer: my parcel never arrived. Agent: I have sent a new one, it arrives Friday.",
+    "questions": [
+      { "id": "resolved", "kind": "yes_no", "question": "Did the agent resolve the issue?" },
+      { "id": "politeness", "kind": "score", "question": "How polite is the agent?", "min": 1, "max": 5 },
+      {
+        "id": "topic",
+        "kind": "category",
+        "question": "What is the conversation about?",
+        "categories": ["billing", "shipping", "other"]
+      }
+    ]
+  }'
+```
+
+| Field       | Required | What it is                                                                                                                                                             |
+| ----------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`     | yes      | `langwatch/instant-preview` (its older name `langwatch/instant-evals` also works) or `langwatch/evals-preview`. See [Models](/ai-gateway/api/models#langwatch-models). |
+| `text`      | yes      | The text the questions are about. Not empty.                                                                                                                           |
+| `questions` | yes      | At least one question. Evals answers at most 20 per call.                                                                                                              |
+| `stream`    | no       | Only `false`. System One does not stream, and `true` answers `400 operation_unsupported`.                                                                              |
+
+Each question has an `id` of your choice, a `kind` and the `question` itself:
+
+| `kind`     | Extra fields                                      | The verdict carries                                                                                              |
+| ---------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `yes_no`   | none                                              | `probability`: the probability of yes, from 0 to 1.                                                              |
+| `score`    | `min` and `max`, both required, `min` below `max` | `score`: the probability-weighted mean between `min` and `max`. `spread`, when present: how unsure the score is. |
+| `category` | `categories`: at least two names                  | `label`: the most likely category. `probabilities`: every category's probability, summing to 1.                  |
+
+### Response
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+X-Langwatch-Route: decision
+```
+
+```json
+{
+  "model": "langwatch/instant-preview",
+  "verdicts": [
+    { "id": "resolved", "probability": 0.92 },
+    { "id": "politeness", "score": 4.3 },
+    {
+      "id": "topic",
+      "label": "shipping",
+      "probabilities": { "billing": 0.04, "shipping": 0.93, "other": 0.03 }
+    }
+  ],
+  "usage": { "input_tokens": 1000, "output_tokens": 0, "cost_usd": 0.000055 }
+}
+```
+
+`verdicts` holds one entry per question, in the order asked, each with the question's `id`. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars.
+
+`X-Langwatch-Route` says which model answered: `decision` for Instant, `llm` for Evals, which asks an LLM judge each question on its own.
+
+### What a call is charged
+
+Each call is charged once, on the project that owns the key, at the prices on [Models](/ai-gateway/api/models#langwatch-models). The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
+
+Replay with Idempotency-Key is not supported yet: every call runs on its own.
+
+A refusal before the model runs is not charged: a bad body, a model the key cannot call, a spent budget. When the model could not answer, the response says whether the call was charged:
+
+| Response                                                   | Charged                                                                                  |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `422 model_call_incomplete`                                | Yes. The model was paid for and gave no answer. `usage` beside `error` shows the charge. |
+| `503 hosted_service_unavailable`, "did not answer in time" | Possibly. The gateway stopped waiting, so check your usage before you retry.             |
+| `503 hosted_service_unavailable`, any other message        | No. Retry the call.                                                                      |
+| `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, or the text is too long for it.                                   |
+
+A charged refusal:
+
+```json
+{
+  "error": {
+    "type": "model_call_incomplete",
+    "code": "model_call_incomplete",
+    "message": "LangWatch models could not finish this call; usage shows what it was charged"
+  },
+  "usage": { "input_tokens": 1800, "output_tokens": 0, "cost_usd": 0.0002 }
+}
+```
+
+### Errors
+
+| `code`                       | HTTP | Cause                                                                                                                                            |
+| ---------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `invalid_api_key`            | 401  | The key is unknown or revoked, or LangWatch models are off for the organization.                                                                 |
+| `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                                              |
+| `project_required`           | 400  | The key reaches more than one project: a team, organization or multi-project key. Use a key bound to one project.                                |
+| `bad_request`                | 400  | The body is not JSON.                                                                                                                            |
+| `invalid_request`            | 400  | The body has no `text` or no `questions`, a score question has no `min` or `max`, `min` is not below `max`, or Evals got more than 20 questions. |
+| `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key named a `langwatch/*` model.                                              |
+| `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                         |
+| `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent, or the organization used its free LangWatch models allowance.                                 |
+| `payload_too_large`          | 413  | The body is over 2 MiB, or the text is too long for the model.                                                                                   |
+| `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                             |
+| `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                           |
+| `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may have been charged.                                 |
+
+Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
+
+## With a virtual key
+
+A virtual key relays the call to the TypeSafe provider bound to it, on TypeSafe's own System One wire. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches TypeSafe as you wrote it, so see TypeSafe's documentation for the body.
+
+### Request
+
+```bash
+curl https://gateway.langwatch.ai/v1/systemone \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "typesafe/jev-1.14.0",
+    "state": "door: social; email: someone@example.com",
+    "questions": {
+      "sign_up_identity": {
+        "type": "category",
+        "instructions": "Decide.",
+        "options": { "allow": "a real person", "refuse": "bulk abuse" }
+      }
+    }
+  }'
+```
+
+### Response
+
+TypeSafe's answer, unchanged:
+
+```json
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "sign_up_identity": { "probabilities": { "allow": 0.91, "refuse": 0.09 } }
+  },
+  "usage": { "input_tokens": 321, "output_tokens": 0 }
+}
+```
+
+### Which providers serve it
+
+Only a TypeSafe provider. The call goes to the provider's base URL, written with or without `/v1`, and to `https://api.typesafe.ai` when none is set. The gateway never follows a redirect from it, so the provider key never travels to another host. A TypeSafe provider serves no other route.
+
+### Metering and tracing
+
+Budgets and rate limits on the key are checked before the call. `usage.input_tokens` and `usage.output_tokens` are charged at the model's price, on the key's spend and budgets. The trace span records the model, provider, status, latency, token usage and cost, never the state, the questions or the answers.
+
+### Errors
+
+Codes the gateway raises before TypeSafe is called: `missing_model`, `model_not_allowed`, `model_not_recognized`, `model_provider_not_bound`, `bad_request` (all `400`), `budget_exceeded` (`402`), `payload_too_large` (`413`) and `rate_limited` (`429`). TypeSafe's own error is forwarded with its status, its body and its `Retry-After`. The full table is on [Errors](/ai-gateway/api/errors).
+
+## Streaming
+
+This endpoint does not stream, for either caller.
 
 ---
 
@@ -13694,7 +14107,7 @@ The gateway adds its own resources to that model. Provider credentials, the audi
 | `gatewaySpend` | Spend events and spend summaries under `/api/gateway/v1/spend-events*`, `/api/gateway/v1/spend-summaries` and `/api/gateway/v1/end-users/:id/spend`. Organization tier only. | `view`, `manage` |
 | `webhookEndpoints` | Webhook endpoints, their secrets and delivery logs. Organization tier only. | `view`, `manage` |
 | `auditLog` | The audit log under Settings. | `view` |
-| `models` | Calling LangWatch's own models (`/v1/systemone`, `/v1/pii/detect`, `/v1/pii/redact`) with a LangWatch API key. Preview, off unless LangWatch turned it on for your organization. | `call` |
+| `models` | Calling LangWatch's own models ([`/v1/systemone`](/ai-gateway/api/systemone), [`/v1/pii/detect` and `/v1/pii/redact`](/ai-gateway/api/pii)) with a LangWatch API key. Preview, off unless LangWatch turned it on for your organization. | `call` |
 
 `gatewaySpend` and `webhookEndpoints` come only from an organization role binding. A team or project binding never grants them.
 
