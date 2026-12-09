@@ -115,6 +115,8 @@ function world() {
       getSettings: refuseEverything,
       getOrganizationIdByTeamId: refuseEverything,
       findPersonalTeamOwners: refuseEverything,
+      isUnderReview: refuseEverything,
+      isOrganizationUnderReview: refuseEverything,
     },
     entitlements: { getActivePlan: refuseEverything },
     auditLog: { record: refuseEverything },

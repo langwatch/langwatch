@@ -3,6 +3,7 @@ import type { PrivateRouteVariable } from "@langwatch/clickhouse-client";
 import type { OrganizationRepositories } from "../organization.repositories.ts";
 import { PrivateClickHouseRoutesRepository } from "../private-clickhouse-routes.repository.ts";
 import { PrivateS3AccountsRepository } from "../private-s3-accounts.repository.ts";
+import { MemoryBannedEmailDomainRepository } from "./memory.banned-email-domain.repository.ts";
 import { MemoryGroupRepository } from "./memory.group.repository.ts";
 import { MemoryOrganizationAccessNoticeRepository } from "./memory.organization-access-notice.repository.ts";
 import { MemoryOrganizationDeparturesRepository } from "./memory.organization-departures.repository.ts";
@@ -14,11 +15,17 @@ import { MemoryOrganizationSeatRepository } from "./memory.organization-seat.rep
 import { MemoryOrganizationUserDirectoryRepository } from "./memory.organization-user-directory.repository.ts";
 import { MemoryOrganizationDatabase } from "./memory.organization.database.ts";
 import { MemoryOrganizationRepository } from "./memory.organization.repository.ts";
+import { MemoryPendingSeatRoleChangeRepository } from "./memory.pending-seat-role-change.repository.ts";
 import { MemoryPersonalTeamScopeRepository } from "./memory.personal-team-scope.repository.ts";
+import { MemoryPlusAddressDecisionClaimRepository } from "./memory.plus-address-decision-claim.repository.ts";
+import { MemoryPlusAddressDomainRepository } from "./memory.plus-address-domain.repository.ts";
 import { MemoryScopeGraphRepository } from "./memory.scope-graph.repository.ts";
+import { MemorySeatApprovalPaymentRepository } from "./memory.seat-approval-payment.repository.ts";
 import { MemorySeatHoldRepository } from "./memory.seat-hold.repository.ts";
 import { MemorySeatRequestRepository } from "./memory.seat-request.repository.ts";
+import { MemorySignUpAttemptRepository } from "./memory.sign-up-attempt.repository.ts";
 import { MemorySignUpPolicyRepository } from "./memory.sign-up-policy.repository.ts";
+import { MemorySignUpReviewRepository } from "./memory.sign-up-review.repository.ts";
 import { MemoryTeamRepository } from "./memory.team.repository.ts";
 
 /**
@@ -46,7 +53,14 @@ export function memoryOrganizationRepositories({
     personalTeamScope: MemoryPersonalTeamScopeRepository.create({ memory }),
     scopeGraph: MemoryScopeGraphRepository.create({ memory }),
     signUpPolicy: MemorySignUpPolicyRepository.create({ memory }),
+    bannedEmailDomains: MemoryBannedEmailDomainRepository.create(),
+    signUpAttempts: MemorySignUpAttemptRepository.create(),
+    signUpReviews: MemorySignUpReviewRepository.create(),
+    plusAddressDomains: MemoryPlusAddressDomainRepository.create(),
+    plusAddressDecisionClaims: MemoryPlusAddressDecisionClaimRepository.create(),
     inviteRateLimit: MemoryOrganizationInviteRateLimitRepository.create(),
+    pendingSeatRoleChanges: MemoryPendingSeatRoleChangeRepository.create(),
+    seatApprovalPayments: MemorySeatApprovalPaymentRepository.create(),
     invite: MemoryOrganizationInviteRepository.create({ memory }),
     seats: MemoryOrganizationSeatRepository.create({ memory }),
     departures: MemoryOrganizationDeparturesRepository.create({ memory }),

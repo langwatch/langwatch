@@ -173,6 +173,28 @@ export class GatewayA2aTargetHeadersNeedReplacingError extends HandledError {
   }
 }
 
+const DESTINATION_FIELD_LABELS = {
+  cardUrl: "Agent Card URL",
+  upstreamUrl: "upstream URL",
+} as const;
+
+/**
+ * A target URL the gateway would refuse to dial. Names the field, never why: a metadata, private
+ * or unresolvable address all read the same, and the reason is in the address policy's log.
+ */
+export class GatewayA2aTargetDestinationRefusedError extends HandledError {
+  declare readonly code: "gateway_a2a_target_destination_refused";
+
+  constructor({ field }: { field: keyof typeof DESTINATION_FIELD_LABELS }) {
+    super(
+      "gateway_a2a_target_destination_refused",
+      `The ${DESTINATION_FIELD_LABELS[field]} is not allowed by this instance's outbound address policy`,
+      { httpStatus: 400, fault: "customer", meta: { field } },
+    );
+    this.name = "GatewayA2aTargetDestinationRefusedError";
+  }
+}
+
 export class GatewayA2aTargetNameTakenError extends HandledError {
   declare readonly code: "gateway_a2a_target_name_taken";
 

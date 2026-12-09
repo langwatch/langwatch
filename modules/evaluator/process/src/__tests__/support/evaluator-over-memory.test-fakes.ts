@@ -1,0 +1,85 @@
+/**
+ * The real evaluator module over its memory repository, for a peer's suite that reads evaluator
+ * versions and labels through `EvaluatorApi`. Every peer the module reads permits, names nobody
+ * and runs no workflow; a call that would reach one beyond that throws by name.
+ */
+import type { AuditLogApi } from "@langwatch/audit-log-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { ResourceScope } from "@langwatch/process";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { ScopedSecrets } from "@langwatch/secrets";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { UserApi } from "@langwatch/user-contract";
+import type { WorkflowApi } from "@langwatch/workflow-contract";
+
+import { EvaluatorModule, type EvaluatorGraph } from "../../app/evaluator.app.ts";
+import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
+
+function unreachable(what: string): () => never {
+  return () => {
+    throw new Error(`an evaluator over memory never reaches ${what}`);
+  };
+}
+
+/** `EvaluatorApi` as the evaluator module answers it; `workflows` adds what a run reaches. */
+export function evaluatorOverMemory({
+  workflows = {},
+}: { workflows?: Partial<WorkflowApi> } = {}): EvaluatorApi {
+  const graph: EvaluatorGraph = {
+    findLinkedWorkflow: unreachable("a linked workflow"),
+    archiveLinkedWorkflow: unreachable("a linked workflow"),
+    replicateEvaluatorWorkflow: unreachable("a workflow replication"),
+    deleteReplicatedWorkflow: unreachable("a workflow replication"),
+  };
+
+  return EvaluatorModule.createWithGraph(
+    {
+      repositories: { evaluators: MemoryEvaluatorRepository.create() },
+      dependencies: {
+        permissions: createApiFixture<AuthzApi>({
+          hasPermission: async () => true,
+          can: async () => true,
+          getScope: async ({ projectId }) => ({
+            type: "project",
+            id: projectId ?? "project-1",
+            teamId: "team-1",
+            organizationId: "organization-1",
+          }),
+        }),
+        auditLog: createApiFixture<AuditLogApi>({ listEntityHistory: async () => [] }),
+        users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
+        workflows: createApiFixture<WorkflowApi>({
+          assertInProject: async () => void 0,
+          setWorkflowFlags: async () => void 0,
+          ...workflows,
+        }),
+        modelProviders: createApiFixture<ModelProviderApi>(),
+        projects: createApiFixture<ProjectApi>({
+          getOrganizationId: async () => "organization-1",
+          listIdsByOrganization: async ({ organizationId }) => [organizationId],
+        }),
+        plans: createApiFixture<EntitlementApi>({
+          getActivePlan: async () => ({
+            planSource: "free",
+            type: "ENTERPRISE",
+            name: "Uncapped",
+            free: false,
+            maxMembers: 100,
+            maxMembersLite: 0,
+            maxMembersDeveloper: 0,
+            maxMessagesPerMonth: 1_000_000,
+            canPublish: true,
+            prices: { USD: 0, EUR: 0 },
+          }),
+        }),
+      },
+      config: { publicBaseUrl: "https://langwatch.test" },
+      resources: new ResourceScope(),
+      secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
+    },
+    graph,
+  );
+}

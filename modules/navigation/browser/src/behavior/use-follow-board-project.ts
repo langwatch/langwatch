@@ -1,0 +1,45 @@
+/**
+ * A board only its project lists (Project, Only me) makes that project the one in view. A board in
+ * a personal project moves to that project's address instead: a personal project is never
+ * remembered, so only the address can put it in view (personal-workspace-not-ambient-context).
+ */
+
+import { useEffect } from "react";
+
+import { useNavigationHost } from "../model/navigation-host.ts";
+import { openBoardIdAt } from "../model/open-board.ts";
+import { isOrganizationDashboardsPath } from "../model/products.ts";
+
+type OwnedBoard = {
+  scope: string;
+  project: { id: string; slug: string } | null;
+};
+
+export function useFollowBoardProject({ board }: { board: OwnedBoard | undefined }): void {
+  const host = useNavigationHost();
+  const inViewId = host.project()?.id;
+  const pathname = host.pathname();
+  const owner = board && board.scope !== "ORGANIZATION" ? board.project : null;
+  const isOrganizationAddress = isOrganizationDashboardsPath(pathname);
+  const team = owner
+    ? host.openableTeams().find(({ projects }) => projects.some(({ id }) => id === owner.id))
+    : void 0;
+  const dashboardId = openBoardIdAt(pathname);
+  const ownerId = owner?.id;
+  const ownerSlug = owner?.slug;
+  const teamId = team?.id;
+  const isPersonal = !!team?.isPersonal;
+  const personalAddress =
+    isPersonal && ownerSlug && dashboardId
+      ? `/${ownerSlug}/dashboards/${encodeURIComponent(dashboardId)}${host.search()}`
+      : void 0;
+  useEffect(() => {
+    if (!ownerId || !ownerSlug || !teamId || !isOrganizationAddress) return;
+    if (personalAddress) {
+      host.replace(personalAddress);
+      return;
+    }
+    if (ownerId === inViewId) return;
+    host.rememberScope({ teamId, projectSlug: ownerSlug });
+  }, [host, ownerId, ownerSlug, teamId, isOrganizationAddress, inViewId, personalAddress]);
+}

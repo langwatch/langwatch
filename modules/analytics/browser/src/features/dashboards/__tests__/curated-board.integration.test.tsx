@@ -5,13 +5,13 @@
  * @see modules/dashboard/specs/dashboards-v2.feature
  */
 
+import { PICKER_QUESTIONS, pickerWidgets } from "@langwatch/analytics-catalogue";
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ANALYTICS_MEMBER_PERMISSIONS, StubAnalyticsHost } from "../../../testing.tsx";
-import { PICKER_QUESTIONS, pickerWidgets } from "../catalogue/index.ts";
 import { curatedBoardById } from "../model/curated-boards.ts";
 import CuratedBoardScreen from "../ui/sections/curated-board.screen.tsx";
 import {
@@ -453,8 +453,8 @@ describe("given a member opens a From LangWatch board", () => {
 
   describe("when Langy is available", () => {
     /** @scenario "AC120b Ask Langy: every widget on every board has Ask Langy, From LangWatch boards included" */
-    /** @scenario "AC121b Ask Langy: clicking opens the widget large beside Langy" */
-    it("gives every widget an Ask Langy button that drafts that widget's prompt and opens it large", async () => {
+    /** @scenario "AC121b Ask Langy: clicking opens the widget in a centred dialog shaped like its card" */
+    it("gives every widget an Ask Langy button that drafts that widget's prompt and opens it in a dialog", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const { host } = openCurated({ templateId: "release" });
       const names = curatedBoardById("release")?.widgets.map(({ name }) => name) ?? [];

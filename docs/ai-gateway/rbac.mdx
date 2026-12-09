@@ -29,6 +29,7 @@ The gateway adds its own resources to that model. Provider credentials, the audi
 | `gatewaySpend` | Spend events and spend summaries under `/api/gateway/v1/spend-events*`, `/api/gateway/v1/spend-summaries` and `/api/gateway/v1/end-users/:id/spend`. Organization tier only. | `view`, `manage` |
 | `webhookEndpoints` | Webhook endpoints, their secrets and delivery logs. Organization tier only. | `view`, `manage` |
 | `auditLog` | The audit log under Settings. | `view` |
+| `models` | Calling LangWatch's own models (`/v1/systemone`, `/v1/pii/detect`, `/v1/pii/redact`) with a LangWatch API key. Preview, off unless LangWatch turned it on for your organization. | `call` |
 
 `gatewaySpend` and `webhookEndpoints` come only from an organization role binding. A team or project binding never grants them.
 
@@ -58,6 +59,7 @@ Team roles apply on the teams and projects the binding names. Organization roles
 | `gatewayA2aTargets:manage` | | | yes | |
 | `gatewayUsage:view` | yes | yes | yes | |
 | `auditLog:view` | | | yes | |
+| `models:call` | | yes | yes | |
 | `gatewaySpend:view`, `manage` | | | | yes |
 | `webhookEndpoints:view`, `manage` | | | | yes |
 

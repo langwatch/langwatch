@@ -4,6 +4,11 @@
  * widget on it (AC120, AC140, AC142), and the editor's starting prompt. Pure.
  */
 
+import type {
+  WidgetAction,
+  WidgetButtonAction,
+  WidgetClickAction,
+} from "@langwatch/analytics-catalogue";
 import type { ChartAskSubject } from "@langwatch/analytics-contract/chart-frame-protocol";
 import { type LangyContextChip, LANGY_WIDGET_CHIP_LABEL_PREFIX } from "@langwatch/langy-contract";
 import { Temporal } from "@langwatch/time";
@@ -16,6 +21,7 @@ import type {
 import {
   type BoardPeriod,
   type BoardPeriodRange,
+  boardCustomInShort,
   boardPeriodInWords,
   bucketInWords,
 } from "../../model/board-period.ts";
@@ -155,13 +161,20 @@ export function boardContextChip({
   range: BoardPeriodRange;
   period: BoardPeriod;
 }): LangyContextChip {
-  const shown = `${range === "live" ? "Live" : range} · ${shortGrainText(period.granularitySeconds)}`;
+  const shown = `${rangeInShort({ range, period })} · ${shortGrainText(period.granularitySeconds)}`;
   return {
     id: boardKey(board),
     kind: "dashboard",
     label: `dashboard: ${board.name} · ${shown}`.slice(0, MAX_LABEL_LENGTH),
     ref: boardAskContext({ board, period }).ref,
   };
+}
+
+/** The range as the chip names it: "Live", "7d", or a custom window's dates. */
+function rangeInShort({ range, period }: { range: BoardPeriodRange; period: BoardPeriod }) {
+  if (range === "live") return "Live";
+  if (range !== "custom") return range;
+  return boardCustomInShort({ from: period.periodStart, to: period.periodEnd });
 }
 
 /** What a question from a stored board's ask bar asks for: the answer as a widget on it. */
@@ -191,7 +204,7 @@ export function boardQuestion({
           key: boardKey(board),
         })
       : attached;
-  return { question: question.trim(), context: [asked] };
+  return { question: question.trim(), context: [asked], askedFrom: boardKey(board) };
 }
 
 /** Opens Langy with the board attached and nothing asked, for the reader to write in. */
@@ -395,33 +408,6 @@ export function widgetMissingDataDraft({
     "it is, how I start sending it from my agent, and what the widget will show once it arrives.";
   return widgetDraft({ prompt, widget, board, period });
 }
-
-/** A button under a widget's chart (AC243), drafting its own prompt about the widget. */
-export interface WidgetButtonAction {
-  readonly kind: "investigate" | "propose-fix";
-  /** The button's words where "Investigate" or "Propose a fix" would read wrong. */
-  readonly label?: string;
-  /** "problem": only while the widget's code signals its problem (AC244); "always" otherwise. */
-  readonly shown: "problem" | "always";
-  /** With `{question}` and `{period}` to fill. */
-  readonly prompt: string;
-}
-
-/** What a click on one of a widget's values drafts (AC245): a prompt per kind of value. */
-export interface WidgetClickAction {
-  readonly kind: "click";
-  /** The kind of value the click names, as the widget's code sends it: "day", "model". */
-  readonly on: string;
-  /** Set when one kind has a prompt per raw value, as a field per field: the value it is for. */
-  readonly value?: string;
-  /** The placeholder the series under the pointer fills, as "outcome" in "{outcome} on {day}". */
-  readonly series?: string;
-  /** With `{question}`, `{period}`, `{<on>}` and `{<series>}` to fill. */
-  readonly prompt: string;
-}
-
-/** What a catalogue widget declares about asking Langy from its card. */
-export type WidgetAction = WidgetButtonAction | WidgetClickAction;
 
 const BUTTON_LABELS: Readonly<Record<WidgetButtonAction["kind"], string>> = {
   investigate: "Investigate",
@@ -808,5 +794,8 @@ export function askAboutStoredBoard({
     ...(about === void 0
       ? {}
       : { about: about.ref === draftId ? { ...about, ref: dashboardId } : about }),
+    ...(request.askedFrom === void 0
+      ? {}
+      : { askedFrom: request.askedFrom === draftKey ? storedKey : request.askedFrom }),
   };
 }

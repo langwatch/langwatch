@@ -401,9 +401,11 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
     if (typeof endpoint !== "string" || endpoint.trim() === "") return;
 
     await this.egress.assertDestination(endpoint.trim()).catch((error: unknown) => {
+      const reason = this.egress.endpointRefusal(error);
+      if (reason === "not_refused") throw error;
       throw new ModelProviderInvalidError(
         error instanceof Error ? error.message : "The endpoint is not allowed",
-        "endpoint_not_allowed",
+        reason === "invalid_url" ? "endpoint_invalid_url" : "endpoint_not_allowed",
       );
     });
   }

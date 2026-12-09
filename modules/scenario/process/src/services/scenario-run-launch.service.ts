@@ -1,3 +1,4 @@
+import type { AgentApi, ConnectorFixtureType } from "@langwatch/agent-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   generateBatchRunId,
@@ -9,6 +10,7 @@ import {
   ScenarioRunRejectedError,
   type ScenarioApi,
   type ScenarioLaunchRunInput,
+  type ScenarioParameterDefinition,
   type ScenarioRunScheduled,
 } from "@langwatch/scenario-contract";
 
@@ -18,6 +20,12 @@ type ScenarioRunLaunchSteps = Pick<
   ScenarioApi,
   "resolveRunParameters" | "prefetchExecution" | "queueSimulationRun"
 >;
+
+/** The read for what a target's own agent declares. */
+type TargetAgentReader = Pick<AgentApi, "getReferenceStates">;
+
+/** For a caller with no agent peer: every target declares nothing. */
+const NO_TARGET_AGENTS: TargetAgentReader = { getReferenceStates: async () => [] };
 
 /**
  * Refuses a run addressed into a set the platform reserves for itself: a run written into a
@@ -32,10 +40,37 @@ function assertWritableSetId(params: { setId: string; projectId: string }): void
 
 /** One run of one scenario: resolve its parameters, validate the target, queue it. */
 export class ScenarioRunLaunchService {
-  private constructor(private readonly steps: ScenarioRunLaunchSteps) {}
+  private constructor(
+    private readonly steps: ScenarioRunLaunchSteps,
+    private readonly agents: TargetAgentReader,
+  ) {}
 
-  static create(steps: ScenarioRunLaunchSteps): ScenarioRunLaunchService {
-    return new ScenarioRunLaunchService(steps);
+  static create({
+    steps,
+    agents = NO_TARGET_AGENTS,
+  }: {
+    steps: ScenarioRunLaunchSteps;
+    agents?: TargetAgentReader;
+  }): ScenarioRunLaunchService {
+    return new ScenarioRunLaunchService(steps, agents);
+  }
+
+  /** What the target's own agent declares, and its name for a refusal; none for a prompt. */
+  private async targetDeclarations(input: ScenarioLaunchRunInput): Promise<{
+    targetDefinitions: ScenarioParameterDefinition[];
+    targetFixtureTypes: ConnectorFixtureType[];
+    targetLabel?: string;
+  }> {
+    if (input.target.type === "prompt") return { targetDefinitions: [], targetFixtureTypes: [] };
+    const [agent] = await this.agents.getReferenceStates({
+      ids: [input.target.referenceId],
+      projectId: input.projectId,
+    });
+    return {
+      targetDefinitions: agent?.parameters ?? [],
+      targetFixtureTypes: agent?.fixtureTypes ?? [],
+      ...(agent?.name ? { targetLabel: agent.name } : {}),
+    };
   }
 
   async launch(input: ScenarioLaunchRunInput): Promise<ScenarioRunScheduled> {
@@ -49,6 +84,7 @@ export class ScenarioRunLaunchService {
         projectId: input.projectId,
         scenarioId: input.scenarioId,
         values: input.parameters,
+        ...(await this.targetDeclarations(input)),
       })
       .catch((error: unknown) => {
         // A scenario the run names but the project does not hold has always answered 400 here.

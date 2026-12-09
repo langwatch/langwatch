@@ -4,6 +4,7 @@ import { isConversationalQuerySource, readDeclaredSessionKey } from "@langwatch/
 // compares vendor literals.
 
 import { splitLeadingContextBlocks } from "../leading-context.ts";
+import { CODING_AGENT_ACCOUNT_KEYS } from "./coding-agent-account.ts";
 import type {
   CodingAgent,
   CodingAgentEvent,
@@ -240,10 +241,25 @@ export const CODING_AGENT_CONTRIBUTION_KEYS: readonly string[] = [
   // and /rename, codex's thread name), mirrored by the capture seams. The
   // newest name replaces the row's title and outranks the derived titles.
   "langwatch.session.name",
+  // The placeholder claude makes up for an unnamed session (`langwatch-81`),
+  // which older hooks posted as the session's name. The fold drops it from a
+  // row it titles; it never names anything.
+  "langwatch.session.placeholder_name",
+  // A session a tool ran for its own job (a summary, a side question, a run
+  // that keeps no transcript): its row and cost stay, the Sessions list
+  // leaves it out. Codex's helper threads derive it; the capture hooks send it.
+  "langwatch.session.auxiliary",
+  // The custom attributes a tool declared for the turns that follow (the
+  // conversation or channel a prompt came from), one JSON object string. The
+  // projection validates it again and keeps it as a declaration row.
+  "langwatch.session.attributes",
+  "langwatch.session.attributes.from_prompt",
   "user.id",
   "user.email",
   "user.account_uuid",
   "user.account_id",
+  // The subscription account the agent ran on (coding-agent-account.ts).
+  ...CODING_AGENT_ACCOUNT_KEYS,
   "organization.id",
   "app.version",
   "app.entrypoint",
@@ -362,6 +378,12 @@ export const SESSION_TITLE_FALLBACK_FACT_KEY = "langwatch.session.title_fallback
 
 /** Session's own name from harness (`--name`, `/rename`, thread name); highest precedence. */
 export const SESSION_NAME_FACT_KEY = "langwatch.session.name";
+
+/**
+ * Claude Code's made-up placeholder for an unnamed session, as a capture hook
+ * reports it. A row still titled with exactly this value loses that title.
+ */
+export const SESSION_PLACEHOLDER_NAME_FACT_KEY = "langwatch.session.placeholder_name";
 
 /**
  * The literal codex substitutes for prompt text it withholds

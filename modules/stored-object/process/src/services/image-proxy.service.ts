@@ -3,15 +3,47 @@ import {
   sanitizeFilenameSegment,
   STORED_OBJECT_RESPONSE_BASE_HEADERS,
 } from "@langwatch/api/rest";
-import { isReadbackSafe, type ImageProxyRequest } from "@langwatch/stored-object-contract";
+import { createLogger, type Logger } from "@langwatch/observability";
+import {
+  ImageProxyRateLimitedError,
+  imageProxySealsInputSchema,
+  isReadbackSafe,
+  storedObjectUploadSignatureSchema,
+  type ImageProxyRequest,
+  type ImageProxySealOwner,
+  type ImageProxySealsInput,
+  type ImageProxyUrls,
+  type SignedImageProxyRequest,
+} from "@langwatch/stored-object-contract";
+import { fromDate, type Instant, nowInstant, Temporal } from "@langwatch/time";
 
 import {
   type ExternalImageChannel,
   ExternalImageTooLargeError,
 } from "../channels/external-image.channel.ts";
+import type { StoredObjectRateLimitRepository } from "../repositories/stored-object-rate-limit.repository.ts";
+import type { StoredObjectUploadSignerService } from "./stored-object-upload-signer.service.ts";
 
-/** Pictures are immutable at their address, so the browser may keep one for a year. */
-const IMAGE_CACHE_CONTROL = "public, max-age=31536000";
+/**
+ * Pictures are immutable at their address, so the browser may keep one for a year; private, so no
+ * shared cache hands a signed-in caller's picture to anyone else.
+ */
+const IMAGE_CACHE_CONTROL = "private, max-age=31536000";
+
+/** How long a share page's picture seal holds at most: a reading, not a bookmark. */
+const SIGNED_ADDRESS_LIFETIME_MINUTES = 60;
+
+/**
+ * Asks a minute per network address and per share, as the share read counts per token and per
+ * address. A page shows at most 100 pictures and the share read allows 60 opens a minute.
+ */
+const SIGNED_RELAY_WINDOW_SECONDS = 60;
+const SIGNED_RELAYS_PER_ADDRESS = 300;
+const SIGNED_RELAYS_PER_SHARE = 3000;
+
+/** Only a web address is fetched; anything else is never signed. */
+const isWebAddress = (url: string): boolean =>
+  URL.canParse(url) && ["http:", "https:"].includes(new URL(url).protocol);
 
 /** Every answer carries stored-object's read headers, so relayed bytes cannot run as a page. */
 const relayed = (
@@ -36,19 +68,117 @@ const proxiedFilename = (requestedUrl: string): string => {
   return sanitizeFilenameSegment(segments[segments.length - 1] ?? "") || "image";
 };
 
-/** `GET /api/image-proxy`, answering each outcome with main's status and body. */
+/** The host a requested address names, or `none`; the path and query may carry a secret. */
+const loggedHostOf = (requestedUrl: string | undefined): string =>
+  requestedUrl && URL.canParse(requestedUrl) ? new URL(requestedUrl).hostname : "none";
+
+/** `GET /api/image-proxy` and `/signed`, answering each outcome with main's status and body. */
 export class ImageProxyService {
   readonly #images: ExternalImageChannel;
+  readonly #signer: StoredObjectUploadSignerService;
+  readonly #rateLimits: StoredObjectRateLimitRepository;
+  readonly #now: () => Instant;
+  readonly #logger: Pick<Logger, "info" | "warn">;
 
-  private constructor(images: ExternalImageChannel) {
-    this.#images = images;
+  private constructor(parts: {
+    images: ExternalImageChannel;
+    signer: StoredObjectUploadSignerService;
+    rateLimits: StoredObjectRateLimitRepository;
+    now: () => Instant;
+    logger: Pick<Logger, "info" | "warn">;
+  }) {
+    this.#images = parts.images;
+    this.#signer = parts.signer;
+    this.#rateLimits = parts.rateLimits;
+    this.#now = parts.now;
+    this.#logger = parts.logger;
   }
 
-  static create(options: { images: ExternalImageChannel }): ImageProxyService {
-    return new ImageProxyService(options.images);
+  static create({
+    images,
+    signer,
+    rateLimits,
+    now = nowInstant,
+    logger = createLogger("langwatch:stored-object:image-proxy"),
+  }: {
+    images: ExternalImageChannel;
+    signer: StoredObjectUploadSignerService;
+    rateLimits: StoredObjectRateLimitRepository;
+    now?: () => Instant;
+    logger?: Pick<Logger, "info" | "warn">;
+  }): ImageProxyService {
+    return new ImageProxyService({ images, signer, rateLimits, now, logger });
   }
 
+  /**
+   * A seal per web address, lapsing an hour from now or when the link does, whichever is first.
+   * One that would outgrow the signature's ceiling is left unsealed rather than answer 400.
+   */
+  sealsFor(input: ImageProxySealsInput): ImageProxyUrls {
+    const { shareId, projectId, notAfter, urls } = imageProxySealsInputSchema.parse(input);
+    const now = this.#now();
+    const hourOut = now.add({ minutes: SIGNED_ADDRESS_LIFETIME_MINUTES });
+    const linkEnd = notAfter ? fromDate(notAfter) : hourOut;
+    const expiresAt = Temporal.Instant.compare(linkEnd, hourOut) < 0 ? linkEnd : hourOut;
+    if (Temporal.Instant.compare(expiresAt, now) <= 0) return {};
+    const sealed: Record<string, string> = {};
+    for (const url of urls.filter(isWebAddress)) {
+      const sig = this.#signer.imageProxySealFor({ url, shareId, projectId, expiresAt });
+      if (storedObjectUploadSignatureSchema.validate(sig)) sealed[url] = sig;
+    }
+
+    return sealed;
+  }
+
+  /**
+   * The link and project a seal names, once the ask is counted per link and per network address,
+   * so share's liveness read never runs past the allowance.
+   */
+  async openSeal({
+    sig,
+    callerAddress,
+  }: SignedImageProxyRequest & { callerAddress: string | null }): Promise<ImageProxySealOwner> {
+    const { shareId, projectId } = this.#signer.openImageProxy({
+      signature: sig,
+      now: this.#now(),
+    });
+    const limit = (key: string, requests: number) =>
+      this.#rateLimits.check(key, { requests, seconds: SIGNED_RELAY_WINDOW_SECONDS });
+    const decisions = await Promise.all([
+      limit(`image-proxy:share:${shareId}`, SIGNED_RELAYS_PER_SHARE),
+      ...(callerAddress
+        ? [limit(`image-proxy:address:${callerAddress}`, SIGNED_RELAYS_PER_ADDRESS)]
+        : []),
+    ]);
+    const refused = decisions.find((decision) => !decision.allowed);
+    if (refused) {
+      throw new ImageProxyRateLimitedError(
+        (refused.retryAfterSeconds ?? SIGNED_RELAY_WINDOW_SECONDS) * 1000,
+      );
+    }
+
+    return { shareId, projectId };
+  }
+
+  /** The picture a seal names, once it opens; share has counted it and asked liveness first. */
+  async proxySigned({ sig }: SignedImageProxyRequest): Promise<Response> {
+    const { url } = this.#signer.openImageProxy({ signature: sig, now: this.#now() });
+
+    return this.proxy({ url });
+  }
+
+  /** One log line per request, naming only the host the picture was asked of. */
   async proxy({ url }: ImageProxyRequest): Promise<Response> {
+    const answer = await this.#answer(url);
+    const host = loggedHostOf(url);
+    if (answer.ok)
+      this.#logger.info({ host, status: answer.status }, "Image proxy relayed a picture");
+    else this.#logger.warn({ host, status: answer.status }, "Image proxy refused a picture");
+
+    return answer;
+  }
+
+  async #answer(url: string | undefined): Promise<Response> {
     if (!url) return refusal(400, "Missing url");
 
     try {

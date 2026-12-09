@@ -9,6 +9,7 @@ import {
   LANGY_CONVERSATION_EVENT_TYPES,
   LANGY_CONVERSATION_PROCESSING_EVENT_TYPES,
   LANGY_CONVERSATION_STATUS,
+  type LangyAttachmentRef,
   type LangyCredentials,
   type LangyTurnAdmissionCapability,
   LangyTurnErrors,
@@ -17,6 +18,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
+import { langyDispatchIntentOf } from "../rules/langy-worker-runtime.rules.ts";
 import type { LangyConversationProcessingEvent } from "./langy-conversation-state.projection.ts";
 
 const livenessLogger = createLogger("langwatch:langy:agent-turn-liveness-subscriber");
@@ -76,6 +78,7 @@ interface LangyWorkerDispatch {
     credentials: LangyCredentials;
     modelOverride?: string;
     resumeToken?: string;
+    imageRefs?: readonly LangyAttachmentRef[];
   }): Promise<unknown>;
 }
 interface LangyTurnHandoffRecord {
@@ -90,6 +93,7 @@ interface LangyTurnHandoffRecord {
   credentials: LangyCredentials;
   runToken: string;
   resumeToken?: string;
+  imageRefs?: readonly LangyAttachmentRef[];
 }
 type LangyTurnHandoffRecordLookup =
   | { kind: "hit"; handoff: LangyTurnHandoffRecord }
@@ -291,7 +295,7 @@ async function redriveTurn({
     .appendStatus({ conversationId, turnId, status: "Reconnecting to the agent…" })
     .catch(() => undefined);
   await deps.worker.dispatch({
-    intent: dispatchIntentOf({
+    intent: langyDispatchIntentOf({
       resumable: Boolean(handoff.resumeToken),
       hasApiKey: Boolean(handoff.credentials.langwatchApiKey),
     }),
@@ -306,6 +310,7 @@ async function redriveTurn({
     credentials: handoff.credentials,
     ...(handoff.modelOverride ? { modelOverride: handoff.modelOverride } : {}),
     ...(handoff.resumeToken ? { resumeToken: handoff.resumeToken } : {}),
+    ...(handoff.imageRefs?.length ? { imageRefs: handoff.imageRefs } : {}),
   });
 }
 
@@ -387,17 +392,6 @@ export function createLangyTurnAdmissionLifecycleSubscriber(deps: {
       });
     },
   };
-}
-
-function dispatchIntentOf({
-  resumable,
-  hasApiKey,
-}: {
-  resumable: boolean;
-  hasApiKey: boolean;
-}): "create" | "revive" | "continue" {
-  if (resumable) return "revive";
-  return hasApiKey ? "create" : "continue";
 }
 
 /** The folded conversation once it has reached `event`; until then the delivery retries. */

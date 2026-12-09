@@ -1,7 +1,14 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
+import {
+  PLATFORM_DEFAULT_DATA_PRIVACY,
+  type DataPrivacyApi,
+} from "@langwatch/data-privacy-contract";
+import { planSchema, type PlanProvider } from "@langwatch/entitlement-contract";
 import { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { ShareApi } from "@langwatch/share-contract";
 import type { StoredObjectApi } from "@langwatch/stored-object-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 /**
  * @vitest-environment node
@@ -18,13 +25,14 @@ import type {
 import { describe, expect, it, vi } from "vitest";
 
 import { aggregateProof, ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import { MemoryTraceInstantEvalResultsChannel } from "../../channels/memory/memory.trace-instant-eval-results.channel.ts";
 import { MemoryNullTraceBraidReadsRepository } from "../../features/braid/repositories/memory/memory.null-trace-braid-reads.repository.ts";
 import type { TraceOtherProjectLookupService } from "../../features/read/services/trace-other-project-lookup.service.ts";
 import { TraceSummaryService } from "../../features/read/services/trace-summary-read.service.ts";
 import type { TraceSpanCostSuggestion } from "../../features/span/services/span-cost-suggestion.service.ts";
 import { MemoryTraceEvaluationRunsRepository } from "../../repositories/memory/memory.trace-evaluation-runs.repository.ts";
 import { MemoryTraceSummaryRepository } from "../../repositories/memory/memory.trace-summary.repository.ts";
-import type { TraceViewerProtectionService } from "../../services/trace-viewer-protection.service.ts";
+import { TraceViewerProtectionService } from "../../services/trace-viewer-protection.service.ts";
 import type { TraceLegacyRead } from "../../services/trace-viewer.service.ts";
 import type { TraceService as TraceTreeService } from "../../services/trace.service.ts";
 import {
@@ -67,6 +75,39 @@ function summaryRow(redacted: boolean): TraceSummaryData {
   return readByTheVerdict as TraceSummaryData;
 }
 
+/**
+ * The real protections service over memory-shaped peers: the plan answers the over-plan cutoff
+ * (or none), so withholding is resolved by the production path rather than stubbed.
+ */
+function planProtections({ overPlanSinceMs }: { overPlanSinceMs: number | null }) {
+  const plan = planSchema.parse({
+    planSource: "subscription",
+    type: "FREE",
+    name: "FREE",
+    free: false,
+    visibilityDays: null,
+    overPlan:
+      overPlanSinceMs === null ? null : { sinceMs: overPlanSinceMs, members: 5, maxMembers: 2 },
+    maxMessagesPerMonth: 0,
+    maxMembers: 0,
+    maxMembersLite: 0,
+    canPublish: true,
+    prices: { USD: 0, EUR: 0 },
+  });
+  return TraceViewerProtectionService.create({
+    authz: createApiFixture<AuthzApi>({ hasPermission: async () => true }),
+    projects: createApiFixture<ProjectApi>({
+      findWithTeam: async () => ({ team: { organizationId: "organization-1" } }) as never,
+    }),
+    plans: createApiFixture<PlanProvider>({ getActivePlan: async () => plan }),
+    dataPrivacy: createApiFixture<DataPrivacyApi>({
+      getResolvedForProjects: async () => PLATFORM_DEFAULT_DATA_PRIVACY,
+    }),
+    fallbackVisibilityDays: 30,
+    logger: createTestLogger().logger,
+  });
+}
+
 type ReadCall = { name: string; args: unknown[] };
 
 /**
@@ -83,7 +124,10 @@ function harness(
     getByTraceId: TraceSummaryReader["getByTraceId"];
     summary: TraceSummaryReader;
     evaluationRuns: MemoryTraceEvaluationRunsRepository;
+    instantEvalResults: MemoryTraceInstantEvalResultsChannel;
     otherProjectLookup: Pick<TraceOtherProjectLookupService, "locate">;
+    resolveForApiKey: TraceViewerProtectionService["resolveForApiKey"];
+    protections: TraceViewerProtectionService;
   }> = {},
 ) {
   const tryGetById = vi.fn<TraceLegacyRead["findById"]>(
@@ -131,11 +175,15 @@ function harness(
     spanCostSuggestions: createApiFixture<TraceSpanCostSuggestion>(),
     traces: {
       braidReads: MemoryNullTraceBraidReadsRepository.create(),
+      erasedIngest: { erasedTraceIds: async () => new Set() },
       existence: {
         findProjectsHoldingTrace: async () => [],
+        findProjectsHoldingRemovedTraces: async () => [],
         findExistingTraceIds: async ({ traceIds }) => [...traceIds],
         countUsage: async () => ({ traces: 0, spans: 0 }),
         findTraceCosts: async () => [],
+        countTracesByProject: async () => [],
+        findTracePresence: async () => [],
       },
       read: read as TraceLegacyRead,
       spans: spans as TracesSpanReader,
@@ -155,6 +203,7 @@ function harness(
       cleanupTenantEmitter: () => undefined,
     },
     evaluationRuns: reads.evaluationRuns ?? MemoryTraceEvaluationRunsRepository.create(),
+    ...(reads.instantEvalResults ? { instantEvalResults: reads.instantEvalResults } : {}),
     share: {} as ShareApi,
     projects: {
       getOrganizationId: async (projectId: string) => `organization-of-${projectId}`,
@@ -162,10 +211,12 @@ function harness(
     requestBounds: createTraceTestRequestBounds(),
     exportBounds: null,
     publicBaseUrl: "https://app.example.test",
-    protections: createApiFixture<TraceViewerProtectionService>(
-      { resolveForApiKey: async () => PROTECTIONS },
-      "viewer protections",
-    ),
+    protections:
+      reads.protections ??
+      createApiFixture<TraceViewerProtectionService>(
+        { resolveForApiKey: reads.resolveForApiKey ?? (async () => PROTECTIONS) },
+        "viewer protections",
+      ),
     ...(reads.otherProjectLookup
       ? { otherProjectLookup: reads.otherProjectLookup as TraceOtherProjectLookupService }
       : {}),
@@ -446,6 +497,110 @@ describe("TraceModule", () => {
       });
     });
 
+    describe("when the drawer reads the trace's kept Instant Evals results (ADR-189)", () => {
+      const keptResult = (tenantId: string) => ({
+        tenantId,
+        traceId: "trace-1",
+        spanId: "",
+        judgedColumn: "output",
+        question: "Is the customer annoyed?",
+        kind: "boolean",
+        status: "judged" as const,
+        probability: 0.8,
+        score: null,
+        label: null,
+        judgeModel: "langwatch/instant-evals",
+        judgedAt: 1_500,
+        source: "dashboard" as const,
+        sourceId: `widget-${tenantId}`,
+      });
+
+      async function resultsHarness({ holders }: { holders: string[] }) {
+        const instantEvalResults = MemoryTraceInstantEvalResultsChannel.create();
+        instantEvalResults.results.push(keptResult(ENGINEER), keptResult(SELLER));
+        const repository = MemoryTraceSummaryRepository.create();
+        for (const tenantId of holders) {
+          await repository.upsert({ ...summaryRow(false), traceId: "trace-1" }, tenantId);
+        }
+        const { app } = harness({
+          summary: TraceSummaryService.create({ repository }),
+          instantEvalResults,
+          protections: planProtections({ overPlanSinceMs: null }),
+        });
+        return app;
+      }
+
+      const read = {
+        projectId: AGGREGATE,
+        traceId: "trace-1",
+        occurredFrom: 1_000,
+        occurredUntil: 2_000,
+        viewerUserId: "user-1",
+      };
+
+      /** @scenario "The drawer asks instant-eval for the results of the trace's member" */
+      it("answers the results of the member that holds the trace, never another's", async () => {
+        const app = await resultsHarness({ holders: [SELLER] });
+
+        const results = await app.readInstantEvalResults({
+          ...read,
+          tenantId: SELLER,
+          authorization: aggregate(),
+        });
+
+        expect(results.map((result) => result.sourceId)).toEqual([`widget-${SELLER}`]);
+      });
+
+      /** @scenario "The drawer asks instant-eval for the results of the trace's member" */
+      it("answers empty where no member holds the trace", async () => {
+        const app = await resultsHarness({ holders: [] });
+
+        await expect(
+          app.readInstantEvalResults({ ...read, authorization: aggregate() }),
+        ).resolves.toEqual([]);
+      });
+
+      describe("given a plan that withholds the trace", () => {
+        async function withholdingHarness({ withheldFromMs }: { withheldFromMs: number | null }) {
+          const instantEvalResults = MemoryTraceInstantEvalResultsChannel.create();
+          instantEvalResults.results.push(keptResult(SELLER));
+          const repository = MemoryTraceSummaryRepository.create();
+          await repository.upsert(
+            { ...summaryRow(false), traceId: "trace-1", occurredAt: 1_500 },
+            SELLER,
+          );
+          const { app } = harness({
+            summary: TraceSummaryService.create({ repository }),
+            instantEvalResults,
+            protections: planProtections({ overPlanSinceMs: withheldFromMs }),
+          });
+          return { app };
+        }
+
+        /** @scenario "A trace the viewer's plan withholds shows no Instant Evals results" */
+        it("refuses the read although kept results exist", async () => {
+          const { app } = await withholdingHarness({ withheldFromMs: 1_000 });
+
+          await expect(
+            app.readInstantEvalResults({ ...read, tenantId: SELLER, authorization: aggregate() }),
+          ).rejects.toMatchObject({ code: "trace_withheld_over_plan" });
+        });
+
+        /** @scenario "A trace the viewer's plan withholds shows no Instant Evals results" */
+        it("still answers the results of a trace the plan does not withhold", async () => {
+          const { app } = await withholdingHarness({ withheldFromMs: null });
+
+          const results = await app.readInstantEvalResults({
+            ...read,
+            tenantId: SELLER,
+            authorization: aggregate(),
+          });
+
+          expect(results.map((result) => result.sourceId)).toEqual([`widget-${SELLER}`]);
+        });
+      });
+    });
+
     describe("given protections that hide captured content", () => {
       it("keeps the verdict and drops the quoted content", async () => {
         const { app, protect } = await memberHarness({ holders: [SELLER] });
@@ -656,6 +811,45 @@ describe("TraceModule", () => {
 
         expect(answer.trace_id).toBe("trace-1");
         expect(answer.project).toEqual({ id: OTHER.id, slug: OTHER.slug, name: OTHER.name });
+      });
+    });
+
+    describe("given a project-bound access token whose trace is only in another project", () => {
+      /** @scenario "A project-bound access token reads another project's trace as the public" */
+      it("resolves the other project's content as the public, not as the person", async () => {
+        const resolveForApiKey = vi.fn<TraceViewerProtectionService["resolveForApiKey"]>(
+          async () => PROTECTIONS,
+        );
+        const { app } = harness({
+          findById: async ({ projectId }) =>
+            projectId === OTHER.id ? traceRow("trace-1") : undefined,
+          otherProjectLookup: {
+            locate: async () => ({
+              located: { project: OTHER },
+              searchedProjectSlugs: [OTHER.slug],
+            }),
+          },
+          resolveForApiKey,
+        });
+        const person = { type: "user" as const, id: "admin-1" };
+
+        await app.getTraceByIdForApiKey({
+          projectId: "project-own",
+          traceId: "trace-1",
+          format: "json",
+          projectSlug: "own-slug",
+          principal: person,
+        });
+
+        expect(resolveForApiKey).toHaveBeenCalledWith(
+          expect.objectContaining({ projectId: "project-own", principal: person }),
+        );
+        expect(resolveForApiKey).not.toHaveBeenCalledWith(
+          expect.objectContaining({ projectId: "project-own", readsAsPerson: false }),
+        );
+        expect(resolveForApiKey).toHaveBeenCalledWith(
+          expect.objectContaining({ projectId: OTHER.id, principal: person, readsAsPerson: false }),
+        );
       });
     });
 

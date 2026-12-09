@@ -48,13 +48,16 @@ type RouterDeps struct {
 	TraceRegistry         *customertracebridge.Registry
 	DefaultExportEndpoint string
 	// OTTLServer handles /internal/validate-ottl and /internal/transform.
-	// Optional; when nil, the /internal/* routes are not mounted. The
-	// service runs without it for backwards-compat with old configs that
-	// don't expect ingestion-source OTTL traffic.
+	// Optional; when nil, those two routes are not mounted. The service
+	// runs without it for backwards-compat with old configs that don't
+	// expect ingestion-source OTTL traffic.
 	OTTLServer *ottlserver.Server
 	// InternalSecret is the HMAC shared secret protecting /internal/*.
-	// Required when OTTLServer is set.
+	// Empty refuses every /internal/* request (fail closed).
 	InternalSecret string
+	// InternalSecretPrev is also accepted on /internal/* while a rotation
+	// is under way. Empty accepts InternalSecret alone.
+	InternalSecretPrev string
 	// MaxRequestBodyBytes caps the per-request body size. 0 falls back to
 	// config.DefaultMaxRequestBodyBytes (32 MiB), which fits a 1M-context
 	// multimodal payload. Raise it on a deployment that legitimately sends
@@ -82,10 +85,9 @@ type RouterDeps struct {
 	CORSAllowedOrigins []string
 	// ControlPlaneBaseURL is the resolved control-plane target this
 	// gateway process ships spend, budget and auth traffic to. Surfaced
-	// read-only on GET /debug/control-plane so dev tooling can tell a
-	// stale or foreign gateway apart from this worktree's own before
-	// reusing an already-bound port (specs/setup/
-	// aigateway-control-plane-target.feature).
+	// read-only on the signed GET /internal/control-plane so the app's
+	// checkup can tell a gateway pointed at another install apart from
+	// its own (specs/setup/aigateway-control-plane-target.feature).
 	ControlPlaneBaseURL string
 	// WebhookRelay forwards a vendor post-call delivery to the control
 	// plane, which owns the per-tenant secret that verifies it. Optional;
@@ -154,13 +156,6 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 	// /metrics is not served here: the scrape has its own listener (ADR-175).
 
-	// Unauthenticated and kept off the public ingress the same way as the
-	// probes above (the gateway Ingress in charts/langwatch/templates/ingress.yaml
-	// allowlists only /v1, /a2a and the exact /health path). Reveals nothing but
-	// a URL: dev tooling polls it to verify an already-running gateway
-	// before trusting it on a reused port.
-	r.Get("/debug/control-plane", debugControlPlaneHandler(deps.ControlPlaneBaseURL))
-
 	r.Route("/v1", func(v1 chi.Router) {
 		// Opt-in, and first so a preflight never reaches auth and a refusal
 		// (401, 402, 429) still carries the headers a page needs to read it.
@@ -185,6 +180,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 		v1.Group(func(v1 chi.Router) {
 			v1.Use(AuthMiddleware(deps.App.Auth()))
+			v1.Use(LangWatchModelsReachMiddleware(deps.Logger))
 			v1.Use(DispatchMetaMiddleware())
 			v1.Use(CustomerTraceMiddleware())
 			v1.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
@@ -193,6 +189,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			v1.Post("/responses", responsesHandler(deps))
 			v1.Post("/embeddings", embeddingsHandler(deps))
 			v1.Post("/decisions", decisionsHandler(deps))
+			v1.Post("/systemone", systemOneRouteHandler(deps))
 			v1.Post("/audio/speech", speechHandler(deps))
 			v1.Post("/audio/transcriptions", transcriptionsHandler(deps))
 			v1.Post("/images/generations", imageGenerationsHandler(deps))
@@ -232,6 +229,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 			v1.Post("/instant-evals/classify", hostedServiceHandler(deps, domain.HostedInstantEvalsClassify))
 			v1.Get("/usage", hostedServiceHandler(deps, domain.HostedUsage))
 			v1.Put("/budget", hostedServiceHandler(deps, domain.HostedBudget))
+			v1.Post("/pii/detect", hostedModelsHandler(deps, domain.HostedModelsPIIDetect))
+			v1.Post("/pii/redact", hostedModelsHandler(deps, domain.HostedModelsPIIRedact))
 		})
 	})
 
@@ -239,6 +238,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 		r.Route("/a2a", func(a2a chi.Router) {
 			a2a.Use(noStoreMiddleware)
 			a2a.Use(AuthMiddleware(deps.App.Auth()))
+			a2a.Use(LangWatchModelsReachMiddleware(deps.Logger))
 			a2a.Use(CustomerTraceMiddleware())
 			a2a.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
 			a2a.Handle("/*", deps.A2A)
@@ -254,25 +254,26 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// cachedContents/*) is accepted by the same handler.
 	r.Route("/v1beta", func(v1beta chi.Router) {
 		v1beta.Use(AuthMiddleware(deps.App.Auth()))
+		v1beta.Use(LangWatchModelsReachMiddleware(deps.Logger))
 		v1beta.Use(DispatchMetaMiddleware())
 		v1beta.Use(CustomerTraceMiddleware())
 		v1beta.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
 		v1beta.HandleFunc("/*", geminiPassthroughHandler(deps))
 	})
 
-	// Internal control-plane channel — protected by a shared HMAC
-	// secret (`LW_GATEWAY_INTERNAL_SECRET`). Currently used by the
-	// LangWatch governance ingestion pipeline to validate and execute
-	// OTTL statements over inbound OTLP payloads. See
-	// `enterprise/modules/governance/process/src/channels/http/http.ottl-transform.channel.ts`
-	// for the matching client.
-	if deps.OTTLServer != nil {
-		r.Route("/internal", func(in chi.Router) {
-			in.Use(InternalAuthMiddleware(deps.InternalSecret))
+	// Internal control-plane channel, protected by the shared HMAC secret
+	// (`LW_GATEWAY_INTERNAL_SECRET`). The OTTL routes serve the governance
+	// ingestion pipeline (client: enterprise/modules/governance/process/src/
+	// channels/http/http.ottl-transform.channel.ts); /control-plane serves the
+	// app's checkup and is on no unsigned route.
+	r.Route("/internal", func(in chi.Router) {
+		in.Use(InternalAuthMiddleware(deps.InternalSecret, deps.InternalSecretPrev))
+		in.Get("/control-plane", controlPlaneTargetHandler(deps.ControlPlaneBaseURL))
+		if deps.OTTLServer != nil {
 			in.Post("/validate-ottl", deps.OTTLServer.HandleValidate)
 			in.Post("/transform", deps.OTTLServer.HandleTransform)
-		})
-	}
+		}
+	})
 
 	return r
 }
@@ -460,6 +461,43 @@ func embeddingsHandler(deps RouterDeps) http.HandlerFunc {
 // came. Never streams. The full body is read because the model field may sit
 // after a long input.
 func decisionsHandler(deps RouterDeps) http.HandlerFunc {
+	return relayedJSONHandler(deps, deps.App.HandleDecisions)
+}
+
+// systemOneRouteHandler serves POST /v1/systemone for both of its callers. A
+// LangWatch key, or a body naming a langwatch/* model, goes to LangWatch's own
+// hosted models; any other call is relayed to the key's TypeSafe provider (TypeSafe
+// Jev's System One wire, with no heartbeat: a 429 or 401 reads as the provider sent it).
+func systemOneRouteHandler(deps RouterDeps) http.HandlerFunc {
+	deps.HeartbeatInterval = -1
+	return func(w http.ResponseWriter, r *http.Request) {
+		bundle, ok := requireBundle(w, r, deps.Logger)
+		if !ok {
+			return
+		}
+		limit := deps.MaxRequestBodyBytes
+		if bundle.LangWatchModelsOnly {
+			limit = maxHostedServiceBodyBytes
+		}
+		body, ok := readFullBody(deps.Logger, w, r, limit)
+		if !ok {
+			return
+		}
+		call := readCall{w: w, r: r, bundle: bundle, body: body}
+		if app.IsLangWatchModelsCall(bundle, app.PeekModel(body)) {
+			answerHostedModelsCall(deps, domain.HostedModelsSystemOne, call)
+			return
+		}
+		answerRelayedJSON(deps, deps.App.HandleSystemOne, call)
+	}
+}
+
+// relayedJSONHandler reads a whole JSON body, hands it to one passthrough
+// Handle method and writes the provider's answer as it came.
+func relayedJSONHandler(
+	deps RouterDeps,
+	handle func(context.Context, *domain.Bundle, []byte, string) (*app.CompletionResult, error),
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		bundle, ok := requireBundle(w, r, deps.Logger)
 		if !ok {
@@ -469,16 +507,27 @@ func decisionsHandler(deps RouterDeps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		result, hw, err := withHeartbeat(r.Context(), w, deps.HeartbeatInterval, func() (*app.CompletionResult, error) {
-			return deps.App.HandleDecisions(r.Context(), bundle, body, app.PeekModel(body))
-		})
-		if err != nil {
-			writeError(deps.Logger, hw, r.Context(), err)
-			return
-		}
-		setMetaHeaders(hw, result.Meta)
-		writeJSONResponse(hw, result.Response)
+		answerRelayedJSON(deps, handle, readCall{w: w, r: r, bundle: bundle, body: body})
 	}
+}
+
+// answerRelayedJSON hands a read JSON body to one passthrough Handle method
+// and writes the provider's answer as it came.
+func answerRelayedJSON(
+	deps RouterDeps,
+	handle func(context.Context, *domain.Bundle, []byte, string) (*app.CompletionResult, error),
+	c readCall,
+) {
+	ctx := c.r.Context()
+	result, hw, err := withHeartbeat(ctx, c.w, deps.HeartbeatInterval, func() (*app.CompletionResult, error) {
+		return handle(ctx, c.bundle, c.body, app.PeekModel(c.body))
+	})
+	if err != nil {
+		writeError(deps.Logger, hw, ctx, err)
+		return
+	}
+	setMetaHeaders(hw, result.Meta)
+	writeJSONResponse(hw, result.Response)
 }
 
 // speechHandler terminates POST /v1/audio/speech (OpenAI-wire TTS). The
@@ -1571,7 +1620,7 @@ func modelsHandler(deps RouterDeps) http.HandlerFunc {
 		// int / string.
 		data := make([]map[string]any, 0, len(models))
 		for _, m := range models {
-			data = append(data, map[string]any{
+			entry := map[string]any{
 				"id":     m.ID,
 				"object": "model",
 				// A gateway model list has no creation date to report:
@@ -1580,7 +1629,11 @@ func modelsHandler(deps RouterDeps) http.HandlerFunc {
 				// inventing a timestamp that would churn on every call.
 				"created":  0,
 				"owned_by": modelOwnedBy(m),
-			})
+			}
+			if m.Pricing != nil {
+				entry["pricing"] = listedPricing(*m.Pricing)
+			}
+			data = append(data, entry)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = sonic.ConfigDefault.NewEncoder(w).Encode(map[string]any{
@@ -1606,6 +1659,25 @@ func modelOwnedBy(m domain.Model) string {
 		return "langwatch"
 	}
 	return string(m.ProviderID)
+}
+
+// listedPricing is the pricing object of a LangWatch model in the list: only
+// the prices its unit has, an explicit 0 kept, and whether they are averages.
+func listedPricing(p domain.HostedModelPricing) map[string]any {
+	out := map[string]any{"is_average": p.IsAverage}
+	if p.PricingVersion != "" {
+		out["pricing_version"] = p.PricingVersion
+	}
+	if p.InputPer1MTokensUSD != nil {
+		out["input_per_1m_tokens_usd"] = *p.InputPer1MTokensUSD
+	}
+	if p.OutputPer1MTokensUSD != nil {
+		out["output_per_1m_tokens_usd"] = *p.OutputPer1MTokensUSD
+	}
+	if p.Per1MCharactersUSD != nil {
+		out["per_1m_characters_usd"] = *p.Per1MCharactersUSD
+	}
+	return out
 }
 
 // formatDiscoveryGaps renders gaps as "provider:reason" tokens, comma
@@ -2291,6 +2363,9 @@ func registerErrorStatusesOnce() {
 	herr.RegisterStatus(domain.ErrGuardrailUpstreamUnavailable, http.StatusServiceUnavailable)
 	herr.RegisterStatus(domain.ErrPolicyViolation, http.StatusForbidden)
 	herr.RegisterStatus(domain.ErrModelNotAllowed, http.StatusBadRequest)
+	herr.RegisterStatus(domain.ErrOperationUnsupported, http.StatusBadRequest)
+	herr.RegisterStatus(domain.ErrPermissionDenied, http.StatusForbidden)
+	herr.RegisterStatus(domain.ErrProjectRequired, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrProviderNotBound, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrModelNotRecognized, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrProviderError, http.StatusBadGateway)

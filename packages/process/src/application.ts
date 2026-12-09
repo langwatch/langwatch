@@ -839,6 +839,7 @@ function installModuleEventing({
         : {}),
     },
     log: () => eventing.eventStore,
+    refold: () => eventing.refoldAggregates?.bind(eventing),
   });
   const registration = eventing.register(definition);
   module.connect?.({ app: state.provided, commands: commandsOf(registration) });

@@ -1,6 +1,8 @@
+import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { z } from "zod";
 
 import {
+  type TraceClusteringLabelWeekRow,
   type TraceClusteringSampleCounts,
   TraceClusteringSampleRepository,
   type TraceClusteringSampleRow,
@@ -25,7 +27,40 @@ const pageRowsSchema = z.array(
   }),
 );
 
+const labelWeekRowsSchema = z.array(
+  z.object({
+    week: z.string(),
+    resolved: z.string(),
+    dangling: z.string(),
+    empty: z.string(),
+    unlabelled: z.string(),
+  }),
+);
+
 /** Topic clustering's two reads of trace_summaries, as topic ran them before trace owned them. */
+type TopicSets = { topicIds: readonly string[]; subtopicIds: readonly string[] };
+
+/** A trace with no known topic: no label, or one that names a topic no longer stored. */
+function unassignedCondition({ topicIds, subtopicIds }: TopicSets): string {
+  const topicCondition =
+    topicIds.length > 0
+      ? `(argMax(TopicId, UpdatedAt) IS NULL OR argMax(TopicId, UpdatedAt) NOT IN ({topicIds:Array(String)}))`
+      : "1=1";
+  const subtopicCondition =
+    subtopicIds.length > 0
+      ? `(argMax(SubTopicId, UpdatedAt) IS NULL OR argMax(SubTopicId, UpdatedAt) NOT IN ({subtopicIds:Array(String)}))`
+      : "1=1";
+  return `(${topicCondition} OR ${subtopicCondition})`;
+}
+
+/** A label naming a missing topic. An empty label is the "repair tried" mark, never counted. */
+const DANGLING_CONDITION = `(
+  (argMax(TopicId, UpdatedAt) IS NOT NULL AND argMax(TopicId, UpdatedAt) != ''
+    AND argMax(TopicId, UpdatedAt) NOT IN ({topicIds:Array(String)}))
+  OR (argMax(SubTopicId, UpdatedAt) IS NOT NULL AND argMax(SubTopicId, UpdatedAt) != ''
+    AND argMax(SubTopicId, UpdatedAt) NOT IN ({subtopicIds:Array(String)}))
+)`;
+
 export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSampleRepository {
   static create(options: {
     resolveClient: TraceClickHouseResolver;
@@ -56,6 +91,7 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
             argMax(TopicId IS NOT NULL AND TopicId != '', UpdatedAt) AS latestAssigned
           FROM trace_summaries
           WHERE TenantId = {tenantId:String}
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
             AND OccurredAt >= fromUnixTimestamp64Milli({twelveMonthsAgo:UInt64})
           GROUP BY TenantId, TraceId
         )
@@ -80,28 +116,24 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
     tenantId: string;
     windowStartMs: number;
     windowEndMs?: number;
-    unassignedFrom?: { topicIds: readonly string[]; subtopicIds: readonly string[] };
+    unassignedFrom?: TopicSets;
+    /** Only traces labelled with a missing topic; takes the place of `unassignedFrom`. */
+    danglingFrom?: TopicSets;
+    /** Rows per page; 2000 when absent. */
+    limit?: number;
     searchAfter?: readonly [number, string];
   }): Promise<TraceClusteringSampleRow[]> {
     const windowEnd =
       input.windowEndMs === undefined
         ? "now64(3)"
         : "fromUnixTimestamp64Milli({fetchWindowEndMs:UInt64})";
-    const topicIds = input.unassignedFrom?.topicIds ?? [];
-    const subtopicIds = input.unassignedFrom?.subtopicIds ?? [];
+    const known = input.danglingFrom ?? input.unassignedFrom;
+    const topicIds = known?.topicIds ?? [];
+    const subtopicIds = known?.subtopicIds ?? [];
     const pageHaving: string[] = [];
 
-    if (input.unassignedFrom) {
-      const topicCondition =
-        topicIds.length > 0
-          ? `(argMax(TopicId, UpdatedAt) IS NULL OR argMax(TopicId, UpdatedAt) NOT IN ({topicIds:Array(String)}))`
-          : "1=1";
-      const subtopicCondition =
-        subtopicIds.length > 0
-          ? `(argMax(SubTopicId, UpdatedAt) IS NULL OR argMax(SubTopicId, UpdatedAt) NOT IN ({subtopicIds:Array(String)}))`
-          : "1=1";
-      pageHaving.push(`(${topicCondition} OR ${subtopicCondition})`);
-    }
+    if (input.danglingFrom) pageHaving.push(DANGLING_CONDITION);
+    else if (input.unassignedFrom) pageHaving.push(unassignedCondition(input.unassignedFrom));
 
     if (input.searchAfter) {
       // Mixed sort (OccurredAt DESC, TraceId ASC), so a tuple comparison cannot express it.
@@ -123,12 +155,13 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
           SELECT TraceId
           FROM trace_summaries
           WHERE TenantId = {tenantId:String}
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
             AND OccurredAt >= fromUnixTimestamp64Milli({fetchWindowStartMs:UInt64})
             AND OccurredAt < ${windowEnd}
           GROUP BY TenantId, TraceId
           ${pageHavingClause}
           ORDER BY argMax(OccurredAt, UpdatedAt) DESC, TraceId ASC
-          LIMIT 2000
+          LIMIT {pageLimit:UInt32}
         )
         SELECT
           t.TraceId AS TraceId,
@@ -154,6 +187,7 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
         tenantId: input.tenantId,
         fetchWindowStartMs: input.windowStartMs,
         ...(input.windowEndMs === undefined ? {} : { fetchWindowEndMs: input.windowEndMs }),
+        pageLimit: input.limit ?? 2000,
         topicIds: topicIds.length > 0 ? [...topicIds] : ["__none__"],
         subtopicIds: subtopicIds.length > 0 ? [...subtopicIds] : ["__none__"],
         ...(input.searchAfter
@@ -172,6 +206,72 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
       topicId: row.TopicId,
       subtopicId: row.SubTopicId,
       occurredAtMs: parseInt(row.OccurredAtMs, 10),
+    }));
+  }
+
+  async countLabelsByWeek(input: {
+    tenantId: string;
+    windowStartMs: number;
+    windowEndMs: number;
+    topicIds: readonly string[];
+    subtopicIds: readonly string[];
+  }): Promise<TraceClusteringLabelWeekRow[]> {
+    const client = await this.resolveClient(input.tenantId);
+    // argMax collapse over a tuple: a whole-range aggregate spills, and a NULL label stays NULL.
+    const result = await client.query({
+      query: `
+        SELECT
+          toString(week) AS week,
+          toString(countIf(NOT isDangling AND NOT isMarked AND isLabelled)) AS resolved,
+          toString(countIf(isDangling)) AS dangling,
+          toString(countIf(NOT isDangling AND isMarked)) AS empty,
+          toString(countIf(NOT isLabelled)) AS unlabelled
+        FROM (
+          SELECT
+            toStartOfWeek(tupleElement(__latest, 1), 1, 'UTC') AS week,
+            tupleElement(__latest, 2) AS topicId,
+            tupleElement(__latest, 3) AS subtopicId,
+            topicId IS NOT NULL OR subtopicId IS NOT NULL AS isLabelled,
+            ifNull(topicId, '-') = '' OR ifNull(subtopicId, '-') = '' AS isMarked,
+            (ifNull(topicId, '') != '' AND topicId NOT IN {topicIds:Array(String)})
+              OR (ifNull(subtopicId, '') != '' AND subtopicId NOT IN {subtopicIds:Array(String)})
+              AS isDangling
+          FROM (
+            SELECT argMax(__latest_row, __version) AS __latest
+            FROM (
+              SELECT
+                TenantId,
+                TraceId,
+                UpdatedAt AS __version,
+                tuple(OccurredAt, TopicId, SubTopicId) AS __latest_row
+              FROM trace_summaries
+              WHERE TenantId = {tenantId:String}
+                AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+                AND OccurredAt >= fromUnixTimestamp64Milli({windowStartMs:UInt64})
+                AND OccurredAt < fromUnixTimestamp64Milli({windowEndMs:UInt64})
+            )
+            GROUP BY TenantId, TraceId
+          )
+        )
+        GROUP BY week
+        ORDER BY week
+      `,
+      query_params: {
+        tenantId: input.tenantId,
+        windowStartMs: input.windowStartMs,
+        windowEndMs: input.windowEndMs,
+        topicIds: input.topicIds.length > 0 ? [...input.topicIds] : ["__none__"],
+        subtopicIds: input.subtopicIds.length > 0 ? [...input.subtopicIds] : ["__none__"],
+      },
+      format: "JSONEachRow",
+    });
+
+    return labelWeekRowsSchema.parse(await result.json()).map((row) => ({
+      weekStartMs: Date.parse(`${row.week}T00:00:00Z`),
+      resolved: parseInt(row.resolved, 10),
+      dangling: parseInt(row.dangling, 10),
+      empty: parseInt(row.empty, 10),
+      unlabelled: parseInt(row.unlabelled, 10),
     }));
   }
 }

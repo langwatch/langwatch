@@ -34,6 +34,10 @@ type probeRequest struct {
 	// part of the worker signature, so a probe without them answers "alive" for
 	// a worker the turn's Acquire then replaces with a keyless spawn.
 	DisabledSkillIds []string `json:"disabledSkillIds,omitempty"`
+	// LLMVirtualKeyHash is the SHA-256 hex of the turn's gateway virtual key, never
+	// the key. A project whose revoked key was replaced reads as a probe MISS, so
+	// the worker still holding the dead key is recycled.
+	LLMVirtualKeyHash string `json:"llmVirtualKeyHash,omitempty"`
 }
 
 type probeResponse struct {

@@ -544,4 +544,153 @@ describe("CodingAgentSessionEventsMapProjection", () => {
       }
     });
   });
+
+  describe("when a model call names the subscription account it ran on", () => {
+    const accountFacts = {
+      "event.name": "api_request",
+      model: "claude-opus-5-5",
+      input_tokens: 10,
+      "langwatch.account.id": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "langwatch.account.name": "ACME Max 1",
+      "langwatch.account.source": "pool",
+      "langwatch.account.usage.percent": 72.5,
+      "langwatch.account.usage.window": "seven_day",
+      "langwatch.account.usage.resets_at": "2026-11-28T09:00:00.000Z",
+      "langwatch.account.usage.read_at": "2026-11-26T10:00:00.000Z",
+      "langwatch.account.limited_until": "2026-11-26T15:00:00.000Z",
+    };
+
+    /** @scenario the account attributes on a record become session facts */
+    it("stamps the account and its reading on the row", () => {
+      const row = makeProjection().mapCodingAgentSessionLogFactsContributed(
+        logFactsEvent(accountFacts),
+      );
+
+      expect(row?.accountId).toBe("0f1e2d3c4b5a69788796a5b4c3d2e1f0");
+      expect(row?.accountName).toBe("ACME Max 1");
+      expect(row?.accountSource).toBe("pool");
+      expect(row?.accountUsagePercent).toBe(72.5);
+      expect(row?.accountUsageWindow).toBe("seven_day");
+      expect(row?.accountUsageResetsAtMs).toBe(Date.parse("2026-11-28T09:00:00.000Z"));
+      expect(row?.accountUsageReadAtMs).toBe(Date.parse("2026-11-26T10:00:00.000Z"));
+      expect(row?.accountLimitedUntilMs).toBe(Date.parse("2026-11-26T15:00:00.000Z"));
+    });
+
+    it("stamps rate-limit rows too, and leaves every other kind without an account", () => {
+      const projection = makeProjection();
+      const rateLimit = projection.mapCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ ...accountFacts, "event.name": "rate_limit_event" }),
+      );
+      const tool = projection.mapCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ ...accountFacts, "event.name": "tool_result" }),
+      );
+
+      expect(rateLimit?.accountId).toBe("0f1e2d3c4b5a69788796a5b4c3d2e1f0");
+      expect(tool?.accountId).toBe("");
+      expect(tool?.accountUsagePercent).toBeNull();
+    });
+
+    /** @scenario the account key falls back to the agent's own account id */
+    it("falls back to the agent's own account uuid, then its account id", () => {
+      const projection = makeProjection();
+      const claude = projection.mapCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          "event.name": "api_request",
+          "user.account_uuid": "c0ffee00-0000-4000-8000-000000000001",
+          "user.account_id": "codex-account",
+        }),
+      );
+      const codex = projection.mapCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ "event.name": "api_request", "user.account_id": "codex-account" }),
+      );
+
+      expect(claude?.accountId).toBe("c0ffee00-0000-4000-8000-000000000001");
+      expect(codex?.accountId).toBe("codex-account");
+    });
+
+    /** @scenario an email address never names the account */
+    it("never takes the email address as the account", () => {
+      const row = makeProjection().mapCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ "event.name": "api_request", "user.email": "dev@example.com" }),
+      );
+
+      expect(row?.accountId).toBe("");
+      expect(row?.accountName).toBe("");
+    });
+
+    it("reads no percent from a value that is not a number", () => {
+      const row = makeProjection().mapCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ ...accountFacts, "langwatch.account.usage.percent": "lots" }),
+      );
+
+      expect(row?.accountUsagePercent).toBeNull();
+    });
+  });
+});
+
+/** @see specs/coding-agent/session-attributes.feature */
+describe("CodingAgentSessionEventsMapProjection attribute declarations", () => {
+  const declaration = (attributes: string, fromPrompt?: boolean) =>
+    logFactsEvent({
+      "event.name": "langwatch.session_context",
+      "langwatch.session.attributes": attributes,
+      ...(fromPrompt ? { "langwatch.session.attributes.from_prompt": "true" } : {}),
+    });
+
+  /** @scenario A declaration is kept as a row of its own */
+  it("keeps a prompt hook's declaration as a row with its set", () => {
+    const event = declaration('{"kanban.conversation":"swift-otter","session.name":"x"}', true);
+
+    expect(CodingAgentSessionEventsMapProjection.accepts(event)).toBe(true);
+    const row = makeProjection().mapCodingAgentSessionLogFactsContributed(event);
+    expect(row?.eventKind).toBe("prompt_attributes_declared");
+    expect(row?.attributes).toEqual({ "kanban.conversation": "swift-otter" });
+  });
+
+  /** @scenario The server drops what the CLI would refuse */
+  it("drops token-shaped values, reserved namespaces and keys with no namespace", () => {
+    const row = makeProjection().mapCodingAgentSessionLogFactsContributed(
+      declaration(
+        JSON.stringify({
+          "laze.channel": "deploys",
+          "laze.token": "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
+          "laze.key": "sk-" + "ant-api03-Xy9Zw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg",
+          "gen_ai.system": "anthropic",
+          conversation: "no-namespace",
+        }),
+        true,
+      ),
+    );
+
+    expect(row?.attributes).toEqual({ "laze.channel": "deploys" });
+  });
+
+  it("keeps any other declaration, an empty one included, as its own kind", () => {
+    const row = makeProjection().mapCodingAgentSessionLogFactsContributed(declaration("{}"));
+
+    expect(row?.eventKind).toBe("attributes_declared");
+    expect(row?.attributes).toEqual({});
+  });
+
+  it("writes no row for a session context record that declares no attributes", () => {
+    const event = logFactsEvent({
+      "event.name": "langwatch.session_context",
+      "vcs.branch": "main",
+    });
+
+    expect(CodingAgentSessionEventsMapProjection.accepts(event)).toBe(false);
+    expect(makeProjection().mapCodingAgentSessionLogFactsContributed(event)).toBeNull();
+    expect(
+      makeProjection().mapCodingAgentSessionLogFactsContributed(declaration("not json")),
+    ).toBeNull();
+  });
+
+  it("stamps no attributes on the other rows", () => {
+    const row = makeProjection().mapCodingAgentSessionLogFactsContributed(
+      logFactsEvent({ "event.name": "claude_code.user_prompt", prompt_length: 12 }),
+    );
+
+    expect(row?.eventKind).toBe("user_prompt");
+    expect(row?.attributes).toEqual({});
+  });
 });

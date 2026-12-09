@@ -48,6 +48,7 @@ const PARAMETERS = {
   dashboard_context_period_start: at(PERIOD_START),
   dashboard_context_period_end: at(PERIOD_END),
   dashboard_context_granularity_seconds: 7 * 86_400,
+  dashboard_context_timezone: "UTC",
 };
 
 const LANGY_MODEL = "gemini/gemini-4-argon";
@@ -174,15 +175,22 @@ describe.skipIf(!url)(
       it("lists only production's new model under the application list", async () => {
         const rows = await rowsOf({ label: "up-errors/changes", list: ["application"] });
 
-        expect(rows.map((row) => row.label)).toEqual(["model text-embed"]);
+        expect(rows.map((row) => row.label)).toEqual(["Model: text-embed"]);
       });
 
       /** @scenario "A model only Langy used is not marked as a change to production" */
       it("lists Langy's new model under the langy list", async () => {
         const rows = await rowsOf({ label: "up-errors/changes", list: ["langy"] });
 
-        expect(rows.map((row) => row.label)).toEqual([`model ${LANGY_MODEL}`]);
+        expect(rows.map((row) => row.label)).toEqual([`Model: ${LANGY_MODEL}`]);
       });
+    });
+
+    /** @scenario "The Release check names production's change, never a model only Langy ran" */
+    it("names production's new model as the Release check's change, not Langy's", async () => {
+      const rows = await rowsOf({ label: "ship-rollout/changes", list: ["application"] });
+
+      expect(rows.map((row) => row.label)).toEqual(["Model: text-embed"]);
     });
 
     /** @scenario "The Release check compares production around a change production made" */

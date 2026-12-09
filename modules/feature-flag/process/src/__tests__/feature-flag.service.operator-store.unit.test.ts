@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createFeatureFlagTestService } from "../app/__tests__/feature-flag.fixture.ts";
 
 const BLOB_OFFLOAD = "release_trace_blob_offload";
-const MEDIA_EXTRACTION = "release_trace_media_extraction";
+const DEFAULT_OFF_FLAG = "release_voice_agents_enabled";
 const PROJECT_ID = "project-abc";
 const OPTED_OUT_PROJECT_ID = "project-opted-out";
 
@@ -90,18 +90,34 @@ describe("given an operator wrote a single per-project opt-out rule and no row e
   });
 });
 
+describe("given no operator row exists for the trace media extraction flag", () => {
+  describe("when the ingestion edge resolves the flag for a project", () => {
+    /** @scenario "Media extraction is on by default with no configuration" */
+    it("resolves to the registry default of on", async () => {
+      const { service } = buildGraph();
+
+      await expect(
+        service.isEnabled("release_trace_media_extraction", {
+          kind: "project",
+          projectId: PROJECT_ID,
+        }),
+      ).resolves.toBe(true);
+    });
+  });
+});
+
 describe("given a rule-only write for a flag whose registry default is off", () => {
   describe("when the ingestion edge resolves the flag for an unnamed project", () => {
     it("stays off, so an org-scoped enable cannot flip the flag on fleet-wide", async () => {
       const { service } = buildGraph();
       await service.setRules({
-        key: MEDIA_EXTRACTION,
+        key: DEFAULT_OFF_FLAG,
         rules: [{ match: { organizationId: "org-early-access" }, enabled: true }],
         lastEditedBy: "operator-1",
       });
 
       await expect(
-        service.isEnabled(MEDIA_EXTRACTION, { kind: "project", projectId: PROJECT_ID }),
+        service.isEnabled(DEFAULT_OFF_FLAG, { kind: "project", projectId: PROJECT_ID }),
       ).resolves.toBe(false);
     });
   });
@@ -135,6 +151,109 @@ describe("given an operator clears a flag", () => {
       await expect(
         service.isEnabled(BLOB_OFFLOAD, { kind: "project", projectId: PROJECT_ID }),
       ).resolves.toBe(true);
+    });
+  });
+});
+
+describe("given a flag was renamed and an operator row exists only under its old stored key", () => {
+  const RENAMED = "ops_pii_strict_redaction_disabled";
+  const OLD_KEY = "ops_pii_strict_presidio_redaction_disabled";
+  const TARGET = { kind: "project", projectId: PROJECT_ID } as const;
+
+  describe("when the flag resolves", () => {
+    it("reads the row under the old key", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertEnabled({ key: OLD_KEY, enabled: true, lastEditedBy: "operator-1" });
+
+      await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(true);
+    });
+  });
+
+  describe("when a row also exists under the new key", () => {
+    it("reads the new key's row", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertEnabled({ key: OLD_KEY, enabled: true, lastEditedBy: "operator-1" });
+      await service.setEnabled({ key: RENAMED, enabled: false, lastEditedBy: "operator-1" });
+
+      await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(false);
+    });
+  });
+
+  describe("when an operator lists the flags", () => {
+    /** @scenario "The operator list shows a renamed flag's old row under its new key" */
+    it("shows the old row's value under the new key, and no orphaned row", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertEnabled({ key: OLD_KEY, enabled: true, lastEditedBy: "operator-1" });
+
+      const { flags } = await service.listOperatorCatalogue();
+
+      expect(flags.find(({ key }) => key === RENAMED)).toMatchObject({
+        storedValue: true,
+        effective: true,
+      });
+      expect(flags.map(({ key }) => key)).not.toContain(OLD_KEY);
+    });
+  });
+
+  describe("when an operator saves a rule", () => {
+    /** @scenario "A rule saved on a renamed flag keeps the old row's value for everyone else" */
+    it("keeps the old row's value for a project the rule does not name", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertEnabled({ key: OLD_KEY, enabled: true, lastEditedBy: "operator-1" });
+
+      await service.setRules({
+        key: RENAMED,
+        rules: [{ match: { projectId: "another-project" }, enabled: false }],
+        lastEditedBy: "operator-1",
+      });
+
+      await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(true);
+    });
+  });
+
+  describe("when an operator switches the flag", () => {
+    /** @scenario "Switching a renamed flag keeps the rules of its old row" */
+    it("keeps the old row's rule for its project", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertRules({
+        key: OLD_KEY,
+        rules: [{ match: { projectId: PROJECT_ID }, enabled: true }],
+        seedEnabled: true,
+        lastEditedBy: "operator-1",
+      });
+
+      await service.setEnabled({ key: RENAMED, enabled: false, lastEditedBy: "operator-1" });
+
+      await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(true);
+      await expect(
+        service.isEnabled(RENAMED, { kind: "project", projectId: "another-project" }),
+      ).resolves.toBe(false);
+    });
+  });
+
+  describe("when an operator clears the flag", () => {
+    /** @scenario "Clearing a renamed flag clears the row stored under its old key" */
+    it("deletes the old key's row, so the flag resolves to its default", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertEnabled({ key: OLD_KEY, enabled: true, lastEditedBy: "operator-1" });
+      await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(true);
+
+      await service.clearStoredFlag({ key: RENAMED, lastEditedBy: "operator-1" });
+
+      await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(false);
+      expect((await repository.findAll()).map(({ key }) => key)).not.toContain(OLD_KEY);
+    });
+
+    /** @scenario "Clearing a renamed flag never brings its old value back" */
+    it("deletes the old row before the current one", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertEnabled({ key: OLD_KEY, enabled: true, lastEditedBy: "operator-1" });
+      await service.setEnabled({ key: RENAMED, enabled: false, lastEditedBy: "operator-1" });
+      const deletions = vi.spyOn(repository, "deleteByKey");
+
+      await service.clearStoredFlag({ key: RENAMED, lastEditedBy: "operator-1" });
+
+      expect(deletions.mock.calls).toEqual([[OLD_KEY], [RENAMED]]);
     });
   });
 });

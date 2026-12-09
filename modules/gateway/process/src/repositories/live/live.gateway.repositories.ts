@@ -17,6 +17,7 @@ import type { GatewayCipher, GatewayRepositories } from "../gateway.repositories
 import { PostgresGatewayRepositories } from "../prisma/prisma.gateway.repositories.ts";
 import { RedisGatewayAgentCacheEntryRepository } from "../redis/redis.gateway-agent-cache.repository.ts";
 import { RedisGatewayBudgetChangeDedupeRepository } from "../redis/redis.gateway-budget-change-dedupe.repository.ts";
+import { RedisGatewayInternalNonceRepository } from "../redis/redis.gateway-internal-nonce.repository.ts";
 import { RedisGatewaySpendFoldCacheRepository } from "../redis/redis.gateway-spend-fold-cache.repository.ts";
 
 /**
@@ -68,7 +69,7 @@ export class LiveGatewayRepositories {
       ...PostgresGatewayRepositories.create({ prisma, budgetSpend, encryption }),
       budgetSpend,
       principalSpend: ClickHouseGatewayPrincipalSpendRepository.create(resolveClickHouse),
-      spendEvents: ClickHouseGatewaySpendEventsRepository.create(resolveClickHouse),
+      spendEvents: ClickHouseGatewaySpendEventsRepository.create(resolveClickHouse, clickhouse),
       openAdmissions: ClickHouseGatewayOpenAdmissionsSweepRepository.create(() =>
         Promise.resolve(everyClickHouseServer(clickhouse)),
       ),
@@ -78,6 +79,7 @@ export class LiveGatewayRepositories {
         ttlSeconds: config.foldCacheTtlSeconds,
       }),
       budgetChangeDedupe: RedisGatewayBudgetChangeDedupeRepository.create(redis),
+      internalNonces: RedisGatewayInternalNonceRepository.create(redis),
     };
   }
 }

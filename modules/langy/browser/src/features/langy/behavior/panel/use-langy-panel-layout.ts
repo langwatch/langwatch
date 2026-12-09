@@ -1,4 +1,8 @@
 import { useDrawer } from "@langwatch/browser-host/drawer";
+import {
+  COMPANION_DIALOG_MIN_ROOM_PX,
+  useCompanionDialogOpen,
+} from "@langwatch/design-system/dialog";
 import { useReducedMotion } from "@langwatch/design-system/use-reduced-motion";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
@@ -9,13 +13,19 @@ import { useLingeringDodge } from "../../../../behavior/use-lingering-dodge.ts";
 import {
   LANGY_DODGE_STAGGER_MS,
   langyRestingFloorPx,
-  resolveFloatingPanelWidth,
+  SIDEBAR_PANEL_WIDTH,
 } from "../../../../model/langy-panel-layout.ts";
+import {
+  type LangyPanelWidthBounds,
+  type LangyResizablePlacement,
+  resolvePanelWidth,
+  resolvePanelWidthBounds,
+} from "../../../../model/langy-panel-resize.ts";
 import { type LangyPeekPhase, resolvePeekTranslate } from "../../../../model/langy-peek-dock.ts";
 
 /** The viewport's width, kept current across resizes. */
-function useViewportWidth(): number {
-  const [width, setWidth] = useState(0);
+export function useViewportWidth(): number {
+  const [width, setWidth] = useState(() => (typeof window === "undefined" ? 0 : window.innerWidth));
   useEffect(() => {
     const measure = () => setWidth(window.innerWidth);
     measure();
@@ -26,9 +36,37 @@ function useViewportWidth(): number {
 }
 
 /**
+ * A layout's width: the user's dragged choice re-clamped to this viewport, else its default, and
+ * its drag bounds. The panel lifts above a companion dialog, so beside one the dock renders no
+ * wider than leaves the dialog its minimum room; the stored choice returns when it closes.
+ */
+function useResolvedPanelWidth({
+  placement,
+  viewportWidth,
+}: {
+  placement: LangyResizablePlacement;
+  viewportWidth: number;
+}): { widthPx: number; bounds: LangyPanelWidthBounds } {
+  const stored = useLangyStore((s) => s.panelWidths);
+  const besideDialog = useCompanionDialogOpen();
+  const roomLeftPx =
+    placement === "sidebar" && besideDialog ? COMPANION_DIALOG_MIN_ROOM_PX : undefined;
+  return {
+    widthPx: resolvePanelWidth({ placement, viewportWidth, stored: stored[placement], roomLeftPx }),
+    bounds: resolvePanelWidthBounds({ placement, viewportWidth, roomLeftPx }),
+  };
+}
+
+/** The docked panel's rendered width, for whatever reserves room beside it. */
+export function useLangyDockWidthPx(): number {
+  const viewportWidth = useViewportWidth();
+  return useResolvedPanelWidth({ placement: "sidebar", viewportWidth }).widthPx;
+}
+
+/**
  * Where the panel sits: docked or floating, riding beside an open drawer (docked becomes the
  * drawer's companion, floating dodges to the left on a lingering release), and the floating
- * card's width. Spec: specs/langy/langy-panel-layout.feature
+ * card's and the dock's width (the user drags both). Spec: specs/langy/langy-panel-layout.feature
  */
 export function useLangyPanelPlacement() {
   const isOpen = useLangyStore((s) => s.isOpen);
@@ -43,14 +81,23 @@ export function useLangyPanelPlacement() {
     immediate: reduceMotion,
   });
   const viewportWidth = useViewportWidth();
+  const floatingSize = useResolvedPanelWidth({ placement: "floating", viewportWidth });
+  const dockSize = useResolvedPanelWidth({ placement: "sidebar", viewportWidth });
+  const floatingPanelWidth = floatingSize.widthPx;
+  const isDrawerCompanion = isOpen && drawerShowing && !floating;
+  const resolvedWidthPx = floating ? floatingPanelWidth : dockSize.widthPx;
   return {
     panelMode,
     floating,
     reduceMotion,
     drawerEdgeHeld,
-    isDrawerCompanion: isOpen && drawerShowing && !floating,
+    isDrawerCompanion,
     floatingDodgesDrawer: isOpen && drawerEdgeHeld && floating,
-    floatingPanelWidth: resolveFloatingPanelWidth(viewportWidth),
+    floatingPanelWidth,
+    /** How far the current layout's free edge may be dragged. */
+    widthBounds: floating ? floatingSize.bounds : dockSize.bounds,
+    /** The width the panel renders at; the drawer companion keeps the default dock width. */
+    panelWidthPx: isDrawerCompanion ? SIDEBAR_PANEL_WIDTH : resolvedWidthPx,
   };
 }
 
@@ -64,11 +111,13 @@ export function useLangyPanelPeek({
   floating,
   reduceMotion,
   drawerEdgeHeld,
+  floatingWidthPx,
 }: {
   peekEnabled: boolean;
   floating: boolean;
   reduceMotion: boolean;
   drawerEdgeHeld: boolean;
+  floatingWidthPx: number;
 }) {
   const isOpen = useLangyStore((s) => s.isOpen);
   const panelMode = useLangyStore((s) => s.panelMode);
@@ -79,6 +128,7 @@ export function useLangyPanelPeek({
     mode: panelMode,
     // The proximity zone follows the floating panel's dodge.
     dodgeLeft: drawerEdgeHeld && floating,
+    floatingWidthPx,
   });
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);

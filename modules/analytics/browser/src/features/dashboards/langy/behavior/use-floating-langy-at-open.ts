@@ -1,5 +1,3 @@
-/** Whether Langy's floating card was open when a drawer opened, read once at mount. */
-
 import { readSlice } from "@langwatch/browser-host/global-store";
 import {
   LANGY_ABSENT_SURFACE,
@@ -8,15 +6,18 @@ import {
 } from "@langwatch/langy-contract";
 import { useState } from "react";
 
-/** Langy's panel state in the global UI store (`langy:store`); Langy owns the writes. */
 const useLangyStore = readSlice<LangySliceSurface>({
   name: LANGY_STORE_SLICE,
   absent: LANGY_ABSENT_SURFACE,
 });
 
-/** The floating card hops left out of a drawer's way; a drawer opening then waits for it. */
+/**
+ * Whether Langy was open in floating mode when the component first mounted, never updated.
+ * The floating card has to hop out before the drawer slides in, so the drawer waits only
+ * if Langy was floating at open.
+ */
 export function useFloatingLangyAtOpen(): boolean {
-  const floatingOpen = useLangyStore((s) => s.isOpen && s.panelMode === "floating");
-  const [atOpen] = useState(floatingOpen);
-  return atOpen;
+  const floatingLangyOpen = useLangyStore((s) => s.isOpen && s.panelMode === "floating");
+  const [waitForFloatingLangy] = useState(() => floatingLangyOpen);
+  return waitForFloatingLangy;
 }

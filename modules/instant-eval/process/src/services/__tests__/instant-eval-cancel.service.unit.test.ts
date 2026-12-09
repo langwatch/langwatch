@@ -27,6 +27,8 @@ class UnreadJudgments implements InstantEvalJudgmentsRepository {
     return 0;
   }
 
+  async eraseTraces(): Promise<void> {}
+
   async insert(): Promise<void> {
     // A cancellation writes no judgement.
   }

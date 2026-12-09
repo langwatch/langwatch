@@ -11,17 +11,20 @@ export {
 export { MailRender } from "./mail-render.ts";
 export { withLinkMarker, type LinkMarker } from "./link-marker.ts";
 export { mailTemplates } from "./templates/index.ts";
-export { digestUpdateSchema } from "./templates/digest-parts.tsx";
-export type { DigestUpdate } from "./templates/digest-parts.tsx";
 export { propsFormSchema, renderMailTemplate } from "./templates/registry.ts";
 export type { MailFixture, MailTemplate } from "./templates/registry.ts";
 export { expressive } from "./templates/email-layout.tsx";
 export type { PlatformOperatorChangeEmailProps } from "./templates/platform-operator-change-email.tsx";
 export type { UpgradeAlertEmailProps } from "./templates/upgrade-alert-email.tsx";
 export type { MonitorAutoPausedEmailProps } from "./templates/monitor-auto-paused-email.tsx";
-export type { DigestPlanPressureProps } from "./templates/digest-plan-pressure.tsx";
-export type { DigestScenariosTrendProps } from "./templates/digest-scenarios-trend.tsx";
-export type { DigestCodingAgentWeekProps } from "./templates/digest-coding-agent-week.tsx";
+export type { StaffAccessNoticeEmailProps } from "./templates/staff-access-notice-email.tsx";
+export type { TraceErasureCompletedEmailProps } from "./templates/trace-erasure-completed-email.tsx";
+export type {
+  DigestWeekEvaluator,
+  DigestWeekFoldedRow,
+  DigestWeekProps,
+  DigestWeekRow,
+} from "./templates/digest-week.tsx";
 export type { DigestTracesWeekProps } from "./templates/digest-traces-week.tsx";
 export { ReactEmailMailRenderer } from "./adapters/react-email.render.adapter.ts";
 export {
@@ -57,12 +60,19 @@ export {
 } from "./templates/connected-statement-email.tsx";
 export {
   sendIdpRefusedSignInEmail,
+  sendSeatRequestAnsweredEmail,
   sendSeatRequestEmail,
+  type SeatRequestAnsweredProps,
   type SeatRequestProps,
 } from "./templates/seat-request-emails.tsx";
 export { sendLicenseEmail } from "./templates/license-email.tsx";
 export { sendResetPasswordEmail } from "./templates/reset-password-email.tsx";
+export {
+  sendCliSignInNoticeEmail,
+  type CliSignInNoticeEmailProps,
+} from "./templates/cli-sign-in-notice-email.tsx";
 export { sendSignUpVerificationEmail } from "./templates/sign-up-verification-email.tsx";
+export { sendSignUpAccountExistsEmail } from "./templates/sign-up-account-exists-email.tsx";
 export { sendAddressConfirmationEmail } from "./templates/address-confirmation-email.tsx";
 export { sendOrganizationMfaRequirementEmail } from "./templates/organization-mfa-requirement-email.tsx";
 export {
@@ -74,3 +84,8 @@ export {
   sendPaymentRecoveryEmail,
   type PaymentRecoveryEmailProps,
 } from "./templates/payment-recovery-email.tsx";
+export {
+  billingFixedEmailProps,
+  sendBillingFixedEmail,
+  type BillingFixedEmailProps,
+} from "./templates/billing-fixed-email.tsx";

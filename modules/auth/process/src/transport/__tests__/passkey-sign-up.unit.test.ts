@@ -1,3 +1,4 @@
+import type { SignUpScreeningRequest } from "@langwatch/organization-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BetterAuthAnnouncements } from "../../channels/better-auth.channel.ts";
@@ -6,7 +7,6 @@ import {
   PASSKEY_SIGNUP_EMAIL_INVALID,
   PASSKEY_SIGNUP_EMAIL_TAKEN,
   PASSKEY_SIGNUP_NOT_LOCAL,
-  PASSKEY_SIGNUP_RESTRICTED,
   PASSKEY_SIGNUP_VERIFICATION_REQUIRED,
   passkeySignUpRegistration,
   type PasskeyCeremonyCaller,
@@ -94,6 +94,32 @@ const fakeContext = () => {
 /** The installation's sign-up policy; open unless a test says otherwise. */
 const checkSignUp = vi.fn<PasskeySignUpPolicy["checkSignUp"]>();
 
+/** Each screening asked, with the writes and spends that had happened by then. */
+const screened: { request: SignUpScreeningRequest; journalAtScreen: string[] }[] = [];
+const linked: { screeningId: string; userId: string }[] = [];
+/** Whether the screening refuses the sign-up, as enforce does; it allows unless a test says so. */
+const screeningRefuses = { current: false };
+const screening: Pick<PasskeySignUpPolicy, "screenSignUp" | "linkSignUpScreening"> = {
+  screenSignUp: async (request) => {
+    screened.push({ request, journalAtScreen: [...journal] });
+    return {
+      outcome: "screened",
+      screening: {
+        screeningId: "screening_1",
+        door: request.door,
+        decision: screeningRefuses.current ? "refuse" : "allow",
+        decidedBy: "score",
+        signalIds: [],
+        underReview: false,
+        allowed: !screeningRefuses.current,
+      },
+    };
+  },
+  linkSignUpScreening: async (link) => {
+    linked.push(link);
+  },
+};
+
 /** Who the ceremony's request is signed in as; nobody unless a test says otherwise. */
 const signedInAs: { current: PasskeyCeremonyCaller } = { current: { signedIn: false } };
 
@@ -102,7 +128,7 @@ const registration = passkeySignUpRegistration({
   handleSecret: "test-secret",
   users,
   verification,
-  policy: { checkSignUp },
+  policy: { checkSignUp, ...screening },
   eligibility: routes,
   sessionOf: async () => signedInAs.current,
 });
@@ -122,6 +148,9 @@ describe("given passkey sign-up, which creates an account with no session", () =
     findByEmail.mockResolvedValue(null);
     checkSignUp.mockResolvedValue({ allowed: true, via: "open" });
     signedInAs.current = { signedIn: false };
+    screened.length = 0;
+    linked.length = 0;
+    screeningRefuses.current = false;
   });
 
   describe("when the address became routed to single sign-on after its proof", () => {
@@ -153,7 +182,7 @@ describe("given passkey sign-up, which creates an account with no session", () =
     it("refuses to start the ceremony with the restricted code", async () => {
       await expect(
         resolveUser({ ctx: fakeContext().ctx, context: signUp("someone@example.com") }),
-      ).rejects.toMatchObject({ body: { code: PASSKEY_SIGNUP_RESTRICTED } });
+      ).rejects.toMatchObject({ body: { code: "auth_sign_up_restricted" } });
       expect(checkSignUp).toHaveBeenCalledWith({ email: "someone@example.com" });
     });
 
@@ -161,9 +190,43 @@ describe("given passkey sign-up, which creates an account with no session", () =
     it("refuses after the ceremony too, spending no proof and writing no account", async () => {
       await expect(
         afterVerification({ ctx: fakeContext().ctx, context: signUp("someone@example.com") }),
-      ).rejects.toMatchObject({ body: { code: PASSKEY_SIGNUP_RESTRICTED } });
+      ).rejects.toMatchObject({ body: { code: "auth_sign_up_restricted" } });
       expect(journal).toEqual([]);
       expect(createPasskeyUser).not.toHaveBeenCalled();
+    });
+
+    describe("when the refusal is for a taken inbox", () => {
+      beforeEach(() => {
+        checkSignUp.mockResolvedValue({
+          allowed: false,
+          reason: "inbox_taken",
+          holderEmail: "sam@mailbox.example",
+        });
+        verification.live.set("proof_plus", "sam+trial@mailbox.example");
+      });
+
+      /** @scenario "A passkey sign-up refuses a taken inbox" */
+      it("refuses the ceremony with the taken-inbox code", async () => {
+        await expect(
+          resolveUser({
+            ctx: fakeContext().ctx,
+            context: signUp("sam+trial@mailbox.example", "proof_plus"),
+          }),
+        ).rejects.toMatchObject({ body: { code: "auth_sign_up_inbox_taken" } });
+        expect(createPasskeyUser).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when the refusal is for a disposable email domain", () => {
+      beforeEach(() => {
+        checkSignUp.mockResolvedValue({ allowed: false, reason: "disposable_email" });
+      });
+
+      it("refuses the ceremony with the disposable code", async () => {
+        await expect(
+          resolveUser({ ctx: fakeContext().ctx, context: signUp("someone@example.com") }),
+        ).rejects.toMatchObject({ body: { code: "auth_sign_up_disposable_email" } });
+      });
     });
 
     it("does not answer a caller holding no valid address proof", async () => {
@@ -331,6 +394,22 @@ describe("given passkey sign-up, which creates an account with no session", () =
       expect(result.userId).toBe("user_1");
     });
 
+    /** @scenario "The passkey door screens once, after the ceremony is verified" */
+    it("screens the address once on the passkey door after the claim, then links the account", async () => {
+      const context = signUp("Someone@Example.com");
+      await resolveUser({ ctx: fakeContext().ctx, context });
+
+      await afterVerification({ ctx: fakeContext().ctx, context });
+
+      expect(screened).toEqual([
+        {
+          request: { email: "someone@example.com", door: "passkey" },
+          journalAtScreen: ["claim:proof_1"],
+        },
+      ]);
+      expect(linked).toEqual([{ screeningId: "screening_1", userId: "user_1" }]);
+    });
+
     /** @scenario Signing up with a passkey consumes the verified address proof */
     it("spends the address proof before it writes the account", async () => {
       const { ctx } = fakeContext();
@@ -339,6 +418,25 @@ describe("given passkey sign-up, which creates an account with no session", () =
 
       expect(journal).toEqual(["claim:proof_1", "create:someone@example.com"]);
       expect(verification.live.has("proof_1")).toBe(false);
+    });
+  });
+
+  describe("when the screening refuses the sign-up", () => {
+    beforeEach(() => {
+      screeningRefuses.current = true;
+    });
+
+    /** @scenario "The passkey door writes no account for a refused sign-up" */
+    it("refuses the finished ceremony with the closed code, writing and announcing nothing", async () => {
+      const context = signUp("someone@example.com");
+      await resolveUser({ ctx: fakeContext().ctx, context });
+
+      await expect(afterVerification({ ctx: fakeContext().ctx, context })).rejects.toMatchObject({
+        body: { code: "auth_sign_up_closed" },
+      });
+      expect(createPasskeyUser).not.toHaveBeenCalled();
+      expect(linked).toEqual([]);
+      expect(announcements.signedUp).toEqual([]);
     });
   });
 
@@ -363,6 +461,18 @@ describe("given passkey sign-up, which creates an account with no session", () =
         afterVerification({ ctx, context: signUp("someone@example.com") }),
       ).rejects.toMatchObject({ body: { code: PASSKEY_SIGNUP_VERIFICATION_REQUIRED } });
       expect(createPasskeyUser).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The passkey door screens once, after the ceremony is verified" */
+    it("screens nothing when the proof was already spent, so no attempt is left behind", async () => {
+      const { ctx } = fakeContext();
+      await afterVerification({ ctx, context: signUp("someone@example.com") });
+      screened.length = 0;
+
+      await expect(
+        afterVerification({ ctx, context: signUp("someone@example.com") }),
+      ).rejects.toMatchObject({ body: { code: PASSKEY_SIGNUP_VERIFICATION_REQUIRED } });
+      expect(screened).toEqual([]);
     });
 
     it("refuses a ceremony that carries no proof at all", async () => {

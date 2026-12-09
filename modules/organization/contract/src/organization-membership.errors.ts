@@ -1,5 +1,7 @@
 import { HandledError, NotFoundError, remediation } from "@langwatch/handled-error";
 
+import type { SignUpRefusalReason } from "./organization.ts";
+
 export class OrganizationNotFoundForTeamError extends NotFoundError {
   declare readonly code: "organization_not_found_for_team";
 
@@ -128,6 +130,19 @@ export class CannotRemoveSelfError extends HandledError {
   }
 }
 
+/** One seat payment waits per organization; another member's is still open. */
+export class SeatPaymentWaitingError extends HandledError {
+  declare readonly code: "seat_payment_waiting";
+
+  constructor() {
+    super("seat_payment_waiting", "Another seat is waiting on its payment", {
+      httpStatus: 409,
+      ...remediation("seat_payment_waiting"),
+    });
+    this.name = "SeatPaymentWaitingError";
+  }
+}
+
 /** No member seats available: plan limit reached, not a billing issue. */
 export class MemberSeatLimitReachedError extends HandledError {
   declare readonly code: "member_seat_limit_reached";
@@ -206,6 +221,68 @@ export class SignUpRestrictedError extends HandledError {
     });
     this.name = "SignUpRestrictedError";
   }
+}
+
+/**
+ * The address is on a disposable (throwaway) email domain and the installation
+ * refuses those for a new account. The answer depends on the domain alone.
+ */
+export class DisposableEmailRefusedError extends HandledError {
+  declare readonly code: "auth_sign_up_disposable_email";
+
+  constructor() {
+    super("auth_sign_up_disposable_email", "Please use a permanent email address.", {
+      httpStatus: 403,
+      fault: "customer",
+    });
+    this.name = "DisposableEmailRefusedError";
+  }
+}
+
+/**
+ * A new address whose inbox an existing account already holds (ADR-221): the same name without
+ * its `+` tag, or a Gmail spelling of it. Names no account.
+ */
+export class InboxTakenRefusedError extends HandledError {
+  declare readonly code: "auth_sign_up_inbox_taken";
+
+  constructor() {
+    super(
+      "auth_sign_up_inbox_taken",
+      "This inbox already has an account. Sign in with the address you first used.",
+      { httpStatus: 403, fault: "customer", ...remediation("auth_sign_up_inbox_taken") },
+    );
+    this.name = "InboxTakenRefusedError";
+  }
+}
+
+/** The sign-up screening refused the sign-up (ADR-223 decision 4): one refusal, no reason. */
+export class SignUpClosedError extends HandledError {
+  declare readonly code: "auth_sign_up_closed";
+
+  constructor() {
+    super("auth_sign_up_closed", "Sign-ups are closed for now.", {
+      httpStatus: 403,
+      fault: "customer",
+    });
+    this.name = "SignUpClosedError";
+  }
+}
+
+/** The handled refusal for a sign-up verdict that said no, chosen by its reason. */
+export function signUpRefusalFor({
+  reason,
+}: {
+  reason: SignUpRefusalReason;
+}):
+  | SignUpRestrictedError
+  | DisposableEmailRefusedError
+  | InboxTakenRefusedError
+  | SignUpClosedError {
+  if (reason === "disposable_email") return new DisposableEmailRefusedError();
+  if (reason === "inbox_taken") return new InboxTakenRefusedError();
+  if (reason === "closed") return new SignUpClosedError();
+  return new SignUpRestrictedError(reason);
 }
 
 /**

@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./testing": {
+      "types": "./dist/__tests__/testing.d.ts",
+      "default": "./src/__tests__/testing.ts"
     }
   },
   "scripts": {
@@ -24,7 +28,6 @@
     "@langwatch/api": "workspace:*",
     "@langwatch/aws-client": "workspace:*",
     "@langwatch/egress": "workspace:*",
-    "@langwatch/enterprise-nurturing-contract": "workspace:*",
     "@langwatch/eventing": "workspace:*",
     "@langwatch/identity-contract": "workspace:*",
     "@langwatch/ksuid": "workspace:*",
@@ -43,7 +46,6 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@langwatch/mail": "workspace:*",
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",

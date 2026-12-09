@@ -19,6 +19,7 @@ import type {
   DashboardScope,
   DashboardScopeImpact,
   DashboardScopeProjects,
+  DashboardSidebarOrder,
   DashboardSourcePresence,
   DashboardStar,
   DashboardSummary,
@@ -195,6 +196,19 @@ export interface DashboardApi {
     userId: string;
     stars: DashboardStar[];
   }): Promise<{ success: true }>;
+  /** The member's own order of a product sidebar's Dashboards section; none stored is empty. */
+  getSidebarOrder(input: {
+    organizationId: string;
+    userId: string;
+    homeProduct: DashboardHomeProduct;
+  }): Promise<DashboardSidebarOrder>;
+  /** Replaces the member's own order of a product sidebar's Dashboards section. */
+  setSidebarOrder(input: {
+    organizationId: string;
+    userId: string;
+    homeProduct: DashboardHomeProduct;
+    dashboardIds: readonly string[];
+  }): Promise<{ success: true }>;
   /** Where a reader opens each of these dashboards, keyed by dashboard id. */
   getDashboardLinks(input: {
     projectId: string;
@@ -280,6 +294,13 @@ export interface DashboardApi {
   }): Promise<DashboardWidget[]>;
   /** With `onDashboardId`, a widget on any other board, or on none, is not found. */
   getDashboardWidget(input: {
+    projectId: string;
+    id: string;
+    onDashboardId?: string;
+    viewer?: DashboardViewer;
+  }): Promise<DashboardWidget>;
+  /** As `getDashboardWidget`, but a From LangWatch widget, never deletable, is not found. */
+  getDeletableDashboardWidget(input: {
     projectId: string;
     id: string;
     onDashboardId?: string;

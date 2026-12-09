@@ -20,6 +20,8 @@ import {
   type AutomationApiTestFireInput,
   type AutomationEmailPreview,
   type AutomationApiToggleTriggerInput,
+  type AutomationApiDeactivateProjectTriggersInput,
+  automationApiDeactivateProjectTriggersInputSchema,
   type AutomationApiUpdateTriggerFiltersInput,
   type AutomationApiUpsertInput,
   type AutomationApiFireHistoryInput,
@@ -86,6 +88,7 @@ import type { AutomationTestFire } from "../channels/automation-test-fire.channe
 import type { AutomationChannels } from "../channels/automation.channels.ts";
 import { SlackWebApiDeliveryChannel } from "../channels/slack/slack.web-api-delivery.channel.ts";
 import { OutboxAutomationAuditSink } from "../eventing/automation-audit.intent.ts";
+import type { AutomationTraceErasurePipeline } from "../eventing/automation-trace-erasure.pipeline.ts";
 import {
   createAutomationsPipeline,
   type AutomationsPipeline,
@@ -137,6 +140,7 @@ import type {
   AutomationClock,
 } from "../repositories/automation.repositories.ts";
 import { MemoryAutomationEmailCapRepository } from "../repositories/memory/memory.automation-email-cap.repository.ts";
+import type { TriggerSentRetentionRepository } from "../repositories/trigger-sent-retention.repository.ts";
 import { automationPlatformUrl } from "../rules/automation-platform-url.rules.ts";
 import { AutomationAuditSinkService } from "../services/automation-audit-sink.service.ts";
 import { AutomationAuthoringService } from "../services/automation-authoring.service.ts";
@@ -153,6 +157,7 @@ import {
 import { AutomationScheduledIntentsService } from "../services/automation-scheduled-intents.service.ts";
 import { AutomationTemplateService } from "../services/automation-template.service.ts";
 import { AutomationTestFireService } from "../services/automation-test-fire.service.ts";
+import { AutomationTraceErasureService } from "../services/automation-trace-erasure.service.ts";
 import { AutomationTraceFilterCompilerService } from "../services/automation-trace-filter-compiler.service.ts";
 import { AutomationTraceTriggerCatalogueService } from "../services/automation-trace-trigger-catalogue.service.ts";
 import {
@@ -389,6 +394,7 @@ interface AutomationAppCollaborators {
   triggerMatches: AutomationTriggerMatchDispatcherService;
   reportSchedules: ReportScheduleService;
   settlement: AutomationSettlement | undefined;
+  traceErasure: AutomationTraceErasureService;
 }
 
 /** The stored row as the operator table renders it: no project id, plus the automation's name. */
@@ -476,6 +482,7 @@ export class AutomationModule implements AutomationApi {
         infrastructure,
         automation,
       );
+      automation.#triggerSentRetention = setup.repositories.triggerSentRetention;
       automation.#tenantRetention = {
         resolve: (tenantId) =>
           setup.dependencies.retention.getResolvedForProject({ projectId: tenantId }),
@@ -818,6 +825,7 @@ export class AutomationModule implements AutomationApi {
       triggerMatches,
       reportSchedules,
       settlement: undefined,
+      traceErasure: AutomationTraceErasureService.create({ sends: repositories.triggers }),
     });
   }
 
@@ -840,7 +848,9 @@ export class AutomationModule implements AutomationApi {
   #settlement: AutomationSettlement | undefined;
   #reportDispatcher: ReportDispatcher | undefined;
   #tenantRetention: RetentionPolicyResolver | undefined;
+  #triggerSentRetention: TriggerSentRetentionRepository | undefined;
   #reportInstances: Pick<ProcessStore, "findByRef"> | undefined;
+  readonly #traceErasure: AutomationTraceErasureService;
 
   private constructor(collaborators: AutomationAppCollaborators) {
     this.#automation = collaborators.automation;
@@ -857,12 +867,27 @@ export class AutomationModule implements AutomationApi {
     this.#triggerMatches = collaborators.triggerMatches;
     this.#reportSchedules = collaborators.reportSchedules;
     this.#settlement = collaborators.settlement;
+    this.#traceErasure = collaborators.traceErasure;
+  }
+
+  /** automation_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): AutomationTraceErasurePipeline {
+    return this.#traceErasure.pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<AutomationTraceErasurePipeline>): void {
+    this.#traceErasure.connect(commands);
   }
 
   /** The `automations` pipeline, over the settlement {@link create} composed. */
   eventingPipeline({ processStore }: { processStore: ProcessStore }): AutomationsPipeline {
     if (!this.#settlement || !this.#reportDispatcher) {
       throw new Error("Automation was asked for its pipeline, but no settlement was composed");
+    }
+    if (!this.#triggerSentRetention) {
+      throw new Error(
+        "Automation was asked for its pipeline, but no triggerSentRetention repository was composed",
+      );
     }
     this.#reportInstances = processStore;
     // A built pipeline means an outbox: audit writes ride it from here on (Alex, Q72).
@@ -871,6 +896,7 @@ export class AutomationModule implements AutomationApi {
       ...this.#settlement,
       auditLog: this.#auditLog,
       retention: processStore,
+      triggerSentRetention: this.#triggerSentRetention,
       reports: this.#reportDispatcher,
       reportRuns: this.#reportSchedules,
       peerReactions: this.#evaluations,
@@ -1084,6 +1110,13 @@ export class AutomationModule implements AutomationApi {
   /** Pausing and resuming, including the report's calendar entry. */
   setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger> {
     return this.#authoring.setActive(input);
+  }
+  deactivateProjectTriggers(
+    input: AutomationApiDeactivateProjectTriggersInput,
+  ): Promise<{ deactivated: number }> {
+    return this.#authoring.deactivateProjects(
+      automationApiDeactivateProjectTriggersInputSchema.parse(input),
+    );
   }
 
   /** Replaces one automation's condition, keeping it from matching everything. */

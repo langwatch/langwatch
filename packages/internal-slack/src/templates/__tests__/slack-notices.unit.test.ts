@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { NOTICE_TONES, type RegisteredNotice, type SlackNoticeMessage } from "../../notice.ts";
 import {
   billingThresholdFailureNotice,
+  blockedSignUpNotice,
   licensePurchaseNotice,
   newOrganizationNotice,
   newUserNotice,
@@ -11,6 +12,8 @@ import {
   resourceLimitReachedNotice,
   scimSyncSummaryNotice,
   selfHostedSignalNotice,
+  signUpRefusalDigestNotice,
+  signUpScreenedNotice,
   slackNotices,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,
@@ -166,6 +169,100 @@ describe("the new-user notice", () => {
   });
 });
 
+describe("the sign-up screened notice", () => {
+  const [allowed, unsure, refused, noAccount] = signUpScreenedNotice.fixtures;
+
+  /** @scenario "Each screened sign-up is posted once, coloured by its verdict" */
+  it.each([
+    [allowed, "#2EB67D", "👋 New sign-up allowed"],
+    [unsure, "#ECB22E", "⚠️ New sign-up under review"],
+    [refused, "#E01E5A", "🚨 New sign-up would be refused"],
+    [noAccount, "#E01E5A", "🚨 Sign-up refused"],
+  ])("colours and titles the verdict in %#", (fixture, colour, header) => {
+    const message = render({ notice: signUpScreenedNotice, props: fixture?.props });
+    expect(message.colour).toBe(colour);
+    expect(headerOf(message)).toBe(header);
+  });
+
+  /** @scenario "The card says why in signal words and shows no more than today's post" */
+  it("says why in the signals' words beside the door and the screening id", () => {
+    const message = render({ notice: signUpScreenedNotice, props: refused?.props });
+    expect(fieldLabelsOf(message)).toEqual(["Why", "Door", "Screening"]);
+    expect(message.text).toContain("Why: Random-looking address · Numbered suffix");
+    expect(message.text).toContain("Screening: signupscreening_3");
+  });
+
+  /** @scenario "Unsure and refused cards carry Accept and Switch off" */
+  it("gives an unsure or refused account Accept and Switch off, opening the Ops pages that act", () => {
+    for (const [fixture, userId] of [
+      [unsure, "user_xkqzvbtw"],
+      [refused, "user_xkqzvbt4471"],
+    ] as const) {
+      const message = render({ notice: signUpScreenedNotice, props: fixture?.props });
+      expect(buttonUrlsOf(message)).toEqual([
+        `https://app.langwatch.ai/ops/users?q=${userId}&review=accept`,
+        `https://app.langwatch.ai/ops/suspensions?suspend=${userId}`,
+      ]);
+    }
+  });
+
+  /** @scenario "An existing account the screening holds is posted as under review" */
+  it("titles an existing account held at its first gated door as under review", () => {
+    const props = { ...(refused?.props as object), door: "existing", mode: "enforce" };
+    const message = render({ notice: signUpScreenedNotice, props });
+    expect(headerOf(message)).toBe("🚨 Existing account under review");
+    expect(message.text).toContain("Door: Existing account, at its first gated door");
+    expect(buttonUrlsOf(message)).toHaveLength(2);
+  });
+
+  /** @scenario "In enforce, a flagged company holds its founder's account and posts to #new-signups" */
+  it("titles a held company and names it with its look-alikes, with Accept and Switch off", () => {
+    const company = signUpScreenedNotice.fixtures.find(
+      (fixture) => fixture.name === "company under review",
+    );
+    const message = render({ notice: signUpScreenedNotice, props: company?.props });
+    expect(headerOf(message)).toBe("⚠️ Company under review");
+    expect(fieldLabelsOf(message)).toEqual(["Why", "Door", "Company", "Look-alikes", "Screening"]);
+    expect(message.text).toContain("Look-alikes: acme1002 · acme1001");
+    expect(buttonUrlsOf(message)).toHaveLength(2);
+  });
+
+  it("titles a company refused in enforce without claiming the account is already switched off", () => {
+    const company = signUpScreenedNotice.fixtures.find(
+      (fixture) => fixture.name === "company under review",
+    );
+    const props = { ...(company?.props as object), decision: "refuse", mode: "enforce" };
+    const message = render({ notice: signUpScreenedNotice, props });
+    expect(headerOf(message)).toBe("🚨 Company refused");
+  });
+
+  it("gives an allowed account only its user in ops, and an account never written no buttons", () => {
+    expect(buttonUrlsOf(render({ notice: signUpScreenedNotice, props: allowed?.props }))).toEqual([
+      "https://app.langwatch.ai/ops/users?q=user_riley",
+    ]);
+    const message = render({ notice: signUpScreenedNotice, props: noAccount?.props });
+    expect(buttonUrlsOf(message)).toEqual([]);
+    expect(JSON.stringify(message.blocks)).toContain("No account was written.");
+  });
+});
+
+describe("the sign-up refusal digest notice", () => {
+  const [flood] = signUpRefusalDigestNotice.fixtures;
+
+  /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
+  it("counts the held-back refusals in red and tallies their signals, with no address", () => {
+    const message = render({ notice: signUpRefusalDigestNotice, props: flood?.props });
+    expect(message.colour).toBe("#E01E5A");
+    expect(headerOf(message)).toBe("🚨 37 more sign-ups would be refused");
+    expect(fieldLabelsOf(message)).toEqual([
+      "Random-looking address",
+      "Numbered suffix",
+      "Throwaway domain",
+    ]);
+    expect(message.text).not.toContain("@");
+  });
+});
+
 describe("the SCIM sync summary notice", () => {
   const [large, deactivations] = scimSyncSummaryNotice.fixtures;
 
@@ -181,6 +278,50 @@ describe("the SCIM sync summary notice", () => {
     const card = cardOf(render({ notice: scimSyncSummaryNotice, props: deactivations?.props }));
     expect(card.subtitle?.text).toBe("2 deactivated");
     expect(card.body).toBeUndefined();
+  });
+});
+
+describe("the blocked sign-up notice", () => {
+  const [throwaway, unknownCountry, flood] = blockedSignUpNotice.fixtures;
+
+  /** @scenario "A blocked sign-up card names the full address, the reason and the country" */
+  it("names the full address, the reason and the country", () => {
+    const card = cardOf(render({ notice: blockedSignUpNotice, props: throwaway?.props }));
+    expect(card.title?.text).toBe("⚠️ Blocked sign up: riley@temp-mail.cc");
+    expect(card.subtitle?.text).toBe("Throwaway email domain · NL");
+    expect(card.body).toBeUndefined();
+  });
+
+  it("leaves the country out where it is not known", () => {
+    const card = cardOf(render({ notice: blockedSignUpNotice, props: unknownCountry?.props }));
+    expect(card.subtitle?.text).toBe("Too many sign-ups from one network");
+  });
+
+  /** @scenario "A blocked sign-up summary counts the refusals and lists the addresses that fit" */
+  it("counts a minute's refusals and lists the full addresses that fit, then the rest", () => {
+    const card = cardOf(render({ notice: blockedSignUpNotice, props: flood?.props }));
+    expect(card.title?.text).toBe("⚠️ 41 more sign ups blocked in the same minute");
+    expect(card.subtitle?.text).toBe("Throwaway email domain · Failed the human check · NL · Tor");
+    expect(card.body?.text).toBe(
+      "riley@temp-mail.cc, morgan@temp-mail.io, sam.okafor@acme.example, noa.bar@acme.example, alex.long-name-for-testing@acme.example, jamie.another-long-address@acme.example +35 more",
+    );
+    expect(card.body?.text.length).toBeLessThanOrEqual(200);
+  });
+
+  it("lists every address when they all fit", () => {
+    const card = cardOf(
+      render({
+        notice: blockedSignUpNotice,
+        props: {
+          blocked: [
+            { email: "a@temp-mail.cc", reason: "Throwaway email domain" },
+            { email: "b@temp-mail.cc", reason: "Throwaway email domain" },
+          ],
+          total: 2,
+        },
+      }),
+    );
+    expect(card.body?.text).toBe("a@temp-mail.cc, b@temp-mail.cc");
   });
 });
 

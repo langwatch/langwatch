@@ -1,89 +1,245 @@
 Feature: Weekly digest emails
-  LangWatch Cloud sends each person one weekly email about their week's usage, picked from five
-  templates by what their data shows, and sent through our own mailer. Operators choose the cohort
-  and arm the send in Cloud admin; nothing is sent until they do. Anyone can unsubscribe in one
-  click; an unsubscribe is recorded.
+  LangWatch Cloud sends each person a weekly email for each organization they are in, about that
+  organization's week alone and naming it: one feed of up to five rows picked from what their data
+  shows (ADR-003), sent through our own mailer. Every organization is in: there is no enrolment. Operators arm
+  the send in Cloud admin; nothing is sent until they do. A person opts out once, for every
+  organization, in one click from the email or with a switch in their settings; an unsubscribe is
+  recorded.
   Design: dev/docs/plans/weekly-digest.md
 
-  # Built: the pick, the folds' redelivery rule, the weekly send through our own mailer, the
-  # one-click unsubscribe and its rate limit, the operators' switches and clearing digest rows on
-  # user erasure. The other folds' peer intake, click tracking and its rate limit, the "what's
-  # new" card and the Cloud admin gallery and its metrics are @unimplemented.
+  # Built: the row pick, the folds' redelivery rule, the weekly send through our own mailer, the
+  # one-click unsubscribe and its rate limit, the operators' switch and clearing digest rows on
+  # user erasure, and the settings switch. The other folds' peer intake, click tracking and its
+  # rate limit, and the Cloud admin gallery and its metrics are @unimplemented.
 
-  # Picking a template
-
-  @unit
-  Scenario: An admin of an organization near its plan limit gets the plan-pressure email
-    Given an organization at 85% of its monthly limit
-    And a member who is an organization admin with 20 coding-agent sessions this week
-    When the template is picked for that member
-    Then it is digest-plan-pressure
+  # Picking the rows
 
   @unit
-  Scenario: A member who is not an admin never gets the plan-pressure email
-    Given an organization at 100% of its monthly limit
-    And a member who is not an organization admin with 20 coding-agent sessions this week
-    When the template is picked for that member
-    Then it is digest-coding-agent-week
+  Scenario: A thin organization is asked to add an eval
+    Given one project with 37 traces this week, 12 last week, and no eval or scenario run in five weeks
+    When its member's email is built
+    Then its rows are Set up with an "Add an eval" button, the project's traces, and New
+    And the New row offers "Write your first scenario" as a text link, never a button
 
   @unit
-  Scenario: A scenario failure rate that moved from its baseline picks the scenarios trend
-    Given a project whose scenario failure rate was 10% on average over the last four weeks
-    And 30% of its scenario runs failed this week
-    When the template is picked for a member of that project
-    Then it is digest-scenarios-trend and it says more are failing than usual
+  Scenario: An organization with no traces this week or last is sent nothing
+    Given an organization whose projects sent no traces this week or last
+    When a member's rows are picked
+    Then none is picked and no email is sent
 
   @unit
-  Scenario: A falling failure rate reads as getting better
-    Given a project whose scenario failure rate was 30% on average over the last four weeks
-    And 10% of its scenario runs failed this week
-    When the template is picked for a member of that project
-    Then it is digest-scenarios-trend and it says the runs are getting better
+  Scenario: A moderate organization sees its regressions, a quiet project and its traces
+    Given a project whose scenario failure rate rose from 6% to 19% and whose tone eval fell from 93% to 81%
+    And a second project that sent 640 traces last week and none this week
+    When a member's email is built
+    Then its rows are the scenario regression with "See the failing runs", the eval drop with no button, the quiet project, the traces and New
+    And the "Also this week" line names the eval that held steady
 
   @unit
-  Scenario: A project with no scenario history has no trend
+  Scenario: A flooded organization's admin sees the plan first and at most two buttons
+    Given an organization at 94% of its plan with failing scenarios, a dropped eval, a quiet project and a heavy coding-agent week
+    When an admin's email is built
+    Then it shows five rows, the plan first with "Upgrade your plan" and no prompt to sample traces
+    And no more than two rows carry a button
+
+  @unit
+  Scenario: Only an admin near the plan limit sees the plan row, and first
+    Given an organization at 80% or more of a plan with a limit
+    When an admin's rows are picked
+    Then the plan row is first, and at 79.9% there is none
+    And a member, or an admin on a plan with no limit, never gets a plan row
+
+  @unit
+  Scenario: Rows cut by the cap are named in the Also line, and a cut New row is dropped
+    Given more than five rows with something to say
+    When the email is built
+    Then the five highest in priority show and each row cut is named by its title in the "Also this week" line
+    And a New row that does not fit appears nowhere
+
+  @unit
+  Scenario: A move of exactly 10 points shows a row, and 9.9 does not
+    Given a project whose scenario failure rate is 10 points above its runs-weighted four-week baseline
+    When the rows are picked
+    Then it has a scenario regression row, and a move of 9.9 points has none
+
+  @unit
+  Scenario: A project with no scenario history has no scenario row
     Given a project with scenario runs this week and none in the four weeks before
-    When the template is picked for a member of that project
-    Then it is not digest-scenarios-trend
+    When the rows are picked
+    Then it has no scenario row
 
   @unit
-  Scenario: A busy project picks the traces week
-    Given a project with 12,000 traces this week and no coding-agent sessions
-    When the template is picked for a member of that project
-    Then it is digest-traces-week
+  Scenario: An eval with fewer than 20 checks this week or in its baseline has no row
+    Given an eval whose pass rate moved by more than 10 points
+    When it had fewer than 20 checks this week or in the four weeks before
+    Then it has no row and is not called steady
 
   @unit
-  Scenario: Low usage falls back to what's new
-    Given a member with 40 traces and no coding-agent sessions this week
-    When the template is picked for that member
-    Then it is digest-whats-new
+  Scenario: An eval steady on two projects is counted once
+    Given the faithfulness eval held its rate on two projects
+    When the rows are picked
+    Then "Also this week" counts it as one steady eval, its checks summed across the two
 
   @unit
-  Scenario: A coding-agent week shows only the counts its agent reported
-    Given a member with 5 coding-agent sessions this week
-    When their digest-coding-agent-week email is built
-    Then it shows their sessions, tokens, cost and active minutes
-    And lines changed, commits, pull requests and a top repository only when they were reported
+  Scenario: An eval that moved on one project is steady on none
+    Given the faithfulness eval held its rate on one project and fell on another
+    When the rows are picked
+    Then the fall has its own row and "Also this week" does not call the eval steady
+
+  @unit
+  Scenario: At most two regressions show, biggest first, and the rest fold
+    Given three scenario or eval rates that got 10 points worse or more
+    When the rows are picked
+    Then the two biggest moves show, biggest first, and the third folds into the last line
+
+  @unit
+  Scenario: A recovery shows without a button
+    Given a scenario failure rate 10 points or more below its baseline
+    When the email is built
+    Then it shows as a recovery after the traces row, with no button
+
+  @unit
+  Scenario: A project is quiet only when last week's count was read and above none
+    Given projects with no traces this week
+    When the rows are picked
+    Then only the one whose last week was read and had traces is called quiet
+
+  @unit
+  Scenario: The setup row shows only where no eval ran on any visible project in five weeks
+    Given an organization with traces this week
+    When no eval ran on any project the reader may view, this week or in the four before
+    Then the busiest project gets a Set up row asking for an eval, and none when any eval ran
+
+  @unit
+  Scenario: A coding-agent row never shows cost
+    Given a member with 5 or more coding-agent sessions this week, which cost money
+    When their email is built
+    Then their coding-agent row shows sessions, commits and pull requests (tokens when neither is reported) and a top repository when reported
+    And neither the row, the subject nor the preview shows "$" or a cost
+    And 4 sessions show no row
 
   @unit
   Scenario: A coding-agent week names the repository with the most sessions
     Given a member whose coding-agent sessions this week ran in three repositories
-    When their digest-coding-agent-week email is built
+    When their coding-agent row is built
     Then its top repository is the one with the most sessions
+
+  @unit
+  Scenario: Row lines read like a person wrote them
+    Given every weekly digest the studio shows
+    When its rows and its Also line are written
+    Then no title, context line, Also line or preview has a semicolon
+    And no context line counts "N of M" or carries more than two numbers
+
+  @unit
+  Scenario: A New row stands out with a solid orange chip
+    Given an email with a New row
+    When it is rendered
+    Then the New chip is filled with the brand orange, with white text and a soft glow
+
+  @unit
+  Scenario: Every weekly digest says why it arrived, whatever the reader's role
+    When every weekly digest fixture is rendered
+    Then its footer says "You get this because you're in" the organization, never that they are a member
+    And it offers to turn off the weekly digest
+    And its outlined chips and the "Also this week" divider take the dark cut's colours
+
+  @unit
+  Scenario: The studio's fixtures are what the digest's rules build
+    Given the thin, moderate and flooded organizations' weeks
+    When each is built for an admin and for a member by the digest's own rules
+    Then each equals the mail studio's fixture of that name
+
+  @unit
+  Scenario: A row whose project has no name is left out of the email
+    Given a week whose only project's name cannot be read
+    When the email is built
+    Then its rows are left out, and with nothing else to show no email is sent
+
+  @unit
+  Scenario: The plan row and the subject never name the organization twice
+    Given an admin of Acme at 90% of its plan
+    When their email is rendered
+    Then its subject is "Acme: You have used 90% of this month's traces", naming Acme once, in the prefix
+    And no row's title has a colon of its own, so every subject has the prefix's one colon at most
 
   # Folding the week
 
-  @integration
-  Scenario: Trace spans fold into the project's week as they arrive
-    Given spans received for a project across two traces, one with an error
-    When the digest subscriber has handled their events
-    Then the project's week holds 2 traces, 1 error and the summed tokens and cost
+  @unit
+  Scenario: Trace spans are never folded
+    Given a span fact stored before spans stopped being folded
+    When the project's week folds it
+    Then the fact still parses and the week is unchanged
 
-  @integration @unimplemented
-  Scenario: A burst of spans for one project drains as batched appends
-    Given 500 spans received for one project within a second
-    When the digest subscriber has handled them
-    Then the project's week counts all 500 and fewer than 500 appends were made
+  @integration
+  Scenario: Trace numbers are read from analytics, never folded
+    Given analytics answers a project's week with its traces, errors, tokens, cost, durations and models
+    When a member's traces email is built
+    Then it shows exactly those numbers, the change on the week before's traces
+    And each project's week is read once however many members are sent to
+
+  @integration
+  Scenario: An email counts only the live, shared or own projects the recipient may view
+    Given an organization with a project, another member's personal project, an archived project and a governance project
+    When an admin of the organization is sent the week
+    Then the email shows the shared project alone and analytics is not asked about the others
+    And a member is still shown their own personal project
+
+  @integration
+  Scenario: An aggregate project is never read for an email
+    Given an organization with a project and an aggregate project reading its members
+    When an admin of the organization is sent the week
+    Then the email shows the project alone and analytics is not asked about the aggregate
+    And a member whose only project is an aggregate is sent nothing and nothing fails
+
+  @integration
+  Scenario: A failed read of last week drops the change line, not the email
+    Given analytics cannot answer the week before the sent one
+    When a member is sent the week
+    Then the email is sent without its change on last week
+
+  @integration
+  Scenario: A failed read of the sent week fails the send for a retry
+    Given analytics cannot answer the sent week
+    When a member's send is handled
+    Then it fails, no email is sent and the week is not claimed
+
+  @integration
+  Scenario: Analytics is read a few reads at a time
+    Given an organization with thirty projects
+    When a member is sent the week
+    Then no more than eight analytics reads run at once
+
+  @integration
+  Scenario: A plan keeps walking past a failure, then fails once so it retries
+    Given an organization, or a member, whose ask cannot be made
+    When the plan runs
+    Then every other ask is made, the plan fails once at the end and the week is not marked planned
+    And the retry asks only what was missed
+
+  @integration
+  Scenario: A project whose week cannot be read is left out of the email
+    Given analytics cannot answer one of two visible projects' sent week
+    When a member is sent the week
+    Then the email is about the readable project alone
+
+  @integration
+  Scenario: A send fails for a retry when no visible project's week can be read
+    Given analytics cannot answer any visible project's sent week
+    When a member's send is handled
+    Then it fails and no email is sent
+
+  @integration
+  Scenario: Each organization is planned as its own intent, a page of ids at a time
+    Given three organizations whose ids are paged one at a time
+    When the hourly plan runs
+    Then one plan is asked for each organization
+
+  @integration
+  Scenario: A quiet week sends nothing
+    Given analytics answers a project's week with no traces
+    When a member's send is handled
+    Then no email is sent and no model breakdown is asked for
 
   @integration
   Scenario: Coding-agent facts fold into the person's week
@@ -94,16 +250,15 @@ Feature: Weekly digest emails
   @unit
   Scenario: A person's week past its series cap reads its totals as floors
     Given a person's week that received more coding-agent metric series than it keeps
-    When their digest-coding-agent-week email is built
+    When their coding-agent row is built
     Then its totals are the sums of the series it kept, each shown as "at least"
     And a week whose series all fit shows its totals without "at least"
 
   @unit
-  Scenario: A span counts under the model that answered it
-    Given a span that names the model it asked for and the model that answered
-    When it is folded into the project's week
-    Then it counts under the model that answered
-    And a span whose answering model is blank counts under the model it asked for
+  Scenario: Impersonating staff can see a person's email choice but not change it
+    Given staff impersonating a person
+    When they read and set the person's weekly digest preference
+    Then the read shows the person's own choice and the write is refused
 
   @unit
   Scenario: A coding-agent repository is named with its owner when one was reported
@@ -129,8 +284,14 @@ Feature: Weekly digest emails
     Then the project's week counts it once
 
   @integration
-  Scenario: A project of an organization not enrolled folds nothing
-    Given a project whose organization is not enrolled
+  Scenario: A project of an organization that was never enrolled folds
+    Given a project whose organization was never enrolled
+    When its evaluation completes
+    Then its week is folded under its organization
+
+  @integration
+  Scenario: A project that belongs to no organization folds nothing
+    Given a project that names no organization
     When its evaluation completes
     Then no week is folded for it
 
@@ -154,21 +315,21 @@ Feature: Weekly digest emails
     Then no email is sent
 
   @integration
-  Scenario: Nothing is sent while no organization is enrolled
-    Given the send is armed and no organization is enrolled
+  Scenario: An organization that was never enrolled is sent to
+    Given the send is armed and an organization that was never enrolled with three members
     When the scheduled wake runs
-    Then no email is sent
+    Then each member receives an email for it
 
   @integration
-  Scenario: Each enrolled member gets one email a week
-    Given the send is armed and an enrolled organization with three members
+  Scenario: Each member gets one email a week
+    Given the send is armed and an organization with three members
     When the scheduled wake runs twice
     Then each member receives exactly one email for this ISO week
     And every email carries an RFC 8058 one-click unsubscribe
 
   @integration
   Scenario: Arming before Monday 08:00 UTC sends last week once, from 08:00
-    Given an enrolled organization with three members
+    Given an organization with three members
     When the send is armed at 03:00 UTC on a Monday and the wake runs every hour
     Then nothing is planned before 08:00
     And from 08:00 each member receives exactly one email, for last week
@@ -195,17 +356,31 @@ Feature: Weekly digest emails
 
   @integration
   Scenario: An organization admin near the plan limit is sent the plan's numbers
-    Given the send is armed and an enrolled organization at 90% of its monthly limit
+    Given the send is armed and an organization at 90% of its monthly limit
     When the week's emails are sent
-    Then its admin's email is digest-plan-pressure with the usage, the count and the limit
-    And its other members' emails are not
+    Then its admin's email leads with the plan row, its count and its limit
+    And its subject names the organization once: "Acme: You have used 90% of this month's traces"
+    And its other members get no plan row
 
   @integration
   Scenario: A member with coding-agent sessions is sent their coding-agent week
     Given the send is armed and a member with 5 coding-agent sessions in two repositories
     When their send is handled
-    Then their email is digest-coding-agent-week with their sessions and metric totals
+    Then their email has a coding-agent row with their sessions and metric totals, and no cost
     And it names the repository where most of their sessions ran
+
+  @integration
+  Scenario: A member's week never carries another member's coding-agent usage
+    Given another member of the organization had 5 coding-agent sessions
+    When a member's week is read
+    Then it holds no coding-agent week but the member's own
+
+  @integration
+  Scenario: A member's week is sent though the plan cannot be read
+    Given the plan's usage cannot be read
+    When a member's send is handled
+    Then their week is sent, since only an admin is shown the plan
+    And an admin's send fails, for the outbox to retry
 
   @integration
   Scenario: An unsubscribed member is skipped
@@ -214,14 +389,8 @@ Feature: Weekly digest emails
     Then that member receives none
 
   @integration
-  Scenario: A member of an organization unenrolled after planning is skipped
-    Given the week's sends are planned for an enrolled organization
-    When the organization is unenrolled before its sends are handled
-    Then its members receive none
-
-  @integration
   Scenario: A member who left or was disabled after planning is skipped
-    Given the week's sends are planned for an enrolled organization
+    Given the week's sends are planned for an organization
     When a member leaves it, or is disabled, before their send is handled
     Then that member receives none
 
@@ -229,7 +398,7 @@ Feature: Weekly digest emails
   Scenario: A member's role is read when their email is sent
     Given the week's sends are planned while a member is an organization admin
     When they become a plain member before their send is handled
-    Then their email is picked for a plain member
+    Then their email has no plan row
 
   @integration
   Scenario: A member's email shows only the projects they may view
@@ -237,40 +406,45 @@ Feature: Weekly digest emails
     And a member who may not view that project
     When the week's emails are sent
     Then that member's email does not name the project
-    And a member who may view it is sent its scenarios trend
+    And a member who may view it is sent its scenario row
 
   @integration
   Scenario: Disarming after the week is planned sends nothing more
-    Given the week's sends are planned for an enrolled organization
+    Given the week's sends are planned for an organization
     When the send is disarmed before its sends are handled
     Then no member receives one
 
   @integration
-  Scenario: A member whose pick has nothing to show this week is sent nothing
-    Given the send is armed and a member whose pick is digest-whats-new
-    And no "what's new" card is published for the week
+  Scenario: A member whose week has nothing to show is sent nothing
+    Given the send is armed and a member whose week has no row besides New
     When the week's emails are sent
     Then that member receives none and no send is recorded for them
 
   @integration
-  Scenario: A member of two enrolled organizations is sent the busier one's week
-    Given a member of two enrolled organizations
-    When both organizations' sends are handled, in either order
-    Then they receive one email, from the organization where their week had the most activity
-    And on equal activity from the organization with the lowest id
+  Scenario: A member of two organizations is sent one email per organization
+    Given a member of two organizations, each with its own week
+    When the week is planned and both organizations' sends are handled
+    Then they receive two emails, one per organization
+    And each shows only that organization's week and names it in the subject
+    And the two sends carry distinct keys: digest:{userId}:{organizationId}:{isoWeek}
 
   @integration
-  Scenario: The home organization is chosen once, when the week is planned
-    Given a member of two enrolled organizations, one busier for them when the week is planned
-    When the other organization becomes busier before both sends are handled
-    Then they receive exactly one email, from the organization that was busier at plan time
-    And if they leave that organization before its send, the other organization's send mails them
+  Scenario: The resend of the same member, organization and week is dropped
+    Given a member's send for one organization was handled
+    When the same send is handled again, or the week is planned again
+    Then they receive that organization's email once
 
   @integration
-  Scenario: A pick that cannot be built falls through to the next eligible template
-    Given a member whose first eligible template lacks something it needs to show
-    When their email is sent
-    Then they receive the next eligible template that can be built
+  Scenario: An opted-out member receives none, in any organization
+    Given a member of two organizations who opted out
+    When both organizations' sends are handled
+    Then they receive none
+
+  @integration
+  Scenario: An organization without a name is sent its rows under a plain heading
+    Given an organization the organization module has no name for, near its plan limit
+    When its admin's email is sent
+    Then it leads with the plan row and its subject carries no organization name
 
   @integration
   Scenario: A deactivated person is sent nothing
@@ -287,10 +461,10 @@ Feature: Weekly digest emails
 
   @integration
   Scenario: One unreadable organization does not stall the others' plan
-    Given two enrolled organizations, the first of which cannot be read
+    Given two organizations, the first of which cannot be read
     When the scheduled wake runs
     Then the other organization's sends are asked
-    And the week stays unplanned so the next wake retries the unreadable one
+    And the unreadable one's own plan fails and is retried alone, without asking the first twice
 
   @integration @unimplemented
   Scenario: Every link in a sent email is a tracked redirect
@@ -298,12 +472,105 @@ Feature: Weekly digest emails
     Then every link in it points at /api/digest/c/ with a token
     And no token carries the target address
 
+  # The A/B test (ADR-004): half get the simple stats email, half the feed
+
+  @unit
+  Scenario: A person always gets the same digest version, and people split about evenly
+    Given a person's id
+    When their version is picked again, in any week and for any organization
+    Then it is the same version each time
+    And of two thousand people, close to half get each version
+
+  @unit @integration
+  Scenario: A simple-stats person with a traced project is sent the simple stats email
+    Given the send is armed and a member in the simple-stats half whose feed would be sent
+    And their busiest visible project had traces this week
+    When their week is sent
+    Then they receive the simple stats email about that project
+    And the send records "digest-traces-week"
+
+  @unit @integration
+  Scenario: A simple-stats person with no traced project is sent the feed
+    Given the send is armed and a member in the simple-stats half whose feed would be sent
+    And none of their visible projects had traces this week
+    When their week is sent
+    Then they receive the feed email
+    And the send records "digest-week"
+
+  @integration
+  Scenario: An opted-out simple-stats person gets no email
+    Given the send is armed and a simple-stats member whose busiest project had traces
+    And the member has opted out of the digest
+    When their week is sent
+    Then no email goes out and no send is recorded
+
+  @integration
+  Scenario: A feed person is sent the feed
+    Given the send is armed and a member in the feed half whose busiest project had traces
+    When their week is sent
+    Then they receive the feed email
+    And the send records "digest-week"
+
+  @unit @integration
+  Scenario: Links into LangWatch carry the email's version, and opt-out links do not
+    Given a week built as the feed email and as the simple stats email
+    Then every link into LangWatch carries utm_source=langwatch, utm_medium=email, utm_campaign=weekly-digest, utm_content naming the template and utm_term naming the person's arm
+    And a link that had a query or a #fragment keeps both
+    And the email-preferences link and the one-click unsubscribe carry no tag
+
+  @unit @integration
+  Scenario: Links into LangWatch carry the email's version and the person's arm
+    Given a member in the simple-stats half none of whose visible projects had traces
+    When their week is sent as the feed email
+    Then every link into LangWatch carries utm_content=digest-week and utm_term=simple-stats
+
+  @integration
+  Scenario: A staff test send is always the feed
+    Given a member in the simple-stats half whose busiest project had traces
+    When staff send themselves a test of that member's email
+    Then the test is the feed email
+
+  @unit @integration
+  Scenario: A staff test send's links carry the test campaign
+    Given a member whose busiest project had traces
+    When staff send themselves a test of that member's email
+    Then every link into LangWatch carries utm_campaign=weekly-digest-test
+    And it still carries utm_content and utm_term, but staff clicks count for no version
+
+  @unit
+  Scenario: The simple stats email shows one project's week and never asks to sample
+    Given a busy project's week
+    When the simple stats email is rendered
+    Then it shows the project's traces, errors, cost, tokens, latency, top models and pass rates
+    And no word in it asks the reader to sample or to choose which traces to keep
+    And its footer says "You get this because you're in" the organization
+
+  @unit
+  Scenario: The simple stats email says when no evaluator recorded a pass or fail
+    Given a project's week whose evaluators only gave scores or labels
+    When the simple stats email is rendered
+    Then it says "No evaluator recorded a pass or fail this week." and lists no pass rate
+
   # Unsubscribe and clicks
 
   @integration
   Scenario: One-click unsubscribe from the mail client
     When a POST with a valid unsubscribe token arrives
-    Then the member is unsubscribed and the send it came from is recorded
+    Then the member is unsubscribed from every organization's digest and the send it came from is recorded
+
+  @integration
+  Scenario: The email's footer link opens the person's email preferences
+    When a digest email is sent
+    Then its footer link is /settings/profile#email-preferences
+    And its List-Unsubscribe header is still the signed one-click address
+
+  @integration
+  Scenario: A person turns the weekly digest off and on in their settings
+    Given a signed-in person on their Profile page
+    When they turn the Weekly digest switch off and on again
+    Then each choice is saved as their one opt-out, the same one the unsubscribe link writes
+    And a failed save leaves the switch where it was and says so
+    And the call names no user: it is always the signed-in person's own
 
   @integration
   Scenario: A forged or tampered unsubscribe token is refused
@@ -382,52 +649,45 @@ Feature: Weekly digest emails
   @unit
   Scenario: The digest admin is refused where cloud ops is off
     Given ops's cloud-ops capability is off
-    When staff on the ops list enrol an organization
+    When staff on the ops list arm the send
     Then the call is refused with not_found
 
   @unit
   Scenario: Only operators on the ops list use the digest admin
     Given a signed-in user who is not on the ops back-office list
-    When they enrol an organization
+    When they arm the send
     Then the call is refused with not_found
 
   @unit
   Scenario: Someone who is not staff is answered not-found by the digest admin door
     Given a signed-in person who is not Cloud admin staff
-    When they enrol an organization, arm the send or send a test
+    When they arm the send, send a test, or send themself their own or a person's digests
     Then each call is refused with not_found and the digest is never reached
 
   @unit
   Scenario: A digest admin write needs ops:manage, not ops:view
     Given Cloud admin staff who hold ops:view but not ops:manage
-    When they enrol an organization, arm the send or send a test
+    When they arm the send, send a test, or send themself their own or a person's digests
     Then each call is refused with permission_denied and the digest is never reached
 
   @unit
   Scenario: Staff holding ops:manage reach the digest as themselves
     Given Cloud admin staff who hold ops:manage
-    When they enrol an organization, arm the send or send a test
+    When they arm the send, send a test, or send themself their own or a person's digests
     Then each call reaches the digest, naming them as the operator
 
   @unit
   Scenario: The digest asks ops to admit the operator behind every admin control
     Given Cloud admin staff the platform door admits, where ops's cloud-ops capability is off
-    When they enrol an organization, arm the send or send a test
-    Then each call is refused with not_found and nothing is enrolled, armed or sent
-
-  @unit
-  Scenario: An operator enrols and unenrols organizations
-    Given an operator ops admits to manage the digest
-    When they enrol two organizations and then unenrol one
-    Then each call answers the settings with the enrolled organizations sorted
-    And only the organization still enrolled is enrolled
+    When they arm the send, send a test, or send themself their own or a person's digests
+    Then each call is refused with not_found and nothing is armed or sent
 
   @unit
   Scenario: An operator arms and disarms the weekly send
-    Given an operator ops admits to manage the digest, and an enrolled organization
+    Given an operator ops admits to manage the digest
     When they arm the send and then disarm it
     Then each call answers the settings with the switch as set
-    And the stored switch matches it, with the enrolment unchanged
+    And the stored switch matches it
 
   @integration @unimplemented
   Scenario: The gallery previews a person's email for every eligible template
@@ -443,63 +703,209 @@ Feature: Weekly digest emails
 
   @integration
   Scenario: Sending a test goes only to the operator
-    When an operator sends themself a test of a member's email
+    When an operator sends themself a test of a member's email for an organization
     Then only the operator receives it
     And no DigestSend row is written
 
   @integration
-  Scenario: A test send respects enrolment
-    Given an organization that is not enrolled
-    When an operator sends themself a test of a member's email
-    Then the call is refused with digest_organization_not_enrolled
-    And no email is sent
-
-  @integration
   Scenario: A test send respects a member's opt-out
-    Given an enrolled organization and a member who unsubscribed
+    Given an organization and a member who unsubscribed
     When an operator sends themself a test of that member's email
     Then the call is refused with digest_member_unsubscribed
     And no email is sent
 
   @integration
   Scenario: A test send of someone who is not a member is refused
-    Given an enrolled organization
+    Given an organization
     When an operator sends themself a test of a person who is not its member
     Then the call is refused with digest_member_not_found
     And no email is sent
 
   @integration
   Scenario: A test send to an operator with no email address is refused
-    Given an enrolled organization
+    Given an organization
     When an operator whose account has no email address sends themself a test of a member's email
     Then the call is refused with digest_operator_address_missing
     And no email is sent
 
   @integration
   Scenario: A test send of a member whose pick has nothing to show is refused
-    Given an enrolled organization and a member whose pick has nothing to show this week
+    Given an organization and a member whose pick has nothing to show this week
     When an operator sends themself a test of that member's email
     Then the call is refused with digest_nothing_to_send
     And no email is sent
 
   @integration
   Scenario: A test email's unsubscribe link names the operator, not the member
-    Given an enrolled organization
+    Given an organization
     When an operator sends themself a test of a member's email
     And the test email's one-click unsubscribe is followed
     Then the operator is unsubscribed and the member is not
 
-  @integration @unimplemented
-  Scenario: Metrics count sends, unique clickers and unsubscribes by template and week
-    Given ten sends of digest-traces-week this week, three members who clicked twice each and one unsubscribe
-    When the metrics are read
-    Then digest-traces-week shows 10 sent, 3 clickers, a 30% click rate and 1 unsubscribe
+  @integration
+  Scenario: An operator sends themself every digest they would get
+    Given an operator who is a member of two organizations, each with a busy week
+    When they send themself their digests
+    Then they receive one test per organization, picked as their own weekly email would be
+    And each subject names its organization and is marked [Test]
+    And the answer lists each organization by name with the template it was sent with
+    And no DigestSend row is written
+
+  @integration
+  Scenario: An organization with nothing to send is skipped and reported
+    Given an operator in two organizations, one of which has nothing to show them this week
+    When they send themself their digests
+    Then they receive the one with something to show
+    And the other is reported as skipped with nothing to send, not as an error
+
+  @integration
+  Scenario: An operator who opted out is sent none of their digests
+    Given an operator in two organizations who opted out of the digest
+    When they send themself their digests
+    Then no email is sent
+    And each organization is reported as skipped because they opted out
+
+  @integration
+  Scenario: One organization failing does not keep the operator's other digests from going
+    Given an operator in two organizations, one of whose weeks cannot be read
+    When they send themself their digests
+    Then they receive the other organization's test
+    And the unreadable one is reported as failed
+
+  @integration
+  Scenario: An operator's hidden system organization is not sent
+    Given an operator in two organizations, one of which is the install's hidden system organization
+    When they send themself their digests
+    Then only the other organization's test is sent and listed, as the weekly send would mail them
+
+  @integration
+  Scenario: Sending yourself your digests without an email address is refused
+    Given an operator whose account has no email address
+    When they send themself their digests
+    Then the call is refused with digest_operator_address_missing
+    And no email is sent
+
+  @integration
+  Scenario: Staff with ops:manage send themselves their digests from their settings
+    Given Cloud admin staff holding ops:manage on their Profile page
+    When they press "Send me my digests" under Email preferences
+    Then each of their organizations is listed with what was sent, or why nothing was
+    And someone without ops:manage sees no such button
+
+  @integration
+  Scenario: Staff send themselves a person's digests as that person would get them
+    Given a member in two organizations, each with a busy week, and an operator
+    When the operator sends themself the member's digests by the member's email, as they would get them
+    Then the operator receives one test per organization, picked as the member's weekly email would be
+    And the member is sent nothing
+    And the answer names the member and lists each organization with the template it was sent with
+
+  @unit @integration
+  Scenario: Staff send a person's digests to the person, not to themselves
+    Given a member in two organizations, each with a busy week, and an operator
+    When the operator sends the member's digests to the person
+    Then the member receives one test per organization at their own address, marked [Test]
+    And the operator is sent nothing
+    And an address typed in is never accepted as where to send
+
+  @integration
+  Scenario: A test send to a deactivated person is skipped
+    Given a member whose account is deactivated
+    When the operator sends the member's digests to the person
+    Then each organization is reported as skipped because the account is deactivated
+    And no email is sent
+
+  @integration
+  Scenario: A test send to yourself of a deactivated person's digests still works
+    Given a member whose account is deactivated
+    When the operator sends themself the member's digests
+    Then the operator receives one test per organization
+
+  @integration
+  Scenario: A test send to a person with no email address is skipped
+    Given a member whose account has no email address
+    When the operator sends the member's digests to the person
+    Then each organization is reported as skipped because they have no address
+    And no email is sent
+
+  @unit @integration
+  Scenario: Staff send a person every row with data, past the thresholds
+    Given an admin of an organization at 1% of its plan
+    When the operator sends themself the admin's digests with every row
+    Then the test leads with the plan row the weekly send leaves out below 80%
+    And every row with data shows, past the thresholds and the five-row cap
+    And a member is still sent no plan row
+
+  @integration
+  Scenario: An every-row test with no data for the person is skipped, not sent
+    Given a member of two organizations, one of which has nothing at all for them this week
+    When the operator sends themself the member's digests with every row
+    Then the one with data is sent
+    And the other is reported as skipped with no row with data
+
+  @integration
+  Scenario: Sending a person's digests to an address no account has is refused
+    Given an address no account has
+    When an operator sends themself that person's digests
+    Then the call is refused with digest_person_not_found
+    And no email is sent
+
+  @integration
+  Scenario: Staff send themselves a person's digests from their settings
+    Given Cloud admin staff holding ops:manage on their Profile page
+    When they enter a person's email, choose what they'd get or every row, and press "Send test to me"
+    Then the person and each of their organizations are listed with what was sent, or why nothing was
+
+  @integration
+  Scenario: Staff choose to send a person's digests to them from their settings
+    Given Cloud admin staff holding ops:manage on their Profile page
+    When they enter a person's email and choose "Send to them"
+    Then the button reads "Send test to them" and the tests go to that person, not to the staff member
+
+  # The owner's agent endpoint (ADR-005)
+
+  @unit
+  Scenario: The agent endpoint answers only the deployment's ops operator key
+    Given the deployment's ops operator key, LANGWATCH_OPS_API_KEY, is set
+    When the owner-tests endpoint is called with no bearer, or a wrong one
+    Then it answers 401 and nothing is sent
+    And with no LANGWATCH_OPS_API_KEY set it answers 404 to every caller
+    And with that key as the bearer it answers 200 with the owner's tests
+    And the key is ops's own setting, so digest declares no new secret
+
+  @unit
+  Scenario: The agent endpoint sends the configured owner their own tests
+    Given DIGEST_OWNER_EMAIL names an account
+    When the agent calls the owner-tests endpoint
+    Then that account is sent its own tests, as "Send me my digests" sends them
+    And no operator is admitted and no other recipient can be named
+
+  @unit
+  Scenario: The agent endpoint refuses when no owner is configured
+    Given no DIGEST_OWNER_EMAIL is set
+    When the agent calls the owner-tests endpoint
+    Then the call is refused with digest_owner_unavailable
+    And no one is looked up and no email is sent
+
+  @unit
+  Scenario: The agent endpoint refuses when no account holds the owner's address
+    Given DIGEST_OWNER_EMAIL names an address no account has
+    When the agent calls the owner-tests endpoint
+    Then the call is refused with digest_owner_unavailable
+    And no email is sent
+
+  @unit
+  Scenario: The agent endpoint is rate limited, and a refused call sends nothing
+    Given the agent called the owner-tests endpoint five times this hour
+    When it calls a sixth time
+    Then the call is refused with digest_owner_tests_rate_limited
+    And no email is sent for it
 
   @integration @unimplemented
-  Scenario: The what's new card appears under the hero when published
-    Given an update published for this week
-    When any template is rendered
-    Then the card sits under the hero with its title, body and link
+  Scenario: Metrics count sends, unique clickers and unsubscribes by template and week
+    Given ten sends of digest-week this week, three members who clicked twice each and one unsubscribe
+    When the metrics are read
+    Then digest-week shows 10 sent, 3 clickers, a 30% click rate and 1 unsubscribe
 
   # User erasure
 

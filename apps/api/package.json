@@ -1,6 +1,6 @@
 {
   "name": "@langwatch/platform-api",
-  "version": "3.28.0",
+  "version": "3.35.0",
   "private": true,
   "description": "LangWatch interactive API process composition.",
   "files": [
@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@clickhouse/client": "catalog:",
+    "@langwatch/account-suspension-process": "workspace:*",
     "@langwatch/agent-process": "workspace:*",
     "@langwatch/analytics-contract": "workspace:*",
     "@langwatch/analytics-process": "workspace:*",
@@ -93,6 +94,7 @@
     "@langwatch/secret-process": "workspace:*",
     "@langwatch/share-process": "workspace:*",
     "@langwatch/slack-process": "workspace:*",
+    "@langwatch/staff-access-process": "workspace:*",
     "@langwatch/stored-object-contract": "workspace:*",
     "@langwatch/stored-object-process": "workspace:*",
     "@langwatch/suite-process": "workspace:*",
@@ -138,6 +140,8 @@
     "@langwatch/secrets": "workspace:*",
     "@langwatch/share-contract": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/trace-contract": "workspace:*",
+    "@langwatch/user-contract": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
