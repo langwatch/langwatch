@@ -34,6 +34,10 @@ currency, on the same meter at the same unit amount, and both Stripe modes map e
 (decision 11, ADR-174 v24). A pending total older than Stripe's 24-hour identifier window is held
 for an operator instead of replayed, so a live replay never charges twice.
 
+**Revised 2026-12-09:** a connected contract's PII redaction usage counts the whole month: it is
+still reported only to a subscription carrying the line, but the day the line was added never
+narrows its month; the acceptance still does (decisions 12 and 15, ADR-174 decision 26).
+
 > One line: every strict batch the PII redaction model answers is priced in data-privacy at a
 > published rate per character and recorded as a priced fact; gateway writes it to
 > `gateway_spend` as request type `pii_redaction`; billing reports the month's dollars on a
@@ -135,7 +139,8 @@ for an operator instead of replayed, so a live replay never charges twice.
     lookup key). It quotes no price at all until a plan answers; a refresh that fails keeps the
     last answer. A rule saved at Strict meanwhile waits, reading the plan again, then asks.
 12. **No free monthly amount.** Every character the model is sent is priced from the first one
-    of the month, or of its price line when that was added later (decision 15); the meter reports
+    of the month, or of its price line when that was added later on a Cloud subscription (decision
+    15; a connected contract keeps the whole month); the meter reports
     that whole total, nothing taken off. The characters
     are counted as sent, after the in-process standard detection has masked what it finds (a
     phone number is counted as its marker), so the customer pays for the text the model read. The
@@ -158,6 +163,11 @@ for an operator instead of replayed, so a live replay never charges twice.
     below what it already sent. Usage while no line existed on any subscription is never billed, and
     a line with no creation time is refused as a failed read. The rule, its replacement handling and
     its trade-offs are ADR-174 decision 26, shared by both usage meters.
+
+    **A connected contract keeps the whole month (revised 2026-12-09).** A self-hosted install on a
+    sales contract is still reported only to a subscription carrying the line (decision 10), but
+    the line's creation never narrows its month, as before the line date: its month starts at the
+    later of the month's start and the acceptance below.
 
     **Only an organization whose admin accepted the price is priced.** On Cloud, a Strict batch of
     an organization with the flag reaches the model when the organization is on the free list
