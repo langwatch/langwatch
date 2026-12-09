@@ -208,10 +208,21 @@ describe("the sign-up card notice", () => {
     expect(JSON.stringify(message.blocks).split("acme52116")).toHaveLength(2);
   });
 
-  it("writes a thread line as Slack's own time then the words, escaped", () => {
+  /** @scenario "A thread line shows its own time only when it was delivered late" */
+  it("writes only the words, escaped, when the line is posted within two minutes", () => {
+    const at = Temporal.Instant.from("2026-12-08T17:15:50Z").epochMilliseconds;
+    const postedAt = at + 120_000;
+    expect(renderSignUpCardLine({ at, postedAt, words: "Company A&B <x>" }).text).toBe(
+      "Company A&amp;B &lt;x>",
+    );
+  });
+
+  /** @scenario "A thread line shows its own time only when it was delivered late" */
+  it("starts a late line with the event's own day and time in Slack's date form", () => {
     const at = Temporal.Instant.from("2026-12-08T17:15:00Z").epochMilliseconds;
-    expect(renderSignUpCardLine({ at, words: "Company A&B <x>" }).text).toBe(
-      `<!date^${at / 1_000}^{time}|2026-12-08T17:15Z> Company A&amp;B &lt;x>`,
+    const postedAt = Temporal.Instant.from("2026-12-08T17:17:01Z").epochMilliseconds;
+    expect(renderSignUpCardLine({ at, postedAt, words: "Held" }).text).toBe(
+      `<!date^${at / 1_000}^{date_short_pretty} at {time}|2026-12-08T17:15Z> Held`,
     );
   });
 });

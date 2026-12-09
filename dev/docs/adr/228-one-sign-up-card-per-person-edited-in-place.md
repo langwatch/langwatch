@@ -71,7 +71,8 @@
    (`packages/eventing/src/services/commands/commandDispatcher.ts:56-64`); the store collapses duplicates only on
    read (`eventStoreUtils.ts:114`), so a second `checkSignUp` for one sign-up may still reach the subscriber, and
    `appliedKeys` is what makes it a no-op. Thread replies keep the order the
-   lane posted them; each line starts with its own time, and the card shows the latest word by its own time.
+   lane posted them; a line posted more than two minutes after its event starts with that event's own time
+   (Slack already shows the post time), and the card shows the latest word by its own time.
    Rejected: a row lock, a sync lease and a 60 s sweep (v1): the group queue already orders per aggregate and
    retries; per-person ordering on the screening pipeline (its aggregate is one screening, several per person).
 5. **The ops bot token is the one internal bot token.** `SLACK_BUG_REPORTS_BOT_TOKEN` moves to
@@ -374,3 +375,8 @@ model SignUpCard {
   each event expires 90 days after it was written. A late event can outlive its card's row by up to
   89 days; it holds only the random card key, hashed keys and enums, and the row that tied that key
   to a person is gone. The known limits above are accepted with no code.
+- v4 simulator proof (2026-12-09, captain: the parent session acting as owner): on outboundsim, a
+  thread line printed its time beside Slack's own post time. A line now carries the event's time only
+  when it went out more than two minutes after the event, so a late delivery still reads when it
+  happened. A company check that lets the company through measures a series count of 0, which also
+  clears a count an earlier check of the same name left on the card.

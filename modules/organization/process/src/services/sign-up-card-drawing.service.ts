@@ -153,7 +153,8 @@ export class SignUpCardDrawingService {
         // The guarded save is the erasure check right before the post.
         const saving = { run, state: current, ref, posted, pending: line.key };
         if (!(await this.#saved(saving))) return;
-        const text = renderSignUpCardLine(line).text;
+        const postedAt = current.lineSince ?? this.deps.now().epochMilliseconds;
+        const text = renderSignUpCardLine({ ...line, postedAt }).text;
         run.wrote.push(...(await run.channel.postLine({ ref, lineKey, text })));
       }
       posted.push(line.key);

@@ -36,15 +36,25 @@ describe("SignUpCardService", () => {
     const [card] = world.channel.posted;
     expect(shown(card!.message)).toContain("⚠️ *Held* · jordan.mvx@acme.example");
     expect(shown(card!.message)).toContain("Email · acme52116 · fake pattern ×37");
-    expect(card!.lines.map((line) => line.text.replace(/^<[^>]+> /, ""))).toEqual([
-      "Allowed",
-      "Held",
-    ]);
+    expect(card!.lines.map((line) => line.text)).toEqual(["Allowed", "Held"]);
     expect(new Set(world.sent.map((data) => data.cardKey)).size).toBe(1);
     expect(world.sent[0]?.cardKey).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(world.sent)).not.toContain(JORDAN);
     expect(JSON.stringify(world.sent)).not.toContain("acme52116");
     expect(JSON.stringify(world.sent)).not.toContain("user_jordan");
+  });
+
+  /** @scenario "A thread line shows its own time only when it was delivered late" */
+  it("leads a line delivered late with the event's own time", async () => {
+    world.now = START;
+    await world.service.record(allowed);
+    world.now = START.add({ minutes: 5 });
+    for (const { tenantId: _, ...event } of world.sent) await world.service.sync({ event });
+
+    const [line] = world.channel.posted[0]!.lines;
+    expect(line?.text).toBe(
+      `<!date^${START.epochMilliseconds / 1_000}^{date_short_pretty} at {time}|2026-12-08T17:15Z> Allowed`,
+    );
   });
 
   /** @scenario "The same event twice leaves the same message and the same thread" */

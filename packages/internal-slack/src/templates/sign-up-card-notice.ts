@@ -191,14 +191,26 @@ export const signUpCardNotice = defineNotice({
   },
 });
 
-/** One line in a card's thread: its own time, in each reader's zone, then a few words. */
-export const signUpCardLineSchema = z.object({ at: z.number().int(), words: z.string().min(1) });
+/**
+ * One line in a card's thread. Slack already shows when it was posted, so the event's own time
+ * leads the words only when the line went out late: more than two minutes after the event.
+ */
+/** A line posted later than this after its event says when the event happened. */
+const LATE_LINE_MS = 120_000;
+
+export const signUpCardLineSchema = z.object({
+  at: z.number().int(),
+  postedAt: z.number().int(),
+  words: z.string().min(1),
+});
 
 export function renderSignUpCardLine(line: z.input<typeof signUpCardLineSchema>): {
   text: string;
 } {
   const parsed = signUpCardLineSchema.parse(line);
+  const words = parsed.words.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+  if (parsed.postedAt - parsed.at <= LATE_LINE_MS) return { text: words };
   const seconds = Math.floor(parsed.at / 1_000);
-  const time = `<!date^${seconds}^{time}|${moment(parsed.at).plain}>`;
-  return { text: `${time} ${parsed.words.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}` };
+  const time = `<!date^${seconds}^{date_short_pretty} at {time}|${moment(parsed.at).plain}>`;
+  return { text: `${time} ${words}` };
 }

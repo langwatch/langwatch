@@ -40,7 +40,7 @@ const stories = signUpCardNotice.fixtures.map((fixture) => ({
   name: fixture.name,
   card: toWebhookBody(signUpCardNotice.renderUnknown({ props: fixture.props, origin })),
   thread: (threads[fixture.name] ?? []).map(([time, words]) =>
-    renderSignUpCardLine({ at: at(time), words }),
+    renderSignUpCardLine({ at: at(time), postedAt: at(time), words }),
   ),
 }));
 process.stdout.write(JSON.stringify(stories, null, 2));

@@ -53,7 +53,15 @@ Feature: One sign-up card per person in #new-signups
     Given the Slack bot and the signups channel id are configured
     When "jordan.mvx@acme.example" is allowed, creates company "acme52116", and the company is held
     Then #new-signups holds one message for them, drawn as held
-    And its thread reads "Allowed", "Company acme52116" and "Held", each after its own time
+    And its thread reads "Allowed", "Company acme52116" and "Held"
+
+  @unit
+  Scenario: A thread line shows its own time only when it was delivered late
+    Given Slack already shows when each thread line was posted
+    When a line is posted within two minutes of its event
+    Then the line reads only its words, so the time is not printed twice
+    When a line is posted more than two minutes after its event, as a late delivery is
+    Then the line starts with the event's own day and time, in each reader's zone
 
   @unit
   Scenario: The same event twice leaves the same message and the same thread
