@@ -144,6 +144,8 @@ export interface DashboardApi {
     createdById?: string;
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
+    /** Stars it for `createdById` as it is made (ADR-003, decision 6). */
+    starred?: boolean;
   }): Promise<Board>;
   /**
    * The board's name and description, an absent field left as it is; `dashboards_not_enabled`

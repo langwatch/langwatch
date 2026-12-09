@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
- * Making a dashboard from the organization's Dashboards library: the dialog, the unsaved board it
- * opens (stored at its scope and product on the first edit), and who is offered creation at all.
+ * Making a dashboard from the organization's Dashboards library: the dialog, the board its Create
+ * stores at its scope and product and opens, and who is offered creation at all.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
@@ -14,7 +14,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { StubAnalyticsHost } from "../../../testing.tsx";
-import { useDraftFrame } from "../behavior/use-draft-board.ts";
 import { NewDashboardDialog } from "../ui/sections/new-dashboard-dialog.tsx";
 import {
   ALPHA,
@@ -29,14 +28,14 @@ afterEach(() => {
   toaster.remove();
 });
 
-function DraftProject() {
-  return <output aria-label="Draft project">{useDraftFrame().project?.id}</output>;
-}
-
-/** The store project the unsaved board is held for, read off the draft. */
-async function heldIn() {
-  renderDashboards({ element: <DraftProject />, host: new StubAnalyticsHost() });
-  return (await screen.findByRole("status", { name: "Draft project" })).textContent;
+/** The project the one board Create stored was stored in. */
+async function storedIn(calls: readonly UiProcedureCall[]) {
+  await waitFor(() =>
+    expect(calls.filter(({ path }) => path.startsWith("boards.create"))).toHaveLength(1),
+  );
+  const [made] = calls.filter(({ path }) => path.startsWith("boards.create"));
+  if (!made) throw new Error("no board was stored");
+  return (made.input as { projectId: string }).projectId;
 }
 
 /** The dialog a product's "+" opens, stored in the project in view; returns what it makes. */
@@ -77,33 +76,58 @@ const EVERY_PROJECT = "every project you can read";
 describe("the Dashboards library's creation", () => {
   describe("when the member makes a new dashboard", () => {
     /** @scenario "A board made in the library is made at its scope in one write" */
-    it("opens it unsaved at the organization's address, writing nothing yet", async () => {
+    it("stores it at its scope in one write, then opens it at the organization's address", async () => {
       const { host, calls, user } = renderLibrary();
 
       await user.click(await screen.findByRole("button", { name: "New dashboard" }));
       await user.click(await screen.findByRole("radio", { name: /Only me/ }));
       await user.click(screen.getByRole("button", { name: "Create" }));
 
-      await waitFor(() => expect(host.navigations).toEqual(["/dashboards/new"]));
+      await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        {
+          projectId: IN_VIEW.id,
+          name: "Untitled dashboard 1",
+          scope: "PRIVATE",
+          homeProduct: "llm-ops",
+          starred: true,
+        },
+      ]);
       expect(inputsTo(calls, "boards.create")).toEqual([]);
-      expect(inputsTo(calls, "boards.createAtScope")).toEqual([]);
       expect(inputsTo(calls, "boards.setScope")).toEqual([]);
-      expect(host.successes).toEqual([]);
     });
 
-    /** @scenario "Create from the library with a name, product and who can see it" */
-    it("holds it for my last-used project, though another comes first by name", async () => {
-      const { user } = renderLibrary({ storeProjects: [ALPHA, IN_VIEW] });
+    /** @scenario "A board made in the library is made at its scope in one write" */
+    it("opens a Project board at the organization's address too", async () => {
+      const { host, calls, user } = renderLibrary();
 
       await user.click(await screen.findByRole("button", { name: "New dashboard" }));
       await user.click(await screen.findByRole("button", { name: "Create" }));
 
-      expect(await heldIn()).toBe(IN_VIEW.id);
+      await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
+      expect(inputsTo(calls, "boards.create")).toEqual([
+        {
+          projectId: IN_VIEW.id,
+          name: "Untitled dashboard 1",
+          homeProduct: "llm-ops",
+          starred: true,
+        },
+      ]);
     });
 
     /** @scenario "Create from the library with a name, product and who can see it" */
-    it("holds it for the first by name when my last-used project is not among them", async () => {
-      const { user } = renderLibrary({
+    it("stores it in my last-used project, though another comes first by name", async () => {
+      const { calls, user } = renderLibrary({ storeProjects: [ALPHA, IN_VIEW] });
+
+      await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+      await user.click(await screen.findByRole("button", { name: "Create" }));
+
+      expect(await storedIn(calls)).toBe(IN_VIEW.id);
+    });
+
+    /** @scenario "Create from the library with a name, product and who can see it" */
+    it("stores it in the first by name when my last-used project is not among them", async () => {
+      const { calls, user } = renderLibrary({
         storeProjects: [ALPHA, IN_VIEW],
         project: {
           id: "proj-elsewhere",
@@ -116,7 +140,7 @@ describe("the Dashboards library's creation", () => {
       await user.click(await screen.findByRole("button", { name: "New dashboard" }));
       await user.click(await screen.findByRole("button", { name: "Create" }));
 
-      expect(await heldIn()).toBe(ALPHA.id);
+      expect(await storedIn(calls)).toBe(ALPHA.id);
     });
   });
 
@@ -156,15 +180,22 @@ describe("the Dashboards library's creation", () => {
     });
 
     /** @scenario "Create from the library with a name, product and who can see it" */
-    it("opens the new board unsaved, whichever product is picked", async () => {
+    it("stores the new board in the product picked, then opens it", async () => {
       const { host, calls, dialog, user } = await openDialog();
 
       await user.selectOptions(dialog.getByRole("combobox", { name: "Product" }), "gateway");
       await user.click(dialog.getByRole("button", { name: "Create" }));
 
-      await waitFor(() => expect(host.navigations).toEqual(["/dashboards/new"]));
-      expect(inputsTo(calls, "boards.createAtScope")).toEqual([]);
-      expect(inputsTo(calls, "boards.create")).toEqual([]);
+      await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        {
+          projectId: IN_VIEW.id,
+          name: "Untitled dashboard 1",
+          scope: "ORGANIZATION",
+          homeProduct: "gateway",
+          starred: true,
+        },
+      ]);
     });
 
     /** @scenario "The create dialog refuses an empty name, and Cancel makes nothing" */
@@ -194,7 +225,7 @@ describe("the Dashboards library's creation", () => {
 
     /** @scenario "In the library, a Project board's project is picked under Project" */
     it("shows my last-used project under Project, and keeps the board in the one picked", async () => {
-      const { dialog, user } = await openDialog();
+      const { calls, dialog, user } = await openDialog();
       const picker = dialog.getByTestId("new-dashboard-project");
 
       const trigger = within(picker).getByRole("combobox");
@@ -206,11 +237,11 @@ describe("the Dashboards library's creation", () => {
       expect(dialog.getByText(`Everyone in ${ALPHA.name}`)).toBeVisible();
       await user.click(dialog.getByRole("button", { name: "Create" }));
 
-      expect(await heldIn()).toBe(ALPHA.id);
+      expect(await storedIn(calls)).toBe(ALPHA.id);
     });
 
     /** @scenario "A board in my personal project opens at my personal project's address" */
-    it("opens a board in my personal project at that project's address, not /dashboards/new", async () => {
+    it("stores a board in my personal project and opens it at that project's address", async () => {
       const { host, user } = renderLibrary({
         storeProjects: [ALPHA, IN_VIEW, PERSONAL],
         projectPermissions: { [PERSONAL.id]: ["analytics:create", "analytics:update"] },
@@ -222,7 +253,9 @@ describe("the Dashboards library's creation", () => {
       await user.click(await screen.findByRole("option", { name: new RegExp(PERSONAL.name) }));
       await user.click(dialog.getByRole("button", { name: "Create" }));
 
-      await waitFor(() => expect(host.navigations).toEqual([`/${PERSONAL.slug}/dashboards/new`]));
+      await waitFor(() =>
+        expect(host.navigations).toEqual([`/${PERSONAL.slug}/dashboards/board-new`]),
+      );
     });
 
     /** @scenario "In the library, a Project board's project is picked under Project" */

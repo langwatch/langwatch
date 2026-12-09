@@ -1,6 +1,6 @@
 /**
- * "New dashboard": a name, the product it is saved in and who can see it, then the board is made
- * and opened. The library offers a Product select and, under Project, the project; a product's
+ * "New dashboard": a name, the product it is saved in and who can see it; Create stores the board,
+ * then it opens. The library offers a Product select and, under Project, the project; a product's
  * "+" fixes the product. Mounted while open, so each opening starts from fresh defaults.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  * @see modules/dashboard/specs/dashboards-v4.feature
@@ -26,7 +26,7 @@ import {
 } from "@langwatch/design-system/primitives";
 import { Radio, RadioGroup } from "@langwatch/design-system/radio";
 import { ScopeChipPicker } from "@langwatch/design-system/scope-chip-picker";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { useNewBoardChat } from "../../langy/behavior/use-board-langy.ts";
 import {
@@ -291,7 +291,10 @@ export function NewDashboardDialog({
   /** At the organization level, the projects a Project board may be kept in, offered under it. */
   projectChoice?: { projects: readonly DashboardProject[]; initial: DashboardProject };
   isCreating: boolean;
-  /** Makes the board, in `project` where one was picked; true once made, which closes it. */
+  /**
+   * Stores the board, in `project` where one was picked; true once stored, which closes it.
+   * False keeps the dialog open with what was entered, so Create can be pressed again.
+   */
   onCreate: (input: {
     name: string;
     scope: DashboardScope;
@@ -312,11 +315,17 @@ export function NewDashboardDialog({
   const keptIn = scope === "PROJECT" ? pickedProject : void 0;
   const inProject = keptIn ? { project: keptIn } : {};
   const startBoardChat = useNewBoardChat();
+  // Set before `isCreating` re-renders, so a second press in the same tick stores nothing.
+  const submitting = useRef(false);
 
   const submit = async () => {
-    if (isCreating || !form.canCreate) return;
+    if (submitting.current || isCreating || !form.canCreate) return;
+    submitting.current = true;
     const made = { name: name.trim(), scope, homeProduct: home, ...inProject };
-    if (!(await onCreate(made))) return;
+    const stored = await onCreate(made).finally(() => {
+      submitting.current = false;
+    });
+    if (!stored) return;
     onClose();
     // A new board is a new question, so the chat about the last one does not carry over.
     startBoardChat({ name: made.name });

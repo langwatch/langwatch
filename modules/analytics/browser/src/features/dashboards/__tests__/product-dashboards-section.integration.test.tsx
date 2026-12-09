@@ -3,6 +3,7 @@
  * A product sidebar's Dashboards section with the organization's area on, over the real tRPC
  * hooks and a transport the test answers.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
@@ -69,6 +70,23 @@ function render({
         : Promise.resolve({ dashboardIds: sidebarOrder });
     }
     if (call.path === "boards.reorderSidebar") return Promise.resolve({ success: true });
+    if (call.path === "boards.create" || call.path === "boards.createAtScope") {
+      // Stored, so every read after it lists the board.
+      const input = call.input as {
+        projectId: string;
+        name: string;
+        scope?: string;
+        homeProduct: string;
+      };
+      const project = storeProjects.find(({ id }) => id === input.projectId) ?? SHOP;
+      const made = {
+        ...board({ id: "board-new", homeProduct: input.homeProduct, project }),
+        scope: input.scope ?? "PROJECT",
+        name: input.name,
+      };
+      listed.push(made);
+      return Promise.resolve(made);
+    }
     return NO_PROCEDURES(call);
   };
   renderDashboards({ element, host, answer });
@@ -407,14 +425,18 @@ describe("a product's Dashboards section", () => {
   });
 
   describe("given LLM Ops in the project in view, which is the store project", () => {
-    /** @scenario "AC162i A product sidebar's '+' in a project opens the new board in that project" */
-    it("opens the board unsaved at the project's address and lists it by the name typed", async () => {
+    /**
+     * @scenario "AC162i A product sidebar's '+' in a project opens the new board in that project"
+     * @scenario "Create in the New dashboard dialog stores the board at once"
+     */
+    it("stores it at once, opens it at the project's address and lists it as the page in view", async () => {
       const host = new StubAnalyticsHost({
         projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
       });
+      const listed: unknown[] = [];
       const { calls, user } = render({
         element: <ProductDashboardsSection product="llm-ops" />,
-        listed: [],
+        listed,
         host,
         storeProjects: [IN_VIEW],
       });
@@ -425,19 +447,27 @@ describe("a product's Dashboards section", () => {
       await user.type(name, "Support costs");
       await user.click(screen.getByRole("button", { name: "Create" }));
 
-      expect(host.navigations).toEqual([`/${IN_VIEW.slug}/dashboards/new`]);
-      // The sidebar as the app draws it at the new address.
+      await waitFor(() =>
+        expect(host.navigations).toEqual([`/${IN_VIEW.slug}/dashboards/board-new`]),
+      );
+      // A product's "+" does not star it: only the library's New dashboard does (ADR-003).
+      expect(inputsTo(calls, "boards.create")).toEqual([
+        { projectId: IN_VIEW.id, name: "Support costs", homeProduct: "llm-ops" },
+      ]);
+      // The sidebar as the app draws it at the stored board's address.
       cleanup();
       render({
         element: <ProductDashboardsSection product="llm-ops" />,
-        listed: [],
-        host: new StubAnalyticsHost({ route: { params: { dashboardId: "new" }, query: {} } }),
+        listed,
+        host: new StubAnalyticsHost({
+          route: { params: { project: IN_VIEW.slug, dashboardId: "board-new" }, query: {} },
+        }),
         storeProjects: [IN_VIEW],
       });
-      const list = await screen.findByRole("list", { name: "New dashboard" });
+      const list = await screen.findByRole("list", { name: "Dashboards" });
       const row = within(list).getByRole("link", { name: "Support costs" });
       expect(row).toHaveAttribute("aria-current", "page");
-      expect(calls.filter(({ path }) => path.startsWith("boards.create"))).toEqual([]);
+      expect(screen.queryByRole("list", { name: "New dashboard" })).toBeNull();
     });
   });
 
@@ -448,15 +478,19 @@ describe("a product's Dashboards section", () => {
       name: "Personal Workspace",
     };
 
-    /** @scenario "A board in my personal project opens at my personal project's address" */
-    it("opens the new board unsaved at my personal project's address, not /dashboards/new", async () => {
+    /**
+     * @scenario "A board in my personal project opens at my personal project's address"
+     * @scenario 'A board made from the Coding agents "+" opens in Coding agents'
+     */
+    it("stores it at once, opens it at my personal project's address and lists it as open", async () => {
       const host = new StubAnalyticsHost({
         project: { ...PERSONAL, hasFirstMessage: true, isPersonal: true },
         projectPermissions: { [PERSONAL.id]: ["analytics:create", "analytics:update"] },
       });
-      const { user } = render({
+      const listed: unknown[] = [];
+      const { calls, user } = render({
         element: <ProductDashboardsSection product="me" />,
-        listed: [],
+        listed,
         host,
         storeProjects: [IN_VIEW, PERSONAL],
       });
@@ -464,13 +498,59 @@ describe("a product's Dashboards section", () => {
       await user.click(await screen.findByRole("button", { name: "New dashboard" }));
       await user.click(await screen.findByRole("button", { name: "Create" }));
 
-      expect(host.navigations).toEqual([`/${PERSONAL.slug}/dashboards/new`]);
+      await waitFor(() =>
+        expect(host.navigations).toEqual([`/${PERSONAL.slug}/dashboards/board-new`]),
+      );
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        {
+          projectId: PERSONAL.id,
+          name: "Untitled dashboard 1",
+          scope: "PRIVATE",
+          homeProduct: "me",
+        },
+      ]);
+      cleanup();
+      render({
+        element: <ProductDashboardsSection product="me" />,
+        listed,
+        host: new StubAnalyticsHost({
+          project: { ...PERSONAL, hasFirstMessage: true, isPersonal: true },
+          route: { params: { project: PERSONAL.slug, dashboardId: "board-new" }, query: {} },
+        }),
+        storeProjects: [IN_VIEW, PERSONAL],
+      });
+      const list = await screen.findByRole("list", { name: "Dashboards" });
+      expect(within(list).getByRole("link", { name: "Untitled dashboard 1" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+  });
+
+  describe("given Coding agents in a project that is not my personal one", () => {
+    /** @scenario 'A board made from the Coding agents "+" opens in Coding agents' */
+    it("stores it at once and opens it at the board's own address, with no product prefix", async () => {
+      const host = new StubAnalyticsHost({
+        projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
+      });
+      const { calls, user } = render({
+        element: <ProductDashboardsSection product="me" />,
+        listed: [],
+        host,
+        storeProjects: [IN_VIEW],
+      });
+
+      await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+      await user.click(await screen.findByRole("button", { name: "Create" }));
+
+      await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
+      expect(inputsTo(calls, "boards.createAtScope")).toHaveLength(1);
     });
   });
 
   describe("given Gateway, whose boards open in Dashboards", () => {
     /** @scenario "AC162i A product sidebar's '+' in a project opens the new board in that project" */
-    it("opens the new board at /dashboards/new", async () => {
+    it("stores it at once and opens it at its own address, /dashboards/<id>", async () => {
       const host = new StubAnalyticsHost({
         projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
       });
@@ -484,7 +564,7 @@ describe("a product's Dashboards section", () => {
       await user.click(await screen.findByRole("button", { name: "New dashboard" }));
       await user.click(await screen.findByRole("button", { name: "Create" }));
 
-      expect(host.navigations).toEqual(["/dashboards/new"]);
+      await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
     });
   });
 

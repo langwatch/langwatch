@@ -1,16 +1,16 @@
 /**
  * @vitest-environment jsdom
- * A library-made board opens at once, unsaved; its first edit stores it at the picked scope and
- * product, never answering "deleted or isn't shared". The dialog starts a new Langy chat about
- * it; opening a stored board keeps the chat open.
+ * Create stores a library board starred at its scope and product, then opens it at its own
+ * address, never "deleted or isn't shared"; a "/dashboards/new" draft stores on its first edit.
+ * The dialog starts a new Langy chat; opening a stored board keeps the chat open.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import { defineSlice } from "@langwatch/browser-host/global-store";
-import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
+import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
 import { LANGY_PAGE_CONTEXT_SLICE, type LangyPageContextState } from "@langwatch/langy-contract";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { startTransition, useEffect, useLayoutEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -22,6 +22,7 @@ import { ANALYTICS_MEMBER_PERMISSIONS, StubAnalyticsHost } from "../../../testin
 import { SUGGESTED_QUESTIONS } from "../langy/model/board-langy.ts";
 import DashboardsLibraryScreen from "../ui/sections/dashboards-library.screen.tsx";
 import OrganizationBoardScreen from "../ui/sections/organization-board.screen.tsx";
+import { SidebarStarsSection } from "../ui/sections/sidebar-stars-section.tsx";
 import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
 
 // jsdom loads no stylesheet, so the theme colours the new widget's chart frame reads have no value.
@@ -32,6 +33,15 @@ vi.mock(import("@langwatch/design-system/color-mode"), async (importOriginal) =>
 
 const IN_VIEW = { id: "proj-1", slug: "test-project", name: "Test Project" };
 const UNAVAILABLE = "This dashboard was deleted or isn't shared with you.";
+const STARRED_LIST = "Starred dashboards";
+
+/** The library's row for the board named `name`. */
+async function libraryRowNamed(name: string): Promise<HTMLElement> {
+  const table = await screen.findByRole("table", { name: "Dashboards" });
+  const found = (await within(table).findByText(name)).closest("tr");
+  if (!found) throw new Error(`no library row for ${name}`);
+  return found;
+}
 
 type Query = Readonly<Record<string, string | undefined>>;
 
@@ -59,6 +69,13 @@ class NavigatingHost extends StubAnalyticsHost {
     const [path = "", search = ""] = to.split("?");
     this.dashboardId = path.split("/").at(-1);
     this.query = Object.fromEntries(new URLSearchParams(search));
+    this.onNavigate();
+  }
+
+  /** A link back to the library, as the Dashboards sidebar's "All dashboards" is. */
+  backToLibrary(): void {
+    this.dashboardId = void 0;
+    this.query = {};
     this.onNavigate();
   }
 
@@ -116,39 +133,80 @@ function Pages({ host }: { host: NavigatingHost }) {
   return (
     <AnalyticsHostProvider value={atAddress}>
       <HeldList />
+      <SidebarStarsSection />
       {host.dashboardId ? <OrganizationBoardScreen /> : <DashboardsLibraryScreen />}
     </AnalyticsHostProvider>
   );
 }
+
+/** A board the test server holds, as a create stored it. */
+type Made = {
+  id: string;
+  name: string;
+  scope: string;
+  homeProduct?: string;
+  description?: string | null;
+  isStarred?: boolean;
+};
 
 /** The server: the new board is in every read made after the create, and in none before. */
 function server({
   calls,
   stored = Promise.resolve(),
   existing = [],
+  refusals = 0,
 }: {
   calls: UiProcedureCall[];
   /** Held until it settles, so the store is still waiting on the server. */
   stored?: Promise<void>;
   /** Boards stored before the test starts. */
-  existing?: readonly { id: string; name: string; scope: string }[];
+  existing?: readonly Made[];
+  /** How many creates the server refuses before it stores one. */
+  refusals?: number;
 }) {
-  const made: { id: string; name: string; scope: string; description?: string | null }[] = [
-    ...existing,
-  ];
+  const made: Made[] = [...existing];
+  const refused = { count: 0 };
   const listed = () =>
-    made.map(({ id, name, scope, description = null }) => ({
+    made.map(({ id, name, scope, homeProduct = "llm-ops", description = null, isStarred }) => ({
       id,
       projectId: IN_VIEW.id,
       name,
       description,
       createdById: "user-1",
       scope,
+      homeProduct,
       organizationId: scope === "ORGANIZATION" ? "org-1" : null,
       ownerProject: null,
-      isStarred: false,
+      isStarred: isStarred === true,
       updatedAt: new Date("2026-11-01"),
     }));
+  const libraryRows = () =>
+    listed().map((board) => ({
+      ...board,
+      ownerName: null,
+      project: IN_VIEW,
+      openProject: IN_VIEW,
+    }));
+  const create = (input: {
+    name?: string;
+    scope?: string;
+    homeProduct?: string;
+    starred?: boolean;
+  }) => {
+    if (refused.count < refusals) {
+      refused.count += 1;
+      return Promise.reject(new UiProcedureRefusal("permission_denied", 403));
+    }
+    const board: Made = {
+      id: "board-new",
+      name: String(input.name),
+      scope: input.scope ?? "PROJECT",
+      homeProduct: input.homeProduct ?? "llm-ops",
+      isStarred: input.starred === true,
+    };
+    made.push(board);
+    return stored.then(() => listed().find(({ id }) => id === board.id));
+  };
   return (call: UiProcedureCall): Promise<unknown> => {
     calls.push(call);
     const input = call.input as { name?: string; scope?: string; dashboardId?: string };
@@ -156,6 +214,7 @@ function server({
       case "boards.storeProjects":
         return Promise.resolve([IN_VIEW]);
       case "boards.listInOrganization":
+        return Promise.resolve(libraryRows());
       case "boards.listStarred":
       case "dashboardWidgets.list":
         return Promise.resolve([]);
@@ -170,11 +229,9 @@ function server({
         }
         return Promise.resolve({ ...listed()[0], ...input });
       }
-      case "boards.createAtScope": {
-        const board = { id: "board-new", name: String(input.name), scope: String(input.scope) };
-        made.push(board);
-        return stored.then(() => ({ ...listed()[0], ...board }));
-      }
+      case "boards.create":
+      case "boards.createAtScope":
+        return create(call.input as Parameters<typeof create>[0]);
       case "boards.resolve": {
         const board = made.find(({ id }) => id === input.dashboardId);
         return Promise.resolve({
@@ -193,135 +250,223 @@ function server({
   };
 }
 
+/** A server answer the test lets go of. */
+function heldAnswer() {
+  let resolve: () => void = () => void 0;
+  const promise = new Promise<void>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+const CREATE_MEMBER = {
+  projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
+};
+
+/** Renders the library over `answer`, opens New dashboard, and returns the dialog's fields. */
+async function openNewDashboard({
+  host = new NavigatingHost(CREATE_MEMBER),
+  answer,
+}: {
+  host?: NavigatingHost;
+  answer: (call: UiProcedureCall) => Promise<unknown>;
+}) {
+  renderDashboards({ element: <Pages host={host} />, host, answer });
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const [newDashboard] = await screen.findAllByRole("button", { name: "New dashboard" });
+  if (!newDashboard) throw new Error("no New dashboard button");
+  await user.click(newDashboard);
+  const dialog = within(await screen.findByRole("dialog"));
+  return { host, user, dialog };
+}
+
+const createsOf = (calls: readonly UiProcedureCall[]) =>
+  calls
+    .filter(({ path }) => path.startsWith("boards.create"))
+    .map(({ path, input }) => ({ path, input }));
+
 describe("a board made in the library", () => {
-  describe.each(["Only me", "Organization"])("when it is made %s", (visibility) => {
-    /** @scenario "A board made in the library is made at its scope in one write" */
-    it("opens unsaved, stores it on the first edit at its scope, and never reads as deleted", async () => {
-      const host = new NavigatingHost({
-        projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
-      });
+  describe.each([
+    { visibility: "Only me", scope: "PRIVATE" },
+    { visibility: "Organization", scope: "ORGANIZATION" },
+  ])("when it is made $visibility", ({ visibility, scope }) => {
+    /**
+     * @scenario "Create in the New dashboard dialog stores the board at once"
+     * @scenario "A board made in the library is made at its scope in one write"
+     */
+    it("stores it in one call before it opens, at its stored address, never read as deleted", async () => {
       const seen = { unavailable: false };
       const watcher = new MutationObserver(() => {
         if (document.body.textContent?.includes(UNAVAILABLE)) seen.unavailable = true;
       });
       watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
       const calls: UiProcedureCall[] = [];
-      renderDashboards({ element: <Pages host={host} />, host, answer: server({ calls }) });
-      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const { host, user, dialog } = await openNewDashboard({ answer: server({ calls }) });
 
-      const [newDashboard] = await screen.findAllByRole("button", { name: "New dashboard" });
-      if (!newDashboard) throw new Error("no New dashboard button");
-      await user.click(newDashboard);
-      await user.click(await screen.findByRole("radio", { name: new RegExp(visibility) }));
-      await user.click(screen.getByRole("button", { name: "Create" }));
+      await user.click(dialog.getByRole("radio", { name: new RegExp(visibility) }));
+      await user.click(dialog.getByRole("button", { name: "Create" }));
 
-      const heading = await screen.findByRole("heading", { name: "Untitled dashboard 1" });
-      expect(host.navigations).toEqual(["/dashboards/new"]);
-      expect(calls.filter(({ path }) => path.startsWith("boards.create"))).toEqual([]);
-
-      await user.click(screen.getByRole("button", { name: "Add a description" }));
-      await user.type(
-        screen.getByRole("textbox", { name: "Dashboard description" }),
-        "Weekly costs{Enter}",
-      );
-
-      await waitFor(() => expect(host.replacements).toEqual(["/dashboards/board-new"]));
+      expect(await screen.findByRole("heading", { name: "Untitled dashboard 1" })).toBeVisible();
       watcher.disconnect();
-      const scope = visibility === "Only me" ? "PRIVATE" : "ORGANIZATION";
-      expect(
-        calls.filter(({ path }) => path === "boards.createAtScope").map(({ input }) => input),
-      ).toEqual([
-        { projectId: IN_VIEW.id, name: "Untitled dashboard 1", scope, homeProduct: "llm-ops" },
+      expect(createsOf(calls)).toEqual([
+        {
+          path: "boards.createAtScope",
+          input: {
+            projectId: IN_VIEW.id,
+            name: "Untitled dashboard 1",
+            scope,
+            homeProduct: "llm-ops",
+            starred: true,
+          },
+        },
       ]);
-      expect(calls.filter(({ path }) => path === "boards.create")).toEqual([]);
-      expect(heading).toBeInTheDocument();
+      expect(host.navigations).toEqual(["/dashboards/board-new"]);
+      expect(host.replacements).toEqual([]);
       expect(seen.unavailable).toBe(false);
-      expect(await screen.findByRole("button", { name: "Weekly costs" })).toBeInTheDocument();
     });
   });
 
-  /** @scenario "Create from the library with a name, product and who can see it" */
-  it("stores it homed in the product picked, under the name typed, once it is edited", async () => {
-    const host = new NavigatingHost({
-      projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
-    });
+  /** @scenario "Create in the New dashboard dialog stores the board at once" */
+  it("keeps the board, empty, when it is left with no edit, and the library lists it", async () => {
     const calls: UiProcedureCall[] = [];
-    renderDashboards({ element: <Pages host={host} />, host, answer: server({ calls }) });
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { host, user, dialog } = await openNewDashboard({ answer: server({ calls }) });
+    await user.clear(dialog.getByRole("textbox"));
+    await user.type(dialog.getByRole("textbox"), "Weekly costs");
+    await user.click(dialog.getByRole("button", { name: "Create" }));
+    await screen.findByRole("heading", { name: "Weekly costs" });
 
-    const [newDashboard] = await screen.findAllByRole("button", { name: "New dashboard" });
-    if (!newDashboard) throw new Error("no New dashboard button");
-    await user.click(newDashboard);
-    await user.selectOptions(await screen.findByRole("combobox", { name: "Product" }), "gateway");
-    await user.clear(screen.getByRole("textbox"));
-    await user.type(screen.getByRole("textbox"), "Gateway spend");
-    await user.click(screen.getByRole("button", { name: "Create" }));
+    act(() => host.backToLibrary());
+
+    expect(await libraryRowNamed("Weekly costs")).toBeVisible();
+    expect(calls.filter(({ path }) => path === "boards.delete")).toEqual([]);
+  });
+
+  /**
+   * @scenario "Create from the library with a name, product and who can see it"
+   * @scenario "Create in the New dashboard dialog stores the board at once"
+   */
+  it("stores it homed in the product picked, under the name typed, at Create", async () => {
+    const calls: UiProcedureCall[] = [];
+    const { host, user, dialog } = await openNewDashboard({ answer: server({ calls }) });
+
+    await user.selectOptions(dialog.getByRole("combobox", { name: "Product" }), "gateway");
+    await user.clear(dialog.getByRole("textbox"));
+    await user.type(dialog.getByRole("textbox"), "Gateway spend");
+    await user.click(dialog.getByRole("button", { name: "Create" }));
 
     await screen.findByRole("heading", { name: "Gateway spend" });
-    await user.click(screen.getByRole("button", { name: "Add a description" }));
-    await user.type(
-      screen.getByRole("textbox", { name: "Dashboard description" }),
-      "Per team{Enter}",
-    );
-
-    await waitFor(() => expect(host.replacements).toEqual(["/dashboards/board-new"]));
-    const made = calls.filter(({ path }) => path === "boards.createAtScope");
-    expect(made.map(({ input }) => input)).toEqual([
+    expect(createsOf(calls).map(({ input }) => input)).toEqual([
       {
         projectId: IN_VIEW.id,
         name: "Gateway spend",
         scope: "ORGANIZATION",
         homeProduct: "gateway",
+        starred: true,
       },
     ]);
-    expect(await screen.findByRole("button", { name: "Per team" })).toBeInTheDocument();
+    expect(host.navigations).toEqual(["/dashboards/board-new"]);
   });
 
-  // The v4 star at once (dashboards-v4 item 4); Create storing it at once is item 6.
-  it("stars it for the Dashboards sidebar in the project it is stored in, once stored", async () => {
-    const host = new NavigatingHost({
-      projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
+  describe("given nothing is starred", () => {
+    /** @scenario "A board made in Dashboards is starred at once" */
+    it("lists it starred in the Dashboards sidebar as the open page, and stars its library row", async () => {
+      const calls: UiProcedureCall[] = [];
+      const { host, user, dialog } = await openNewDashboard({ answer: server({ calls }) });
+      expect(screen.queryByRole("list", { name: STARRED_LIST })).toBeNull();
+
+      await user.selectOptions(dialog.getByRole("combobox", { name: "Product" }), "gateway");
+      await user.clear(dialog.getByRole("textbox"));
+      await user.type(dialog.getByRole("textbox"), "Weekly costs");
+      await user.click(dialog.getByRole("button", { name: "Create" }));
+      await screen.findByRole("heading", { name: "Weekly costs" });
+
+      const starred = await screen.findByRole("list", { name: STARRED_LIST });
+      const link = within(starred).getByRole("link", { name: "Weekly costs" });
+      expect(link).toHaveAttribute("href", "/dashboards/board-new");
+      expect(link).toHaveAttribute("aria-current", "page");
+      // Starred by the create itself: no second write to star it.
+      expect(calls.filter(({ path }) => path === "boards.star")).toEqual([]);
+      expect(host.failures).toEqual([]);
+
+      act(() => host.backToLibrary());
+      const row = await libraryRowNamed("Weekly costs");
+      expect(
+        within(row).getByRole("button", { name: "Remove Weekly costs from the sidebar" }),
+      ).toBeVisible();
     });
-    const calls: UiProcedureCall[] = [];
-    renderDashboards({ element: <Pages host={host} />, host, answer: server({ calls }) });
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
+  });
 
-    const [newDashboard] = await screen.findAllByRole("button", { name: "New dashboard" });
-    if (!newDashboard) throw new Error("no New dashboard button");
-    await user.click(newDashboard);
-    await user.selectOptions(await screen.findByRole("combobox", { name: "Product" }), "gateway");
-    await user.clear(screen.getByRole("textbox"));
-    await user.type(screen.getByRole("textbox"), "Weekly costs");
-    await user.click(screen.getByRole("button", { name: "Create" }));
-    await screen.findByRole("heading", { name: "Weekly costs" });
-    await user.click(screen.getByRole("button", { name: "Add a description" }));
-    await user.type(screen.getByRole("textbox", { name: "Dashboard description" }), "Spend{Enter}");
+  describe("when Create is pressed twice before the store is answered", () => {
+    /** @scenario "Pressing Create twice makes one board" */
+    it("stores and opens exactly one board", async () => {
+      const answer = heldAnswer();
+      const calls: UiProcedureCall[] = [];
+      const { host, user, dialog } = await openNewDashboard({
+        answer: server({ calls, stored: answer.promise }),
+      });
+      const create = dialog.getByRole("button", { name: "Create" });
 
-    await waitFor(() =>
-      expect(calls.filter(({ path }) => path === "boards.star").map(({ input }) => input)).toEqual([
-        { projectId: IN_VIEW.id, star: { kind: "board", dashboardId: "board-new" } },
-      ]),
-    );
-    expect(host.failures).toEqual([]);
+      await user.dblClick(create);
+      await user.type(dialog.getByRole("textbox"), "{Enter}");
+      // Not opened until it is stored.
+      expect(host.navigations).toEqual([]);
+      expect(screen.getByRole("dialog")).toBeVisible();
+
+      answer.resolve();
+
+      await screen.findByRole("heading", { name: "Untitled dashboard 1" });
+      expect(createsOf(calls)).toHaveLength(1);
+      expect(host.navigations).toEqual(["/dashboards/board-new"]);
+    });
+  });
+
+  describe("when the server refuses the store", () => {
+    /** @scenario "A refused Create keeps the dialog open and makes nothing" */
+    it("keeps the dialog open with what I entered, says why, and Create can be pressed again", async () => {
+      const calls: UiProcedureCall[] = [];
+      const host = new NavigatingHost(langyMember());
+      const { user, dialog } = await openNewDashboard({
+        host,
+        answer: server({ calls, refusals: 1 }),
+      });
+      await user.clear(dialog.getByRole("textbox"));
+      await user.type(dialog.getByRole("textbox"), "Weekly costs");
+      await user.click(dialog.getByRole("radio", { name: /Organization/ }));
+
+      await user.click(dialog.getByRole("button", { name: "Create" }));
+
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.fallbackTitle).toBe("Couldn't create the dashboard");
+      expect(screen.getByRole("dialog")).toBeVisible();
+      expect(dialog.getByRole("textbox")).toHaveValue("Weekly costs");
+      expect(dialog.getByRole("radio", { name: /Organization/ })).toBeChecked();
+      await waitFor(() => expect(dialog.getByRole("button", { name: "Create" })).toBeEnabled());
+      expect(host.navigations).toEqual([]);
+      expect(host.langyChats).toEqual([]);
+      expect(calls.filter(({ path }) => path === "boards.star")).toEqual([]);
+      expect(screen.queryByRole("list", { name: STARRED_LIST })).toBeNull();
+      expect(screen.queryByRole("row", { name: /Weekly costs/ })).toBeNull();
+
+      await user.click(dialog.getByRole("button", { name: "Create" }));
+
+      await screen.findByRole("heading", { name: "Weekly costs" });
+      expect(host.navigations).toEqual(["/dashboards/board-new"]);
+    });
   });
 
   /** @scenario "Building a widget myself on a new board from Dashboards keeps me in Dashboards" */
   /** @scenario "The widget editor stays open when the draft is stored" */
-  it('keeps the page and the widget editor while "I\'ll build it myself" stores the draft', async () => {
+  it('keeps the page and the widget editor while "I\'ll build it myself" stores a draft opened by address', async () => {
     const host = new NavigatingHost({
       flags: { release_dashboards: true, release_langy_enabled: true },
       permissions: [...ANALYTICS_MEMBER_PERMISSIONS, "langy:create"],
-      projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
+      ...CREATE_MEMBER,
     });
+    host.dashboardId = "new";
     const seen = { blank: false };
     renderDashboards({ element: <Pages host={host} />, host, answer: server({ calls: [] }) });
     const user = userEvent.setup({ pointerEventsCheck: 0 });
 
-    const [newDashboard] = await screen.findAllByRole("button", { name: "New dashboard" });
-    if (!newDashboard) throw new Error("no New dashboard button");
-    await user.click(newDashboard);
-    await user.click(await screen.findByRole("radio", { name: /Organization/ }));
-    await user.click(screen.getByRole("button", { name: "Create" }));
     await screen.findByRole("heading", { name: "Untitled dashboard 1" });
     const watcher = new MutationObserver(() => {
       if (!screen.queryByRole("heading", { name: "Untitled dashboard 1" })) seen.blank = true;
@@ -336,18 +481,15 @@ describe("a board made in the library", () => {
     );
     await screen.findByRole("tab", { name: "API / MCP" });
     watcher.disconnect();
-    // The draft's address, then the stored board's in its place, still carrying the open editor.
-    expect(host.navigations).toEqual(["/dashboards/new", "/dashboards/board-new?editWidget=new"]);
+    expect(host.navigations).toEqual(["/dashboards/board-new?editWidget=new"]);
     expect(seen.blank).toBe(false);
     expect(screen.getByRole("tab", { name: "API / MCP" })).toBeInTheDocument();
   });
 
   describe("when the library is opened at ?new=1", () => {
     /** @scenario "The library opened to create a dashboard opens its create dialog" */
-    it("opens the create dialog, drops the key in place, and the new board opens unsaved", async () => {
-      const host = new NavigatingHost({
-        projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
-      });
+    it("opens the create dialog, drops the key in place, and creating opens the stored board", async () => {
+      const host = new NavigatingHost(CREATE_MEMBER);
       host.query = { new: "1" };
       renderDashboards({ element: <Pages host={host} />, host, answer: server({ calls: [] }) });
       const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -358,38 +500,25 @@ describe("a board made in the library", () => {
 
       const heading = await screen.findByRole("heading", { name: "Untitled dashboard 1" });
       expect(heading).toBeInTheDocument();
-      expect(host.navigations).toEqual(["/dashboards/new"]);
+      expect(host.navigations).toEqual(["/dashboards/board-new"]);
     });
   });
 
-  describe("when the store is still waiting on the server", () => {
-    /** A server answer the test lets go of. */
-    function heldAnswer() {
-      let resolve: () => void = () => void 0;
-      const promise = new Promise<void>((settle) => {
-        resolve = settle;
-      });
-      return { promise, resolve };
-    }
-
-    /** Opens a new board from the library and starts "I'll build it myself" on it. */
+  describe("when a draft opened at its address is still being stored", () => {
+    /** Opens "/dashboards/new" and starts "I'll build it myself" on it. */
     async function startBuildingOnADraft(stored: Promise<void>) {
       const host = new NavigatingHost({
         flags: { release_dashboards: true, release_langy_enabled: true },
         permissions: [...ANALYTICS_MEMBER_PERMISSIONS, "langy:create"],
-        projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
+        ...CREATE_MEMBER,
       });
+      host.dashboardId = "new";
       renderDashboards({
         element: <Pages host={host} />,
         host,
         answer: server({ calls: [], stored }),
       });
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      const [newDashboard] = await screen.findAllByRole("button", { name: "New dashboard" });
-      if (!newDashboard) throw new Error("no New dashboard button");
-      await user.click(newDashboard);
-      await user.click(await screen.findByRole("radio", { name: /Organization/ }));
-      await user.click(screen.getByRole("button", { name: "Create" }));
       await screen.findByRole("heading", { name: "Untitled dashboard 1" });
       await user.click(screen.getAllByRole("button", { name: /Add a widget/ })[0]!);
       await user.click(await screen.findByRole("button", { name: "I'll build it myself" }));
@@ -424,7 +553,7 @@ describe("a board made in the library", () => {
       );
 
       expect(host.replacements).toEqual([]);
-      expect(host.navigations).toEqual(["/dashboards/new"]);
+      expect(host.navigations).toEqual([]);
     });
   });
 });
@@ -465,7 +594,7 @@ async function createWeeklyCosts(host: NavigatingHost) {
 }
 
 /** A host whose Langy refuses to start a chat. */
-class RefusingLangyHost extends NavigatingHost {
+class ChatStartFailsHost extends NavigatingHost {
   override startLangyChat(): void {
     throw new Error("Langy could not start a chat");
   }
@@ -505,18 +634,18 @@ describe("Langy and a board made in the New dashboard dialog", () => {
 
       expect(await createWeeklyCosts(host)).toBeInTheDocument();
 
-      expect(host.navigations).toEqual(["/dashboards/new"]);
+      expect(host.navigations).toEqual(["/dashboards/board-new"]);
       expect(host.langyChats).toEqual([]);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
     /** @scenario "A board is still made when Langy cannot start a chat" */
     it("makes and opens the board, telling the member nothing, when the start is refused", async () => {
-      const host = new RefusingLangyHost(langyMember());
+      const host = new ChatStartFailsHost(langyMember());
 
       expect(await createWeeklyCosts(host)).toBeInTheDocument();
 
-      expect(host.navigations).toEqual(["/dashboards/new"]);
+      expect(host.navigations).toEqual(["/dashboards/board-new"]);
       expect(host.failures).toEqual([]);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });

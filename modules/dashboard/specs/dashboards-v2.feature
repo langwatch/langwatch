@@ -1496,7 +1496,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And Delete throws the new board away without storing anything, and leaves for the project's dashboards
 
   # v4 (dashboards-v4.feature, item 6): the dialog's Create stores the board at once.
-  @integration @unimplemented
+  @integration
   Scenario: AC162i A product sidebar's '+' in a project opens the new board in that project
     Given the member is in a project where they may create dashboards
     When they press "+" in the LLM Ops sidebar's Dashboards section, choose "New dashboard" and create a board in the dialog

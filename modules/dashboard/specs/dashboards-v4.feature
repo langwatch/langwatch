@@ -121,8 +121,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And the product switcher stays on Dashboards
     # Evidence: a screenshot with the address bar, the switcher and the sidebar in frame
 
-  # Its Dashboards chrome is built (item 5); storing and listing it at once waits on item 6.
-  @integration @unimplemented
+  @integration
   Scenario: A board made in Dashboards is starred at once
     Given nothing is starred, so the Dashboards sidebar lists only "All dashboards"
     When I create a board with the library's "New dashboard"
@@ -172,8 +171,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   # ---- Item 5: a board made from the Coding agents "+" stays in Coding agents ----
   # Addresses do not change (ADR-002 decision 4): the mock's "/coding-agents/dashboards/..."
   # addresses are not built. The chrome comes from where I came from (ADR-003, decision 3).
-  # Its chrome is built (item 5); listing it at once at its stored address waits on item 6.
-  @integration @unimplemented
+  @integration
   Scenario: A board made from the Coding agents "+" opens in Coding agents
     When I create a board with New dashboard from the Coding agents sidebar's "+"
     Then it opens in the Coding agents chrome: the switcher on Coding agents and the Coding agents sidebar showing
@@ -199,7 +197,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
 
   # ---- Item 6: Create stores the board at once ----
   # Owner, approved design: "Create stores it at once and opens it here, already in the sidebar."
-  @integration @unimplemented
+  @integration
   Scenario: Create in the New dashboard dialog stores the board at once
     When I create a board in the New dashboard dialog, from the library or from any product's "+"
     Then it is stored in one write, before it opens, homed in the product and at the scope I picked
@@ -208,13 +206,13 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And leaving it with no edit keeps it, empty, and reloading it opens the same stored board
     # Evidence: the quoted create answer, the address bar, and the library after leaving
 
-  @integration @unimplemented
+  @integration
   Scenario: Pressing Create twice makes one board
     When I press Create twice before the first store is answered
     Then exactly one board is stored and opened
     # Evidence: the create calls in the network panel, and the library after
 
-  @integration @unimplemented
+  @integration
   Scenario: A refused Create keeps the dialog open and makes nothing
     When the server refuses the store, or the call fails
     Then the dialog stays open with what I entered and says why, and Create can be pressed again

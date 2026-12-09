@@ -71,6 +71,7 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
         name: input.name,
         createdById: actor.id,
         ...(input.homeProduct === undefined ? {} : { homeProduct: input.homeProduct }),
+        ...(input.starred === true ? { starred: true } : {}),
       }),
     )
 
@@ -84,6 +85,7 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
         createdById: actor.id,
         scope: input.scope,
         ...(input.homeProduct === undefined ? {} : { homeProduct: input.homeProduct }),
+        ...(input.starred === true ? { starred: true } : {}),
       }),
     )
 

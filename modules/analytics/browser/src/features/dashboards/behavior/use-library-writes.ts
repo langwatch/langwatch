@@ -11,56 +11,86 @@ import type {
   DashboardScope,
 } from "@langwatch/dashboard-contract";
 import { toaster } from "@langwatch/design-system/toaster";
+import { useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
 import { isPersonalProject } from "../../../model/analytics-personal-project.ts";
-import { organizationBoardPath } from "../model/boards.ts";
-import { dashboardDeleted } from "../model/dashboard-usage-events.ts";
+import { dashboardsPath, organizationBoardPath } from "../model/boards.ts";
+import { dashboardCreated, dashboardDeleted } from "../model/dashboard-usage-events.ts";
 import { HOME_PRODUCT_LABELS, type LibraryBoard } from "../model/organization-library.ts";
 import { useBoardFromTemplate } from "./use-board-from-template.ts";
-import { useStartDraft, useStartLibraryDraft } from "./use-draft-board.ts";
 import { useStoreProject } from "./use-store-project.ts";
 
+/** What the New dashboard dialog asks Create to store. */
+export type NewBoardChoices = {
+  name: string;
+  scope: DashboardScope;
+  homeProduct: DashboardHomeProduct;
+  /** The project picked under Project; the store project when unset. */
+  project?: DashboardProject;
+  /** Opens at the project's own address, as a product's "+" in its project view does. */
+  atProjectAddress?: boolean;
+};
+
 /**
- * The dialog's Create opens the new board unsaved; its first edit stores it (AC162), in the
- * project picked, else the store project; a personal project's at that project's address, since
- * only the address names it. `isStarredWhenStored`: the library's dialog stars it (ADR-003).
+ * Create stores the board in one write, then opens it (ADR-003, decision 6); a personal project's
+ * at its own address, since only the address names it. `isStarredWhenStored`: the library's
+ * dialog stars it in that write. False when nothing was stored, the failure already reported.
  */
 export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
+  const host = useAnalyticsHost();
+  const analytics = useUiAnalytics();
+  const utils = analyticsApi.useUtils();
   const { storeProject } = useStoreProject();
-  const startDraft = useStartLibraryDraft();
-  const startProjectDraft = useStartDraft();
   const scopeGraph = analyticsApi.organization.getScopeGraph.useQuery({});
+  const [isCreating, setIsCreating] = useState(false);
 
-  const createBoard = ({
+  const createBoard = async ({
     name,
     scope,
     homeProduct,
     project = storeProject,
-  }: {
-    name: string;
-    scope: DashboardScope;
-    homeProduct: DashboardHomeProduct;
-    project?: DashboardProject;
-  }) => {
-    if (!project) return Promise.resolve(false);
-    if (isPersonalProject({ graph: scopeGraph.data ?? [], projectId: project.id })) {
-      startProjectDraft({
-        projectId: project.id,
-        projectSlug: project.slug,
-        name,
-        scope,
-        homeProduct,
-        pin: isStarredWhenStored,
-      });
-    } else {
-      startDraft({ project, name, scope, homeProduct, pin: isStarredWhenStored });
+    atProjectAddress = false,
+  }: NewBoardChoices): Promise<boolean> => {
+    if (!project) return false;
+    setIsCreating(true);
+    const made = {
+      projectId: project.id,
+      name,
+      homeProduct,
+      ...(isStarredWhenStored ? { starred: true } : {}),
+    };
+    try {
+      // Another scope also asks analytics:update, so a seat refused it is refused before a write.
+      const created =
+        scope === "PROJECT"
+          ? await utils.client.boards.create.mutate(made)
+          : await utils.client.boards.createAtScope.mutate({ ...made, scope });
+      analytics.track(dashboardCreated({ createdFrom: "blank" }));
+      // Re-read before it opens, so every sidebar and the library list it at once.
+      await Promise.all([
+        utils.boards.listInOrganization.invalidate({ organizationId: host.organizationId() ?? "" }),
+        utils.boards.getAll.invalidate({ projectId: project.id }),
+        utils.boards.listStarred.invalidate({ projectId: project.id }),
+      ]);
+      const graph = scopeGraph.data ?? [];
+      const inProject = atProjectAddress || isPersonalProject({ graph, projectId: project.id });
+      host.navigate(
+        inProject
+          ? dashboardsPath({ projectSlug: project.slug, dashboardId: created.id })
+          : organizationBoardPath({ dashboardId: created.id }),
+      );
+      return true;
+    } catch (error: unknown) {
+      host.failed({ error, fallbackTitle: "Couldn't create the dashboard" });
+      return false;
+    } finally {
+      setIsCreating(false);
     }
-    return Promise.resolve(true);
   };
 
-  return { createBoard, isCreating: false };
+  return { createBoard, isCreating };
 }
 
 /** Copies a board and its widgets into the store project, keeping its scope, and opens it. */

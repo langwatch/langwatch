@@ -1,7 +1,7 @@
 /**
- * A new board before anything is stored: "+" or the "New dashboard" dialog opens it at `new`, and
- * its first edit (a widget, a name, a description, a pin or a scope) stores it, once, however
- * many edits race. Leaving it unedited stores nothing. Failures travel raw to the host (#5984).
+ * A new board before anything is stored, where one opens without the dialog: "+" by Your
+ * dashboards, or `new` by address (ADR-003, decision 6). Its first edit stores it, once, however
+ * many edits race; left unedited it stores nothing. Failures travel raw to the host (#5984).
  * @see modules/dashboard/specs/dashboards-v2.feature AC162
  */
 
@@ -39,7 +39,7 @@ export type DraftEdit = {
   templateId?: string;
 };
 
-/** Where a draft lives and what it is stored as; the dialog picks them, "+" takes defaults. */
+/** Where a draft lives and what it is stored as. */
 type DraftFrame = {
   homeProduct: DashboardHomeProduct;
   scope: DashboardScope;
@@ -93,7 +93,7 @@ export function useDraftFrame(): Pick<DraftState, "project" | "savedId"> {
 
 /**
  * "+": opens a new, unsaved board in the project; `pin` pins it once stored, `addWidget` opens
- * the picker. A product sidebar's dialog passes the `name`, `scope` and `homeProduct` it picked.
+ * the picker.
  */
 export function useStartDraft() {
   const host = useAnalyticsHost();
@@ -102,17 +102,11 @@ export function useStartDraft() {
     projectSlug,
     pin = false,
     addWidget = false,
-    name,
-    scope = PROJECT_FRAME.scope,
-    homeProduct = PROJECT_FRAME.homeProduct,
   }: {
     projectId: string;
     projectSlug: string;
     pin?: boolean;
     addWidget?: boolean;
-    name?: string;
-    scope?: DashboardScope;
-    homeProduct?: DashboardHomeProduct;
   }) => {
     useDraftStore.setState(({ generation }) => ({
       generation: generation + 1,
@@ -120,46 +114,9 @@ export function useStartDraft() {
       ...PROJECT_FRAME,
       ...FRESH,
       pin,
-      name,
-      scope,
-      homeProduct,
     }));
     const path = draftBoardPath({ projectSlug });
     host.navigate(addWidget ? withBlockPickerOpen(path) : path);
-  };
-}
-
-/**
- * The "New dashboard" dialog: opens a new board in Dashboards with the name, home and scope;
- * `pin` stars it once stored.
- */
-export function useStartLibraryDraft() {
-  const host = useAnalyticsHost();
-  return ({
-    project,
-    name,
-    scope,
-    homeProduct,
-    pin = false,
-  }: {
-    project: DashboardProject;
-    name: string;
-    scope: DashboardScope;
-    homeProduct: DashboardHomeProduct;
-    pin?: boolean;
-  }) => {
-    useDraftStore.setState(({ generation }) => ({
-      generation: generation + 1,
-      projectId: project.id,
-      ...FRESH,
-      pin,
-      name,
-      homeProduct,
-      scope,
-      atOrganization: true,
-      project,
-    }));
-    host.navigate(organizationBoardPath({ dashboardId: DRAFT_SEGMENT }));
   };
 }
 

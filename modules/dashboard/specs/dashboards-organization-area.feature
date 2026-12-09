@@ -128,7 +128,7 @@ Feature: Organization-wide Dashboards area
 
   # A personal project is never remembered as the project in view, so its board never asks to be.
   # v4 (item 6): Create stores the board at once.
-  @integration @unimplemented
+  @integration
   Scenario: A Coding agents board stored in my personal project opens in Coding agents
     Given I made an Only me board from the Coding agents sidebar's "+", stored in my personal project
     When Create stores it, or I open "/dashboards/<id>" from the Coding agents sidebar
@@ -142,7 +142,7 @@ Feature: Organization-wide Dashboards area
   # organization pages write against the remembered project (personal-workspace-not-ambient-context).
   # So a board in it opens at the personal project's own address, never at "/dashboards/<id>".
   # v4 (item 6): Create stores the board at once, so it opens at its stored address.
-  @integration @unimplemented
+  @integration
   Scenario: A board in my personal project opens at my personal project's address
     Given I was last working in the project "Shop"
     When I make a board with the Coding agents sidebar's "+" while my personal project is in view
@@ -256,7 +256,7 @@ Feature: Organization-wide Dashboards area
     # Evidence: haven browser screenshots of the library, light and dark
 
   # v4 (item 6): Create stores the board; there is no unsaved "/dashboards/new" in between.
-  @integration @unimplemented
+  @integration
   Scenario: A board made in the library is made at its scope in one write
     When I press "New dashboard" in the library and create a board with a name and who can see it
     Then it is stored in my store project at that scope, in one write, before it opens
@@ -720,7 +720,7 @@ Feature: Organization-wide Dashboards area
 
   # Owner, 2026-11-25: Project silently meant the last-used project, with no way to pick another.
   # v4 (item 6): Create stores the board at once.
-  @integration @unimplemented
+  @integration
   Scenario: In the library, a Project board's project is picked under Project
     Given I may create dashboards in "Shop" and "Ops", and "Shop" is my last-used project
     When I press "New dashboard" in the library and Project is picked

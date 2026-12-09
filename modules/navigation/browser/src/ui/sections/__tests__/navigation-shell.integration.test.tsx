@@ -1930,19 +1930,55 @@ describe("a board opened from a sidebar (dashboards v4, item 5)", () => {
     });
   });
 
+  describe("when a board is made with the library's New dashboard", () => {
+    /** @scenario "A board made in Dashboards is starred at once" */
+    it("opens the stored board in the Dashboards chrome, whatever product it is homed in", () => {
+      const { rerender } = renderWithDesignSystem(tree("/dashboards"));
+
+      rerender(tree("/dashboards/gateway_spend"));
+
+      expect(product()).toHaveTextContent("Dashboards");
+      expect(screen.getByRole("link", { name: "All dashboards" })).toBeInTheDocument();
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe('when a board is made from the Coding agents "+"', () => {
-    // Its chrome is item 5; listing it in the sidebar at once waits on Create storing it (item 6).
-    it("keeps the Coding agents chrome on the new board and once it is stored", () => {
+    /** @scenario 'A board made from the Coding agents "+" opens in Coding agents' */
+    it("opens the stored board at its own address in the Coding agents chrome", () => {
+      resolvedBoards = { board_new: { homeProduct: "me", scope: "PRIVATE" } };
       const { rerender } = renderWithDesignSystem(tree("/coding-agents", { personalScope: true }));
 
-      rerender(tree("/dashboards/new"));
-      expect(product()).toHaveTextContent("Coding agents");
-      const page = screen.getByTestId("page-body");
-
-      rerender(tree("/dashboards/gateway_spend", { historyAction: "replace" }));
+      // Create stores it first, so the move lands on the board's own address (ADR-003, decision 6).
+      rerender(tree("/dashboards/board_new"));
 
       expect(product()).toHaveTextContent("Coding agents");
-      expect(screen.getByTestId("page-body")).toBe(page);
+      expect(screen.queryByRole("link", { name: "All dashboards" })).not.toBeInTheDocument();
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+
+    /**
+     * @scenario 'A board made from the Coding agents "+" opens in Coding agents'
+     * @scenario "A Coding agents board stored in my personal project opens in Coding agents"
+     */
+    it("opens one stored in my personal project at that project's address, in Coding agents", () => {
+      resolvedBoards = {
+        board_new: {
+          homeProduct: "me",
+          scope: "PRIVATE",
+          project: { id: "project_personal", slug: "personal-ada-abc123" },
+        },
+      };
+      const { rerender } = renderWithDesignSystem(tree("/coding-agents", { personalScope: true }));
+
+      rerender(
+        tree("/personal-ada-abc123/dashboards/board_new", {
+          readings: { project: personalTeam.projects[0], team: personalTeam },
+        }),
+      );
+
+      expect(product()).toHaveTextContent("Coding agents");
+      expect(replaceMock).not.toHaveBeenCalled();
     });
   });
 });

@@ -502,6 +502,7 @@ export class DashboardModule implements DashboardApi {
     /** Made at this scope in the same write; the door asked what setting it later would. */
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
+    starred?: boolean;
   }): Promise<Board> {
     await this.#requireDashboardsEnabled(input.projectId);
     return this.#boards.createBoard(input);

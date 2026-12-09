@@ -73,6 +73,7 @@ export const boardTrpc = defineTrpcContract("boards")
   /**
    * A new board at Project, homed in `homeProduct` (LLM Ops when absent); outside LLM Ops a
    * board cannot be Project, so `dashboard_home_needs_org_scope` (ADR-002, decision 8).
+   * `starred`: the maker's star too, in the same call (ADR-003, decision 6).
    */
   .mutation("create")
   .withInput(
@@ -80,6 +81,7 @@ export const boardTrpc = defineTrpcContract("boards")
       ...projectScopeSchema.shape,
       name: z.string(),
       homeProduct: dashboardHomeProductSchema.optional(),
+      starred: z.boolean().optional(),
     }),
   )
   .withOutput(boardTrpcRowSchema)
@@ -96,6 +98,7 @@ export const boardTrpc = defineTrpcContract("boards")
       name: z.string(),
       scope: dashboardScopeSchema,
       homeProduct: dashboardHomeProductSchema.optional(),
+      starred: z.boolean().optional(),
     }),
   )
   .withOutput(boardTrpcRowSchema)
