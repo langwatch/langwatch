@@ -2,7 +2,11 @@ import { createHmac } from "node:crypto";
 
 import { normalizeIdentifierValue } from "@langwatch/identity-contract";
 import { createLogger } from "@langwatch/observability";
-import { signUpRefusalFor, type SignUpVerdict } from "@langwatch/organization-contract";
+import {
+  type OrganizationApi,
+  signUpRefusalFor,
+  type SignUpVerdict,
+} from "@langwatch/organization-contract";
 import type { UserApi } from "@langwatch/user-contract";
 import type { GenericEndpointContext } from "better-auth";
 import { APIError, getSessionFromCtx } from "better-auth/api";
@@ -13,10 +17,11 @@ import type { BetterAuthAnnouncements } from "../better-auth.channel.ts";
 /** Everything the passkey ceremony asks of the user directory. */
 export type PasskeySignUpDirectory = Pick<UserApi, "findByEmail" | "createPasskeyUser">;
 
-/** Whether the installation admits a new account for an address. */
+/** Whether the installation admits a new account for an address, and its one screening. */
 export type PasskeySignUpPolicy = Readonly<{
   checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
-}>;
+}> &
+  Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
 
 /** The mailbox proof a spent confirmation link minted: checked before the ceremony,
  *  spent after it. */
@@ -175,6 +180,12 @@ async function refuseIfPolicyRefuses({
   throw new APIError("FORBIDDEN", { code: refusal.code, message: refusal.message });
 }
 
+/** The screening's one refusal (ADR-223 decision 4), in the plugin's error shape. */
+function closedRefusal(): APIError {
+  const refusal = signUpRefusalFor({ reason: "closed" });
+  return new APIError("FORBIDDEN", { code: refusal.code, message: refusal.message });
+}
+
 /**
  * Resolves ceremony user (unauthenticated signup): address without account
  * and its handle. Name/displayName are credential manager display text.
@@ -257,14 +268,24 @@ function createAfterVerification({
     await refuseIfRegistered({ users, email: resolvedEmail });
     // Before the proof is spent: a refused address keeps its link.
     await refuseIfPolicyRefuses({ policy, email: resolvedEmail });
-
     // Spent before anything is written: the proof is the authority to enrol.
     if (!(await verification.claimAddressProof({ token: addressProof, email: resolvedEmail }))) {
       logger.info("a passkey sign-up finished without a live address proof; nothing was created");
       throw verificationRequired();
     }
+    // Once per sign-up, after the claim as on the email door, so a lost race stores no attempt.
+    const screening = await policy.screenSignUp({ email: resolvedEmail, door: "passkey" });
+    if (screening.outcome === "screened" && !screening.screening.allowed) {
+      throw closedRefusal();
+    }
 
     const user = await users.createPasskeyUser({ email: resolvedEmail });
+    if (screening.outcome === "screened") {
+      await policy.linkSignUpScreening({
+        screeningId: screening.screening.screeningId,
+        userId: user.id,
+      });
+    }
     announcements.signUpNurturing({ userId: user.id });
 
     return {

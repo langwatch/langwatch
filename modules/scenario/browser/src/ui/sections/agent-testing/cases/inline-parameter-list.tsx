@@ -7,6 +7,7 @@ import { Badge, HStack, Text, VStack } from "@langwatch/design-system/primitives
 import {
   type InlineDeclaration,
   MAX_SCENARIO_PARAMETER_DEFINITIONS,
+  parameterValueText,
 } from "@langwatch/scenario-contract";
 
 import { SECRET_IN_SITUATION_MESSAGE } from "./use-case-editor.ts";
@@ -47,7 +48,7 @@ function InlineParameterDetail({ declaration }: { declaration: InlineDeclaration
           Stored parameter wins
           {status.storedDefault === undefined
             ? ` with no default, so ${defaultValue} is not used; a run must give a value`
-            : `, default ${String(status.storedDefault)}`}
+            : `, default ${parameterValueText(status.storedDefault)}`}
         </Text>
       );
     case "over_limit":

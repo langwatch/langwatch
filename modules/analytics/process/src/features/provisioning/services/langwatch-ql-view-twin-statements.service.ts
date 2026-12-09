@@ -28,6 +28,7 @@ interface TwinInput {
   sourceDatabase: string;
   view: LangWatchQLViewDefinition;
   dedup: LangWatchQLDedupStrategy;
+  traceRemovalsGranted?: boolean;
 }
 
 export class LangWatchQLViewTwinStatementsService {
@@ -42,7 +43,13 @@ export class LangWatchQLViewTwinStatementsService {
    * in place of the view when the statement bounds the floor column below. None for a view
    * whose dedup declares no floor column.
    */
-  flooredViewStatements({ names, sourceDatabase, view, dedup }: TwinInput): string[] {
+  flooredViewStatements({
+    names,
+    sourceDatabase,
+    view,
+    dedup,
+    traceRemovalsGranted,
+  }: TwinInput): string[] {
     const { floorColumn } = view.dedup;
     const columns = view.columns.filter((column) => column.name === floorColumn);
     if (!FLOORED_DEDUP_STRATEGIES.has(viewDedup.strategyFor({ view, dedup }))) return [];
@@ -54,6 +61,7 @@ export class LangWatchQLViewTwinStatementsService {
         view,
         dedup,
         floor: `{${LWQL_FLOOR_PARAMETER}:${column.type}}`,
+        ...(traceRemovalsGranted === undefined ? {} : { traceRemovalsGranted }),
       }),
     );
   }
@@ -63,9 +71,24 @@ export class LangWatchQLViewTwinStatementsService {
    * place of the view, cut by the traces it holds before `LIMIT 1 BY`. None for a view that is
    * not `latest-in-order` by trace.
    */
-  traceIdsViewStatements({ names, sourceDatabase, view, dedup }: TwinInput): string[] {
+  traceIdsViewStatements({
+    names,
+    sourceDatabase,
+    view,
+    dedup,
+    traceRemovalsGranted,
+  }: TwinInput): string[] {
     if (!hasTraceIdsTwin(view)) return [];
     const traceIds = `{${LWQL_TRACE_IDS_PARAMETER}:Array(String)}`;
-    return [viewStatements.viewStatement({ names, sourceDatabase, view, dedup, traceIds })];
+    return [
+      viewStatements.viewStatement({
+        names,
+        sourceDatabase,
+        view,
+        dedup,
+        traceIds,
+        ...(traceRemovalsGranted === undefined ? {} : { traceRemovalsGranted }),
+      }),
+    ];
   }
 }

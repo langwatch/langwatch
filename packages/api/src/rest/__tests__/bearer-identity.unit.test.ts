@@ -68,7 +68,7 @@ describe("the deployment-secret door", () => {
   });
 });
 
-const PREVIOUS = "previous-deployment-marker";
+const PREVIOUS = "previous-deployment-marker-for-rotation";
 
 function presentDuringRotation(authorization: string, previousToken: string | undefined) {
   const door = BearerIdentity.create({ name: "operator", token: CONFIGURED, previousToken });
@@ -108,6 +108,15 @@ describe("the deployment-secret door during a rotation", () => {
         });
       }
       expect(presentDuringRotation(`Bearer ${CONFIGURED}`, "").admitted).toBeDefined();
+    });
+
+    /** @scenario "The deployment-secret door admits the previous secret while it rotates" */
+    it("ignores a previous secret shorter than the minimum length", () => {
+      expect(presentDuringRotation("Bearer unset", "unset").refused).toMatchObject({
+        code: "unauthorized",
+        httpStatus: 401,
+      });
+      expect(presentDuringRotation(`Bearer ${CONFIGURED}`, "unset").admitted).toBeDefined();
     });
   });
 });

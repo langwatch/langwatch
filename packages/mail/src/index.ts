@@ -18,6 +18,7 @@ export type { PlatformOperatorChangeEmailProps } from "./templates/platform-oper
 export type { UpgradeAlertEmailProps } from "./templates/upgrade-alert-email.tsx";
 export type { MonitorAutoPausedEmailProps } from "./templates/monitor-auto-paused-email.tsx";
 export type { StaffAccessNoticeEmailProps } from "./templates/staff-access-notice-email.tsx";
+export type { TraceErasureCompletedEmailProps } from "./templates/trace-erasure-completed-email.tsx";
 export type {
   DigestWeekEvaluator,
   DigestWeekFoldedRow,

@@ -99,8 +99,15 @@ function anonymize(content: string, findings: readonly Finding[]): string {
   return out + chars.slice(cursor).join("");
 }
 
-/** How the fake meets one call: answers, fails, holds until released, or answers after `slowMs`. */
-export type FakeTurn = "answer" | "fail" | "throttle" | "hold" | "lie" | { slowMs: number };
+/** How the fake meets one call: `refuse` answers an error result, `hold` waits to be released. */
+export type FakeTurn =
+  | "answer"
+  | "fail"
+  | "refuse"
+  | "throttle"
+  | "hold"
+  | "lie"
+  | { slowMs: number };
 
 type HeldCall = { release: () => void; throttle: () => void };
 
@@ -112,9 +119,12 @@ type HeldCall = { release: () => void; throttle: () => void };
 export function fakePiiModel({
   planted,
   turns = [],
+  turnOf = () => "answer",
 }: {
   planted: readonly PlantedValue[];
   turns?: FakeTurn[];
+  /** How it meets a call `turns` does not script. */
+  turnOf?: ((texts: readonly string[]) => FakeTurn) | undefined;
 }) {
   const calls: string[][] = [];
   const held: HeldCall[] = [];
@@ -138,11 +148,21 @@ export function fakePiiModel({
     }),
   });
 
+  const refusal = (texts: readonly string[]): PiiDetectionOutcome => ({
+    kind: "detected",
+    results: texts.map(() => ({
+      status: "error" as const,
+      error_type: "ValueError",
+      details: "the model failed on this text",
+      traceback: [],
+    })),
+  });
+
   const channel: PresidioChannel = {
     detect: (input: PiiDetectionRequest) => {
       if (input.texts.length === 0) return Promise.resolve({ kind: "detected", results: [] });
       calls.push([...input.texts]);
-      const turn = turns.shift() ?? "answer";
+      const turn = turns.shift() ?? turnOf(input.texts);
       inFlight++;
       maxInFlight = Math.max(maxInFlight, inFlight);
       let settled = false;
@@ -152,6 +172,7 @@ export function fakePiiModel({
         return value;
       };
       if (turn === "fail") return Promise.reject(settle(new Error("model refused")));
+      if (turn === "refuse") return Promise.resolve(settle(refusal(input.texts)));
       if (turn === "throttle") {
         const throttled = new Error("Rate exceeded");
         throttled.name = "TooManyRequestsException";

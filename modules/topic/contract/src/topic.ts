@@ -173,6 +173,43 @@ export interface NamedTopicCountsSchema extends Named<typeof namedTopicCountsSch
 export const namedTopicCountsSchema: NamedTopicCountsSchema = namedTopicCountsSchemaDefinition;
 export type NamedTopicCounts = z.infer<typeof namedTopicCountsSchema>;
 
+/** The most projects one topic health read answers; a staff page holds at most 200. */
+const TOPIC_HEALTH_PROJECT_LIMIT = 200;
+
+const topicHealthInputSchemaDefinition = z
+  .object({ projectIds: z.array(z.string().min(1)).max(TOPIC_HEALTH_PROJECT_LIMIT) })
+  .strict();
+export interface TopicHealthInputSchema extends Named<typeof topicHealthInputSchemaDefinition> {}
+export const topicHealthInputSchema: TopicHealthInputSchema = topicHealthInputSchemaDefinition;
+export type TopicHealthInput = z.infer<typeof topicHealthInputSchema>;
+
+const count = z.number().int().nonnegative();
+const topicLabelTallyShape = { resolved: count, dangling: count, empty: count, unlabelled: count };
+
+/**
+ * One project's topic health, ids and counts only (ADR-202): stored topics, and the hot tier's
+ * conversations by whether their label resolves, dangles, was marked unassignable or is absent.
+ */
+const topicHealthSchemaDefinition = z
+  .object({
+    projectId: z.string(),
+    topics: count,
+    subtopics: count,
+    windowStartMs: z.number(),
+    windowEndMs: z.number(),
+    labels: z.object(topicLabelTallyShape).strict(),
+    weeks: z.array(z.object({ weekStartMs: z.number(), ...topicLabelTallyShape }).strict()),
+    lastRunAt: z.number().nullable(),
+    lastRunOutcome: z.string().nullable(),
+    lastRunMode: z.string().nullable(),
+    lastRunErrorCode: z.string().nullable(),
+    isRunInProgress: z.boolean(),
+  })
+  .strict();
+export interface TopicHealthSchema extends Named<typeof topicHealthSchemaDefinition> {}
+export const topicHealthSchema: TopicHealthSchema = topicHealthSchemaDefinition;
+export type TopicHealth = z.infer<typeof topicHealthSchema>;
+
 /** The project's conversation topics, and what the last clustering run did. */
 export interface TopicApi {
   getAll(input: TopicProjectInput): Promise<Topic[]>;
@@ -185,6 +222,8 @@ export interface TopicApi {
   ): Promise<TopicClusteringRunHistoryPage>;
   /** Asks the project's clustering process for a run; ports main's `requestClustering`. */
   requestClustering(input: TopicClusteringRequestInput): Promise<void>;
+  /** Each asked project's topic health for a staff investigation, in the order asked. */
+  findHealth(input: TopicHealthInput): Promise<TopicHealth[]>;
 }
 
 export const TopicApi = moduleApi<TopicApi>()("topic");

@@ -19,7 +19,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { FeatureFlagApi, FeatureFlagRules } from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
   type LangyApi,
@@ -34,7 +34,7 @@ import type {
   RequestWebPushDeliveryCommand,
   SendEmailCommand,
 } from "@langwatch/notification-contract";
-import type { OpsApi, OpsPlatformOperator } from "@langwatch/ops-contract";
+import type { OpsApi } from "@langwatch/ops-contract";
 import type {
   OrganizationApi,
   OrganizationIdPage,
@@ -52,6 +52,8 @@ import { type Instant, Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
+import { MemoryStaffAccessChannels } from "../../../channels/memory/memory.staff-access.channels.ts";
+import type { StaffAccessChannels, TempoTarget } from "../../../channels/staff-access.channels.ts";
 import type { RecordStaffAccessRequestChangedCommandData } from "../../../eventing/staff-access-request.commands.ts";
 import type { StaffAccessRepositories } from "../../../repositories/staff-access.repositories.ts";
 import type { StaffAccessRequestSenders } from "../../../services/staff-access-request-facts.service.ts";
@@ -59,6 +61,7 @@ import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
 import { experimentPeer, experimentPeerState } from "./staff-access-experiment-peers.ts";
+import { type OperatorGrantReads, operatorGrants } from "./staff-access-operator-grants.ts";
 import {
   platformPeers,
   platformPeerState,
@@ -66,6 +69,7 @@ import {
 } from "./staff-access-platform-peers.ts";
 import { providerPeers, providerPeerState } from "./staff-access-provider-peers.ts";
 import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
+import { topicPeer, topicPeerState } from "./staff-access-topic-peers.ts";
 
 export const OLIVIA = "user_olivia";
 export const PEDRO = "user_pedro";
@@ -115,27 +119,45 @@ type BannedDomainsPeer = Pick<
   "findBannedEmailDomains" | "findListedBannedEmailDomains" | "banEmailDomains"
 >;
 
+type PlusAddressDomainsPeer = Pick<
+  OrganizationApi,
+  "findPlusAddressDomains" | "findListedPlusAddressDomains" | "changePlusAddressDomains"
+>;
+
 export function staffAccessWorld({
   repositories,
   publicBaseUrl = "https://app.langwatch.test",
   billing = createApiFixture<BillingApi>({}),
+  tempo = { configured: false },
+  pageProjects,
   bans = createApiFixture<BannedDomainsPeer>({}),
+  channels = MemoryStaffAccessChannels.create(),
   extraOrganizations = [],
+  plusDomains = createApiFixture<PlusAddressDomainsPeer>({}),
 }: {
   repositories: StaffAccessRepositories;
   publicBaseUrl?: string;
   /** Billing as the billing functions read it; every operation is unconfigured by default. */
   billing?: BillingApi;
+  /** The trace store the deployment names; none by default. */
+  tempo?: TempoTarget;
+  /** Each organization's projects and their page slugs; one per organization by default. */
+  pageProjects?: ReadonlyMap<string, readonly { id: string; slug: string }[]>;
   /** Organization's banned domains: the real module in the ban suite, unconfigured elsewhere. */
   bans?: BannedDomainsPeer;
+  /** Prometheus as the deployment names it; none by default. */
+  channels?: StaffAccessChannels;
   /** More organizations beside ACME, Globex and Initech, for slug and name resolution. */
   extraOrganizations?: readonly { id: string; slug: string; name: string }[];
+  /** Organization's plus-address allowlist: the real module in the plus suite (ADR-221). */
+  plusDomains?: PlusAddressDomainsPeer;
 }) {
   const state = {
     at: Temporal.Instant.from("2026-11-02T10:00:00Z") as Instant,
     cloudOps: true,
     flag: true,
-    operators: [OLIVIA, PEDRO],
+    /** The read ops makes of authz's operator grants; who holds one is authz's own. */
+    operatorReads: { unreadable: false, onRead: null } as OperatorGrantReads,
     passkeys: new Set([OLIVIA]),
     audit: [] as RecordAuditLogCommand[],
     auditRefused: false,
@@ -161,6 +183,7 @@ export function staffAccessWorld({
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
     experiments: experimentPeerState(),
+    topics: topicPeerState(),
     providers: providerPeerState(),
     /** The suspension store is down: a whole run fails, as no person's refusal would. */
     suspendRefused: false,
@@ -170,22 +193,19 @@ export function staffAccessWorld({
     lease: leasePeerState(),
     /** What the account suspension module's own peers answer about the people it suspends. */
     suspension: suspensionPeerState(),
+    /** Each stored flag's targeting rules, as the operator catalogue lists them (ADR-222). */
+    flagRules: new Map<string, FeatureFlagRules>(),
+    /** Every rule write, in order, with who it names as the last editor. */
+    flagWrites: [] as { key: string; rules: FeatureFlagRules; lastEditedBy: string | null }[],
   };
 
   const billingPeer = leaseBilling({ billing, lease: state.lease });
 
-  const operators = (): OpsPlatformOperator[] =>
-    state.operators.map((userId) => ({
-      grantId: `grant_${userId}`,
-      userId,
-      name: userId === OLIVIA ? "Olivia" : "Pedro",
-      email: `${userId}@langwatch.test`,
-      grantedAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
-    }));
+  const operators = operatorGrants({ holders: [OLIVIA, PEDRO], reads: state.operatorReads });
 
   const ops = createApiFixture<OpsApi>({
     offersCloudOps: () => state.cloudOps,
-    listPlatformOperators: async () => operators(),
+    listPlatformOperators: () => operators.list(),
     ...platformPeers.ops(state.platform),
     countQueueGroupsForTenants: async ({ tenantIds }) => [
       {
@@ -330,6 +350,9 @@ export function staffAccessWorld({
     findBannedEmailDomains: () => bans.findBannedEmailDomains(),
     findListedBannedEmailDomains: (input) => bans.findListedBannedEmailDomains(input),
     banEmailDomains: (input) => bans.banEmailDomains(input),
+    findPlusAddressDomains: () => plusDomains.findPlusAddressDomains(),
+    findListedPlusAddressDomains: (input) => plusDomains.findListedPlusAddressDomains(input),
+    changePlusAddressDomains: (input) => plusDomains.changePlusAddressDomains(input),
   });
 
   const projects = createApiFixture<ProjectApi>({
@@ -338,6 +361,7 @@ export function staffAccessWorld({
     createInOrganization: copy.projects.createInOrganization as never,
     listIdsByOrganization: async ({ organizationId }) => [`${organizationId}_project`],
     ...platformPeers.projectNames(state.platform),
+    ...(pageProjects ? pageProjectPeers(pageProjects) : {}),
   });
 
   let keyCounter = 0;
@@ -422,13 +446,20 @@ export function staffAccessWorld({
 
   /** The real account suspension module, installed on first use; staff access calls its Api. */
   let installed: Promise<AccountSuspensionApi> | undefined;
-  const accountSuspensions = () => (installed ??= installAccountSuspensions(state));
+  const accountSuspensions = () =>
+    (installed ??= installAccountSuspensions({
+      isOperator: async (userId) =>
+        (await operators.list()).some((holder) => holder.userId === userId),
+      withoutEmail: state.withoutEmail,
+      suspension: state.suspension,
+    }));
 
   const app = StaffAccessModule.create({
     repositories,
+    channels: { ...channels, tempo },
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
-    config: { publicBaseUrl },
+    config: { publicBaseUrl, prometheusQueryEndpoint: undefined, tempoQueryEndpoint: undefined },
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),
@@ -436,6 +467,26 @@ export function staffAccessWorld({
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async () => state.flag,
         findEnabledFlagsForOrganization: async () => ["release_trace_media_extraction"],
+        listOperatorCatalogue: async () => ({
+          flags: [...state.flagRules].map(([key, rules]) => ({
+            key,
+            scope: "PRODUCT" as const,
+            defaultValue: false,
+            description: key,
+            family: null,
+            storedValue: false,
+            rules,
+            envOverride: null,
+            effective: false,
+            lastEditedBy: null,
+            updatedAt: null,
+          })),
+          families: [],
+        }),
+        setRules: async ({ key, rules, lastEditedBy }) => {
+          state.flagRules.set(key, rules);
+          state.flagWrites.push({ key, rules, lastEditedBy });
+        },
       }),
       auth,
       users: usersOver(state),
@@ -515,6 +566,7 @@ export function staffAccessWorld({
       instantEvals: activityPeers.instantEvals(state.activityAsks),
       scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),
       experiments: experimentPeer(state.experiments),
+      topics: topicPeer(state.topics),
       billing: billingPeer,
       evaluators: copy.evaluators,
       monitors: createApiFixture<MonitorApi>({
@@ -587,6 +639,11 @@ export function staffAccessWorld({
     return (await (await accountSuspensions()).overview(operator(OLIVIA))).suspensions;
   }
 
+  /** Takes the person's platform-operator grant away through authz. */
+  const revokeOperator = (userId: string) => operators.revoke(userId);
+  /** Gives the person the platform-operator grant through authz. */
+  const grantOperator = (userId: string) => operators.grant(userId);
+
   return {
     app,
     state,
@@ -599,6 +656,8 @@ export function staffAccessWorld({
     requesterSession,
     accountSuspensions,
     suspensions,
+    revokeOperator,
+    grantOperator,
   };
 }
 
@@ -611,7 +670,10 @@ export function requestBody({
   functions,
   subjectUserIds,
   bannedDomains,
+  plusAddressDomains,
+  plusAddressChange,
   leaseMinutes,
+  featureFlagRule,
 }: {
   scopes: StaffAccessScope[];
   organization?: string;
@@ -620,7 +682,10 @@ export function requestBody({
   functions?: string[];
   subjectUserIds?: string[];
   bannedDomains?: string[];
+  plusAddressDomains?: string[];
+  plusAddressChange?: "allow" | "remove";
   leaseMinutes?: number;
+  featureFlagRule?: { flagKey: string; enabled: boolean; organizationIds: string[] };
 }) {
   const metadataOnly =
     scopes.includes("org:metadata") &&
@@ -634,7 +699,10 @@ export function requestBody({
     ...(counterpartOrganization ? { counterpartOrganization } : {}),
     ...(subjectUserIds ? { subjectUserIds } : {}),
     ...(bannedDomains ? { bannedDomains } : {}),
+    ...(plusAddressDomains ? { plusAddressDomains } : {}),
+    ...(plusAddressChange ? { plusAddressChange } : {}),
     ...(leaseMinutes === undefined ? {} : { leaseMinutes }),
+    ...(featureFlagRule ? { featureFlagRule } : {}),
     reason,
     codeChallenge: CHALLENGE,
     codeChallengeMethod: "S256" as const,
@@ -830,6 +898,25 @@ function peopleSignInAccounts({ email }: { email: string }) {
       deactivated: false,
     },
   ];
+}
+
+/** The project owner's answers about a set of live projects. */
+function pageProjectPeers(
+  pageProjects: ReadonlyMap<string, readonly { id: string; slug: string }[]>,
+): Pick<ProjectApi, "listByOrganization" | "listIdsByOrganization" | "listNamesByIds"> {
+  const all = [...pageProjects.values()].flat();
+  return {
+    listByOrganization: async ({ organizationId, projectIds, page, limit }) => {
+      const data = (pageProjects.get(organizationId) ?? []).filter(
+        (project) => projectIds?.includes(project.id) ?? true,
+      );
+      return { data, pagination: { page, limit, total: data.length } } as never;
+    },
+    listIdsByOrganization: async ({ organizationId }) =>
+      (pageProjects.get(organizationId) ?? []).map((project) => project.id),
+    listNamesByIds: async ({ projectIds }) =>
+      all.filter((project) => projectIds.includes(project.id)) as never,
+  };
 }
 
 function peopleProfiles({ userIds }: { userIds: readonly string[] }) {

@@ -228,6 +228,8 @@ describe("an alias", () => {
         "SpanAttributes",
         "ResourceAttributes",
         "stored_spans",
+        "State",
+        "trace_removals",
         ...TENANT_SCOPE_TIME_COLUMNS,
       ].map((name) => name.toLowerCase());
 
