@@ -1,38 +1,42 @@
 /**
- * The board the address opens, asked of `boards.resolve` while the organization's library is on.
- * The shell reads it for the chrome and hands it to the top bar's project pick through context.
+ * The board the address opens, asked of `boards.resolve` while the organization's library is on,
+ * and where it was opened from. The shell reads both for the chrome and hands the board to the
+ * top bar's project pick through context.
  */
 
 import { createContext, useContext, useState } from "react";
 
-import { type NavigationHistoryAction, useNavigationHost } from "../model/navigation-host.ts";
+import { useNavigationHost } from "../model/navigation-host.ts";
 import {
+  type BoardArrival,
+  boardArrivalAt,
   isOrganizationCuratedPath,
-  isOrganizationDraftPath,
   type OpenBoard,
   openBoardIdAt,
 } from "../model/open-board.ts";
+import type { ProductId } from "../model/products.ts";
 import { navigationApi } from "./navigation-api.ts";
 import { useFollowBoardProject } from "./use-follow-board-project.ts";
 
 /** Every From LangWatch board is homed in LLM Ops and read for the project in view (D5). */
 const CURATED_BOARD: OpenBoard = { homeProduct: "llm-ops", isProjectShared: false };
 
-export function useOpenBoard({ enabled }: { enabled: boolean }): {
+export function useOpenBoard({
+  enabled,
+  cameFrom,
+}: {
+  enabled: boolean;
+  /** The product the board was opened from, which settles the chrome without its home. */
+  cameFrom: ProductId | null;
+}): {
   openBoard: OpenBoard | null;
-  /** True while the board's home is still being asked; a failed read is no board. */
+  /** True while the chrome still waits on the board's home; a failed read is no board. */
   isLoading: boolean;
 } {
   const host = useNavigationHost();
   const pathname = host.pathname();
   const organizationId = host.organization()?.id ?? "";
   const dashboardId = openBoardIdAt(pathname) ?? "";
-  const stayingId = useStayingBoardId({
-    pathname,
-    dashboardId,
-    historyAction: host.historyAction(),
-  });
-  const isStaying = dashboardId !== "" && dashboardId === stayingId;
   const asks = enabled && organizationId !== "" && dashboardId !== "";
   const resolved = navigationApi.boards.resolve.useQuery(
     { organizationId, dashboardId },
@@ -43,42 +47,40 @@ export function useOpenBoard({ enabled }: { enabled: boolean }): {
     return { openBoard: CURATED_BOARD, isLoading: false };
   }
   if (!asks) return { openBoard: null, isLoading: false };
-  if (isStaying) {
-    // Only the chrome stays; the read still runs for the board's scope and its project.
-    const isProjectShared = resolved.data?.scope === "PROJECT";
-    return { openBoard: { homeProduct: "dashboards", isProjectShared }, isLoading: false };
-  }
   if (resolved.data) {
     const { homeProduct, scope } = resolved.data;
     return { openBoard: { homeProduct, isProjectShared: scope === "PROJECT" }, isLoading: false };
   }
-  return { openBoard: null, isLoading: !resolved.isError };
+  return { openBoard: null, isLoading: cameFrom === null && !resolved.isError };
 }
 
 /**
- * The board the draft at `/dashboards/new` was stored as: the address replaced in place, not
- * Back or a link, until the address moves on. It keeps the Dashboards chrome, so the open widget
- * editor stays mounted; the board's home product applies the next time it is opened (ADR-002).
+ * The product a board on screen draws because of the page it was opened from, and `noteChrome`,
+ * which the shell calls with the product it draws, so the next board opened knows where it came
+ * from. Held in this tab's shell only: a reload or a new tab starts with none.
  */
-function useStayingBoardId({
-  pathname,
-  dashboardId,
-  historyAction,
-}: {
-  pathname: string;
-  dashboardId: string;
-  historyAction: NavigationHistoryAction;
-}): string | null {
-  const [at, setAt] = useState<StayingReading>(() => ({ pathname, staying: null }));
-  if (at.pathname === pathname) return at.staying;
-  const isStored =
-    dashboardId !== "" && historyAction === "replace" && isOrganizationDraftPath(at.pathname);
-  const next: StayingReading = { pathname, staying: isStored ? dashboardId : null };
-  setAt(next);
-  return next.staying;
+export function useBoardArrival(): {
+  cameFrom: ProductId | null;
+  noteChrome: (product: ProductId | null) => void;
+} {
+  const host = useNavigationHost();
+  const pathname = host.pathname();
+  const historyAction = host.historyAction();
+  const [drawn, setDrawn] = useState<DrawnChrome>({ pathname: null, product: null });
+  const [arrival, setArrival] = useState<BoardArrival>(() => ({ pathname, cameFrom: null }));
+  let current = arrival;
+  if (arrival.pathname !== pathname) {
+    const leftChrome = drawn.pathname === arrival.pathname ? drawn.product : null;
+    current = boardArrivalAt({ left: arrival, leftChrome, pathname, historyAction });
+    setArrival(current);
+  }
+  const noteChrome = (product: ProductId | null) => {
+    if (drawn.pathname !== pathname || drawn.product !== product) setDrawn({ pathname, product });
+  };
+  return { cameFrom: current.cameFrom, noteChrome };
 }
 
-type StayingReading = { pathname: string; staying: string | null };
+type DrawnChrome = { pathname: string | null; product: ProductId | null };
 
 /** The open board the shell resolved; null outside a shell or with no board open. */
 export const OpenBoardContext = createContext<OpenBoard | null>(null);

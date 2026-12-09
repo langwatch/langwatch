@@ -1344,7 +1344,8 @@ describe("the organization's Dashboards library at /dashboards", () => {
     });
 
     /** @scenario "Building a widget myself on a new board from Dashboards keeps me in Dashboards" */
-    it("keeps the Dashboards chrome and the page, until the board is opened again", () => {
+    // Opened again from the library it stays in Dashboards too (dashboards-v4, item 5).
+    it("keeps the Dashboards chrome and the page", () => {
       const { rerender } = renderWithDesignSystem(tree("/dashboards/new"));
       const page = screen.getByTestId("page-body");
 
@@ -1354,11 +1355,6 @@ describe("the organization's Dashboards library at /dashboards", () => {
       expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
         "Dashboards",
       );
-
-      rerender(tree("/dashboards"));
-      rerender(tree("/dashboards/board_1"));
-
-      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent("Gateway");
     });
 
     /** @scenario "A Project board stored from Dashboards puts its project in view" */
@@ -1787,6 +1783,166 @@ describe("a board with the organization's library released", () => {
       await waitFor(() => {
         expect(navigateMock).toHaveBeenCalledWith("/dashboards");
       });
+    });
+  });
+});
+
+describe("a board opened from a sidebar (dashboards v4, item 5)", () => {
+  const releasedReadings: Partial<StubNavigationReadings> = {
+    permissions: [...(BASE_READINGS.permissions ?? []), "analytics:view"],
+    flags: {
+      ...BASE_READINGS.flags,
+      release_dashboards: { enabled: true, isLoading: false },
+      release_dashboards_organization_area: { enabled: true, isLoading: false },
+    },
+  };
+  /** The shell at an address, reached by a new entry unless told, as the router hands it over. */
+  const tree = (
+    pathname: string,
+    {
+      historyAction = "push",
+      personalScope = false,
+      readings = {},
+    }: {
+      historyAction?: NavigationHistoryAction;
+      personalScope?: boolean;
+      readings?: Partial<StubNavigationReadings>;
+    } = {},
+  ) => (
+    <WithStubNavigationHost
+      readings={{ ...BASE_READINGS, ...releasedReadings, ...readings, pathname, historyAction }}
+      actions={{ replace: replaceMock, rememberScope: rememberScopeMock }}
+    >
+      <NavigationShell personalScope={personalScope}>
+        <div data-testid="page-body" />
+      </NavigationShell>
+    </WithStubNavigationHost>
+  );
+  const product = () => screen.getByRole("button", { name: "Switch product" });
+
+  beforeEach(() => {
+    orgFlags = {
+      ...orgFlags,
+      release_dashboards: { org_1: true },
+      release_dashboards_organization_area: { org_1: true },
+    };
+    replaceMock.mockReset();
+    resolvedBoards = {
+      team_spend: { homeProduct: "me", scope: "ORGANIZATION" },
+      answer_quality: { homeProduct: "llm-ops", scope: "ORGANIZATION" },
+      gateway_spend: { homeProduct: "gateway", scope: "ORGANIZATION" },
+    };
+  });
+
+  describe("when a board is clicked in the Coding agents sidebar, then in the Dashboards sidebar", () => {
+    /** @scenario "A board opens in the chrome of the sidebar I opened it from" */
+    it("draws Coding agents the first time and Dashboards the second, at the same address", () => {
+      const { rerender } = renderWithDesignSystem(tree("/coding-agents", { personalScope: true }));
+
+      rerender(tree("/dashboards/team_spend"));
+      expect(product()).toHaveTextContent("Coding agents");
+      expect(screen.queryByRole("link", { name: "All dashboards" })).not.toBeInTheDocument();
+
+      rerender(tree("/dashboards"));
+      rerender(tree("/dashboards/team_spend"));
+      expect(product()).toHaveTextContent("Dashboards");
+      expect(screen.getByRole("link", { name: "All dashboards" })).toBeInTheDocument();
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A board opens in the chrome of the sidebar I opened it from" */
+    it("keeps the Coding agents chrome for a board homed in another product", () => {
+      const { rerender } = renderWithDesignSystem(tree("/coding-agents", { personalScope: true }));
+
+      rerender(tree("/dashboards/gateway_spend"));
+
+      expect(product()).toHaveTextContent("Coding agents");
+      expect(screen.getByTestId("page-body")).toBeInTheDocument();
+    });
+
+    /** @scenario "A board opens in the chrome of the sidebar I opened it from" */
+    it("keeps the chrome when the board's address moves to its personal project", () => {
+      resolvedBoards = {
+        team_spend: {
+          homeProduct: "me",
+          scope: "PRIVATE",
+          project: { id: "project_personal", slug: "personal-ada-abc123" },
+        },
+      };
+      const { rerender } = renderWithDesignSystem(tree("/dashboards"));
+      rerender(tree("/dashboards/team_spend"));
+      expect(product()).toHaveTextContent("Dashboards");
+
+      rerender(
+        tree("/personal-ada-abc123/dashboards/team_spend", {
+          historyAction: "replace",
+          readings: { project: personalTeam.projects[0], team: personalTeam },
+        }),
+      );
+
+      expect(product()).toHaveTextContent("Dashboards");
+    });
+  });
+
+  describe("when a board is clicked in the Dashboards sidebar", () => {
+    /** @scenario "A board in the Dashboards sidebar opens in Dashboards" */
+    it("opens a board homed in LLM Ops at its own address in the Dashboards chrome", () => {
+      const { rerender } = renderWithDesignSystem(tree("/dashboards"));
+      const page = screen.getByTestId("page-body");
+
+      rerender(tree("/dashboards/answer_quality"));
+
+      expect(product()).toHaveTextContent("Dashboards");
+      expect(screen.getByRole("link", { name: "All dashboards" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Switch project" })).not.toBeInTheDocument();
+      expect(screen.getByTestId("page-body")).toBe(page);
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a board is opened by its address alone", () => {
+    /** @scenario "A board opened by its address draws its home product's chrome" */
+    it("draws its home product's chrome in a new tab or from the address bar", () => {
+      renderWithDesignSystem(tree("/dashboards/gateway_spend"));
+
+      expect(product()).toHaveTextContent("Gateway");
+    });
+
+    /** @scenario "A board opened by its address draws its home product's chrome" */
+    it("draws its home product's chrome again on a reload after opening it from a sidebar", () => {
+      const first = renderWithDesignSystem(tree("/dashboards"));
+      first.rerender(tree("/dashboards/gateway_spend"));
+      expect(product()).toHaveTextContent("Dashboards");
+      first.unmount();
+
+      renderWithDesignSystem(tree("/dashboards/gateway_spend"));
+
+      expect(product()).toHaveTextContent("Gateway");
+    });
+
+    /** @scenario "A board opened by its address draws its home product's chrome" */
+    it("draws its home product's chrome when Back or Forward reaches it", () => {
+      const { rerender } = renderWithDesignSystem(tree("/dashboards"));
+
+      rerender(tree("/dashboards/gateway_spend", { historyAction: "pop" }));
+
+      expect(product()).toHaveTextContent("Gateway");
+    });
+  });
+
+  describe('when a board is made from the Coding agents "+"', () => {
+    // Its chrome is item 5; listing it in the sidebar at once waits on Create storing it (item 6).
+    it("keeps the Coding agents chrome on the new board and once it is stored", () => {
+      const { rerender } = renderWithDesignSystem(tree("/coding-agents", { personalScope: true }));
+
+      rerender(tree("/dashboards/new"));
+      expect(product()).toHaveTextContent("Coding agents");
+      const page = screen.getByTestId("page-body");
+
+      rerender(tree("/dashboards/gateway_spend", { historyAction: "replace" }));
+
+      expect(product()).toHaveTextContent("Coding agents");
+      expect(screen.getByTestId("page-body")).toBe(page);
     });
   });
 });

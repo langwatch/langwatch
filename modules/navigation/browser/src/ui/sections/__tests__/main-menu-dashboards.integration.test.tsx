@@ -323,6 +323,25 @@ describe("the Dashboards sidebar in the organization's library", () => {
       expect(allDashboards.compareDocumentPosition(stars)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
   });
+
+  describe("given a board opened from it now sits at its project's address", () => {
+    /** @scenario "A board opens in the chrome of the sidebar I opened it from" */
+    it("still lists All dashboards and the starred boards, not a product's section", async () => {
+      organizationLibrary.open = true;
+      renderSidebar({
+        surface: "dashboards",
+        pathname: "/my-workspace/dashboards/team-spend",
+        project: PERSONAL,
+        everyProductFlag: true,
+      });
+
+      expect(screen.getByRole("link", { name: "All dashboards" })).not.toHaveAttribute(
+        "aria-current",
+      );
+      expect(await screen.findByTestId("sidebar-stars")).toBeInTheDocument();
+      expect(screen.queryByTestId("product-dashboards")).toBeNull();
+    });
+  });
 });
 
 describe("the LLM Ops sidebar", () => {

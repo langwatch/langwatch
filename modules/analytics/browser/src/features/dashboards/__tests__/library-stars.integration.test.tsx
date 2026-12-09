@@ -224,14 +224,17 @@ describe("the Dashboards sidebar's starred rows", () => {
       expect(inputsTo(calls, "boards.delete")).toEqual([]);
     });
 
+    /** @scenario "A board in the Dashboards sidebar opens in Dashboards" */
     it("links each row to the board's own address and marks the one open", async () => {
-      renderLibraryAndSidebar({ route: { params: { dashboardId: "board-answer" }, query: {} } });
+      const { host, user } = renderLibraryAndSidebar({
+        route: { params: { dashboardId: "board-answer" }, query: {} },
+      });
 
       const list = await screen.findByRole("list", { name: STARRED_LIST });
-      expect(within(list).getByRole("link", { name: "Answer quality" })).toHaveAttribute(
-        "aria-current",
-        "page",
-      );
+      const link = within(list).getByRole("link", { name: "Answer quality" });
+      expect(link).toHaveAttribute("aria-current", "page");
+      await user.click(link);
+      expect(host.navigations).toEqual(["/dashboards/board-answer"]);
     });
   });
 

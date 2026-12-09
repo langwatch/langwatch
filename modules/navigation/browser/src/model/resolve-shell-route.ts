@@ -70,8 +70,8 @@ function seatRefusalAt({
 }
 
 /**
- * An open board draws its home product, whatever its address. With the organization's library on,
- * a project's Dashboards pages are LLM Ops (owner decision D1), the own personal project's are
+ * An open board draws where it was opened from, else its home (ADR-003), whatever its address.
+ * With the library on, a project's Dashboards pages are LLM Ops (D1), the own personal project's
  * Coding agents; without it the LLM Ops hint holds, except in the library.
  */
 function activeProductFor({
@@ -80,7 +80,7 @@ function activeProductFor({
   isOrganizationLibrary,
   addressedProductId,
   sidebarHint,
-  boardHomeProduct,
+  boardProduct,
   hasOrganizationLibrary,
 }: {
   isSettingsRoute: boolean;
@@ -88,12 +88,12 @@ function activeProductFor({
   isOrganizationLibrary: boolean;
   addressedProductId: ProductId | null;
   sidebarHint: DashboardsSidebarHint | null;
-  boardHomeProduct: ProductId | null;
+  boardProduct: ProductId | null;
   hasOrganizationLibrary: boolean;
 }): ProductId | null {
   if (isSettingsRoute) return null;
   if (addressedProductId === "dashboards") {
-    if (boardHomeProduct) return boardHomeProduct;
+    if (boardProduct) return boardProduct;
     if (isOrganizationLibrary) return "dashboards";
     if (hasOrganizationLibrary) return isPersonalScopeRoute ? "me" : "llm-ops";
     return sidebarHint === "llm-ops" ? "llm-ops" : "dashboards";
@@ -128,7 +128,7 @@ export function resolveShellRoute({
   isOnOwnPersonalProject,
   organizationRole,
   sidebarHint = null,
-  boardHomeProduct = null,
+  boardProduct = null,
   hasOrganizationLibrary = false,
 }: {
   pathname: string;
@@ -139,8 +139,11 @@ export function resolveShellRoute({
   organizationRole: string | null | undefined;
   /** The sidebar this tab last came from; only a Dashboards address reads it. */
   sidebarHint?: DashboardsSidebarHint | null;
-  /** The open board's home product, if the seat reaches it; only a Dashboards address reads it. */
-  boardHomeProduct?: ProductId | null;
+  /**
+   * The product an open board or new board draws: where it was opened from, else its home, if the
+   * seat reaches it. Only a Dashboards address reads it.
+   */
+  boardProduct?: ProductId | null;
   /** Whether the organization's Dashboards library is on (ADR-002). */
   hasOrganizationLibrary?: boolean;
 }): ShellRoute {
@@ -164,7 +167,7 @@ export function resolveShellRoute({
     isOrganizationLibrary,
     addressedProductId,
     sidebarHint,
-    boardHomeProduct,
+    boardProduct,
     hasOrganizationLibrary,
   });
   const isOrgScopeRoute =

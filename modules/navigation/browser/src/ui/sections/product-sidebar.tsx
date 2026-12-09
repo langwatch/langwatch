@@ -341,13 +341,14 @@ function SectionItemsNav({
 }
 
 /**
- * The Dashboards sidebar body: only the saved-dashboards list analytics lends,
- * with the board the address opens marked (dashboards-v1.feature).
+ * The Dashboards sidebar body: the organization's library and stars with the area on, at any
+ * address a board opened from it sits at (ADR-003); otherwise the saved-dashboards list analytics
+ * lends, with the board the address opens marked (dashboards-v1.feature).
  */
 function DashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
   const host = useNavigationHost();
   const hasOrganizationArea = useOrganizationLibrary();
-  if (isOrganizationDashboardsPath(host.pathname())) {
+  if (isOrganizationDashboardsPath(host.pathname()) || hasOrganizationArea === true) {
     return <OrganizationDashboardsSidebarBody showExpanded={showExpanded} />;
   }
   const pattern = toProjectRoutePattern({
@@ -355,8 +356,6 @@ function DashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
     projectSlug: host.project()?.slug,
   });
   if (!showExpanded || hasOrganizationArea === void 0) return null;
-  // The pinned list is the flag-off sidebar; with the area on, boards list as in every product.
-  if (hasOrganizationArea) return <ProductDashboards product="llm-ops" />;
   return <SavedDashboards openPath={dashboardsAreaAt(pattern)?.openPath} />;
 }
 

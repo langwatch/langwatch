@@ -232,14 +232,14 @@ describe("resolveShellRoute", () => {
 });
 
 describe("resolveShellRoute with the organization's Dashboards library", () => {
-  const withLibrary = (pathname: string, boardHomeProduct: "gateway" | "llm-ops" | null = null) =>
+  const withLibrary = (pathname: string, boardProduct: "gateway" | "llm-ops" | null = null) =>
     resolveShellRoute({
       pathname,
       isPersonalScope: false,
       isOrgScope: false,
       isOnOwnPersonalProject: false,
       organizationRole: "MEMBER",
-      boardHomeProduct,
+      boardProduct,
       hasOrganizationLibrary: true,
     });
 

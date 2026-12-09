@@ -113,7 +113,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then it leaves the Dashboards sidebar, its star on All dashboards is an outline, and the board is not deleted
     # Evidence: screenshots of the sidebar and the library row after
 
-  @integration @unimplemented
+  @integration
   Scenario: A board in the Dashboards sidebar opens in Dashboards
     Given "Answer quality", homed in LLM Ops, is starred
     When I click its row in the Dashboards sidebar
@@ -121,6 +121,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And the product switcher stays on Dashboards
     # Evidence: a screenshot with the address bar, the switcher and the sidebar in frame
 
+  # Its Dashboards chrome is built (item 5); storing and listing it at once waits on item 6.
   @integration @unimplemented
   Scenario: A board made in Dashboards is starred at once
     Given nothing is starred, so the Dashboards sidebar lists only "All dashboards"
@@ -171,6 +172,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   # ---- Item 5: a board made from the Coding agents "+" stays in Coding agents ----
   # Addresses do not change (ADR-002 decision 4): the mock's "/coding-agents/dashboards/..."
   # addresses are not built. The chrome comes from where I came from (ADR-003, decision 3).
+  # Its chrome is built (item 5); listing it at once at its stored address waits on item 6.
   @integration @unimplemented
   Scenario: A board made from the Coding agents "+" opens in Coding agents
     When I create a board with New dashboard from the Coding agents sidebar's "+"
@@ -179,7 +181,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And its address is the board's own, as a stored board of its project opens today, with no "/coding-agents" prefix
     # Evidence: a screenshot with the address bar, the switcher and the sidebar in frame, light and dark
 
-  @integration @unimplemented
+  @integration
   Scenario: A board opens in the chrome of the sidebar I opened it from
     Given "Team spend", an Organization board homed in Coding agents, is also starred
     When I click it in the Coding agents sidebar
@@ -189,7 +191,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And its address is the same both times
     # Evidence: two screenshots with the address bar, the switcher and the sidebar in frame
 
-  @integration @unimplemented
+  @integration
   Scenario: A board opened by its address draws its home product's chrome
     When I open a board's address from a link, in a new tab or from the address bar
     Then it draws its home product's chrome, as before this change

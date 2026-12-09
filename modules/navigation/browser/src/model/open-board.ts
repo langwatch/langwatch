@@ -1,9 +1,10 @@
 /**
- * The board a Dashboards address opens, which draws its home product's chrome whatever the
- * address says (ADR-002, decision 8; the prototype's `shellFor`).
+ * The board a Dashboards address opens: the chrome it was opened from (ADR-003), else its home
+ * product's whatever the address says (ADR-002, decision 8; the prototype's `shellFor`).
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  */
 
+import type { NavigationHistoryAction } from "./navigation-host.ts";
 import {
   isOrganizationDashboardsPath,
   isPathUnder,
@@ -48,4 +49,35 @@ export function isOrganizationCuratedPath(pathname: string): boolean {
 /** Whether the address is the unsaved draft board at the organization level. */
 export function isOrganizationDraftPath(pathname: string): boolean {
   return pathname.replace(/\/+$/, "") === `${ORGANIZATION_DASHBOARDS_PATH}/new`;
+}
+
+/** An address the shell drew, and the product a board there draws because of where it came from. */
+export type BoardArrival = { pathname: string; cameFrom: ProductId | null };
+
+/**
+ * A board, or a new board, keeps the chrome of the page it was opened from (ADR-003, decision
+ * 3). Only a move inside the app carries it: a fresh load, Back and Forward carry none, so the
+ * board draws its home, as before. The same board at a moved address keeps what it had.
+ */
+export function boardArrivalAt({
+  left,
+  leftChrome,
+  pathname,
+  historyAction,
+}: {
+  /** The address the shell is leaving and what it had arrived with. */
+  left: BoardArrival;
+  /** The product whose chrome that address drew; null when it drew none. */
+  leftChrome: ProductId | null;
+  pathname: string;
+  historyAction: NavigationHistoryAction;
+}): BoardArrival {
+  const dashboardId = openBoardIdAt(pathname);
+  if (dashboardId === null && !isOrganizationDraftPath(pathname)) {
+    return { pathname, cameFrom: null };
+  }
+  if (dashboardId !== null && dashboardId === openBoardIdAt(left.pathname)) {
+    return { pathname, cameFrom: left.cameFrom };
+  }
+  return { pathname, cameFrom: historyAction === "pop" ? null : leftChrome };
 }
