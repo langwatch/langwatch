@@ -449,7 +449,7 @@ describe("the platform ops functions", () => {
     const usd = (nano: number) => nano / 1_000_000_000;
     const ledger = (figures: Partial<Record<string, number>>) => ({
       batches: 0,
-      texts: 0,
+      strings: 0,
       characters: 0,
       freeCharacters: 0,
       priceUsd: 0,
@@ -458,10 +458,10 @@ describe("the platform ops functions", () => {
     });
     const tallied = (figures: {
       batches?: number;
-      texts?: number;
+      strings?: number;
       characters?: number;
       calls?: number;
-      heldTexts?: number;
+      heldStrings?: number;
       heldCalls?: number;
       oversizedBatches?: number;
       batchesByOutcome?: Record<string, number>;
@@ -469,10 +469,10 @@ describe("the platform ops functions", () => {
       presidioCharacters?: number;
     }) => ({
       batches: 0,
-      texts: 0,
+      strings: 0,
       characters: 0,
       calls: 0,
-      heldTexts: 0,
+      heldStrings: 0,
       heldCalls: 0,
       oversizedBatches: 0,
       batchesByOutcome: {},
@@ -482,10 +482,10 @@ describe("the platform ops functions", () => {
     });
     const acmeStrict = tallied({
       batches: 5,
-      texts: 12,
+      strings: 12,
       characters: 34_500,
       calls: 9,
-      heldTexts: 2,
+      heldStrings: 2,
       heldCalls: 1,
       oversizedBatches: 2,
       batchesByOutcome: { ok: 3, held: 1, timeout: 1 },
@@ -494,7 +494,7 @@ describe("the platform ops functions", () => {
     });
     const acmeEvaluator = tallied({
       batches: 1,
-      texts: 1,
+      strings: 1,
       characters: 200,
       calls: 1,
       batchesByOutcome: { ok: 1 },
@@ -513,7 +513,7 @@ describe("the platform ops functions", () => {
         traceMasking: unknown;
         days: { items: { day: string; organizations: number }[] };
         organizations: {
-          items: { organizationId: string; name: string | null; slug: string | null }[];
+          items: { organizationId: string; slug: string | null }[];
           total: number;
         };
       };
@@ -521,7 +521,7 @@ describe("the platform ops functions", () => {
       expect(output.ledger).toEqual(
         ledger({
           batches: 47,
-          texts: 54,
+          strings: 54,
           characters: 430_810,
           freeCharacters: 400_000,
           priceUsd: usd(15_405_000),
@@ -540,60 +540,63 @@ describe("the platform ops functions", () => {
       ]);
       expect(output.organizations.items[1]).toEqual({
         organizationId: ACME.id,
-        name: ACME.name,
         slug: ACME.slug,
         plan: "GROWTH_SEAT_EUR_MONTHLY",
         paid: true,
         ledger: ledger({
           batches: 6,
-          texts: 13,
+          strings: 13,
           characters: 30_800,
           priceUsd: usd(15_400_000),
           estimatedCostUsd: usd(2_100_000),
         }),
         traceMasking: acmeStrict,
         evaluator: acmeEvaluator,
-        days: [
-          {
-            day: "2026-10-30T00:00:00.000Z",
-            ledger: ledger({
-              batches: 5,
-              texts: 12,
-              characters: 30_700,
-              priceUsd: usd(15_350_000),
-              estimatedCostUsd: usd(2_000_000),
-            }),
-            traceMasking: acmeStrict,
-            evaluator: acmeEvaluator,
-          },
-          {
-            day: "2026-10-31T00:00:00.000Z",
-            ledger: ledger({
-              batches: 1,
-              texts: 1,
-              characters: 100,
-              priceUsd: usd(50_000),
-              estimatedCostUsd: usd(100_000),
-            }),
-            traceMasking: tallied({}),
-            evaluator: tallied({}),
-          },
-        ],
+        days: {
+          total: 2,
+          truncated: false,
+          nextCursor: null,
+          items: [
+            {
+              day: "2026-10-30T00:00:00.000Z",
+              ledger: ledger({
+                batches: 5,
+                strings: 12,
+                characters: 30_700,
+                priceUsd: usd(15_350_000),
+                estimatedCostUsd: usd(2_000_000),
+              }),
+              traceMasking: acmeStrict,
+              evaluator: acmeEvaluator,
+            },
+            {
+              day: "2026-10-31T00:00:00.000Z",
+              ledger: ledger({
+                batches: 1,
+                strings: 1,
+                characters: 100,
+                priceUsd: usd(50_000),
+                estimatedCostUsd: usd(100_000),
+              }),
+              traceMasking: tallied({}),
+              evaluator: tallied({}),
+            },
+          ],
+        },
       });
       expect(output.organizations.items[0]).toMatchObject({
-        name: GLOBEX.name,
+        slug: GLOBEX.slug,
         plan: "FREE",
         paid: false,
         ledger: ledger({
           batches: 40,
-          texts: 40,
+          strings: 40,
           characters: 400_000,
           freeCharacters: 400_000,
           estimatedCostUsd: usd(90_000_000),
         }),
       });
       expect(output.organizations.items[2]).toMatchObject({
-        name: null,
         slug: null,
         plan: null,
         paid: null,

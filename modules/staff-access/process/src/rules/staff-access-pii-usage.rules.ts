@@ -36,7 +36,7 @@ export type PiiUsageRow = Readonly<{
 
 type LedgerSums = {
   batches: number;
-  texts: number;
+  strings: number;
   characters: number;
   freeCharacters: number;
   priceNanoUsd: number;
@@ -45,10 +45,10 @@ type LedgerSums = {
 
 type TalliedSums = {
   batches: number;
-  texts: number;
+  strings: number;
   characters: number;
   calls: number;
-  heldTexts: number;
+  heldStrings: number;
   heldCalls: number;
   oversizedBatches: number;
   batchesByOutcome: Record<string, number>;
@@ -83,10 +83,10 @@ export type PiiUsageFold = PiiFigures & {
 function emptyTallied(): TalliedSums {
   return {
     batches: 0,
-    texts: 0,
+    strings: 0,
     characters: 0,
     calls: 0,
-    heldTexts: 0,
+    heldStrings: 0,
     heldCalls: 0,
     oversizedBatches: 0,
     batchesByOutcome: {},
@@ -99,7 +99,7 @@ function emptySums(): PiiSums {
   return {
     ledger: {
       batches: 0,
-      texts: 0,
+      strings: 0,
       characters: 0,
       freeCharacters: 0,
       priceNanoUsd: 0,
@@ -113,7 +113,7 @@ function emptySums(): PiiSums {
 function addLedger({ sums, row }: { sums: PiiSums; row: PiiLedgerDay }): void {
   const ledger = sums.ledger;
   ledger.batches += row.batches;
-  ledger.texts += row.texts;
+  ledger.strings += row.texts;
   ledger.characters += row.characters;
   ledger.freeCharacters += row.freeCharacters;
   ledger.priceNanoUsd += row.priceNanoUsd;
@@ -133,10 +133,10 @@ function addUsage({
   if (row.use !== "trace_masking" && row.use !== "evaluator") return;
   const tallied = row.use === "trace_masking" ? sums.traceMasking : sums.evaluator;
   tallied.batches += row.batches;
-  tallied.texts += row.texts;
+  tallied.strings += row.texts;
   tallied.characters += row.characters;
   tallied.calls += row.calls;
-  tallied.heldTexts += row.heldTexts;
+  tallied.heldStrings += row.heldTexts;
   tallied.heldCalls += row.heldCalls;
   tallied.oversizedBatches += row.oversizedBatches;
   const outcome = plainWordOf(row.outcome);

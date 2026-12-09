@@ -22,7 +22,8 @@ import {
 const piiLedgerFigures = z
   .object({
     batches: z.number().int(),
-    texts: z.number().int(),
+    /** How many strings the batches carried; never the strings themselves. */
+    strings: z.number().int(),
     characters: z.number().int(),
     /** Characters recorded at price zero: the free list, a free-listed plan or self-hosted. */
     freeCharacters: z.number().int(),
@@ -37,12 +38,13 @@ const piiLedgerFigures = z
 const piiTalliedFigures = z
   .object({
     batches: z.number().int(),
-    texts: z.number().int(),
+    /** How many strings the batches carried; never the strings themselves. */
+    strings: z.number().int(),
     characters: z.number().int(),
     /** Planned model calls: 1 per batch sent whole, one per piece call of a split one. */
     calls: z.number().int(),
-    /** Texts answered from an earlier answer and not sent. */
-    heldTexts: z.number().int(),
+    /** Strings answered from an earlier answer and not sent. */
+    heldStrings: z.number().int(),
     /** Split piece calls answered from earlier answers and not sent. */
     heldCalls: z.number().int(),
     /** Batches whose texts held more than 8,000 characters together. */
@@ -291,14 +293,14 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
             .object({
               organizationId: z.string(),
               /** Null when the organization no longer exists. */
-              name: z.string().nullable(),
               slug: z.string().nullable(),
               plan: z.string().nullable(),
               paid: z.boolean().nullable(),
               ledger: piiLedgerFigures,
               traceMasking: piiTalliedFigures,
               evaluator: piiTalliedFigures,
-              days: z.array(
+              /** At most one per UTC day of the range, so one page holds them all. */
+              days: staffAccessPageSchema(
                 z
                   .object({
                     day: isoTime,

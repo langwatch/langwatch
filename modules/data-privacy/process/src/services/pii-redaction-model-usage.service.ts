@@ -1,11 +1,12 @@
 /**
- * How a batch routed to the PII redaction model is accounted for when it goes to Presidio: the
- * fallback counter and the usage line, from one place. Spec: specs/span-pii-redaction.feature
+ * How a batch routed to the PII redaction model is accounted for, answered, held or sent to
+ * Presidio: the tally or fallback counter and the usage line, from one place.
+ * Spec: specs/span-pii-redaction.feature
  */
 import {
   batchCharactersOf,
   failureName,
-  oversizedOf,
+  usageCallOf,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
 } from "../rules/pii-redaction-model.rules.ts";
 import { usageSizesOf } from "../rules/pii-redaction-outcome.rules.ts";
@@ -91,6 +92,32 @@ export class PiiRedactionModelUsageService {
     this.metrics = input.metrics;
     this.log = input.log;
     this.routing = input.routing;
+  }
+
+  /** A batch the model answered: its usage line, then the tally with its sizes. */
+  answered({
+    line,
+    findings,
+    durationMs,
+  }: {
+    line: UsageCall;
+    findings: number;
+    durationMs: number;
+  }): void {
+    const ok = { ...line, findings, outcome: "ok" as const, durationMs };
+    this.log.info(ok, PII_REDACTION_MODEL_USAGE_MESSAGE);
+    const sizes = usageSizesOf({ line, outcome: "ok" });
+    this.metrics.modelCleared({ organizationId: line.organizationId, outcome: "ok", sizes });
+  }
+
+  /** A batch that made no call of ours (only whitespace, or every text held): tally, then line. */
+  unsent({ line, outcome }: { line: UsageCall; outcome: "ok" | "held" }): void {
+    const sizes = usageSizesOf({ line, outcome });
+    this.metrics.modelCleared({ organizationId: line.organizationId, outcome, sizes });
+    this.log.info(
+      { ...line, findings: 0, outcome, durationMs: 0 },
+      PII_REDACTION_MODEL_USAGE_MESSAGE,
+    );
   }
 
   /**
@@ -181,7 +208,7 @@ export class PiiRedactionModelUsageService {
       if (flag.kind === "off") return;
       const characters = batchCharactersOf(texts);
       const { organizationId } = flag;
-      const call = { texts: texts.length, characters, ...oversizedOf(characters) };
+      const call = usageCallOf({ texts: texts.length, characters });
       this.#count({ outcome: "level_unresolved", organizationId, characters, call });
     } catch {
       // The policy read already failed and was logged; a second warning would add nothing.
