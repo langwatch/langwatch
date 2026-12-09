@@ -21,7 +21,10 @@ from langevals_core.egress import (
     install_egress_fence,
     server_egress_policy,
 )
-from langevals_core.engine_proxy import without_redirects_for_engine_credential
+from langevals_core.engine_proxy import (
+    engine_route_admits,
+    without_redirects_for_engine_credential,
+)
 from langevals_core.model_capabilities import output_tokens_parameter
 from langevals_core.model_pricing import register_langwatch_model_pricing
 from langevals_core.request_env import current_request_env
@@ -716,7 +719,8 @@ def egress_fence(kwargs: dict, env: dict) -> Fence:
     ]
     admitted = set() if endpoints else _server_endpoint_hosts()
     for argument, value in endpoints:
-        if _chosen_by_request(kwargs, env, argument):
+        # The engine proxy a bound call goes to was named by the app's header (ADR-203).
+        if _chosen_by_request(kwargs, env, argument) and not engine_route_admits(value, env):
             request_fence.judge_url(value)
         else:
             admitted.add(_endpoint_host(value))

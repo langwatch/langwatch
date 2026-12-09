@@ -17,7 +17,9 @@ SDK follows one by default, and httpx drops only `Authorization` when it leaves
 the origin, so the credential header would go wherever a `Location` points.
 """
 
+import asyncio
 import json
+import weakref
 from typing import Any, Mapping, Optional
 from urllib.parse import urlsplit
 
@@ -29,6 +31,10 @@ ENGINE_SECRET_HEADER = "X-LangWatch-NLP-Secret"
 
 # The api key a proxied call sends; nlpgo reads the credential header, not this.
 ENGINE_PROXY_API_KEY = "langwatch-engine-proxy"
+
+# Where the server records the request's engine route in an evaluator's env.
+# Never an X_LITELLM_ name, so it is never passed to litellm as an argument.
+ENGINE_ROUTE_ENV = "LANGWATCH_ENGINE_PROXY_ROUTE"
 
 # The env prefixes an evaluator's model blocks arrive under.
 EVALUATOR_ENV_PREFIXES = ("X_LITELLM_", "X_LITELLM_EMBEDDINGS_")
@@ -106,10 +112,28 @@ def with_engine_credential(
 def evaluator_env_with_engine_credential(
     env: Optional[dict], route: Optional[EngineRoute]
 ) -> Optional[dict]:
-    """An evaluator's env with the credential added to each model block sent to the proxy."""
+    """An evaluator's env with the credential added to each model block sent to the proxy.
+
+    The env also names the route under ENGINE_ROUTE_ENV, which the egress fence
+    admits; any value a request sent under that name is dropped first, so only
+    the app's header can name it.
+    """
+    if env is None:
+        return None
+    env = {key: value for key, value in env.items() if key != ENGINE_ROUTE_ENV}
     for prefix in EVALUATOR_ENV_PREFIXES:
         env = with_engine_credential(env, route, prefix)
+    if route is not None and any(
+        route.serves(env.get(f"{prefix}api_base")) for prefix in EVALUATOR_ENV_PREFIXES
+    ):
+        env = {**env, ENGINE_ROUTE_ENV: route.proxy_url}
     return env
+
+
+def engine_route_admits(url: Any, env: Mapping[str, str]) -> bool:
+    """Whether `url` goes to the engine proxy the server named for this request."""
+    proxy_url = env.get(ENGINE_ROUTE_ENV)
+    return bool(proxy_url) and EngineRoute(str(proxy_url), "").serves(url)
 
 
 def _carries_engine_credential(extra_headers: Any) -> bool:
@@ -123,15 +147,32 @@ def _carries_engine_credential(extra_headers: Any) -> bool:
     return any(str(key).lower() == ENGINE_SECRET_HEADER.lower() for key in extra_headers)
 
 
-_no_redirect_clients: dict = {}
+_no_redirect_sync_client: list[Optional[httpx.Client]] = [None]
+_no_redirect_async_clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient]" = (
+    weakref.WeakKeyDictionary()
+)
 
 
 def _no_redirect_http_client(is_async: bool) -> httpx.Client | httpx.AsyncClient:
-    """One shared httpx client per kind that never follows a redirect."""
-    if is_async not in _no_redirect_clients:
-        kind = httpx.AsyncClient if is_async else httpx.Client
-        _no_redirect_clients[is_async] = kind(follow_redirects=False)
-    return _no_redirect_clients[is_async]
+    """An httpx client that never follows a redirect.
+
+    The sync client is shared. An async client's pool holds connections bound
+    to the event loop that opened them, so each running loop gets its own,
+    dropped with the loop; outside a running loop a fresh one is returned.
+    """
+    if not is_async:
+        if _no_redirect_sync_client[0] is None:
+            _no_redirect_sync_client[0] = httpx.Client(follow_redirects=False)
+        return _no_redirect_sync_client[0]
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return httpx.AsyncClient(follow_redirects=False)
+    client = _no_redirect_async_clients.get(loop)
+    if client is None:
+        client = httpx.AsyncClient(follow_redirects=False)
+        _no_redirect_async_clients[loop] = client
+    return client
 
 
 def without_redirects_for_engine_credential(kwargs: dict, is_async: bool) -> dict:

@@ -220,3 +220,20 @@ def test_a_redirect_from_the_proxy_never_carries_the_credential_onward(serve):
     assert refused.value.status_code == 307
     assert proxy.seen[0][ENGINE_SECRET_HEADER] == "s3"
     assert elsewhere.seen == []
+
+
+def test_an_async_credential_client_is_never_shared_across_event_loops():
+    """A pooled async connection belongs to the loop that opened it."""
+    import asyncio
+
+    from langevals_core.engine_proxy import _no_redirect_http_client
+
+    async def client_twice():
+        return _no_redirect_http_client(True), _no_redirect_http_client(True)
+
+    first_a, first_b = asyncio.run(client_twice())
+    second_a, _ = asyncio.run(client_twice())
+
+    assert first_a is first_b, "one loop reuses its own client"
+    assert first_a is not second_a, "another loop gets a client of its own"
+    assert first_a.follow_redirects is False
