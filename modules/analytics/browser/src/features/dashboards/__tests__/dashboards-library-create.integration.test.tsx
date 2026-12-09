@@ -3,9 +3,11 @@
  * Making a dashboard from the organization's Dashboards library: the dialog, the unsaved board it
  * opens (stored at its scope and product on the first edit), and who is offered creation at all.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
+import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
 import { toaster } from "@langwatch/design-system/toaster";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -36,6 +38,41 @@ async function heldIn() {
   renderDashboards({ element: <DraftProject />, host: new StubAnalyticsHost() });
   return (await screen.findByRole("status", { name: "Draft project" })).textContent;
 }
+
+/** The dialog a product's "+" opens, stored in the project in view; returns what it makes. */
+async function openProductDialog({
+  product,
+  takenNames = [],
+}: {
+  product: DashboardHomeProduct;
+  takenNames?: readonly string[];
+}) {
+  const made: unknown[] = [];
+  renderDashboards({
+    element: (
+      <NewDashboardDialog
+        product={product}
+        takenNamesIn={() => takenNames}
+        projectName={IN_VIEW.name}
+        organizationName="Acme"
+        mayShare
+        isCreating={false}
+        onCreate={(input) => {
+          made.push(input);
+          return Promise.resolve(true);
+        }}
+        onClose={() => void 0}
+      />
+    ),
+    host: new StubAnalyticsHost(),
+  });
+  const dialog = within(await screen.findByRole("dialog"));
+  return { made, dialog, user: userEvent.setup({ pointerEventsCheck: 0 }) };
+}
+
+const savedLine = ({ product, source }: { product: string; source: string }) =>
+  `Saved in ${product}, reading ${source}. You stay here.`;
+const EVERY_PROJECT = "every project you can read";
 
 describe("the Dashboards library's creation", () => {
   describe("when the member makes a new dashboard", () => {
@@ -98,7 +135,9 @@ describe("the Dashboards library's creation", () => {
 
       expect(product).toHaveValue("llm-ops");
       expect(dialog.getByRole("radio", { name: /Project/ })).toBeChecked();
-      expect(dialog.getByText("Lives in LLM Ops. Move it from Dashboards.")).toBeVisible();
+      expect(
+        dialog.getByText(savedLine({ product: "LLM Ops", source: IN_VIEW.name })),
+      ).toBeVisible();
 
       await user.selectOptions(product, "me");
       expect(dialog.getByRole("radio", { name: /Only me/ })).toBeChecked();
@@ -110,7 +149,9 @@ describe("the Dashboards library's creation", () => {
       await user.selectOptions(product, "gateway");
       expect(dialog.getByRole("radio", { name: /Organization/ })).toBeChecked();
       expect(dialog.queryByRole("radio", { name: /Project/ })).toBeNull();
-      expect(dialog.getByText("Lives in Gateway. Move it from Dashboards.")).toBeVisible();
+      expect(
+        dialog.getByText(savedLine({ product: "Gateway", source: EVERY_PROJECT })),
+      ).toBeVisible();
       expect(dialog.getByText(`Stored in ${IN_VIEW.name}.`)).toBeVisible();
     });
 
@@ -197,36 +238,20 @@ describe("the Dashboards library's creation", () => {
 
   describe('when a product\'s "+" opens the new dashboard dialog', () => {
     /** @scenario A product's "+" fixes the product and says where the board lives */
-    it("asks no product, says where it lives, and makes it there", async () => {
-      const made: unknown[] = [];
-      renderDashboards({
-        element: (
-          <NewDashboardDialog
-            product="gateway"
-            takenNamesIn={() => ["Untitled dashboard 1"]}
-            projectName={IN_VIEW.name}
-            organizationName="Acme"
-            mayShare
-            isCreating={false}
-            onCreate={(input) => {
-              made.push(input);
-              return Promise.resolve(true);
-            }}
-            onClose={() => void 0}
-          />
-        ),
-        host: new StubAnalyticsHost(),
+    it("asks no product, says where it is saved, and makes it there", async () => {
+      const { made, dialog, user } = await openProductDialog({
+        product: "gateway",
+        takenNames: ["Untitled dashboard 1"],
       });
-      const dialog = within(await screen.findByRole("dialog"));
 
       expect(dialog.queryByRole("combobox")).toBeNull();
-      expect(dialog.getByText("Lives in Gateway. Move it from Dashboards.")).toBeVisible();
+      expect(
+        dialog.getByText(savedLine({ product: "Gateway", source: EVERY_PROJECT })),
+      ).toBeVisible();
       expect(dialog.getByRole("radio", { name: /Organization/ })).toBeChecked();
       expect(dialog.queryByRole("radio", { name: /Project/ })).toBeNull();
 
-      await userEvent
-        .setup({ pointerEventsCheck: 0 })
-        .click(dialog.getByRole("button", { name: "Create" }));
+      await user.click(dialog.getByRole("button", { name: "Create" }));
 
       await waitFor(() =>
         expect(made).toEqual([
@@ -237,39 +262,85 @@ describe("the Dashboards library's creation", () => {
 
     /** @scenario A product's "+" inside a project offers no project picker */
     it("keeps an LLM Ops board in the project in view, with no project picker", async () => {
-      const made: unknown[] = [];
-      renderDashboards({
-        element: (
-          <NewDashboardDialog
-            product="llm-ops"
-            takenNamesIn={() => []}
-            projectName={IN_VIEW.name}
-            organizationName="Acme"
-            mayShare
-            isCreating={false}
-            onCreate={(input) => {
-              made.push(input);
-              return Promise.resolve(true);
-            }}
-            onClose={() => void 0}
-          />
-        ),
-        host: new StubAnalyticsHost(),
-      });
-      const dialog = within(await screen.findByRole("dialog"));
+      const { made, dialog, user } = await openProductDialog({ product: "llm-ops" });
 
       expect(dialog.getByRole("radio", { name: /Project/ })).toBeChecked();
       expect(dialog.getByText(`Everyone in ${IN_VIEW.name}`)).toBeVisible();
       expect(dialog.queryByTestId("new-dashboard-project")).toBeNull();
-      await userEvent
-        .setup({ pointerEventsCheck: 0 })
-        .click(dialog.getByRole("button", { name: "Create" }));
+      await user.click(dialog.getByRole("button", { name: "Create" }));
 
       await waitFor(() =>
         expect(made).toEqual([
           { name: "Untitled dashboard 1", scope: "PROJECT", homeProduct: "llm-ops" },
         ]),
       );
+    });
+  });
+
+  describe("when the dialog says where the board is saved and what it reads", () => {
+    const PRODUCTS: readonly DashboardHomeProduct[] = ["llm-ops", "me", "gateway", "governance"];
+
+    const expectNoLivesIn = (dialog: ReturnType<typeof within>) => {
+      expect(dialog.queryByText(/Lives in/)).toBeNull();
+      expect(dialog.queryByText(/Move it from Dashboards/)).toBeNull();
+    };
+
+    /** @scenario "The New dashboard dialog no longer says where a board lives or to move it" */
+    it("never says where it lives or to move it, whatever product the library picks", async () => {
+      const { user } = renderLibrary();
+      await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      for (const product of PRODUCTS) {
+        await user.selectOptions(dialog.getByRole("combobox", { name: "Product" }), product);
+        expectNoLivesIn(dialog);
+      }
+    });
+
+    /** @scenario "The New dashboard dialog no longer says where a board lives or to move it" */
+    it.each(PRODUCTS)('never says where it lives or to move it from %s\'s "+"', async (product) => {
+      const { dialog } = await openProductDialog({ product });
+
+      expectNoLivesIn(dialog);
+    });
+
+    /** @scenario "A board made from Coding agents says where it is saved and what it reads" */
+    it("asks a name and who can see it at Only me, saved in Coding agents reading mine", async () => {
+      const { dialog } = await openProductDialog({ product: "me" });
+
+      expect(dialog.getByRole("textbox", { name: "Name" })).toBeVisible();
+      expect(dialog.queryByRole("combobox", { name: "Product" })).toBeNull();
+      expect(dialog.getByRole("radio", { name: /Only me/ })).toBeChecked();
+      expect(
+        dialog.getByText("Saved in Coding agents, reading your coding agents. You stay here."),
+      ).toBeVisible();
+    });
+
+    /** @scenario "The saved line names the board's product and the source it will read" */
+    it("follows the library's Product choice, and names the project a Project board reads", async () => {
+      const { user } = renderLibrary({ storeProjects: [ALPHA, IN_VIEW] });
+      await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const product = dialog.getByRole("combobox", { name: "Product" });
+      const line = (expected: { product: string; source: string }) =>
+        dialog.getByText(savedLine(expected));
+
+      expect(line({ product: "LLM Ops", source: IN_VIEW.name })).toBeVisible();
+      await user.selectOptions(product, "me");
+      expect(line({ product: "Coding agents", source: "your coding agents" })).toBeVisible();
+      await user.selectOptions(product, "gateway");
+      expect(line({ product: "Gateway", source: EVERY_PROJECT })).toBeVisible();
+      await user.selectOptions(product, "governance");
+      expect(line({ product: "Governance", source: EVERY_PROJECT })).toBeVisible();
+
+      await user.selectOptions(product, "llm-ops");
+      await user.click(within(dialog.getByTestId("new-dashboard-project")).getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: new RegExp(ALPHA.name) }));
+      expect(line({ product: "LLM Ops", source: ALPHA.name })).toBeVisible();
+
+      // Only a Project board is kept in the picked project; the others read the store project.
+      await user.click(dialog.getByRole("radio", { name: /Organization/ }));
+      expect(line({ product: "LLM Ops", source: IN_VIEW.name })).toBeVisible();
     });
   });
 

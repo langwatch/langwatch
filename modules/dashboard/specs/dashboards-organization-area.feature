@@ -704,7 +704,7 @@ Feature: Organization-wide Dashboards area
     # Evidence: screenshots of the dialog per product, the quoted create answer, and a screenshot as a member who never opened a project
 
   # v4 (item 2): the saved line replaces "Lives in".
-  @integration @unimplemented
+  @integration
   Scenario: A product's "+" fixes the product and says where the board lives
     When I press "+" in the Gateway sidebar's Dashboards section
     Then the dialog has no product choice, and its saved line starts "Saved in Gateway, reading"

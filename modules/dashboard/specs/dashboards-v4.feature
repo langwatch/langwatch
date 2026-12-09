@@ -24,20 +24,20 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
 
   # ---- Item 2: the New dashboard dialog says where the board is saved and what it reads ----
   # Owner, v3 review: remove "Lives in ... Move it from Dashboards" from the New dashboard dialog.
-  @integration @unimplemented
+  @integration
   Scenario: The New dashboard dialog no longer says where a board lives or to move it
     When I open New dashboard from the library, from Quick Search's "Create a dashboard", or from the "+" of any product's Dashboards section
     Then no dialog shows "Lives in <product>." or "Move it from Dashboards.", whatever product is picked
     # Evidence: a screenshot of the dialog from each entry point, light and dark
 
-  @integration @unimplemented
+  @integration
   Scenario: A board made from Coding agents says where it is saved and what it reads
     When I open New dashboard from the Coding agents sidebar's "+"
     Then the dialog asks for a name and who can see it, with Only me picked
     And one line reads "Saved in Coding agents, reading your coding agents. You stay here."
     # Evidence: a screenshot of the dialog
 
-  @integration @unimplemented
+  @integration
   Scenario: The saved line names the board's product and the source it will read
     When I open New dashboard from any entry point
     Then one line reads "Saved in <product>, reading <source>. You stay here."

@@ -1,8 +1,9 @@
 /**
- * "New dashboard": a name, the product it lives in and who can see it, then the board is made
+ * "New dashboard": a name, the product it is saved in and who can see it, then the board is made
  * and opened. The library offers a Product select and, under Project, the project; a product's
  * "+" fixes the product. Mounted while open, so each opening starts from fresh defaults.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import {
@@ -214,22 +215,48 @@ function SharingFieldset({
   );
 }
 
-/** Where the board lives, and where it is stored when its scope does not already say so. */
+/**
+ * What a new board in `product` reads once it opens, while no Data from is picked: an LLM Ops
+ * board its project, Gateway and Governance every project the member reads (ADR-002, decision 9).
+ */
+function readSource({
+  product,
+  readProjectName,
+}: {
+  product: DashboardHomeProduct;
+  readProjectName: string;
+}): string {
+  switch (product) {
+    case "llm-ops":
+      return readProjectName;
+    case "me":
+      return "your coding agents";
+    case "gateway":
+    case "governance":
+      return "every project you can read";
+  }
+}
+
+/** Where the board is saved and what it reads, and its store project if nothing names it. */
 function PlacementNote({
   product,
   scope,
   projectName,
+  readProjectName,
 }: {
   product: DashboardHomeProduct;
   scope: DashboardScope;
   projectName: string;
+  /** The project an LLM Ops board reads: the one picked under Project, else the store project. */
+  readProjectName: string;
 }) {
   // A Project board names its project, and an Only me board in Coding agents is personal.
   const namesStore = product !== "llm-ops" && !(product === "me" && scope === "PRIVATE");
+  const source = readSource({ product, readProjectName });
   return (
     <VStack align="start" gap={0.5}>
       <Text textStyle="caption" color="fg.subtle">
-        Lives in {HOME_PRODUCT_LABELS[product]}. Move it from Dashboards.
+        {`Saved in ${HOME_PRODUCT_LABELS[product]}, reading ${source}. You stay here.`}
       </Text>
       {namesStore && (
         <Text textStyle="caption" color="fg.subtle">
@@ -281,7 +308,8 @@ export function NewDashboardDialog({
     mayShare,
   });
   const { home, name, scope } = form;
-  const inProject = scope === "PROJECT" && pickedProject ? { project: pickedProject } : {};
+  const keptIn = scope === "PROJECT" ? pickedProject : void 0;
+  const inProject = keptIn ? { project: keptIn } : {};
 
   const submit = async () => {
     if (isCreating || !form.canCreate) return;
@@ -321,7 +349,12 @@ export function NewDashboardDialog({
             )
           }
         />
-        <PlacementNote product={home} scope={scope} projectName={projectName} />
+        <PlacementNote
+          product={home}
+          scope={scope}
+          projectName={projectName}
+          readProjectName={keptIn?.name ?? projectName}
+        />
       </VStack>
     </Dialog>
   );
