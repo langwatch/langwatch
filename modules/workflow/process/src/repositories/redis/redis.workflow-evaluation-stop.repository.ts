@@ -1,15 +1,13 @@
+import type { RedisConnection } from "@langwatch/redis-client";
+
+import { evaluationStopKey } from "../../rules/workflow-evaluation-stop.rules.ts";
 import {
   WorkflowEvaluationStopRepository,
   type WorkflowEvaluationRunRef,
 } from "../workflow-evaluation-stop.repository.ts";
 
-/** The two Redis calls the store makes. */
-export type WorkflowEvaluationStopRedis = {
-  exists(key: string): Promise<number>;
-  set(key: string, value: string, mode: "EX", seconds: number): Promise<unknown>;
-};
+export type WorkflowEvaluationStopRedis = Pick<RedisConnection, "exists" | "set">;
 
-const STOP_KEY_PREFIX = "workflow_evaluation_stop:";
 /** Outlives any Studio evaluation, then cleans itself up. */
 const STOP_TTL_SECONDS = 3600;
 
@@ -26,14 +24,10 @@ export class RedisWorkflowEvaluationStopRepository extends WorkflowEvaluationSto
   }
 
   async requestStop(run: WorkflowEvaluationRunRef): Promise<void> {
-    await this.redis.set(keyOf(run), "1", "EX", STOP_TTL_SECONDS);
+    await this.redis.set(evaluationStopKey(run), "1", "EX", STOP_TTL_SECONDS);
   }
 
   async isStopped(run: WorkflowEvaluationRunRef): Promise<boolean> {
-    return (await this.redis.exists(keyOf(run))) > 0;
+    return (await this.redis.exists(evaluationStopKey(run))) > 0;
   }
-}
-
-function keyOf(run: WorkflowEvaluationRunRef): string {
-  return `${STOP_KEY_PREFIX}${run.projectId}:${run.runId}`;
 }
