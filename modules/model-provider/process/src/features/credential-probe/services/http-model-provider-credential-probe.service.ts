@@ -311,6 +311,13 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
       return unchecked("unknown_provider");
     }
 
+    // Before the probeability check: Test Connection names no model, and must still refuse.
+    const endpointKey = providerDef.endpointKey;
+    const endpoint = endpointKey ? (customKeys[endpointKey]?.trim() ?? "") : "";
+    if (isUnpinnableBoundEndpoint({ provider, endpoint, privateEndpoints })) {
+      return refused(new ProviderEndpointRefusedError({ provider }).serialize());
+    }
+
     if (!isProbeable({ provider, customKeys, model })) {
       return unchecked("provider_not_probeable");
     }
@@ -322,9 +329,6 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
 
     const apiKey = customKeys[apiKeyField]?.trim() ?? "";
     const baseUrl = endpointField ? (customKeys[endpointField]?.trim() ?? "") : "";
-    if (isUnpinnableBoundEndpoint({ provider, endpoint: baseUrl, privateEndpoints })) {
-      return refused(new ProviderEndpointRefusedError({ provider }).serialize());
-    }
 
     // Get auth strategy (default to bearer) and base URL
     const authStrategy = PROVIDER_AUTH_OVERRIDES[provider] ?? "bearer";

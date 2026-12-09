@@ -1258,6 +1258,19 @@ describe("given a check that never reached the provider", () => {
     });
 
     /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
+    it("refuses Test Connection, which names no model, before calling it unprobeable", async () => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "azure",
+        customKeys: azureKeys,
+        egress,
+        privateEndpoints: [binding],
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
     it("refuses saving the endpoint", async () => {
       const probe = HttpModelProviderCredentialProbeService.create({ egress });
 
