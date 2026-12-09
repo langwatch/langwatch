@@ -54,19 +54,21 @@ export function scopesFromGraph({
   };
 }
 
-/** Writes a `platform/app` drawer's address, clearing stale `drawer.*` keys. */
-function openDrawerAddress({
+/** Writes a `platform/app` drawer's address, clearing stale `drawer.*` keys and consumed ones. */
+export function openDrawerAddress({
   drawer,
   params,
+  withoutQuery = [],
   route,
 }: {
   drawer: string;
   params?: Readonly<Record<string, string | undefined>>;
+  withoutQuery?: readonly string[];
   route: UiRoute;
 }): void {
   const next: Record<string, string | undefined> = {};
   for (const [key, value] of Object.entries(route.reading().query)) {
-    next[key] = key.startsWith("drawer.") ? void 0 : value;
+    next[key] = key.startsWith("drawer.") || withoutQuery.includes(key) ? void 0 : value;
   }
   next["drawer.open"] = drawer;
   for (const [key, value] of Object.entries(params ?? {})) next[`drawer.${key}`] = value;
@@ -166,8 +168,9 @@ class HostServiceModelProviderHost extends ModelProviderHostApi {
   openPlatformDrawer(request: {
     drawer: ModelProviderPlatformDrawer;
     params?: Readonly<Record<string, string | undefined>>;
+    withoutQuery?: readonly string[];
   }): void {
-    openDrawerAddress({ drawer: request.drawer, params: request.params, route: this.uiRoute });
+    openDrawerAddress({ ...request, route: this.uiRoute });
   }
 }
 

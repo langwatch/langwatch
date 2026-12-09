@@ -62,6 +62,9 @@ import { ModelChip } from "../elements/model-chip.tsx";
 /** The address query that opens the Instant Evals picker, which a refused eval links to. */
 const INSTANT_EVALS_SETUP_QUERY = { key: "setup", value: "instant-evals" } as const;
 
+/** The query key a drawer opened by address is named in. */
+const DRAWER_ADDRESS_KEY = "drawer.open";
+
 /** A saved default as the browser holds one: its instants are ISO strings. */
 type ConfigRow = WireOf<ModelDefaultConfigSnapshot>;
 
@@ -139,12 +142,18 @@ export function DefaultModelsSection({
   })();
 
   // The setup address opens the organization's config, or a new one there, on the Instant Evals
-  // picker, once per visit to the page.
+  // picker, and leaves the address so a reload does not replay it. A drawer the address already
+  // opens (a provider form reloaded mid Add key) stays open.
   const openedSetupRef = useRef(false);
   const setupConfigs = dataQuery.data?.configs;
   useEffect(() => {
     if (!isInstantEvalsSetup || openedSetupRef.current || !setupConfigs || !organizationId) return;
     openedSetupRef.current = true;
+    const query = host.route().query;
+    if (query[DRAWER_ADDRESS_KEY]) {
+      host.setQuery({ ...query, [INSTANT_EVALS_SETUP_QUERY.key]: undefined }, { replace: true });
+      return;
+    }
     const organizationConfig = setupConfigs.find((config) =>
       config.scopes.some((scope) => scope.type === "ORGANIZATION"),
     );
@@ -153,6 +162,7 @@ export function DefaultModelsSection({
       params: organizationConfig
         ? { editingId: organizationConfig.id, focusRole: "INSTANT_EVALS" }
         : { scopeType: "ORGANIZATION", scopeId: organizationId, focusRole: "INSTANT_EVALS" },
+      withoutQuery: [INSTANT_EVALS_SETUP_QUERY.key],
     });
   }, [isInstantEvalsSetup, setupConfigs, organizationId, host]);
 

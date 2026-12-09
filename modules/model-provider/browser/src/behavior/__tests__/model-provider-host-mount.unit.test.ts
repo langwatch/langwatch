@@ -1,6 +1,7 @@
+import { createUiRoute } from "@langwatch/browser-host/navigation";
 import { describe, expect, it } from "vitest";
 
-import { scopesFromGraph } from "../model-provider-host-mount.tsx";
+import { openDrawerAddress, scopesFromGraph } from "../model-provider-host-mount.tsx";
 
 const organizations = [
   { id: "org-other", name: "Other", teams: [] },
@@ -43,6 +44,35 @@ describe("scopesFromGraph", () => {
     it("returns null so the host falls back to the current scope", () => {
       expect(scopesFromGraph({ organizations: [], organizationId: "org-1" })).toBeNull();
       expect(scopesFromGraph({ organizations, organizationId: undefined })).toBeNull();
+    });
+  });
+});
+
+describe("openDrawerAddress()", () => {
+  describe("when the open consumes a query key", () => {
+    /** @scenario "The Instant Evals setup address opens the decision model picker" */
+    it("writes the drawer's address without that key, in one write", () => {
+      const writes: Readonly<Record<string, string | undefined>>[] = [];
+      const route = createUiRoute({
+        values: { params: {}, query: { setup: "instant-evals", filter: "org" } },
+        setQuery: (next) => writes.push(next),
+      });
+
+      openDrawerAddress({
+        drawer: "defaultModelOverride",
+        params: { focusRole: "INSTANT_EVALS" },
+        withoutQuery: ["setup"],
+        route,
+      });
+
+      expect(writes).toEqual([
+        {
+          setup: undefined,
+          filter: "org",
+          "drawer.open": "defaultModelOverride",
+          "drawer.focusRole": "INSTANT_EVALS",
+        },
+      ]);
     });
   });
 });

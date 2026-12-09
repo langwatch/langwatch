@@ -451,6 +451,7 @@ describe("given the page is opened on the Instant Evals setup address", () => {
         {
           drawer: "defaultModelOverride",
           params: { editingId: "cfg_acme_org", focusRole: "INSTANT_EVALS" },
+          withoutQuery: ["setup"],
         },
       ]);
     });
@@ -470,6 +471,31 @@ describe("given the page is opened on the Instant Evals setup address", () => {
         {
           drawer: "defaultModelOverride",
           params: { scopeType: "ORGANIZATION", scopeId: "org-1", focusRole: "INSTANT_EVALS" },
+          withoutQuery: ["setup"],
+        },
+      ]);
+    });
+  });
+
+  describe("when the address already opens a provider form", () => {
+    /** @scenario "The Instant Evals setup address never replaces a drawer the address already opens" */
+    it("leaves the provider form open and only drops the setup key", () => {
+      mockGetDefaultModels.mockReturnValue({ data: FAKE_PAYLOAD, isLoading: false });
+      const host = new FakeModelProviderHost({
+        query: {
+          setup: "instant-evals",
+          "drawer.open": "editModelProvider",
+          "drawer.provider": "inception",
+        },
+      });
+      renderSection({ host });
+
+      expect(host.drawerOpens).toEqual([]);
+      expect(host.queryWrites).toEqual([
+        {
+          setup: undefined,
+          "drawer.open": "editModelProvider",
+          "drawer.provider": "inception",
         },
       ]);
     });
