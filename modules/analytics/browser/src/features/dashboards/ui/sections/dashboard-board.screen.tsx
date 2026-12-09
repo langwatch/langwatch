@@ -580,12 +580,11 @@ export default function DashboardBoardScreen() {
   );
 }
 
-/** Where the reader reads nothing at all, the board says why in place of its empty view. */
-const READS_NOTHING: readonly DataFromReading["kind"][] = [
-  "unreadable",
-  "no-coding-agents",
-  "no-readable-data",
-];
+/**
+ * The readings an empty board still shows its empty view beside; any other says why in its place.
+ * An allowlist, so a reading added later hides the empty view until it is named here.
+ */
+const SHOWS_EMPTY: readonly DataFromReading["kind"][] = ["reads", "waiting", "failed"];
 
 /**
  * The board's Data from for this reader: its picker and share warning, what its widgets read,
@@ -629,7 +628,7 @@ function useBoardDataFromStage({
     // Another member's coding agents, none of my own, or no project I read: no widget runs.
     showsWidgets: reading === void 0 || reading.kind === "reads",
     // An empty board runs nothing, so it never waits on Data from, nor hides when that fails.
-    showsEmpty: reading === void 0 || !READS_NOTHING.includes(reading.kind),
+    showsEmpty: reading === void 0 || SHOWS_EMPTY.includes(reading.kind),
     isDuplicating: copies.creatingId !== void 0,
     duplicateMine: () =>
       void copies.duplicateBoard({ board, existingNames, asMine: { dataFrom: mine } }),
