@@ -1,4 +1,5 @@
 import type { SignUpCardEventRecordedData } from "@langwatch/organization-contract";
+import { SignUpCardError } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
 import {
@@ -16,11 +17,7 @@ import {
   erasedInboxOf,
   isRefusal,
 } from "../../rules/sign-up-card.rules.ts";
-import {
-  SignUpCardError,
-  SignUpCardRepository,
-  type SignUpCardRow,
-} from "../sign-up-card.repository.ts";
+import { SignUpCardRepository, type SignUpCardRow } from "../sign-up-card.repository.ts";
 import {
   blankRow,
   leaveTombstones,

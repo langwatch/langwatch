@@ -4,10 +4,10 @@
  * retry, and the run throws so the queue retries it.
  */
 import type { Logger } from "@langwatch/observability";
+import { SignUpCardError } from "@langwatch/organization-contract";
 
 import type { SignUpCardChannel, SignUpCardMessageRef } from "../channels/sign-up-card.channel.ts";
 import {
-  SignUpCardError,
   type SignUpCardRepository,
   type SignUpCardRow,
 } from "../repositories/sign-up-card.repository.ts";

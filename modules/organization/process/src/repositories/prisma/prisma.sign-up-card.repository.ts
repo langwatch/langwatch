@@ -1,4 +1,5 @@
 import type { SignUpCardEventRecordedData } from "@langwatch/organization-contract";
+import { SignUpCardError } from "@langwatch/organization-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
@@ -16,11 +17,7 @@ import {
   erasedInboxOf,
   isRefusal,
 } from "../../rules/sign-up-card.rules.ts";
-import {
-  SignUpCardError,
-  type SignUpCardRepository,
-  type SignUpCardRow,
-} from "../sign-up-card.repository.ts";
+import { type SignUpCardRepository, type SignUpCardRow } from "../sign-up-card.repository.ts";
 import { changeErasedPost, eraseCards } from "./prisma.sign-up-card-erasure.store.ts";
 import { findUnsentEvents, mergeUnsent } from "./prisma.sign-up-card-unsent.store.ts";
 import {
