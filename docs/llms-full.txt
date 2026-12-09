@@ -6461,13 +6461,13 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `virtual_key_revoked`            | 403  | The key was revoked. Revocation is one way.                                                                                                                                                                                                                                                                          | Mint a new key.                                                                                 |
 | `virtual_key_disabled`           | 403  | The key was disabled. The secret is intact.                                                                                                                                                                                                                                                                          | Ask an administrator to enable it.                                                              |
 | `virtual_key_expired`            | 403  | The key's expiration date has passed.                                                                                                                                                                                                                                                                                | Extend the expiration date, or create a new key.                                                |
-| `budget_exceeded`                | 402  | A budget that applies to this request is over its limit. On [System One](/ai-gateway/api/systemone) with a LangWatch API key, also when the organization used its free LangWatch models allowance.                                                                                                                   | Raise the limit named in `meta`, or wait for the window to roll over.                           |
+| `budget_exceeded`                | 402  | A budget that applies to this request is over its limit. On [System One](/ai-gateway/api/systemone) with a LangWatch API key, also when the organization used its free LangWatch models allowance.                                                                                                                   | Raise the limit named in `meta`, or wait for the window to roll over. The free allowance is lifetime, so for it upgrade the organization.                           |
 | `rate_limited`                   | 429  | The key is over its requests-per-minute or requests-per-day ceiling. On System One with a LangWatch API key, also when LangWatch models are busy.                                                                                                                                                                    | Back off and retry.                                                                             |
 | `realtime_session_limit`         | 429  | The key already holds its maximum of open realtime voice sessions.                                                                                                                                                                                                                                                   | Retry when a call ends.                                                                         |
 | `guardrail_blocked`              | 403  | A pre-call or post-call guardrail returned `block`.                                                                                                                                                                                                                                                                  | Change the content, or change the guardrail on the key.                                         |
 | `guardrail_upstream_unavailable` | 503  | A guardrail evaluator could not be reached, and the key fails closed.                                                                                                                                                                                                                                                | Retry, or set the key's guardrails to fail open.                                                |
 | `policy_violation`               | 403  | The request content matched a deny rule in the key's policy rules.                                                                                                                                                                                                                                                   | Change the request, or change the policy rule.                                                  |
-| `model_not_allowed`              | 400  | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain. Also: a virtual key names a [LangWatch model](/ai-gateway/api/models#langwatch-models) or calls `/v1/pii/*`, or a LangWatch API key names any other model or calls any other route. | Send a model the key allows, or widen the key.                                                  |
+| `model_not_allowed`              | 400  | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain. Also: a virtual key names a [LangWatch model](/ai-gateway/api/models#langwatch-models) or calls `/v1/pii/*`, or a LangWatch API key names a model that is not a LangWatch model on a chat or decisions call, or calls any route other than its own (naming a LangWatch model on chat completions answers `operation_unsupported`). | Send a model the key allows, or widen the key.                                                  |
 | `operation_unsupported`          | 400  | A LangWatch model was named on a route that does not answer it, such as chat completions, or a System One call asked to stream.                                                                                                                                                                                      | Call `/v1/systemone` or `/v1/pii/*` without `stream`.                                           |
 | `invalid_request`                | 400  | A [System One](/ai-gateway/api/systemone) or [PII](/ai-gateway/api/pii) body is missing a field or breaks a rule, named in `message`.                                                                                                                                                                                | Fix the field, and send the request again.                                                      |
 | `pii_price_not_accepted`         | 403  | No organization admin has accepted the PII Redaction 1 price, so [PII](/ai-gateway/api/pii) calls are refused and not charged.                                                                                                                                                                                       | Ask an organization admin to accept the price.                                                  |
@@ -7530,7 +7530,7 @@ curl https://gateway.langwatch.ai/v1/models \
 | `langwatch/evals-preview`   | [System One](/ai-gateway/api/systemone)      | On average 0.13 per 1M input and 0.65 per 1M output tokens.  |
 | `langwatch/pii-redaction-1` | [PII detect and redact](/ai-gateway/api/pii) | 0.50 per 1M characters.                                      |
 
-Instant and PII Redaction 1 are charged exactly their listed price. Evals sends each question to an LLM judge, and each call is charged from what its judge calls cost; the listed price is the average of those charges, so one call can cost more or less than it. Every answer carries its own charge in `usage.cost_usd`.
+PII Redaction 1 is charged exactly its listed price, except where it is included for your organization or self-hosted, where `usage.cost_usd` is `0`. Instant is charged its rate of 0.042 per 1M input tokens plus a 30% markup (0.0546), which the table rounds to 0.055. Evals sends each question to an LLM judge, and each call is charged from what its judge calls cost; the listed price is the average of those charges, so one call can cost more or less than it. Every answer carries its own charge in `usage.cost_usd`.
 
 The `pricing` object holds only the prices its unit has, and an explicit `0` stays in it:
 
@@ -7619,8 +7619,8 @@ curl https://gateway.langwatch.ai/v1/pii/redact \
 
 | Field      | Required | What it is                                                                                            |
 | ---------- | -------- | ----------------------------------------------------------------------------------------------------- |
-| `text`     | yes      | The text to check. Not empty, and at most 8,000 characters.                                           |
-| `entities` | no       | The entity types to look for, for example `["PERSON", "EMAIL_ADDRESS"]`. Absent, the model's own set. |
+| `text`     | yes      | The text to check. Not empty, and at most 8,000 characters, counted as UTF-16 code units (an emoji outside the basic plane counts as two).                                           |
+| `entities` | no       | The entity types to look for, for example `["PERSON", "EMAIL_ADDRESS"]`. Absent, the strict set of entity types, which includes `PERSON` and `LOCATION`. |
 
 ## Response
 
@@ -7655,8 +7655,8 @@ Redact:
 | ------------------ | ------------------------------------------------------------------------------------------------- |
 | `text`             | Redact only. The text with each finding replaced by its type marker, such as `<PERSON>`.          |
 | `entities[].type`  | The kind of personal data found.                                                                  |
-| `entities[].start` | Where it starts in the text you sent, counted in characters from 0.                               |
-| `entities[].end`   | Where it ends, exclusive: `text.slice(start, end)` is the finding.                                |
+| `entities[].start` | Where it starts, counted in Unicode code points from 0, in the text with its leading whitespace removed. Leading whitespace is not counted.                               |
+| `entities[].end`   | Where it ends, exclusive, counted the same way. In JavaScript use `Array.from(text.trimStart()).slice(start, end).join("")`, as `String.slice` counts UTF-16 units.                                |
 | `entities[].score` | The model's confidence, from 0 to 1.                                                              |
 | `usage.characters` | The characters charged: the whole text, found data or not.                                        |
 | `usage.cost_usd`   | What this call was charged, in US dollars. `0` where the model is included for your organization. |
@@ -7682,7 +7682,7 @@ A refusal is not charged, and neither is a call the model failed on, timed out o
 | `invalid_request`            | 400  | The body has no `text`, or `entities` is not a list of names.                                                          |
 | `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent.                                                                     |
 | `pii_price_not_accepted`     | 403  | No organization admin has accepted the PII Redaction 1 price.                                                          |
-| `payload_too_large`          | 413  | The text is over 8,000 characters, or the body is over 2 MiB. Split the text across calls.                             |
+| `payload_too_large`          | 413  | The text is over 8,000 UTF-16 code units, or the body is over 2 MiB. Split the text across calls.                             |
 | `hosted_service_unavailable` | 503  | The PII model failed, timed out, answered unreadably or is off for the organization. Read the message before retrying. |
 
 Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
@@ -8245,8 +8245,8 @@ Each question has an `id` of your choice, a `kind` and the `question` itself:
 | `kind`     | Extra fields                                      | The verdict carries                                                                                              |
 | ---------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `yes_no`   | none                                              | `probability`: the probability of yes, from 0 to 1.                                                              |
-| `score`    | `min` and `max`, both required, `min` below `max` | `score`: the probability-weighted mean between `min` and `max`. `spread`, when present: how unsure the score is. |
-| `category` | `categories`: at least two names                  | `label`: the most likely category. `probabilities`: every category's probability, summing to 1.                  |
+| `score`    | `min` and `max`, both required, `min` below `max` | `score`: the rating between `min` and `max`: the probability-weighted mean when the model answers with a distribution, otherwise its answer as returned. `spread`, when present: how unsure the score is. |
+| `category` | `categories`: at least two names                  | `label`: the most likely category. `probabilities`, when the model gives a distribution: every category's probability, summing to 1. It can be absent.                  |
 
 ### Response
 
@@ -8272,7 +8272,7 @@ X-Langwatch-Route: decision
 }
 ```
 
-`verdicts` holds one entry per question, in the order asked, each with the question's `id`. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars.
+`verdicts` holds an entry for each question the model answered, in the order asked, each with the question's `id`. A question the model left unanswered has no entry and the call is still `200`, so match verdicts to questions by `id` and do not index by position. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars.
 
 `X-Langwatch-Route` says which model answered: `decision` for Instant, `llm` for Evals, which asks an LLM judge each question on its own.
 
