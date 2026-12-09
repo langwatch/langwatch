@@ -78,7 +78,6 @@ function lambdaEngine(sent: EngineRequest[]) {
   return HttpWorkflowNlpRuntimeAdapter.onProjectFunctions({
     functions: { arnFor: async () => "arn:aws:lambda:eu-west-1:000000000000:function:nlp" },
     lambda,
-    internalSecret: "internal",
   });
 }
 

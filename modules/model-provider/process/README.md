@@ -6,7 +6,7 @@ The server half of [model-provider](../README.md). Model providers: the provider
 
 ## Installation
 
-`defineProcessModule("model-provider").withRepositories(modelProviderRepositories).withChannels(modelProviderChannels).withApi(ModelProviderModule).withTransports(modelProviderRest, modelDefaultsRest, playgroundRest, modelProviderTrpcTransport, llmModelCostTrpcTransport, translateTrpcTransport).withEventing(modelProviderPlatformSpendEventing).provideMiddlewareContext(…).withTasks(…).withMigrations(…)`, `src/model-provider.module.ts:31`.
+`defineProcessModule("model-provider").withRepositories(modelProviderRepositories).withChannels(modelProviderChannels).withApi(ModelProviderModule).withTransports(modelProviderRest, modelDefaultsRest, playgroundRest, modelProviderTrpcTransport, llmModelCostTrpcTransport, translateTrpcTransport, privateModelEndpointTrpcTransport).withEventing(modelProviderPlatformSpendEventing).provideMiddlewareContext(…).withTasks(…).withMigrations(…)`, `src/model-provider.module.ts:32`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable model-provider operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/model-provider.api.ts:225`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/model-provider.api.ts:245`; nothing else in this package is public.
 
 #### `estimateCost`
 
@@ -416,6 +416,86 @@ Names the window the organization's minted managed sessions belong to, so the ga
 
 ```typescript
 getGatewayKeysEpoch(input: { organizationId: string }): string;
+```
+
+#### `privateEndpointBindingsForOrganization`
+
+The organization's hostname bindings in the wire shape nlpgo and the gateway read; empty when it has none. Only model calls send these: never HTTP blocks, webhooks or agent targets.
+
+```typescript
+privateEndpointBindingsForOrganization(input: { organizationId: string; }): Promise<PrivateEndpointBindingWire[]>;
+```
+
+#### `privateEndpointBindingsForProject`
+
+The same, for the organization a project belongs to; empty for an unknown project.
+
+```typescript
+privateEndpointBindingsForProject(input: { projectId: string; }): Promise<PrivateEndpointBindingWire[]>;
+```
+
+#### `privateEndpointsHeadersForProject`
+
+The headers that carry a project's bindings to nlpgo (ADR-203): the organization's bindings, signed for this project, and the project id. Spread them into the request's headers. Empty when nothing is bound or no signing key is set. Valid for `ttlSeconds` (default 15 minutes).
+
+```typescript
+privateEndpointsHeadersForProject(input: { projectId: string; ttlSeconds?: number | undefined; }): Promise<PrivateEndpointsHeaders>;
+```
+
+#### `listPrivateEndpointsForOrganization`
+
+The organization's endpoints and bound hostnames, never their addresses.
+
+```typescript
+listPrivateEndpointsForOrganization(input: { organizationId: string; }): Promise<OrganizationPrivateModelEndpoint[]>;
+```
+
+#### `bindPrivateEndpointHostname`
+
+Binds a hostname to one of the organization's own endpoints; another's is not found.
+
+```typescript
+bindPrivateEndpointHostname(input: PrivateModelEndpointBindInput, by: ModelProviderCaller): Promise<PrivateModelEndpointBinding>;
+```
+
+#### `rebindPrivateEndpointHostname`
+
+```typescript
+rebindPrivateEndpointHostname(input: PrivateModelEndpointRebindInput): Promise<PrivateModelEndpointBinding>;
+```
+
+#### `unbindPrivateEndpointHostname`
+
+```typescript
+unbindPrivateEndpointHostname(input: PrivateModelEndpointUnbindInput): Promise<void>;
+```
+
+#### `listPrivateEndpointsForStaff`
+
+Ops: one organization's endpoints with their addresses.
+
+```typescript
+listPrivateEndpointsForStaff(input: { organizationId: string; }): Promise<StaffPrivateModelEndpoint[]>;
+```
+
+#### `registerPrivateEndpoint`
+
+```typescript
+registerPrivateEndpoint(input: PrivateModelEndpointRegisterInput, by: ModelProviderCaller): Promise<StaffPrivateModelEndpoint>;
+```
+
+#### `updatePrivateEndpoint`
+
+```typescript
+updatePrivateEndpoint(input: PrivateModelEndpointUpdateInput): Promise<StaffPrivateModelEndpoint>;
+```
+
+#### `removePrivateEndpoint`
+
+Removes the endpoint and every binding to it.
+
+```typescript
+removePrivateEndpoint(input: PrivateModelEndpointRemoveInput): Promise<void>;
 ```
 
 ## REST transport
@@ -1076,8 +1156,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                         | Environment variable                           | Declared at                                   |
 | ------ | -------------------------------------------- | ---------------------------------------------- | --------------------------------------------- |
-| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:299`           |
-| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:300`           |
+| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:321`           |
+| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:322`           |
 | config | `blockLocalHttpCalls`                        | `BLOCK_LOCAL_HTTP_CALLS`                       | `../contract/src/model-provider.config.ts:31` |
 | config | `allowedProxyHosts`                          | `ALLOWED_PROXY_HOSTS`                          | `../contract/src/model-provider.config.ts:32` |
 | config | `defaultModel`                               | `LANGWATCH_DEFAULT_MODEL`                      | `../contract/src/model-provider.config.ts:33` |

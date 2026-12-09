@@ -87,6 +87,7 @@ describe("given a deployment that fronts the studio engine with a Lambda fleet",
         codeBlockTimeoutRawValue: undefined,
         stagingThresholdBytesRawValue: undefined,
         stagingTtlSecondsRawValue: undefined,
+        egress: { blockLocal: false, allowedHosts: [], environment: undefined },
       });
       const withKey = buildStudioLambdaConfig({
         fields: FIELDS,
@@ -94,6 +95,7 @@ describe("given a deployment that fronts the studio engine with a Lambda fleet",
         codeBlockTimeoutRawValue: undefined,
         stagingThresholdBytesRawValue: undefined,
         stagingTtlSecondsRawValue: undefined,
+        egress: { blockLocal: false, allowedHosts: [], environment: undefined },
         privateEndpointsVerifyKey: " nlpgo-verify-key ",
       });
 

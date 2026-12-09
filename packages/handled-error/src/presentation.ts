@@ -5185,6 +5185,20 @@ const presentations = {
       return `${subject} no longer in this organization, so it cannot be put in a department. Reload and try again.`;
     },
   },
+  private_model_endpoint_not_found: {
+    // Also the answer for another organization's endpoint or binding: the copy must not say
+    // whether one exists elsewhere.
+    title: "Private endpoint not found",
+    describe: () =>
+      "It may have been removed, or it isn't available in this organization. Reload to see the current list.",
+  },
+  private_model_endpoints_unavailable: {
+    // fault: platform. The organization bound private endpoints, but the deployment cannot sign
+    // them for the engine, so the call is refused instead of going out over public DNS.
+    title: "Your private endpoints can't be reached right now",
+    describe: () =>
+      "Nothing was sent. An administrator has to finish setting up private endpoints on this deployment.",
+  },
   private_dataplane_unavailable: {
     // fault: platform. The organization keeps its data on its own servers and this
     // deployment cannot reach them; nothing is served from the shared ones instead.
