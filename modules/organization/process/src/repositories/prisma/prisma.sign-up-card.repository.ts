@@ -11,6 +11,7 @@ import {
 import type { SignUpCardDetails, SignUpCardState } from "../../rules/sign-up-card-state.rules.ts";
 import {
   addressMarkerOf,
+  claimDetailsKeyOf,
   detailsAfter,
   erasedInboxOf,
   isRefusal,
@@ -80,6 +81,36 @@ async function mergeDetails({
   return count === 1 ? "kept" : "lost";
 }
 
+/**
+ * Every account on the inbox is linked, with its address, in the claim's own transaction: erasing
+ * another account finds the card and keeps it live for this one (ADR-228 v4).
+ */
+async function linkClaim({
+  transaction,
+  inbox,
+  userId,
+  email,
+}: {
+  transaction: Pick<PrismaClient, "signUpCard">;
+  inbox: string;
+  userId: string;
+  email: string;
+}): Promise<void> {
+  const card = await transaction.signUpCard.findFirst({ where: { inbox, erasedAt: null } });
+  if (!card) return;
+  const details = detailsSchema.parse(card.details ?? {});
+  const key = claimDetailsKeyOf({ userId });
+  const linked = card.userIds.includes(userId);
+  if (linked && details[key]) return;
+  await transaction.signUpCard.update({
+    where: { cardKey: card.cardKey },
+    data: {
+      details: json({ ...details, [key]: details[key] ?? { email, userId } }),
+      ...(linked ? {} : { userIds: { push: userId } }),
+    },
+  });
+}
+
 export class PrismaSignUpCardRepository
   extends PrismaRepository.transactionalFor("SignUpCard")
   implements SignUpCardRepository
@@ -147,13 +178,7 @@ export class PrismaSignUpCardRepository
         ],
         skipDuplicates: true,
       });
-      if (userId) {
-        // Every account on the inbox is linked: erasing one finds the card (ADR-228 v4).
-        await transaction.signUpCard.updateMany({
-          where: { inbox, erasedAt: null, NOT: { userIds: { has: userId } } },
-          data: { userIds: { push: userId } },
-        });
-      }
+      if (userId) await linkClaim({ transaction, inbox, userId, email });
       await this.seams.afterInsert?.();
       return true;
     });

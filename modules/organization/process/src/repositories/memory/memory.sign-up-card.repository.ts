@@ -11,6 +11,7 @@ import { scrubAccount } from "../../rules/sign-up-card-scrub.rules.ts";
 import type { SignUpCardDetails, SignUpCardState } from "../../rules/sign-up-card-state.rules.ts";
 import {
   addressMarkerOf,
+  claimDetailsKeyOf,
   detailsAfter,
   erasedInboxOf,
   isRefusal,
@@ -64,17 +65,22 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     const tombstoned = rows.some((row) => tombs.includes(row.inbox));
     if (tombstoned) return [];
     if (userId !== null && refusesAccount({ rows: this.rows, userId })) return [];
-    const kept = rows.find((row) => row.inbox === inbox);
-    if (kept) {
-      this.rows.set(kept.cardKey, { ...kept, userIds: linked({ userIds: kept.userIds, userId }) });
-      return [kept.cardKey];
-    }
-    this.rows.set(newCardKey, {
+    const row = rows.find((one) => one.inbox === inbox) ?? {
       ...blankRow({ cardKey: newCardKey, inbox, at }),
       email,
-      userIds: linked({ userIds: [], userId }),
+    };
+    // The account's address with its link, in one write: erasing another account keeps the card.
+    const claimKey = userId === null ? null : claimDetailsKeyOf({ userId });
+    const details =
+      claimKey === null || row.details[claimKey]
+        ? row.details
+        : { ...row.details, [claimKey]: { email, userId: userId! } };
+    this.rows.set(row.cardKey, {
+      ...row,
+      details,
+      userIds: linked({ userIds: row.userIds, userId }),
     });
-    return [newCardKey];
+    return [row.cardKey];
   }
 
   async keepDetails({

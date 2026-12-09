@@ -38,6 +38,14 @@ export function erasedInboxOf({ inbox }: { inbox: string }): string {
   return `erased:${createHash("sha256").update(inbox).digest("hex")}`;
 }
 
+/**
+ * Where a claim keeps the claiming account's address, with the link in one write: erasing another
+ * account on the card finds it, so the card stays live for this one (ADR-228 v4).
+ */
+export function claimDetailsKeyOf({ userId }: { userId: string }): string {
+  return `claim:${hashedKey("claim", userId)}`;
+}
+
 /** The marker inbox of an address erased off a card that lives on: refuses exactly that address. */
 export function addressMarkerOf({ email }: { email: string }): string {
   return `address:${email.trim().toLowerCase()}`;

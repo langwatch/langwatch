@@ -192,6 +192,38 @@ export function sharedInboxContract({
   });
 
   /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+  it("keeps the card for an account that only claimed it when the other account is erased", async () => {
+    const owner = `user_keep1_${scope}`;
+    const claimer = `user_keep2_${scope}`;
+    const inbox = `keep-${scope}@acme.example`;
+    const claimerEmail = `keep-qa-${scope}@acme.example`;
+    const claim = ({ userId, email }: { userId: string; email: string }) =>
+      repository.claimCard({ inbox, userId, email, newCardKey: keyOf("keep"), at: START });
+    const [cardKey] = await claim({ userId: owner, email: inbox });
+    await repository.keepDetails({
+      cardKey: cardKey!,
+      eventKey: "k1",
+      details: { email: inbox, userId: owner },
+    });
+    // The claimer's own details have not landed yet when the owner is erased.
+    await claim({ userId: claimer, email: claimerEmail });
+    await expect(
+      repository.eraseForPerson({
+        userId: owner,
+        inboxes: [],
+        emails: [inbox],
+        newCardKeys: () => keyOf(`k${nanoid(4).toLowerCase()}`),
+        scrubbedEventOf,
+        at: START.add({ minutes: 940 }),
+      }),
+    ).resolves.toEqual({ erased: 0, scrubbedCardKeys: [cardKey] });
+    const [kept] = await repository.findCard({ cardKey: cardKey! });
+    expect(kept).toMatchObject({ erased: false, email: claimerEmail, userIds: [claimer] });
+    expect(JSON.stringify(kept)).not.toContain(owner);
+    await expect(claim({ userId: claimer, email: claimerEmail })).resolves.toEqual([cardKey]);
+  });
+
+  /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
   it("refuses only the erased account when a shared card is tombstoned whole", async () => {
     const first = `user_whole1_${scope}`;
     const second = `user_whole2_${scope}`;
@@ -256,16 +288,11 @@ export function sharedInboxContract({
     const second = `user_index2_${scope}`;
     const inbox = `index-${scope}@acme.example`;
     const secondEmail = `index-qa-${scope}@acme.example`;
-    const claim = (userId: string) =>
-      repository.claimCard({
-        inbox,
-        userId,
-        email: inbox,
-        newCardKey: keyOf("index"),
-        at: START,
-      });
-    const [cardKey] = await claim(first);
-    await claim(second);
+    // Each account claims with its own address, as a request does.
+    const claim = (userId: string, email: string) =>
+      repository.claimCard({ inbox, userId, email, newCardKey: keyOf("index"), at: START });
+    const [cardKey] = await claim(first, inbox);
+    await claim(second, secondEmail);
     await repository.keepDetails({
       cardKey: cardKey!,
       eventKey: "i1",
