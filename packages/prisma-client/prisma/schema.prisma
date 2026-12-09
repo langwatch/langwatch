@@ -2591,6 +2591,22 @@ model DashboardSidebarOrder {
   @@unique([userId, organizationId, homeProduct])
 }
 
+/// One member's own placement of a board in a product sidebar, over its shared home (ADR-003).
+model DashboardSidebarPlacement {
+  id             String   @id @default(nanoid())
+  userId         String
+  organizationId String
+  /// The sidebar the placement is in: llm-ops or me (Coding agents).
+  homeProduct    String
+  dashboardId    String
+  /// "added" lists the board there for the member; "removed" leaves it out. The last write wins.
+  placement      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@unique([userId, organizationId, homeProduct, dashboardId], map: "DashboardSidebarPlacement_member_board_key")
+}
+
 /// A Dashboards v2 board, apart from the Analytics Reports boards in Dashboard. Boards
 /// made before the split were copied here with their ids, so stars and insight
 /// pointers still name them. No relation, per the database rule.
@@ -2617,6 +2633,9 @@ model DashboardsV2 {
   /// Deprecated: unused since each widget query names its own sources (dashboards-v2 AC200,
   /// 2026-10-28); dropped in a later migration, once no serving release reads it.
   excludedOrigins Json?
+  /// Where every widget reads (ADR-003, decision 5): a project, a member's coding agents,
+  /// Gateway or Governance, as JSON; null on a board whose Data from was never picked.
+  dataFrom        Json?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @default(now()) @updatedAt
 

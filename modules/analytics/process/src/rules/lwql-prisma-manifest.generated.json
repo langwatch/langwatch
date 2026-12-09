@@ -9617,6 +9617,88 @@
       ]
     },
     {
+      "name": "DashboardSidebarPlacement",
+      "tableName": "DashboardSidebarPlacement",
+      "documentation": "One member's own placement of a board in a product sidebar, over its shared home (ADR-003).",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "userId",
+          "columnName": "userId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "homeProduct",
+          "columnName": "homeProduct",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The sidebar the placement is in: llm-ops or me (Coding agents)."
+        },
+        {
+          "name": "dashboardId",
+          "columnName": "dashboardId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "placement",
+          "columnName": "placement",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "\"added\" lists the board there for the member; \"removed\" leaves it out. The last write wins."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "DashboardsV2",
       "tableName": "DashboardsV2",
       "documentation": "A Dashboards v2 board, apart from the Analytics Reports boards in Dashboard. Boards\nmade before the split were copied here with their ids, so stars and insight\npointers still name them. No relation, per the database rule.",
@@ -9713,6 +9795,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": "Deprecated: unused since each widget query names its own sources (dashboards-v2 AC200,\n2026-10-28); dropped in a later migration, once no serving release reads it."
+        },
+        {
+          "name": "dataFrom",
+          "columnName": "dataFrom",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Where every widget reads (ADR-003, decision 5): a project, a member's coding agents,\nGateway or Governance, as JSON; null on a board whose Data from was never picked."
         },
         {
           "name": "createdAt",
