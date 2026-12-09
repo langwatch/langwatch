@@ -40,7 +40,13 @@ afterAll(async () => {
   if (!connection) return;
   try {
     await connection.client.signUpCard.deleteMany({
-      where: { email: { contains: `-${namespace}-` } },
+      where: {
+        OR: [
+          { email: { contains: `-${namespace}-` } },
+          { inbox: { contains: `-${namespace}-` } },
+          { userId: { contains: `-${namespace}-` } },
+        ],
+      },
     });
   } finally {
     await PrismaShutdownService.create().shutdown(connection);

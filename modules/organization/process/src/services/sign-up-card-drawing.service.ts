@@ -256,15 +256,19 @@ export class SignUpCardDrawingService {
     pending: string | null;
   }): Promise<boolean> {
     if (await this.#save({ row: run.row, ...save })) return true;
-    // Each one tried even when another fails: once erased, no later run comes back for them.
+    // Each one tried even when another fails; a failure fails the run so its retry cleans up.
+    let failed = 0;
     for (const ref of run.wrote.toReversed()) {
       await run.channel.remove({ ref }).catch((error: unknown) => {
+        failed++;
         this.deps.logger.error(
           { error },
           "A sign-up card message of an erased card was not removed",
         );
       });
     }
+    if (failed > 0)
+      throw new Error(`${failed} message(s) of an erased sign-up card were not removed`);
     this.deps.logger.warn(
       { removed: run.wrote.length },
       "A sign-up card was erased while its lane drew it; what it posted was removed",

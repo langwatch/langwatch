@@ -57,7 +57,15 @@ export const signUpCardStateSchema = z.object({
   /** When and how strongly the shown decision was made, so any order picks the same one. */
   decidedAt: z.object({ at: z.number(), rank: z.number(), key: z.string().optional() }).nullable(),
   doors: z.array(z.object({ door: signUpCardDoorSchema, at: z.number() })),
-  company: z.object({ name: z.string(), seriesCount: z.number().int(), at: z.number() }).nullable(),
+  company: z
+    .object({
+      name: z.string(),
+      seriesCount: z.number().int(),
+      at: z.number(),
+      /** When the shown series count was measured, so the latest count wins in any order. */
+      countAt: z.number().optional(),
+    })
+    .nullable(),
   userId: z.string().nullable(),
   lines: z.array(z.object({ key: z.string(), at: z.number(), words: z.string() })),
   appliedKeys: z.array(z.string()),
@@ -283,15 +291,28 @@ function companyAfter({
   const name = event.details.companyName ?? event.details.organisationName;
   const at = event.occurredAt;
   if (!name) return before.company;
-  // A series count belongs to the company it was measured for, whatever the arrival order.
+  // A series count belongs to the company it was measured for; the latest measured one wins.
   const same = before.company?.name === name ? before.company : null;
+  const count = countAfter({ same, event });
   if (before.company !== null && at < before.company.at) {
-    const count = event.companySeriesCount;
-    return same && count !== undefined && same.seriesCount === 0
-      ? { ...same, seriesCount: count }
-      : before.company;
+    return same ? { ...same, ...count } : before.company;
   }
-  return { name, seriesCount: event.companySeriesCount ?? same?.seriesCount ?? 0, at };
+  return { name, at, ...count };
+}
+
+function countAfter({
+  same,
+  event,
+}: {
+  same: SignUpCardState["company"];
+  event: SignUpCardEvent;
+}): { seriesCount: number; countAt?: number } {
+  const measured = event.companySeriesCount;
+  const keptAt = same?.countAt ?? (same && same.seriesCount > 0 ? same.at : undefined);
+  if (measured !== undefined && (keptAt === undefined || event.occurredAt >= keptAt)) {
+    return { seriesCount: measured, countAt: event.occurredAt };
+  }
+  return same ? { seriesCount: same.seriesCount, countAt: same.countAt } : { seriesCount: 0 };
 }
 
 /** Folds one event; a key already folded changes nothing. */

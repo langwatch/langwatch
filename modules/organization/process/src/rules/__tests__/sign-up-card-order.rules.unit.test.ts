@@ -195,4 +195,32 @@ describe("applyCardEvent in any order", () => {
       expect(cardNoticeProps({ state: fold(order)!, appUrl: APP }).verdict).toBe("switched_off");
     }
   });
+
+  /** @scenario "Events in any order leave the same card" */
+  it("keeps the latest measured series count for one company, in every order", () => {
+    const count = (eventKey: string, occurredAt: number, companySeriesCount: number) =>
+      event({
+        eventKey,
+        kind: "company",
+        occurredAt,
+        decision: "unsure",
+        decidedBy: "series",
+        underReview: true,
+        companySeriesCount,
+        details: { email: JORDAN, companyName: "acme52116" },
+      });
+    const org = event({
+      eventKey: "organisation:same",
+      kind: "organisation",
+      occurredAt: T0 + 3_000,
+      details: { email: JORDAN, companyName: "acme52116" },
+    });
+    for (const order of permutations([
+      count("company:1", T0 + 1_000, 1),
+      org,
+      count("company:2", T0 + 2_000, 2),
+    ])) {
+      expect(cardNoticeProps({ state: fold(order)!, appUrl: APP }).company?.seriesCount).toBe(2);
+    }
+  });
 });

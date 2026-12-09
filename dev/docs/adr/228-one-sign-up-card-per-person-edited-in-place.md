@@ -351,3 +351,8 @@ model SignUpCard {
   A series count stays with the company it was measured for; a company refusal in watch reads Would be
   refused. Screening keeps a social door's provider on the card before it publishes its fact. An SSO
   sign-in waits at most 3 seconds for its join fact. The memory twins honour the search window.
+- v4 seventh CodeRabbit round (2026-12-09, judge_vendor: none): the series count keeps its own
+  measured time, so the latest count for the same company wins in any order. A lane that cannot take
+  back an erased card's post now fails after trying every removal, so its retry deletes the rest through
+  `erasedPost`. Unchanged on purpose: erasure deletes the row and stops every later post; a card already
+  in Slack before the erasure stays there; the spec's erasure scenario asks that the row is gone.

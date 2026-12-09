@@ -25,6 +25,8 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   afterNextPost: (() => Promise<void>) | null = null;
   /** Set, the next card post fails once, as Slack would in a blip. */
   failNextPost = false;
+  /** Set, the next removal fails once. */
+  failNextRemove = false;
   #ts = 0;
 
   private constructor(
@@ -80,6 +82,10 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
 
   async remove({ ref }: { ref: SignUpCardMessageRef }): Promise<void> {
     this.#up();
+    if (this.failNextRemove) {
+      this.failNextRemove = false;
+      throw new Error("slack down");
+    }
     this.deleteMessage({ ts: ref.ts });
     for (const posted of this.posted) {
       posted.lines = posted.lines.filter((line) => line.ts !== ref.ts);
