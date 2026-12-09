@@ -77,7 +77,7 @@ Redact:
 | ------------------ | ------------------------------------------------------------------------------------------------- |
 | `text`             | Redact only. The text with each finding replaced by its type marker, such as `<PERSON>`.          |
 | `entities[].type`  | The kind of personal data found.                                                                  |
-| `entities[].start` | Where it starts, counted in Unicode code points from 0, in the text with its leading whitespace removed. Leading whitespace is not counted. If your text is itself valid JSON, escapes such as `\n` are unfolded before detection, so offsets then index the unfolded text and do not apply to yours directly.                               |
+| `entities[].start` | Where it starts, counted in Unicode code points from 0, in the text with its leading whitespace removed. Leading whitespace is not counted. If your text is itself valid JSON, the two-character escapes `\n`, `\t` and `\r` are unfolded before detection (other escapes, such as `\u000a`, are not), so offsets then index the unfolded text and do not apply to yours directly.                               |
 | `entities[].end`   | Where it ends, exclusive, counted the same way. In JavaScript, remove the leading whitespace as Python does (it includes U+0085, which `trimStart` keeps), then `Array.from(trimmed).slice(start, end).join("")`, as `String.slice` counts UTF-16 units.                                |
 | `entities[].score` | The model's confidence, from 0 to 1.                                                              |
 | `usage.characters` | The characters charged: the whole text, found data or not.                                        |
