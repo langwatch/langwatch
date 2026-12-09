@@ -21,6 +21,7 @@ assert litellm.completion is not litellm_patch.originals["completion"]
 """
 
 
+# @scenario "litellm is patched whenever it loads"
 def test_litellm_loaded_after_the_server_gets_its_timeout_and_patch():
     result = subprocess.run(
         [sys.executable, "-c", textwrap.dedent(SERVER_THEN_LITELLM)],

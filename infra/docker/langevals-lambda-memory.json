@@ -1,10 +1,10 @@
 {
   "$comment": "The memory, in MB, each evaluator's AWS Lambda function is given. langevals-ci starts every evaluator image under exactly this much (go run ./cmd/lambdaboot) and fails when start-up leaves less than a sixth free. Raise the function's memory in the deployment first, then the number here. Spec: specs/setup/langevals-lambda-memory.feature",
   "evaluators": {
-    "azure": 512,
+    "azure": 256,
     "langevals": 768,
     "lingua": 2560,
-    "openai": 512,
+    "openai": 256,
     "presidio": 3008,
     "ragas": 1024,
     "topic_clustering": 3072

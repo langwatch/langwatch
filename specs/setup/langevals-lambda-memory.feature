@@ -14,6 +14,8 @@ Feature: Every evaluator Lambda image starts within the memory its function is g
 
   # Bound by Go tests in tools/lambdaboot and tools/ciguard (lambdamemory_test.go);
   # langevals-ci.yml runs go run ./cmd/lambdaboot on every evaluator image it builds.
+  # The litellm rule is bound by services/langevals tests (test_litellm_loads_on_demand.py,
+  # test_server_litellm_settings_on_demand.py).
 
   Rule: An image starts in its budget with room to spare
 
@@ -53,3 +55,27 @@ Feature: Every evaluator Lambda image starts within the memory its function is g
       When the budgets are read
       Then each of them has a budget of at least 128 MB, and no budget names an evaluator that is not built
       And langevals-ci starts every evaluator that has a budget
+
+  Rule: Only an evaluator that calls litellm pays for loading it
+
+    litellm takes about 250 MB at import. The openai and azure evaluators call their
+    providers' own SDKs, so loading litellm for them only spends memory.
+
+    @unit
+    Scenario: An evaluator that never calls litellm starts without loading it
+      Given an evaluator built only on the LangEvals evaluator base
+      When the evaluator base is imported
+      Then litellm is not loaded
+
+    @unit
+    Scenario: litellm is patched whenever it loads
+      Given the LangEvals evaluator base or server is loaded
+      When litellm is imported before it, after it, or by a token count
+      Then litellm carries the LangEvals patches and the server's call timeout
+
+    @unit
+    Scenario: The retry rules for litellm errors hold once litellm loads
+      Given litellm is loaded
+      When a judge call fails with a rate limit or a bad request
+      Then a fast rate limit earns one more attempt and a bad request earns none
+      And a failure before litellm loads earns no extra attempt

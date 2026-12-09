@@ -31,6 +31,7 @@ def run_fresh(*parts: str) -> None:
     assert result.returncode == 0, result.stderr[-4000:]
 
 
+# @scenario "An evaluator that never calls litellm starts without loading it"
 def test_the_evaluator_base_loads_without_litellm():
     run_fresh(
         """
@@ -45,6 +46,7 @@ def test_the_evaluator_base_loads_without_litellm():
     )
 
 
+# @scenario "litellm is patched whenever it loads"
 def test_litellm_imported_after_the_evaluator_base_is_patched():
     run_fresh(
         """
@@ -55,6 +57,7 @@ def test_litellm_imported_after_the_evaluator_base_is_patched():
     )
 
 
+# @scenario "litellm is patched whenever it loads"
 def test_litellm_imported_before_the_evaluator_base_is_patched():
     run_fresh(
         """
@@ -65,6 +68,7 @@ def test_litellm_imported_before_the_evaluator_base_is_patched():
     )
 
 
+# @scenario "litellm is patched whenever it loads"
 def test_litellm_loaded_by_a_token_count_is_patched():
     run_fresh(
         """
@@ -79,6 +83,7 @@ def test_litellm_loaded_by_a_token_count_is_patched():
     )
 
 
+# @scenario "The retry rules for litellm errors hold once litellm loads"
 def test_a_failure_before_litellm_loads_earns_no_extra_attempt():
     run_fresh(
         """
@@ -100,6 +105,7 @@ def test_a_failure_before_litellm_loads_earns_no_extra_attempt():
     )
 
 
+# @scenario "The retry rules for litellm errors hold once litellm loads"
 def test_litellm_errors_keep_their_retry_rules_once_loaded():
     run_fresh(
         """
