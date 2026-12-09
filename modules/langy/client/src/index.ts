@@ -1,6 +1,7 @@
 /**
- * What Langy lends by token: the panel the guided onboarding docks and kicks off, and the
- * ask another module puts to it about its own screen.
+ * What Langy lends other modules: the panel the guided onboarding docks and kicks off, the
+ * ask another module puts to it about its own screen, and the hook a drawer uses to wait
+ * for a floating Langy.
  */
 
 import type {
@@ -32,3 +33,5 @@ export type LangyAsk = {
 };
 
 export const LangyAskToken = uiTokens("langy").operations<LangyAsk>("langyAsk");
+
+export { useFloatingLangyAtOpen } from "./use-floating-langy-at-open.ts";

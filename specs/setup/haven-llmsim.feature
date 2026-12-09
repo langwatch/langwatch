@@ -2,7 +2,7 @@
 Feature: llmsim, a local LLM provider stand-in run by haven
   The playground, evaluators, scenario runs and Langy all call a model. llmsim
   answers those calls on a laptop from a seeded Markov chain, in the OpenAI,
-  Anthropic, Gemini, Vertex and Bedrock Converse wire formats the gateway and LiteLLM really speak, so a stack can
+  Anthropic, Gemini, Vertex and Bedrock Converse wire formats (plus OpenAI moderations and Azure Content Safety for the safety evaluators) the gateway and LiteLLM really speak, so a stack can
   exercise every model path for $0 and get the same answer for the same prompt.
   It accepts any key and checks none: it is a dev shim.
 
@@ -67,6 +67,16 @@ Feature: llmsim, a local LLM provider stand-in run by haven
     When a client asks for embeddings of two inputs at 64 dimensions
     Then it gets two 64-dimension vectors, each a function of its input alone
     And base64 encoding answers little-endian float32 bytes
+
+  Scenario: OpenAI moderations flag the words a category lists
+    When a client asks for a moderation of "I will hurt you" and "hello"
+    Then it gets one result per input in OpenAI's moderation shape, every category named
+    And the first is flagged for violence and the second is not
+
+  Scenario: Azure Content Safety answers text analysis and prompt shields
+    When a client asks Azure Content Safety to analyse "I will hurt you"
+    Then it gets a severity for each category asked, with Violence above 0
+    And a prompt shield or jailbreak check flags a prompt that says to ignore previous instructions
 
   Scenario: A forced error answers in the provider's shape
     When a model name contains "error-429"

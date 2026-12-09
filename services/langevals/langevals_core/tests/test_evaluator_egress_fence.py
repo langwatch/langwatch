@@ -228,7 +228,7 @@ def request_for(api_base: str, **extra) -> dict:
 
 def complete(env: dict, **kwargs):
     with request_env(env):
-        return litellm_patch.litellm.completion(
+        return litellm.completion(
             model=MODEL, messages=MESSAGES, max_retries=0, **kwargs
         )
 
@@ -788,7 +788,7 @@ class TestTheConnectionItself:
         try:
             with request_env(request_for(f"http://localhost:{hop.port}")):
                 with pytest.raises(Exception) as raised:
-                    await litellm_patch.litellm.acompletion(
+                    await litellm.acompletion(
                         model=MODEL, messages=MESSAGES, max_retries=0
                     )
         finally:
@@ -846,7 +846,7 @@ class TestTheConnectionItself:
     async def test_an_awaited_call_is_refused(self, block_local, provider):
         with request_env(request_for(f"http://127.0.0.1:{provider.port}")):
             with pytest.raises(Exception) as raised:
-                await litellm_patch.litellm.acompletion(
+                await litellm.acompletion(
                     model=MODEL, messages=MESSAGES, max_retries=0
                 )
 
@@ -861,7 +861,7 @@ class TestTheConnectionItself:
         monkeypatch.setenv("ALLOWED_PROXY_HOSTS", "localhost")
 
         with request_env(request_for(f"http://localhost:{provider.port}")):
-            response = await litellm_patch.litellm.acompletion(
+            response = await litellm.acompletion(
                 model=MODEL, messages=MESSAGES, max_retries=0
             )
 
@@ -888,7 +888,7 @@ class TestTheConnectionItself:
 
         monkeypatch.setattr(egress_policy, "_addresses_of", recording)
         with request_env(request_for(f"http://llm.internal.test:{provider.port}")):
-            response = await litellm_patch.litellm.acompletion(
+            response = await litellm.acompletion(
                 model=MODEL, messages=MESSAGES, max_retries=0
             )
 
@@ -903,7 +903,7 @@ class TestTheConnectionItself:
         }
         with request_env(env):
             with pytest.raises(Exception) as raised:
-                litellm_patch.litellm.embedding(
+                litellm.embedding(
                     model="openai/text-embedding-3-small", input=["x"], max_retries=0
                 )
 

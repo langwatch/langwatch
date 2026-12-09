@@ -32,7 +32,9 @@ import type {
   PiiPieceAnswerOutcome,
   PiiRedactionModelFallbackDetail,
   PiiRedactionModelFallbackReason,
+  PiiModelMetrics,
   PiiRedactionModelPressure,
+  PiiSlotWait,
 } from "../pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService, type PresidioCallsLine } from "../pii-analysis.service.ts";
 import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
@@ -51,6 +53,14 @@ export const metrics = {
   analysisObserved: () => void 0,
   analysisFinished: () => void 0,
 };
+
+/** A slot wait timer that keeps each wait in `waits`, timed by the (fake) monotonic clock. */
+export function slotWaitsInto(waits: PiiSlotWait[]): PiiModelMetrics["slotWaitStarted"] {
+  return (context) => {
+    const askedAt = performance.now();
+    return (outcome) => waits.push({ context, outcome, waitedMs: performance.now() - askedAt });
+  };
+}
 
 /** Presidio's answer for a batch of `count` texts: each one cleared to {@link PRESIDIO_MASK}. */
 export const presidioAnswer = (count: number): PiiDetectionOutcome => ({
@@ -74,6 +84,7 @@ function observations() {
     /** Each fallback's `detail` label, undefined where it has none. */
     fallbackDetails: [] as (PiiRedactionModelFallbackDetail | undefined)[],
     pressure: [] as PiiRedactionModelPressure[],
+    slotWaits: [] as PiiSlotWait[],
     usage: [] as PiiRedactionModelUsage[],
     priced: [] as PiiRedactionSpendPricedEventData[],
     contexts: [] as ModelCallContext[],
@@ -184,6 +195,7 @@ function analysisOver({
       modelRepeatsHeld: () => {},
       evaluationFailed: () => {},
       modelPressure: (kind) => seen.pressure.push(kind),
+      slotWaitStarted: slotWaitsInto(seen.slotWaits),
       modelCleared: () => {},
     },
     log: {
@@ -303,6 +315,7 @@ export function setup({
     fallbacks: seen.fallbacks,
     fallbackDetails: seen.fallbackDetails,
     pressure: seen.pressure,
+    slotWaits: seen.slotWaits,
     usage: seen.usage,
     warnings: seen.warnings,
     priced: seen.priced,

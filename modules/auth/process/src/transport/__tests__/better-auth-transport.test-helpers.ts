@@ -23,8 +23,11 @@ import {
 } from "../../channels/http/http.better-auth.channel.ts";
 import { CredentialSessionGuard } from "../../channels/http/http.credential-session-guard.channel.ts";
 import type { BetterAuthHooksRepository } from "../../repositories/better-auth-hooks.repository.ts";
+import { MemoryAuthSessionRepository } from "../../repositories/memory/memory.auth-session.repository.ts";
+import type { MemoryAuthDatabase } from "../../repositories/memory/memory.auth.database.ts";
 import { MemoryBetterAuthSecondaryStorageRepository } from "../../repositories/memory/memory.better-auth-secondary-storage.repository.ts";
 import { signInSecurityFixture } from "../../services/__tests__/sign-in-security.fixture.ts";
+import { BrowserSessionService } from "../../services/browser-session.service.ts";
 import { CredentialSignInPolicyService } from "../../services/credential-sign-in-policy.service.ts";
 
 export function deployment(
@@ -74,6 +77,8 @@ export function betterAuthTransportFor(
       beforeUserDelete: async () => undefined,
       createAccountIdentifier: async () => ({ pinned: false }),
       beforeAccountDelete: async () => undefined,
+      retireWaysInAfterAdoption: async () => ({ retired: 0, complete: true }),
+      verifyProvedAddressAfterAdoption: async () => undefined,
     } as never,
     invites: {
       applyPendingInvite: async () => ({ applied: false }),
@@ -150,4 +155,42 @@ export function recordingUsers() {
     recordCreated: async ({ id }) => void recorded.push(id),
   });
   return { users, recorded };
+}
+
+/**
+ * auth's own session revocation over the memory store Better Auth writes, with no session cache:
+ * ending a session deletes its row. Only the docs keys it would end (api-key's) are answered here.
+ */
+export function browserSessionsOver({ memory }: { memory: MemoryAuthDatabase }) {
+  return BrowserSessionService.create({
+    sessions: MemoryAuthSessionRepository.create({ memory }),
+    cache: null,
+    identityEmails: undefined,
+    users: createApiFixture<UserApi>({}, "UserApi"),
+    sessionBound: signInSecurityFixture({ now: nowInstant }).sessionBound,
+    docsKeys: { revokeDocsSessionKeys: async () => ({ revoked: true as const }) },
+    now: nowInstant,
+  });
+}
+
+/** A browser session somebody holds on the account, as Better Auth stores one. */
+export function seedLiveSession({
+  memory,
+  userId,
+}: {
+  memory: MemoryAuthDatabase;
+  userId: string;
+}): string {
+  const now = new Date();
+  const id = `session-${userId}-${memory.db.Session.length + 1}`;
+  memory.db.Session.push({
+    id,
+    userId,
+    sessionToken: `token-${userId}-${memory.db.Session.length + 1}`,
+    createdAt: now,
+    updatedAt: now,
+    lastSeenAt: now,
+    expires: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000),
+  });
+  return id;
 }

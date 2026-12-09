@@ -58,7 +58,9 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/auth-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/user-process": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
     "@trpc/server": "catalog:",
     "@types/node": "catalog:",
