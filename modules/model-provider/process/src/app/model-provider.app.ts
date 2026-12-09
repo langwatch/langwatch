@@ -139,13 +139,13 @@ import {
 } from "../features/model-cost/services/model-cost-preview.service.ts";
 import { ModelCostRegexSafetyService } from "../features/model-cost/services/model-cost-regex-safety.service.ts";
 import { ModelLimitsService } from "../features/model-cost/services/model-limits.service.ts";
+import { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
 import {
   HttpModelProviderModelListService,
   type ModelProviderModelList,
 } from "../features/served-models/services/http-model-provider-model-list.service.ts";
 import { ModelProviderModelImportService } from "../features/served-models/services/model-provider-model-import.service.ts";
 import { ModelProviderServedModelsService } from "../features/served-models/services/model-provider-served-models.service.ts";
-import { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
 import type { ModelProviderRepositories } from "../repositories/model-provider.repositories.ts";
 import { opsFingerprintKeyOf } from "../rules/model-provider-ops.rules.ts";
 import { AiCallFailureService } from "../services/ai-call-failure.service.ts";
@@ -153,9 +153,9 @@ import { ManagedModelProviderGatewayService } from "../services/managed-model-pr
 import { ModelProviderAuthorizationService } from "../services/model-provider-authorization.service.ts";
 import { ModelProviderExecutionHandleService } from "../services/model-provider-execution-handle.service.ts";
 import { ModelProviderKeysService } from "../services/model-provider-keys.service.ts";
+import { ModelProviderLangevalsExecutionService } from "../services/model-provider-langevals-execution.service.ts";
 import { ModelProviderOpsFactsService } from "../services/model-provider-ops-facts.service.ts";
 import { ModelProviderPlatformSpendHandOffService } from "../services/model-provider-platform-spend-hand-off.service.ts";
-import { ModelProviderLangevalsExecutionService } from "../services/model-provider-langevals-execution.service.ts";
 import { ModelProviderPlaygroundService } from "../services/model-provider-playground.service.ts";
 import { ModelProviderStructuredGenerationService } from "../services/model-provider-structured-generation.service.ts";
 import { ModelProviderTextGenerationService } from "../services/model-provider-text-generation.service.ts";
@@ -770,10 +770,13 @@ export class ModelProviderModule implements ModelProviderApi {
   ): Promise<Record<string, string[]>> {
     if (!this.#servedModels) return {};
     const providers = await this.getExecutionProviders(input);
+    const privateEndpoints = await this.#privateEndpoints.bindingsForProject({
+      projectId: input.projectId,
+    });
     return this.#servedModels.getServedModels(
       Object.values(providers).flatMap((provider) =>
         provider.enabled && provider.customKeys
-          ? [{ provider: provider.provider, customKeys: provider.customKeys }]
+          ? [{ provider: provider.provider, customKeys: provider.customKeys, privateEndpoints }]
           : [],
       ),
     );
@@ -793,11 +796,18 @@ export class ModelProviderModule implements ModelProviderApi {
   #refreshServedModels(saved: ModelProvider): void {
     const servedModels = this.#servedModels;
     if (!servedModels || !saved.enabled) return;
-    void this.#providerRows
-      .getById({ id: saved.id, organizationId: saved.organizationId })
-      .then((row) =>
+    const { organizationId } = saved;
+    void Promise.all([
+      this.#providerRows.getById({ id: saved.id, organizationId }),
+      this.#privateEndpoints.bindingsForOrganization({ organizationId }),
+    ])
+      .then(([row, privateEndpoints]) =>
         row.customKeys
-          ? servedModels.refresh({ provider: row.provider, customKeys: row.customKeys })
+          ? servedModels.refresh({
+              provider: row.provider,
+              customKeys: row.customKeys,
+              privateEndpoints,
+            })
           : undefined,
       )
       .catch(() => undefined);
