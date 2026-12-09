@@ -480,7 +480,7 @@ resolveViewerProtections(input: { projectId: string; userId: string | null; /** 
 The same redactions for a REST credential: an API key reads the public branch of every content category, a project-bound access token (`user` principal) reads as its person. Costs are the credential's own `cost:view` grant; a legacy key (`null`) sees them.
 
 ```typescript
-resolveApiKeyProtections(input: { projectId: string; principal: PrincipalRef | null; /** The read's proof, folded in for an access token as for its person (ADR-177 decision 9). */ authorization?: Authorization; }): Promise<Protections>;
+resolveApiKeyProtections(input: { projectId: string; principal: PrincipalRef | null; /** The read's proof, folded in for an access token as for its person (ADR-177 decision 9). */ authorization?: Authorization; /** The one trace the read opens: a scenario run's key sees its own run's (ADR-228). */ traceId?: string; }): Promise<Protections>;
 ```
 
 #### `findExistingTraceIds`
@@ -1255,20 +1255,20 @@ type Response = unknown;
 
 |             |                                         |
 | ----------- | --------------------------------------- |
-| Declared at | `src/transport/otlp-ingest.rest.ts:263` |
+| Declared at | `src/transport/otlp-ingest.rest.ts:268` |
 | Base URL    | none: each route's path is its address  |
 | Addressing  | literal                                 |
 | Credential  | otlp_ingest                             |
 
 #### `POST /api/otel/v1/traces` · `ingestOtlpTraces`
 
-Authenticated: the OTLP ingest door's resolved key is the whole gate, as on main. Credential `otlp_ingest`. Hidden from the OpenAPI document. Declared at `src/transport/otlp-ingest.rest.ts:269`.
+Authenticated: the OTLP ingest door's resolved key is the whole gate, as on main. Credential `otlp_ingest`. Hidden from the OpenAPI document. Declared at `src/transport/otlp-ingest.rest.ts:274`.
 
 Answers at `/api/otel/v1/traces`.
 
 ```typescript
-// Rawbody: "bytes" (inline, src/transport/otlp-ingest.rest.ts:273)
-// Response: inline, src/transport/otlp-ingest.rest.ts:276
+// Rawbody: "bytes" (inline, src/transport/otlp-ingest.rest.ts:278)
+// Response: inline, src/transport/otlp-ingest.rest.ts:281
 type Response = unknown;
 ```
 
@@ -1297,7 +1297,7 @@ type Response = unknown;
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/trace-legacy.rest.ts:375` |
+| Declared at | `src/transport/trace-legacy.rest.ts:385` |
 | Base URL    | none: each route's path is its address   |
 | Addressing  | literal                                  |
 | Credential  | project                                  |
@@ -1306,7 +1306,7 @@ type Response = unknown;
 
 Returns single trace details based on the ID supplied
 
-Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:382`.
+Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:392`.
 
 Answers at `/api/trace/:id`.
 
@@ -1320,7 +1320,7 @@ interface Query {
   format?: string;
   llmMode?: string;
 }
-// Response: inline, src/transport/trace-legacy.rest.ts:387
+// Response: inline, src/transport/trace-legacy.rest.ts:397
 type Response = unknown;
 ```
 
@@ -1328,13 +1328,13 @@ type Response = unknown;
 
 Returns a public path for a trace
 
-Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:407`.
+Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:417`.
 
 Answers at `/api/trace/:id/share`.
 
 ```typescript
 type Params = z.infer<typeof traceLegacyIdParamsSchema>; // ../contract/src/trace-rest.schemas.ts:159
-// Response: inline, src/transport/trace-legacy.rest.ts:412
+// Response: inline, src/transport/trace-legacy.rest.ts:422
 type Response = unknown;
 ```
 
@@ -1342,13 +1342,13 @@ type Response = unknown;
 
 Deletes a public path for a trace
 
-Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:428`.
+Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:438`.
 
 Answers at `/api/trace/:id/unshare`.
 
 ```typescript
 type Params = z.infer<typeof traceLegacyIdParamsSchema>; // ../contract/src/trace-rest.schemas.ts:159
-// Response: inline, src/transport/trace-legacy.rest.ts:433
+// Response: inline, src/transport/trace-legacy.rest.ts:443
 type Response = unknown;
 ```
 
@@ -1356,20 +1356,20 @@ type Response = unknown;
 
 Search traces
 
-Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:452`.
+Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:462`.
 
 Answers at `/api/trace/search`.
 
 ```typescript
-// Body: inline, src/transport/trace-legacy.rest.ts:455
+// Body: inline, src/transport/trace-legacy.rest.ts:465
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/trace-legacy.rest.ts:459
+// Response: inline, src/transport/trace-legacy.rest.ts:469
 type Response = unknown;
 ```
 
 #### `GET /api/thread/:threadId` · `getLegacyThread`
 
-Permission `traces:view`. Hidden from the OpenAPI document. Declared at `src/transport/trace-legacy.rest.ts:481`.
+Permission `traces:view`. Hidden from the OpenAPI document. Declared at `src/transport/trace-legacy.rest.ts:491`.
 
 Answers at `/api/thread/:threadId`.
 
@@ -1378,7 +1378,7 @@ Answers at `/api/thread/:threadId`.
 interface Params {
   threadId: string;
 }
-// Response: inline, src/transport/trace-legacy.rest.ts:485
+// Response: inline, src/transport/trace-legacy.rest.ts:495
 type Response = unknown;
 ```
 
