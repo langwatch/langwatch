@@ -176,8 +176,11 @@ describe("PrivateModelEndpointService", () => {
         });
       });
 
-      it("sends none when the deployment holds no signing key", async () => {
-        expect(await service.headersForProject({ projectId: "acme-prod" })).toEqual({});
+      /** @scenario "Without a signing key the app refuses a model call for an organization with bindings" */
+      it("refuses when the organization bound endpoints and the deployment holds no signing key", async () => {
+        await expect(service.headersForProject({ projectId: "acme-prod" })).rejects.toMatchObject({
+          code: "private_model_endpoints_unavailable",
+        });
       });
 
       it("sends none for a project of an organization that bound nothing", async () => {

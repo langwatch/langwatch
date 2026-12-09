@@ -2,7 +2,10 @@
  * @vitest-environment node
  * @see specs/security/org-private-model-endpoints.feature
  */
-import type { PrivateEndpointBindingWire } from "@langwatch/model-provider-contract";
+import {
+  type PrivateEndpointBindingWire,
+  PrivateModelEndpointsUnavailableError,
+} from "@langwatch/model-provider-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { ModelProviderLangevalsExecutionService } from "../model-provider-langevals-execution.service.ts";
@@ -97,12 +100,13 @@ describe("ModelProviderLangevalsExecutionService", () => {
     });
 
     describe("when this deployment holds no signing key", () => {
-      it("leaves the call on its own route, where the bound host is refused", async () => {
-        const { service } = serviceFor({ parameters, signed: {} });
+      it("refuses the call instead of sending the bound host through DNS", async () => {
+        const { service, headersForProject } = serviceFor({ parameters });
+        headersForProject.mockRejectedValueOnce(new PrivateModelEndpointsUnavailableError());
 
-        const call = await service.prepare({ model: "custom/judge", projectId: "acme-prod" });
-
-        expect(call).toEqual({ parameters, headers: {} });
+        await expect(
+          service.prepare({ model: "custom/judge", projectId: "acme-prod" }),
+        ).rejects.toMatchObject({ code: "private_model_endpoints_unavailable" });
       });
     });
   });

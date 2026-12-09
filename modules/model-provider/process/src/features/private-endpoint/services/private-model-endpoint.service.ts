@@ -1,6 +1,7 @@
 import {
   PrivateModelEndpointInvalidError,
   PrivateModelEndpointNotFoundError,
+  PrivateModelEndpointsUnavailableError,
   type OrganizationPrivateModelEndpoint,
   type PrivateEndpointBindingWire,
   type PrivateModelEndpointBinding,
@@ -102,7 +103,7 @@ export class PrivateModelEndpointService {
   /**
    * The signed headers a call to nlpgo carries for one project (ADR-203): the organization's
    * bindings, signed for that project, valid for `ttlSeconds`. Empty when the organization bound
-   * nothing, or when this deployment holds no signing key (the call then keeps today's rules).
+   * nothing; throws when it bound some and this deployment holds no signing key (fail closed).
    */
   async headersForProject({
     projectId,
@@ -118,9 +119,9 @@ export class PrivateModelEndpointService {
     if (!this.#signingKey) {
       logger.warn(
         { organizationId, projectId },
-        "the organization bound private endpoints, but LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY is not set; sending none",
+        "the organization bound private endpoints, but LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY is not set; refusing the call",
       );
-      return {};
+      throw new PrivateModelEndpointsUnavailableError();
     }
     return signPrivateEndpointsHeaders({
       organizationId,
@@ -150,13 +151,15 @@ export class PrivateModelEndpointService {
     await this.#requireEndpoint({ organizationId: input.organizationId, id: input.endpointId });
     await this.#refuseTakenHostname({ organizationId: input.organizationId, hostname });
 
-    const saved = await this.#saveBinding({
-      id: this.#ids.generate({ type: "private_endpoint_binding" }),
-      organizationId: input.organizationId,
-      endpointId: input.endpointId,
-      hostname,
-      createdById: input.actorId,
-    });
+    const saved = await this.#writeBinding(hostname, () =>
+      this.#repository.createBinding({
+        id: this.#ids.generate({ type: "private_endpoint_binding" }),
+        organizationId: input.organizationId,
+        endpointId: input.endpointId,
+        hostname,
+        createdById: input.actorId,
+      }),
+    );
     return bindingView(saved);
   }
 
@@ -167,11 +170,9 @@ export class PrivateModelEndpointService {
     await this.#requireEndpoint({ organizationId, id: input.endpointId });
     await this.#refuseTakenHostname({ organizationId, hostname, exceptId: existing.id });
 
-    const saved = await this.#saveBinding({
-      ...existing,
-      endpointId: input.endpointId,
-      hostname,
-    });
+    const saved = await this.#writeBinding(hostname, () =>
+      this.#repository.updateBinding({ ...existing, endpointId: input.endpointId, hostname }),
+    );
     return bindingView(saved);
   }
 
@@ -198,7 +199,7 @@ export class PrivateModelEndpointService {
   async register(
     input: PrivateModelEndpointRegisterInput & { actorId: string },
   ): Promise<StaffPrivateModelEndpoint> {
-    const saved = await this.#repository.saveEndpoint({
+    const saved = await this.#repository.createEndpoint({
       id: this.#ids.generate({ type: "private_endpoint" }),
       organizationId: input.organizationId,
       ...endpointFields(input),
@@ -210,7 +211,7 @@ export class PrivateModelEndpointService {
   async update(input: PrivateModelEndpointUpdateInput): Promise<StaffPrivateModelEndpoint> {
     const organizationId = input.organizationId;
     const existing = await this.#requireEndpoint({ organizationId, id: input.endpointId });
-    const saved = await this.#repository.saveEndpoint({ ...existing, ...endpointFields(input) });
+    const saved = await this.#repository.updateEndpoint({ ...existing, ...endpointFields(input) });
     const bindings = (await this.#repository.findBindings({ organizationId })).filter(
       (binding) => binding.endpointId === saved.id,
     );
@@ -274,16 +275,17 @@ export class PrivateModelEndpointService {
   }
 
   /**
-   * Saves a binding. Two binds of one hostname can both pass `#refuseTakenHostname`; the unique
-   * index refuses the second, and that refusal reads the same as the check's.
+   * Runs a binding write. Two binds of one hostname can both pass `#refuseTakenHostname`; the
+   * unique index refuses the second, and that refusal reads the same as the check's.
    */
-  async #saveBinding(
-    record: PrivateModelEndpointBindingRecord,
+  async #writeBinding(
+    hostname: string,
+    write: () => Promise<PrivateModelEndpointBindingRecord>,
   ): Promise<PrivateModelEndpointBindingRecord> {
     try {
-      return await this.#repository.saveBinding(record);
+      return await write();
     } catch (error) {
-      if (this.#repository.isHostnameTaken(error)) throw hostnameTaken(record.hostname);
+      if (this.#repository.isHostnameTaken(error)) throw hostnameTaken(hostname);
       throw error;
     }
   }

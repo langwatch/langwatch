@@ -53,12 +53,11 @@ export class ModelProviderLangevalsExecutionService {
     });
     if (!isBoundCall({ parameters, bindings })) return unchanged;
 
-    // No signing key signs nothing: the call keeps its route, where the bound host is refused.
+    // Throws when this deployment cannot sign: a bound host never goes out through DNS.
     const privateEndpointsHeaders = await this.#privateEndpoints.headersForProject({
       projectId: input.projectId,
       ttlSeconds: LANGEVALS_PRIVATE_ENDPOINTS_TTL_SECONDS,
     });
-    if (Object.keys(privateEndpointsHeaders).length === 0) return unchanged;
 
     return {
       parameters: engineProxyParameters({

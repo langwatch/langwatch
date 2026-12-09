@@ -149,6 +149,14 @@ Feature: Private model endpoints for one organization
   Rule: nlpgo takes bindings only from an envelope the app signed
 
     @unit
+    Scenario: Without a signing key the app refuses a model call for an organization with bindings
+      Given the app holds no LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY
+      And Acme bound "llm.internal.acme.test"
+      When a model call for "acme-prod" asks for its signed bindings
+      Then the call is refused with "private_model_endpoints_unavailable"
+      And nothing is sent to a bound hostname through DNS
+
+    @unit
     Scenario: The app's signed envelope verifies in nlpgo byte for byte
       Given the app signs Acme's bindings for "acme-prod"
       Then the header is the one nlpgo's verifier is tested against
@@ -182,10 +190,10 @@ Feature: Private model endpoints for one organization
       And this holds with the internal secret too
 
     @unit
-    Scenario: Without a verify key nlpgo accepts no bindings
+    Scenario: Without a verify key nlpgo refuses a request that carries bindings
       Given nlpgo holds no LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY
       When a request carries a valid envelope
-      Then the call runs with no bindings
+      Then nlpgo refuses it with a 400 and never dispatches it
       And nlpgo logs a warning
 
     @unit
@@ -247,6 +255,14 @@ Feature: Private model endpoints for one organization
       Given the app named nlpgo's proxy and the internal secret in the request headers
       When a model call in that request goes anywhere else
       Then the call carries no internal secret
+
+    @unit
+    Scenario: A bound evaluator call reaches nlpgo's proxy when local calls are blocked
+      Given langevals refuses private and loopback destinations
+      And the app named nlpgo's proxy in the request headers
+      When an evaluator's model call goes to that proxy
+      Then the call reaches nlpgo
+      And the same proxy URL from a request env alone is refused
 
     @unit
     Scenario: An agent test turn carries the organization's signed bindings

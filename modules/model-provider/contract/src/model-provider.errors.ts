@@ -1011,6 +1011,23 @@ export class PrivateModelEndpointNotFoundError extends HandledError {
   }
 }
 
+/**
+ * The organization bound private endpoints, but this deployment holds no key to sign them for the
+ * engine (ADR-203). The call is refused rather than sent to a bound hostname through DNS.
+ */
+export class PrivateModelEndpointsUnavailableError extends HandledError {
+  declare readonly code: "private_model_endpoints_unavailable";
+
+  constructor() {
+    super(
+      "private_model_endpoints_unavailable",
+      "Calls through your organization's private endpoints are not available on this deployment",
+      { httpStatus: 503, fault: "platform" },
+    );
+    this.name = "PrivateModelEndpointsUnavailableError";
+  }
+}
+
 /** A private endpoint or binding field that cannot be saved; `field` names it (ADR-203). */
 export class PrivateModelEndpointInvalidError extends ValidationError {
   constructor({

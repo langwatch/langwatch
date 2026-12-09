@@ -53,9 +53,9 @@ var privateEndpointsNow = time.Now
 // the app's X-LangWatch-Project-Id header and, on a workflow route, the
 // project_id the body names (bodyProjectID; empty on the proxy).
 //
-// No verify key configured: the header is ignored and the call keeps
-// today's endpoint rules. A value that is present but fails any check is a
-// 400: dropping it would send a bound hostname through DNS.
+// A request without the header keeps today's endpoint rules. A value that is
+// present is a 400 when it fails any check, or when no verify key is
+// configured to check it: dropping it would send a bound hostname through DNS.
 func privateEndpointsFromHeader(r *http.Request, bodyProjectID string) ([]gatewaydomain.PrivateEndpoint, *herr.E) {
 	value := r.Header.Get(gatewaydomain.PrivateEndpointsHeader)
 	if value == "" {
@@ -64,9 +64,9 @@ func privateEndpointsFromHeader(r *http.Request, bodyProjectID string) ([]gatewa
 	ctx := r.Context()
 	key := privateEndpointsVerifyKeyFrom(ctx)
 	if key == nil {
-		clog.Get(ctx).Warn("private_endpoints_ignored",
+		clog.Get(ctx).Warn("private_endpoints_refused",
 			zap.String("reason", "LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY is not set"))
-		return nil, nil
+		return nil, refusePrivateEndpoints(ctx, errors.New("this engine holds no key to check private endpoint bindings"))
 	}
 	env, err := gatewaydomain.VerifyPrivateEndpointsHeader(value, key, privateEndpointsNow())
 	if err != nil {

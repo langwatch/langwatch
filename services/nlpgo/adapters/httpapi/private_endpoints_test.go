@@ -140,13 +140,21 @@ func TestPlaygroundProxy_PrivateEndpointsHeader(t *testing.T) {
 		assert.Empty(t, fake.gotRequest.Credential.PrivateEndpoints.List())
 	})
 
-	// @scenario "Without a verify key nlpgo accepts no bindings"
-	t.Run("no verify key configured ignores the header, even with the internal secret", func(t *testing.T) {
+	// @scenario "Without a verify key nlpgo refuses a request that carries bindings"
+	t.Run("no verify key configured refuses the header, even with the internal secret", func(t *testing.T) {
 		fake := okBindingProxy()
 		rec := httptest.NewRecorder()
 		newGuardedProxyRouter(fake, testSecret, nil).ServeHTTP(rec, proxyChatRequest(path, with(secret, acmeHeaders())))
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Contains(t, rec.Body.String(), "invalid_private_endpoints")
+		assert.Zero(t, fake.called, "a call to a bound host never falls back to DNS")
+	})
+
+	t.Run("no verify key configured and no header keeps today's rules", func(t *testing.T) {
+		fake := okBindingProxy()
+		rec := httptest.NewRecorder()
+		newGuardedProxyRouter(fake, testSecret, nil).ServeHTTP(rec, proxyChatRequest(path, secret))
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Empty(t, fake.gotRequest.Credential.PrivateEndpoints.List())
 	})
 
 	_, forger := newTestKey()
@@ -284,11 +292,12 @@ func TestWorkflowRoutes_PrivateEndpoints(t *testing.T) {
 			})
 		}
 
-		t.Run(path+" ignores the header when no verify key is configured", func(t *testing.T) {
+		// @scenario "Without a verify key nlpgo refuses a request that carries bindings"
+		t.Run(path+" refuses the header when no verify key is configured", func(t *testing.T) {
 			rec, exec := postWorkflow(t, path, workflowPost{secret: testSecret, body: plain, headers: acmeHeaders()})
-			require.Less(t, rec.Code, 400, rec.Body.String())
-			require.Equal(t, 1, exec.calls)
-			assert.Empty(t, exec.seen)
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+			assert.Contains(t, rec.Body.String(), "invalid_private_endpoints")
+			assert.Zero(t, exec.calls, "a run with bindings nobody can check never starts")
 		})
 
 		t.Run(path+" refuses an envelope signed for another project than the body names", func(t *testing.T) {
