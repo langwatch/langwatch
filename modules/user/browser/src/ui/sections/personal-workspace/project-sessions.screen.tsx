@@ -24,8 +24,8 @@ export function ProjectSessionsScreen() {
       <VStack align="stretch" gap={6} width="full" padding={6}>
         <VStack align="start" gap={0}>
           <Text color="fg.muted" fontSize="sm">
-            Every coding-agent session this project recorded over the last ninety days, with the
-            context it carried, how often it compacted, how long it worked against how long it
+            Every coding-agent session this project recorded, the most recently active first, with
+            the context it carried, how often it compacted, how long it worked against how long it
             waited on a person, and the pull requests it drove. Choosing a session replays it in the
             terminal.
           </Text>

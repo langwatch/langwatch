@@ -4,7 +4,11 @@
  * Who may open a board is not scripted: the dashboard module's own scope rules answer it.
  */
 
-import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
+import {
+  type AnalyticsApi,
+  CustomChartPlaygroundNotEnabledError,
+  type LangWatchQLProtections,
+} from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   type Board,
@@ -276,8 +280,10 @@ export function runWorld() {
         },
       ],
     ]),
-    /** Thrown by a board read when set, as the dashboard module refuses it. */
+    /** Thrown by a stored board's read when set, as the dashboard module refuses it. */
     boardReadError: null as Error | null,
+    /** Whether the project's dashboard widgets are open; closed, the widget check refuses. */
+    widgetsOpen: true,
     /** The queries the analytics module refuses, and its refusal to say what the person sees. */
     lwql: { refused: new Set<string>(), protectionsError: null as Error | null },
     /** Whether the project took any trace since a run's window began. */
@@ -399,6 +405,10 @@ function scriptedDashboard(world: RunWorld) {
       widget({ boardId: found.id, projectId: found.projectId, at, scripted }),
     );
   const dashboard = createApiFixture<DashboardApi>({
+    // Insight's own double of the widget check: closed, it refuses as analytics' contract says.
+    assertDashboardWidgetsEnabled: async () => {
+      if (!world.widgetsOpen) throw new CustomChartPlaygroundNotEnabledError();
+    },
     getBoard: async ({ projectId, dashboardId, viewer }) => {
       boardReads.push({ read: "board", viewer });
       if (world.boardReadError) throw world.boardReadError;
@@ -681,6 +691,17 @@ export async function installDailyRuns(world: RunWorld = runWorld()) {
         context: { tenantId: createTenantId(PROJECT) },
       });
       return events.map((event) => event.type);
+    },
+    /** The board each turn-on recorded on one schedule's stream, oldest first. */
+    configuredBoardsOf: async (scope: { userId?: string; board?: InsightRunBoard } = {}) => {
+      const events = await eventStore.getEvents({
+        aggregateId: scheduleIdOf(scope),
+        aggregateType: INSIGHT_DAILY_SCHEDULE_AGGREGATE_TYPE,
+        context: { tenantId: createTenantId(PROJECT) },
+      });
+      return events
+        .filter((event) => event.type === INSIGHT_DAILY_RUN_EVENT_TYPES.CONFIGURED)
+        .map(({ data }) => z.object({ board: z.unknown() }).parse(data).board);
     },
     /** Every outcome one schedule's stream holds, oldest first: the run, how and why. */
     outcomesOf: async (scope: { userId?: string; board?: InsightRunBoard } = {}) => {

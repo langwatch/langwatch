@@ -6,7 +6,7 @@ import { buildClaudeCodeEnvBlock } from "../inventory/secret-modal-commands.ts";
 
 describe("buildClaudeCodeEnvBlock", () => {
   const snippet = buildClaudeCodeEnvBlock({
-    secret: "sk-lw-test",
+    details: { secret: "sk-lw-test" },
     otlpUrl: "https://app.test/api/ingest/otel/src-1",
   });
 

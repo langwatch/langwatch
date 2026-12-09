@@ -19,14 +19,17 @@ export type SecretDetails = {
  * RAW_API_BODIES stays opt-in because it serialises every request and response (#8284).
  */
 export function buildClaudeCodeEnvBlock({
-  secret,
+  details,
   otlpUrl,
 }: {
-  secret: string;
+  details: Pick<SecretDetails, "secret">;
   otlpUrl: string;
 }): string {
   return [
     `export CLAUDE_CODE_ENABLE_TELEMETRY=1`,
+    // Claude Code emits its llm_request spans only with this on; without spans a session's
+    // cost is never computed (specs/trace-processing/coding-agent-cost.feature).
+    `export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`,
     `export OTEL_TRACES_EXPORTER=otlp`,
     `export OTEL_LOGS_EXPORTER=otlp`,
     `export OTEL_METRICS_EXPORTER=otlp`,
@@ -37,7 +40,7 @@ export function buildClaudeCodeEnvBlock({
     `export OTEL_LOG_ASSISTANT_RESPONSES=1`,
     `# Upgrading? Remove any older OTEL_LOG_RAW_API_BODIES=1 line from your shell rc unless you intentionally want the full request/response JSON.`,
     `export OTEL_EXPORTER_OTLP_ENDPOINT="${otlpUrl}"`,
-    `export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${secret}"`,
+    `export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${details.secret}"`,
   ].join("\n");
 }
 

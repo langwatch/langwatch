@@ -4,6 +4,7 @@ import {
   ClickHouseColumns,
   ownProjectIdOf,
   tenantScope,
+  withoutRemovedTraces,
 } from "@langwatch/clickhouse-client";
 /**
  * Evaluation's `evaluation_runs`, shared with trace for reading (R40, EF-5): each
@@ -27,6 +28,9 @@ import type {
   TraceClickHouseResolver,
 } from "./clickhouse.trace-member-client.repository.ts";
 import { chNumber, chString } from "./stored-span-row.mapper.ts";
+
+/** An unfenced read hides archived and deleted traces as the fence does (ADR-217 §4). */
+const HIDES_REMOVED = withoutRemovedTraces("TenantId = {tenantId:String}");
 
 const EVALUATION_RUNS_TABLE = "evaluation_runs" as const;
 const RUNS = "runs" as const;
@@ -408,7 +412,7 @@ export class ClickHouseTraceEvaluationRunsRepository extends TraceEvaluationRuns
   private async ownTenant(tenantId: string) {
     return {
       client: await this.resolveClient(tenantId),
-      tenantPredicate: `${RUNS}.TenantId = {tenantId:String}`,
+      tenantPredicate: `${RUNS}.TenantId = {tenantId:String} AND ${HIDES_REMOVED}`,
       dedupTenantPredicate: "TenantId = {tenantId:String}",
       params: { tenantId },
     };

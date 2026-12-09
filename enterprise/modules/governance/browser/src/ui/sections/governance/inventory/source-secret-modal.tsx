@@ -235,7 +235,7 @@ export function SecretModal({
     secretModalTargets(details);
 
   const claudeCodeEnvBlock =
-    isClaudeCode && details ? buildClaudeCodeEnvBlock({ secret: details.secret, otlpUrl }) : "";
+    isClaudeCode && details ? buildClaudeCodeEnvBlock({ details, otlpUrl }) : "";
 
   const testCurl = details
     ? buildTestCurl({

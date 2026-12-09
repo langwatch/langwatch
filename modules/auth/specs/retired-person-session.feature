@@ -82,3 +82,18 @@ Feature: A browser session answers to its person's standing on every door
     When the person is deactivated
     Then authz holds them out of standing before the deactivation returns, with the stored stamp
     And a failure to tell authz is reported after the other steps are attempted
+
+  @integration
+  Scenario: A deactivated account is sent no reset link and is answered like an unknown address
+    Given a credential account that has been deactivated
+    When a reset link is requested for its address
+    Then no reset token is stored and no reset email is sent
+    And the answer is the same confirmation an unknown address gets
+
+  @integration
+  Scenario: A deactivated account cannot complete a reset or get a session from one
+    Given a reset link was sent to a credential account
+    And the account has since been deactivated
+    When the link is submitted with a new password
+    Then the reset is refused as an invalid token
+    And the old password is kept and no session is opened

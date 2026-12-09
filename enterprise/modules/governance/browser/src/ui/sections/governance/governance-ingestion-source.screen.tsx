@@ -860,9 +860,7 @@ function SecretRevealModal({
   const usesWebhookUrl = sourceType === "workato" || sourceType === "s3_custom";
   const isClaudeCode = sourceType === "claude_code";
 
-  const claudeCodeEnvBlock = isClaudeCode
-    ? buildClaudeCodeEnvBlock({ secret: details.secret, otlpUrl })
-    : "";
+  const claudeCodeEnvBlock = isClaudeCode ? buildClaudeCodeEnvBlock({ details, otlpUrl }) : "";
 
   const copy = (value: string) => {
     void navigator.clipboard?.writeText(value);

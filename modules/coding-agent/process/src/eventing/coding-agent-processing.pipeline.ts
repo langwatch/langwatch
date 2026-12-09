@@ -309,8 +309,8 @@ export type CodingAgentProcessingPipeline = ReturnType<
  */
 export const codingAgentEventing = defineEventingModule({
   pipeline: "coding_agent_processing",
-  build: ({ app }: EventingSetup<CodingAgentRepositories, CodingAgentModule>) =>
-    app.eventingPipeline(),
+  build: ({ app, eventStore }: EventingSetup<CodingAgentRepositories, CodingAgentModule>) =>
+    app.eventingPipeline(eventStore === undefined ? {} : { eventStore }),
   connect: ({ app, commands }) => app.connectCommands(commands),
 });
 
