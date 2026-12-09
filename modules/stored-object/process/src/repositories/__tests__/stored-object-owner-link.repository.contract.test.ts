@@ -331,5 +331,37 @@ describe.each(backends)(
         ).resolves.toBe(1);
       });
     });
+
+    describe("when an erased trace's links are ended", () => {
+      /** @scenario "Deleting forever also erases the traces' stored media" */
+      it("ends only those owners' links, keeps an earlier end and names every object they link", async () => {
+        const repository = create();
+        const second = "so_bbbbbbbb" as StoredObjectId;
+        await repository.raise(link({ ownerId: "erased", retainUntil: null }));
+        await repository.raise(link({ ownerId: "erased", objectId: second, retainUntil: day(1) }));
+        await repository.raise(link({ ownerId: "kept", retainUntil: day(30) }));
+        await repository.raise(link({ tenantId: OTHER, ownerId: "erased", retainUntil: null }));
+
+        const objectIds = await repository.endForOwners({
+          tenantId: ACME,
+          ownerKind: "trace",
+          ownerIds: ["erased"],
+          at: day(5),
+        });
+
+        expect(objectIds.toSorted()).toEqual([OBJECT, second].toSorted());
+        const ended = await repository.findExpired({ tenantId: ACME, before: day(5), limit: 10 });
+        expect(ended.map((value) => [value.objectId, value.retainUntil])).toEqual([
+          [OBJECT, day(5)],
+          [second, day(1)],
+        ]);
+        await expect(
+          repository.countLive({ tenantId: ACME, objectId: OBJECT, now: day(5) }),
+        ).resolves.toBe(1);
+        await expect(
+          repository.countLive({ tenantId: OTHER, objectId: OBJECT, now: day(10_000) }),
+        ).resolves.toBe(1);
+      });
+    });
   },
 );

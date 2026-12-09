@@ -6,6 +6,7 @@
 
 import { Card } from "@langwatch/design-system/card";
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { parameterValueText } from "@langwatch/scenario-contract";
 import type { ReactNode } from "react";
 
 import { LLMModelDisplay } from "../../../../behavior/lent-model-provider.tsx";
@@ -97,7 +98,7 @@ function ParameterChip({ name, value }: { name: string; value: string }) {
 function overridesOf(target: BatchTarget): RunSettingParameter[] {
   return Object.entries(target.parameters ?? {})
     .toSorted(([left], [right]) => left.localeCompare(right))
-    .map(([name, value]) => ({ name, value: String(value) }));
+    .map(([name, value]) => ({ name, value: parameterValueText(value) }));
 }
 
 /**

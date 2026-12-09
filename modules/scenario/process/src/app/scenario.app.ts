@@ -10,7 +10,6 @@ import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
-import { DatasetApi } from "@langwatch/dataset-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -156,6 +155,7 @@ import {
   buildScenarioLifecyclePipeline,
   type ScenarioLifecyclePipeline,
 } from "../eventing/scenario-lifecycle.pipeline.ts";
+import type { ScenarioTraceErasurePipeline } from "../eventing/scenario-trace-erasure.pipeline.ts";
 import {
   SimulationProcessingRuntimeAdapter,
   type SimulationPipelineSetup,
@@ -194,6 +194,7 @@ import { ScenarioPlatformLinkService } from "../services/scenario-platform-link.
 import { ScenarioRunAttachmentsService } from "../services/scenario-run-attachments.service.ts";
 import { ScenarioRunLaunchService } from "../services/scenario-run-launch.service.ts";
 import { ScenarioTabRegistryService } from "../services/scenario-tab-registry.service.ts";
+import { ScenarioTraceErasureService } from "../services/scenario-trace-erasure.service.ts";
 import { ScenarioService } from "../services/scenario.service.ts";
 
 const lifecycleLogger = createLogger("langwatch:scenario:lifecycle");
@@ -205,6 +206,8 @@ const SCENARIO_TEST_SUITE_KSUID_RESOURCE = "suite";
 
 /** What the process composes this feature's application from. */
 interface ScenarioAppDependencies {
+  /** Scenario's part of a GDPR erasure (ADR-217): its own pipeline and subscriber. */
+  traceErasure: ScenarioTraceErasureService;
   agentTesting: AgentTestService;
   /** One HTTP agent call from its editor, run by the workflow engine and traced. */
   httpAgentTesting: HttpAgentTestService;
@@ -268,8 +271,6 @@ const scenarioAppDependencyTokens = {
   prompts: PromptApi,
   secrets: SecretApi,
   workflows: WorkflowApi,
-  /** A connector agent's fixture rows, read before its child starts (ADR-194). */
-  datasets: DatasetApi,
   /** Which testing interface a project reads, for the links this module hands out. */
   featureFlags: FeatureFlagApi,
   /** The voice doors' conditional permission probe (#8021). */
@@ -336,6 +337,7 @@ export class ScenarioModule implements ScenarioApi {
       ids,
       testSuiteIds,
       clock,
+      agents: setup.dependencies.agents,
     });
     const creationCaps = ScenarioCreationCapService.create({
       plans: setup.dependencies.plans,
@@ -377,6 +379,7 @@ export class ScenarioModule implements ScenarioApi {
     });
 
     return new ScenarioModule({
+      traceErasure: ScenarioTraceErasureService.create({ rows: repositories.simulations }),
       agentTesting: AgentTestService.create({
         agents: peers.agents,
         projects: peers.projects,
@@ -427,7 +430,6 @@ export class ScenarioModule implements ScenarioApi {
         connectorTargets: ScenarioConnectorTargetService.create({
           agents: peers.agents,
           secrets: peers.secrets,
-          datasets: peers.datasets,
           featureFlags: peers.featureFlags,
           projects: peers.projects,
         }),
@@ -841,6 +843,15 @@ export class ScenarioModule implements ScenarioApi {
       });
   }
 
+  /** scenario_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): ScenarioTraceErasurePipeline {
+    return this.#dependencies.traceErasure.pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<ScenarioTraceErasurePipeline>): void {
+    this.#dependencies.traceErasure.connect(commands);
+  }
+
   /** The scenario lifecycle pipeline this module registers, built once by {@link create}. */
   lifecyclePipeline(): ScenarioLifecyclePipeline {
     return this.#lifecycle;
@@ -853,6 +864,7 @@ export class ScenarioModule implements ScenarioApi {
 
   /** simulation_processing, built per role: the execution pool exists only where it drains. */
   simulationPipeline(setup: SimulationPipelineSetup): SimulationProcessingPipelineDefinition {
+    this.#dependencies.traceErasure.bindRunEvents(setup.eventStore);
     return this.#simulationProcessing.buildPipeline(setup);
   }
 

@@ -78,6 +78,27 @@ export abstract class GatewaySpendEventsRepository {
     gatewayRequestId: string;
   }): Promise<GatewaySpendState | null>;
 
+  /** The requests with a stored version naming one of these traces, each once, for an erasure. */
+  abstract findRequestIdsOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]>;
+
+  /** Which of these requests still hold an end user id, labels or metadata the caller sent. */
+  abstract findRequestIdsHoldingCallerData(input: {
+    tenantId: string;
+    gatewayRequestIds: readonly string[];
+  }): Promise<string[]>;
+
+  /**
+   * Clears the end user id, labels and metadata of these requests for a GDPR erasure (ADR-217),
+   * on every stored version. Amounts, usage, keys and times stay, and a repeat changes nothing.
+   */
+  abstract clearCallerData(input: {
+    tenantId: string;
+    gatewayRequestIds: readonly string[];
+  }): Promise<void>;
+
   abstract readSpendEventsPage(input: {
     tenantId: string;
     fromMs: number;

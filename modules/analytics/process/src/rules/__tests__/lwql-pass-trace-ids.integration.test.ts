@@ -34,6 +34,10 @@ describe("given traces where some carry a newer version", () => {
     await ch.command({ query: `DROP DATABASE IF EXISTS ${database}` });
     await ch.command({ query: `CREATE DATABASE ${database}` });
     await ch.command({ query: `CREATE TABLE ${source} AS ${migrated.database}.trace_summaries` });
+    // The traces view leaves removed traces out through the removals table beside its source.
+    await ch.command({
+      query: `CREATE TABLE ${database}.trace_removals AS ${migrated.database}.trace_removals`,
+    });
     await ch.command({ query: `SYSTEM STOP MERGES ${source}` });
     const traces = LWQL_VIEW_CATALOG.find((view) => view.name === "traces");
     if (!traces) throw new Error("the shipped catalogue has no traces view");

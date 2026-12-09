@@ -22,6 +22,7 @@ package codeblock
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"runtime"
 	"strconv"
@@ -32,6 +33,7 @@ import (
 	"unsafe"
 
 	"go.uber.org/zap"
+	"golang.org/x/sys/unix"
 )
 
 // prSetChildSubreaper is PR_SET_CHILD_SUBREAPER: orphaned descendants reparent
@@ -51,9 +53,14 @@ const (
 // seccomp answers EPERM) gave PR_SET_DUMPABLE, or 0 when it took; it is
 // reported, and detectExposure decides what it means.
 var (
-	hardeningOnce   sync.Once
-	subreaperActive bool
-	hideRefusal     syscall.Errno
+	hardeningOnce    sync.Once
+	subreaperActive  bool
+	hideRefusal      syscall.Errno
+	subreaperRefusal syscall.Errno
+	// confinementRefusal names the prctl the platform refused the runner's
+	// seccomp filter with ("" when it may install one); probed once.
+	confinementOnce    sync.Once
+	confinementRefusal string
 	// engineStartTicks dates this process, so the strays rule never claims what
 	// the platform started before it (Lambda's init and the web adapter), and
 	// engineParent is the other process that may adopt an orphan of a run: a
@@ -91,7 +98,7 @@ const teardownDeadline = 2 * time.Second
 func enableProcessHardening() {
 	hardeningOnce.Do(func() {
 		_, _, errno := syscall.Syscall(syscall.SYS_PRCTL, prSetChildSubreaper, 1, 0)
-		subreaperActive = errno == 0
+		subreaperActive, subreaperRefusal = errno == 0, errno
 		_, _, errno = syscall.Syscall(syscall.SYS_PRCTL, prSetDumpable, 0, 0)
 		// A refusal is recorded, not fatal; detectExposure decides what it costs.
 		hideRefusal = errno
@@ -99,37 +106,76 @@ func enableProcessHardening() {
 	})
 }
 
-// runTeardownFor decides how runs are torn down. The process group is enough
-// while the engine adopts orphans and can read their marks. Otherwise (AWS
-// Lambda refuses PR_SET_CHILD_SUBREAPER, and an execute-only interpreter's marks
-// are unreadable) the runner confines the run to its group, and where the
-// platform refuses that filter too, teardown sweeps for strays instead.
-func runTeardownFor(python string) runTeardown {
-	if _, readable := interpreterReadable(python); subreaperActive && readable {
+// runTeardownFor decides how runs are torn down: the process group alone while
+// it holds (groupHolds), else the runner confines the run to its group, else a
+// sweep for strays, but only on AWS Lambda, whose sandbox holds nothing else of
+// this user's; elsewhere a sweep could kill a stranger.
+func runTeardownFor(python string, onLambda bool) runTeardown {
+	_, readable := interpreterReadable(python)
+	return chooseTeardown(groupHolds(subreaperActive, readable, os.Getpid()), confinementAvailable, onLambda)
+}
+
+// groupHolds says the process group is enough: the engine adopts the run's
+// orphans and can read their marks. An engine that is PID 1 adopts every orphan
+// in the container, so one that exec'd with neither mark is tied to no run.
+func groupHolds(subreaper, readable bool, selfPid int) bool {
+	return subreaper && readable && selfPid != 1
+}
+
+// chooseTeardown is runTeardownFor's rule; confinable is asked only when the
+// group alone does not hold.
+func chooseTeardown(groupHolds bool, confinable func() bool, onLambda bool) runTeardown {
+	switch {
+	case groupHolds:
+		return teardownGroup
+	case confinable():
+		return teardownConfined
+	case onLambda:
+		return teardownStrays
+	default:
 		return teardownGroup
 	}
-	if confinementAvailable() {
-		return teardownConfined
-	}
-	return teardownStrays
 }
 
 // confinementAvailable tries what the runner confines a run with,
 // PR_SET_NO_NEW_PRIVS and then a seccomp filter (here one that allows
-// everything), on a thread of its own. Both are per thread, and a goroutine that
-// ends locked to its thread takes the thread with it, so the engine keeps none.
+// everything), once, on a thread of its own. Both are per thread, and a goroutine
+// that ends locked to its thread takes the thread with it, so the engine keeps none.
 func confinementAvailable() bool {
-	result := make(chan bool, 1)
-	go func() {
-		runtime.LockOSThread()
-		result <- installAllowAllFilter() == nil
-	}()
-	return <-result
+	confinementOnce.Do(func() {
+		result := make(chan string, 1)
+		go func() {
+			runtime.LockOSThread()
+			result <- installAllowAllFilter()
+		}()
+		confinementRefusal = <-result
+	})
+	return confinementRefusal == ""
+}
+
+// platformRefusals names what the platform answered to each prctl the engine
+// relies on, for the start-up record.
+func platformRefusals() []zap.Field {
+	confinementAvailable()
+	return refusalFields(hideRefusal, subreaperRefusal, confinementRefusal)
+}
+
+// refusalFields is platformRefusals' record; confinement is "" when accepted.
+func refusalFields(hide, subreaper syscall.Errno, confinement string) []zap.Field {
+	if confinement == "" {
+		confinement = "accepted"
+	}
+	return []zap.Field{
+		zap.String("prctl", errnoText(hide)),
+		zap.String("subreaper", errnoText(subreaper)),
+		zap.String("confinement", confinement),
+	}
 }
 
 // installAllowAllFilter is the runner's two prctls with a filter that refuses
-// nothing, so the probe changes nothing even on the thread it runs on.
-func installAllowAllFilter() error {
+// nothing, so the probe changes nothing even on the thread it runs on. It names
+// the prctl the platform refused, or returns "".
+func installAllowAllFilter() string {
 	const (
 		prSetNoNewPrivs   = 38
 		prSetSeccomp      = 22
@@ -138,14 +184,14 @@ func installAllowAllFilter() error {
 		seccompRetAllow   = 0x7fff0000
 	)
 	if _, _, errno := syscall.Syscall6(syscall.SYS_PRCTL, prSetNoNewPrivs, 1, 0, 0, 0, 0); errno != 0 {
-		return errno
+		return "prctl(PR_SET_NO_NEW_PRIVS): " + errno.Error()
 	}
 	filter := []syscall.SockFilter{{Code: bpfRetAllow, K: seccompRetAllow}}
 	prog := syscall.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]}
 	if _, _, errno := syscall.Syscall6(syscall.SYS_PRCTL, prSetSeccomp, seccompModeFilter, uintptr(unsafe.Pointer(&prog)), 0, 0, 0); errno != 0 {
-		return errno
+		return "prctl(PR_SET_SECCOMP): " + errno.Error()
 	}
-	return nil
+	return ""
 }
 
 // terminateRunTree kills every process the execution still owns and reaps the
@@ -182,13 +228,49 @@ func terminateRunTree(scope runScope, logger *zap.Logger) {
 func killAndReap(claimed []procEntry, selfPid int) {
 	for _, proc := range claimed {
 		if !proc.zombie {
-			_ = syscall.Kill(proc.pid, syscall.SIGKILL)
+			killClaimed(proc)
 		}
 		if proc.ppid == selfPid {
 			var status syscall.WaitStatus
 			_, _ = syscall.Wait4(proc.pid, &status, syscall.WNOHANG, nil)
 		}
 	}
+}
+
+// killClaimed kills proc through a pidfd, once /proc confirms the pid still
+// names the process the sweep read: a pid the kernel handed to a new process
+// in between is never sent the signal. Where pidfds are refused, or the
+// signal through one is, a plain kill after the same check.
+func killClaimed(proc procEntry) {
+	fd, err := pidfdOpen(proc.pid, 0)
+	if errors.Is(err, unix.ESRCH) {
+		return
+	}
+	if err != nil {
+		if stillNames(proc) {
+			_ = syscall.Kill(proc.pid, syscall.SIGKILL)
+		}
+		return
+	}
+	defer unix.Close(fd)
+	if !stillNames(proc) {
+		return
+	}
+	if err := pidfdSendSignal(fd, unix.SIGKILL, nil, 0); err != nil && !errors.Is(err, unix.ESRCH) && stillNames(proc) {
+		_ = syscall.Kill(proc.pid, syscall.SIGKILL)
+	}
+}
+
+// pidfdOpen and pidfdSendSignal are unix's; a test refuses each to reach its fallback.
+var (
+	pidfdOpen       = unix.PidfdOpen
+	pidfdSendSignal = unix.PidfdSendSignal
+)
+
+// stillNames reports whether proc.pid is still the process the sweep read.
+func stillNames(proc procEntry) bool {
+	now, ok := readProcEntry(proc.pid)
+	return ok && now.startTicks == proc.startTicks
 }
 
 func pidsOf(entries []procEntry) []int {
@@ -319,6 +401,11 @@ func (s sweep) claimsOrphan(entry procEntry) bool {
 	if s.servesALiveRun(entry) {
 		return false
 	}
+	// A dead child of the engine, a killed fork among them, has no command line
+	// or marks left to read; nothing but the engine can collect it, so it does.
+	if entry.zombie && entry.ppid == s.selfPid {
+		return true
+	}
 	return s.carriesRunMarks(entry.pid) || s.noLiveRunCanAccountForIt(entry)
 }
 
@@ -350,7 +437,8 @@ func (s sweep) carriesRunMarks(pid int) bool {
 //
 // Only applied to an orphan that can have come from nothing but an execution
 // (adoptedFromARun). Elsewhere an orphan on PID 1 sits beside the container's
-// unrelated processes, and the marks are the only tie there is.
+// unrelated processes, and the marks (or, when the engine is PID 1, the
+// interpreter's command line) are the only tie there is.
 func (s sweep) noLiveRunCanAccountForIt(entry procEntry) bool {
 	if !s.adoptedFromARun(entry) {
 		return false
@@ -364,15 +452,32 @@ func (s sweep) noLiveRunCanAccountForIt(entry procEntry) bool {
 }
 
 // adoptedFromARun says the orphan can only have come from an execution: the
-// engine adopted it, or, in strays mode, init or the engine's parent did after
-// the engine started. On AWS Lambda nothing else starts there then; the
-// platform's own processes, the web adapter among them, predate the engine.
+// engine adopted it as a subreaper, which adopts only its own descendants, or,
+// in strays mode, init or the engine's parent did after the engine started. On
+// AWS Lambda nothing else starts there then; the platform's predate the engine.
 func (s sweep) adoptedFromARun(entry procEntry) bool {
-	if subreaperActive && entry.ppid == s.selfPid {
+	switch {
+	case s.selfPid == 1:
+		if entry.ppid == 1 && s.runsTheInterpreter(entry.pid) {
+			return true
+		}
+	case subreaperActive && entry.ppid == s.selfPid:
 		return true
 	}
-	adopter := entry.ppid == 1 || entry.ppid == engineParent
+	adopter := entry.ppid == 1 || (engineParent > 0 && entry.ppid == engineParent)
 	return s.scope.strays && adopter && entry.startTicks > engineStartTicks
+}
+
+// runsTheInterpreter ties an orphan of an engine that is PID 1, which adopts
+// every orphan in the container, an exec session's too: a fork of the run's
+// interpreter that never exec'd keeps its command line, readable though the
+// fork is non-dumpable. Whatever exec'd is tied by the run's marks or by nothing.
+func (s sweep) runsTheInterpreter(pid int) bool {
+	if s.scope.argv == "" {
+		return false
+	}
+	raw, err := os.ReadFile(procPath(pid, "cmdline"))
+	return err == nil && string(raw) == s.scope.argv
 }
 
 // procPath names one of a process's /proc files. Built by hand rather than

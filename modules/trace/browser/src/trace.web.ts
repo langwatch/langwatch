@@ -34,6 +34,14 @@ export const traceWeb = defineBrowserModule("trace")
     "pages/share/[id]": {
       load: () => import("./ui/sections/traces/shared-trace-screen.tsx"),
     },
+    // A member reaches the page and reads who can act; the page itself shows no history then.
+    "pages/settings/data-deletion": {
+      path: "/settings/data-deletion",
+      within: "settings",
+      label: "Data deletion",
+      requires: "project:view",
+      load: () => import("./features/removal/ui/sections/data-deletion.screen.tsx"),
+    },
   })
   .withDrawers({
     // The routed singleton: every page, the Trace Explorer included, opens the trace here.

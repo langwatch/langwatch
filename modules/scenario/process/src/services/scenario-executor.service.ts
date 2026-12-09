@@ -1,6 +1,5 @@
 import type { AgentApi } from "@langwatch/agent-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
-import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import { DEFAULT_MODEL, type ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -40,8 +39,6 @@ type ScenarioExecutorPeers = Readonly<{
   agents: AgentApi;
   prompts: PromptApi;
   secrets: SecretApi;
-  /** A connector agent's fixture rows (ADR-194). */
-  datasets: Pick<DatasetApi, "findDatasetPage">;
   traces: TraceApi;
   workflows: WorkflowApi;
   projects: ProjectApi;
@@ -147,7 +144,6 @@ export class ScenarioExecutorService {
       connectorTargets: ScenarioConnectorTargetService.create({
         agents: peers.agents,
         secrets: peers.secrets,
-        datasets: peers.datasets,
         featureFlags: peers.featureFlags,
         projects: peers.projects,
       }),

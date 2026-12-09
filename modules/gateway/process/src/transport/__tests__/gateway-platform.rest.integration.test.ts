@@ -296,6 +296,7 @@ const IDEMPOTENCY_KEY = "idem_key_1234567890";
 
 const virtualKeyDto: GatewayVirtualKeySnakeDto = {
   id: "vk_1",
+  provider_credential: null,
   organization_id: ORGANIZATION_ID,
   name: "k",
   description: null,

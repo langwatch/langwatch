@@ -641,6 +641,8 @@ export function SubscriptionPage() {
         onInvite={seatPurchase.invite}
         onUpgrade={handleUpgrade}
         onCommit={seatPurchase.commit}
+        humanCheck={seatPurchase.humanCheck}
+        onBeforeConfirm={seatPurchase.reserveCheck}
         onOpenMember={(userId) => host.navigate(memberAddress(userId))}
         isUpgradeLoading={isUpgradeLoading}
       />
