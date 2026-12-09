@@ -60,7 +60,7 @@ type CardSender = Pick<EventingCommandSender<RecordSignUpCardEventCommandData>, 
 /** The screening the cards read, set where screening runs (ADR-223). */
 type SignUpCardScreening = Readonly<{
   /** The screening's own rows: a screened fact's address, door and company. */
-  attempts: Pick<SignUpAttemptRepository, "findById" | "countCompanySeries">;
+  attempts: Pick<SignUpAttemptRepository, "findById" | "countCompanySeries" | "findLatestForUsers">;
   /** The company-name series window, to count a company's look-alikes on its card. */
   companySeriesWindowHours: number;
   /** `SIGN_UP_SCREENING`: a refusal reads "Refused" in enforce, "Would be refused" in watch. */
@@ -448,10 +448,16 @@ export class SignUpCardService {
     userId: string | null;
     email: string | null;
   }): Promise<void> {
-    await this.deps.cards.deleteForPerson({
-      userId,
-      inbox: email === null ? null : cardInboxOf({ email }),
-    });
+    // A screening handled before the door linked the account left the card unlinked: the
+    // account's own sign-up address finds it. Read before the attempts are erased.
+    const linked = userId
+      ? ((await this.#screening?.attempts.findLatestForUsers({ userIds: [userId] })) ?? [])
+      : [];
+    const emails = [...(email === null ? [] : [email]), ...linked.map(({ row }) => row.email)];
+    await this.deps.cards.deleteForPerson({ userId, inbox: null });
+    for (const one of new Set(emails)) {
+      await this.deps.cards.deleteForPerson({ userId: null, inbox: cardInboxOf({ email: one }) });
+    }
   }
 
   /** Cards older than 90 days go with the attempts' sweep; answers how many went. */

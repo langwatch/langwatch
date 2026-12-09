@@ -2514,8 +2514,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         sweep: async () =>
           ((await this.#signUpScreening?.sweep()) ?? 0) + ((await this.#signUpCards?.sweep()) ?? 0),
         eraseForUser: async (input) => {
-          await this.#signUpScreening?.eraseForUser(input);
+          // Cards first: they find an unlinked card by the address the attempts still hold.
           await this.#signUpCards?.eraseForPerson({ userId: input.userId, email: null });
+          await this.#signUpScreening?.eraseForUser(input);
         },
       },
       cards: {

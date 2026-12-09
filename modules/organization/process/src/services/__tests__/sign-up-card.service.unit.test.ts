@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryBlockedSignUpChannel } from "../../channels/memory/memory.blocked-sign-up.channel.ts";
 import { MemorySignUpCardChannel } from "../../channels/memory/memory.sign-up-card.channel.ts";
 import type { RecordSignUpCardEventCommandData } from "../../eventing/sign-up-card.events.ts";
+import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
 import { MemorySignUpCardRepository } from "../../repositories/memory/memory.sign-up-card.repository.ts";
 import { OrganizationSignalsService } from "../organization-signals.service.ts";
 import { SignUpCardService, type SignUpCardRecord } from "../sign-up-card.service.ts";
@@ -330,6 +331,28 @@ describe("SignUpCardService", () => {
     });
     for (const { tenantId: _, ...event } of sent.slice(-1)) await service.sync({ event });
     await service.eraseForPerson({ userId: "user_holder", email: null });
+    expect(cards.rows.size).toBe(0);
+    const attempts = MemorySignUpAttemptRepository.create();
+    service.useScreening({ attempts, companySeriesWindowHours: 48, mode: "watch" });
+    await happen({
+      ...allowed,
+      event: { ...allowed.event, eventKey: "screened:s9", userId: undefined },
+    });
+    await attempts.create({
+      row: {
+        screeningId: "s9",
+        email: JORDAN,
+        name: null,
+        door: "email",
+        decision: "allow",
+        decidedBy: "score",
+        signalIds: [],
+        underReview: false,
+        userId: "user_late",
+        createdAt: START,
+      },
+    });
+    await service.eraseForPerson({ userId: "user_late", email: null });
     expect(cards.rows.size).toBe(0);
     await happen({
       ...allowed,
