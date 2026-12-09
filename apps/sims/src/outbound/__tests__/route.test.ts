@@ -18,4 +18,11 @@ describe("the outbound console's address", () => {
       thread: "",
     });
   });
+
+  it("falls back to records for a malformed escape and still decodes a valid one", () => {
+    const records = { view: "records", channel: "", thread: "" };
+    expect(routeFromHash({ hash: "#/slack/%E0" })).toEqual(records);
+    expect(routeFromHash({ hash: "#/nope/%" })).toEqual(records);
+    expect(routeFromHash({ hash: "#/slack/%23signups" }).channel).toBe("#signups");
+  });
 });

@@ -9,14 +9,17 @@ export const decodeEntities = (text: string) =>
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+/** Temporal.Instant's range; past it fromEpochMilliseconds throws. */
+const MAX_INSTANT_MILLIS = 8.64e15;
 
 /** `<!date^seconds^format|fallback>` as Slack prints it in the reader's own zone. */
 const formatDate = ({ body }: { body: string }) => {
   const [head = "", fallback = ""] = body.split("|");
   const [, seconds = "", format = ""] = head.split("^");
   const epochSeconds = Number(seconds);
-  if (seconds === "" || !Number.isFinite(epochSeconds)) return fallback;
-  const at = toDate(Temporal.Instant.fromEpochMilliseconds(Math.floor(epochSeconds) * 1_000));
+  const epochMillis = Math.floor(epochSeconds) * 1_000;
+  if (seconds === "" || !(Math.abs(epochMillis) <= MAX_INSTANT_MILLIS)) return fallback;
+  const at = toDate(Temporal.Instant.fromEpochMilliseconds(epochMillis));
   return format
     .replaceAll("{time}", timeFormat.format(at))
     .replaceAll(/\{date[a-z_]*\}/gu, dateFormat.format(at));

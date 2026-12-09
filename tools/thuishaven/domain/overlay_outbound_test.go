@@ -45,8 +45,8 @@ func TestOutboundProviderEnvLeavesChosenSettingsAlone(t *testing.T) {
 			t.Errorf("overlay %v overrides a setting .env chose", env)
 		}
 	}
-	if len(env) != 18 {
-		t.Errorf("overlay %v should still set the other three Slack channels, both Slack addresses, the bot's channel and token, the six vendor bases, the two Codex bases, the STS base and the two Azure Blob bases", env)
+	if len(env) != 16 {
+		t.Errorf("overlay %v should still set the other three Slack channels, both Slack addresses, the six vendor bases, the two Codex bases, the STS base and the two Azure Blob bases", env)
 	}
 }
 
@@ -67,6 +67,15 @@ func TestOutboundProviderEnvPointsSlackAddressesAtOutboundsimUnlessChosen(t *tes
 		if strings.HasPrefix(line, "SLACK_API_BASE=") || strings.HasPrefix(line, "SLACK_WEBHOOK_BASE=") ||
 			strings.HasPrefix(line, "SLACK_SIGNUPS_CHANNEL_ID=") || strings.HasPrefix(line, "SLACK_BUG_REPORTS_BOT_TOKEN=") {
 			t.Errorf("overlay %v overrides a Slack address .env chose", own)
+		}
+	}
+	webhook := OutboundProviderEnv(map[string]string{
+		"SLACK_CHANNEL_SIGNUPS": "https://hooks.slack.com/services/own",
+	}, endpoint, 6970)
+	for _, line := range webhook {
+		if strings.HasPrefix(line, "SLACK_SIGNUPS_CHANNEL_ID=") ||
+			strings.HasPrefix(line, "SLACK_BUG_REPORTS_BOT_TOKEN=") {
+			t.Errorf("overlay %v sets %s over the sign-ups webhook .env chose", webhook, line)
 		}
 	}
 }

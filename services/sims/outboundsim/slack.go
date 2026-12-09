@@ -241,19 +241,7 @@ func (s *Server) slackUpdate(ch slackChannel, args map[string]any) (reply, func(
 		return slackError("message_not_found"), nil
 	}
 	next := *current
-	next.EditedTS = edited
-	if content.hasText {
-		next.Text = content.text
-	}
-	if content.hasBlocks {
-		next.Blocks = content.blocks
-	}
-	if content.hasAttachments {
-		next.Attachments = content.attachments
-	}
-	if content.hasMet {
-		next.Metadata = content.metadata
-	}
+	content.applyTo(&next, edited)
 	answer := jsonReply(http.StatusOK, map[string]any{
 		"ok": true, "channel": ch.ID, "ts": ts, "text": next.Text, "message": s.slack.wire(&next, true),
 	})
@@ -261,8 +249,25 @@ func (s *Server) slackUpdate(ch slackChannel, args map[string]any) (reply, func(
 		s.slack.mu.Lock()
 		defer s.slack.mu.Unlock()
 		if m, _ := s.slack.findLocked(ch.ID, ts); m != nil {
-			m.Text, m.Blocks, m.Attachments, m.Metadata, m.EditedTS = next.Text, next.Blocks, next.Attachments, next.Metadata, next.EditedTS
+			content.applyTo(m, edited)
 		}
+	}
+}
+
+// applyTo sets only the fields the update sent, so a concurrent update's fields survive the commit.
+func (c slackContent) applyTo(m *slackMessage, edited string) {
+	m.EditedTS = edited
+	if c.hasText {
+		m.Text = c.text
+	}
+	if c.hasBlocks {
+		m.Blocks = c.blocks
+	}
+	if c.hasAttachments {
+		m.Attachments = c.attachments
+	}
+	if c.hasMet {
+		m.Metadata = c.metadata
 	}
 }
 

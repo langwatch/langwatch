@@ -237,3 +237,21 @@ func TestSlackStoreKeepsMessagesInTimestampOrder(t *testing.T) {
 		t.Fatalf("order = %v, want %v", got, want)
 	}
 }
+
+// Two chat.updates read before either commits: each commit keeps the other's fields.
+func TestSlackConcurrentUpdatesKeepEachOthersFields(t *testing.T) {
+	g := newRig(t, Config{})
+	ts := g.postCard("")
+	ch, _ := g.s.slack.channel("C0SIGNUPS")
+	_, textOnly := g.s.slackUpdate(ch, map[string]any{"ts": ts, "text": "edited"})
+	_, attachmentsOnly := g.s.slackUpdate(ch, map[string]any{
+		"ts": ts, "attachments": []any{map[string]any{"color": "#E01E5A"}},
+	})
+	textOnly()
+	attachmentsOnly()
+	history := messagesOf(t, g.slackGet("conversations.history", url.Values{"channel": {"C0SIGNUPS"}}))
+	expect(t, "text", history[0]["text"], "edited")
+	attachments, _ := history[0]["attachments"].([]any)
+	first, _ := attachments[0].(map[string]any)
+	expect(t, "attachment colour", first["color"], "#E01E5A")
+}

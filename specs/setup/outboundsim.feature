@@ -283,6 +283,7 @@ Feature: outboundsim, a local stand-in for Slack, webhook receivers and SQS
       And it sets SLACK_SIGNUPS_CHANNEL_ID to C0SIGNUPS and a sim bot token, so sign-up cards use the bot
       And a token check or webhook test fire from the product lands in outboundsim, not at Slack
       And an address .env names is left alone
+      And with SLACK_CHANNEL_SIGNUPS in .env it sets neither SLACK_SIGNUPS_CHANNEL_ID nor the token
 
     @unit
     Scenario: LANGWATCH_HAVEN_SLACK_BOT=0 leaves the sign-up cards on the webhook

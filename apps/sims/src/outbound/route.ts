@@ -10,11 +10,18 @@ const isViewId = (value: string): value is ViewId => viewIds.some((id) => id ===
 
 /** Reads `#/records`, `#/slack/C0SIGNUPS` or `#/slack/C0SIGNUPS/<thread ts>`. */
 export const routeFromHash = ({ hash }: { hash: string }): OutboundRoute => {
-  const [view = "", channel = "", thread = ""] = hash
-    .replace(/^#\/?/u, "")
-    .split("/")
-    .map((part) => decodeURIComponent(part));
-  if (!isViewId(view)) return { view: "records", channel: "", thread: "" };
+  const records: OutboundRoute = { view: "records", channel: "", thread: "" };
+  let parts: string[];
+  try {
+    parts = hash
+      .replace(/^#\/?/u, "")
+      .split("/")
+      .map((part) => decodeURIComponent(part));
+  } catch {
+    return records; // a malformed escape such as `%E0` reads as no address
+  }
+  const [view = "", channel = "", thread = ""] = parts;
+  if (!isViewId(view)) return records;
   return view === "slack" ? { view, channel, thread } : { view, channel: "", thread: "" };
 };
 

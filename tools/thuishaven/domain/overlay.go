@@ -535,8 +535,9 @@ func OutboundProviderEnv(resolved map[string]string, endpoint string, port int) 
 		}
 	}
 	slack := [][2]string{{"SLACK_API_BASE", endpoint + "/api"}, {"SLACK_WEBHOOK_BASE", endpoint}}
-	// LANGWATCH_HAVEN_SLACK_BOT=0 keeps the sign-up cards on their webhook fallback (ADR-228).
-	if resolved["LANGWATCH_HAVEN_SLACK_BOT"] != "0" {
+	// LANGWATCH_HAVEN_SLACK_BOT=0 keeps the sign-up cards on their webhook fallback (ADR-228),
+	// as does a sign-ups webhook .env chose: with a bot token and channel the app uses the bot.
+	if resolved["LANGWATCH_HAVEN_SLACK_BOT"] != "0" && resolved["SLACK_CHANNEL_SIGNUPS"] == "" {
 		slack = append(slack, [2]string{"SLACK_SIGNUPS_CHANNEL_ID", "C0SIGNUPS"},
 			[2]string{"SLACK_BUG_REPORTS_BOT_TOKEN", OutboundSimBotToken})
 	}

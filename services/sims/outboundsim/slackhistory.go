@@ -1,13 +1,9 @@
 package outboundsim
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"net/http"
 	"slices"
 	"sort"
-	"strconv"
-	"strings"
 )
 
 // slackMaxMessages bounds each channel's messages, each thread's replies and each webhook's posts.
@@ -161,124 +157,6 @@ func (w *slackWorkspace) storeHook(bot string, m *slackMessage) {
 	w.hooks[bot] = boundedAppend(w.hooks[bot], m)
 }
 
-// slackTime is a message timestamp, compared as seconds then microseconds.
-type slackTime struct{ sec, micro int64 }
-
-func parseSlackTS(s string) (slackTime, bool) {
-	whole, frac, _ := strings.Cut(s, ".")
-	sec, err := strconv.ParseInt(whole, 10, 64)
-	if err != nil {
-		return slackTime{}, false
-	}
-	if len(frac) > 6 {
-		frac = frac[:6]
-	}
-	var micro int64
-	if frac != "" {
-		if micro, err = strconv.ParseInt(frac+strings.Repeat("0", 6-len(frac)), 10, 64); err != nil {
-			return slackTime{}, false
-		}
-	}
-	return slackTime{sec, micro}, true
-}
-
-func (a slackTime) before(b slackTime) bool {
-	return a.sec < b.sec || (a.sec == b.sec && a.micro < b.micro)
-}
-
-// slackWindow is oldest and latest, exclusive unless inclusive is set, as Slack reads them.
-type slackWindow struct {
-	oldest, latest       slackTime
-	hasLatest, inclusive bool
-}
-
-func (win slackWindow) holds(ts string) bool {
-	t, ok := parseSlackTS(ts)
-	if !ok {
-		return false
-	}
-	if win.inclusive {
-		return !t.before(win.oldest) && (!win.hasLatest || !win.latest.before(t))
-	}
-	return win.oldest.before(t) && (!win.hasLatest || t.before(win.latest))
-}
-
-// slackPage is what conversations.history and conversations.replies read from their arguments.
-type slackPage struct {
-	window   slackWindow
-	after    *slackTime
-	limit    int
-	withMeta bool
-}
-
-// readPage reads the bounds, cursor, limit and metadata flag, or names Slack's error.
-func readPage(args map[string]any, defaultLimit int) (slackPage, string) {
-	p := slackPage{limit: defaultLimit, withMeta: argBool(args, "include_all_metadata")}
-	var code string
-	if p.window, code = readWindow(args); code != "" {
-		return p, code
-	}
-	if cursor := argString(args, "cursor"); cursor != "" {
-		decoded, err := base64.StdEncoding.DecodeString(cursor)
-		ts, cut := strings.CutPrefix(string(decoded), "next_ts:")
-		t, ok := parseSlackTS(ts)
-		if err != nil || !cut || !ok {
-			return p, "invalid_cursor"
-		}
-		p.after = &t
-	}
-	if n, err := strconv.Atoi(argString(args, "limit")); err == nil && n > 0 {
-		p.limit = min(n, 999)
-	}
-	return p, ""
-}
-
-func readWindow(args map[string]any) (slackWindow, string) {
-	win := slackWindow{inclusive: argBool(args, "inclusive")}
-	if raw := argString(args, "oldest"); raw != "" {
-		t, ok := parseSlackTS(raw)
-		if !ok {
-			return win, "invalid_ts_oldest"
-		}
-		win.oldest = t
-	}
-	if raw := argString(args, "latest"); raw != "" {
-		t, ok := parseSlackTS(raw)
-		if !ok {
-			return win, "invalid_ts_latest"
-		}
-		win.latest, win.hasLatest = t, true
-	}
-	return win, ""
-}
-
-// admits says whether a message at ts is on this page: in the window and past the cursor.
-func (p slackPage) admits(ts string, newestFirst bool) bool {
-	if !p.window.holds(ts) {
-		return false
-	}
-	if p.after == nil {
-		return true
-	}
-	t, _ := parseSlackTS(ts)
-	if newestFirst {
-		return t.before(*p.after)
-	}
-	return p.after.before(t)
-}
-
-func pageReply(messages []map[string]any, more bool) reply {
-	next := ""
-	if more && len(messages) > 0 {
-		last, _ := messages[len(messages)-1]["ts"].(string)
-		next = base64.StdEncoding.EncodeToString([]byte("next_ts:" + last))
-	}
-	return jsonReply(http.StatusOK, map[string]any{
-		"ok": true, "messages": messages, "has_more": more,
-		"response_metadata": map[string]string{"next_cursor": next},
-	})
-}
-
 // slackHistory answers conversations.history: top-level messages, newest first.
 func (s *Server) slackHistory(args map[string]any) reply {
 	ch, found := s.slack.channel(argString(args, "channel"))
@@ -340,92 +218,6 @@ func (s *Server) slackReplies(args map[string]any) reply {
 		page = append(page, s.slack.wire(r, p.withMeta))
 	}
 	return pageReply(page, more)
-}
-
-// slackContent is a message's text, blocks, attachments and metadata, each with whether it was sent.
-type slackContent struct {
-	text                                       string
-	blocks, attachments                        any
-	metadata                                   map[string]any
-	hasText, hasBlocks, hasAttachments, hasMet bool
-}
-
-// readContent reads the content arguments; a form post sends blocks and the rest as JSON strings.
-func readContent(args map[string]any) (slackContent, string) {
-	var c slackContent
-	if v, ok := args["text"]; ok {
-		c.text, c.hasText = argString(args, "text"), v != nil
-	}
-	var ok bool
-	if c.blocks, c.hasBlocks, ok = jsonArray(args, "blocks"); !ok {
-		return c, "invalid_blocks"
-	}
-	if c.attachments, c.hasAttachments, ok = jsonArray(args, "attachments"); !ok {
-		return c, "invalid_attachments"
-	}
-	raw, has := jsonArg(args, "metadata")
-	if !has {
-		return c, ""
-	}
-	meta, isMap := raw.(map[string]any)
-	eventType, _ := meta["event_type"].(string)
-	payload, hasPayload := meta["event_payload"]
-	_, payloadIsMap := payload.(map[string]any)
-	if !isMap || eventType == "" || (hasPayload && !payloadIsMap) {
-		return c, "invalid_metadata_format"
-	}
-	c.metadata, c.hasMet = meta, true
-	return c, ""
-}
-
-// jsonArg is args[key], decoded when it came as a JSON string; absent, null or "" is not sent.
-func jsonArg(args map[string]any, key string) (any, bool) {
-	v := args[key]
-	if text, isText := v.(string); isText {
-		if text == "" {
-			return nil, false
-		}
-		var decoded any
-		if json.Unmarshal([]byte(text), &decoded) != nil {
-			return text, true
-		}
-		return decoded, true
-	}
-	return v, v != nil
-}
-
-// jsonArray is jsonArg that must be an array; ok is false when it is something else.
-func jsonArray(args map[string]any, key string) (value any, has, ok bool) {
-	v, has := jsonArg(args, key)
-	if !has {
-		return nil, false, true
-	}
-	list, isList := v.([]any)
-	if !isList {
-		return nil, true, false
-	}
-	if len(list) == 0 {
-		return nil, true, true
-	}
-	return list, true, true
-}
-
-// argString is a scalar argument as text, from JSON or a form or query value.
-func argString(args map[string]any, key string) string {
-	switch v := args[key].(type) {
-	case string:
-		return v
-	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	case bool:
-		return strconv.FormatBool(v)
-	}
-	return ""
-}
-
-func argBool(args map[string]any, key string) bool {
-	v := argString(args, key)
-	return v == "true" || v == "1"
 }
 
 // slackChannelView is one channel or webhook the console lists.
