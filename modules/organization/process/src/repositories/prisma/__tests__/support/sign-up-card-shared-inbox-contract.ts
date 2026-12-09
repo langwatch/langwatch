@@ -124,7 +124,7 @@ export function sharedInboxContract({
         slackTs: "1796750100.000200",
         scrubs: 0,
       }),
-    ).rejects.toThrow("scrubbed");
+    ).rejects.toMatchObject({ code: "sign_up_card_scrubbed" });
     // A request that claimed before the erasure cannot bring the account back with its details.
     await repository.keepDetails({
       cardKey: cardKey!,

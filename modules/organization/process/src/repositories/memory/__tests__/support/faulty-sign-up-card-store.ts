@@ -44,7 +44,7 @@ export class FaultySignUpCardStore extends MemorySignUpCardRepository {
     }
     if (this.failNextSave) {
       this.failNextSave = false;
-      throw new Error("save failed");
+      throw Object.assign(new Error("save failed"), { code: "test_save_failed" });
     }
     return super.save(input);
   }

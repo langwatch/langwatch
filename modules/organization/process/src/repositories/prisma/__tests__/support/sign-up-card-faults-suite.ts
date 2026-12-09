@@ -78,13 +78,13 @@ export function faultsSuite(): void {
       const inbox = inboxFor("crash");
       const crashing = PrismaSignUpCardRepository.create(connection!.client, {
         afterInsert: async () => {
-          throw new Error("crashed");
+          throw Object.assign(new Error("crashed"), { code: "test_claim_crashed" });
         },
       });
 
       await expect(
         crashing.claimCard({ inbox, userId: null, email: inbox, newCardKey: key("c"), at: AT }),
-      ).rejects.toThrow("crashed");
+      ).rejects.toMatchObject({ code: "test_claim_crashed" });
       expect(await liveRows({ inbox })).toBe(0);
     });
 

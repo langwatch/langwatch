@@ -71,7 +71,7 @@ describe("SignUpCardService", () => {
   /** @scenario "A crash after Slack's OK does not leave a second message" */
   it("adopts the message and the line Slack already has after a crash before the save", async () => {
     world.cards.failSaveIn = 2;
-    await expect(world.happen(allowed)).rejects.toThrow("save failed");
+    await expect(world.happen(allowed)).rejects.toMatchObject({ code: "test_save_failed" });
     await world.replayLast();
     expect(world.channel.posted).toHaveLength(1);
     expect(world.channel.posted[0]!.lines).toHaveLength(1);
@@ -83,7 +83,7 @@ describe("SignUpCardService", () => {
     world.channel.afterNextPost = async () => {
       world.cards.failNextSave = true;
     };
-    await expect(world.happen(allowed)).rejects.toThrow("save failed");
+    await expect(world.happen(allowed)).rejects.toMatchObject({ code: "test_save_failed" });
     world.now = START.add({ hours: 3 });
     await world.replayLast();
     expect(world.channel.posted).toHaveLength(1);
@@ -99,7 +99,7 @@ describe("SignUpCardService", () => {
     world.channel.afterNextLine = async () => {
       world.cards.failNextSave = true;
     };
-    await expect(world.happen(allowed)).rejects.toThrow("save failed");
+    await expect(world.happen(allowed)).rejects.toMatchObject({ code: "test_save_failed" });
     world.now = START.add({ hours: 3 });
     await world.replayLast();
     expect(world.channel.posted[0]!.lines).toHaveLength(1);
@@ -129,7 +129,7 @@ describe("SignUpCardService", () => {
       details: { userId: "user_jordan" },
       event: { eventKey: "linked:x", kind: "linked" as const },
     };
-    await expect(world.happen(linked)).rejects.toThrow("slack down");
+    await expect(world.happen(linked)).rejects.toMatchObject({ code: "test_slack_down" });
     await world.replayLast();
     expect(world.channel.posted).toHaveLength(1);
     expect(world.channel.posted[0]!.lines).toHaveLength(1);
@@ -140,7 +140,7 @@ describe("SignUpCardService", () => {
     await world.happen(allowed);
     world.cards.failSaveIn = 3;
     world.now = START.add({ seconds: 20 });
-    await expect(world.happen(aliasTry)).rejects.toThrow("save failed");
+    await expect(world.happen(aliasTry)).rejects.toMatchObject({ code: "test_save_failed" });
     await world.replayLast();
     expect(world.channel.posted).toHaveLength(1);
     expect(
@@ -150,10 +150,10 @@ describe("SignUpCardService", () => {
 
   /** @scenario "Slack down never touches the sign-up, and the card is posted once it is back" */
   it("throws for the queue to retry while Slack is down, then posts once", async () => {
-    world.channel.outage = new Error("slack down");
+    world.channel.outage = Object.assign(new Error("slack down"), { code: "test_slack_down" });
     await world.service.record(allowed);
     const { tenantId: _, ...event } = world.sent[0]!;
-    await expect(world.service.sync({ event })).rejects.toThrow("slack down");
+    await expect(world.service.sync({ event })).rejects.toMatchObject({ code: "test_slack_down" });
     world.channel.outage = null;
     await world.service.sync({ event });
     await world.service.sync({ event });
@@ -334,7 +334,7 @@ describe("SignUpCardService", () => {
     await world.happen(allowed);
     world.channel.deleteMessage({ ts: world.channel.posted[0]!.ts });
     world.cards.failNextSave = true;
-    await expect(world.happen(companyHeld)).rejects.toThrow("save failed");
+    await expect(world.happen(companyHeld)).rejects.toMatchObject({ code: "test_save_failed" });
     await world.replayLast();
     expect(world.channel.posted).toHaveLength(1);
     expect(shown(world.channel.posted[0]!.message)).toContain("*Held*");

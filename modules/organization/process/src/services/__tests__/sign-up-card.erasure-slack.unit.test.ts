@@ -20,7 +20,10 @@ describe("SignUpCardService erasure and Slack", () => {
   /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("posts nothing for a card erased after its lane read it", async () => {
     world.cards.afterNextRead = () => world.service.eraseForPerson({ userId: null, email: JORDAN });
+    const calls = world.channel.calls;
     await world.happen(allowed);
+    // Not one Slack call: a post taken back afterwards would also leave nothing posted.
+    expect(world.channel.calls).toBe(calls);
     expect(world.channel.posted).toEqual([]);
   });
 
@@ -38,7 +41,9 @@ describe("SignUpCardService erasure and Slack", () => {
       world.channel.failNextRemove = true;
       await world.service.eraseForPerson({ userId: null, email: JORDAN });
     };
-    await expect(world.happen(allowed)).rejects.toThrow("not removed");
+    await expect(world.happen(allowed)).rejects.toMatchObject({
+      code: "sign_up_card_messages_not_removed",
+    });
     await world.replayLast();
     expect(world.channel.posted).toEqual([]);
   });
@@ -50,7 +55,9 @@ describe("SignUpCardService erasure and Slack", () => {
       world.channel.failNextRemove = true;
       await world.service.eraseForPerson({ userId: null, email: JORDAN });
     };
-    await expect(world.happen(companyCreated)).rejects.toThrow("not removed");
+    await expect(world.happen(companyCreated)).rejects.toMatchObject({
+      code: "sign_up_card_messages_not_removed",
+    });
     await world.replayLast();
     expect(world.channel.posted).toEqual([]);
   });
@@ -60,7 +67,7 @@ describe("SignUpCardService erasure and Slack", () => {
     world.channel.afterNextPost = async () => {
       world.cards.failNextSave = true;
     };
-    await expect(world.happen(allowed)).rejects.toThrow("save failed");
+    await expect(world.happen(allowed)).rejects.toMatchObject({ code: "test_save_failed" });
     // The retry's lane reads the card live, then the person is erased.
     world.cards.afterNextRead = () => world.service.eraseForPerson({ userId: null, email: JORDAN });
     await world.replayLast();
@@ -72,7 +79,7 @@ describe("SignUpCardService erasure and Slack", () => {
     world.channel.afterNextPost = async () => {
       world.cards.failNextSave = true;
     };
-    await expect(world.happen(allowed)).rejects.toThrow("save failed");
+    await expect(world.happen(allowed)).rejects.toMatchObject({ code: "test_save_failed" });
     await world.service.eraseForPerson({ userId: null, email: JORDAN });
     await world.replayLast();
     expect(world.channel.posted).toEqual([]);
@@ -106,7 +113,9 @@ describe("SignUpCardService erasure and Slack", () => {
     const stuck = { channel: "C_SIGNUPS", ts: "8.000" };
     const cardKey = await leftBehind([stuck, { channel: "C_SIGNUPS", ts: posted!.ts }]);
     world.channel.failNextRemove = true;
-    await expect(world.replayLast()).rejects.toThrow("not removed");
+    await expect(world.replayLast()).rejects.toMatchObject({
+      code: "sign_up_card_messages_not_removed",
+    });
     expect(world.channel.posted).toEqual([]);
     expect(erasedPostOf(cardKey)).toEqual({ search: null, leftovers: [stuck] });
     await world.replayLast();
@@ -118,14 +127,14 @@ describe("SignUpCardService erasure and Slack", () => {
     world.channel.afterNextPost = async () => {
       world.cards.failNextSave = true;
     };
-    await expect(world.happen(allowed)).rejects.toThrow();
+    await expect(world.happen(allowed)).rejects.toMatchObject({ code: "test_save_failed" });
     await world.service.eraseForPerson({ userId: null, email: JORDAN });
     const [row] = [...world.cards.rows.values()].filter((one) => one.erased && one.erasedPost);
     const left = { channel: "C_SIGNUPS", ts: "7.000" };
     await world.cards.keepLeftovers({ cardKey: row!.cardKey, refs: [left] });
     const { search } = row!.erasedPost!;
     world.channel.failNextFind = true;
-    await expect(world.replayLast()).rejects.toThrow();
+    await expect(world.replayLast()).rejects.toMatchObject({ code: "test_slack_history_down" });
     expect(erasedPostOf(row!.cardKey)).toEqual({ search, leftovers: [] });
     await world.replayLast();
     expect(erasedPostOf(row!.cardKey)).toBeNull();

@@ -74,7 +74,7 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
     this.#up();
     if (this.failNextPost) {
       this.failNextPost = false;
-      throw new Error("slack down");
+      throw Object.assign(new Error("slack down"), { code: "test_slack_down" });
     }
     const ts = `${++this.#ts}.000`;
     this.posted.push({
@@ -94,7 +94,7 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
     this.#up();
     if (this.failNextRemove) {
       this.failNextRemove = false;
-      throw new Error("slack down");
+      throw Object.assign(new Error("slack down"), { code: "test_slack_down" });
     }
     this.deleteMessage({ ts: ref.ts });
     for (const posted of this.posted) {
@@ -150,7 +150,7 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
     this.#up();
     if (this.failNextFind) {
       this.failNextFind = false;
-      throw new Error("slack history down");
+      throw Object.assign(new Error("slack history down"), { code: "test_slack_history_down" });
     }
     this.searches.push({ since, until });
     return this.posted

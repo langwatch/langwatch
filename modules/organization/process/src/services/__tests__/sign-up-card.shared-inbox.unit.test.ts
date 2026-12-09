@@ -217,14 +217,15 @@ describe("SignUpCardService with two accounts on one inbox", () => {
     let failures = 1;
     world.service.connect({
       send: async (data) => {
-        if (data.kind === "scrubbed" && failures-- > 0) throw new Error("queue down");
+        if (data.kind === "scrubbed" && failures-- > 0)
+          throw Object.assign(new Error("queue down"), { code: "test_queue_down" });
         world.sent.push(data);
       },
     });
 
     await expect(
       world.service.eraseForPerson({ userId: SECOND.userId, email: null }),
-    ).rejects.toThrow("queue down");
+    ).rejects.toMatchObject({ code: "test_queue_down" });
 
     const pending = await world.cards.findUnsent({ limit: 10 });
     expect(pending.map(({ data }) => data.kind)).toEqual(["scrubbed"]);
