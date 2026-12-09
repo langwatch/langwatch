@@ -181,7 +181,9 @@ Dashboards sidebar.
 Decision 5 is stored on the board: `DashboardsV2.dataFrom`, a nullable JSON column (expand-only)
 holding `{ kind: "project", projectId }`, `{ kind: "coding-agents", userId }`, `{ kind: "gateway" }`
 or `{ kind: "governance" }`. Null is a board whose Data from was never picked; it reads exactly
-as before. `boards.setDataFrom` is an edit (`analytics:update` in the owning project) and changes
+as before, and a Coding agents board stored in the reader's own personal project is named,
+ticked and warned on as "Your coding agents", wherever it is opened.
+`boards.setDataFrom` is an edit (`analytics:update` in the owning project) and changes
 nothing else; `boards.dataFromSources` names what the member may pick. The server refuses
 another member's coding agents, a project the member does not read (personal projects are never
 offered), and Gateway or Governance without `virtualKeys:view` or `governance:view` in the

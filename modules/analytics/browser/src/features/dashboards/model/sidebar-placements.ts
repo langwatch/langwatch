@@ -196,18 +196,18 @@ export type StarOnArea = { key: string; label: string; sidebar: DashboardSidebar
 export function starOnAreas({
   boards,
   storeProjects,
-  personalProjectId,
+  isPersonal,
   mayOpen,
 }: {
   boards: readonly LibraryBoard[];
   storeProjects: readonly DashboardProject[];
-  /** The member's own personal project, when it is in view; it is never offered. */
-  personalProjectId: string | undefined;
+  /** Whether a project is a personal one, mine or another member's; none is ever offered. */
+  isPersonal: (projectId: string) => boolean;
   mayOpen: (area: "gateway" | "governance") => boolean;
 }): StarOnArea[] {
   const projects = new Map<string, DashboardProject>();
   for (const project of [...storeProjects, ...boards.flatMap((board) => board.project ?? [])]) {
-    if (project.id !== personalProjectId) projects.set(project.id, project);
+    if (!isPersonal(project.id)) projects.set(project.id, project);
   }
   const products: StarOnArea[] = [
     { key: "dashboards", label: "Dashboards", sidebar: { area: "dashboards" } },

@@ -1,7 +1,7 @@
 /**
- * A board only its project lists (Project, Only me) makes that project the one in view. A board in
- * a personal project moves to that project's address instead: a personal project is never
- * remembered, so only the address can put it in view (personal-workspace-not-ambient-context).
+ * A board only its project lists (Project, Only me) makes that project the one in view. A personal
+ * project's board at `/dashboards/<id>` moves to that project's address, as a personal project is
+ * never remembered; at a product's address it stays, the chrome being there (ADR-003, R4).
  */
 
 import { organizationAreaBoardAt } from "@langwatch/analytics-client";
@@ -21,8 +21,9 @@ export function useFollowBoardProject({ board }: { board: OwnedBoard | undefined
   const inViewId = host.project()?.id;
   const pathname = host.pathname();
   const owner = board && board.scope !== "ORGANIZATION" ? board.project : null;
-  const isOrganizationAddress =
-    isOrganizationDashboardsPath(pathname) || organizationAreaBoardAt(pathname) !== null;
+  const atArea = organizationAreaBoardAt(pathname)?.area;
+  const isOrganizationAddress = isOrganizationDashboardsPath(pathname) || atArea !== void 0;
+  const isProductAddress = atArea !== void 0 && atArea !== "dashboards";
   const team = owner
     ? host.openableTeams().find(({ projects }) => projects.some(({ id }) => id === owner.id))
     : void 0;
@@ -32,7 +33,7 @@ export function useFollowBoardProject({ board }: { board: OwnedBoard | undefined
   const teamId = team?.id;
   const isPersonal = !!team?.isPersonal;
   const personalAddress =
-    isPersonal && ownerSlug && dashboardId
+    isPersonal && ownerSlug && dashboardId && !isProductAddress
       ? `/${ownerSlug}/dashboards/${encodeURIComponent(dashboardId)}${host.search()}`
       : void 0;
   useEffect(() => {
@@ -41,7 +42,16 @@ export function useFollowBoardProject({ board }: { board: OwnedBoard | undefined
       host.replace(personalAddress);
       return;
     }
-    if (ownerId === inViewId) return;
+    if (isPersonal || ownerId === inViewId) return;
     host.rememberScope({ teamId, projectSlug: ownerSlug });
-  }, [host, ownerId, ownerSlug, teamId, isOrganizationAddress, inViewId, personalAddress]);
+  }, [
+    host,
+    ownerId,
+    ownerSlug,
+    teamId,
+    isOrganizationAddress,
+    inViewId,
+    personalAddress,
+    isPersonal,
+  ]);
 }

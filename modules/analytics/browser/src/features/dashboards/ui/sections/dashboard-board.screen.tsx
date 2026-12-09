@@ -24,6 +24,7 @@ import type { DashboardWidgetDraft } from "../../../../model/dashboard-widget-dr
 import { DashboardRefreshedAtContext } from "../../../../ui/sections/use-dashboard-auto-refresh.ts";
 import {
   BoardDataFromContext,
+  BoardDataFromNameContext,
   WidgetReadsEveryProjectContext,
 } from "../../../dashboard-widget/behavior/use-dashboard-widget-executor.ts";
 import { useApplyTemplate } from "../../behavior/use-apply-template.ts";
@@ -335,7 +336,11 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
   });
 
   return (
-    <BoardReads readsOrganization={readsOrganization} dataFrom={stage.reads}>
+    <BoardReads
+      readsOrganization={readsOrganization}
+      dataFrom={stage.reads}
+      dataFromName={stage.reads && stage.dataFrom.label}
+    >
       <BoardPage
         header={
           <BoardHeader
@@ -599,7 +604,7 @@ function useBoardDataFromStage({
   const mayPick = organizationArea && canEdit && isStored;
   const dataFrom = useBoardDataFrom({ board });
   const shareWarning = useShareDataWarning({
-    board,
+    dataFrom: dataFrom.current,
     pickScope,
     onChangeData: () => dataFrom.setOpen(true),
   });
@@ -650,19 +655,25 @@ function DataFromStatus({
 }
 
 /** What the board's widgets read: the organization on a Gateway or Governance board, and its
- * Data from where one was picked (ADR-003, decision 5). */
+ * Data from where one was picked (ADR-003, decision 5), named for the widget editor. */
 function BoardReads({
   readsOrganization,
   dataFrom,
+  dataFromName,
   children,
 }: {
   readsOrganization: boolean;
   dataFrom: DataFromReads | undefined;
+  dataFromName: string | undefined;
   children: ReactNode;
 }) {
   return (
     <WidgetReadsEveryProjectContext.Provider value={readsOrganization}>
-      <BoardDataFromContext.Provider value={dataFrom}>{children}</BoardDataFromContext.Provider>
+      <BoardDataFromContext.Provider value={dataFrom}>
+        <BoardDataFromNameContext.Provider value={dataFromName}>
+          {children}
+        </BoardDataFromNameContext.Provider>
+      </BoardDataFromContext.Provider>
     </WidgetReadsEveryProjectContext.Provider>
   );
 }

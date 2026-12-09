@@ -265,16 +265,19 @@ describe("My dashboard in my sidebar", () => {
 
 describe('"Star on…"', () => {
   const OPS = { id: "proj-ops", slug: "ops", name: "Ops" };
-  const PERSONAL = { id: "proj-mine", slug: "mine", name: "My project" };
+  const PERSONAL = { id: "proj-mine", slug: "mine", name: "Personal Workspace" };
+  const THEIRS = { id: "proj-theirs", slug: "theirs", name: "Their Workspace" };
   const areas = (mayOpen: (area: "gateway" | "governance") => boolean) =>
     starOnAreas({
       boards: [
         AGENT_HEALTH,
         board({ id: "in-ops", project: OPS }),
         board({ id: "x", project: PERSONAL }),
+        board({ id: "y", project: THEIRS }),
       ],
-      storeProjects: [SHOP],
-      personalProjectId: PERSONAL.id,
+      // My personal project is one I may store in, so the library's store list names it too.
+      storeProjects: [SHOP, PERSONAL],
+      isPersonal: (projectId) => projectId === PERSONAL.id || projectId === THEIRS.id,
       mayOpen,
     }).map(({ label }) => label);
 

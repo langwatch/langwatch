@@ -4,6 +4,7 @@
  * confirmation and Undo, the marks and the organization's group, the read-only "Data from"
  * label, the page for a board that is not available, and view-only with "Duplicate to edit".
  * @see modules/dashboard/specs/dashboards-v2.feature
+ * @see modules/dashboard/specs/dashboards-organization-area.feature
  */
 
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
@@ -13,6 +14,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { ANALYTICS_MEMBER_PERMISSIONS, StubAnalyticsHost } from "../../../testing.tsx";
 import type { SandboxedChartFrameProps } from "../../dashboard-widget/ui/sections/sandboxed-chart-frame.tsx";
 import { BOARD_UNAVAILABLE } from "../model/board-scope.ts";
@@ -138,6 +140,8 @@ function scopeServer({
         return Promise.resolve({ ...find(input.dashboardId) });
       case "boards.scopeImpact":
         return Promise.resolve({ otherStars });
+      case "boards.listInOrganization":
+        return Promise.resolve([]);
       case "boards.scopeProjects": {
         const board = find(input.dashboardId);
         return Promise.resolve({ ownerProject: board.ownerProject ?? HERE, projects });
@@ -188,12 +192,15 @@ function open({
   server,
   dashboardId = "board-1",
   withSidebar = false,
+  withAreaSidebar = false,
   userId = "user-1",
   permissions = [...ANALYTICS_MEMBER_PERMISSIONS],
 }: {
   server: Server;
   dashboardId?: string;
   withSidebar?: boolean;
+  /** Reads the organization's list, as every area sidebar does for its rows and their locks. */
+  withAreaSidebar?: boolean;
   userId?: string;
   permissions?: string[];
 }) {
@@ -207,6 +214,7 @@ function open({
     element: (
       <>
         {withSidebar && <SavedDashboardsSection openPath={dashboardId} />}
+        {withAreaSidebar && <AreaSidebarRead />}
         <DashboardBoardScreen />
         <Toaster />
       </>
@@ -215,6 +223,12 @@ function open({
     answer: server.answer,
   });
   return { host, user: userEvent.setup({ pointerEventsCheck: 0 }) };
+}
+
+/** What an area sidebar reads for its rows, scope icons included. */
+function AreaSidebarRead() {
+  analyticsApi.boards.listInOrganization.useQuery({ organizationId: "org-1" });
+  return null;
 }
 
 const inputsTo = (server: Server, path: string) =>
@@ -434,6 +448,20 @@ describe("a board's scope in the browser", () => {
         ]),
       );
       expect(await screen.findByRole("button", { name: "Scope: Only me" })).toBeInTheDocument();
+    });
+
+    /** @scenario "Each product's sidebar lists its own boards" */
+    it("reads the area sidebars' list again, so a row's lock follows the new scope", async () => {
+      const server = scopeServer({ boards: [WEEKLY] });
+      const { user } = open({ server, withAreaSidebar: true });
+      await waitFor(() => expect(inputsTo(server, "boards.listInOrganization")).not.toEqual([]));
+      const readsBefore = inputsTo(server, "boards.listInOrganization").length;
+
+      await pick(user, "Project", "Organization");
+
+      await waitFor(() =>
+        expect(inputsTo(server, "boards.listInOrganization").length).toBeGreaterThan(readsBefore),
+      );
     });
 
     /** @scenario "AC180 Scope change: any other change is made at once and offers Undo" */

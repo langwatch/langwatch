@@ -102,9 +102,9 @@ export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
 }
 
 /**
- * Where a new board opens: a personal project's at its own address, since only the address names
- * it (and it draws Coding agents); else its area's address, in LLM Ops the project's while it is
- * the project in view; from the library, `/dashboards/<id>` (ADR-003, Revisions R4).
+ * Where a new board opens: a product's own area's address, Coding agents' too, whatever project
+ * stores it (ADR-003, Revisions R4); else a personal project's at its own address, since only the
+ * address names it; in LLM Ops the project's while it is in view; from the library `/dashboards`.
  */
 function newBoardPath({
   openIn,
@@ -120,6 +120,9 @@ function newBoardPath({
   inViewId: string | undefined;
 }): string {
   const atProject = dashboardsPath({ projectSlug: project.slug, dashboardId });
+  if (openIn === "me" || openIn === "gateway" || openIn === "governance") {
+    return areaBoardPath({ area: openIn, dashboardId });
+  }
   if (isPersonal) return atProject;
   if (openIn === "llm-ops") {
     return project.id === inViewId ? atProject : organizationBoardPath({ dashboardId });

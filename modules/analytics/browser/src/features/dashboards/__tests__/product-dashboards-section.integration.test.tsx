@@ -501,11 +501,8 @@ describe("a product's Dashboards section", () => {
       name: "Personal Workspace",
     };
 
-    /**
-     * @scenario "A board in my personal project opens at my personal project's address"
-     * @scenario 'A board made from the Coding agents "+" opens in Coding agents'
-     */
-    it("stores it at once, opens it at my personal project's address and lists it as open", async () => {
+    /** @scenario 'A board made from the Coding agents "+" opens in Coding agents' */
+    it("stores it in my personal project and opens it at the Coding agents address", async () => {
       const host = new StubAnalyticsHost({
         project: { ...PERSONAL, hasFirstMessage: true, isPersonal: true },
         projectPermissions: { [PERSONAL.id]: ["analytics:create", "analytics:update"] },
@@ -522,7 +519,7 @@ describe("a product's Dashboards section", () => {
       await user.click(await screen.findByRole("button", { name: "Create" }));
 
       await waitFor(() =>
-        expect(host.navigations).toEqual([`/${PERSONAL.slug}/dashboards/board-new`]),
+        expect(host.navigations).toEqual(["/coding-agents/dashboards/board-new"]),
       );
       expect(inputsTo(calls, "boards.createAtScope")).toEqual([
         {
@@ -538,7 +535,7 @@ describe("a product's Dashboards section", () => {
         listed,
         host: new StubAnalyticsHost({
           project: { ...PERSONAL, hasFirstMessage: true, isPersonal: true },
-          route: { params: { project: PERSONAL.slug, dashboardId: "board-new" }, query: {} },
+          route: { params: { dashboardId: "board-new" }, query: {} },
         }),
         storeProjects: [IN_VIEW, PERSONAL],
       });

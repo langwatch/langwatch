@@ -1,14 +1,23 @@
 /**
  * @vitest-environment jsdom
- * Deleting, renaming and duplicating a board from the organization's Dashboards library.
+ * Deleting, renaming and duplicating a board from the organization's Dashboards library, and its
+ * "Star on…" areas.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import { toaster } from "@langwatch/design-system/toaster";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { IN_VIEW, inputsTo, renderLibrary, row, SHOP } from "./dashboards-library.test-helpers.tsx";
+import {
+  IN_VIEW,
+  inputsTo,
+  PERSONAL,
+  renderLibrary,
+  row,
+  SHOP,
+} from "./dashboards-library.test-helpers.tsx";
 
 afterEach(() => {
   toaster.remove();
@@ -106,6 +115,22 @@ describe("the Dashboards library's board edits", () => {
 
       expect(await screen.findByRole("menuitem", { name: "Star on…" })).toBeVisible();
       expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
+    });
+  });
+
+  describe("given my personal project is one I may store a board in, though not in view", () => {
+    /** @scenario '"Star on…" places a board on any area, for me only' */
+    it('lists no personal project under "Star on…", only the projects I read', async () => {
+      const { user } = renderLibrary({ storeProjects: [IN_VIEW, PERSONAL] });
+
+      await user.click(await screen.findByRole("button", { name: "Actions for Shop board" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Star on…" }));
+      const areas = (await screen.findAllByRole("menuitemcheckbox")).map(
+        (item) => item.textContent,
+      );
+
+      expect(areas).toContain(IN_VIEW.name);
+      expect(areas).not.toContain(PERSONAL.name);
     });
   });
 

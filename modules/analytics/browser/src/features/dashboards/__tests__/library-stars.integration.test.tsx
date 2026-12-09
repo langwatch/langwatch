@@ -74,7 +74,10 @@ describe("the star column of All dashboards", () => {
       const list = await screen.findByRole("list", { name: STARRED_LIST });
       const link = within(list).getByRole("link", { name: "Answer quality" });
       expect(link).toHaveAttribute("href", "/dashboards/board-answer");
-      expect(link.querySelector("[data-row-icon] .lucide-star")).not.toBeNull();
+      // Filled, as the library's star is (the mock's P4), never a grey outline.
+      expect(link.querySelector("[data-row-icon] .lucide-star")?.getAttribute("fill")).toBe(
+        "currentColor",
+      );
       expect(within(list).queryByRole("link", { name: "Agent health" })).toBeNull();
     });
   });

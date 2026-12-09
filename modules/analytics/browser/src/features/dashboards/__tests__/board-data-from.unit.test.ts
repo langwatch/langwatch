@@ -303,7 +303,7 @@ describe("sharingWarns", () => {
 describe("legacyDataFrom", () => {
   /** @scenario "A board stored before Data from could be picked reads as before" */
   it("ticks what a board never picked reads: the project in view, or none org-wide", () => {
-    const at = { projectId: "shop", personalProjectId: null, userId: ME };
+    const at = { projectId: "shop", boardProjectId: "shop", personalProjectId: null, userId: ME };
 
     expect(legacyDataFrom({ homeProduct: "llm-ops", ...at })).toEqual({
       kind: "project",
@@ -311,5 +311,22 @@ describe("legacyDataFrom", () => {
     });
     expect(legacyDataFrom({ homeProduct: "gateway", ...at })).toBeUndefined();
     expect(legacyDataFrom({ homeProduct: "governance", ...at })).toBeUndefined();
+  });
+
+  /** @scenario "A board stored before Data from could be picked reads as before" */
+  it("reads a Coding agents board in my personal project as my coding agents, anywhere", () => {
+    const mine = { boardProjectId: "me-personal", personalProjectId: "me-personal", userId: ME };
+
+    expect(legacyDataFrom({ homeProduct: "me", projectId: "me-personal", ...mine })).toEqual({
+      kind: "coding-agents",
+      userId: ME,
+    });
+    expect(legacyDataFrom({ homeProduct: "me", projectId: void 0, ...mine })).toEqual({
+      kind: "coding-agents",
+      userId: ME,
+    });
+    expect(
+      legacyDataFrom({ homeProduct: "me", projectId: "shop", ...mine, boardProjectId: "shop" }),
+    ).toEqual({ kind: "project", projectId: "shop" });
   });
 });

@@ -131,14 +131,13 @@ Feature: Organization-wide Dashboards area
   # A personal project is in view only while the address names it: it is never remembered, since
   # organization pages write against the remembered project (personal-workspace-not-ambient-context).
   # So a board in it opens at the personal project's own address, never at "/dashboards/<id>".
-  # v4 (item 6): Create stores the board at once, so it opens at its stored address.
+  # v4 (item 6): Create stores the board at once, so it opens at its stored address. v4 (R4): one
+  # made from the Coding agents "+" opens at "/coding-agents/dashboards/<id>" and stays there.
   @integration
   Scenario: A board in my personal project opens at my personal project's address
     Given I was last working in the project "Shop"
-    When I make a board with the Coding agents sidebar's "+" while my personal project is in view
-    Then the new board opens at "/<my personal project>/dashboards/<id>", not "/dashboards/<id>"
     When I make a board in the Dashboards library and pick my personal project for it
-    Then the new board opens at "/<my personal project>/dashboards/<id>" too
+    Then the new board opens at "/<my personal project>/dashboards/<id>", not "/dashboards/<id>"
     When I open "/dashboards/<id>" of a board stored in my personal project, from any link
     Then the address moves to "/<my personal project>/dashboards/<id>", its query kept
     And the browser title, the top bar and the board's reads are about my personal project

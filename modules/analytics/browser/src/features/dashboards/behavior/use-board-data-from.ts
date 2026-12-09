@@ -20,31 +20,29 @@ import {
 } from "../model/board-data-from.ts";
 import type { SavedBoard } from "./use-saved-dashboards.ts";
 
-/** What a board whose Data from was never picked says it reads, as its header said before. */
+/** What a board never picked says it reads where no single source is it, as it said before. */
 function legacyLabel({ board, projectName }: { board: SavedBoard; projectName: string }): string {
   if (board.homeProduct === "gateway" || board.homeProduct === "governance") {
     return "All data you can read";
   }
-  return projectName;
+  return board.homeProduct === "me" ? "Your coding agents" : projectName;
 }
 
 /**
  * Whether the board needs my personal project: where its widgets read my coding agents or all my
- * data, or where the open picker ticks a Coding agents board never picked. Nothing else reads it.
+ * data, or on a Coding agents board never picked, which reads them. The host has read it already.
  */
 function needsPersonalProject({
   board,
   userId,
-  isOpen,
 }: {
   board: SavedBoard;
   userId: string | undefined;
-  isOpen: boolean;
 }): boolean {
   const { dataFrom } = board;
   if (dataFrom?.kind === "all") return true;
   if (dataFrom) return dataFrom.kind === "coding-agents" && dataFrom.userId === userId;
-  return isOpen && board.homeProduct === "me";
+  return board.homeProduct === "me";
 }
 
 /**
@@ -70,7 +68,7 @@ function useMyOwnData({
   );
   const graph = analyticsApi.organization.getScopeGraph.useQuery(
     {},
-    { enabled: needsPersonalProject({ board, userId, isOpen }) },
+    { enabled: needsPersonalProject({ board, userId }) },
   );
   const failedSources = readsAll && sources.isError;
   return {
@@ -86,8 +84,9 @@ function useMyOwnData({
 }
 
 /**
- * A board never picked reads nothing new on open. A picked project is named from what the cards
- * already read; what else the board reads is {@link useMyOwnData}'s.
+ * Opening a board reads nothing the host and cards have not read already: a picked project is
+ * named from the cards' projects, my personal project from the host's graph, the rest is
+ * {@link useMyOwnData}'s.
  */
 export function useBoardDataFrom({ board }: { board: SavedBoard }) {
   const host = useAnalyticsHost();
@@ -110,11 +109,12 @@ export function useBoardDataFrom({ board }: { board: SavedBoard }) {
     legacyDataFrom({
       homeProduct: board.homeProduct,
       projectId: inView?.id,
+      boardProjectId: board.projectId,
       personalProjectId,
       userId,
     });
-  const label = stored
-    ? dataFromLabel({ dataFrom: stored, userId, projects })
+  const label = current
+    ? dataFromLabel({ dataFrom: current, userId, projects })
     : legacyLabel({ board, projectName: inView?.name ?? "" });
 
   const pick = async (dataFrom: DashboardDataFrom) => {
@@ -159,16 +159,17 @@ export function useBoardDataFrom({ board }: { board: SavedBoard }) {
 }
 
 /**
- * Sharing a board that reads my own coding agents waits for an answer to the warning: Cancel
- * keeps it as it is, "Change data" opens Data from instead, "Share anyway" shares it as asked.
- * Any other share goes straight through.
+ * Sharing a board that reads my own coding agents, picked or never picked, waits for an answer:
+ * Cancel keeps it as it is, "Change data" opens Data from instead, "Share anyway" shares it as
+ * asked. Any other share goes straight through.
  */
 export function useShareDataWarning({
-  board,
+  dataFrom,
   pickScope,
   onChangeData,
 }: {
-  board: Pick<SavedBoard, "dataFrom">;
+  /** What the board reads: {@link useBoardDataFrom}'s `current`. */
+  dataFrom: DashboardDataFrom | undefined;
   pickScope: (to: DashboardScope) => void;
   onChangeData: () => void;
 }) {
@@ -178,7 +179,7 @@ export function useShareDataWarning({
     /** The scope waiting for an answer; undefined while nothing is asked. */
     asked,
     pickScope: (to: DashboardScope) => {
-      if (sharingWarns({ dataFrom: board.dataFrom, userId: host.userId(), to })) {
+      if (sharingWarns({ dataFrom, userId: host.userId(), to })) {
         setAsked(to);
         return;
       }

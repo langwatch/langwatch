@@ -318,25 +318,28 @@ export function sharingWarns({
 }
 
 /**
- * On a board whose Data from was never picked, the source it reads all the same, for the tick:
- * the project in view, or my coding agents on a Coding agents board in my personal project. A
- * Gateway or Governance board reads every project I read, which no single choice is.
+ * On a board whose Data from was never picked, what it reads all the same, for the header, the
+ * tick and the share warning: the project in view, or my coding agents on a Coding agents board
+ * stored in my personal project, whatever the address. Gateway and Governance read no one choice.
  */
 export function legacyDataFrom({
   homeProduct,
   projectId,
+  boardProjectId,
   personalProjectId,
   userId,
 }: {
   homeProduct: DashboardHomeProduct;
   projectId: string | undefined;
+  /** The project the board is stored in. */
+  boardProjectId: string;
   personalProjectId: string | null | undefined;
   userId: string | undefined;
 }): DashboardDataFrom | undefined {
-  if (homeProduct === "gateway" || homeProduct === "governance" || projectId === void 0) {
-    return void 0;
-  }
-  if (homeProduct === "llm-ops") return { kind: "project", projectId };
-  const isMine = userId !== void 0 && projectId === personalProjectId;
-  return isMine ? { kind: "coding-agents", userId } : { kind: "project", projectId };
+  if (homeProduct === "gateway" || homeProduct === "governance") return void 0;
+  const isMine = userId !== void 0 && boardProjectId === personalProjectId;
+  if (homeProduct === "me" && isMine) return { kind: "coding-agents", userId };
+  // Unknown until my personal project is read, so the header never names the workspace first.
+  if (homeProduct === "me" && personalProjectId === void 0) return void 0;
+  return projectId === void 0 ? void 0 : { kind: "project", projectId };
 }

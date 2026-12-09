@@ -65,6 +65,9 @@ export const WidgetReadsEveryProjectContext = createContext(false);
  */
 export const BoardDataFromContext = createContext<DataFromReads | undefined>(void 0);
 
+/** The words after the board's "Data from", for the widget editor; undefined off a board. */
+export const BoardDataFromNameContext = createContext<string | undefined>(void 0);
+
 /**
  * The `projects` a query's run sends under the board's Data from; none leaves it to the bound
  * project, or "all" where the board reads every project. Throws, so nothing is read, for a query

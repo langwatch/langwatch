@@ -9,7 +9,7 @@ import type { ProductDashboardsProps } from "@langwatch/analytics-client";
 import type { DashboardSidebarArea } from "@langwatch/dashboard-contract";
 import { SidebarSectionLabel } from "@langwatch/design-system/app-shell";
 import { Box, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import { LayoutDashboard, Lock, Star } from "lucide-react";
+import { LayoutDashboard, Lock } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
@@ -46,6 +46,7 @@ import {
   type SidebarRowDrag,
 } from "../blocks/sidebar-link-row.tsx";
 import { NewDashboardButton } from "../elements/new-dashboard-button.tsx";
+import { StarredRowIcon } from "../elements/sidebar-star.tsx";
 import { AddExistingDialog } from "./add-existing-dialog.tsx";
 import { BoardMenuDialogs } from "./board-menu-dialogs.tsx";
 import { hasSharingChoice, NewDashboardDialog } from "./new-dashboard-dialog.tsx";
@@ -135,7 +136,8 @@ export function AreaDashboardsSection({
           emptyText={emptyText}
           openId={host.route().params.dashboardId}
           hrefOf={(board) => areaBoardPath({ area, dashboardId: board.id, projectSlug })}
-          icon={area === "dashboards" ? <Star size={SIDEBAR_ROW_ICON_SIZE} /> : void 0}
+          icon={area === "dashboards" ? <StarredRowIcon size={SIDEBAR_ROW_ICON_SIZE} /> : void 0}
+          pinsMyDashboard={area !== "dashboards"}
           isShowingAll={isShowingAll}
           onToggleShowAll={() => setIsShowingAll(!isShowingAll)}
           // A copy goes to the store project, so with none nothing is copied.
@@ -185,6 +187,7 @@ function BoardRows({
   openId,
   hrefOf,
   icon,
+  pinsMyDashboard,
   isShowingAll,
   onToggleShowAll,
   onDuplicate,
@@ -201,6 +204,8 @@ function BoardRows({
   hrefOf: (board: LibraryBoard) => string;
   /** In place of each row's lock or board icon. */
   icon: ReactNode;
+  /** Where My dashboard is homed it stays first; in Dashboards it is a star that moves. */
+  pinsMyDashboard: boolean;
   isShowingAll: boolean;
   onToggleShowAll: () => void;
   onDuplicate: ((board: LibraryBoard) => void) | undefined;
@@ -222,9 +227,9 @@ function BoardRows({
   }
   const hiddenCount = boards.length - PRODUCT_BOARDS_SHOWN_MAX;
   const shownRows = isShowingAll ? boards : boards.slice(0, PRODUCT_BOARDS_SHOWN_MAX);
-  // My dashboard stays first; every other row moves once the stored order has loaded.
+  // Every movable row moves once the stored order has loaded.
   const isFixed = (board: LibraryBoard) =>
-    !onReorder || isOwnMyDashboard({ board, userId: host.userId() });
+    !onReorder || (pinsMyDashboard && isOwnMyDashboard({ board, userId: host.userId() }));
   const movableIds = boards.filter((board) => !isFixed(board)).map((board) => board.id);
   const names = new Map(boards.map((board) => [board.id, board.name]));
   return (

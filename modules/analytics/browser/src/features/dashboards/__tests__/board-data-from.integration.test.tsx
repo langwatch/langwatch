@@ -126,11 +126,29 @@ function Picker({ board }: { board: SavedBoard }) {
   );
 }
 
+/** A Coding agents board made before Data from, stored in my own personal project. */
+const MY_CODING_AGENTS_BOARD: SavedBoard = {
+  ...BOARD,
+  projectId: `personal-${ME}`,
+  homeProduct: "me",
+};
+const MY_PERSONAL_PROJECT = {
+  id: `personal-${ME}`,
+  slug: "personal-workspace",
+  name: "Personal Workspace",
+  hasFirstMessage: true,
+  isPersonal: true,
+};
+
 function renderPicker({
   board = BOARD,
   refuseChange = false,
-}: { board?: SavedBoard; refuseChange?: boolean } = {}) {
-  const host = new StubAnalyticsHost({ flags: { release_dashboards: true } });
+  inView,
+}: { board?: SavedBoard; refuseChange?: boolean; inView?: typeof MY_PERSONAL_PROJECT } = {}) {
+  const host = new StubAnalyticsHost({
+    flags: { release_dashboards: true },
+    ...(inView ? { project: inView } : {}),
+  });
   const backend = server({ refuseChange });
   renderDashboards({ element: <Picker board={board} />, host, answer: backend.answer });
   return { host, backend };
@@ -194,6 +212,20 @@ describe("the Data from picker", () => {
 
     await waitFor(() => expect(backend.inputsTo("boards.dataFromSources")).toHaveLength(1));
     expect(backend.inputsTo("organization.getScopeGraph")).toEqual([]);
+  });
+
+  /** @scenario "A board stored before Data from could be picked reads as before" */
+  it("names and ticks my coding agents on a Coding agents board never picked", async () => {
+    const user = userEvent.setup();
+    renderPicker({ board: MY_CODING_AGENTS_BOARD, inView: MY_PERSONAL_PROJECT });
+
+    const trigger = await screen.findByRole("button", { name: "Data from Your coding agents" });
+    expect(screen.queryByText("Personal Workspace")).toBeNull();
+    await user.click(trigger);
+    const list = await screen.findByRole("group", { name: "Data from" });
+
+    const mine = await within(list).findByRole("button", { name: "Your coding agents" });
+    await waitFor(() => expect(mine).toHaveAttribute("aria-pressed", "true"));
   });
 
   /** @scenario "Typing in Data from finds any project I read" */
@@ -268,13 +300,15 @@ function ShareControl({
   picked: DashboardScope[];
   changedData: string[];
 }) {
+  const dataFrom = useBoardDataFrom({ board });
   const warning = useShareDataWarning({
-    board,
+    dataFrom: dataFrom.current,
     pickScope: (to) => picked.push(to),
     onChangeData: () => changedData.push("opened"),
   });
   return (
     <>
+      <output aria-label="reads">{dataFrom.currentKey}</output>
       <button type="button" onClick={() => warning.pickScope("ORGANIZATION")}>
         Organization
       </button>
@@ -294,6 +328,7 @@ function renderShare(board: SavedBoard) {
   renderDashboards({
     element: <ShareControl board={board} picked={picked} changedData={changedData} />,
     host: new StubAnalyticsHost({ flags: { release_dashboards: true } }),
+    answer: server().answer,
   });
   return { picked, changedData };
 }
@@ -351,6 +386,21 @@ describe("sharing a board", () => {
 
     expect(picked).toEqual(["ORGANIZATION"]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  /** @scenario "Sharing a board that reads my coding agents warns first" */
+  it("asks first for a Coding agents board whose Data from was never picked", async () => {
+    const user = userEvent.setup();
+    const { picked } = renderShare(MY_CODING_AGENTS_BOARD);
+    const reads = screen.getByRole("status", { name: "reads" });
+    await waitFor(() => expect(reads).toHaveTextContent(`coding-agents:${ME}`));
+
+    await user.click(screen.getByRole("button", { name: "Organization" }));
+
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "The charts read your coding agents. Only you can read them.",
+    );
+    expect(picked).toEqual([]);
   });
 
   /** @scenario "Sharing a board whose data others can read does not warn" */

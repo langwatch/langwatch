@@ -14,8 +14,8 @@ export const PRODUCT_BOARDS_SHOWN_MAX = 8;
 
 /**
  * The section's rows: in Dashboards the starred boards; elsewhere the area's homed boards for
- * the project in view, plus additions, less removals. My dashboard first, then `order`, then
- * homed boards by name, then stars oldest first, so a board starred later goes last.
+ * the project in view, plus additions, less removals. My dashboard first where it is homed; in
+ * Dashboards it is a star like any other. Then `order`, homed boards by name, stars oldest first.
  */
 export function productSidebarBoards({
   boards,
@@ -36,7 +36,6 @@ export function productSidebarBoards({
   /** The member's own stars on and removals from this sidebar, oldest star first. */
   placements?: SidebarPlacements;
 }): readonly LibraryBoard[] {
-  const isDefault = (board: LibraryBoard) => isOwnMyDashboard({ board, userId });
   const removed = new Set(placements.removedIds);
   const starRank = new Map(placements.addedIds.map((id, index) => [id, index]));
   const isStarredHere = (board: LibraryBoard) =>
@@ -62,8 +61,10 @@ export function productSidebarBoards({
     const [groupB, atB] = rankOf(b);
     return groupA - groupB || atA - atB || a.name.localeCompare(b.name);
   };
-  const others = listed.filter((board) => !isDefault(board)).toSorted(byRank);
-  return [...listed.filter(isDefault), ...others];
+  const isPinned = (board: LibraryBoard) =>
+    product !== "dashboards" && isOwnMyDashboard({ board, userId });
+  const others = listed.filter((board) => !isPinned(board)).toSorted(byRank);
+  return [...listed.filter(isPinned), ...others];
 }
 
 /**

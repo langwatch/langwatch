@@ -3,8 +3,17 @@
  * out. Its name says which it does, so it carries no pressed state. Presentational.
  */
 
-import { IconButton } from "@langwatch/design-system/primitives";
+import { Box, IconButton } from "@langwatch/design-system/primitives";
 import { Star } from "lucide-react";
+
+/** A starred board's icon in the Dashboards sidebar: the library's filled star, in its colour. */
+export function StarredRowIcon({ size }: { size: number }) {
+  return (
+    <Box as="span" display="inline-flex" color="yellow.solid" data-testid="starred-row-icon">
+      <Star size={size} fill="currentColor" strokeWidth={1.9} aria-hidden />
+    </Box>
+  );
+}
 
 export function SidebarStar({
   name,

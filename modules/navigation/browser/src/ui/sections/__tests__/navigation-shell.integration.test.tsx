@@ -1697,6 +1697,28 @@ describe("a board with the organization's library released", () => {
       expect(rememberScopeMock).not.toHaveBeenCalled();
     });
 
+    /** @scenario 'A board made from the Coding agents "+" opens in Coding agents' */
+    it("keeps a board in my personal project at the Coding agents address", async () => {
+      releaseLibrary();
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "me",
+          scope: "PRIVATE",
+          project: { id: "project_personal", slug: "personal-ada-abc123" },
+        },
+      };
+      renderShell({
+        readings: { ...releasedReadings, pathname: "/coding-agents/dashboards/board_1" },
+      });
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Coding agents",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(replaceMock).not.toHaveBeenCalled();
+      expect(rememberScopeMock).not.toHaveBeenCalled();
+    });
+
     /** @scenario "A board in my personal project opens at my personal project's address" */
     it("leaves a board in my personal project where it is once the address names the project", async () => {
       releaseLibrary();
