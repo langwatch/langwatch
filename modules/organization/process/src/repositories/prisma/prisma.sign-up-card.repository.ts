@@ -140,14 +140,6 @@ export class PrismaSignUpCardRepository
     throw new Error(`Sign-up card details for ${eventKey} lost ${MERGE_ATTEMPTS} merges in a row`);
   }
 
-  async findLiveCardKeys({ inbox }: { inbox: string }): Promise<string[]> {
-    const cards = await this.prisma.signUpCard.findMany({
-      where: { inbox, erasedAt: null },
-      select: { cardKey: true },
-    });
-    return cards.map((card) => card.cardKey);
-  }
-
   async findCard({ cardKey }: { cardKey: string }): Promise<SignUpCardRow[]> {
     const card = await this.prisma.signUpCard.findUnique({ where: { cardKey } });
     return card ? [rowOf(card)] : [];

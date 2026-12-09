@@ -244,23 +244,28 @@ export class SignUpCardService {
   }
 
   /**
-   * A new account (its door's request; user's created fact as backstop) joins its address's card,
-   * so erasing the account finds a refusal card no screening linked. No card, nothing is opened.
+   * A new account (its door's request; user's created fact as backstop) claims its address's card
+   * row with the account id, shown on no card, so erasing the account finds any refusal card,
+   * even one whose event lands later. Erased already: nothing.
    */
   async recordAccount({ userId, email }: { userId: string; email: string }): Promise<void> {
     const sender = this.#sender;
     if (!sender) throw new Error("signup_card is not registered in this process");
-    const [cardKey] = await this.deps.cards.findLiveCardKeys({ inbox: cardInboxOf({ email }) });
-    if (!cardKey) return;
-    const eventKey = hashedKey(cardKey, `account:${userId}`);
-    await this.deps.cards.keepDetails({ cardKey, eventKey, details: { email, userId } });
-    await sender.send({
-      tenantId: PLATFORM_TENANT_ID,
-      cardKey,
-      eventKey,
-      kind: "linked",
-      occurredAt: this.deps.now().epochMilliseconds,
+    const kept = await this.#keep({
+      email,
+      eventKey: `account:${userId}`,
+      details: { email, userId },
     });
+    for (const { cardKey, eventKey } of kept) {
+      const occurredAt = this.deps.now().epochMilliseconds;
+      await sender.send({
+        tenantId: PLATFORM_TENANT_ID,
+        cardKey,
+        eventKey,
+        kind: "linked",
+        occurredAt,
+      });
+    }
   }
 
   /** Which social door the request named, kept on the card before the screened fact arrives. */

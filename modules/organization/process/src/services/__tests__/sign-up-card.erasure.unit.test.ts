@@ -110,10 +110,30 @@ describe("SignUpCardService erasure", () => {
     await world.service.recordAccount({ userId: "user_sam", email: "sam+work@acme.example" });
     for (const { tenantId: _, ...event } of world.sent.slice(before))
       await world.service.sync({ event });
-    await world.service.recordAccount({ userId: "user_new", email: "new@acme.example" });
-    expect(world.cards.rows.size).toBe(1);
-
     await world.service.eraseForPerson({ userId: "user_sam", email: null });
+    expect(world.tombstonesOnly()).toBe(true);
+  });
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("finds a refusal card that arrives after the account was linked, shown on no card", async () => {
+    await world.service.recordAccount({ userId: "user_late", email: "late@acme.example" });
+    expect(world.channel.posted).toEqual([]);
+    world.blocked.kept.set("block_late", {
+      email: "late@acme.example",
+      reason: "challenge_failed",
+      door: "email",
+      country: null,
+      occurredAt: START.epochMilliseconds,
+    });
+    const before = world.sent.length;
+    await world.service.recordBlocked({
+      blockId: "block_late",
+      occurredAt: START.epochMilliseconds,
+    });
+    for (const { tenantId: _, ...event } of world.sent.slice(before))
+      await world.service.sync({ event });
+
+    await world.service.eraseForPerson({ userId: "user_late", email: null });
     expect(world.tombstonesOnly()).toBe(true);
   });
 

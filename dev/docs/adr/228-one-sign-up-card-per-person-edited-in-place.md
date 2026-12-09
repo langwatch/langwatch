@@ -321,3 +321,6 @@ model SignUpCard {
   `OrganizationApi.linkSignUpAccount` in the same request, screened or not, so the card's account id is on
   the row before anything can erase the account; erasure never depends on reading the deleted account. The
   user_created subscriber stays as the backstop for accounts written elsewhere.
+- v4 fourth CodeRabbit round (2026-12-09, judge_vendor: none): the account link claims its address's card row
+  with the account id even when no card exists yet. The row is shown on no card, erased with the account and
+  swept at 90 days, so a refusal card that arrives later already carries the account id and erasure finds it.

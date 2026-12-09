@@ -95,12 +95,6 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     });
   }
 
-  async findLiveCardKeys({ inbox }: { inbox: string }): Promise<string[]> {
-    return [...this.rows.values()]
-      .filter((row) => row.inbox === inbox && !row.erased)
-      .map((row) => row.cardKey);
-  }
-
   async findCard({ cardKey }: { cardKey: string }): Promise<SignUpCardRow[]> {
     const row = this.rows.get(cardKey);
     if (this.readDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.readDelayMs));

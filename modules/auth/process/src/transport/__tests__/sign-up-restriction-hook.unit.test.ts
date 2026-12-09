@@ -11,11 +11,14 @@ import type {
   SignUpProviderFacts,
   SignUpVerdict,
 } from "@langwatch/organization-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   createBeforeUserCreateHook,
   linkCreatedUserScreening,
+  type SignUpPolicy,
+  type SignUpScreeningPeer,
 } from "../../channels/http/http.better-auth-hooks.channel.ts";
 import { OAuthProfileEmailChannel } from "../../channels/http/http.oauth-profile-email.channel.ts";
 
@@ -43,6 +46,11 @@ function screeningPolicy() {
   };
 }
 
+/** The peer the after hook receives, over the mocks a test asserts on. */
+function screeningPeer(screening: ReturnType<typeof screeningPolicy>) {
+  return createApiFixture<SignUpScreeningPeer>({ ...screening }, "SignUpScreeningPeer");
+}
+
 function userCreateBefore({
   verdict,
   governingConnections = [],
@@ -55,7 +63,11 @@ function userCreateBefore({
   const findGoverningConnections = vi.fn(async () => governingConnections);
   const screening = screeningPolicy();
   const before = createBeforeUserCreateHook({
-    policy: { checkSignUp, recordSignUpRefusal, ...screening },
+    // The before hook links nothing: an account-link call here throws by name.
+    policy: createApiFixture<SignUpPolicy>(
+      { checkSignUp, recordSignUpRefusal, screenSignUp: screening.screenSignUp },
+      "SignUpPolicy",
+    ),
     findGoverningConnections,
     request: {
       findProviderFacts: () => GITHUB_FACTS,
@@ -278,11 +290,14 @@ describe("user.create.after", () => {
     const slot = OAuthProfileEmailChannel.create();
     const provider = slot.capturing({ mapProfileToUser: async () => ({}) });
     const before = createBeforeUserCreateHook({
-      policy: {
-        checkSignUp: async () => ADMITTED,
-        recordSignUpRefusal: async () => undefined,
-        ...screening,
-      },
+      policy: createApiFixture<SignUpPolicy>(
+        {
+          checkSignUp: async () => ADMITTED,
+          recordSignUpRefusal: async () => undefined,
+          screenSignUp: screening.screenSignUp,
+        },
+        "SignUpPolicy",
+      ),
       findGoverningConnections: async () => [],
       request: slot,
     });
@@ -295,7 +310,7 @@ describe("user.create.after", () => {
       });
       await Reflect.apply(before, null, [{ email: "sam@acme.io", name: "Sam Jones" }, null]);
       await linkCreatedUserScreening({
-        policy: screening,
+        policy: screeningPeer(screening),
         user: { id: "user_sam", email: "sam@acme.io", name: "Sam Jones" },
         request: slot,
       });
@@ -326,7 +341,7 @@ describe("user.create.after", () => {
     await slot.runWithScope(async () => {
       slot.noteScreening({ outcome: "failed" });
       await linkCreatedUserScreening({
-        policy: screening,
+        policy: screeningPeer(screening),
         user: { id: "user_sam", email: "sam@acme.io" },
         request: slot,
       });
@@ -346,7 +361,7 @@ describe("user.create.after", () => {
     screening.screenSignUp.mockResolvedValue({ outcome: "off" });
 
     await linkCreatedUserScreening({
-      policy: screening,
+      policy: screeningPeer(screening),
       user: { id: "user_sam", email: "sam@acme.io" },
       request: OAuthProfileEmailChannel.create(),
     });
@@ -363,7 +378,7 @@ describe("user.create.after", () => {
     const screening = screeningPolicy();
 
     await linkCreatedUserScreening({
-      policy: screening,
+      policy: screeningPeer(screening),
       user: { id: "user_sam", email: "sam@acme.io", name: "Sam Jones" },
       request: OAuthProfileEmailChannel.create(),
     });

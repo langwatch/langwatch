@@ -38,8 +38,6 @@ export abstract class SignUpCardRepository {
     at: Instant;
   }): Promise<string[]>;
   /** Keeps one event's details before its command is sent; a key kept already stays as it was. */
-  /** The live card an inbox already has; none for no card or a tombstone. Never creates one. */
-  abstract findLiveCardKeys(input: { inbox: string }): Promise<string[]>;
   abstract keepDetails(input: {
     cardKey: string;
     eventKey: string;

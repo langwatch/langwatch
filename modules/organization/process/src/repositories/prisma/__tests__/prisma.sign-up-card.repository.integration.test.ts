@@ -238,7 +238,6 @@ describe.each(stores)("SignUpCardRepository (%s)", (store, repository) => {
         at,
       });
     await expect(claim(linked.email, null)).resolves.toEqual([]);
-    expect(await repository.findLiveCardKeys({ inbox: linked.email })).toEqual([]);
     await repository.keepDetails({
       cardKey: linked.cardKey,
       eventKey: "late",
