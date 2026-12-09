@@ -2916,7 +2916,8 @@ describe("prefetchWithFixture, given the organization bound a hostname to a priv
         deps: promptDeps(signed),
       });
 
-      expect(result.success && result.data.privateEndpointsHeaders).toEqual(signed);
+      if (!result.success) throw new Error("the run was not prepared");
+      expect(result.data.privateEndpointsHeaders).toEqual(signed);
     });
   });
 
@@ -2928,7 +2929,8 @@ describe("prefetchWithFixture, given the organization bound a hostname to a priv
         deps: promptDeps({}),
       });
 
-      expect(result.success && "privateEndpointsHeaders" in result.data).toBe(false);
+      if (!result.success) throw new Error("the run was not prepared");
+      expect(result.data).not.toHaveProperty("privateEndpointsHeaders");
     });
   });
 });

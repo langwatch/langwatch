@@ -76,6 +76,13 @@ Do these steps in the AWS account and region where your gateway runs.
     and register your internal ALB as its target. Add a TCP listener on port
     443 that forwards to this target group.
 
+    Set the target group's health check to protocol **HTTPS** on port **443**,
+    the port of the ALB's listener; an HTTP check on 443 always fails. Point
+    its path at a route that answers without authentication through the ALB's
+    default rule. The health check sends the ALB's IP address as the `Host`
+    header, so a listener that routes only by hostname answers it with an
+    error and the target stays unhealthy.
+
     The NLB passes TLS through untouched. The ALB keeps terminating TLS with
     your certificate.
   </Step>

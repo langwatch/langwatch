@@ -11,8 +11,9 @@ import { FakeModelProviderHost, renderWithModelProviderHost } from "../../../tes
 
 type Callbacks = { onSuccess: () => void; onError: (error: unknown) => void };
 
-const { state, bind, rebind, unbind } = vi.hoisted(() => ({
-  state: { endpoints: [] as unknown[] },
+const { state, bind, rebind, unbind, refetch } = vi.hoisted(() => ({
+  state: { endpoints: [] as unknown[] | undefined, isError: false },
+  refetch: vi.fn(),
   bind: vi.fn<(input: unknown, callbacks: Callbacks) => void>(),
   rebind: vi.fn<(input: unknown, callbacks: Callbacks) => void>(),
   unbind: vi.fn<(input: unknown, callbacks: Callbacks) => void>(),
@@ -25,7 +26,12 @@ vi.mock("../../../behavior/model-provider-api.ts", () => ({
     }),
     privateModelEndpoint: {
       listForOrganization: {
-        useQuery: () => ({ data: state.endpoints, isLoading: false }),
+        useQuery: () => ({
+          data: state.endpoints,
+          isLoading: false,
+          isError: state.isError,
+          refetch,
+        }),
       },
       bind: { useMutation: () => ({ mutate: bind, isPending: false }) },
       rebind: { useMutation: () => ({ mutate: rebind, isPending: false }) },
@@ -58,6 +64,8 @@ function renderScreen() {
 describe("Feature: Private model endpoints in organization settings", () => {
   beforeEach(() => {
     state.endpoints = [INFERENCE_WITH_ADDRESSES];
+    state.isError = false;
+    refetch.mockReset();
     bind.mockReset();
     rebind.mockReset();
     unbind.mockReset();
@@ -76,6 +84,25 @@ describe("Feature: Private model endpoints in organization settings", () => {
       expect(screen.getByText("llm.internal.acme.test")).toBeInTheDocument();
       expect(document.body.textContent).not.toContain("10.20.1.21");
       expect(document.body.textContent).not.toContain("10.20.2.34");
+    });
+
+    it("shows a failed read with Retry, never as no endpoints", () => {
+      state.endpoints = undefined;
+      state.isError = true;
+      renderScreen();
+
+      expect(screen.getByText("Couldn't load your private endpoints")).toBeVisible();
+      expect(screen.queryByText("No private endpoints yet")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the rows it holds when a refetch fails", () => {
+      state.isError = true;
+      renderScreen();
+
+      expect(screen.getByText("Inference")).toBeInTheDocument();
+      expect(screen.getByText("Couldn't load your private endpoints")).toBeVisible();
     });
 
     it("explains that staff set endpoints up when there are none", () => {

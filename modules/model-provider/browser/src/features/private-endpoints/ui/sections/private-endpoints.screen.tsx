@@ -4,7 +4,7 @@
  * Spec: specs/security/org-private-model-endpoints.feature.
  */
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
-import { ListPage } from "@langwatch/design-system/list-page";
+import { ListPage, type ListPageErrorConfig } from "@langwatch/design-system/list-page";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Badge, Button, Code, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import type {
@@ -102,6 +102,13 @@ export default function PrivateEndpointsScreen() {
       "Point your own hostnames at the private endpoints LangWatch set up for your organization.",
   };
 
+  // A failed read never reads as "no endpoints": rows already held stay, with Retry above them.
+  const readError: ListPageErrorConfig = {
+    title: "Couldn't load your private endpoints",
+    onRetry: () => void endpoints.refetch(),
+    next: [PRIVATE_ENDPOINTS_DOCS_NEXT],
+  };
+
   const table = (
     <ListTable scroll="x" scrollLabel="Private endpoints">
       <ListTable.Header>
@@ -133,9 +140,16 @@ export default function PrivateEndpointsScreen() {
     </ListTable>
   );
 
-  return (
-    <>
-      {!endpoints.isLoading && rows.length === 0 ? (
+  const listPage = (() => {
+    if (endpoints.isError && !endpoints.data) {
+      return (
+        <ListPage {...shared} state="error" error={readError}>
+          {table}
+        </ListPage>
+      );
+    }
+    if (!endpoints.isLoading && rows.length === 0) {
+      return (
         <ListPage
           {...shared}
           state="empty"
@@ -149,11 +163,22 @@ export default function PrivateEndpointsScreen() {
         >
           {table}
         </ListPage>
-      ) : (
-        <ListPage {...shared} state={endpoints.isLoading ? "loading" : "ready"}>
-          {table}
-        </ListPage>
-      )}
+      );
+    }
+    return (
+      <ListPage
+        {...shared}
+        state={endpoints.isLoading ? "loading" : "ready"}
+        {...(endpoints.isError ? { error: readError } : {})}
+      >
+        {table}
+      </ListPage>
+    );
+  })();
+
+  return (
+    <>
+      {listPage}
 
       <BindingDialog
         open={!!editing}

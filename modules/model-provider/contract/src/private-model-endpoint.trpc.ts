@@ -34,6 +34,7 @@ export const privateModelEndpointTrpc = defineTrpcContract("privateModelEndpoint
 
   .mutation("unbind")
   .withInput(privateModelEndpointUnbindInputSchema)
+  .withOutput(z.void())
 
   /** Ops: one organization's endpoints, addresses included. */
   .query("listForStaff")
@@ -51,4 +52,5 @@ export const privateModelEndpointTrpc = defineTrpcContract("privateModelEndpoint
   /** Removes the endpoint and every binding to it. */
   .mutation("remove")
   .withInput(privateModelEndpointRemoveInputSchema)
+  .withOutput(z.void())
   .build();

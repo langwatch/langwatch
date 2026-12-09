@@ -415,6 +415,18 @@ describe("redactAuditArgs", () => {
           });
         }
       });
+
+      it("hides addresses sent as one string, as a rejected call's raw input may hold them", () => {
+        for (const action of ["privateModelEndpoint.register", "privateModelEndpoint.update"]) {
+          const redacted = redactAuditArgs({
+            input: { organizationId: "org_acme", addresses: "10.20.1.21,10.20.2.34", port: 443 },
+            action,
+          }) as Record<string, unknown>;
+
+          expect(JSON.stringify(redacted)).not.toContain("10.20.");
+          expect(redacted.addresses).toBe("[redacted]");
+        }
+      });
     });
   });
 });

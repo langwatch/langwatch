@@ -15,106 +15,23 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import type { StaffPrivateModelEndpoint } from "@langwatch/model-provider-contract";
-import { useState } from "react";
 
-import { api } from "../../../../behavior/ops-api.ts";
-import { useOpsToaster, useShowErrorToast } from "../../../../behavior/ops-feedback.ts";
 import { useOpsHost } from "../../../../model/ops-host.ts";
 import { ConfirmDialog } from "../../../../ui/elements/ops-confirm-dialog.tsx";
+import { usePrivateEndpointsEditor } from "../../behavior/use-private-endpoints-editor.ts";
 import {
-  EMPTY_PRIVATE_ENDPOINT_FORM,
-  privateEndpointFormOf,
-  privateEndpointValues,
-  serverRefusedPrivateEndpointFields,
   type PrivateEndpointField,
   type PrivateEndpointFieldErrors,
   type PrivateEndpointForm,
 } from "../../model/private-endpoint-form.ts";
 import { SectionHeading } from "../elements/admin-cells.tsx";
 
-/** The form that is open: a new endpoint, or one being changed. */
-type Editing = { endpointId: string | null; form: PrivateEndpointForm };
-
 const FORM_ID = "ops-private-endpoint-form";
 
 export function PrivateEndpointsSection({ organizationId }: { organizationId: string }) {
   const canManage = useOpsHost().isOpsAdmin();
-  const toaster = useOpsToaster();
-  const showErrorToast = useShowErrorToast();
-  const utils = api.useUtils();
-  const endpoints = api.privateModelEndpoint.listForStaff.useQuery({ organizationId });
-  const refresh = () => void utils.privateModelEndpoint.listForStaff.invalidate({ organizationId });
-  const register = api.privateModelEndpoint.register.useMutation({ onSuccess: refresh });
-  const update = api.privateModelEndpoint.update.useMutation({ onSuccess: refresh });
-  const remove = api.privateModelEndpoint.remove.useMutation({ onSuccess: refresh });
-
-  const [editing, setEditing] = useState<Editing | null>(null);
-  const [errors, setErrors] = useState<PrivateEndpointFieldErrors>({});
-  const [removing, setRemoving] = useState<StaffPrivateModelEndpoint | null>(null);
-
-  const open = (next: Editing) => {
-    setErrors({});
-    setEditing(next);
-  };
-
-  const setField = (field: PrivateEndpointField, value: string) => {
-    setEditing((prev) => (prev ? { ...prev, form: { ...prev.form, [field]: value } } : prev));
-    setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
-  };
-
-  const onRefused = (fallbackTitle: string) => (error: unknown) => {
-    const refused = serverRefusedPrivateEndpointFields(error);
-    if (Object.keys(refused).length > 0) {
-      setErrors(refused);
-      return;
-    }
-    showErrorToast({ error, fallbackTitle });
-  };
-
-  const save = () => {
-    if (!editing) return;
-    const parsed = privateEndpointValues(editing.form);
-    if (!parsed.ok) {
-      setErrors(parsed.errors);
-      return;
-    }
-    const done = (title: string) => () => {
-      toaster.create({ title, type: "success", duration: 3000 });
-      setEditing(null);
-    };
-    if (editing.endpointId === null) {
-      register.mutate(
-        { organizationId, ...parsed.values },
-        {
-          onSuccess: done("Private endpoint registered"),
-          onError: onRefused("Couldn't register the private endpoint"),
-        },
-      );
-      return;
-    }
-    update.mutate(
-      { organizationId, endpointId: editing.endpointId, ...parsed.values },
-      {
-        onSuccess: done("Private endpoint updated"),
-        onError: onRefused("Couldn't update the private endpoint"),
-      },
-    );
-  };
-
-  const confirmRemove = () => {
-    if (!removing) return;
-    remove.mutate(
-      { organizationId, endpointId: removing.id },
-      {
-        onSuccess: () => {
-          toaster.create({ title: "Private endpoint removed", type: "success", duration: 3000 });
-          setRemoving(null);
-        },
-        onError: (error) =>
-          showErrorToast({ error, fallbackTitle: "Couldn't remove the private endpoint" }),
-      },
-    );
-  };
+  const editor = usePrivateEndpointsEditor({ organizationId });
+  const { editing } = editor;
 
   return (
     <VStack align="stretch" gap={2}>
@@ -122,48 +39,45 @@ export function PrivateEndpointsSection({ organizationId }: { organizationId: st
         <SectionHeading>Private endpoints</SectionHeading>
         <Spacer />
         {canManage && (
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => open({ endpointId: null, form: EMPTY_PRIVATE_ENDPOINT_FORM })}
-          >
+          <Button size="xs" variant="outline" onClick={editor.openNew}>
             Register endpoint
           </Button>
         )}
       </HStack>
       <EndpointList
-        isLoading={endpoints.isLoading}
-        endpoints={endpoints.data}
+        isLoading={editor.endpoints.isLoading}
+        endpoints={editor.endpoints.data}
         canManage={canManage}
-        onEdit={(endpoint) =>
-          open({ endpointId: endpoint.id, form: privateEndpointFormOf(endpoint) })
-        }
-        onRemove={setRemoving}
+        onRetry={() => void editor.endpoints.refetch()}
+        onEdit={editor.openEdit}
+        onRemove={editor.askRemove}
       />
 
       <Dialog
         open={!!editing}
-        onClose={() => setEditing(null)}
+        onClose={editor.close}
         title={editing?.endpointId ? "Edit private endpoint" : "Register private endpoint"}
         formId={FORM_ID}
-        onSubmit={save}
-        busy={register.isPending || update.isPending}
+        onSubmit={editor.save}
+        busy={editor.saving}
         primaryAction={{
           label: editing?.endpointId ? "Save" : "Register",
           type: "submit",
-          loading: register.isPending || update.isPending,
+          loading: editor.saving,
         }}
       >
-        {editing && <EndpointFields form={editing.form} errors={errors} setField={setField} />}
+        {editing && (
+          <EndpointFields form={editing.form} errors={editor.errors} setField={editor.setField} />
+        )}
       </Dialog>
 
       <ConfirmDialog
-        open={!!removing}
-        onClose={() => setRemoving(null)}
-        onConfirm={confirmRemove}
+        open={!!editor.removing}
+        onClose={editor.cancelRemove}
+        onConfirm={editor.confirmRemove}
         title="Remove private endpoint?"
-        description={`This removes ${removing?.name ?? "the endpoint"} and every hostname the organization bound to it. Their model calls stop reaching it.`}
-        isLoading={remove.isPending}
+        description={`This removes ${editor.removing?.name ?? "the endpoint"} and every hostname the organization bound to it. Their model calls stop reaching it.`}
+        isLoading={editor.removingPending}
       />
     </VStack>
   );
@@ -173,12 +87,14 @@ function EndpointList({
   isLoading,
   endpoints,
   canManage,
+  onRetry,
   onEdit,
   onRemove,
 }: {
   isLoading: boolean;
   endpoints: readonly StaffPrivateModelEndpoint[] | undefined;
   canManage: boolean;
+  onRetry: () => void;
   onEdit: (endpoint: StaffPrivateModelEndpoint) => void;
   onRemove: (endpoint: StaffPrivateModelEndpoint) => void;
 }) {
@@ -191,9 +107,14 @@ function EndpointList({
   }
   if (!endpoints) {
     return (
-      <Text fontSize="sm" color="fg.error">
-        The private endpoints could not be loaded.
-      </Text>
+      <HStack>
+        <Text fontSize="sm" color="fg.error">
+          The private endpoints could not be loaded.
+        </Text>
+        <Button size="xs" variant="outline" onClick={onRetry}>
+          Retry
+        </Button>
+      </HStack>
     );
   }
   if (endpoints.length === 0) {

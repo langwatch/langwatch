@@ -11,8 +11,9 @@ import { PrivateEndpointsSection } from "../ui/sections/private-endpoints-sectio
 
 type Callbacks = { onSuccess: () => void; onError: (error: unknown) => void };
 
-const { state, register, update, remove } = vi.hoisted(() => ({
-  state: { endpoints: [] as unknown[] },
+const { state, register, update, remove, refetch } = vi.hoisted(() => ({
+  state: { endpoints: [] as unknown[] | undefined },
+  refetch: vi.fn(),
   register: vi.fn<(input: unknown, callbacks: Callbacks) => void>(),
   update: vi.fn<(input: unknown, callbacks: Callbacks) => void>(),
   remove: vi.fn<(input: unknown, callbacks: Callbacks) => void>(),
@@ -24,7 +25,9 @@ vi.mock("../../../behavior/ops-api.ts", () => ({
       privateModelEndpoint: { listForStaff: { invalidate: () => Promise.resolve() } },
     }),
     privateModelEndpoint: {
-      listForStaff: { useQuery: () => ({ data: state.endpoints, isLoading: false }) },
+      listForStaff: {
+        useQuery: () => ({ data: state.endpoints, isLoading: false, refetch }),
+      },
       register: { useMutation: () => ({ mutate: register, isPending: false }) },
       update: { useMutation: () => ({ mutate: update, isPending: false }) },
       remove: { useMutation: () => ({ mutate: remove, isPending: false }) },
@@ -64,6 +67,18 @@ describe("Feature: Staff manage an organization's private endpoints in ops", () 
     register.mockReset();
     update.mockReset();
     remove.mockReset();
+    refetch.mockReset();
+  });
+
+  describe("given the endpoints could not be read", () => {
+    it("says so and retries in place", () => {
+      state.endpoints = undefined;
+      renderSection();
+
+      expect(screen.getByText("The private endpoints could not be loaded.")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(refetch).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("given an organization with a private endpoint", () => {
@@ -105,9 +120,15 @@ describe("Feature: Staff manage an organization's private endpoints in ops", () 
       await registerWith({ addresses: "8.8.8.8" });
 
       act(() => {
+        // A tRPC rejection carries the handled payload under `data.error`.
         register.mock.calls[0]?.[1].onError({
-          code: "validation_error",
-          meta: { fieldErrors: { addresses: ["8.8.8.8 is not a private address."] } },
+          data: {
+            error: {
+              code: "validation_error",
+              httpStatus: 422,
+              meta: { fieldErrors: { addresses: ["8.8.8.8 is not a private address."] } },
+            },
+          },
         });
       });
 

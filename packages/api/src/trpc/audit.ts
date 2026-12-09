@@ -224,9 +224,6 @@ const REDACTED_VALUE_FIELDS_BY_ACTION: Record<string, readonly string[]> = {
   "suites.run": ["parameters"],
   "scenarios.run": ["parameters"],
   "scenarios.testHttpAgent": ["templateVariables"],
-  // The organization reads its own audit trail; staff own a private endpoint's addresses (ADR-203).
-  "privateModelEndpoint.register": ["addresses"],
-  "privateModelEndpoint.update": ["addresses"],
 };
 
 /**
@@ -238,6 +235,10 @@ const REDACTED_SCALAR_FIELDS_BY_ACTION: Record<string, readonly string[]> = {
   "secrets.create": ["value"],
   "secrets.update": ["value"],
   "license.upload": ["licenseKey"],
+  // The organization reads its own audit trail; staff own a private endpoint's addresses (ADR-203).
+  // Any value is replaced: a rejected call is audited before its input is parsed.
+  "privateModelEndpoint.register": ["addresses"],
+  "privateModelEndpoint.update": ["addresses"],
 };
 
 /**

@@ -86,9 +86,16 @@ function base64UrlOfBytes(bytes: ArrayLike<number>): string {
 
 const INVALID_SIGNING_KEY = `${PRIVATE_ENDPOINTS_SIGNING_KEY_ENV} must be base64 of a 32-byte Ed25519 private key seed.`;
 
+/** The text without trailing `=`, scanned once: no regex backtracks on a long run of them. */
+function withoutPadding(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "=") end--;
+  return text.slice(0, end);
+}
+
 /** The 32-byte seed in a signing key, base64 in either alphabet, padding optional; else throws. */
 function getSigningSeed(text: string): Uint8Array {
-  const clean = text.trim().replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const clean = withoutPadding(text.trim()).replace(/\+/g, "-").replace(/\//g, "_");
   const out: number[] = [];
   let buffer = 0;
   let bits = 0;
