@@ -426,12 +426,14 @@ function findBinding(
  */
 function resolveBound(ctx: ValidationContext, binding: PrivateEndpointBinding): SsrfBoundResult {
   if (ctx.parsedUrl.protocol !== "https:") {
-    throw new Error(
+    throw new EgressDestinationRefusedError(
+      "invalid_url",
       `"${ctx.hostname}" is bound to a private endpoint and must be reached over https`,
     );
   }
   if (ctx.port !== binding.port) {
-    throw new Error(
+    throw new EgressDestinationRefusedError(
+      "invalid_url",
       `"${ctx.hostname}" is bound to a private endpoint that accepts port ${binding.port} only, not ${ctx.port}`,
     );
   }

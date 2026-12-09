@@ -63,7 +63,9 @@ describe("the address policy with private endpoint bindings", () => {
       async (url) => {
         const resolve = vi.spyOn(dnsPromises, "resolve");
 
-        await expect(strict(url, { privateEndpoints: BINDINGS })).rejects.toThrow(HOSTNAME);
+        const refusal = strict(url, { privateEndpoints: BINDINGS });
+        await expect(refusal).rejects.toThrow(HOSTNAME);
+        await expect(refusal).rejects.toMatchObject({ reason: "invalid_url" });
         expect(resolve).not.toHaveBeenCalled();
       },
     );
