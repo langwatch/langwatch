@@ -8787,9 +8787,15 @@ model SignUpCard {
   verdict        String?
   /// null not shown yet, `held` for the flood digest, `digest`, or `card` shown.
   announcement   String?
-  userId         String?
+  /// Live card: every account linked to its inbox. Tombstone or account marker: the accounts it
+  /// refuses (ADR-228 v4 bot review).
+  userIds        String[] @default([])
   /// Event keys whose thread line Slack has.
   postedLineKeys String[]
+  /// Line keys of an erased account scrubbed from a live card, for its lane to delete in Slack.
+  scrubbedLineKeys String[] @default([])
+  /// Counts scrubs of an erased account: a lane's save from before one fails and is retried.
+  scrubs           Int      @default(0)
   /// The line being posted when a run stopped; looked up in the thread before it is posted again.
   pendingLineKey String?
   slackChannel   String?
@@ -8807,7 +8813,7 @@ model SignUpCard {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  @@index([userId])
+  @@index([userIds], type: Gin)
   @@index([announcement, createdAt])
   @@index([announcedAt])
   @@index([createdAt])

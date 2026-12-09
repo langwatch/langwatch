@@ -33368,13 +33368,13 @@
           "documentation": "null not shown yet, `held` for the flood digest, `digest`, or `card` shown."
         },
         {
-          "name": "userId",
-          "columnName": "userId",
+          "name": "userIds",
+          "columnName": "userIds",
           "type": "String",
           "kind": "scalar",
-          "isList": false,
-          "isOptional": true,
-          "documentation": ""
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Live card: every account linked to its inbox. Tombstone or account marker: the accounts it\nrefuses (ADR-228 v4 bot review)."
         },
         {
           "name": "postedLineKeys",
@@ -33384,6 +33384,24 @@
           "isList": true,
           "isOptional": false,
           "documentation": "Event keys whose thread line Slack has."
+        },
+        {
+          "name": "scrubbedLineKeys",
+          "columnName": "scrubbedLineKeys",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Line keys of an erased account scrubbed from a live card, for its lane to delete in Slack."
+        },
+        {
+          "name": "scrubs",
+          "columnName": "scrubs",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Counts scrubs of an erased account: a lane's save from before one fails and is retried."
         },
         {
           "name": "pendingLineKey",

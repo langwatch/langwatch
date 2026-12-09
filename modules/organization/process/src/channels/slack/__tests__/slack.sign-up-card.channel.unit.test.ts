@@ -162,6 +162,30 @@ describe("SlackBotSignUpCardChannel", () => {
     ]);
   });
 
+  /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+  it("deletes the thread replies with the scrubbed line keys, found by their metadata", async () => {
+    const slack = await fakeSlack();
+    const channel = SlackBotSignUpCardChannel.create({
+      token: "xoxb-test",
+      channel: "C0SIGNUPS",
+      apiBase: slack.base,
+    });
+
+    const [ref] = await channel.post({ message: card, messageKey: MESSAGE_KEY });
+    await channel.postLine({ ref: ref!, lineKey: "first", text: "Allowed" });
+    const [second] = await channel.postLine({ ref: ref!, lineKey: "second", text: "Held" });
+    await channel.removeLines({ ref: ref!, lineKeys: ["second", "never-posted"] });
+
+    expect(slack.messages.map((one) => one.metadata?.event_payload.key)).toEqual([
+      MESSAGE_KEY,
+      "first",
+    ]);
+    const deletes = slack.seen.filter((one) => one.path.endsWith("/chat.delete"));
+    expect(deletes.map((one) => one.body)).toEqual([{ channel: "C0SIGNUPS", ts: second!.ts }]);
+    const replies = slack.seen.find((one) => one.path.endsWith("/conversations.replies"));
+    expect(replies?.query.get("ts")).toBe(ref!.ts);
+  });
+
   /** @scenario "Every event for one person edits one message and adds one thread line" */
   it("edits the card in place and threads its lines under it, with no link previews", async () => {
     const slack = await fakeSlack();
@@ -222,5 +246,7 @@ describe("SlackWebhookSignUpCardChannel", () => {
     expect(slack.seen[0]?.body).not.toHaveProperty("timeout");
     expect(slack.seen[0]?.body).toMatchObject({ text: "" });
     expect(channel.edits).toBe(false);
+    await channel.removeLines();
+    expect(slack.seen).toHaveLength(1);
   });
 });

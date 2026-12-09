@@ -42,7 +42,7 @@ afterAll(async () => {
       (inbox) => [inbox, erasedInboxOf({ inbox })],
     );
     await connection.client.signUpCard.deleteMany({
-      where: { OR: [{ inbox: { in: inboxes } }, { userId: { in: usersMade } }] },
+      where: { OR: [{ inbox: { in: inboxes } }, { userIds: { hasSome: usersMade } }] },
     });
   } finally {
     await PrismaShutdownService.create().shutdown(connection);
@@ -63,8 +63,14 @@ const userFor = (name: string) => {
 
 describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
   const plain = () => PrismaSignUpCardRepository.create(connection!.client);
-  const liveRows = (where: { inbox?: string; userId?: string }) =>
-    connection!.client.signUpCard.count({ where: { ...where, erasedAt: null } });
+  const liveRows = ({ inbox, userId }: { inbox?: string; userId?: string }) =>
+    connection!.client.signUpCard.count({
+      where: {
+        ...(inbox ? { inbox } : {}),
+        ...(userId ? { userIds: { has: userId } } : {}),
+        erasedAt: null,
+      },
+    });
 
   /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
   it("commits nothing when a claim dies after its insert, inside its transaction", async () => {
@@ -87,6 +93,7 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
     await plain().eraseForPerson({
       userId: null,
       inboxes: [inbox],
+      emails: [],
       newCardKeys: () => key("t"),
       at: AT,
     });
@@ -109,10 +116,11 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
           plain().eraseForPerson({
             userId: null,
             inboxes: [inbox],
+            emails: [],
             newCardKeys: () => key("e"),
             at: AT,
           }),
-        ).resolves.toBe(0);
+        ).resolves.toEqual({ erased: 0, scrubbedCardKeys: [] });
       },
     });
 
@@ -140,7 +148,13 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
     const racing = PrismaSignUpCardRepository.create(connection!.client, {
       afterTombstoneCheck: async () => {
         if (erasures++ > 0) return;
-        await plain().eraseForPerson({ userId, inboxes: [], newCardKeys: () => key("m"), at: AT });
+        await plain().eraseForPerson({
+          userId,
+          inboxes: [],
+          emails: [],
+          newCardKeys: () => key("m"),
+          at: AT,
+        });
       },
     });
 
@@ -176,6 +190,7 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
     await plain().eraseForPerson({
       userId: null,
       inboxes: [inbox],
+      emails: [],
       newCardKeys: () => key("f"),
       at: AT,
     });

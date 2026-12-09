@@ -48,7 +48,8 @@ export class SignUpCardDrawingService {
   }
 
   /** Saves the folded state and draws it on whichever channel is set; Slack down throws. */
-  async draw({ row, state }: { row: SignUpCardRow; state: SignUpCardState }): Promise<void> {
+  async draw({ row: read, state }: { row: SignUpCardRow; state: SignUpCardState }): Promise<void> {
+    const row = await this.#dropScrubbed({ row: read, state });
     const channel = this.deps.channel;
     if (!channel || !isShown(state)) {
       await this.#save({ row, state });
@@ -59,6 +60,41 @@ export class SignUpCardDrawingService {
       return;
     }
     await this.#syncBot({ row, state, channel });
+  }
+
+  /**
+   * An erased account's thread replies go from Slack before the card is redrawn without it: the
+   * scrubbed lines, and any posted line the scrubbed state no longer holds (a stale run's).
+   */
+  async #dropScrubbed({
+    row,
+    state,
+  }: {
+    row: SignUpCardRow;
+    state: SignUpCardState;
+  }): Promise<SignUpCardRow> {
+    const held = new Set(state.lines.map((line) => line.key));
+    const written = [...row.postedLineKeys, ...(row.pendingLineKey ? [row.pendingLineKey] : [])];
+    const lineKeys = [
+      ...new Set([...row.scrubbedLineKeys, ...written.filter((key) => !held.has(key))]),
+    ];
+    if (lineKeys.length === 0) return row;
+    const { channel } = this.deps;
+    const { messageKey } = state;
+    if (channel?.edits && row.slackChannel && row.slackTs && messageKey !== undefined) {
+      await channel.removeLines({
+        ref: { channel: row.slackChannel, ts: row.slackTs },
+        lineKeys: lineKeys.map((key) => hashedKey(messageKey, key)),
+      });
+    }
+    await this.deps.cards.clearScrubbed({ cardKey: row.cardKey, lineKeys });
+    const pending = row.pendingLineKey;
+    return {
+      ...row,
+      postedLineKeys: row.postedLineKeys.filter((key) => !lineKeys.includes(key)),
+      pendingLineKey: pending !== null && lineKeys.includes(pending) ? null : pending,
+      scrubbedLineKeys: [],
+    };
   }
 
   /** A tombstone's crashed post (its id never saved) is found in its window and deleted. */
@@ -332,6 +368,7 @@ export class SignUpCardDrawingService {
       pendingLineKey: pending === undefined ? row.pendingLineKey : pending,
       slackChannel: ref?.channel ?? row.slackChannel,
       slackTs: ref?.ts ?? row.slackTs,
+      scrubs: row.scrubs,
     });
   }
 }

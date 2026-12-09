@@ -68,7 +68,7 @@ describe("OrganizationModule.linkSignUpAccount", () => {
       door: "email",
       verdict: { allowed: false, reason: "domain_not_allowed" },
     });
-    expect([...cards.rows.values()].map((row) => row.userId)).toEqual([null]);
+    expect([...cards.rows.values()].map((row) => row.userIds)).toEqual([[]]);
 
     await app.linkSignUpAccount(KIM);
     await erase({ userId: KIM.userId });

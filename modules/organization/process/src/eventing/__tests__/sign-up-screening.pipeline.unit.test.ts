@@ -350,6 +350,7 @@ describe("organization's signup_screening pipeline", () => {
         pendingLineKey: null,
         slackChannel: null,
         slackTs: null,
+        scrubs: 0,
       });
     }
     const process = definition.processManagers.get(SIGN_UP_REFUSAL_DIGEST_PROCESS_NAME);

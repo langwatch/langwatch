@@ -24,7 +24,8 @@ export function cardNoticeProps({
       ? { name: state.company.name, seriesCount: state.company.seriesCount }
       : null,
     aliasTries,
-    userId: state.userId,
+    // The account the verdict's own event named, else the card's first linked account.
+    userId: state.verdict?.userId ?? state.userId,
     appUrl,
   };
 }

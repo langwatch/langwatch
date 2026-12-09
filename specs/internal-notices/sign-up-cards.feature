@@ -188,3 +188,16 @@ Feature: One sign-up card per person in #new-signups
     When a door creates an account for "kim@acme.example"
     And the account is erased before its created fact is handled
     Then the card row is a tombstone holding no address
+
+  @unit
+  Scenario: Two accounts on one inbox share a card, and erasing one leaves only the other
+    Given "riley@mailbox.example" and the invited "riley+qa@mailbox.example" are two accounts on one inbox
+    When the first account is allowed and the second account's screening holds it
+    Then the card's Accept, Switch off and Ops buttons act on the second account
+    When the second account is erased
+    Then the card stays live and linked to the first account only
+    And nothing of the second account is left on the card row, its state or its Slack message
+    And the second account's thread replies are deleted from Slack
+    And the card's verdict and reason are the first account's own again
+    And an event of the second account still queued, or a lane that read the card before, changes nothing
+    And a later event for the second account is refused, and one for the first account still lands

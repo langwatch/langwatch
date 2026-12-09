@@ -98,6 +98,22 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
     }
   }
 
+  /** Every thread line key `removeLines` was asked to delete, in order. */
+  readonly removedLineKeys: string[] = [];
+
+  async removeLines({
+    ref,
+    lineKeys,
+  }: {
+    ref: SignUpCardMessageRef;
+    lineKeys: readonly string[];
+  }): Promise<void> {
+    this.#up();
+    this.removedLineKeys.push(...lineKeys);
+    const one = this.posted.find((posted) => posted.ts === ref.ts);
+    if (one) one.lines = one.lines.filter((line) => !lineKeys.includes(line.key));
+  }
+
   async update({
     ref,
     message,

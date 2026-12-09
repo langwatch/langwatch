@@ -34,6 +34,11 @@ export abstract class SignUpCardChannel {
   }): Promise<SignUpCardMessageRef[]>;
   /** Deletes a message this bot posted: what went out for a card erased meanwhile. */
   abstract remove(input: { ref: SignUpCardMessageRef }): Promise<void>;
+  /** Deletes the thread replies with these line keys: an erased account's, on a shared card. */
+  abstract removeLines(input: {
+    ref: SignUpCardMessageRef;
+    lineKeys: readonly string[];
+  }): Promise<void>;
   /** Whether the thread holds the line with this key, posted between `since` and `until`. */
   abstract hasLine(input: {
     ref: SignUpCardMessageRef;

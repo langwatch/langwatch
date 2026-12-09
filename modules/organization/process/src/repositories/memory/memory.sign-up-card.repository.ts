@@ -2,6 +2,7 @@ import type { SignUpCardEventRecordedData } from "@langwatch/organization-contra
 import type { Instant } from "@langwatch/time";
 
 import { erasedPostsOf } from "../../rules/sign-up-card-notice.rules.ts";
+import { scrubAccount } from "../../rules/sign-up-card-scrub.rules.ts";
 import {
   erasedInboxOf,
   isRefusal,
@@ -28,11 +29,22 @@ const blankRow = ({
   pendingLineKey: null,
   slackChannel: null,
   slackTs: null,
-  userId: null,
+  userIds: [],
+  scrubbedLineKeys: [],
+  scrubs: 0,
   erased: false,
   erasedPost: null,
   createdAt: at,
 });
+
+/** `userIds` with `userId` linked once; none to link leaves them as they are. */
+const linked = ({
+  userIds,
+  userId,
+}: {
+  userIds: readonly string[];
+  userId: string | null;
+}): string[] => (userId === null || userIds.includes(userId) ? [...userIds] : [...userIds, userId]);
 
 /** In-memory `SignUpCardRepository`, for tests and a memory-backed boot. */
 export class MemorySignUpCardRepository extends SignUpCardRepository {
@@ -71,17 +83,22 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     const tomb = erasedInboxOf({ inbox });
     if (
       rows.some(
-        (row) => row.inbox === tomb || (row.erased && userId !== null && row.userId === userId),
+        (row) =>
+          row.inbox === tomb || (row.erased && userId !== null && row.userIds.includes(userId)),
       )
     ) {
       return [];
     }
     const kept = rows.find((row) => row.inbox === inbox);
     if (kept) {
-      if (userId !== null && kept.userId === null) this.rows.set(kept.cardKey, { ...kept, userId });
+      this.rows.set(kept.cardKey, { ...kept, userIds: linked({ userIds: kept.userIds, userId }) });
       return [kept.cardKey];
     }
-    this.rows.set(newCardKey, { ...blankRow({ cardKey: newCardKey, inbox, at }), email, userId });
+    this.rows.set(newCardKey, {
+      ...blankRow({ cardKey: newCardKey, inbox, at }),
+      email,
+      userIds: linked({ userIds: [], userId }),
+    });
     return [newCardKey];
   }
 
@@ -93,14 +110,16 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     cardKey: string;
     eventKey: string;
     details: SignUpCardDetails;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const row = this.rows.get(cardKey);
-    if (!row || row.erased || row.details[eventKey]) return;
+    if (!row || row.erased || row.details[eventKey]) return true;
+    if (details.userId !== undefined && this.#refuses({ userId: details.userId })) return false;
     this.rows.set(cardKey, {
       ...row,
       details: { ...row.details, [eventKey]: details },
-      userId: row.userId ?? details.userId ?? null,
+      userIds: linked({ userIds: row.userIds, userId: details.userId ?? null }),
     });
+    return true;
   }
 
   /** Unsent events by card, then by event key; a twin of the row's `unsent` column. */
@@ -181,6 +200,7 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     pendingLineKey: string | null;
     slackChannel: string | null;
     slackTs: string | null;
+    scrubs: number;
   }): Promise<boolean> {
     if (this.failSaveIn !== null && --this.failSaveIn === 0) {
       this.failSaveIn = null;
@@ -192,11 +212,36 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     }
     const row = this.rows.get(input.cardKey);
     if (!row || row.erased) return false;
+    if (row.scrubs !== input.scrubs) {
+      throw new Error(`Sign-up card ${input.cardKey} was scrubbed since its lane read it; retry`);
+    }
     // A copy, as a database would keep it: the caller's arrays may change after the save.
-    const { cardKey: _, ...saved } = { ...input, postedLineKeys: [...input.postedLineKeys] };
-    // A state that has not seen the account yet never clears the link `keepDetails` wrote.
-    this.rows.set(input.cardKey, { ...row, ...saved, userId: input.state.userId ?? row.userId });
+    const {
+      cardKey: _,
+      scrubs: __,
+      ...saved
+    } = {
+      ...input,
+      postedLineKeys: [...input.postedLineKeys],
+    };
+    this.rows.set(input.cardKey, { ...row, ...saved });
     return true;
+  }
+
+  async clearScrubbed({
+    cardKey,
+    lineKeys,
+  }: {
+    cardKey: string;
+    lineKeys: readonly string[];
+  }): Promise<void> {
+    const row = this.rows.get(cardKey);
+    if (!row || row.erased) return;
+    this.rows.set(cardKey, {
+      ...row,
+      postedLineKeys: row.postedLineKeys.filter((key) => !lineKeys.includes(key)),
+      scrubbedLineKeys: row.scrubbedLineKeys.filter((key) => !lineKeys.includes(key)),
+    });
   }
 
   async countRefusalsShownSince({ since }: { since: Instant }): Promise<number> {
@@ -219,6 +264,59 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
   async eraseForPerson({
     userId,
     inboxes,
+    emails,
+    newCardKeys,
+    at,
+  }: {
+    userId: string | null;
+    inboxes: readonly string[];
+    emails: readonly string[];
+    newCardKeys: () => string;
+    at: Instant;
+  }): Promise<{ erased: number; scrubbedCardKeys: string[] }> {
+    let erased = 0;
+    const scrubbedCardKeys: string[] = [];
+    const seen = new Set<string>();
+    for (const [key, row] of this.rows) {
+      if (row.erased) continue;
+      const isLinked = userId !== null && row.userIds.includes(userId);
+      if (!isLinked && !inboxes.includes(row.inbox)) continue;
+      seen.add(row.inbox);
+      const outcome = scrubAccount({ card: row, userId, emails });
+      if (outcome.kind === "scrub") {
+        const { kind: _, ...scrubbed } = outcome;
+        this.rows.set(key, { ...row, ...scrubbed, scrubs: row.scrubs + 1 });
+        scrubbedCardKeys.push(key);
+        continue;
+      }
+      this.unsent.delete(key);
+      this.rows.set(key, {
+        ...blankRow({ cardKey: key, inbox: erasedInboxOf({ inbox: row.inbox }), at }),
+        // Only the erased account: the others on a shared card stay free to sign up.
+        userIds: userId === null ? [] : [userId],
+        erased: true,
+        erasedPost: erasedPostsOf(row)[0] ?? null,
+      });
+      erased++;
+    }
+    this.#leaveTombstones({
+      userId,
+      inboxes: inboxes.filter((one) => !seen.has(one)),
+      newCardKeys,
+      at,
+    });
+    return { erased, scrubbedCardKeys };
+  }
+
+  /** Whether a tombstone refuses this account. */
+  #refuses({ userId }: { userId: string }): boolean {
+    return [...this.rows.values()].some((row) => row.erased && row.userIds.includes(userId));
+  }
+
+  /** A tombstone per inbox with no card, and a marker for an account no tombstone refuses yet. */
+  #leaveTombstones({
+    userId,
+    inboxes,
     newCardKeys,
     at,
   }: {
@@ -226,33 +324,18 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     inboxes: readonly string[];
     newCardKeys: () => string;
     at: Instant;
-  }): Promise<number> {
-    let erased = 0;
-    const seen = new Set<string>();
-    for (const [key, row] of this.rows) {
-      if (row.erased) continue;
-      const linked = userId !== null && row.userId === userId;
-      if (!linked && !inboxes.includes(row.inbox)) continue;
-      seen.add(row.inbox);
-      this.unsent.delete(key);
-      this.rows.set(key, {
-        ...blankRow({ cardKey: key, inbox: erasedInboxOf({ inbox: row.inbox }), at }),
-        userId: row.userId,
-        erased: true,
-        erasedPost: erasedPostsOf(row)[0] ?? null,
-      });
-      erased++;
-    }
-    // An account with no card yet still gets a marker, so a later claim for it is refused.
-    const linked = [...this.rows.values()].some((row) => row.erased && row.userId === userId);
-    const markers = userId !== null && !linked ? [`account:${userId}`] : [];
-    for (const inbox of [...inboxes.filter((one) => !seen.has(one)), ...markers]) {
+  }): void {
+    const markers = userId !== null && !this.#refuses({ userId }) ? [`account:${userId}`] : [];
+    for (const inbox of [...inboxes, ...markers]) {
       const tomb = erasedInboxOf({ inbox });
       if ([...this.rows.values()].some((row) => row.inbox === tomb)) continue;
       const cardKey = newCardKeys();
-      this.rows.set(cardKey, { ...blankRow({ cardKey, inbox: tomb, at }), userId, erased: true });
+      this.rows.set(cardKey, {
+        ...blankRow({ cardKey, inbox: tomb, at }),
+        userIds: userId === null ? [] : [userId],
+        erased: true,
+      });
     }
-    return erased;
   }
 
   async deleteCreatedBefore({ before }: { before: Instant }): Promise<number> {

@@ -176,7 +176,8 @@ export class SignUpCardService {
     });
     if (!cardKey) return [];
     const hashed = hashedKey(cardKey, eventKey);
-    await this.deps.cards.keepDetails({ cardKey, eventKey: hashed, details });
+    const kept = await this.deps.cards.keepDetails({ cardKey, eventKey: hashed, details });
+    if (!kept) return [];
     return [{ cardKey, eventKey: hashed }];
   }
 
@@ -251,6 +252,7 @@ export class SignUpCardService {
     // A replay of a card Slack already has whole: no call to Slack, nothing to save.
     const settled =
       row.pendingLineKey === null &&
+      row.scrubbedLineKeys.length === 0 &&
       linesToPost({ state, posted: row.postedLineKeys }).length === 0 &&
       (row.slackTs !== null || !isShown(state) || !this.deps.channel?.edits);
     if (!changed && settled) return;
@@ -316,7 +318,10 @@ export class SignUpCardService {
     }
   }
 
-  /** An erased person's cards become tombstones: linked to the account, or holding the address. */
+  /**
+   * An erased person's cards become tombstones: linked to the account, or holding the address.
+   * A card other accounts share keeps them and loses this one; its lane then cleans Slack.
+   */
   async eraseForPerson({
     userId,
     email,
@@ -330,12 +335,29 @@ export class SignUpCardService {
       ? ((await this.#screening?.attempts.findLatestForUsers({ userIds: [userId] })) ?? [])
       : [];
     const emails = [...(email === null ? [] : [email]), ...linked.map(({ row }) => row.email)];
-    await this.deps.cards.eraseForPerson({
+    const { scrubbedCardKeys } = await this.deps.cards.eraseForPerson({
       userId,
       inboxes: [...new Set(emails.map((one) => cardInboxOf({ email: one })))],
+      emails,
       newCardKeys: () => this.#newCardKey(),
       at: this.deps.now(),
     });
+    for (const cardKey of scrubbedCardKeys) {
+      const data: SignUpCardEventRecordedData = {
+        cardKey,
+        eventKey: hashedKey(cardKey, `scrubbed:${userId ?? ""}`),
+        kind: "scrubbed",
+        occurredAt: this.deps.now().epochMilliseconds,
+      };
+      try {
+        if (!this.#sender) throw new Error("signup_card is not registered in this process");
+        await this.#sender.send({ ...data, tenantId: PLATFORM_TENANT_ID });
+      } catch (error) {
+        // Kept on the row, so the digest run sends it again and the lane cleans Slack.
+        await this.deps.cards.keepUnsent({ cardKey, eventKey: data.eventKey, data });
+        throw error;
+      }
+    }
   }
 
   /** Cards older than 90 days go with the attempts' sweep; answers how many went. */

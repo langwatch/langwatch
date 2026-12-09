@@ -47,11 +47,31 @@ const decidedBySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }),
 ]);
 
+/** One event's verdict and decision, kept so the card can be refolded without some events. */
+const moveSchema = z.object({
+  key: z.string(),
+  word: verdictSchema,
+  at: z.number(),
+  rank: z.number(),
+  userId: z.string().optional(),
+  /** Who decided and on what signals; none for a staff decision, which decides nothing. */
+  decidedBy: decidedBySchema.optional(),
+  signals: z.array(signUpSignalIdSchema).optional(),
+});
+type Move = z.infer<typeof moveSchema>;
+
 /** Stored as JSON on the card row and parsed on every read (p17). */
 export const signUpCardStateSchema = z.object({
   email: z.string().min(1),
   verdict: z
-    .object({ word: verdictSchema, at: z.number(), rank: z.number(), key: z.string().optional() })
+    .object({
+      word: verdictSchema,
+      at: z.number(),
+      rank: z.number(),
+      key: z.string().optional(),
+      /** The account the verdict's event named: the review buttons act on it. */
+      userId: z.string().optional(),
+    })
     .nullable(),
   decidedBy: decidedBySchema,
   /** When and how strongly the shown decision was made, so any order picks the same one. */
@@ -84,6 +104,8 @@ export const signUpCardStateSchema = z.object({
   lineSince: z.number().optional(),
   /** The random key Slack's metadata carries; never the card key, gone with the tombstone. */
   messageKey: z.string().optional(),
+  /** Every verdict an event moved to, so erasing one account refolds the rest's (v4 bot review). */
+  moves: z.array(moveSchema).optional(),
 });
 export type SignUpCardState = z.infer<typeof signUpCardStateSchema>;
 
@@ -246,8 +268,9 @@ export function needsFloodCount({
   return refusalKept || event.kind === "refused" || event.decision === "refuse";
 }
 
-const emptyState = (event: SignUpCardEvent): SignUpCardState => ({
-  email: event.details.email,
+/** A card no event has folded into yet, drawn with this address. */
+export const blankCardState = ({ email }: { email: string }): SignUpCardState => ({
+  email,
   verdict: null,
   decidedBy: { kind: "none" },
   decidedAt: null,
@@ -260,11 +283,14 @@ const emptyState = (event: SignUpCardEvent): SignUpCardState => ({
   postedVerdict: null,
 });
 
+const emptyState = (event: SignUpCardEvent): SignUpCardState =>
+  blankCardState({ email: event.details.email });
+
 /** A staff decision outranks any screening whatever its time; otherwise the later one wins. */
 type Moment = { at: number; rank: number; key?: string };
 
 /** Staff first, then time, then rank; a tie goes to the larger event key, not arrival order. */
-const later = (a: Moment, b: Moment): boolean => {
+export const later = (a: Moment, b: Moment): boolean => {
   if (isStaff(a.rank) !== isStaff(b.rank)) return isStaff(a.rank);
   if (a.at !== b.at) return a.at > b.at;
   if (a.rank !== b.rank) return a.rank > b.rank;
@@ -335,6 +361,50 @@ function measuredLater({
   return at === kept.at && measured > kept.seriesCount;
 }
 
+/** The verdict and decision an event moved the card to, kept for a refold. */
+function moveOf({ event, verdict }: { event: SignUpCardEvent; verdict: Verdict }): Move {
+  const { userId } = event.details;
+  return {
+    key: event.eventKey,
+    word: verdict.word,
+    at: event.occurredAt,
+    rank: verdict.rank,
+    ...(userId ? { userId } : {}),
+    ...(isStaff(verdict.rank)
+      ? {}
+      : { decidedBy: decidedByOf(event), signals: [...(event.signalIds ?? [])] }),
+  };
+}
+
+/** The verdict and who decided, refolded from these moves alone: the fold's own choice. */
+export function decisionOf({
+  moves,
+}: {
+  moves: readonly Move[];
+}): Pick<SignUpCardState, "verdict" | "decidedBy" | "decidedAt" | "signals"> {
+  const best = (from: readonly Move[]) =>
+    from.reduce<Move[]>((kept, move) => {
+      const [top] = kept;
+      return top && !later(move, top) ? kept : [move];
+    }, []);
+  const [verdict] = best(moves);
+  const [decider] = best(moves.filter((move) => !isStaff(move.rank)));
+  return {
+    verdict: verdict
+      ? {
+          word: verdict.word,
+          at: verdict.at,
+          rank: verdict.rank,
+          key: verdict.key,
+          ...(verdict.userId ? { userId: verdict.userId } : {}),
+        }
+      : null,
+    decidedBy: decider?.decidedBy ?? { kind: "none" },
+    decidedAt: decider ? { at: decider.at, rank: decider.rank, key: decider.key } : null,
+    signals: decider?.signals ?? [],
+  };
+}
+
 /** Folds one event; a key already folded changes nothing. */
 export function applyCardEvent({
   state,
@@ -373,7 +443,13 @@ export function applyCardEvent({
   const folded: SignUpCardState = {
     ...before,
     verdict: takesVerdict
-      ? { word: verdict.word, at, rank: verdict.rank, key: event.eventKey }
+      ? {
+          word: verdict.word,
+          at,
+          rank: verdict.rank,
+          key: event.eventKey,
+          ...(event.details.userId ? { userId: event.details.userId } : {}),
+        }
       : before.verdict,
     decidedBy: decides ? decidedByOf(event) : before.decidedBy,
     decidedAt: decides ? { at, rank: verdict.rank, key: event.eventKey } : before.decidedAt,
@@ -381,6 +457,7 @@ export function applyCardEvent({
     company,
     userId: before.userId ?? event.details.userId ?? null,
     signals: decides ? [...(event.signalIds ?? [])] : before.signals,
+    moves: verdict === null ? before.moves : [...(before.moves ?? []), moveOf({ event, verdict })],
     lines,
     appliedKeys: [...before.appliedKeys, event.eventKey],
   };

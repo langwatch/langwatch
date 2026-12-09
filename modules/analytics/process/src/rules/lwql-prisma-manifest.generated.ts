@@ -3357,8 +3357,10 @@ export interface LwqlPrismaRows {
     readonly state: "Json?";
     readonly verdict: "String?";
     readonly announcement: "String?";
-    readonly userId: "String?";
+    readonly userIds: "String[]";
     readonly postedLineKeys: "String[]";
+    readonly scrubbedLineKeys: "String[]";
+    readonly scrubs: "Int";
     readonly pendingLineKey: "String?";
     readonly slackChannel: "String?";
     readonly slackTs: "String?";

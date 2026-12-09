@@ -10,8 +10,10 @@ CREATE TABLE IF NOT EXISTS "SignUpCard" (
     "state" JSONB,
     "verdict" TEXT,
     "announcement" TEXT,
-    "userId" TEXT,
+    "userIds" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "postedLineKeys" TEXT[],
+    "scrubbedLineKeys" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "scrubs" INTEGER NOT NULL DEFAULT 0,
     "pendingLineKey" TEXT,
     "slackChannel" TEXT,
     "slackTs" TEXT,
@@ -25,7 +27,7 @@ CREATE TABLE IF NOT EXISTS "SignUpCard" (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS "SignUpCard_inbox_key" ON "SignUpCard"("inbox");
-CREATE INDEX IF NOT EXISTS "SignUpCard_userId_idx" ON "SignUpCard"("userId");
+CREATE INDEX IF NOT EXISTS "SignUpCard_userIds_idx" ON "SignUpCard" USING GIN ("userIds");
 CREATE INDEX IF NOT EXISTS "SignUpCard_announcement_createdAt_idx" ON "SignUpCard"("announcement", "createdAt");
 CREATE INDEX IF NOT EXISTS "SignUpCard_createdAt_idx" ON "SignUpCard"("createdAt");
 CREATE INDEX IF NOT EXISTS "SignUpCard_announcedAt_idx" ON "SignUpCard"("announcedAt");

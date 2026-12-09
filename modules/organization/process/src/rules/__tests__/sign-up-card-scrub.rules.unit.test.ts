@@ -1,0 +1,169 @@
+/**
+ * @vitest-environment node
+ *
+ * Erasing one account from a card its inbox shares (ADR-228 v4 bot review): what leaves the card,
+ * what the card reads afterwards, and when the card is tombstoned whole instead.
+ * @see specs/internal-notices/sign-up-cards.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import { type CardForScrub, scrubAccount } from "../sign-up-card-scrub.rules.ts";
+import { blankCardState, type SignUpCardState } from "../sign-up-card.rules.ts";
+
+const A = { userId: "user_a", email: "riley@mailbox.example" };
+const B = { userId: "user_b", email: "riley+qa@mailbox.example" };
+
+const state: SignUpCardState = {
+  ...blankCardState({ email: B.email }),
+  verdict: { word: "held", at: 3, rank: 1, key: "b-held", userId: B.userId },
+  decidedBy: { kind: "rule", words: "Random-looking address" },
+  decidedAt: { at: 3, rank: 1, key: "b-held" },
+  signals: ["random_address"],
+  moves: [
+    {
+      key: "a-allowed",
+      word: "allowed",
+      at: 1,
+      rank: 1,
+      userId: A.userId,
+      decidedBy: { kind: "rule", words: "No warning signs" },
+      signals: [],
+    },
+    {
+      key: "b-held",
+      word: "held",
+      at: 3,
+      rank: 1,
+      userId: B.userId,
+      decidedBy: { kind: "rule", words: "Random-looking address" },
+      signals: ["random_address"],
+    },
+  ],
+  company: {
+    name: "B Labs",
+    seriesCount: 4,
+    at: 2,
+    counts: { "b labs": { seriesCount: 4, at: 2 } },
+  },
+  userId: B.userId,
+  lines: [
+    { key: "a-allowed", at: 1, words: "Allowed" },
+    { key: "organisation:org_b", at: 2, words: "Company B Labs" },
+    { key: "b-held", at: 3, words: "Held" },
+    { key: "alias-try", at: 4, words: `Same inbox: ${B.email}` },
+  ],
+  appliedKeys: ["a-allowed", "b-org", "b-held", "alias-try"],
+  announcement: "card",
+};
+
+const card: CardForScrub = {
+  email: B.email,
+  details: {
+    "a-allowed": { email: A.email, userId: A.userId },
+    "b-org": {
+      email: B.email,
+      userId: B.userId,
+      organisationName: "B Labs",
+      organizationId: "org_b",
+    },
+    "b-held": { email: B.email, userId: B.userId },
+    "alias-try": { email: A.email, aliasEmail: B.email, userId: A.userId },
+  },
+  state,
+  userIds: [B.userId, A.userId],
+  postedLineKeys: ["a-allowed", "organisation:org_b"],
+  pendingLineKey: "b-held",
+  scrubbedLineKeys: [],
+};
+
+describe("scrubAccount", () => {
+  describe("when another account shares the card", () => {
+    const outcome = scrubAccount({ card, userId: B.userId, emails: [] });
+
+    /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+    it("drops every detail naming the account, its address or its alias, and keeps the rest", () => {
+      expect(outcome).toMatchObject({
+        kind: "scrub",
+        email: A.email,
+        userIds: [A.userId],
+        details: { "a-allowed": { email: A.email, userId: A.userId } },
+      });
+      if (outcome.kind !== "scrub") return;
+      expect(Object.keys(outcome.details)).toEqual(["a-allowed"]);
+    });
+
+    /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+    it("reads as the remaining account's own events made it, with nothing of the erased one", () => {
+      if (outcome.kind !== "scrub") throw new Error("expected a scrub");
+      expect(outcome.state).toMatchObject({
+        email: A.email,
+        userId: A.userId,
+        verdict: { word: "allowed", key: "a-allowed", userId: A.userId },
+        decidedBy: { kind: "rule", words: "No warning signs" },
+        decidedAt: { key: "a-allowed" },
+        signals: [],
+        company: null,
+        lines: [{ key: "a-allowed", at: 1, words: "Allowed" }],
+      });
+      const kept = JSON.stringify(outcome);
+      for (const gone of [B.userId, B.email, "B Labs", "Random-looking"]) {
+        expect(kept).not.toContain(gone);
+      }
+    });
+
+    /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+    it("makes the erased account's event keys inert and lists its lines for Slack to delete", () => {
+      if (outcome.kind !== "scrub") throw new Error("expected a scrub");
+      expect(outcome.state.appliedKeys).toEqual(
+        expect.arrayContaining(["b-org", "b-held", "alias-try"]),
+      );
+      expect(outcome.pendingLineKey).toBeNull();
+      expect(outcome.scrubbedLineKeys.toSorted()).toEqual(
+        ["alias-try", "b-held", "organisation:org_b"].toSorted(),
+      );
+    });
+
+    /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+    it("makes the keys inert even before the card lane folded anything", () => {
+      const scrubbed = scrubAccount({
+        card: { ...card, state: null },
+        userId: B.userId,
+        emails: [],
+      });
+      if (scrubbed.kind !== "scrub") throw new Error("expected a scrub");
+      expect(scrubbed.state).toMatchObject({ email: A.email, verdict: null, lines: [] });
+      expect(scrubbed.state.appliedKeys.toSorted()).toEqual(["alias-try", "b-held", "b-org"]);
+    });
+
+    /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+    it("finds the account's address from the erasure even when no detail names its id", () => {
+      const scrubbed = scrubAccount({
+        card: { ...card, details: { ...card.details, refused: { email: B.email } } },
+        userId: B.userId,
+        emails: [B.email],
+      });
+      if (scrubbed.kind !== "scrub") throw new Error("expected a scrub");
+      expect(Object.keys(scrubbed.details)).toEqual(["a-allowed"]);
+    });
+  });
+
+  describe("when no other account keeps the card", () => {
+    /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+    it("tombstones the card of its only account, or of an erasure that names no account", () => {
+      expect(
+        scrubAccount({ card: { ...card, userIds: [B.userId] }, userId: B.userId, emails: [] }),
+      ).toEqual({ kind: "tombstone" });
+      expect(scrubAccount({ card, userId: null, emails: [B.email] })).toEqual({
+        kind: "tombstone",
+      });
+    });
+
+    /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+    it("tombstones a shared card when no address of the others is left to show", () => {
+      const details = { "b-held": { email: B.email, userId: B.userId } };
+      expect(scrubAccount({ card: { ...card, details }, userId: B.userId, emails: [] })).toEqual({
+        kind: "tombstone",
+      });
+    });
+  });
+});

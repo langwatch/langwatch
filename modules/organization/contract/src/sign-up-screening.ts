@@ -308,6 +308,8 @@ export const signUpCardEventKindSchema = z.enum([
   "digested",
   /** The door linked the account after the screening: the card learns its account. */
   "linked",
+  /** An erased account was scrubbed from a card others share: its lane deletes its lines. */
+  "scrubbed",
 ]);
 export type SignUpCardEventKind = z.infer<typeof signUpCardEventKindSchema>;
 

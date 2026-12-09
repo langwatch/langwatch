@@ -133,6 +133,39 @@ export class SlackBotSignUpCardChannel extends SignUpCardChannel {
     });
   }
 
+  /** Finds each reply in the whole thread by the metadata `postLine` gave it, and deletes it. */
+  async removeLines({
+    ref,
+    lineKeys,
+  }: {
+    ref: SignUpCardMessageRef;
+    lineKeys: readonly string[];
+  }): Promise<void> {
+    for (const lineKey of lineKeys) {
+      const found = await this.client
+        .findMessagesByMetadata({
+          channel: ref.channel,
+          eventType: LINE_TYPE,
+          key: lineKey,
+          oldest: Math.floor(Number(ref.ts)),
+          threadTs: ref.ts,
+          label: "Sign-up card scrubbed line look-up",
+        })
+        .catch((error: unknown) => {
+          // The card itself is gone from Slack, and its replies with it.
+          if (error instanceof SlackRejectedError && error.code === "thread_not_found") return [];
+          throw error;
+        });
+      for (const { ts } of found) {
+        await this.client.deleteMessage({
+          channel: ref.channel,
+          ts,
+          label: "Sign-up card scrubbed line removal",
+        });
+      }
+    }
+  }
+
   async hasLine({
     ref,
     lineKey,
@@ -196,6 +229,9 @@ export class SlackWebhookSignUpCardChannel extends SignUpCardChannel {
   }
 
   async remove(): Promise<void> {}
+
+  /** The webhook posts no thread, so there is no reply to delete. */
+  async removeLines(): Promise<void> {}
 
   async hasLine(): Promise<boolean> {
     return false;

@@ -23,8 +23,12 @@ export type SignUpCardRow = Readonly<{
   pendingLineKey: string | null;
   slackChannel: string | null;
   slackTs: string | null;
-  /** The account the card is linked to, kept on a tombstone so it refuses that account too. */
-  userId: string | null;
+  /** Live: every account linked to its inbox. Tombstone: the accounts it refuses. */
+  userIds: readonly string[];
+  /** Line keys of an erased account scrubbed from this live card, for its lane to delete. */
+  scrubbedLineKeys: readonly string[];
+  /** How many times an erased account was scrubbed from it: the save guard. */
+  scrubs: number;
   /** Erased: no address, no details, no message; a new card for its inbox or account is refused. */
   erased: boolean;
   /** On a tombstone: a post whose id was never saved, to find and delete; none otherwise. */
@@ -33,7 +37,10 @@ export type SignUpCardRow = Readonly<{
 }>;
 
 export abstract class SignUpCardRepository {
-  /** The inbox's card key, made from `newCardKey` if missing; none once the person was erased. */
+  /**
+   * The inbox's card key, made from `newCardKey` if missing, linking `userId` to it; none once
+   * the inbox or that account was erased.
+   */
   abstract claimCard(input: {
     inbox: string;
     userId: string | null;
@@ -41,12 +48,15 @@ export abstract class SignUpCardRepository {
     newCardKey: string;
     at: Instant;
   }): Promise<string[]>;
-  /** Keeps one event's details before its command is sent; a key kept already stays as it was. */
+  /**
+   * Keeps one event's details before its command is sent; a key kept already stays as it was.
+   * False when the details name an erased account: the caller then sends nothing.
+   */
   abstract keepDetails(input: {
     cardKey: string;
     eventKey: string;
     details: SignUpCardDetails;
-  }): Promise<void>;
+  }): Promise<boolean>;
   /** Keeps an event whose send failed, for the digest run to send again. */
   abstract keepUnsent(input: {
     cardKey: string;
@@ -68,7 +78,10 @@ export abstract class SignUpCardRepository {
   abstract clearUnsent(input: { cardKey: string; eventKey: string }): Promise<void>;
   /** The card, or none. */
   abstract findCard(input: { cardKey: string }): Promise<SignUpCardRow[]>;
-  /** Saves what the card lane folded and posted; false when the card is erased or gone. */
+  /**
+   * Saves what the card lane folded and posted; false when the card is erased or gone. Throws
+   * when an account was scrubbed since the lane read `scrubs`, so the run is retried afresh.
+   */
   abstract save(input: {
     cardKey: string;
     state: SignUpCardState;
@@ -76,21 +89,26 @@ export abstract class SignUpCardRepository {
     pendingLineKey: string | null;
     slackChannel: string | null;
     slackTs: string | null;
+    scrubs: number;
   }): Promise<boolean>;
+  /** Forgets scrubbed lines once their Slack replies are deleted, and their posted keys. */
+  abstract clearScrubbed(input: { cardKey: string; lineKeys: readonly string[] }): Promise<void>;
   /** Cards a refusal showed or held since `since`: the flood count. */
   abstract countRefusalsShownSince(input: { since: Instant }): Promise<number>;
   /** Cards waiting for the flood digest, oldest first. */
   abstract findHeld(input: { limit: number }): Promise<SignUpCardRow[]>;
   /**
-   * Erases the cards linked to an account or found by these inboxes into tombstones, and leaves one
-   * for each inbox with no card, so a late producer cannot recreate it; answers how many.
+   * Erases the cards linked to an account or found by these inboxes: one other accounts share is
+   * scrubbed of it (and its `emails`), any other is tombstoned, and an inbox with no card gets a
+   * tombstone so a late producer cannot recreate it. Answers the counts and the scrubbed cards.
    */
   abstract eraseForPerson(input: {
     userId: string | null;
     inboxes: readonly string[];
+    emails: readonly string[];
     newCardKeys: () => string;
     at: Instant;
-  }): Promise<number>;
+  }): Promise<{ erased: number; scrubbedCardKeys: string[] }>;
   /** Deletes every card created before `before`; answers how many went. */
   abstract deleteCreatedBefore(input: { before: Instant }): Promise<number>;
 }
