@@ -19,13 +19,13 @@ import {
   cardNotice,
   lookBackWindow,
   notRemoved,
-  removalOutcome,
   slackLineKey,
   staleLineKeys,
   withoutLines,
   withoutMessage,
 } from "../rules/sign-up-card-slack.rules.ts";
 import { type SignUpCardState } from "../rules/sign-up-card-state.rules.ts";
+import { SignUpCardCleanupService } from "./sign-up-card-cleanup.service.ts";
 
 /** One lane run's Slack writes, taken back if the card turns out erased before they are saved. */
 type DrawRun = {
@@ -44,7 +44,11 @@ type SignUpCardDrawingDependencies = Readonly<{
 }>;
 
 export class SignUpCardDrawingService {
-  private constructor(private readonly deps: SignUpCardDrawingDependencies) {}
+  readonly #cleanup: SignUpCardCleanupService;
+
+  private constructor(private readonly deps: SignUpCardDrawingDependencies) {
+    this.#cleanup = SignUpCardCleanupService.create(deps);
+  }
 
   static create(deps: SignUpCardDrawingDependencies): SignUpCardDrawingService {
     return new SignUpCardDrawingService(deps);
@@ -90,45 +94,9 @@ export class SignUpCardDrawingService {
     return withoutLines({ row, lineKeys });
   }
 
-  /** A tombstone's crashed post is found and deleted; a message not removed stays for the retry. */
-  async removeErasedPost(row: SignUpCardRow): Promise<void> {
-    const channel = this.deps.channel;
-    if (!row.erasedPost || !channel?.edits) return;
-    const { cardKey } = row;
-    const { search, leftovers } = row.erasedPost;
-    const found = search
-      ? await channel.findCard({
-          messageKey: search.messageKey,
-          ...lookBackWindow({ at: search.postingSince }),
-        })
-      : [];
-    const failed = await this.#removeEach({ channel, refs: [...leftovers, ...found] });
-    const { lost, removed } = removalOutcome({ leftovers, failed });
-    // Found but not removed: kept as a leftover before the search is forgotten.
-    if (lost.length > 0) await this.deps.cards.keepLeftovers({ cardKey, refs: lost });
-    await this.deps.cards.clearErasedPost({ cardKey, handled: { search, leftovers: removed } });
-    if (failed.length > 0) throw notRemoved({ failed });
-  }
-
-  /** Removes each message, each tried even when another fails; answers the ones not removed. */
-  async #removeEach({
-    channel,
-    refs,
-  }: {
-    channel: SignUpCardChannel;
-    refs: readonly SignUpCardMessageRef[];
-  }): Promise<SignUpCardMessageRef[]> {
-    const failed: SignUpCardMessageRef[] = [];
-    for (const ref of refs) {
-      await channel.remove({ ref }).catch((error: unknown) => {
-        failed.push(ref);
-        this.deps.logger.error(
-          { error },
-          "A sign-up card message of an erased card was not removed",
-        );
-      });
-    }
-    return failed;
+  /** An erased card's messages out of Slack (the cleanup service). */
+  removeErasedPost(row: SignUpCardRow): Promise<void> {
+    return this.#cleanup.removeErasedPost({ row });
   }
 
   async #syncBot({
@@ -312,7 +280,10 @@ export class SignUpCardDrawingService {
   }): Promise<boolean> {
     if (await this.#save({ row: run.row, ...save })) return true;
     // A failure fails the run, and is kept, so its retry cleans up.
-    const failed = await this.#removeEach({ channel: run.channel, refs: run.wrote.toReversed() });
+    const failed = await this.#cleanup.removeEach({
+      channel: run.channel,
+      refs: run.wrote.toReversed(),
+    });
     if (failed.length > 0) {
       await this.deps.cards.keepLeftovers({ cardKey: run.row.cardKey, refs: failed });
       throw notRemoved({ failed });

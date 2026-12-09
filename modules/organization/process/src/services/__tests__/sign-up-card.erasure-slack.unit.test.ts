@@ -114,6 +114,25 @@ describe("SignUpCardService erasure and Slack", () => {
   });
 
   /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
+  it("removes a known leftover even when the search for a crashed post fails, keeping the search", async () => {
+    world.channel.afterNextPost = async () => {
+      world.cards.failNextSave = true;
+    };
+    await expect(world.happen(allowed)).rejects.toThrow();
+    await world.service.eraseForPerson({ userId: null, email: JORDAN });
+    const [row] = [...world.cards.rows.values()].filter((one) => one.erased && one.erasedPost);
+    const left = { channel: "C_SIGNUPS", ts: "7.000" };
+    await world.cards.keepLeftovers({ cardKey: row!.cardKey, refs: [left] });
+    const { search } = row!.erasedPost!;
+    world.channel.failNextFind = true;
+    await expect(world.replayLast()).rejects.toThrow();
+    expect(erasedPostOf(row!.cardKey)).toEqual({ search, leftovers: [] });
+    await world.replayLast();
+    expect(erasedPostOf(row!.cardKey)).toBeNull();
+    expect(world.channel.posted).toEqual([]);
+  });
+
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("keys the Slack message with its own random key, never the card key in the event log", async () => {
     await world.happen(allowed);
     const [card] = world.channel.posted;

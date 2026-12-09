@@ -33,6 +33,8 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   failNextPost = false;
   /** Set, the next removal fails once. */
   failNextRemove = false;
+  /** Set, the next card search fails once, as Slack's history would in a blip. */
+  failNextFind = false;
   /** Set, it runs once right after the next removal lands. */
   afterNextRemove: (() => Promise<void>) | null = null;
   #ts = 0;
@@ -146,6 +148,10 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
     until: Instant;
   }): Promise<SignUpCardMessageRef[]> {
     this.#up();
+    if (this.failNextFind) {
+      this.failNextFind = false;
+      throw new Error("slack history down");
+    }
     this.searches.push({ since, until });
     return this.posted
       .filter(
