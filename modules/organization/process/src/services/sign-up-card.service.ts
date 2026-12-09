@@ -17,7 +17,11 @@ import type { SignUpCardChannel } from "../channels/sign-up-card.channel.ts";
 import type { RecordSignUpCardEventCommandData } from "../eventing/sign-up-card.events.ts";
 import type { SignUpCardRepository } from "../repositories/sign-up-card.repository.ts";
 import { isShown, linesToPost } from "../rules/sign-up-card-notice.rules.ts";
-import { type SignUpCardDetails, type SignUpCardState } from "../rules/sign-up-card-state.rules.ts";
+import {
+  blankCardState,
+  type SignUpCardDetails,
+  type SignUpCardState,
+} from "../rules/sign-up-card-state.rules.ts";
 import {
   applyCardEvent,
   CARD_RETENTION_DAYS,
@@ -247,7 +251,8 @@ export class SignUpCardService {
         })) >= REFUSALS_BEFORE_DIGEST
       : false;
     const { state, changed } = applyCardEvent({
-      state: row.state,
+      // A first fold starts from the address that claimed the row, not the first event to land.
+      state: row.state ?? blankCardState({ email: row.email }),
       event: carded,
       flooding,
       foldedAt: this.deps.now().epochMilliseconds,
@@ -353,7 +358,7 @@ export class SignUpCardService {
       scrubbedEventOf,
       at: this.deps.now(),
     });
-    // Each cleanup is already kept unsent with its scrub: cleared once sent, else the digest resends.
+    // Each cleanup is kept unsent with its scrub: cleared once sent, else the digest resends it.
     const failed: unknown[] = [];
     for (const cardKey of scrubbedCardKeys) {
       const data = scrubbedEventOf({ cardKey });

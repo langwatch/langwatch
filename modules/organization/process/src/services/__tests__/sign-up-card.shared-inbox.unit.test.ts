@@ -210,4 +210,18 @@ describe("SignUpCardService with two accounts on one inbox", () => {
       new Set([...pending.map(({ cardKey }) => cardKey), world.sent.at(-1)!.cardKey]).size,
     ).toBe(2);
   });
+  /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+  it("shows the address that claimed the card, whichever event its lane folds first", async () => {
+    const before = world.sent.length;
+    await world.service.record(screenedFor({ account: FIRST, key: "screened:first", held: false }));
+    await world.service.record(
+      screenedFor({ account: SECOND, key: "screened:second", held: true }),
+    );
+    const [first, second] = world.sent.slice(before);
+
+    for (const { tenantId: _, ...event } of [second!, first!]) await world.service.sync({ event });
+
+    expect(shown(world.channel.posted[0]!.message)).toContain(FIRST.email);
+    expect(shown(world.channel.posted[0]!.message)).not.toContain(SECOND.email);
+  });
 });
