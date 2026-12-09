@@ -33,19 +33,93 @@ var realMailHost = regexp.MustCompile(`(^|\.)(google\.com|googlemail\.com|outloo
 // saysThrowaway keeps a domain listed whatever its mail server: throwaway services use paid hosts too.
 var saysThrowaway = regexp.MustCompile(`spam|trash|temp|fake|junk|minute|yop|burner|throwaway|disposable|anonymous|secmail|mailinator|guerrilla`)
 
-// mailBrand is a free-mail brand a name can copy, and the servers of the brand's own mail.
+// brandMatch is how a name label copies a brand, once normaliseLabel has run over both.
+type brandMatch int
+
+const (
+	containsBrand  brandMatch = iota // the brand anywhere in a label
+	brandOrTypo                      // that, or a whole label one edit away (long names only)
+	leadsWithBrand                   // a label that starts with the brand (short names)
+)
+
+// mailBrand is a free-mail brand a name can copy, and the servers of the brand's own mail: nil
+// when the brand's paid custom domains share those servers, so they prove nothing.
 type mailBrand struct {
-	name *regexp.Regexp
-	own  *regexp.Regexp
+	name  string
+	match brandMatch
+	own   *regexp.Regexp
 }
 
 // mailBrands: a name that copies one is open only when the brand's own servers receive its mail.
 var mailBrands = []mailBrand{
-	{regexp.MustCompile(`gmail|googlemail`), regexp.MustCompile(`(^|\.)gmail-smtp-in\.l\.google\.com\.?$`)},
-	{regexp.MustCompile(`hotmail|outlook`), regexp.MustCompile(`\.olc\.protection\.outlook\.com\.?$`)},
-	{regexp.MustCompile(`yahoo`), regexp.MustCompile(`(^|\.)yahoodns\.net\.?$`)},
-	{regexp.MustCompile(`icloud`), regexp.MustCompile(`(^|\.)mail\.icloud\.com\.?$`)},
-	{regexp.MustCompile(`proton`), regexp.MustCompile(`(^|\.)protonmail\.ch\.?$`)},
+	{"gmail", containsBrand, regexp.MustCompile(`(^|\.)gmail-smtp-in\.l\.google\.com\.?$`)},
+	{"goglemail", containsBrand, regexp.MustCompile(`(^|\.)gmail-smtp-in\.l\.google\.com\.?$`)},
+	{"hotmail", brandOrTypo, regexp.MustCompile(`\.olc\.protection\.outlook\.com\.?$`)},
+	{"outlok", brandOrTypo, regexp.MustCompile(`\.olc\.protection\.outlook\.com\.?$`)},
+	{"yaho", containsBrand, regexp.MustCompile(`(^|\.)yahoodns\.net\.?$`)},
+	{"aol", leadsWithBrand, regexp.MustCompile(`(^|\.)yahoodns\.net\.?$`)},
+	{"gmx", leadsWithBrand, regexp.MustCompile(`(^|\.)gmx\.(net|com)\.?$`)},
+	{"icloud", containsBrand, nil},
+	{"proton", containsBrand, nil},
+}
+
+var labelNoise = regexp.MustCompile(`[-0-9]`)
+
+// normaliseLabel drops hyphens and digits and collapses doubled letters: ggmmaaiill reads gmail.
+func normaliseLabel(label string) string {
+	var out []byte
+	for _, letter := range []byte(labelNoise.ReplaceAllString(label, "")) {
+		if len(out) == 0 || out[len(out)-1] != letter {
+			out = append(out, letter)
+		}
+	}
+	return string(out)
+}
+
+// oneEditApart reports whether a and b differ by at most one inserted, deleted or changed letter.
+func oneEditApart(a, b string) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(b)-len(a) > 1 {
+		return false
+	}
+	at := 0
+	for at < len(a) && a[at] == b[at] {
+		at++
+	}
+	if at == len(a) {
+		return true
+	}
+	if len(a) == len(b) {
+		return a[at+1:] == b[at+1:]
+	}
+	return a[at:] == b[at+1:]
+}
+
+func (brand mailBrand) copiedBy(label string) bool {
+	switch brand.match {
+	case leadsWithBrand:
+		return strings.HasPrefix(label, brand.name)
+	case brandOrTypo:
+		return strings.Contains(label, brand.name) || oneEditApart(label, brand.name)
+	default:
+		return strings.Contains(label, brand.name)
+	}
+}
+
+// copiedBrand returns the brand a domain's name copies, in any label but the last.
+func copiedBrand(domain string) (mailBrand, bool) {
+	labels := strings.Split(domain, ".")
+	for _, label := range labels[:len(labels)-1] {
+		normal := normaliseLabel(label)
+		for _, brand := range mailBrands {
+			if brand.copiedBy(normal) {
+				return brand, true
+			}
+		}
+	}
+	return mailBrand{}, false
 }
 
 var domainShape = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$`)
@@ -81,19 +155,16 @@ func LeaveOpen(domain string, mx []string) bool {
 	for _, host := range mx {
 		hosts = append(hosts, strings.ToLower(host))
 	}
-	for _, brand := range mailBrands {
-		if brand.name.MatchString(domain) {
-			return slices.ContainsFunc(hosts, brand.own.MatchString)
-		}
+	if brand, copied := copiedBrand(domain); copied {
+		return brand.own != nil && slices.ContainsFunc(hosts, brand.own.MatchString)
 	}
 	return slices.ContainsFunc(hosts, realMailHost.MatchString)
 }
 
-// CopiesMailBrand reports whether a domain's name copies a free-mail brand.
+// CopiesMailBrand reports whether a domain's name copies a free-mail brand, a near copy included.
 func CopiesMailBrand(domain string) bool {
-	return slices.ContainsFunc(mailBrands, func(brand mailBrand) bool {
-		return brand.name.MatchString(domain)
-	})
+	_, copied := copiedBrand(domain)
+	return copied
 }
 
 // SaysThrowaway reports whether a domain's name says it is throwaway, so its mail need not be asked.
