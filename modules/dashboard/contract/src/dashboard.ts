@@ -177,6 +177,8 @@ const organizationBoardSchemaDefinition = z
     openProject: dashboardProjectSchema.nullable(),
     /** The author's display name; null when the board has no author or the author no name. */
     ownerName: z.string().nullable(),
+    /** Whether the reader starred it, so it is in their Dashboards sidebar (ADR-003). */
+    isStarred: z.boolean(),
   })
   .strict();
 export interface OrganizationBoardSchema extends Named<typeof organizationBoardSchemaDefinition> {}

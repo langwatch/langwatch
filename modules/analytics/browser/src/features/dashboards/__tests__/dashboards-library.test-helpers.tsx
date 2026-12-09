@@ -7,6 +7,7 @@ import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
 import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
 import { Toaster } from "@langwatch/design-system/toaster";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 
 import { StubAnalyticsHost, type StubAnalyticsHostOptions } from "../../../testing.tsx";
 import DashboardsLibraryScreen from "../ui/sections/dashboards-library.screen.tsx";
@@ -44,6 +45,7 @@ export const row = ({
   ownerName = null,
   description = null,
   updatedAt = "2026-11-01T00:00:00.000Z",
+  isStarred = false,
 }: {
   id: string;
   name: string;
@@ -54,6 +56,7 @@ export const row = ({
   ownerName?: string | null;
   description?: string | null;
   updatedAt?: string;
+  isStarred?: boolean;
 }) => ({
   id,
   name,
@@ -65,6 +68,7 @@ export const row = ({
   updatedAt: new Date(updatedAt),
   project,
   openProject: project ?? IN_VIEW,
+  isStarred,
 });
 
 const LISTED = [
@@ -81,17 +85,26 @@ const LISTED = [
 const answerOf = (value: unknown) =>
   value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
 
+/** A procedure's answer by path, standing in for the one below; an Error is a refusal. */
+export type LibraryAnswers = Readonly<Record<string, unknown>>;
+
 /** Answers the library, the store projects and every write, echoing the board written. */
 function libraryServer({
   listed = LISTED,
   storeProjects = [IN_VIEW],
+  answers = {},
 }: {
   listed?: unknown;
   storeProjects?: StoreProjects | Error;
+  answers?: LibraryAnswers;
 }) {
   const calls: UiProcedureCall[] = [];
   const answer = (call: UiProcedureCall): Promise<unknown> => {
     calls.push(call);
+    if (call.path in answers) return answerOf(answers[call.path]);
+    if (call.path === "boards.star" || call.path === "boards.unstar") {
+      return Promise.resolve({ success: true });
+    }
     if (call.path === "boards.listInOrganization") return answerOf(listed);
     if (call.path === "boards.getAll") return Promise.resolve([]);
     if (call.path === "boards.storeProjects") return answerOf(storeProjects);
@@ -131,14 +144,19 @@ function libraryServer({
 /**
  * Renders the library with a toaster for a member who may edit and delete in "Shop" and create
  * in the project in view and "Alpha"; `listed` and `storeProjects` may each be a failure.
+ * `besides` renders next to it over the same cache, as the shell's sidebar does.
  */
 export function renderLibrary({
   listed,
   storeProjects,
+  answers,
+  besides,
   ...options
 }: StubAnalyticsHostOptions & {
   listed?: unknown;
   storeProjects?: StoreProjects | Error;
+  answers?: LibraryAnswers;
+  besides?: ReactNode;
 } = {}) {
   const host = new StubAnalyticsHost({
     projectPermissions: {
@@ -148,9 +166,10 @@ export function renderLibrary({
     },
     ...options,
   });
-  const server = libraryServer({ listed, storeProjects });
+  const server = libraryServer({ listed, storeProjects, ...(answers ? { answers } : {}) });
   const element = (
     <>
+      {besides}
       <DashboardsLibraryScreen />
       <Toaster />
     </>

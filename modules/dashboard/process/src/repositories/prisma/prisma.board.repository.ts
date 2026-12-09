@@ -238,6 +238,23 @@ export class PrismaBoardRepository
     return rows.flatMap((row) => (row.dashboardId === null ? [] : [row.dashboardId]));
   }
 
+  async findStarredBoardIdsInProjects(input: {
+    userId: string;
+    projectIds: readonly string[];
+  }): Promise<string[]> {
+    if (input.projectIds.length === 0) return [];
+    const rows = await this.prisma.dashboardFavourite.findMany({
+      where: {
+        userId: input.userId,
+        projectId: { in: [...input.projectIds] },
+        dashboardId: { not: null },
+      },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+      select: { dashboardId: true },
+    });
+    return rows.flatMap((row) => (row.dashboardId === null ? [] : [row.dashboardId]));
+  }
+
   async addStar(input: {
     projectId: string;
     userId: string;

@@ -26,6 +26,7 @@ import {
   type LibraryBoard,
   libraryBoardPath,
   namesInProduct,
+  type SidebarStarring,
 } from "../../model/organization-library.ts";
 import { PRODUCT_BOARDS_SHOWN_MAX, sharingTitle } from "../../model/product-dashboards.ts";
 import { BoardMenu } from "../blocks/board-menu.tsx";
@@ -170,6 +171,10 @@ type BoardRowProps = {
   onDuplicate: (() => void) | undefined;
   onMove: () => void;
   onDelete: () => void;
+  /** In place of the lock or board icon, as the Dashboards sidebar's star. */
+  icon?: ReactNode;
+  /** The member's star, offered in the menu as Remove from sidebar. */
+  sidebar?: SidebarStarring | undefined;
 };
 
 /** A board row the member may drag to another place in the section. */
@@ -180,14 +185,17 @@ function MovableBoardRow(props: BoardRowProps) {
 
 /**
  * A board as a link: a lock on an Only me board, and who sees it on hover. Its "⋮" menu is the
- * library row's, with the same rules; Rename edits the name in place.
+ * library row's, with the same rules; Rename edits the name in place. The Dashboards sidebar's
+ * starred rows draw it too.
  */
-function BoardRow({
+export function BoardRow({
   board,
   isOpen,
   onDuplicate,
   onMove,
   onDelete,
+  icon,
+  sidebar,
   drag,
 }: BoardRowProps & { drag?: SidebarRowDrag }) {
   const edits = useLibraryBoardEdits();
@@ -215,10 +223,10 @@ function BoardRow({
     <SidebarLinkRow
       name={board.name}
       href={href}
-      icon={<Icon size={SIDEBAR_ROW_ICON_SIZE} />}
+      icon={icon ?? <Icon size={SIDEBAR_ROW_ICON_SIZE} />}
       iconTitle={sharingTitle(board)}
       isActive={isOpen}
-      menu={<BoardMenu name={board.name} actions={actions} />}
+      menu={<BoardMenu name={board.name} actions={sidebar ? { ...actions, sidebar } : actions} />}
       renaming={isRenaming ? renaming : void 0}
       drag={isRenaming ? void 0 : drag}
     />

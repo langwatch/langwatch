@@ -129,7 +129,10 @@ export function useStartDraft() {
   };
 }
 
-/** The "New dashboard" dialog: opens a new board in Dashboards with the name, home and scope. */
+/**
+ * The "New dashboard" dialog: opens a new board in Dashboards with the name, home and scope;
+ * `pin` stars it once stored.
+ */
 export function useStartLibraryDraft() {
   const host = useAnalyticsHost();
   return ({
@@ -137,16 +140,19 @@ export function useStartLibraryDraft() {
     name,
     scope,
     homeProduct,
+    pin = false,
   }: {
     project: DashboardProject;
     name: string;
     scope: DashboardScope;
     homeProduct: DashboardHomeProduct;
+    pin?: boolean;
   }) => {
     useDraftStore.setState(({ generation }) => ({
       generation: generation + 1,
       projectId: project.id,
       ...FRESH,
+      pin,
       name,
       homeProduct,
       scope,

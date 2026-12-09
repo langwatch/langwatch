@@ -375,6 +375,7 @@ describe("the Dashboards library's creation", () => {
       expect(items.map((item) => item.textContent)).toEqual([
         "Rename",
         "Move to product…",
+        "Add to sidebar",
         "Delete",
       ]);
       expect(screen.queryByRole("button", { name: "New dashboard" })).toBeNull();

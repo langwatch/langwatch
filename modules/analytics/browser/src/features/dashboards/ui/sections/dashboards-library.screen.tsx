@@ -14,7 +14,7 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { TableToolbar } from "@langwatch/design-system/table-toolbar";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
-import { LayoutDashboard, Plus } from "lucide-react";
+import { LayoutDashboard, Plus, Star } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
@@ -195,6 +195,12 @@ function LibraryTable({
         <ListTable aria-label="Dashboards" scroll="x" scrollLabel="Dashboards" minWidth="48rem">
           <ListTable.Header>
             <ListTable.Row>
+              <ListTable.ColumnHeader
+                label={LIBRARY_COLUMNS.star.label}
+                width={LIBRARY_COLUMNS.star.width}
+              >
+                <Star size={13} aria-hidden />
+              </ListTable.ColumnHeader>
               <ListTable.SortHeader
                 sorted={view.sort?.column === "name" ? view.sort.direction : false}
                 onSort={() => view.sortBy("name")}

@@ -136,6 +136,21 @@ export class MemoryBoardRepository implements BoardRepository {
     );
   }
 
+  async findStarredBoardIdsInProjects(input: {
+    userId: string;
+    projectIds: readonly string[];
+  }): Promise<string[]> {
+    return this.#database.favourites
+      .filter(
+        (row) =>
+          row.userId === input.userId &&
+          input.projectIds.includes(row.projectId) &&
+          row.dashboardId !== null,
+      )
+      .toSorted((left, right) => left.position - right.position)
+      .flatMap((row) => (row.dashboardId === null ? [] : [row.dashboardId]));
+  }
+
   async addStar(input: {
     projectId: string;
     userId: string;

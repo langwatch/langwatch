@@ -92,6 +92,11 @@ export interface BoardRepository {
   findStarred(input: MemberStars): Promise<StarredDashboard[]>;
   /** The board ids the member has starred, for marking a list. */
   findStarredDashboardIds(input: MemberStars): Promise<string[]>;
+  /** The board ids the member starred whose star rows these projects hold; no template. */
+  findStarredBoardIdsInProjects(input: {
+    userId: string;
+    projectIds: readonly string[];
+  }): Promise<string[]>;
   /**
    * Appends a star at the end of the member's order; a no-op when already starred. `projectId`
    * is where the row is stored; `listedInProjectId` is where it was starred, when that differs.

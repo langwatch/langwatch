@@ -1,6 +1,7 @@
 /**
  * The saved-dashboards list analytics lends navigation's sidebar on dashboards pages, the pinned
- * section with the organization's area off, and each product's Dashboards section (§10.1).
+ * section with the organization's area off, each product's Dashboards section and the
+ * organization's Dashboards sidebar's starred boards (§10.1).
  */
 
 import { uiTokens } from "@langwatch/module";
@@ -43,3 +44,13 @@ export type ProductDashboardsProps = { product: DashboardHomeProduct };
 /** A product sidebar's "Dashboards" section with the organization's area on: its boards and "+". */
 export const ProductDashboardsToken =
   uiTokens("analytics").component<ProductDashboardsProps>("productDashboards");
+
+/** The Dashboards sidebar's starred boards take nothing from navigation; analytics reads them. */
+export type DashboardsSidebarStarsProps = Record<string, never>;
+
+/**
+ * The organization's Dashboards sidebar, under "All dashboards": the boards the member starred
+ * on All dashboards (ADR-003, decision 2).
+ */
+export const DashboardsSidebarStarsToken =
+  uiTokens("analytics").component<DashboardsSidebarStarsProps>("dashboardsSidebarStars");

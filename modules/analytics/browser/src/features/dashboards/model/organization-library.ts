@@ -38,6 +38,8 @@ export type LibraryBoard = {
   readonly openProject: DashboardProject | null;
   /** ISO 8601 off the wire, so it sorts as text. */
   readonly updatedAt: string;
+  /** Whether the member starred it, so it is in their Dashboards sidebar; absent reads as not. */
+  readonly isStarred?: boolean;
 };
 
 /** The fields a row reads off the list's answer, which carries more. */
@@ -53,6 +55,7 @@ export function libraryBoardOf({
   project,
   openProject,
   updatedAt,
+  isStarred,
 }: LibraryBoard): LibraryBoard {
   return {
     id,
@@ -66,6 +69,7 @@ export function libraryBoardOf({
     project,
     openProject,
     updatedAt,
+    isStarred,
   };
 }
 
@@ -177,6 +181,19 @@ export function mayRenameBoard({
   return mayEditInOwner && !isUnmarkedMyDashboard;
 }
 
+/**
+ * The boards the member starred, as the Dashboards sidebar lists them: each one that opens, by
+ * name. A board they can no longer see is not in the library, so it is not here either.
+ */
+export function starredLibraryBoards(boards: readonly LibraryBoard[]): LibraryBoard[] {
+  return boards
+    .filter((board) => board.isStarred === true && libraryBoardPath(board) !== void 0)
+    .toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The member's star on a board: whether it is in their Dashboards sidebar, and the toggle. */
+export type SidebarStarring = { isStarred: boolean; onToggle: () => void };
+
 /** "Move to product…": `onMove` where the member may move it, else why not, shown disabled. */
 export type BoardMenuMove = { onMove: () => void } | { refusal: string };
 
@@ -187,6 +204,8 @@ export type BoardMenuActions = {
   onDuplicate?: () => void;
   /** "Duplicate to edit" on a board the member cannot edit. */
   duplicateLabel?: string;
+  /** "Add to sidebar" or "Remove from sidebar": the member's star (ADR-003). */
+  sidebar?: SidebarStarring;
   /** `onDelete` is absent for My dashboard, whose Delete shows disabled. */
   remove?: { onDelete?: () => void };
 };

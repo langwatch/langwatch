@@ -1,15 +1,19 @@
 /**
- * A board's "⋮" menu with what this member may do: Rename, Move to product…, Duplicate and
- * Delete. The library's rows and the product sidebars' rows draw the same one. It stays hidden
- * until its row is hovered or holds keyboard focus (`revealsBoardMenu`), and while it is open.
+ * A board's "⋮" menu with what this member may do: Rename, Move to product…, Duplicate, Add to
+ * or Remove from sidebar, and Delete; the library's and the sidebars' rows draw the same one.
+ * Hidden until its row is hovered or holds keyboard focus (`revealsBoardMenu`), and while open.
  */
 
 import { Menu } from "@langwatch/design-system/menu";
 import { Box, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
-import { Copy, FolderInput, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { Copy, FolderInput, MoreVertical, Pencil, Star, StarOff, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { BoardMenuActions, BoardMenuMove } from "../../model/organization-library.ts";
+import type {
+  BoardMenuActions,
+  BoardMenuMove,
+  SidebarStarring,
+} from "../../model/organization-library.ts";
 
 /**
  * Spread on the row that holds the menu, so hovering or keyboard focus in the row shows it.
@@ -29,7 +33,7 @@ export function BoardMenu({
   /** A table row shows its "⋮" at rest; a sidebar row only on hover or focus. */
   isAlwaysShown?: boolean;
 }) {
-  const { onRename, move, onDuplicate, duplicateLabel = "Duplicate", remove } = actions;
+  const { onRename, move, onDuplicate, duplicateLabel = "Duplicate", sidebar, remove } = actions;
   return (
     <MenuFrame name={name} isAlwaysShown={isAlwaysShown}>
       {onRename && (
@@ -43,6 +47,7 @@ export function BoardMenu({
           <MenuRow icon={<Copy size={13} />}>{duplicateLabel}</MenuRow>
         </Menu.Item>
       )}
+      {sidebar && <SidebarItem sidebar={sidebar} />}
       {remove && (
         <>
           <Menu.Separator />
@@ -63,6 +68,18 @@ function MoveItem({ move }: { move: BoardMenuMove }) {
       onClick={onMove}
     >
       <MenuRow icon={<FolderInput size={13} />}>Move to product…</MenuRow>
+    </Menu.Item>
+  );
+}
+
+function SidebarItem({ sidebar }: { sidebar: SidebarStarring }) {
+  return (
+    <Menu.Item value="sidebar" onClick={sidebar.onToggle}>
+      {sidebar.isStarred ? (
+        <MenuRow icon={<StarOff size={13} />}>Remove from sidebar</MenuRow>
+      ) : (
+        <MenuRow icon={<Star size={13} />}>Add to sidebar</MenuRow>
+      )}
     </Menu.Item>
   );
 }

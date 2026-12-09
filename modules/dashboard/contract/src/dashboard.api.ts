@@ -101,8 +101,8 @@ export interface DashboardApi {
   }): Promise<BoardSummary[]>;
   /**
    * Every board the member may see across the organization, for the `/dashboards` library
-   * (ADR-002). Boards of a project with Dashboards off are left out; `dashboards_not_enabled`
-   * when no project of the organization has it on.
+   * (ADR-002), each with the member's `isStarred` (ADR-003). Boards of a project with Dashboards
+   * off are left out; `dashboards_not_enabled` when no project of the organization has it on.
    */
   findBoardsInOrganization(input: {
     organizationId: string;

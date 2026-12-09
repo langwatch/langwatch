@@ -12,6 +12,7 @@ import { ArrowLeft, ArrowUpRight, LayoutDashboard, Search } from "lucide-react";
 import { useRef, useState } from "react";
 
 import {
+  DashboardsSidebarStars,
   ProductDashboards,
   SavedDashboards,
   StarredDashboards,
@@ -360,19 +361,23 @@ function DashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
 }
 
 /**
- * The Dashboards sidebar in the organization's area: the library alone. Templates read LLM Ops
- * data, so they are offered only in LLM Ops (owner, 2026-11-23).
+ * The Dashboards sidebar in the organization's area: the library, then the boards the member
+ * starred (ADR-003). Templates read LLM Ops data, so they are offered only in LLM Ops (owner,
+ * 2026-11-23).
  */
 function OrganizationDashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
   const host = useNavigationHost();
   return (
-    <SideMenuLink
-      icon={LayoutDashboard}
-      label="All dashboards"
-      href={ORGANIZATION_DASHBOARDS_PATH}
-      isActive={isOrganizationLibraryPath(host.pathname())}
-      showLabel={showExpanded}
-    />
+    <>
+      <SideMenuLink
+        icon={LayoutDashboard}
+        label="All dashboards"
+        href={ORGANIZATION_DASHBOARDS_PATH}
+        isActive={isOrganizationLibraryPath(host.pathname())}
+        showLabel={showExpanded}
+      />
+      {showExpanded && <DashboardsSidebarStars />}
+    </>
   );
 }
 

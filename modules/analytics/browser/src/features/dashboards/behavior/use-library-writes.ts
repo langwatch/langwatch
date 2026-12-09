@@ -23,11 +23,11 @@ import { useStartDraft, useStartLibraryDraft } from "./use-draft-board.ts";
 import { useStoreProject } from "./use-store-project.ts";
 
 /**
- * The dialog's Create opens the new board unsaved; its first edit stores it (AC162). It is kept
- * in the project the dialog picked, else the store project. A personal project's board opens at
- * that project's address: a personal project is never remembered, so only the address names it.
+ * The dialog's Create opens the new board unsaved; its first edit stores it (AC162), in the
+ * project picked, else the store project; a personal project's at that project's address, since
+ * only the address names it. `isStarredWhenStored`: the library's dialog stars it (ADR-003).
  */
-export function useLibraryCreate() {
+export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
   const { storeProject } = useStoreProject();
   const startDraft = useStartLibraryDraft();
   const startProjectDraft = useStartDraft();
@@ -52,9 +52,10 @@ export function useLibraryCreate() {
         name,
         scope,
         homeProduct,
+        pin: isStarredWhenStored,
       });
     } else {
-      startDraft({ project, name, scope, homeProduct });
+      startDraft({ project, name, scope, homeProduct, pin: isStarredWhenStored });
     }
     return Promise.resolve(true);
   };

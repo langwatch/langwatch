@@ -159,6 +159,8 @@ function server({
       case "boards.listStarred":
       case "dashboardWidgets.list":
         return Promise.resolve([]);
+      case "boards.star":
+        return Promise.resolve({ success: true });
       case "boards.getAll":
         return Promise.resolve(listed());
       case "boards.update": {
@@ -273,6 +275,34 @@ describe("a board made in the library", () => {
       },
     ]);
     expect(await screen.findByRole("button", { name: "Per team" })).toBeInTheDocument();
+  });
+
+  // The v4 star at once (dashboards-v4 item 4); Create storing it at once is item 6.
+  it("stars it for the Dashboards sidebar in the project it is stored in, once stored", async () => {
+    const host = new NavigatingHost({
+      projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
+    });
+    const calls: UiProcedureCall[] = [];
+    renderDashboards({ element: <Pages host={host} />, host, answer: server({ calls }) });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+
+    const [newDashboard] = await screen.findAllByRole("button", { name: "New dashboard" });
+    if (!newDashboard) throw new Error("no New dashboard button");
+    await user.click(newDashboard);
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Product" }), "gateway");
+    await user.clear(screen.getByRole("textbox"));
+    await user.type(screen.getByRole("textbox"), "Weekly costs");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await screen.findByRole("heading", { name: "Weekly costs" });
+    await user.click(screen.getByRole("button", { name: "Add a description" }));
+    await user.type(screen.getByRole("textbox", { name: "Dashboard description" }), "Spend{Enter}");
+
+    await waitFor(() =>
+      expect(calls.filter(({ path }) => path === "boards.star").map(({ input }) => input)).toEqual([
+        { projectId: IN_VIEW.id, star: { kind: "board", dashboardId: "board-new" } },
+      ]),
+    );
+    expect(host.failures).toEqual([]);
   });
 
   /** @scenario "Building a widget myself on a new board from Dashboards keeps me in Dashboards" */

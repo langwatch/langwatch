@@ -78,7 +78,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   # ---- Item 4: a star puts a board in the Dashboards sidebar ----
   # Owner, v3 review: "The Dashboards sidebar looks empty. A new board should land there." and
   # "A star on each row of All dashboards puts it in or out of the sidebar."
-  @integration @unimplemented
+  @integration
   Scenario: All dashboards has a star column that says what is in the Dashboards sidebar
     Given I starred "Answer quality" and not "Agent health"
     When I open "/dashboards"
@@ -87,7 +87,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And the Dashboards sidebar lists "Answer quality" under "All dashboards", with a star icon, and not "Agent health"
     # Evidence: a screenshot of the library and its sidebar, light and dark
 
-  @integration @unimplemented
+  @integration
   Scenario: Clicking a star adds the board to the Dashboards sidebar or takes it out
     When I click the outline star of "Agent health"
     Then its star fills, the Dashboards sidebar lists it at once with no reload, and a toast says "Added to the sidebar"
@@ -97,7 +97,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And the star is a button I can reach and press from the keyboard, whose name says whether the board is in the sidebar
     # Evidence: screenshots after each click, and the board read before and after
 
-  @integration @unimplemented
+  @integration
   Scenario: A library row's menu adds the board to the sidebar or removes it
     When I open the "⋮" menu of a row with an outline star
     Then it offers "Add to sidebar", which stars the board
@@ -106,7 +106,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And neither deletes the board, and Delete stays its own entry, which asks first
     # Evidence: screenshots of both menus and the toast
 
-  @integration @unimplemented
+  @integration
   Scenario: Remove from sidebar in the Dashboards sidebar takes the star off and keeps the board
     Given "Answer quality" is starred and listed in the Dashboards sidebar
     When I open its row's "⋮" menu and choose "Remove from sidebar"
@@ -130,7 +130,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And its row on All dashboards shows a filled star
     # Evidence: screenshots of the sidebar, the board and the library row
 
-  @integration @unimplemented
+  @integration
   Scenario: Stars are mine alone
     Given I starred "Answer quality", an Organization board of "Shop", and the colleague starred nothing
     Then the colleague's Dashboards sidebar does not list it, and their row shows an outline star
@@ -138,7 +138,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And a star never changes the board's home product, scope or name, or any product's Dashboards section
     # Evidence: screenshots as each member, and the board read before and after
 
-  @unit @integration @unimplemented
+  @unit @integration
   Scenario: A star is stored once per member and board, against the board's owning project
     When I star a board owned by "Shop" from "/dashboards"
     Then one star row holds my user id, the board's id and "Shop"
@@ -148,20 +148,20 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     # Evidence: the quoted star and unstar answers, and the rows on memory and Postgres
 
   # Stars reuse the pins of the LLM Ops sidebar with the area off (ADR-003, decision 2).
-  @integration @unimplemented
+  @integration
   Scenario: Boards starred before v4 show in the Dashboards sidebar
     Given I pinned boards in "Shop" and in "Ops" before this change, and starred a From LangWatch template
     When I open "/dashboards"
     Then the Dashboards sidebar lists those boards I may still see, and no template
     # Evidence: a screenshot of the sidebar, and the star rows it read
 
-  @integration @unimplemented
+  @integration
   Scenario: A star the server refuses goes back
     When I click a star and the save fails
     Then the star shows what it showed before, the sidebar is unchanged, and an error says the sidebar was not changed
     # Evidence: a screenshot with the call blocked
 
-  @integration @unimplemented
+  @integration
   Scenario: A starred board I can no longer see leaves the Dashboards sidebar
     Given I starred an Organization board of "Ops"
     When I lose read access to "Ops", or its author makes it Only me

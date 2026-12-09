@@ -587,6 +587,30 @@ function contractCases(backend: DashboardBackend): void {
 
       await expect(starred("u")).resolves.toEqual([a.id]);
     });
+
+    /** @scenario "A star is stored once per member and board, against the board's owning project" */
+    it("reads the member's starred boards in the projects named, once each, and no template", async () => {
+      const own = await board("Own");
+      const other = await board("Other", backend.otherProjectId());
+      await star("u", own.id);
+      await star("u", own.id);
+      await backend.boards().addStar({
+        projectId: backend.otherProjectId(),
+        userId: "u",
+        star: boardStar(other.id),
+      });
+      await starTemplate("u", "llm-costs");
+      await star("v", own.id);
+      const read = (projectIds: readonly string[]) =>
+        backend.boards().findStarredBoardIdsInProjects({ userId: "u", projectIds });
+
+      await expect(read([backend.projectId(), backend.otherProjectId()])).resolves.toEqual(
+        expect.arrayContaining([own.id, other.id]),
+      );
+      await expect(read([backend.projectId(), backend.otherProjectId()])).resolves.toHaveLength(2);
+      await expect(read([backend.otherProjectId()])).resolves.toEqual([other.id]);
+      await expect(read([])).resolves.toEqual([]);
+    });
   });
 
   describe("when a member orders a product sidebar", () => {

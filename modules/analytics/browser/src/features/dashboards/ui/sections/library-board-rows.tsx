@@ -1,7 +1,7 @@
 /**
  * The `/dashboards` library's rows with what this member may do on each: Rename, Move and Delete
- * on a board, by the grants of the project that owns it; Duplicate wherever a store project is
- * (`onDuplicate` set). The rule is `boardMenuActions`, which the product sidebars' rows share.
+ * by the grants of the owning project; Duplicate wherever a store project is; the star, in its
+ * column and its menu. The rule is `boardMenuActions`, which the product sidebars' rows share.
  */
 
 import { useState } from "react";
@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import { useBoardMenuActions } from "../../behavior/use-board-menu-actions.ts";
 import { useLibraryBoardEdits } from "../../behavior/use-library-board-edits.ts";
+import { useLibraryStars } from "../../behavior/use-library-stars.ts";
 import {
   HOME_PRODUCT_LABELS,
   libraryBoardPath,
@@ -31,6 +32,7 @@ export function LibraryBoardRow({
 }) {
   const host = useAnalyticsHost();
   const edits = useLibraryBoardEdits();
+  const star = useLibraryStars().starOf(board);
   const [isRenaming, setIsRenaming] = useState(false);
   const userId = host.userId();
   const actions = useBoardMenuActions({
@@ -59,8 +61,9 @@ export function LibraryBoardRow({
       isPrivate={board.scope === "PRIVATE"}
       owner={ownerLabel({ board, userId })}
       updatedAt={board.updatedAt}
-      actions={actions}
+      actions={star ? { ...actions, sidebar: star } : actions}
       renaming={isRenaming ? renaming : void 0}
+      star={star}
     />
   );
 }
