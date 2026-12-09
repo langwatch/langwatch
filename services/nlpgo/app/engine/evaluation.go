@@ -177,21 +177,18 @@ func (r *evaluationReporter) recordEntry(index int, entry map[string]any, result
 		return
 	}
 	for nodeID, ns := range result.Nodes {
-		// Only evaluator nodes contribute to the evaluations list.
-		// Identify them by the presence of a status/score-shaped
-		// output map (the engine.runEvaluator surface). Skip Entry,
-		// Code, Signature, etc.
-		if !isEvaluatorOutput(ns) {
+		node, ok := lookupNode(r.wf, nodeID)
+		if !ok || !isEvaluatorNode(node) || ns == nil {
 			continue
 		}
 		nodeName := nodeID
-		if node, ok := lookupNode(r.wf, nodeID); ok && node.Data.Name != nil && *node.Data.Name != "" {
+		if node.Data.Name != nil && *node.Data.Name != "" {
 			nodeName = *node.Data.Name
 		}
 		eval := map[string]any{
 			"evaluator": nodeID,
 			"name":      nodeName,
-			"status":    ns.Outputs["status"],
+			"status":    evaluationStatus(ns),
 			"index":     index,
 			"duration":  ns.DurationMS,
 		}
@@ -207,6 +204,9 @@ func (r *evaluationReporter) recordEntry(index int, entry map[string]any, result
 		if v, ok := ns.Outputs["details"]; ok && v != "" {
 			eval["details"] = v
 		}
+		if ns.Error != nil {
+			eval["details"] = ns.Error.Message
+		}
 		if v, ok := ns.Outputs["cost"]; ok {
 			if cm, isMap := v.(map[string]any); isMap {
 				if amount, hasAmount := cm["amount"]; hasAmount {
@@ -220,25 +220,39 @@ func (r *evaluationReporter) recordEntry(index int, entry map[string]any, result
 	}
 }
 
-// isEvaluatorOutput recognizes the shape engine.runEvaluator surfaces:
-// status + (score|passed|details). Used so non-evaluator nodes don't
-// land in the evaluations list. Engine.runEvaluator always sets status,
-// and the evaluator block is the only node type that does.
-func isEvaluatorOutput(ns *NodeState) bool {
-	if ns == nil || ns.Outputs == nil {
-		return false
+// isEvaluatorNode says whether a node is an evaluator by what it is, never by
+// its output names: an evaluator block, or a custom (sub-workflow) node set to
+// behave as one. An End node that behaves as an evaluator is the workflow's own
+// result, not a per-row evaluation, as it was in the Python engine.
+func isEvaluatorNode(node *dsl.Node) bool {
+	if node.Type == dsl.ComponentEvaluator {
+		return true
 	}
-	_, hasStatus := ns.Outputs["status"]
-	if !hasStatus {
-		return false
+	return node.Type != dsl.ComponentEnd && node.Data.BehaveAs != nil && *node.Data.BehaveAs == "evaluator"
+}
+
+// evaluationStatus is the one status the control plane accepts for an
+// evaluator's row: a failed node is "error", a skipped one "skipped", and a
+// node that reports none of the three (a sub-workflow evaluator) "processed".
+func evaluationStatus(ns *NodeState) string {
+	if ns.Error != nil {
+		return "error"
 	}
-	_, hasScore := ns.Outputs["score"]
-	_, hasPassed := ns.Outputs["passed"]
-	_, hasDetails := ns.Outputs["details"]
-	return hasScore || hasPassed || hasDetails
+	if ns.Status == "skipped" {
+		return "skipped"
+	}
+	switch status, _ := ns.Outputs["status"].(string); status {
+	case "processed", "skipped", "error":
+		return status
+	default:
+		return "processed"
+	}
 }
 
 func lookupNode(w *dsl.Workflow, id string) (*dsl.Node, bool) {
+	if w == nil {
+		return nil, false
+	}
 	for i := range w.Nodes {
 		if w.Nodes[i].ID == id {
 			return &w.Nodes[i], true
@@ -251,9 +265,9 @@ func lookupNode(w *dsl.Workflow, id string) (*dsl.Node, bool) {
 // stamped on the timestamps. Mirrors EvaluationReporting.send_batch (Python).
 // Resets the dataset+evals slices regardless of post outcome — Python's
 // behavior, so retries don't double-count entries.
-func (r *evaluationReporter) flush(ctx context.Context, finished bool) error {
+func (r *evaluationReporter) flush(ctx context.Context, finished, stopped bool) error {
 	r.mu.Lock()
-	body := r.buildBodyLocked(finished)
+	body := r.buildBodyLocked(finished, stopped)
 	r.dataset = r.dataset[:0]
 	r.evals = r.evals[:0]
 	r.mu.Unlock()
@@ -271,20 +285,27 @@ func (r *evaluationReporter) flush(ctx context.Context, finished bool) error {
 	return r.logResults.postBatch(ctx, r.baseURL, apiKey, raw)
 }
 
-func (r *evaluationReporter) buildBodyLocked(finished bool) map[string]any {
+func (r *evaluationReporter) buildBodyLocked(finished, stopped bool) map[string]any {
+	now := time.Now().UnixMilli()
 	timestamps := map[string]any{
 		"created_at": r.createdAt,
 	}
 	if finished {
-		timestamps["finished_at"] = time.Now().UnixMilli()
+		timestamps["finished_at"] = now
+	}
+	if stopped {
+		timestamps["stopped_at"] = now
 	}
 	body := map[string]any{
 		"run_id":      r.runID,
 		"dataset":     append([]map[string]any{}, r.dataset...),
 		"evaluations": append([]map[string]any{}, r.evals...),
-		"progress":    r.progress,
-		"total":       r.total,
 		"timestamps":  timestamps,
+	}
+	// A stop request knows nothing of the run's rows, so it reports no counts.
+	if r.total > 0 {
+		body["progress"] = r.progress
+		body["total"] = r.total
 	}
 	if r.workflowVersionID != "" {
 		body["workflow_version_id"] = r.workflowVersionID
@@ -331,6 +352,8 @@ func (e *Engine) executeEvaluationStream(ctx context.Context, req ExecuteRequest
 		return
 	}
 	total := len(entries)
+	runCtx, endRun := e.registerEvaluationRun(ctx, req.RunID)
+	defer endRun()
 
 	reporter := newEvaluationReporter(req, total, e.langwatchBaseURL, newHTTPEvalLogResultsClient(), e.logger)
 	// Initial empty batch — mirrors Python's reporting.send_batch() at
@@ -338,7 +361,7 @@ func (e *Engine) executeEvaluationStream(ctx context.Context, req ExecuteRequest
 	// so the experiment row exists in the dashboard before any results
 	// land. Failure is non-fatal — the iteration will retry on every
 	// flush.
-	if err := reporter.flush(ctx, false); err != nil {
+	if err := reporter.flush(ctx, false, false); err != nil {
 		e.logger.Warn("evaluation: initial empty batch post failed", "err", err)
 	}
 
@@ -366,7 +389,7 @@ func (e *Engine) executeEvaluationStream(ctx context.Context, req ExecuteRequest
 		go func() {
 			defer wg.Done()
 			for j := range jobs {
-				if ctx.Err() != nil {
+				if runCtx.Err() != nil {
 					continue // drain remaining jobs to let producer finish
 				}
 				entryStart := time.Now()
@@ -379,7 +402,7 @@ func (e *Engine) executeEvaluationStream(ctx context.Context, req ExecuteRequest
 				// attribute), so every "view trace" link on evaluate runs
 				// resolved to Trace not found.
 				rowTraceID := newRowTraceID()
-				rowCtx := trace.ContextWithSpanContext(ctx, trace.SpanContext{})
+				rowCtx := trace.ContextWithSpanContext(runCtx, trace.SpanContext{})
 				rowCtx = otelsetup.WithTraceIDOverride(rowCtx, rowTraceID)
 				entryReq := ExecuteRequest{
 					Workflow:  req.Workflow,
@@ -420,14 +443,8 @@ func (e *Engine) executeEvaluationStream(ctx context.Context, req ExecuteRequest
 			}
 		}()
 	}
-	canceled := false
 	for i, entry := range entries {
-		if ctx.Err() != nil {
-			emit(ctx, out, workflowErrorEvent(req, traceID, &NodeError{
-				Type:    "context_canceled",
-				Message: ctx.Err().Error(),
-			}, true))
-			canceled = true
+		if runCtx.Err() != nil {
 			break
 		}
 		jobs <- job{index: i, entry: entry}
@@ -435,27 +452,98 @@ func (e *Engine) executeEvaluationStream(ctx context.Context, req ExecuteRequest
 	close(jobs)
 	wg.Wait()
 
-	// Final flush carries finished_at — the same call mirrors Python's
-	// EvaluationReporting.wait_for_completion (which calls send_batch
-	// with finished=True before joining the worker threads). Use
-	// context.Background() so a canceled ctx doesn't abort the final
-	// POST; the partial-results flush is still valuable.
+	// A stopped or disconnected run still posts its partial results, so the
+	// final flush must not ride the cancelled context; Python stamped both.
+	canceled := runCtx.Err() != nil
 	finalFlushCtx := ctx
 	if canceled {
-		finalFlushCtx = context.Background()
+		finalFlushCtx = context.WithoutCancel(ctx)
 	}
-	if err := reporter.flush(finalFlushCtx, true); err != nil {
-		e.logger.Warn("evaluation: final batch post failed — experiment row may stay incomplete", "err", err)
+	if err := reporter.flush(finalFlushCtx, true, canceled); err != nil {
+		e.logger.Warn("evaluation: final batch post failed, closing the run without its results", "err", err)
+		// The rows were refused, so close the run on its own; a run closes
+		// only on a batch carrying finished_at or stopped_at.
+		if closeErr := reporter.flush(context.WithoutCancel(ctx), true, true); closeErr != nil {
+			e.logger.Warn("evaluation: closing batch post failed, the run stays open", "err", closeErr)
+		}
+		if !canceled {
+			emit(ctx, out, workflowErrorEvent(req, traceID, &NodeError{
+				Type:    "evaluation_results_not_saved",
+				Message: "evaluation results could not be saved: " + err.Error(),
+			}, true))
+			emit(ctx, out, doneEvent(traceID, newRunState(req.Workflow), started))
+			return
+		}
 	}
 	if canceled {
-		// Don't emit a success state after the cancellation error
-		// (CodeRabbit major on PR #3607: producing two terminal
-		// states for one run confuses Studio's reducer).
+		emit(ctx, out, stoppedEvaluationEvent(req, traceID))
 		emit(ctx, out, doneEvent(traceID, newRunState(req.Workflow), started))
 		return
 	}
 	emit(ctx, out, workflowSuccessEvent(req, traceID, newRunState(req.Workflow), started, true))
 	emit(ctx, out, doneEvent(traceID, newRunState(req.Workflow), started))
+}
+
+// evaluationRun is one evaluation running in this process, by run id, so a
+// stop_evaluation_execution event landing here can cancel it.
+type evaluationRun struct{ cancel context.CancelFunc }
+
+// registerEvaluationRun derives the context an evaluation's rows run under and
+// records it by run id; the returned func cancels it and forgets it.
+func (e *Engine) registerEvaluationRun(ctx context.Context, runID string) (context.Context, func()) {
+	runCtx, cancel := context.WithCancel(ctx)
+	if runID == "" {
+		return runCtx, cancel
+	}
+	run := &evaluationRun{cancel: cancel}
+	e.evalRuns.Store(runID, run)
+	return runCtx, func() {
+		cancel()
+		e.evalRuns.CompareAndDelete(runID, run)
+	}
+}
+
+// stopEvaluationStream answers the Studio's Stop: it cancels the run when it
+// runs in this process and posts a batch stamping stopped_at, so the run
+// closes wherever its rows run (as the Python engine did).
+func (e *Engine) stopEvaluationStream(ctx context.Context, req ExecuteRequest, traceID string) <-chan StreamEvent {
+	out := make(chan StreamEvent, 2)
+	go func() {
+		defer close(out)
+		started := time.Now()
+		if run, ok := e.evalRuns.Load(req.RunID); ok {
+			run.(*evaluationRun).cancel()
+		}
+		reporter := newEvaluationReporter(req, 0, e.langwatchBaseURL, newHTTPEvalLogResultsClient(), e.logger)
+		if req.RunID == "" {
+			e.logger.Warn("evaluation: stop event names no run, nothing to close")
+		} else if err := reporter.flush(ctx, true, true); err != nil {
+			e.logger.Warn("evaluation: stop batch post failed, the run stays open", "err", err, "run_id", req.RunID)
+		}
+		emit(ctx, out, stoppedEvaluationEvent(req, traceID))
+		emit(ctx, out, doneEvent(traceID, newRunState(req.Workflow), started))
+	}()
+	return out
+}
+
+// stoppedEvaluationEvent is the terminal state of a stopped evaluation.
+func stoppedEvaluationEvent(req ExecuteRequest, traceID string) StreamEvent {
+	now := time.Now().UnixMilli()
+	return StreamEvent{
+		Type:    "evaluation_state_change",
+		TraceID: traceID,
+		Payload: map[string]any{
+			"evaluation_state": map[string]any{
+				"status": "error",
+				"run_id": req.RunID,
+				"error":  "Evaluation stopped",
+				"timestamps": map[string]any{
+					"finished_at": now,
+					"stopped_at":  now,
+				},
+			},
+		},
+	}
 }
 
 // selectEvaluationEntries materializes the workflow's Entry node dataset

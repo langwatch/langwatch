@@ -1,0 +1,39 @@
+Feature: A Studio evaluation run always closes
+  As a user pressing Evaluate on a workflow in the Studio
+  I want the run to finish with its results, or close with the reason it could not
+  So that a run never stays open at 0 of N with nothing to show
+
+  Background:
+    The engine runs the workflow over each dataset row and posts the results to
+    the control plane in one batch. A run closes only when a batch carries
+    finished_at or stopped_at.
+
+    # Bindings: services/nlpgo/app/engine/evaluation_run_closes_test.go and
+    # modules/workflow/contract/src/__tests__/workflow-run-permissions.unit.test.ts
+
+  @unit
+  Scenario: A node that is not an evaluator never lands in the evaluations list
+    Given a workflow whose end node has outputs named "status" and "score"
+    And an evaluator node in the same workflow
+    When the workflow is evaluated over a dataset
+    Then only the evaluator node's results are posted as evaluations
+
+  @unit
+  Scenario: A refused results batch still closes the run and shows the error
+    Given the control plane refuses the results batch
+    When the evaluation finishes
+    Then the engine posts a closing batch that stamps finished_at and stopped_at
+    And the Studio is told the run failed, with the control plane's reason
+
+  @unit
+  Scenario: Stopping an evaluation closes the run as stopped
+    Given an evaluation is running
+    When the user presses Stop
+    Then the engine posts a batch that stamps stopped_at for that run
+    And the running evaluation is cancelled
+    And the Studio is told the evaluation stopped
+
+  @unit
+  Scenario: The stop event may post the closing batch
+    When the Studio sends a stop_evaluation_execution event
+    Then the run key it is given may manage evaluations
