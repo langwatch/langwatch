@@ -20,27 +20,38 @@ import {
 /** The form that is open: a new endpoint, or one being changed. */
 type Editing = { endpointId: string | null; form: PrivateEndpointForm };
 
+/** The cached list, written from what each mutation answered rather than refetched. */
+type ListCache = {
+  put: (endpoint: StaffPrivateModelEndpoint) => void;
+  drop: (endpointId: string) => void;
+};
+
 export function usePrivateEndpointsEditor({ organizationId }: { organizationId: string }) {
   const utils = api.useUtils();
   const endpoints = api.privateModelEndpoint.listForStaff.useQuery({ organizationId });
-  const refresh = () => void utils.privateModelEndpoint.listForStaff.invalidate({ organizationId });
-  const form = useEndpointForm({ organizationId, refresh });
-  const removal = useEndpointRemoval({ organizationId, refresh });
+  const cache: ListCache = {
+    put: (endpoint) =>
+      utils.privateModelEndpoint.listForStaff.setData({ organizationId }, (prev) =>
+        prev?.some((row) => row.id === endpoint.id)
+          ? prev.map((row) => (row.id === endpoint.id ? endpoint : row))
+          : [...(prev ?? []), endpoint],
+      ),
+    drop: (endpointId) =>
+      utils.privateModelEndpoint.listForStaff.setData({ organizationId }, (prev) =>
+        prev?.filter((row) => row.id !== endpointId),
+      ),
+  };
+  const form = useEndpointForm({ organizationId, cache });
+  const removal = useEndpointRemoval({ organizationId, cache });
   return { endpoints, ...form, ...removal };
 }
 
 /** The open register or edit form, its field errors, and the save behind it. */
-function useEndpointForm({
-  organizationId,
-  refresh,
-}: {
-  organizationId: string;
-  refresh: () => void;
-}) {
+function useEndpointForm({ organizationId, cache }: { organizationId: string; cache: ListCache }) {
   const toaster = useOpsToaster();
   const showErrorToast = useShowErrorToast();
-  const register = api.privateModelEndpoint.register.useMutation({ onSuccess: refresh });
-  const update = api.privateModelEndpoint.update.useMutation({ onSuccess: refresh });
+  const register = api.privateModelEndpoint.register.useMutation({ onSuccess: cache.put });
+  const update = api.privateModelEndpoint.update.useMutation({ onSuccess: cache.put });
   const [editing, setEditing] = useState<Editing | null>(null);
   const [errors, setErrors] = useState<PrivateEndpointFieldErrors>({});
 
@@ -99,14 +110,16 @@ function useEndpointForm({
 /** The endpoint awaiting removal and the removal behind it. */
 function useEndpointRemoval({
   organizationId,
-  refresh,
+  cache,
 }: {
   organizationId: string;
-  refresh: () => void;
+  cache: ListCache;
 }) {
   const toaster = useOpsToaster();
   const showErrorToast = useShowErrorToast();
-  const remove = api.privateModelEndpoint.remove.useMutation({ onSuccess: refresh });
+  const remove = api.privateModelEndpoint.remove.useMutation({
+    onSuccess: (_answer, input) => cache.drop(input.endpointId),
+  });
   const [removing, setRemoving] = useState<StaffPrivateModelEndpoint | null>(null);
 
   const confirmRemove = () => {

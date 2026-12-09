@@ -22,3 +22,8 @@ export function bindingFieldErrors(error: unknown): BindingFieldErrors {
   const message: unknown = Array.isArray(refusal) ? refusal[0] : refusal;
   return typeof message === "string" ? { hostname: message } : {};
 }
+
+/** What the hostname dialog edits: the endpoint and the hostname bound to it. */
+export type BindingDraft = { endpointId: string; hostname: string };
+
+export const EMPTY_BINDING_DRAFT: BindingDraft = { endpointId: "", hostname: "" };

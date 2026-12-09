@@ -22,7 +22,7 @@ const { state, register, update, remove, refetch } = vi.hoisted(() => ({
 vi.mock("../../../behavior/ops-api.ts", () => ({
   api: {
     useUtils: () => ({
-      privateModelEndpoint: { listForStaff: { invalidate: () => Promise.resolve() } },
+      privateModelEndpoint: { listForStaff: { setData: () => undefined } },
     }),
     privateModelEndpoint: {
       listForStaff: {

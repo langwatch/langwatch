@@ -3,9 +3,7 @@ import { Dialog } from "@langwatch/design-system/dialog";
 import { Field, Input, NativeSelect, VStack } from "@langwatch/design-system/primitives";
 import { useEffect, useState } from "react";
 
-import type { BindingFieldErrors } from "../../model/private-endpoint-bindings.ts";
-
-export type BindingDraft = { endpointId: string; hostname: string };
+import type { BindingDraft, BindingFieldErrors } from "../../model/private-endpoint-bindings.ts";
 
 const FORM_ID = "private-endpoint-binding-form";
 
