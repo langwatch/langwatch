@@ -371,4 +371,6 @@ model SignUpCard {
   keeps its own latest measured series count, so delivery order cannot change the count on show. A
   crashed thread line is looked for only around its own last attempt (`lineSince`), as the card is.
   signup_card events take the cards' 90 days in the event log through the pipeline's own retention,
-  so no event key outlives the window. The known limits above are accepted with no code.
+  each event expires 90 days after it was written. A late event can outlive its card's row by up to
+  89 days; it holds only the random card key, hashed keys and enums, and the row that tied that key
+  to a person is gone. The known limits above are accepted with no code.

@@ -94,7 +94,7 @@ export function buildSignUpCardPipeline({
 }: {
   cards: SignUpCardKeeper;
 }): SignUpCardDefinition {
-  // Every card event expires with the cards, whatever the tenant's own retention (ADR-228).
+  // Every card event expires 90 days after it was written, whatever the tenant's (ADR-228).
   return signUpCardCommands({ cards })
     .withRetention({ resolve: async () => ({ traces: CARD_RETENTION_DAYS }) })
     .build();
