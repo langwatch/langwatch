@@ -254,6 +254,8 @@ export class AgentTestService {
             startedByUserId: input.actor?.id,
             startedByApiKeyId: input.actor?.apiKeyId,
           }),
+        // The turn signs its own below, for the call it sends now.
+        privateEndpointsHeaders: () => Promise.resolve({}),
       },
       config: this.options.config,
     });
@@ -361,6 +363,8 @@ export class AgentTestService {
             startedByUserId: input.actor?.id,
             startedByApiKeyId: input.actor?.apiKeyId,
           }),
+        // Only checked here: the worker's prefetch signs the bindings for the run itself.
+        privateEndpointsHeaders: () => Promise.resolve({}),
       },
       config: this.options.config,
     });
