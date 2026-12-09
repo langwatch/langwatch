@@ -282,6 +282,70 @@ describe("the LangWatch models door's decisions operation", () => {
     );
   });
 
+  describe("when a question name or a choice value is __proto__", () => {
+    /** @scenario "A question name or choice value the judge cannot carry is refused" */
+    it.each([
+      ["a question named __proto__", [{ ...PREDICATE, name: "__proto__" }], "__proto__"],
+      [
+        "a choice value __proto__",
+        [
+          {
+            ...RELEASE_CHOICE,
+            choices: [{ value: "__proto__" }, { value: "deny" }],
+          },
+        ],
+        "release",
+      ],
+    ])("refuses %s with 400 invalid_request, charging nothing", async (_, questions, named) => {
+      const { judge, call } = doorOver();
+
+      const answered = await call(decisions({ questions }));
+
+      expect(answered.status).toBe(400);
+      expect(errorCodeOf(answered)).toBe("invalid_request");
+      expect(messageOf(answered)).toContain(named);
+      expect(judge.judge).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the judge leaves out a probability for a value named like a built-in", () => {
+    /** @scenario "A choice keeps its descriptions and its typed values" */
+    it("answers that value's probability as 0", async () => {
+      const judge = judgeDouble(() => ({
+        outcome: "judged",
+        judgement: {
+          verdicts: [{ questionId: "pick", label: "deny", probabilities: { deny: 1 } }],
+          inputTokens: 300,
+          isTextTruncated: false,
+        },
+        priceUsd: 0.00002,
+      }));
+      const { call } = doorOver({ judge });
+      const builtIn = {
+        type: "choice",
+        name: "pick",
+        instructions: "Which?",
+        choices: [{ value: "toString" }, { value: "deny" }],
+      };
+
+      const answered = await call(decisions({ questions: [builtIn] }));
+
+      expect(answered.body).toMatchObject({
+        answers: [
+          {
+            type: "choice",
+            name: "pick",
+            choice: "deny",
+            probabilities: [
+              { value: "toString", probability: 0 },
+              { value: "deny", probability: 1 },
+            ],
+          },
+        ],
+      });
+    });
+  });
+
   describe("when a decisions call asks a score question", () => {
     /** @scenario "A score question on a LangWatch model is refused by name" */
     it("refuses with 400 operation_unsupported naming the question, charging nothing", async () => {
