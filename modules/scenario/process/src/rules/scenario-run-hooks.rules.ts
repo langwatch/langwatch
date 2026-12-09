@@ -3,6 +3,8 @@
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
+import { createHash } from "node:crypto";
+
 import { STATE_MAX_BYTES } from "@langwatch/agent-contract";
 import type {
   ScenarioHookResult,
@@ -61,4 +63,22 @@ export function capRunHooks(hooks: ScenarioRunHooks): ScenarioRunHooks {
 /** Whether a child's result line carried any hook result worth recording. */
 export function hasHookResults(hooks: ScenarioRunHooks | undefined): hooks is ScenarioRunHooks {
   return Boolean(hooks?.setup || hooks?.teardown);
+}
+
+/** A short digest of hook results, blind to key order, so an unchanged resend digests the same. */
+export function hooksFingerprint(hooks: ScenarioRunHooks): string {
+  return createHash("sha256")
+    .update(JSON.stringify(sortKeys(hooks)))
+    .digest("hex")
+    .slice(0, 16);
+}
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .toSorted()
+      .map((key) => [key, sortKeys((value as Record<string, unknown>)[key])]),
+  );
 }

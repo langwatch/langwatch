@@ -54,6 +54,7 @@ export const COMMANDS_WITHOUT_PROJECT: Record<string, string> = {
   "skills update": "installs skill files on this machine",
   "copilot-app connect": "wires a coding tool on this machine",
   langy: "relays a local agent session",
+  "ingest attributes": "wires telemetry on this machine",
   "ingest codex": "wires telemetry on this machine",
   "ingest context": "wires telemetry on this machine",
   "ingest guidance": "wires telemetry on this machine",

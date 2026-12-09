@@ -9,7 +9,7 @@ import {
 
 const NONE = { capped: false, rows: [] } as const;
 
-/** This tier keeps no run history (see MemoryExperimentRunRepository), so there is none to size. */
+/** This tier computes no run history (MemoryExperimentRunRepository), so there is none to size. */
 export class MemoryExperimentRunSizeRepository extends ExperimentRunSizeRepository {
   static create(): MemoryExperimentRunSizeRepository {
     return new MemoryExperimentRunSizeRepository();

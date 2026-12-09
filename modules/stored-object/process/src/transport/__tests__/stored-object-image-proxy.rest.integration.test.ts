@@ -24,11 +24,16 @@ import {
   ExternalImageTooLargeError,
 } from "../../channels/external-image.channel.ts";
 import { MemoryExternalImageChannel } from "../../channels/memory/memory.external-image.channel.ts";
+import { MemoryStoredObjectRateLimitRepository } from "../../repositories/memory/memory.stored-object-rate-limit.repository.ts";
 import { storedObjectImageProxyRest } from "../stored-object-image-proxy.rest.ts";
 
 const PNG = new Uint8Array([137, 80, 78, 71]);
-const SIGNED_IN = "session=signed-in";
+const SIGNED_IN = "session=user_1";
 const CAT = "https://pics.test/cat.png";
+
+/** `session=user_<n>` signs in as `user_<n>`; anything else is no session. */
+const sessionUserOf = (cookie: string | null): { userId: string } | null =>
+  cookie?.startsWith("session=user_") ? { userId: cookie.slice("session=".length) } : null;
 
 const answered = (over: Partial<ExternalImageResponse>): ExternalImageResponse => ({
   ok: true,
@@ -56,8 +61,7 @@ function proxy() {
   const app = createStoredObjectTestApp({ images, parts: { signer } });
   const door = BrowserSessionIdentity.create({
     sessions: SessionReader.create({
-      verify: async (request: Request) =>
-        request.headers.get("cookie") === SIGNED_IN ? { userId: "user_1" } : null,
+      verify: async (request: Request) => sessionUserOf(request.headers.get("cookie")),
     }),
     authz: createApiFixture<Authorize>({
       getDecision: async () => ({ permitted: false, organizationRole: null }),
@@ -69,6 +73,7 @@ function proxy() {
     authorization: restTestAuthorization(),
     identity: door,
     doors: { browser: door },
+    rateLimiter: MemoryStoredObjectRateLimitRepository.create(),
   });
   const hono = runtime.mount(storedObjectImageProxyRest.router(), {
     app: () => app,
@@ -177,6 +182,27 @@ describe("GET /api/image-proxy", () => {
 
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: "Failed to fetch image" });
+  });
+});
+
+describe("GET /api/image-proxy, counted per signed-in user", () => {
+  describe("given a signed-in browser that has asked 300 times this minute", () => {
+    /** @scenario "the image proxy limits how often one signed-in browser asks" */
+    it("answers 429 rate_limited with Retry-After, fetches nothing, and still serves another user", async () => {
+      const ask = proxy();
+      for (let index = 0; index < 300; index += 1) {
+        expect((await ask(at(CAT))).status).toBe(200);
+      }
+      const fetchedBefore = ask.images.requested.length;
+
+      const refused = await ask(at(CAT));
+
+      expect(refused.status).toBe(429);
+      expect(await refused.json()).toMatchObject({ code: "rate_limited" });
+      expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+      expect(ask.images.requested).toHaveLength(fetchedBefore);
+      expect((await ask(at(CAT), "session=user_2")).status).toBe(200);
+    });
   });
 });
 

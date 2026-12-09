@@ -15,6 +15,7 @@ import {
   tenantScopeForLatestVersion,
   tenantScopeWithConditions,
 } from "@langwatch/clickhouse-client";
+import { pricingTierThresholds } from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
 import { ClickHouseTraceSpanRepository } from "../../../../repositories/clickhouse/trace-span.repository.ts";
@@ -79,7 +80,11 @@ const PRICE_KEYS = [
   ["langwatch.model.cacheCreationCostPerToken", "CustomCacheCreationRate"],
   ["langwatch.model.cacheCreation1hCostPerToken", "CustomCacheCreation1hRate"],
 ] as const;
-/** The counts a price multiplies, summed per group: the cost is linear in each under one rate. */
+/**
+ * The counts a price multiplies, summed per group. A group also shares each span's prompt band
+ * (how many tier thresholds its own prompt passes), so its spans share one rate and the cost is
+ * linear in each count.
+ */
 const PRICE_COUNTS = [
   ["gen_ai.usage.cache_read.input_tokens", "CacheReadTokens"],
   ["gen_ai.usage.cache_creation.input_tokens", "CacheCreationTokens"],
@@ -91,6 +96,14 @@ const PRICE_COUNTS = [
   ["langwatch.span.cost", "SpanCost"],
 ] as const;
 const total = z.coerce.number().catch(0);
+/** One span's prompt as a tier reads it: input, cache reads and writes, input audio and images. */
+const SPAN_PROMPT_TOKENS = [
+  attributeNumber("gen_ai.usage.input_tokens"),
+  attributeNumber("gen_ai.usage.cache_read.input_tokens"),
+  `greatest(${attributeNumber("gen_ai.usage.cache_creation.input_tokens")}, ${attributeNumber("gen_ai.usage.cache_creation_1h.input_tokens")})`,
+  attributeNumber("gen_ai.usage.input_audio_tokens"),
+  attributeNumber("gen_ai.usage.input_image_tokens"),
+].join(" + ");
 const spanTotalsRowsSchema = z.array(
   z
     .looseObject({
@@ -467,6 +480,8 @@ export class ClickHouseTraceBraidReadsRepository extends TraceBraidReadsReposito
           sum(${attributeNumber("gen_ai.usage.input_tokens")}) AS InputTokens,
           sum(${attributeNumber("gen_ai.usage.output_tokens")}) AS OutputTokens,
           sum(${attributeNumber("gen_ai.usage.cost")}) AS Cost,
+          arrayCount(t -> (${SPAN_PROMPT_TOKENS}) > t, {tierThresholds:Array(Float64)}) AS PromptBand,
+          max(${SPAN_PROMPT_TOKENS}) AS MaxPromptTokens,
           ${counts.join(",\n          ")}
         FROM stored_spans
         WHERE ${tenantScopeWithConditions("StartTime", { traceId: "traceId" })} AND TraceId = {traceId:String}
@@ -478,9 +493,9 @@ export class ClickHouseTraceBraidReadsRepository extends TraceBraidReadsReposito
               {{idBound:stored_spans.TraceId:traceId}}
             GROUP BY TenantId, TraceId, SpanId
           )
-        GROUP BY TenantId, HasCost, HasSpanCost, ${PRICE_KEYS.map(([, name]) => name).join(", ")}
+        GROUP BY TenantId, HasCost, HasSpanCost, PromptBand, ${PRICE_KEYS.map(([, name]) => name).join(", ")}
       `,
-      query_params: { traceId: input.traceId },
+      query_params: { traceId: input.traceId, tierThresholds: [...pricingTierThresholds()] },
       format: "JSONEachRow",
       idBound: {
         occurredAtHint: input.occurredAtMs ?? null,
@@ -549,6 +564,7 @@ function costInputOf(row: Record<string, unknown>): TraceSpanTotalsGroup["costIn
     model: text("ResponseModel") ?? text("Model"),
     promptTokens: total.parse(row.InputTokens),
     completionTokens: total.parse(row.OutputTokens),
+    promptTokensForTier: total.parse(row.MaxPromptTokens),
   };
 }
 

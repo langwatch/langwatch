@@ -11,6 +11,8 @@ import {
 import { AutomationApi, automationTrpc } from "@langwatch/automation-contract";
 import { z } from "zod";
 
+import { carriesWebhookDestination, setsWebhookDelivery } from "../rules/webhook-delivery.rules.ts";
+
 /**
  * The address a test fire is delivered to, resolved by the PROCESS for
  * the caller -- middleware context, not part of the actor: ADR-031 says a test fire
@@ -137,6 +139,7 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
     .handle(({ app, input }) => app.replaceAutomationFilters(input))
 
     .procedure("testFireTemplate")
+    .sendsToUrl({ when: carriesWebhookDestination })
     .withMiddlewareContext(automationCallerEmailContext)
     .withPermission("triggers:update")
     .handle(({ app, input, actor }, email) => app.sendTestFire(input, { id: actor.id, email }))
@@ -146,6 +149,7 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
     .handle(({ app, input }) => app.previewTriggerEmail(input))
 
     .procedure("upsert")
+    .sendsToUrl({ when: setsWebhookDelivery })
     .withPermission("triggers:update")
     .handle(({ app, input, actor }) => app.saveAutomation(input, { id: actor.id }))
     .build();

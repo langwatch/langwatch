@@ -6,7 +6,7 @@ The server half of [webhook](../README.md). Webhook endpoints: creating and mana
 
 ## Installation
 
-`defineProcessModule("webhook").withRepositories(webhookRepositories).withChannels(webhookChannels).withApi(WebhookModule).withTransports(webhookEndpointTrpcTransport, webhookRest, webhookSpendReplayRest).withEventing(webhookDeliveryEventing).withTasks(…)`, `src/webhook.module.ts:18`.
+`defineProcessModule("webhook").withRepositories(webhookRepositories).withChannels(webhookChannels).withApi(WebhookModule).withTransports(webhookEndpointTrpcTransport, webhookRest, webhookSpendReplayRest).withEventing(webhookDeliveryEventing).withEventing(webhookTraceErasureEventing).withTasks(…)`, `src/webhook.module.ts:19`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -224,7 +224,7 @@ type Response = z.infer<typeof endpointWithSecretResponseSchema>; // ../contract
 
 List webhook endpoints
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:183`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:184`.
 
 Answers at `/api/webhooks/v1/endpoints`.
 
@@ -236,7 +236,7 @@ type Response = z.infer<typeof endpointListResponseSchema>; // ../contract/src/w
 
 Get a webhook endpoint
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:198`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:199`.
 
 Answers at `/api/webhooks/v1/endpoints/:id`.
 
@@ -252,7 +252,7 @@ type Response = z.infer<typeof endpointResponseSchema>; // ../contract/src/webho
 
 Update a webhook endpoint
 
-Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:214`.
+Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:215`.
 
 Answers at `/api/webhooks/v1/endpoints/:id`.
 
@@ -266,7 +266,7 @@ type Response = z.infer<typeof endpointResponseSchema>; // ../contract/src/webho
 
 Archive a webhook endpoint
 
-Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:246`.
+Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:249`.
 
 Answers at `/api/webhooks/v1/endpoints/:id`.
 
@@ -284,7 +284,7 @@ interface Response {
 
 Roll an endpoint's signing secret
 
-Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:264`.
+Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:267`.
 
 Answers at `/api/webhooks/v1/endpoints/:id/roll-secret`.
 
@@ -299,7 +299,7 @@ type Response = z.infer<typeof endpointWithSecretResponseSchema>; // ../contract
 
 Send a test event to an endpoint
 
-Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:287`.
+Permission `webhookEndpoints:manage`. Declared at `src/transport/webhook.rest.ts:290`.
 
 Answers at `/api/webhooks/v1/endpoints/:id/test`.
 
@@ -322,7 +322,7 @@ interface Response {
 
 List an endpoint's delivery attempts
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:322`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:325`.
 
 Answers at `/api/webhooks/v1/endpoints/:id/deliveries`.
 
@@ -340,7 +340,7 @@ type Response = z.infer<typeof deliveryListResponseSchema>; // ../contract/src/w
 
 Read an endpoint's delivery health
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:361`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:364`.
 
 Answers at `/api/webhooks/v1/endpoints/:id/health`.
 
@@ -353,7 +353,7 @@ type Response = z.infer<typeof healthResponseSchema>; // ../contract/src/webhook
 
 List subscribable event types
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:391`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:394`.
 
 Answers at `/api/webhooks/v1/event-types`.
 
@@ -374,7 +374,7 @@ interface Response {
 
 List emitted events
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:414`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:417`.
 
 Answers at `/api/webhooks/v1/events`.
 
@@ -404,7 +404,7 @@ interface Response {
 
 Get one emitted event
 
-Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:442`.
+Permission `webhookEndpoints:view`. Declared at `src/transport/webhook.rest.ts:445`.
 
 Answers at `/api/webhooks/v1/events/:id`.
 
@@ -528,25 +528,35 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `webhook_delivery` (aggregate `webhook_spend_delivery`)
 
-Declared at `src/eventing/webhook-delivery.pipeline.ts:74`. Events: `webhookSpendDeliveryRequestedEventSchema`, `webhookGovernanceDeliveryRequestedEventSchema`.
+Declared at `src/eventing/webhook-delivery.pipeline.ts:77`. Events: `webhookSpendDeliveryRequestedEventSchema`, `webhookGovernanceDeliveryRequestedEventSchema`.
 
-The chain builds early when `!input.deliveryProcess || !input.governanceProcess || !input.gatewayEvents || !input.prune` (`src/eventing/webhook-delivery.pipeline.ts:85`); the rows built only past that return say so. The caller's arguments decide which role gets which build.
+The chain builds early when `!input.deliveryProcess || !input.governanceProcess || !input.gatewayEvents || !input.prune` (`src/eventing/webhook-delivery.pipeline.ts:92`); the rows built only past that return say so. The caller's arguments decide which role gets which build.
 
 | Kind            | Name                              | Handles                                                                                 | Declared at                                     | Built                |
 | --------------- | --------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------- |
-| command         | `requestSpendDelivery`            | –                                                                                       | `src/eventing/webhook-delivery.pipeline.ts:82`  | always               |
-| command         | `requestGovernanceDelivery`       | –                                                                                       | `src/eventing/webhook-delivery.pipeline.ts:83`  | always               |
-| process manager | `webhookDelivery`                 | ≈ applier `input.deliveryProcess`                                                       | `src/eventing/webhook-delivery.pipeline.ts:91`  | past the early build |
-| process manager | `governanceEventsDelivery`        | ≈ applier `input.governanceProcess`                                                     | `src/eventing/webhook-delivery.pipeline.ts:92`  | past the early build |
-| process manager | `webhookDeliveryPrune`            | every 1 d (`WEBHOOK_DELIVERY_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prune` | `src/eventing/webhook-delivery.pipeline.ts:93`  | past the early build |
-| peer subscriber | `gatewaySpendAdmittedDelivery`    | `lw.gateway.spend.admitted` from [gateway](../../gateway/README.md)                     | `src/eventing/webhook-delivery.pipeline.ts:100` | past the early build |
-| peer subscriber | `gatewaySpendConfirmedDelivery`   | `lw.gateway.spend.confirmed` from [gateway](../../gateway/README.md)                    | `src/eventing/webhook-delivery.pipeline.ts:101` | past the early build |
-| peer subscriber | `gatewaySpendFailedDelivery`      | `lw.gateway.spend.failed` from [gateway](../../gateway/README.md)                       | `src/eventing/webhook-delivery.pipeline.ts:102` | past the early build |
-| peer subscriber | `gatewaySpendSettledDelivery`     | `lw.gateway.spend.settled` from [gateway](../../gateway/README.md)                      | `src/eventing/webhook-delivery.pipeline.ts:103` | past the early build |
-| peer subscriber | `gatewayBudgetCrossingDelivery`   | `lw.governance.budget_crossing` from [gateway](../../gateway/README.md)                 | `src/eventing/webhook-delivery.pipeline.ts:104` | past the early build |
-| peer subscriber | `gatewayVkLifecycleDelivery`      | `lw.governance.vk_lifecycle` from [gateway](../../gateway/README.md)                    | `src/eventing/webhook-delivery.pipeline.ts:105` | past the early build |
-| retention       | `≈ input.retention`               | –                                                                                       | `src/eventing/webhook-delivery.pipeline.ts:84`  | always               |
-| lane aliases    | `≈ MAIN_DELIVERY_MANAGER_ALIASES` | –                                                                                       | `src/eventing/webhook-delivery.pipeline.ts:106` | past the early build |
+| command         | –                                 | –                                                                                       | `src/eventing/webhook-delivery.pipeline.ts:85`  | always               |
+| command         | `requestGovernanceDelivery`       | –                                                                                       | `src/eventing/webhook-delivery.pipeline.ts:90`  | always               |
+| process manager | `webhookDelivery`                 | ≈ applier `input.deliveryProcess`                                                       | `src/eventing/webhook-delivery.pipeline.ts:98`  | past the early build |
+| process manager | `governanceEventsDelivery`        | ≈ applier `input.governanceProcess`                                                     | `src/eventing/webhook-delivery.pipeline.ts:99`  | past the early build |
+| process manager | `webhookDeliveryPrune`            | every 1 d (`WEBHOOK_DELIVERY_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prune` | `src/eventing/webhook-delivery.pipeline.ts:100` | past the early build |
+| peer subscriber | `gatewaySpendAdmittedDelivery`    | `lw.gateway.spend.admitted` from [gateway](../../gateway/README.md)                     | `src/eventing/webhook-delivery.pipeline.ts:107` | past the early build |
+| peer subscriber | `gatewaySpendConfirmedDelivery`   | `lw.gateway.spend.confirmed` from [gateway](../../gateway/README.md)                    | `src/eventing/webhook-delivery.pipeline.ts:108` | past the early build |
+| peer subscriber | `gatewaySpendFailedDelivery`      | `lw.gateway.spend.failed` from [gateway](../../gateway/README.md)                       | `src/eventing/webhook-delivery.pipeline.ts:109` | past the early build |
+| peer subscriber | `gatewaySpendSettledDelivery`     | `lw.gateway.spend.settled` from [gateway](../../gateway/README.md)                      | `src/eventing/webhook-delivery.pipeline.ts:110` | past the early build |
+| peer subscriber | `gatewayBudgetCrossingDelivery`   | `lw.governance.budget_crossing` from [gateway](../../gateway/README.md)                 | `src/eventing/webhook-delivery.pipeline.ts:111` | past the early build |
+| peer subscriber | `gatewayVkLifecycleDelivery`      | `lw.governance.vk_lifecycle` from [gateway](../../gateway/README.md)                    | `src/eventing/webhook-delivery.pipeline.ts:112` | past the early build |
+| retention       | `≈ input.retention`               | –                                                                                       | `src/eventing/webhook-delivery.pipeline.ts:91`  | always               |
+| lane aliases    | `≈ MAIN_DELIVERY_MANAGER_ALIASES` | –                                                                                       | `src/eventing/webhook-delivery.pipeline.ts:113` | past the early build |
+
+### Pipeline `webhook_trace_erasure` (aggregate `webhook_trace_erasure`)
+
+Declared at `src/eventing/webhook-trace-erasure.pipeline.ts:162`. Events: `webhookTraceRowsErasedEventSchema`, `webhookTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                              | Declared at                                          |
+| --------------- | ---------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------- |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/webhook-trace-erasure.pipeline.ts:167` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/webhook-trace-erasure.pipeline.ts:168` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/webhook-trace-erasure.pipeline.ts:169` |
 
 ### Tasks
 

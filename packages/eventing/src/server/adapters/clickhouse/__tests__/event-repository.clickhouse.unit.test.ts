@@ -409,3 +409,36 @@ describe("EventRepositoryClickHouse over a ready event log index", () => {
     });
   });
 });
+
+describe("EventRepositoryClickHouse appends", () => {
+  describe("when an event's text holds a lone surrogate", () => {
+    /** @scenario "An event carrying a lone surrogate is stored rather than failing its job" */
+    it("asks ClickHouse to keep a bad escape sequence instead of refusing the insert", async () => {
+      const client = createMockClient({});
+
+      await repositoryFor(client).insertEventRecords([
+        {
+          TenantId: "tenant-1",
+          AggregateType: "thing",
+          AggregateId: "install-\ud800",
+          EventId: "evt",
+          EventTimestamp: 1700000000000,
+          EventOccurredAt: 1700000000000,
+          EventType: "lw.test.thing_happened",
+          EventVersion: "2026-12-05",
+          EventPayload: {},
+          ProcessingTraceparent: "",
+          IdempotencyKey: "key",
+        },
+      ]);
+
+      expect(client.insert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clickhouse_settings: expect.objectContaining({
+            input_format_json_throw_on_bad_escape_sequence: 0,
+          }),
+        }),
+      );
+    });
+  });
+});

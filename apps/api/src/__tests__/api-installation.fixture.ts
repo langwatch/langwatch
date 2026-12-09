@@ -25,10 +25,10 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import { processModules } from "../process-modules.generated.ts";
 
-const ROLE = "api";
 /** Every value is harmless and invented: nothing here is read from `.env`. */
 const SYNTHETIC_ENVIRONMENT: Readonly<Record<string, string>> = {
   NODE_ENV: "test",
+  VOICE_TUNNEL: "false",
   BASE_HOST: "http://langwatch.test",
   // The API-key pepper chain refuses a boot where none of its secrets is set.
   API_KEY_PEPPER: "synthetic-api-key-pepper",
@@ -55,11 +55,14 @@ interface WholeListSupply {
 export async function bootApi({
   surface,
   eventing: runtimeEventing,
+  role = "api",
 }: {
   surface?: (peers: TransportPeers) => ExposedSurface<unknown, unknown>;
   eventing?: EventSourcing;
+  /** The installed list is the same in both roles; the worker's hosts every pipeline. */
+  role?: "api" | "worker";
 } = {}) {
-  const owners = processConfig(processModules, ROLE);
+  const owners = processConfig(processModules, role);
   const config = parseProcessConfig({ owners, environment: SYNTHETIC_ENVIRONMENT });
   const resolver = SecretsResolver.over(
     SecretsChain.start({ environment: SYNTHETIC_ENVIRONMENT }).withEnv(),
@@ -80,7 +83,7 @@ export async function bootApi({
       processStore: stores.processStore,
     });
   const supply: WholeListSupply = createApp({
-    role: ROLE,
+    role,
     secrets: (owner, handles) => resolver.scopeTo(owner, handles),
   });
   const configured = supply

@@ -84,6 +84,7 @@ export class LangWatchQLValidationService {
         filteredColumns: [...block.filteredColumns],
         groupByColumns: [...block.groupByColumns],
         referencedColumns: [...block.referencedColumns],
+        columnSetQualifiers: [...block.columnSetQualifiers],
         projectedColumns: [...block.projectedColumns],
         hasGroupBy: block.hasGroupBy,
         isAggregated: block.isAggregated,

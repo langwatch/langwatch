@@ -72,6 +72,11 @@ export interface LangWatchQLQueryBlock {
   /** Every name this block reads in any clause, lowercased leaf segments; aliases included. */
   readonly referencedColumns: readonly string[];
   /**
+   * Who a star or a `COLUMNS('…')` matcher reads every column of: the lowercased qualifier
+   * (`t` for `t.*`), or `*` for an unqualified one, which reads every table of the block.
+   */
+  readonly columnSetQualifiers: readonly string[];
+  /**
    * Names the block's `SELECT` list reads, lowercased leaf segments. With
    * {@link groupByColumns}, the values a result is made of, as opposed to the rows it picks.
    */
@@ -157,6 +162,7 @@ export interface BlockAccumulator {
   readonly filteredColumns: string[];
   readonly groupByColumns: string[];
   readonly referencedColumns: string[];
+  readonly columnSetQualifiers: string[];
   readonly projectedColumns: string[];
   /** Alias of each app function column in this block's SELECT list, to the function's name. */
   readonly appFunctionAliases: ReadonlyMap<string, string>;

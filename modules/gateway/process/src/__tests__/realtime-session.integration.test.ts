@@ -33,6 +33,7 @@ import {
   type GatewayRealtimeSessionCollaborators,
 } from "../features/realtime-session/services/gateway-realtime-session.service.ts";
 import type { GatewaySpanIngestion } from "../features/realtime-session/services/gateway-realtime-settlement-span.service.ts";
+import { GatewayErasedSpendService } from "../features/spend/services/gateway-erased-spend.service.ts";
 import { GatewaySpendDebitService } from "../features/spend/services/gateway-spend-debit.service.ts";
 import { ModelCatalogGatewaySpendRatingService } from "../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import {
@@ -47,6 +48,7 @@ import { PrismaGatewayRealtimeSessionRepository } from "../repositories/prisma/p
 import { EMPTY_SPEND_USAGE } from "../rules/gateway-spend-projection.rules.ts";
 import { GatewayElevenLabsCredentialService } from "../services/gateway-elevenlabs-credential.service.ts";
 import type { GatewayService } from "../services/gateway.service.ts";
+import { ErasedTraces } from "./support/erased-traces.fixture.ts";
 import { PrismaGatewayAdapter } from "./support/postgres.gateway-service.ts";
 import { organizationApiOver } from "./support/prisma-organization-api.ts";
 
@@ -98,6 +100,7 @@ const collaborators: GatewayRealtimeSessionCollaborators = {
   }),
   spendRating: ModelCatalogGatewaySpendRatingService.create(),
   spendConfirmation: new RecordingSpendConfirmation(),
+  erasedSpend: GatewayErasedSpendService.create({ traces: new ErasedTraces().api }),
   spanIngestion: new RecordingSpanIngestion(),
 };
 
@@ -414,6 +417,148 @@ describe.skipIf(!databaseUrl)("given a virtual key that brokers realtime voice s
     // there is no trace to write it into.
     expect(sentConfirmations).toHaveLength(1);
     expect(ingestedSpans).toHaveLength(0);
+  });
+
+  /** @scenario "A session whose trace was erased before it settled still bills" */
+  it("bills an erased open session's report against the project and keeps its tombstone", async () => {
+    const vk = await keyWithCap(`vk-erased-${nanoid(6)}`, null);
+    const sessionId = `er-${nanoid(6)}`;
+    const traceId = `trace-${nanoid(10)}`;
+    await realtimeSessions.reserveRealtimeSession(reservation(vk, sessionId, traceId));
+    await prisma.gatewayRealtimeSession.update({
+      where: { id: sessionId },
+      data: { endUserId: `end-user-${suffix}` },
+    });
+
+    await collaborators.sessions.eraseTraces({ projectId: PROJECT_ID, traceIds: [traceId] });
+
+    const erased = await prisma.gatewayRealtimeSession.findUniqueOrThrow({
+      where: { id: sessionId },
+    });
+    expect(erased).toMatchObject({
+      status: "OPEN",
+      traceId: null,
+      erasurePending: true,
+      virtualKeyId: vk,
+    });
+
+    await realtimeSessions.closeAndConfirmRealtimeSession({
+      session: toSessionRecord(erased),
+      usage: { audio_ms: 4000 },
+      durationMs: 4000,
+      reason: "post-call report",
+      collaborators,
+    });
+
+    expect(sentConfirmations).toHaveLength(1);
+    expect(sentConfirmations[0]).toMatchObject({
+      gateway_request_id: sessionId,
+      tenantId: PROJECT_ID,
+      usage: expect.objectContaining({ audio_ms: 4000 }),
+    });
+    expect(sentConfirmations[0]!.cost_nano_usd).toBeGreaterThan(0);
+    expect(ingestedSpans).toHaveLength(0);
+    await expect(
+      prisma.gatewayRealtimeSession.findUniqueOrThrow({ where: { id: sessionId } }),
+    ).resolves.toMatchObject({ status: "CLOSED", erasurePending: true, endUserId: null });
+  });
+
+  /** @scenario "A late report for an expired session whose trace was erased still bills" */
+  it("bills a late report for an expired session whose trace was erased", async () => {
+    const vk = await keyWithCap(`vk-erased-late-${nanoid(6)}`, null);
+    const sessionId = `el-${nanoid(6)}`;
+    const traceId = `trace-${nanoid(10)}`;
+    await realtimeSessions.reserveRealtimeSession(reservation(vk, sessionId, traceId));
+    await realtimeSessions.releaseRealtimeSession({
+      sessionId,
+      projectId: PROJECT_ID,
+      status: "EXPIRED",
+      reason: "no vendor report arrived within the longest possible call",
+      collaborators,
+    });
+
+    await collaborators.sessions.eraseTraces({ projectId: PROJECT_ID, traceIds: [traceId] });
+
+    const late = await realtimeSessions.findMatchingRealtimeSession({
+      vendor: "elevenlabs",
+      organizationId: ORG_ID,
+      modelProviderId: PROVIDER_ID,
+      echoedSessionId: sessionId,
+      collaborators,
+    });
+    expect(late).toMatchObject({ id: sessionId, status: "EXPIRED", traceId: null });
+
+    await realtimeSessions.closeAndConfirmRealtimeSession({
+      session: late!,
+      usage: { audio_ms: 5000 },
+      durationMs: 5000,
+      reason: "post-call report",
+      collaborators,
+    });
+
+    expect(sentConfirmations).toHaveLength(1);
+    expect(sentConfirmations[0]).toMatchObject({
+      gateway_request_id: sessionId,
+      tenantId: PROJECT_ID,
+      usage: expect.objectContaining({ audio_ms: 5000 }),
+    });
+    expect(ingestedSpans).toHaveLength(0);
+    await expect(
+      prisma.gatewayRealtimeSession.findUniqueOrThrow({ where: { id: sessionId } }),
+    ).resolves.toMatchObject({ status: "CLOSED", erasurePending: true });
+  });
+
+  /** @scenario "A resent webhook for an erased closed session changes nothing" */
+  it("matches a resent report to the erased closed session's tombstone and closes nothing else", async () => {
+    const vk = await keyWithCap(`vk-erased-resent-${nanoid(6)}`, null);
+    const erasedId = `rs-${nanoid(6)}`;
+    const otherId = `ro-${nanoid(6)}`;
+    const conversationId = `conv-${nanoid(8)}`;
+    const traceId = `trace-${nanoid(10)}`;
+    await realtimeSessions.reserveRealtimeSession(reservation(vk, erasedId, traceId));
+    await collaborators.sessions.correlate({
+      sessionId: erasedId,
+      projectId: PROJECT_ID,
+      vendorConversationId: conversationId,
+    });
+    const minted = await prisma.gatewayRealtimeSession.findUniqueOrThrow({
+      where: { id: erasedId },
+    });
+    await realtimeSessions.closeAndConfirmRealtimeSession({
+      session: toSessionRecord(minted),
+      usage: { audio_ms: 3000 },
+      durationMs: 3000,
+      reason: "post-call report",
+      collaborators,
+    });
+    await collaborators.sessions.eraseTraces({ projectId: PROJECT_ID, traceIds: [traceId] });
+    await realtimeSessions.reserveRealtimeSession(reservation(vk, otherId));
+    sentConfirmations.length = 0;
+    ingestedSpans.length = 0;
+
+    const resent = await realtimeSessions.findMatchingRealtimeSession({
+      vendor: "elevenlabs",
+      organizationId: ORG_ID,
+      modelProviderId: PROVIDER_ID,
+      vendorConversationId: conversationId,
+      collaborators,
+    });
+    expect(resent).toMatchObject({ id: erasedId, status: "CLOSED", traceId: null });
+    const outcome = await realtimeSessions.closeAndConfirmRealtimeSession({
+      session: resent!,
+      usage: { audio_ms: 3000 },
+      durationMs: 3000,
+      reason: "post-call report, resent",
+      collaborators,
+    });
+
+    expect(outcome.closed).toBe(false);
+    expect(ingestedSpans).toHaveLength(0);
+    // The resend confirms under the same request id, which the spend pipeline collapses.
+    expect(sentConfirmations.map((sent) => sent.gateway_request_id)).toEqual([erasedId]);
+    await expect(
+      prisma.gatewayRealtimeSession.findUniqueOrThrow({ where: { id: otherId } }),
+    ).resolves.toMatchObject({ status: "OPEN" });
   });
 
   /** @scenario "A mint past the cap is refused and books nothing" */
@@ -757,6 +902,7 @@ const meteredCollaborators: GatewayRealtimeSessionCollaborators = {
   }),
   spendRating: rating,
   spendConfirmation: new DebitingSpendConfirmation(),
+  erasedSpend: GatewayErasedSpendService.create({ traces: new ErasedTraces().api }),
   spanIngestion: new MeteredSpanIngestion(),
   attribution: {
     findSessionAttribution: async ({ virtualKeyId, projectId }) => {

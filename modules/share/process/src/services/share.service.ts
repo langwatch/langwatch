@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import { UnauthorizedError } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -40,25 +40,9 @@ import { fromDate, type Instant, nowInstant, toEpochMs } from "@langwatch/time";
 
 import type { ShareCacheRepository } from "../repositories/share-cache.repository.ts";
 import type { ShareRepository } from "../repositories/share.repository.ts";
+import { generateShareToken } from "../rules/share-token.rules.ts";
 
 const logger = createLogger("langwatch:share-service");
-const SHARE_TOKEN_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-const SHARE_TOKEN_CHARS = 32;
-
-/** Unbiased: a byte is masked to six bits and redrawn when it falls past the alphabet. */
-function generateShareToken(): string {
-  let token = "";
-  while (token.length < SHARE_TOKEN_CHARS) {
-    for (const byte of randomBytes(SHARE_TOKEN_CHARS)) {
-      const index = byte & 63;
-      if (index < SHARE_TOKEN_ALPHABET.length && token.length < SHARE_TOKEN_CHARS) {
-        token += SHARE_TOKEN_ALPHABET[index];
-      }
-    }
-  }
-  return token;
-}
-
 /**
  * The project peer, narrowed to the one answer a mint is refused by. The
  * project module owns the row both trace-sharing switches sit on.
@@ -438,6 +422,7 @@ export class ShareService {
 
   async findCachedPayload(input: SharedPayloadCacheInput): Promise<unknown> {
     const parsed = sharedPayloadCacheInputSchema.parse(input);
+    if (await this.#options.cache.isPayloadHeld(parsed.token)) return null;
     const key = ShareService.buildPayloadCacheKey(parsed);
 
     return this.#options.cache.findPayload(key);
@@ -448,6 +433,7 @@ export class ShareService {
       token: input.token,
       protections: input.protections,
     });
+    if (await this.#options.cache.isPayloadHeld(parsed.token)) return;
     const key = ShareService.buildPayloadCacheKey(parsed);
 
     await this.#options.cache.setPayload(key, input.payload);

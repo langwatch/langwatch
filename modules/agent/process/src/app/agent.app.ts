@@ -85,7 +85,11 @@ import {
 } from "../eventing/agent-workflow-fields.pipeline.ts";
 import type { AgentRepositories } from "../repositories/agent.repositories.ts";
 import { agentPlatformUrl } from "../rules/agent-platform-url.rules.ts";
-import { agentWithResolvedFields, declaredAgentParameters } from "../rules/agent-view.rules.ts";
+import {
+  agentWithResolvedFields,
+  declaredAgentFixtureTypes,
+  declaredAgentParameters,
+} from "../rules/agent-view.rules.ts";
 import { AgentCopyService } from "../services/agent-copy.service.ts";
 import { AgentHttpSecretsService } from "../services/agent-http-secrets.service.ts";
 import { AgentVersionService } from "../services/agent-version.service.ts";
@@ -659,6 +663,7 @@ export class AgentModule implements AgentApi {
       hostLabel: agent.hostLabel ?? null,
       lastSeenAt: agent.lastSeenAt ?? null,
       parameters: declaredAgentParameters(agent),
+      fixtureTypes: declaredAgentFixtureTypes(agent),
       ...this.#presence.agentPresenceView({
         agent,
         owners,

@@ -1,10 +1,12 @@
 /**
- * Staff investigation reads of keys' dispatch chains (ADR-202): fenced to one organization,
- * product-managed keys included, each chain resolved the way the key's config bundle is.
+ * Staff investigation reads of virtual keys (ADR-202): dispatch chains fenced to one
+ * organization, product-managed keys included, each chain resolved the way the key's config
+ * bundle is; and a key's owner and lifecycle by id, across organizations, with no key material.
  */
 import type {
   GatewayKeyDispatchChain,
   GatewayProjectKeyRef,
+  GatewayVirtualKeyOpsFacts,
   VirtualKeyWithScopes,
 } from "@langwatch/gateway-contract";
 
@@ -15,17 +17,19 @@ export type GatewayKeyChainDispatch = Readonly<{
   dispatchChain(vk: VirtualKeyWithScopes): Promise<GatewayKeyDispatchChain>;
 }>;
 
+type KeyReads = Pick<
+  VirtualKeyService,
+  "findByIdsInternal" | "findRefsForProjectInternal" | "findOpsRowsByIdsInternal"
+>;
+
 export class GatewayKeyChainReadService {
   private constructor(
-    private readonly virtualKeys: Pick<
-      VirtualKeyService,
-      "findByIdsInternal" | "findRefsForProjectInternal"
-    >,
+    private readonly virtualKeys: KeyReads,
     private readonly dispatch: GatewayKeyChainDispatch,
   ) {}
 
   static create(input: {
-    virtualKeys: Pick<VirtualKeyService, "findByIdsInternal" | "findRefsForProjectInternal">;
+    virtualKeys: KeyReads;
     dispatch: GatewayKeyChainDispatch;
   }): GatewayKeyChainReadService {
     return new GatewayKeyChainReadService(input.virtualKeys, input.dispatch);
@@ -50,5 +54,19 @@ export class GatewayKeyChainReadService {
   }): Promise<GatewayProjectKeyRef[]> {
     const refs = await this.virtualKeys.findRefsForProjectInternal(input);
     return refs.map((ref) => ({ id: ref.id, createdAt: ref.createdAt.epochMilliseconds }));
+  }
+
+  /** The keys among these ids in any organization, oldest first; a missing id is left out. */
+  async findVirtualKeyOpsFacts(input: {
+    ids: readonly string[];
+  }): Promise<GatewayVirtualKeyOpsFacts[]> {
+    const rows = await this.virtualKeys.findOpsRowsByIdsInternal({ ids: [...new Set(input.ids)] });
+    return rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.epochMilliseconds,
+      revokedAt: row.revokedAt?.epochMilliseconds ?? null,
+      disabledAt: row.disabledAt?.epochMilliseconds ?? null,
+      scopes: row.scopes.map(({ scopeType, scopeId }) => ({ scopeType, scopeId })),
+    }));
   }
 }
