@@ -193,6 +193,20 @@ Feature: llmsim, a local LLM provider stand-in run by haven
     So that the seeded OpenAI and Anthropic provider rows reach llmsim, not the vendor
 
   @unit
+  Scenario: llmsim answers a System One classify call with the refuse probability the settings name
+    Given llmsim's settings name systemOneRefuse 0.93
+    When the AI gateway relays a System One classify call to llmsim's /v1/systemone
+    Then each choice question is answered "refuse" with probabilities allow 0.07 and refuse 0.93
+    And with no setting it answers "allow" at refuse 0.1, and a value outside 0 to 1 is refused
+
+  @unit
+  Scenario: haven seeds a TypeSafe provider at llmsim for the sign-up AI judge
+    Given a stack that runs the llm lane and names no TypeSafe key
+    When haven runs the storage seed for it
+    Then a TypeSafe provider row points at llmsim and offers the model "sign-up-screening"
+    So that a gateway key on that organisation reaches llmsim for the sign-up AI judge
+
+  @unit
   Scenario: The seeded OpenAI provider offers llmsim's error models
     Given haven routes the OpenAI provider at llmsim
     When the storage seed creates the OpenAI provider row

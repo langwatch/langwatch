@@ -53,6 +53,23 @@ describe("given haven routes models at llmsim", () => {
     ).toBeUndefined();
   });
 
+  /** @scenario "haven seeds a TypeSafe provider at llmsim for the sign-up AI judge" */
+  it("seeds a TypeSafe row at llmsim offering the sign-up screening model", () => {
+    expect(llmsimProviderKeys({ provider: "typesafe", environment })).toMatchObject({
+      base_url: "http://127.0.0.1:21651",
+      TYPESAFE_API_KEY: expect.any(String),
+    });
+    expect(llmsimRowModels({ provider: "typesafe" })?.map((model) => model.modelId)).toEqual([
+      "sign-up-screening",
+    ]);
+    expect(
+      llmsimProviderKeys({
+        provider: "typesafe",
+        environment: { ...environment, TYPESAFE_API_KEY: "real" },
+      }),
+    ).toBeUndefined();
+  });
+
   /** @scenario "haven seeds Gemini and Vertex providers at llmsim" */
   it("leaves a developer's own Gemini or Vertex account and every other provider alone", () => {
     expect(
