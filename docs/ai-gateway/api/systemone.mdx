@@ -67,7 +67,7 @@ Each question has an `id` of your choice, a `kind` and the `question` itself:
 | ---------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `yes_no`   | none                                              | `probability`: the probability of yes, from 0 to 1.                                                              |
 | `score`    | `min` and `max`, both required, `min` below `max` | `score`: the model's rating on the `min` to `max` scale: the probability-weighted mean when it answers with a distribution, otherwise its answer as returned. The gateway does not clamp it, so check it before you rely on it. `spread`, when present: how unsure the score is. |
-| `category` | `categories`: at least two names                  | `label`: the most likely category. `probabilities`, when the model gives a distribution. It can be absent, can leave categories out and need not sum to 1.                  |
+| `category` | `categories`: at least two names                  | `label`: the category the model chose, which usually, but not always, has the highest probability. `probabilities`, when the model gives a distribution. It can be absent, can leave categories out and need not sum to 1.                  |
 
 ### Response
 
@@ -112,7 +112,7 @@ A refusal before the model runs is not charged: a bad body, a model the key cann
 | `422 model_call_incomplete`                                | Yes. The model was paid for and gave no answer. `usage` beside `error` shows the charge. |
 | `503 hosted_service_unavailable`, "did not answer in time" | Possibly. The gateway stopped waiting, so check your usage before you retry.             |
 | `503 hosted_service_unavailable`, any other message        | No. Retry the call.                                                                      |
-| `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, or the text is too large for the model even after being cut.                                   |
+| `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, the questions leave no room for any text, or the text is too large for the model even after being cut.                                   |
 
 A charged refusal:
 
@@ -139,7 +139,7 @@ A charged refusal:
 | `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key named a `langwatch/*` model.                                              |
 | `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                         |
 | `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent, or the organization used its free LangWatch models allowance.                                 |
-| `payload_too_large`          | 413  | The body is over 2 MiB, or the text is too large for the model even after being cut.                                                                                   |
+| `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                                                   |
 | `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                             |
 | `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                           |
 | `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may have been charged.                                 |
