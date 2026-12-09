@@ -515,7 +515,8 @@ Feature: Redacting personal data out of a span at ingestion
     When they run until every batch is cleared
     Then the model answers every short batch and none goes to Presidio
     And each short batch is priced once
-    And a long span goes to Presidio only at its 15 minutes, never sooner for its throttles
+    And a long span goes to Presidio for its throttles only at its 15 minutes, never sooner
+    And one goes sooner only when it is shed as busy before any call, as the spans before it leave it no time
 
   @unit
   Scenario: A burst of long spans beside short batches is answered by a full model
@@ -819,11 +820,60 @@ Feature: Redacting personal data out of a span at ingestion
     And with two slots at most two of its calls are in flight at once and every piece is sent once
 
   @unit
-  Scenario: Split spans share the slots in turn, so a long one does not hold a short one back
+  Scenario: Every organization's split spans take the slots oldest first
     Given a split batch of 1,000,000 characters is running on every split slot
-    When a split batch of 9,000 characters arrives
-    Then its calls go out as soon as the calls running and waiting before it are answered
-    And it is answered long before the first batch is
+    When a split batch of 9,000 characters arrives, of the same organization or another
+    Then its calls wait until the first batch's calls are all sent
+    And the first batch is answered first, and both by the model
+
+  @unit
+  Scenario: A span admitted later never pushes an older one past its deadline
+    Given one organization's long split span that only just fits in its 15 minutes, already sending its calls
+    When other organizations stream short split spans beside it for ten minutes
+    Then the long span is answered by the model within its 15 minutes
+    And each short span is either answered within its own 15 minutes or shed as busy with the detail backlog before any call
+
+  @unit
+  Scenario: A long span that cannot finish behind the spans before it goes to Presidio before any call
+    Given split spans waiting for the slots that take nearly all of a span's 15 minutes at 2.5 ms a character
+    When a long span arrives that cannot finish in what is left of its own 15 minutes
+    Then Presidio answers it at once and the model is sent none of its calls
+    And it is counted and logged as busy with the detail backlog, and nothing is priced
+    And a span that can still finish is admitted beside it
+
+  @unit
+  Scenario: A failed piece's retry keeps its span's place ahead of newer spans
+    Given an older split span and a newer one waiting for the slots
+    When a piece of the older span is refused, or never answered and cut at its time cap
+    Then its retry is sent before the newer span's waiting calls
+    And its call's slot counts as taken until the model's own deadline has passed, so no call waits behind a held slot
+    But when it is throttled, its wait lets one newer call go, and its retry goes first after the wait
+
+  @unit
+  Scenario: Every turn of a span comes back when it ends at its deadline or for an open breaker
+    Given a split span whose calls are never answered until it ends
+    When a span arrives after it ended and every slot it held came free
+    Then the new span runs eight calls at once and is answered
+
+  @unit
+  Scenario: One organization's spans leave each other organization on the slots its spans and a reserve
+    Given other organizations have split spans on the process's slots, running or waiting
+    When one organization's next split span would eat into the room kept for them: what each holds and a reserve of 100,000 characters, the reserves together at most half the backlog
+    Then that span goes to Presidio as busy with the detail backlog, before any call
+    And each of those organizations' next span of up to the reserve is answered by the model within its 15 minutes, even while the other floods
+    But a span that leaves them their room is admitted whenever it fits the backlog, however far past an even share
+    And an organization with no span on the slots may admit one span past its room when it fits the backlog
+    And with no other organization's span on the slots, one organization may use the whole backlog
+    And spans other organizations sent lately that already ended never cap it, so idle slots shed no span that fits
+    And many other organizations with one small span each never keep more than half the backlog from it
+
+  @unit
+  Scenario: A waiting span is shed at its first turn when the spans before it took longer than estimated
+    Given a long span admitted behind an older one, on a model slower than 2.5 ms a character
+    When its first turn comes
+    And the span can no longer finish within what is left of its 15 minutes
+    Then it goes to Presidio as busy with the detail backlog before any call
+    But a span that sent a call runs on to its own deadline
 
   @unit
   Scenario: A split span gets 15 minutes for its waits and calls, then goes to Presidio
@@ -880,11 +930,20 @@ Feature: Redacting personal data out of a span at ingestion
     And spans arriving for an hour at 2,700 characters a second are all answered by the model
 
   @unit
-  Scenario: A process given more long text than it can clear sends the rest to Presidio at the deadline
+  Scenario: A process given more long text than it can clear sends the rest to Presidio early
     Given the same model
     When long spans arrive for an hour at 5,000 characters a second on one process
-    Then the spans it cannot clear within their 15 minutes go to Presidio as timeout, each counted
-    And as throttled instead where a piece was throttled and not sent again yet
+    Then the spans it cannot clear within their 15 minutes go to Presidio, each counted
+    And most of them as busy with the detail backlog, before any call
+    And the few that still run out of time as timeout, or throttled where a piece was throttled and not sent again yet
+
+  @unit
+  Scenario: A burst of long spans finishes oldest first, and only the tail goes to Presidio
+    Given the same model
+    When 20 spans of 300,000 characters and one of 1,000,000 arrive at once on one process
+    And, on another process, 29 spans of 100,000 characters arrive at once and one more ten minutes later
+    Then the model answers most of them, the oldest first, within their 15 minutes
+    And those it cannot clear go to Presidio as busy with the detail backlog, having cost little model time
 
   @unit
   Scenario: A spared text in a split span keeps its names and places but still masks an IBAN they overlap

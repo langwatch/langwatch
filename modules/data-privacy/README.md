@@ -98,7 +98,8 @@ organization.
   `malformed` (an answer the exchange could not read), `network` (the invoke or request never
   reached the service; an AWS service exception such as access denied counts by its status as
   `http_4xx` or `http_5xx`) or `other`; and `pre_json`, `pre_space` (a cut piece refused before any call),
-  `schema`, `offsets`, `rebuild` (an answer that cannot be placed) or `no_masked`. The per-day
+  `schema`, `offsets`, `rebuild` (an answer that cannot be placed) or `no_masked`. A `busy` split
+  batch shed before any call, as the batches before it leave it no time (below), has the detail `backlog`. The per-day
   tally (`PiiRedactionDailyOutcome`, read by the staff function `pii.redaction_fallbacks`)
   stores the detail joined to the reason, as `unplaceable-rebuild`, for every fallback whose
   organization is known, `routing_error` included; the size stays on the counter. The tally
@@ -120,8 +121,18 @@ organization.
   characters is cut, whatever its length, into pieces of about 4,000 that overlap by 200, and the
   answers are merged by widest range (ADR-207). Split calls go to the same endpoint as single
   calls, each naming its context; what differs by context sits in one table, `MODEL_CALL_RULES`. A
-  process runs eight split calls at once. Every call waits for a slot of its own, so long batches
-  take turns and a short one is not held back by a long one. A piece that times out or is refused
+  process runs eight split calls at once. Every call waits for a slot of its own, the oldest batch's
+  first whatever its organization, so under more load than the process clears the first batches
+  finish and only the last miss their deadline, and a newer batch never delays an older one
+  (ADR-207 v14). A batch that cannot finish in its 15 minutes behind the batches before it, at 2.5
+  ms a character on eight slots with 15% to spare, goes to Presidio when it arrives, or at its
+  first turn if the batches before it ran slower than that, as `busy` with the detail `backlog`,
+  before any call is spent on it; a short batch behind a long backlog is shed so too. While other
+  organizations have batches on the slots, a batch that would eat into the room kept for them
+  (what each holds and a reserve of 100,000 characters, the reserves together at most half of
+  the backlog, which is 85% of what the process clears in 15 minutes) is shed the same way. An organization with no batch on the slots may always admit
+  one that fits the backlog, however long, and an organization alone on the slots is not capped. The estimate is per process: throttles
+  caused by other pods on the same model can still make an admitted batch run out of time. A piece that times out or is refused
   is sent again by itself, three tries in all; a throttle uses up none of them (below). A batch has
   15 minutes (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its waits and calls. It goes to Presidio
   whole when a piece uses up its tries, or at the deadline: `throttled` when a piece is still
