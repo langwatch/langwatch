@@ -5,6 +5,7 @@
 
 import type {
   LangyAskRequest,
+  LangyChatStart,
   LangyDraftAbout,
   LangyKickoffBrief,
 } from "@langwatch/langy-contract";
@@ -24,6 +25,8 @@ export const GuidedOnboardingToken =
 /** All another module may do to the panel by asking; Langy's store stays its own. */
 export type LangyAsk = {
   ask(request: LangyAskRequest): void;
+  /** Starts a new chat about what the reader just made, keeping the open one in the history. */
+  startChat(start: LangyChatStart): void;
   /** What the page shows now, null when nothing a draft can be about is on screen. */
   onScreen(about: LangyDraftAbout | null): void;
 };

@@ -1,12 +1,15 @@
 /**
  * @vitest-environment jsdom
- * A board made in the library opens at once, unsaved, and its first edit stores it at the scope
- * and product picked; the page never answers "deleted or isn't shared" from a list read before
- * the board existed. The sidebar's list stays mounted, as it does in the app.
+ * A library-made board opens at once, unsaved; its first edit stores it at the picked scope and
+ * product, never answering "deleted or isn't shared". The dialog starts a new Langy chat about
+ * it; opening a stored board keeps the chat open.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
+import { defineSlice } from "@langwatch/browser-host/global-store";
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
+import { LANGY_PAGE_CONTEXT_SLICE, type LangyPageContextState } from "@langwatch/langy-contract";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { startTransition, useEffect, useLayoutEffect, useState } from "react";
@@ -16,6 +19,7 @@ import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { LiveAddress } from "../../../model/analytics-address-written.ts";
 import { AnalyticsHostProvider } from "../../../model/analytics-host.ts";
 import { ANALYTICS_MEMBER_PERMISSIONS, StubAnalyticsHost } from "../../../testing.tsx";
+import { SUGGESTED_QUESTIONS } from "../langy/model/board-langy.ts";
 import DashboardsLibraryScreen from "../ui/sections/dashboards-library.screen.tsx";
 import OrganizationBoardScreen from "../ui/sections/organization-board.screen.tsx";
 import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
@@ -121,12 +125,17 @@ function Pages({ host }: { host: NavigatingHost }) {
 function server({
   calls,
   stored = Promise.resolve(),
+  existing = [],
 }: {
   calls: UiProcedureCall[];
   /** Held until it settles, so the store is still waiting on the server. */
   stored?: Promise<void>;
+  /** Boards stored before the test starts. */
+  existing?: readonly { id: string; name: string; scope: string }[];
 }) {
-  const made: { id: string; name: string; scope: string; description?: string | null }[] = [];
+  const made: { id: string; name: string; scope: string; description?: string | null }[] = [
+    ...existing,
+  ];
   const listed = () =>
     made.map(({ id, name, scope, description = null }) => ({
       id,
@@ -386,6 +395,122 @@ describe("a board made in the library", () => {
 
       expect(host.replacements).toEqual([]);
       expect(host.navigations).toEqual(["/dashboards/new"]);
+    });
+  });
+});
+
+// Stands in for Langy, which owns the page context the open board hands its chip to.
+const langyPageContext = defineSlice<LangyPageContextState>({
+  name: LANGY_PAGE_CONTEXT_SLICE,
+  create: (set) => ({
+    pageContext: [],
+    register: (pageContext) => set({ pageContext }),
+    clear: () => set({ pageContext: [] }),
+  }),
+});
+
+const chipLabels = () => langyPageContext.getState().pageContext.map(({ label }) => label);
+
+/** A member who may ask Langy, with Langy on unless `langyOn` says otherwise. */
+function langyMember({ langyOn = true }: { langyOn?: boolean } = {}) {
+  return {
+    flags: { release_dashboards: true, release_langy_enabled: langyOn },
+    permissions: [...ANALYTICS_MEMBER_PERMISSIONS, "langy:create"],
+    projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
+  };
+}
+
+/** Makes "Weekly costs" in the library's New dashboard dialog and waits for it to open. */
+async function createWeeklyCosts(host: NavigatingHost) {
+  renderDashboards({ element: <Pages host={host} />, host, answer: server({ calls: [] }) });
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const [newDashboard] = await screen.findAllByRole("button", { name: "New dashboard" });
+  if (!newDashboard) throw new Error("no New dashboard button");
+  await user.click(newDashboard);
+  const name = await screen.findByRole("textbox");
+  await user.clear(name);
+  await user.type(name, "Weekly costs");
+  await user.click(screen.getByRole("button", { name: "Create" }));
+  return screen.findByRole("heading", { name: "Weekly costs" });
+}
+
+/** A host whose Langy refuses to start a chat. */
+class RefusingLangyHost extends NavigatingHost {
+  override startLangyChat(): void {
+    throw new Error("Langy could not start a chat");
+  }
+}
+
+describe("Langy and a board made in the New dashboard dialog", () => {
+  describe("when Langy is on for the member", () => {
+    /** @scenario "Creating a board starts a new Langy chat about it" */
+    it("starts a new chat titled with the board's name, about its data, beside its chip", async () => {
+      const host = new NavigatingHost(langyMember());
+
+      await createWeeklyCosts(host);
+
+      await waitFor(() =>
+        expect(host.langyChats).toEqual([
+          {
+            title: "Weekly costs",
+            intro: "I read this board, its data and its period.",
+            topic: "About this board",
+            questions: SUGGESTED_QUESTIONS,
+          },
+        ]),
+      );
+      expect(host.langyAsks).toEqual([]);
+      await waitFor(() =>
+        expect(chipLabels()).toEqual([
+          expect.stringMatching(/^dashboard: Weekly costs · \S+ · \S+/),
+        ]),
+      );
+    });
+  });
+
+  describe("when Langy cannot start a chat", () => {
+    /** @scenario "A board is still made when Langy cannot start a chat" */
+    it("makes and opens the board, asking Langy nothing, when Langy is off", async () => {
+      const host = new NavigatingHost(langyMember({ langyOn: false }));
+
+      expect(await createWeeklyCosts(host)).toBeInTheDocument();
+
+      expect(host.navigations).toEqual(["/dashboards/new"]);
+      expect(host.langyChats).toEqual([]);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "A board is still made when Langy cannot start a chat" */
+    it("makes and opens the board, telling the member nothing, when the start is refused", async () => {
+      const host = new RefusingLangyHost(langyMember());
+
+      expect(await createWeeklyCosts(host)).toBeInTheDocument();
+
+      expect(host.navigations).toEqual(["/dashboards/new"]);
+      expect(host.failures).toEqual([]);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when the member opens a board they already have", () => {
+    /** @scenario "Opening a board I already have keeps the chat I have open" */
+    it("starts no new chat and only hands Langy that board's chip", async () => {
+      const host = new NavigatingHost(langyMember());
+      host.dashboardId = "board-stored";
+      const existing = [{ id: "board-stored", name: "Agent health", scope: "PROJECT" }];
+      renderDashboards({
+        element: <Pages host={host} />,
+        host,
+        answer: server({ calls: [], existing }),
+      });
+
+      await screen.findByRole("heading", { name: "Agent health" });
+
+      await waitFor(() =>
+        expect(chipLabels()).toEqual([expect.stringMatching(/^dashboard: Agent health · /)]),
+      );
+      expect(host.langyChats).toEqual([]);
+      expect(host.langyAsks).toEqual([]);
     });
   });
 });

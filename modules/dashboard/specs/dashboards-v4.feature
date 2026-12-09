@@ -49,7 +49,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
 
   # ---- Item 3: a new board starts a new Langy chat ----
   # A new board is a new question, so the chat about the last one does not carry over.
-  @integration @unimplemented
+  @integration
   Scenario: Creating a board starts a new Langy chat about it
     Given the Langy panel is open on a chat about a widget on another board
     When I create a board named "Weekly costs" in the New dashboard dialog
@@ -60,14 +60,14 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And the chat I had open is not deleted: the new chat offers it as "Earlier chat: <its title>", and the history lists it
     # Evidence: screenshots of the panel before and after Create, and of the history
 
-  @integration @unimplemented
+  @integration
   Scenario: Opening a board I already have keeps the chat I have open
     Given the Langy panel is open on a chat
     When I open a stored board from a sidebar or from All dashboards
     Then the same chat stays open, and only its context chip changes to that board
     # Evidence: the panel's conversation id before and after
 
-  @integration @unimplemented
+  @integration
   Scenario: A board is still made when Langy cannot start a chat
     Given Langy is off for me in "Acme", or starting a chat fails
     When I create a board in the New dashboard dialog

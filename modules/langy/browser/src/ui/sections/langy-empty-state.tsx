@@ -1,6 +1,6 @@
 import { LangyMark } from "@langwatch/design-system/langy-mark";
 import { Box, chakra, Text, VStack } from "@langwatch/design-system/primitives";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, History } from "lucide-react";
 import { useMemo } from "react";
 
 import { emptyStateMetrics } from "../../model/langy-empty-state-metrics.ts";
@@ -11,13 +11,24 @@ import type { LangySuggestion, SuggestionIcon } from "../../model/langy-suggesti
  */
 const GREETINGS = ["Hey, I'm Langy!"];
 
+/** A chat another module started: named, saying what Langy reads, with the chat open before. */
+export type EmptyStateOpening = {
+  title: string;
+  intro: string;
+  topic: string;
+  earlier: { title: string; onOpen: () => void } | null;
+};
+
 export function EmptyState({
   onPick,
   suggestions,
+  opening,
   variant = "floating",
   panelWidth = 432,
 }: {
   onPick: (prompt: string) => void;
+  /** Set when another module started this chat; its words replace the greeting. */
+  opening?: EmptyStateOpening | null;
   /**
    * The asks this project can actually act on, picked by the panel via
    * `selectLangySuggestions` from the project's reach — the same selection the home
@@ -80,7 +91,7 @@ export function EmptyState({
           textAlign="center"
           marginTop={`${metrics.heroGapTop}px`}
         >
-          {greeting}
+          {opening ? `New chat: ${opening.title}` : greeting}
         </Text>
         {/* An invitation, then the two keys worth knowing.
             "Ask in plain language" was an instruction nobody needs — anyone
@@ -99,35 +110,35 @@ export function EmptyState({
         >
           {/* "One of these" only when there are rows to point at — while the
               project's reach is unknown the list below is empty on purpose. */}
-          {suggestions.length > 0
-            ? "Just type away, or start with one of these."
-            : "Just type away."}
+          {opening ? opening.intro : invitation({ hasSuggestions: suggestions.length > 0 })}
         </Text>
-        <Text
-          textStyle="xs"
-          // Quieter and lighter than the line above: this is a reference the
-          // eye should find when it goes looking, not a second invitation
-          // competing with the first.
-          fontWeight="400"
-          color="fg.subtle"
-          textAlign="center"
-          marginTop={1.5}
-        >
-          <chakra.span fontFamily="mono" color="fg.muted">
-            /
-          </chakra.span>{" "}
-          for skills{"  ·  "}
-          <chakra.span fontFamily="mono" color="fg.muted">
-            #
-          </chakra.span>{" "}
-          to add context
-        </Text>
+        {opening ? null : (
+          <Text
+            textStyle="xs"
+            // Quieter and lighter than the line above: this is a reference the
+            // eye should find when it goes looking, not a second invitation
+            // competing with the first.
+            fontWeight="400"
+            color="fg.subtle"
+            textAlign="center"
+            marginTop={1.5}
+          >
+            <chakra.span fontFamily="mono" color="fg.muted">
+              /
+            </chakra.span>{" "}
+            for skills{"  ·  "}
+            <chakra.span fontFamily="mono" color="fg.muted">
+              #
+            </chakra.span>{" "}
+            to add context
+          </Text>
+        )}
       </VStack>
 
       {/* Cards need air between them in a way bare rows did not — at the old
           2px they would read as one segmented control. */}
       <VStack align="stretch" gap={1.5}>
-        {sidebar && suggestions.length > 0 ? (
+        {(opening || sidebar) && suggestions.length > 0 ? (
           <Text
             textStyle="2xs"
             fontWeight="600"
@@ -137,7 +148,7 @@ export function EmptyState({
             paddingX="2.5"
             paddingBottom={1.5}
           >
-            Suggested
+            {opening?.topic ?? "Suggested"}
           </Text>
         ) : null}
         {suggestions.map(({ icon, label, prompt }) => (
@@ -152,7 +163,36 @@ export function EmptyState({
           />
         ))}
       </VStack>
+      {opening?.earlier ? <EarlierChatLink {...opening.earlier} /> : null}
     </VStack>
+  );
+}
+
+/** The chat that was open before this one started: kept in the history, one click back. */
+function EarlierChatLink({ title, onOpen }: { title: string; onOpen: () => void }) {
+  return (
+    <chakra.button
+      type="button"
+      onClick={onOpen}
+      display="flex"
+      alignItems="center"
+      gap={1.5}
+      marginTop={4}
+      paddingX={2.5}
+      textStyle="xs"
+      color="fg.muted"
+      textAlign="left"
+      cursor="pointer"
+      _hover={{ color: "fg" }}
+      _focusVisible={{
+        outline: "2px solid",
+        outlineColor: "orange.emphasized",
+        outlineOffset: "2px",
+      }}
+    >
+      <History size={12} />
+      {`Earlier chat: ${title}`}
+    </chakra.button>
   );
 }
 
@@ -238,4 +278,8 @@ function SuggestionRow({
       </Box>
     </chakra.button>
   );
+}
+
+function invitation({ hasSuggestions }: { hasSuggestions: boolean }): string {
+  return hasSuggestions ? "Just type away, or start with one of these." : "Just type away.";
 }

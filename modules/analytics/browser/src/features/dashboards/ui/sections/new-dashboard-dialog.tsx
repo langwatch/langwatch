@@ -28,6 +28,7 @@ import { Radio, RadioGroup } from "@langwatch/design-system/radio";
 import { ScopeChipPicker } from "@langwatch/design-system/scope-chip-picker";
 import { type ReactNode, useState } from "react";
 
+import { useNewBoardChat } from "../../langy/behavior/use-board-langy.ts";
 import {
   DEFAULT_SCOPE_BY_PRODUCT,
   firstUntitledName,
@@ -310,10 +311,15 @@ export function NewDashboardDialog({
   const { home, name, scope } = form;
   const keptIn = scope === "PROJECT" ? pickedProject : void 0;
   const inProject = keptIn ? { project: keptIn } : {};
+  const startBoardChat = useNewBoardChat();
 
   const submit = async () => {
     if (isCreating || !form.canCreate) return;
-    if (await onCreate({ name: name.trim(), scope, homeProduct: home, ...inProject })) onClose();
+    const made = { name: name.trim(), scope, homeProduct: home, ...inProject };
+    if (!(await onCreate(made))) return;
+    onClose();
+    // A new board is a new question, so the chat about the last one does not carry over.
+    startBoardChat({ name: made.name });
   };
 
   return (
