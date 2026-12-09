@@ -1134,6 +1134,505 @@ unknown",
 }
 `;
 
+exports[`given the Slack notice registry > when sign-up-refusal-digest / a flood is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🚨 37 more sign-ups would be refused",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "text": {
+        "text": "Held back from their own posts: more than 10 refusals within 15 minutes.",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Random-looking address*
+31",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Numbered suffix*
+29",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Throwaway domain*
+6",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-refusal-digest_0",
+          "style": "primary",
+          "text": {
+            "text": "Users in ops",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "colour": "#E01E5A",
+  "text": "🚨 37 more sign-ups would be refused · Held back from their own posts: more than 10 refusals within 15 minutes. · Random-looking address: 31 · Numbered suffix: 29 · Throwaway domain: 6",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-review-digest / a model outage is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ 42 more sign-ups under review",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "text": {
+        "text": "Held back from their own posts: the decision model gave no answer, past 10 unsure sign-ups within 15 minutes.",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "fields": [
+        {
+          "text": "*No warning signs*
+30",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Random-looking address*
+12",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-review-digest_0",
+          "style": "primary",
+          "text": {
+            "text": "Users in ops",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "colour": "#ECB22E",
+  "text": "⚠️ 42 more sign-ups under review · Held back from their own posts: the decision model gave no answer, past 10 unsure sign-ups within 15 minutes. · No warning signs: 30 · Random-looking address: 12",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-screened / allowed is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "👋 New sign-up allowed",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "text": {
+        "text": "*Riley Chen* · riley.chen@acme.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Why*
+No warning signs",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Door*
+Google, GitHub or SSO",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Screening*
+\`signupscreening_1\`",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-screened_0",
+          "text": {
+            "text": "User in ops",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users?q=user_riley",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "colour": "#2EB67D",
+  "text": "👋 New sign-up allowed · Riley Chen · riley.chen@acme.example · Why: No warning signs · Door: Google, GitHub or SSO · Screening: signupscreening_1",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-screened / company under review is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ Company under review",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "text": {
+        "text": "*Sam Rivera* · sam@mail.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Why*
+Company name in a series",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Door*
+Company created or renamed",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Company*
+acme1003",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Look-alikes*
+acme1002 · acme1001",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Screening*
+\`signupscreening_5\`",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-screened_0",
+          "style": "primary",
+          "text": {
+            "text": "Accept",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users?q=user_sam&review=accept",
+        },
+        {
+          "action_id": "sign-up-screened_1",
+          "text": {
+            "text": "Switch off",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/suspensions?suspend=user_sam",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "colour": "#ECB22E",
+  "text": "⚠️ Company under review · Sam Rivera · sam@mail.example · Why: Company name in a series · Door: Company created or renamed · Company: acme1003 · Look-alikes: acme1002 · acme1001 · Screening: signupscreening_5",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-screened / refused with no acco… is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🚨 Sign-up refused",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "text": {
+        "text": "sam@throwaway.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Why*
+Throwaway domain",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Door*
+Email",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Screening*
+\`signupscreening_4\`",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "text": {
+        "text": ">No account was written.",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "colour": "#E01E5A",
+  "text": "🚨 Sign-up refused · sam@throwaway.example · Why: Throwaway domain · Door: Email · Screening: signupscreening_4",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-screened / under review is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ New sign-up under review",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "text": {
+        "text": "xkqzvbtw@mail.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Why*
+Random-looking address",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Door*
+Email",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Screening*
+\`signupscreening_2\`",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-screened_0",
+          "style": "primary",
+          "text": {
+            "text": "Accept",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users?q=user_xkqzvbtw&review=accept",
+        },
+        {
+          "action_id": "sign-up-screened_1",
+          "text": {
+            "text": "Switch off",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/suspensions?suspend=user_xkqzvbtw",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "colour": "#ECB22E",
+  "text": "⚠️ New sign-up under review · xkqzvbtw@mail.example · Why: Random-looking address · Door: Email · Screening: signupscreening_2",
+}
+`;
+
+exports[`given the Slack notice registry > when sign-up-screened / would be refused is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🚨 New sign-up would be refused",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "text": {
+        "text": "xkqzvbt4471@mail.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Why*
+Random-looking address · Numbered suffix",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Door*
+Passkey",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Screening*
+\`signupscreening_3\`",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-screened_0",
+          "style": "primary",
+          "text": {
+            "text": "Accept",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users?q=user_xkqzvbt4471&review=accept",
+        },
+        {
+          "action_id": "sign-up-screened_1",
+          "text": {
+            "text": "Switch off",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/suspensions?suspend=user_xkqzvbt4471",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "colour": "#E01E5A",
+  "text": "🚨 New sign-up would be refused · xkqzvbt4471@mail.example · Why: Random-looking address · Numbered suffix · Door: Passkey · Screening: signupscreening_3",
+}
+`;
+
 exports[`given the Slack notice registry > when subscription-activated / a seat plan is rendered > matches its stored rendering 1`] = `
 {
   "blocks": [

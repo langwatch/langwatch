@@ -5,6 +5,7 @@
  */
 
 import type { LangWatchQLColumn } from "@langwatch/analytics-contract";
+import { isOutboxRetryRefused } from "@langwatch/eventing";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -218,5 +219,31 @@ describe("given a selection of long texts", () => {
       expect(rowSource.sampled).toEqual([{ limit: 50, total: 10_000 }]);
       expect(texts.asked).toEqual([{ traceIds: ["t1", "t2"] }]);
     });
+  });
+});
+
+describe("given a plan step whose run row is not visible yet", () => {
+  /** @scenario "A step whose run row is not visible yet is retried rather than failed" */
+  it("a plan whose run row is not visible yet fails in a way the outbox retries", async () => {
+    const service = InstantEvalPlanService.create({
+      context: InstantEvalRunContextService.create({
+        runs: MemoryInstantEvalRunRepository.create(() => AT),
+        peers: {
+          findProjectCaller: async () => ({ id: PROJECT_ID, lwqlKey: "key-1" }),
+          resolveProjectProtections: async () => PROTECTIONS,
+          isQueryIdentityAvailable: () => true,
+        },
+      }),
+      rowSource: new ScriptedRowSource({ columns: [], total: 0, keys: [] }),
+      textSource: new ScriptedTexts(0),
+      keyCaps: { langWatchQLKeyCapFor: () => 500 },
+    });
+
+    const failure = await service
+      .plan({ projectId: PROJECT_ID, runId: RUN_ID })
+      .catch((error: unknown) => error);
+
+    expect(isOutboxRetryRefused(failure)).toBe(false);
+    expect(failure).toMatchObject({ code: "instant_eval_not_found" });
   });
 });

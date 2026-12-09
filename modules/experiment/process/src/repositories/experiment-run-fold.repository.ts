@@ -128,11 +128,13 @@ export type ExperimentRunProgressState = z.infer<typeof experimentRunProgressSta
 export abstract class ExperimentRunFoldRepository {
   abstract readPlan(input: { runKey: string }): Promise<FoldStateRead<ExperimentRunPlanFoldState>>;
   abstract writePlan(input: { runKey: string; state: ExperimentRunPlanFoldState }): Promise<void>;
+  abstract deletePlan(input: { runKey: string }): Promise<void>;
   /** A run's progress by its id alone, as main's poller keyed it. */
   abstract readRunProgress(input: {
     runId: string;
   }): Promise<FoldStateRead<ExperimentRunProgressState>>;
   abstract writeProgress(input: { state: ExperimentRunProgressState }): Promise<void>;
+  abstract deleteProgress(input: { runId: string }): Promise<void>;
   /** Kept beside the progress fold, so a poll before the worker folds the run reads it running. */
   abstract recordRunStart(input: { start: ExperimentRunStartRecord }): Promise<void>;
   abstract findRunStart(input: { runId: string }): Promise<ExperimentRunStartRecord[]>;

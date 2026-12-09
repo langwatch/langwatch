@@ -53,6 +53,10 @@ describe("given an Instant Evals statement over a busy project's traces", () => 
     await ch.command({ query: `DROP DATABASE IF EXISTS ${database}` });
     await ch.command({ query: `CREATE DATABASE ${database}` });
     await ch.command({ query: `CREATE TABLE ${source} AS ${migrated.database}.trace_summaries` });
+    // The traces view leaves removed traces out through the removals table beside its source.
+    await ch.command({
+      query: `CREATE TABLE ${database}.trace_removals AS ${migrated.database}.trace_removals`,
+    });
     // Each part stays a separate input of the view's merge, as on a project between merges.
     await ch.command({ query: `SYSTEM STOP MERGES ${source}` });
     for (const statementText of LangWatchQLAppFunctionStatementsService.create().functionStatements()) {

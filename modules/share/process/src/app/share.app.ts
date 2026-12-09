@@ -24,11 +24,16 @@ import {
 import { StoredObjectApi } from "@langwatch/stored-object-contract";
 
 import {
+  buildShareTraceRemovalHoldsPipeline,
+  type ShareTraceRemovalHoldsPipeline,
+} from "../eventing/share-trace-removal-holds.pipeline.ts";
+import {
   buildShareTraceSharingRevocationPipeline,
   type ShareTraceSharingRevocationPipeline,
 } from "../eventing/share-trace-sharing-revocation.pipeline.ts";
 import { LedgerShareRepository } from "../repositories/ledger/ledger.share.repository.ts";
 import type { ShareRepositories } from "../repositories/share.repositories.ts";
+import { ShareRemovedTraceService } from "../services/share-removed-trace.service.ts";
 import { ShareService } from "../services/share.service.ts";
 
 type ShareSetup = FeatureSetup<typeof ShareModule.dependencies, undefined, ShareRepositories>;
@@ -43,11 +48,17 @@ export class ShareModule implements ShareApiContract {
   };
 
   readonly #shares: ShareService;
+  readonly #removedTraces: ShareRemovedTraceService;
   readonly #retention: DataRetentionApi;
 
-  private constructor(shares: ShareService, retention: DataRetentionApi) {
-    this.#shares = shares;
-    this.#retention = retention;
+  private constructor(options: {
+    shares: ShareService;
+    removedTraces: ShareRemovedTraceService;
+    retention: DataRetentionApi;
+  }) {
+    this.#shares = options.shares;
+    this.#removedTraces = options.removedTraces;
+    this.#retention = options.retention;
   }
 
   static create(setup: ShareSetup): ShareModule {
@@ -59,22 +70,30 @@ export class ShareModule implements ShareApiContract {
       projects,
     });
 
-    return new ShareModule(
-      ShareService.create({
+    const { cache } = setup.repositories;
+
+    return new ShareModule({
+      shares: ShareService.create({
         repository,
         dataRetention,
         permissions: authorization,
         projects,
-        cache: setup.repositories.cache,
+        cache,
         pictures: storedObjects,
       }),
-      dataRetention,
-    );
+      removedTraces: ShareRemovedTraceService.create({ repository, cache }),
+      retention: dataRetention,
+    });
   }
 
   /** Revokes a project's trace links once project records trace sharing disabled. */
   revocationPipeline(): ShareTraceSharingRevocationPipeline {
     return buildShareTraceSharingRevocationPipeline({ shares: this.#shares });
+  }
+
+  /** Holds the cached share pages of traces archived, restored or marked for erasure. */
+  traceRemovalHoldsPipeline(): ShareTraceRemovalHoldsPipeline {
+    return buildShareTraceRemovalHoldsPipeline({ shares: this.#removedTraces });
   }
 
   listForResource(input: ShareResourceInput): Promise<ShareLink[]> {

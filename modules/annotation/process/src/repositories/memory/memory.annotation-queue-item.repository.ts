@@ -27,6 +27,7 @@ import type {
   AnnotationQueueWalkPlace,
   AnnotationQueueWalkScope,
 } from "../annotation-queue-item.repository.ts";
+import type { EraseTracesInput } from "../annotation.repository.ts";
 import type { MemoryAnnotationQueueDatabase } from "./memory.annotation-queue.database.ts";
 
 export class MemoryAnnotationQueueItemRepository implements AnnotationQueueItemRepository {
@@ -185,6 +186,15 @@ export class MemoryAnnotationQueueItemRepository implements AnnotationQueueItemR
           ).length,
       }));
   }
+  async eraseTraces({ projectId, traceIds }: EraseTracesInput): Promise<number> {
+    const items = this.#database.items();
+    const kept = items.filter(
+      (item) => !(item.projectId === projectId && traceIds.includes(item.traceId)),
+    );
+    this.#database.replaceItems(kept);
+    return items.length - kept.length;
+  }
+
   async deleteQueueItems({
     projectId,
     organizationMemberIds,

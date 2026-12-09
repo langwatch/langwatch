@@ -2,6 +2,7 @@
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import type { WebhookApi, WebhookEndpointView } from "@langwatch/webhook-contract";
 import { describe, expect, it } from "vitest";
 
@@ -63,9 +64,11 @@ function endpoint(enabledEvents: string[]): WebhookEndpointView {
 function build({
   enabledEvents,
   enterprise = true,
+  erasedTraceIds = [],
 }: {
   enabledEvents: string[];
   enterprise?: boolean;
+  erasedTraceIds?: string[];
 }) {
   const recorded: OcsfPushIntent[] = [];
   const events = MemoryOcsfEventsRepository.create();
@@ -73,6 +76,10 @@ function build({
     events,
     projects: createApiFixture<ProjectApi>({ getOrganizationId: async () => ORG }),
     webhooks: createApiFixture<WebhookApi>({ getAll: async () => [endpoint(enabledEvents)] }),
+    traces: createApiFixture<TraceApi>({
+      findErasedTraceIds: async ({ projectId, traceIds }) =>
+        projectId === TENANT ? traceIds.filter((id) => erasedTraceIds.includes(id)) : [],
+    }),
     entitlements: { hasEnterprisePlan: async () => enterprise },
     outbox: () => ({
       record: async (intents) => {
@@ -92,7 +99,11 @@ describe("OcsfSiemPushService", () => {
       await push.insertEvents([event("e-1"), event("e-2"), event("e-3")]);
 
       expect(recorded.map((intent) => intent.eventId)).toEqual(["e-1", "e-2", "e-3"]);
-      expect(recorded[0]).toMatchObject({ organizationId: ORG, endpointId: "endpoint-1" });
+      expect(recorded[0]).toMatchObject({
+        organizationId: ORG,
+        projectId: TENANT,
+        endpointId: "endpoint-1",
+      });
       expect(recorded[0]!.body).toMatchObject({
         class_uid: 6003,
         metadata: { uid: "e-1", version: "1.9.0" },
@@ -138,6 +149,28 @@ describe("OcsfSiemPushService", () => {
 
       const keys = recorded.map((intent) => ocsfPushDeliveryKey(intent));
       expect(keys).toEqual(["ocsf:e-1:endpoint-1", "ocsf:e-1:endpoint-1", "ocsf:e-2:endpoint-1"]);
+    });
+  });
+
+  describe("given an event of a trace that was deleted forever", () => {
+    /** @scenario An OCSF event that arrives after its trace was deleted is not written or pushed */
+    it("writes and queues the other events only", async () => {
+      const { push, recorded, events } = build({
+        enabledEvents: ["ocsf.event"],
+        erasedTraceIds: ["e-late"],
+      });
+
+      await push.insertEvents([event("e-late"), event("e-1")]);
+      await push.insertEvents([event("e-late")]);
+
+      expect(recorded.map((intent) => intent.eventId)).toEqual(["e-1"]);
+      const stored = await events.findAll({
+        tenantId: TENANT,
+        sinceMs: 0,
+        sinceEventId: "",
+        limit: 10,
+      });
+      expect(stored.map((row) => row.eventId)).toEqual(["e-1"]);
     });
   });
 

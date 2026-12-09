@@ -134,6 +134,14 @@ export type CliSessionKeyRevocation = Readonly<{
   ingestKeysRevoked: number;
 }>;
 
+/** A key for `createHeld`: the create input, named by what holds it, always with an expiry. */
+export type CreateHeldApiKeyInput = {
+  holdKey: string;
+  /** The life a held key must still have to be handed out, as `mintRunKey` reads it. */
+  minRemainingMs?: number;
+  key: CreateApiKeyInput & { expiresAt: NonNullable<CreateApiKeyInput["expiresAt"]> };
+};
+
 /** `ApiKeyApi.revokeSystemManagedKey`: a platform-minted key, named with its organization. */
 const revokeSystemManagedKeyInputSchemaDefinition = z
   .object({ apiKeyId: z.string().min(1), organizationId: z.string().min(1) })
@@ -147,6 +155,16 @@ export type RevokeSystemManagedKeyInput = z.infer<typeof revokeSystemManagedKeyI
 
 export interface ApiKeyApi {
   create(input: CreateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }>;
+  /**
+   * `create` for a caller that is retried: the key is written once per `holdKey`, and a retry
+   * grants that same key again. Throws a retryable `AuthzGrantNotConfirmedError` (with
+   * `retryAfterMs`) until its grants land. `created` marks the call that activated the key.
+   */
+  createHeld(
+    input: CreateHeldApiKeyInput,
+  ): Promise<{ token: string; apiKeyId: string; created: boolean }>;
+  /** Drops a held key's entry, so the next `createHeld` mints; call it when the key is revoked. */
+  releaseHeld(input: { organizationId: string; holdKey: string }): Promise<void>;
   update(input: UpdateApiKeyInput): Promise<ApiKey>;
   /** `update`, answering somebody else's key as not found so the id confirms nothing. */
   updateAsCaller(input: UpdateApiKeyInput): Promise<ApiKey>;

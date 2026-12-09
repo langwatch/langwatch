@@ -3744,6 +3744,93 @@
           }
         ]
       },
+      "__hoisted0": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "integer",
+              "boolean",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "default": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "enum": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "properties": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/__hoisted0"
+            }
+          },
+          "required": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "items": {
+            "$ref": "#/components/schemas/__hoisted0"
+          }
+        },
+        "additionalProperties": false
+      },
+      "JsonValue": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            }
+          },
+          {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            }
+          }
+        ]
+      },
       "Annotation": {
         "type": "object",
         "properties": {
@@ -3847,37 +3934,6 @@
           "updatedAt"
         ],
         "additionalProperties": {}
-      },
-      "JsonValue": {
-        "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "number"
-          },
-          {
-            "type": "boolean"
-          },
-          {
-            "type": "null"
-          },
-          {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/JsonValue"
-            }
-          },
-          {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            }
-          }
-        ]
       },
       "ApiKeyInfo": {
         "type": "object",
@@ -5504,6 +5560,37 @@
                             },
                             "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                           },
+                          "fixtureTypes": {
+                            "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                },
+                                "list": {
+                                  "type": "boolean"
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "schema": {
+                                  "$ref": "#/components/schemas/__hoisted0"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "list",
+                                "schema"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "owner": {
                             "anyOf": [
                               {
@@ -5961,6 +6048,37 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
+                    },
+                    "fixtureTypes": {
+                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                          },
+                          "list": {
+                            "type": "boolean"
+                          },
+                          "description": {
+                            "type": "string",
+                            "maxLength": 500
+                          },
+                          "schema": {
+                            "$ref": "#/components/schemas/__hoisted0"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "list",
+                          "schema"
+                        ],
+                        "additionalProperties": false
+                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -8465,8 +8583,41 @@
                             }
                           },
                           "fixturesDatasetId": {
+                            "description": "Deprecated and ignored. Kept so stored configs read and save unchanged.",
                             "type": "string",
                             "minLength": 1
+                          },
+                          "fixtureTypes": {
+                            "description": "The fixture entity types this connector's setup creates, up to 20: name, list, description and a JSON Schema whose defaults fill the fields a scenario leaves out.",
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                },
+                                "list": {
+                                  "type": "boolean"
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                },
+                                "schema": {
+                                  "$ref": "#/components/schemas/__hoisted0"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "list",
+                                "schema"
+                              ],
+                              "additionalProperties": false
+                            }
                           },
                           "timeoutMs": {
                             "type": "integer",
@@ -8619,6 +8770,37 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
+                    },
+                    "fixtureTypes": {
+                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                          },
+                          "list": {
+                            "type": "boolean"
+                          },
+                          "description": {
+                            "type": "string",
+                            "maxLength": 500
+                          },
+                          "schema": {
+                            "$ref": "#/components/schemas/__hoisted0"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "list",
+                          "schema"
+                        ],
+                        "additionalProperties": false
+                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -9048,6 +9230,37 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
+                    },
+                    "fixtureTypes": {
+                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                          },
+                          "list": {
+                            "type": "boolean"
+                          },
+                          "description": {
+                            "type": "string",
+                            "maxLength": 500
+                          },
+                          "schema": {
+                            "$ref": "#/components/schemas/__hoisted0"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "list",
+                          "schema"
+                        ],
+                        "additionalProperties": false
+                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -9503,6 +9716,37 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
+                    },
+                    "fixtureTypes": {
+                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                          },
+                          "list": {
+                            "type": "boolean"
+                          },
+                          "description": {
+                            "type": "string",
+                            "maxLength": 500
+                          },
+                          "schema": {
+                            "$ref": "#/components/schemas/__hoisted0"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "list",
+                          "schema"
+                        ],
+                        "additionalProperties": false
+                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -10494,6 +10738,38 @@
                       },
                       "batchRunId": {
                         "type": "string"
+                      },
+                      "fixtures": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                        },
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "$ref": "#/components/schemas/JsonValue"
+                              }
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "$ref": "#/components/schemas/JsonValue"
+                                }
+                              }
+                            }
+                          ]
+                        }
                       }
                     }
                   },
@@ -10879,6 +11155,18 @@
                             "setup",
                             "teardown"
                           ]
+                        },
+                        "inputSchema": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "inputSchemaHash": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
                         }
                       },
                       "required": [
@@ -11028,6 +11316,38 @@
                                   },
                                   "batchRunId": {
                                     "type": "string"
+                                  },
+                                  "fixtures": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                                    },
+                                    "additionalProperties": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string"
+                                            },
+                                            "additionalProperties": {
+                                              "$ref": "#/components/schemas/JsonValue"
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
                                   }
                                 },
                                 "additionalProperties": false
@@ -16722,7 +17042,8 @@
                               "INSTANT_EVAL_SKIPPED",
                               "SHARE_WINDOW_LIMITED",
                               "SOURCES_IGNORED",
-                              "GRANULARITY_COARSENED"
+                              "GRANULARITY_COARSENED",
+                              "SLOW_QUERY"
                             ]
                           },
                           "message": {
@@ -17353,7 +17674,7 @@
             }
           }
         },
-        "description": "Executes one read-only LangWatchQL SELECT over the analytics views and returns typed columns, rows, execution statistics and diagnostics. The query runs as a restricted database identity scoped to the projects this key can read.\n\nDiagnostics are advisory and never reject a query. An empty diagnostics list means no known issue was detected. It is not proof that the answer is the one you meant.\n\nA projection may call the app functions the schema endpoint lists (`conversation`, `llm_readable_trace`, `llm_messages`, and so on). Those are computed by the application after the query, so they are allowed only as aliased entries in the top-level SELECT list; a call in WHERE, GROUP BY, ORDER BY, a join, a subquery or a nested expression is refused, and a UNION disqualifies both of its branches even where each reads as a top-level projection. A projection may also call the eval functions, which judge a text with a model and are charged for; their key is the text itself. A run that would need more distinct conversations, traces, spans or texts than the published cap answers 422 rather than a partial result, and a run whose texts would exceed the per-query token budget answers 422 before anything is sent.\n\nA project API key, or any key that can read exactly one project, reads that project and needs none. A key that reaches several must name the projects to read in `projects`, each one it can read `analytics:view` on; without them the run is refused with `projects_required` (422). A key that reads no project is refused with `projects_unreadable` (422) when it names no project or sends \"all\"; a project it names and cannot read is `project_not_found` (404). Rows from more than one project come back flagged with the `MULTI_PROJECT_RESULT` diagnostic.\n\nSend `projects`, a list of project ids, to name the projects to read; `projectId` (one id) still works, and sending both is a 422. A project the key cannot read `analytics:view` on, a project of another organization and a project that does not exist are all refused with `project_not_found` (404), with one body that names no id. Send `sources` to bind `{dashboard_context_sources:Array(String)}` (application when absent); only a statement that reads that placeholder is kept to those origins. `{dashboard_context_projects:Array(String)}` is bound to the projects read. The answer's `params` lists every placeholder the statement declares by its SQL name with the value it ran with, plus the `period` it followed. A `SOURCES_IGNORED` diagnostic says `sources` changed nothing; `GRANULARITY_COARSENED` says the step ran coarser than asked.\n\nA statement that names no `LIMIT` is capped at 10,000 rows: that `LIMIT` is appended before the query runs. A statement whose own `LIMIT` asks for more is refused with `LIMIT_TOO_HIGH` — lower it and page the rest with `LIMIT`/`OFFSET` and an `ORDER BY`. When using `UNION`, every top-level branch must carry its own `LIMIT` clause of 10,000 rows or fewer, or the query is refused with `LIMIT_REQUIRED_PER_BRANCH`. A result whose body exceeds about 8,000,000 bytes is refused outright with `lwql_result_too_large`, never cut — select fewer columns or a smaller `LIMIT`.\n\nFailures answer with their real HTTP status (a refused query is 403, not 200) and this API's canonical error envelope — the same `code` and `meta` every other REST family publishes.",
+        "description": "Executes one read-only LangWatchQL SELECT over the analytics views and returns typed columns, rows, execution statistics and diagnostics. The query runs as a restricted database identity scoped to the projects this key can read.\n\nDiagnostics are advisory and never reject a query. An empty diagnostics list means no known issue was detected. It is not proof that the answer is the one you meant.\n\nA projection may call the app functions the schema endpoint lists (`conversation`, `llm_readable_trace`, `llm_messages`, and so on). Those are computed by the application after the query, so they are allowed only as aliased entries in the top-level SELECT list; a call in WHERE, GROUP BY, ORDER BY, a join, a subquery or a nested expression is refused, and a UNION disqualifies both of its branches even where each reads as a top-level projection. A projection may also call the eval functions, which judge a text with a model and are charged for; their key is the text itself. A run that would need more distinct conversations, traces, spans or texts than the published cap answers 422 rather than a partial result, and a run whose texts would exceed the per-query token budget answers 422 before anything is sent.\n\nA project API key, or any key that can read exactly one project, reads that project and needs none. A key that reaches several must name the projects to read in `projects`, each one it can read `analytics:view` on; without them the run is refused with `projects_required` (422). A key that reads no project is refused with `projects_unreadable` (422) when it names no project or sends \"all\"; a project it names and cannot read is `project_not_found` (404). Rows from more than one project come back flagged with the `MULTI_PROJECT_RESULT` diagnostic.\n\nSend `projects`, a list of project ids, to name the projects to read; `projectId` (one id) still works, and sending both is a 422. A project the key cannot read `analytics:view` on, a project of another organization and a project that does not exist are all refused with `project_not_found` (404), with one body that names no id. Send `sources` to bind `{dashboard_context_sources:Array(String)}` (application when absent); only a statement that reads that placeholder is kept to those origins. `{dashboard_context_projects:Array(String)}` is bound to the projects read. The answer's `params` lists every placeholder the statement declares by its SQL name with the value it ran with, plus the `period` it followed. A `SOURCES_IGNORED` diagnostic says `sources` changed nothing; `GRANULARITY_COARSENED` says the step ran coarser than asked. A `SLOW_QUERY` diagnostic says the database spent 5 s or more on the run, or it read a third of a row or byte limit; its message names what it read, the likely heavy part of the statement and the fixes, and its `meta` carries the numbers and the `tips`.\n\nA statement that names no `LIMIT` is capped at 10,000 rows: that `LIMIT` is appended before the query runs. A statement whose own `LIMIT` asks for more is refused with `LIMIT_TOO_HIGH` — lower it and page the rest with `LIMIT`/`OFFSET` and an `ORDER BY`. When using `UNION`, every top-level branch must carry its own `LIMIT` clause of 10,000 rows or fewer, or the query is refused with `LIMIT_REQUIRED_PER_BRANCH`. A result whose body exceeds about 8,000,000 bytes is refused outright with `lwql_result_too_large`, never cut — select fewer columns or a smaller `LIMIT`.\n\nFailures answer with their real HTTP status (a refused query is 403, not 200) and this API's canonical error envelope — the same `code` and `meta` every other REST family publishes.",
         "summary": "Run a LangWatchQL query",
         "tags": [
           "Query"
@@ -17751,7 +18072,11 @@
                                           "opsRead:view",
                                           "opsCopy:create",
                                           "opsSuspend:create",
-                                          "opsBanDomain:create"
+                                          "opsBanDomain:create",
+                                          "opsFeatureFlag:update",
+                                          "traces:delete",
+                                          "opsPlusDomain:manage",
+                                          "models:call"
                                         ]
                                       }
                                     ]
@@ -17987,7 +18312,11 @@
                                     "opsRead:view",
                                     "opsCopy:create",
                                     "opsSuspend:create",
-                                    "opsBanDomain:create"
+                                    "opsBanDomain:create",
+                                    "opsFeatureFlag:update",
+                                    "traces:delete",
+                                    "opsPlusDomain:manage",
+                                    "models:call"
                                   ]
                                 }
                               ]
@@ -18623,7 +18952,11 @@
                                                   "opsRead:view",
                                                   "opsCopy:create",
                                                   "opsSuspend:create",
-                                                  "opsBanDomain:create"
+                                                  "opsBanDomain:create",
+                                                  "opsFeatureFlag:update",
+                                                  "traces:delete",
+                                                  "opsPlusDomain:manage",
+                                                  "models:call"
                                                 ]
                                               }
                                             ]
@@ -18859,7 +19192,11 @@
                                             "opsRead:view",
                                             "opsCopy:create",
                                             "opsSuspend:create",
-                                            "opsBanDomain:create"
+                                            "opsBanDomain:create",
+                                            "opsFeatureFlag:update",
+                                            "traces:delete",
+                                            "opsPlusDomain:manage",
+                                            "models:call"
                                           ]
                                         }
                                       ]
@@ -19316,7 +19653,11 @@
                                         "opsRead:view",
                                         "opsCopy:create",
                                         "opsSuspend:create",
-                                        "opsBanDomain:create"
+                                        "opsBanDomain:create",
+                                        "opsFeatureFlag:update",
+                                        "traces:delete",
+                                        "opsPlusDomain:manage",
+                                        "models:call"
                                       ]
                                     }
                                   ]
@@ -59487,6 +59828,61 @@
                             ]
                           },
                           "config": {},
+                          "provider_credential": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "anthropic",
+                                      "openai",
+                                      "gemini",
+                                      "openrouter",
+                                      "azure-openai",
+                                      "bedrock",
+                                      "anthropic-compatible",
+                                      "openai-compatible"
+                                    ]
+                                  },
+                                  "base_url": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "models": {
+                                    "anyOf": [
+                                      {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "updated_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "base_url",
+                                  "models",
+                                  "updated_at"
+                                ],
+                                "additionalProperties": false,
+                                "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "revision": {
                             "type": "string"
                           },
@@ -59555,6 +59951,7 @@
                           "routing_policy_id",
                           "routing_mode",
                           "config",
+                          "provider_credential",
                           "revision",
                           "created_at",
                           "updated_at",
@@ -60074,6 +60471,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -60142,6 +60594,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -60895,6 +61348,13 @@
                             }
                           }
                         }
+                      },
+                      "traceContent": {
+                        "type": "string",
+                        "enum": [
+                          "content",
+                          "structural"
+                        ]
                       }
                     }
                   },
@@ -60925,6 +61385,291 @@
                   "purpose": {
                     "type": "string",
                     "const": "user"
+                  },
+                  "provider_credential": {
+                    "description": "The key's own provider credential. The key then routes only to it, never to the project, team or organization providers. Write-only: reads show its kind, base URL and models.",
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "anthropic"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "api_key"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "openai"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "api_key"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "gemini"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "api_key"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "openrouter"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "api_key"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "azure-openai"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "endpoint": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "api_version": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "api_gateway_base_url": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "api_key",
+                          "endpoint",
+                          "api_version"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "bedrock"
+                          },
+                          "region": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "access_key_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "secret_access_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "session_token": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "region",
+                          "access_key_id",
+                          "secret_access_key"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "anthropic-compatible"
+                          },
+                          "base_url": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "base_url"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "openai-compatible"
+                          },
+                          "base_url": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "api_key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "models": {
+                            "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                            "minItems": 1,
+                            "maxItems": 256,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "base_url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -61054,6 +61799,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -61122,6 +61922,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -61613,6 +62414,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -61681,6 +62537,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -62311,6 +63168,13 @@
                             }
                           }
                         }
+                      },
+                      "traceContent": {
+                        "type": "string",
+                        "enum": [
+                          "content",
+                          "structural"
+                        ]
                       }
                     }
                   },
@@ -62337,6 +63201,298 @@
                       "type": "string",
                       "maxLength": 500
                     }
+                  },
+                  "provider_credential": {
+                    "description": "Omit to keep the key's own provider credential; send one to replace it in place (same key, budget and spend); send null to clear it.",
+                    "anyOf": [
+                      {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "anthropic"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "api_key"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "openai"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "api_key"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "gemini"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "api_key"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "openrouter"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "api_key"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "azure-openai"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "endpoint": {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              "api_version": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "api_gateway_base_url": {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "api_key",
+                              "endpoint",
+                              "api_version"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "bedrock"
+                              },
+                              "region": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "access_key_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "secret_access_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "session_token": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "region",
+                              "access_key_id",
+                              "secret_access_key"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "anthropic-compatible"
+                              },
+                              "base_url": {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "base_url"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "openai-compatible"
+                              },
+                              "base_url": {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              "api_key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "models": {
+                                "description": "Models this credential serves. They become the key's allowed models when its config names none.",
+                                "minItems": 1,
+                                "maxItems": 256,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "base_url"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 }
               }
@@ -62918,6 +64074,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -62986,6 +64197,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -63495,6 +64707,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -63563,6 +64830,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -64073,6 +65341,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -64141,6 +65464,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -64635,6 +65959,61 @@
                           ]
                         },
                         "config": {},
+                        "provider_credential": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "anthropic",
+                                    "openai",
+                                    "gemini",
+                                    "openrouter",
+                                    "azure-openai",
+                                    "bedrock",
+                                    "anthropic-compatible",
+                                    "openai-compatible"
+                                  ]
+                                },
+                                "base_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "models": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "updated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "base_url",
+                                "models",
+                                "updated_at"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The key's own provider credential, when it has one. The secret is write-only and never returned."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "revision": {
                           "type": "string"
                         },
@@ -64703,6 +66082,7 @@
                         "routing_policy_id",
                         "routing_mode",
                         "config",
+                        "provider_credential",
                         "revision",
                         "created_at",
                         "updated_at",
@@ -106030,6 +107410,11 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                       }
                     },
                     "required": [
@@ -106402,6 +107787,11 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                       }
                     },
                     "required": [
@@ -107016,6 +108406,11 @@
                               }
                             ]
                           },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
                           "name": {
                             "type": "string"
                           }
@@ -107026,6 +108421,7 @@
                           "enabled",
                           "customKeys",
                           "deploymentMapping",
+                          "updatedAt",
                           "name"
                         ],
                         "additionalProperties": false
@@ -107396,6 +108792,11 @@
                         }
                       ]
                     },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
                     "name": {
                       "type": "string"
                     }
@@ -107406,6 +108807,7 @@
                     "enabled",
                     "customKeys",
                     "deploymentMapping",
+                    "updatedAt",
                     "name"
                   ],
                   "additionalProperties": false
@@ -110140,6 +111542,7 @@
                               "reach_connect_host",
                               "reach_gateway_host",
                               "gateway_control_plane",
+                              "sign_up_screening_keys",
                               "storage",
                               "email",
                               "model_providers",
@@ -110374,6 +111777,7 @@
                               "reach_connect_host",
                               "reach_gateway_host",
                               "gateway_control_plane",
+                              "sign_up_screening_keys",
                               "storage",
                               "email",
                               "model_providers",
@@ -110531,6 +111935,7 @@
                         "reach_connect_host",
                         "reach_gateway_host",
                         "gateway_control_plane",
+                        "sign_up_screening_keys",
                         "storage",
                         "email",
                         "model_providers",
@@ -121482,14 +122887,43 @@
                             "defaultValue": {
                               "anyOf": [
                                 {
-                                  "type": "string",
-                                  "maxLength": 4096
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
                                 },
                                 {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    },
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "$ref": "#/components/schemas/JsonValue"
+                                        }
+                                      }
+                                    }
+                                  ]
                                 }
                               ]
                             },
@@ -121713,14 +123147,43 @@
                           "defaultValue": {
                             "anyOf": [
                               {
-                                "type": "string",
-                                "maxLength": 4096
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 4096
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
                               },
                               {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    }
+                                  }
+                                ]
                               }
                             ]
                           },
@@ -121941,14 +123404,43 @@
                         "defaultValue": {
                           "anyOf": [
                             {
-                              "type": "string",
-                              "maxLength": 4096
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 4096
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
                             },
                             {
-                              "type": "number"
-                            },
-                            {
-                              "type": "boolean"
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "$ref": "#/components/schemas/JsonValue"
+                                  }
+                                },
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                }
+                              ]
                             }
                           ]
                         },
@@ -122210,14 +123702,43 @@
                           "defaultValue": {
                             "anyOf": [
                               {
-                                "type": "string",
-                                "maxLength": 4096
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 4096
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
                               },
                               {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    }
+                                  }
+                                ]
                               }
                             ]
                           },
@@ -122469,14 +123990,43 @@
                           "defaultValue": {
                             "anyOf": [
                               {
-                                "type": "string",
-                                "maxLength": 4096
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 4096
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
                               },
                               {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    }
+                                  }
+                                ]
                               }
                             ]
                           },
@@ -122699,14 +124249,43 @@
                         "defaultValue": {
                           "anyOf": [
                             {
-                              "type": "string",
-                              "maxLength": 4096
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 4096
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
                             },
                             {
-                              "type": "number"
-                            },
-                            {
-                              "type": "boolean"
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "$ref": "#/components/schemas/JsonValue"
+                                  }
+                                },
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                }
+                              ]
                             }
                           ]
                         },
@@ -122937,14 +124516,43 @@
                           "defaultValue": {
                             "anyOf": [
                               {
-                                "type": "string",
-                                "maxLength": 4096
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 4096
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
                               },
                               {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    }
+                                  }
+                                ]
                               }
                             ]
                           },
@@ -123167,14 +124775,43 @@
                         "defaultValue": {
                           "anyOf": [
                             {
-                              "type": "string",
-                              "maxLength": 4096
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 4096
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
                             },
                             {
-                              "type": "number"
-                            },
-                            {
-                              "type": "boolean"
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "$ref": "#/components/schemas/JsonValue"
+                                  }
+                                },
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                }
+                              ]
                             }
                           ]
                         },
@@ -123685,14 +125322,43 @@
                               "defaultValue": {
                                 "anyOf": [
                                   {
-                                    "type": "string",
-                                    "maxLength": 4096
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
                                   },
                                   {
-                                    "type": "number"
-                                  },
-                                  {
-                                    "type": "boolean"
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "$ref": "#/components/schemas/JsonValue"
+                                        }
+                                      },
+                                      {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      }
+                                    ]
                                   }
                                 ]
                               },
@@ -125373,14 +127039,43 @@
                                 "additionalProperties": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string"
+                                            },
+                                            "additionalProperties": {
+                                              "$ref": "#/components/schemas/JsonValue"
+                                            }
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 }
@@ -126975,6 +128670,149 @@
                       "scenarioId",
                       "scenarioRunId",
                       "toolCallId"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "SCENARIO_HOOKS_RECORDED"
+                      },
+                      "timestamp": {
+                        "type": "number"
+                      },
+                      "rawEvent": {},
+                      "batchRunId": {
+                        "type": "string"
+                      },
+                      "scenarioId": {
+                        "type": "string"
+                      },
+                      "scenarioRunId": {
+                        "type": "string"
+                      },
+                      "scenarioSetId": {
+                        "default": "default",
+                        "type": "string"
+                      },
+                      "hooks": {
+                        "type": "object",
+                        "properties": {
+                          "setup": {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "ok",
+                                  "failed",
+                                  "timed_out",
+                                  "skipped",
+                                  "not_run"
+                                ]
+                              },
+                              "durationMs": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "traceId": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              "returned": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              "stateTooLarge": {
+                                "type": "boolean"
+                              },
+                              "returnedTooLarge": {
+                                "type": "boolean"
+                              },
+                              "error": {
+                                "type": "string"
+                              },
+                              "refused": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "durationMs"
+                            ]
+                          },
+                          "teardown": {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "ok",
+                                  "failed",
+                                  "timed_out",
+                                  "skipped",
+                                  "not_run"
+                                ]
+                              },
+                              "durationMs": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "traceId": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              "returned": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              "stateTooLarge": {
+                                "type": "boolean"
+                              },
+                              "returnedTooLarge": {
+                                "type": "boolean"
+                              },
+                              "error": {
+                                "type": "string"
+                              },
+                              "refused": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "durationMs"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "timestamp",
+                      "batchRunId",
+                      "scenarioId",
+                      "scenarioRunId",
+                      "hooks"
                     ]
                   }
                 ]
@@ -131723,7 +133561,9 @@
                         "org:support",
                         "account:suspend",
                         "signup:ban-domain",
-                        "ops:lease"
+                        "ops:lease",
+                        "platform:feature-flag-rule",
+                        "signup:allow-plus-domain"
                       ]
                     }
                   },
@@ -131786,10 +133626,56 @@
                       "maxLength": 257
                     }
                   },
+                  "plusAddressDomains": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 257
+                    }
+                  },
+                  "plusAddressChange": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "remove"
+                    ]
+                  },
                   "leaseMinutes": {
                     "type": "integer",
                     "minimum": 60,
                     "maximum": 480
+                  },
+                  "featureFlagRule": {
+                    "type": "object",
+                    "properties": {
+                      "flagKey": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "organizationIds": {
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      }
+                    },
+                    "required": [
+                      "flagKey",
+                      "enabled",
+                      "organizationIds"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -131929,7 +133815,9 @@
                           "org:support",
                           "account:suspend",
                           "signup:ban-domain",
-                          "ops:lease"
+                          "ops:lease",
+                          "platform:feature-flag-rule",
+                          "signup:allow-plus-domain"
                         ]
                       }
                     },
@@ -132903,6 +134791,24 @@
                                             "properties": {
                                               "kind": {
                                                 "type": "string",
+                                                "const": "screening"
+                                              },
+                                              "screeningId": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "screeningId"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
                                                 "const": "agent"
                                               },
                                               "operatorUserId": {
@@ -133384,6 +135290,256 @@
           ],
           "permissions": [
             "opsBanDomain:create"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "domains": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 257
+                    }
+                  }
+                },
+                "required": [
+                  "domains"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff-access/ops/feature-flag-rules": {
+      "post": {
+        "operationId": "setStaffAccessFeatureFlagRule",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "flagKey": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "organizationIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "rulesBefore": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "rulesAfter": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "flagKey",
+                    "enabled",
+                    "organizationIds",
+                    "rulesBefore",
+                    "rulesAfter"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsFeatureFlag:update"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "flagKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "organizationIds": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                },
+                "required": [
+                  "flagKey",
+                  "enabled",
+                  "organizationIds"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff-access/ops/plus-address-domains": {
+      "post": {
+        "operationId": "allowStaffAccessPlusAddressDomains",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "change": {
+                      "type": "string",
+                      "enum": [
+                        "allow",
+                        "remove"
+                      ]
+                    },
+                    "changed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "unchanged": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "change",
+                    "changed",
+                    "unchanged"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsPlusDomain:manage"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "domains": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 257
+                    }
+                  }
+                },
+                "required": [
+                  "domains"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeStaffAccessPlusAddressDomains",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "change": {
+                      "type": "string",
+                      "enum": [
+                        "allow",
+                        "remove"
+                      ]
+                    },
+                    "changed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "unchanged": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "change",
+                    "changed",
+                    "unchanged"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsPlusDomain:manage"
           ]
         },
         "requestBody": {
@@ -134474,14 +136630,43 @@
                               "additionalProperties": {
                                 "anyOf": [
                                   {
-                                    "type": "string",
-                                    "maxLength": 4096
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
                                   },
                                   {
-                                    "type": "number"
-                                  },
-                                  {
-                                    "type": "boolean"
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "$ref": "#/components/schemas/JsonValue"
+                                        }
+                                      },
+                                      {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      }
+                                    ]
                                   }
                                 ]
                               }
@@ -134871,14 +137056,43 @@
                                 "additionalProperties": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string"
+                                            },
+                                            "additionalProperties": {
+                                              "$ref": "#/components/schemas/JsonValue"
+                                            }
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 }
@@ -135135,14 +137349,43 @@
                               "additionalProperties": {
                                 "anyOf": [
                                   {
-                                    "type": "string",
-                                    "maxLength": 4096
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
                                   },
                                   {
-                                    "type": "number"
-                                  },
-                                  {
-                                    "type": "boolean"
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "$ref": "#/components/schemas/JsonValue"
+                                        }
+                                      },
+                                      {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      }
+                                    ]
                                   }
                                 ]
                               }
@@ -135344,14 +137587,43 @@
                     "additionalProperties": {
                       "anyOf": [
                         {
-                          "type": "string",
-                          "maxLength": 4096
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 4096
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
                         },
                         {
-                          "type": "number"
-                        },
-                        {
-                          "type": "boolean"
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "$ref": "#/components/schemas/JsonValue"
+                              }
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "$ref": "#/components/schemas/JsonValue"
+                                }
+                              }
+                            }
+                          ]
                         }
                       ]
                     }
@@ -135553,14 +137825,43 @@
                             "additionalProperties": {
                               "anyOf": [
                                 {
-                                  "type": "string",
-                                  "maxLength": 4096
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
                                 },
                                 {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    },
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "$ref": "#/components/schemas/JsonValue"
+                                        }
+                                      }
+                                    }
+                                  ]
                                 }
                               ]
                             }
@@ -136055,14 +138356,43 @@
                                 "additionalProperties": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string"
+                                            },
+                                            "additionalProperties": {
+                                              "$ref": "#/components/schemas/JsonValue"
+                                            }
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 }
@@ -136184,14 +138514,43 @@
                     "additionalProperties": {
                       "anyOf": [
                         {
-                          "type": "string",
-                          "maxLength": 4096
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 4096
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
                         },
                         {
-                          "type": "number"
-                        },
-                        {
-                          "type": "boolean"
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "$ref": "#/components/schemas/JsonValue"
+                              }
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "$ref": "#/components/schemas/JsonValue"
+                                }
+                              }
+                            }
+                          ]
                         }
                       ]
                     }
@@ -138077,14 +140436,43 @@
                                 "additionalProperties": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string"
+                                            },
+                                            "additionalProperties": {
+                                              "$ref": "#/components/schemas/JsonValue"
+                                            }
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 }
@@ -138304,14 +140692,43 @@
                           "additionalProperties": {
                             "anyOf": [
                               {
-                                "type": "string",
-                                "maxLength": 4096
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 4096
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
                               },
                               {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    }
+                                  }
+                                ]
                               }
                             ]
                           }
@@ -138410,14 +140827,43 @@
                     "additionalProperties": {
                       "anyOf": [
                         {
-                          "type": "string",
-                          "maxLength": 4096
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 4096
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
                         },
                         {
-                          "type": "number"
-                        },
-                        {
-                          "type": "boolean"
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "$ref": "#/components/schemas/JsonValue"
+                              }
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "$ref": "#/components/schemas/JsonValue"
+                                }
+                              }
+                            }
+                          ]
                         }
                       ]
                     }
@@ -138638,14 +141084,43 @@
                               "additionalProperties": {
                                 "anyOf": [
                                   {
-                                    "type": "string",
-                                    "maxLength": 4096
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 4096
+                                      },
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
                                   },
                                   {
-                                    "type": "number"
-                                  },
-                                  {
-                                    "type": "boolean"
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "$ref": "#/components/schemas/JsonValue"
+                                        }
+                                      },
+                                      {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      }
+                                    ]
                                   }
                                 ]
                               }
@@ -138936,14 +141411,43 @@
                             "additionalProperties": {
                               "anyOf": [
                                 {
-                                  "type": "string",
-                                  "maxLength": 4096
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
                                 },
                                 {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    },
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "$ref": "#/components/schemas/JsonValue"
+                                        }
+                                      }
+                                    }
+                                  ]
                                 }
                               ]
                             }
@@ -139197,14 +141701,43 @@
                           "additionalProperties": {
                             "anyOf": [
                               {
-                                "type": "string",
-                                "maxLength": 4096
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 4096
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
                               },
                               {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    }
+                                  }
+                                ]
                               }
                             ]
                           }
@@ -139448,14 +141981,43 @@
                             "additionalProperties": {
                               "anyOf": [
                                 {
-                                  "type": "string",
-                                  "maxLength": 4096
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
                                 },
                                 {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    },
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "$ref": "#/components/schemas/JsonValue"
+                                        }
+                                      }
+                                    }
+                                  ]
                                 }
                               ]
                             }
@@ -139763,14 +142325,43 @@
                             "additionalProperties": {
                               "anyOf": [
                                 {
-                                  "type": "string",
-                                  "maxLength": 4096
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
                                 },
                                 {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    },
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "$ref": "#/components/schemas/JsonValue"
+                                        }
+                                      }
+                                    }
+                                  ]
                                 }
                               ]
                             }
@@ -140026,14 +142617,43 @@
                           "additionalProperties": {
                             "anyOf": [
                               {
-                                "type": "string",
-                                "maxLength": 4096
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 4096
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
                               },
                               {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    }
+                                  }
+                                ]
                               }
                             ]
                           }
@@ -140374,14 +142994,43 @@
                             "additionalProperties": {
                               "anyOf": [
                                 {
-                                  "type": "string",
-                                  "maxLength": 4096
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 4096
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
                                 },
                                 {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    },
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "$ref": "#/components/schemas/JsonValue"
+                                        }
+                                      }
+                                    }
+                                  ]
                                 }
                               ]
                             }
@@ -140627,14 +143276,43 @@
                                 "additionalProperties": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string"
+                                            },
+                                            "additionalProperties": {
+                                              "$ref": "#/components/schemas/JsonValue"
+                                            }
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 }
@@ -140816,14 +143494,43 @@
                           "additionalProperties": {
                             "anyOf": [
                               {
-                                "type": "string",
-                                "maxLength": 4096
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 4096
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
                               },
                               {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "$ref": "#/components/schemas/JsonValue"
+                                      }
+                                    }
+                                  }
+                                ]
                               }
                             ]
                           }
@@ -140899,14 +143606,43 @@
                     "additionalProperties": {
                       "anyOf": [
                         {
-                          "type": "string",
-                          "maxLength": 4096
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 4096
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
                         },
                         {
-                          "type": "number"
-                        },
-                        {
-                          "type": "boolean"
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "$ref": "#/components/schemas/JsonValue"
+                              }
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "$ref": "#/components/schemas/JsonValue"
+                                }
+                              }
+                            }
+                          ]
                         }
                       ]
                     }

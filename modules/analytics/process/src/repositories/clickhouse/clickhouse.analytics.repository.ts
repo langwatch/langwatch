@@ -11,6 +11,7 @@ import type { Authorization } from "@langwatch/authorization";
 import {
   AuthorizedClickHouse,
   type ClickHouseQueryClient,
+  keepingArchivedTraces,
   tenantScopeKey,
 } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
@@ -33,7 +34,10 @@ import {
   buildTopDocumentsQuery,
   type TimeseriesQueryInput,
 } from "./clickhouse.aggregation-builder.mapper.ts";
-import { pickAnalyticsTable } from "./clickhouse.analytics-route-table.mapper.ts";
+import {
+  keepsArchivedTraces,
+  pickAnalyticsTable,
+} from "./clickhouse.analytics-route-table.mapper.ts";
 import { buildEvalRollupTimeseriesQuery } from "./clickhouse.eval-rollup-timeseries-query.mapper.ts";
 import { buildEvalSlimTimeseriesQuery } from "./clickhouse.eval-slim-timeseries-query.mapper.ts";
 import { translatingQueryFailures } from "./clickhouse.query-error-translation.mapper.ts";
@@ -148,10 +152,14 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       spanAnalyticsFloor: query.spanAnalyticsFloor ?? null,
     };
     const built = build(builderInput);
+    // Cost and token sums keep an archived trace's cost in every chart (ADR-217 §4).
+    const statement = keepsArchivedTraces(query.input)
+      ? keepingArchivedTraces(built.sql)
+      : built.sql;
 
     try {
       const response = await client.query({
-        query: built.sql,
+        query: statement,
         query_params: built.params,
         format: "JSONEachRow",
         clickhouse_settings: {

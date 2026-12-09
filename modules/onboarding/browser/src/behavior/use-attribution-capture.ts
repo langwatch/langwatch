@@ -1,28 +1,13 @@
 /**
  * First-touch attribution capture, the WRITE half of `./attribution`. Mounted at the
- * application's outermost provider position so it runs on every landing URL — the
- * unauthenticated ones included — before any navigation can drop the query string.
+ * application's outermost provider position and run during its first render, before any child
+ * renders or runs an effect, so a redirect can never drop the landing URL's query first.
  */
 
-import { useEffect } from "react";
+import { useState } from "react";
 
-import {
-  type AttributionField,
-  readUrlAttribution,
-  sanitizeReferrer,
-  setAttributionIfAbsent,
-} from "./attribution.ts";
+import { captureFirstTouch } from "./attribution.ts";
 
 export function useAttributionCapture(): void {
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const fromUrl = readUrlAttribution(window.location.search);
-    for (const [field, value] of Object.entries(fromUrl) as [AttributionField, string][]) {
-      setAttributionIfAbsent(field, value);
-    }
-
-    const referrer = document.referrer ? sanitizeReferrer(document.referrer) : null;
-    if (referrer) setAttributionIfAbsent("referrer", referrer);
-  }, []);
+  useState(captureFirstTouch);
 }

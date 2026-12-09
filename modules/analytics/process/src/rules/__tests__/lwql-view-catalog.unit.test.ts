@@ -56,7 +56,7 @@ type CatalogColumn = (typeof LWQL_VIEW_CATALOG)[number]["columns"][number];
 function unqualifiedSources(column: CatalogColumn): string[] {
   // Strip the qualified references, then look for a bare name in what
   // is left: what remains would resolve against the projection.
-  const bare = expressionOf(column).replaceAll(/SRC\.`[^`]+`/g, "");
+  const bare = expressionOf(column).replaceAll(/(?:SRC|JOINED)\.`[^`]+`/g, "");
   return column.sourceColumns.filter((source) => bare.includes(source));
 }
 

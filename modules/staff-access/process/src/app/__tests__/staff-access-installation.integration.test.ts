@@ -32,6 +32,7 @@ import { PromptApi } from "@langwatch/prompt-contract";
 import { ScenarioApi } from "@langwatch/scenario-contract";
 import { StaffAccessApi } from "@langwatch/staff-access-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { TopicApi } from "@langwatch/topic-contract";
 import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
@@ -84,6 +85,7 @@ async function boot(role: "api" | "worker") {
       testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({ token: DataRetentionApi, instance: createApiFixture<DataRetentionApi>() }),
       testPeer({ token: ExperimentApi, instance: createApiFixture<ExperimentApi>() }),
+      testPeer({ token: TopicApi, instance: createApiFixture<TopicApi>() }),
       testPeer({ token: EvaluatorApi, instance: createApiFixture<EvaluatorApi>() }),
       testPeer({ token: PromptApi, instance: createApiFixture<PromptApi>() }),
       testPeer({ token: DatasetApi, instance: createApiFixture<DatasetApi>() }),
