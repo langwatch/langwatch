@@ -44,7 +44,7 @@ export function linesToPost({
 /** Whether the card is shown in the channel now. */
 export const isShown = (state: SignUpCardState): boolean => state.announcement === "card";
 
-/** What an erased card's lane may have left in Slack: a post to search for, and messages it failed to remove. */
+/** What an erased card's lane may have left in Slack: a post to find, and messages not removed. */
 export type ErasedPost = Readonly<{
   search: Readonly<{ messageKey: string; postingSince: number }> | null;
   leftovers: readonly Readonly<{ channel: string; ts: string }>[];
