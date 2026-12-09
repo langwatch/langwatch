@@ -27,7 +27,7 @@ Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 | `pages/dashboards/index`                          | `/dashboards` (route table)                              | –      | –     | –                | –     |
 | `pages/dashboards/templates`                      | `/dashboards/templates` (route table)                    | –      | –     | –                | –     |
 | `pages/dashboards/curated/[templateId]`           | `/dashboards/curated/:templateId` (route table)          | –      | –     | –                | –     |
-| `pages/dashboards/[dashboardId]`                  | `/dashboards/:dashboardId` (route table)                 | –      | –     | –                | –     |
+| `pages/dashboards/[dashboardId]`                  | `/governance/dashboards/:dashboardId` (route table)      | –      | –     | –                | –     |
 
 A URL marked (route table) is joined from `apps/ui/src/shell/ui-route-table.ts`; the screen declares no `path`.
 
