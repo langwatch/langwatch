@@ -72,8 +72,8 @@ export abstract class SignUpCardRepository {
     cardKey: string;
     refs: readonly { channel: string; ts: string }[];
   }): Promise<void>;
-  /** Forgets a tombstone's crashed post once it is deleted or found absent. */
-  abstract clearErasedPost(input: { cardKey: string }): Promise<void>;
+  /** Forgets what a run `handled` of a tombstone's erased post; anything added since stays. */
+  abstract clearErasedPost(input: { cardKey: string; handled: ErasedPost }): Promise<void>;
   /** Forgets an unsent event once it went out. */
   abstract clearUnsent(input: { cardKey: string; eventKey: string }): Promise<void>;
   /** The card, or none. */

@@ -1,7 +1,12 @@
 import type { SignUpCardEventRecordedData } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
-import { erasedPostsOf } from "../../rules/sign-up-card-notice.rules.ts";
+import {
+  type ErasedPost,
+  erasedPostsAfter,
+  erasedPostsOf,
+  withLeftovers,
+} from "../../rules/sign-up-card-notice.rules.ts";
 import { scrubAccount } from "../../rules/sign-up-card-scrub.rules.ts";
 import type { SignUpCardDetails, SignUpCardState } from "../../rules/sign-up-card-state.rules.ts";
 import {
@@ -134,20 +139,16 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     refs: readonly { channel: string; ts: string }[];
   }): Promise<void> {
     const row = this.rows.get(cardKey);
-    if (!row?.erased) return;
-    const kept = row.erasedPost;
-    this.rows.set(cardKey, {
-      ...row,
-      erasedPost: {
-        search: kept?.search ?? null,
-        leftovers: [...(kept?.leftovers ?? []), ...refs],
-      },
-    });
+    if (row?.erased) {
+      this.rows.set(cardKey, { ...row, erasedPost: withLeftovers({ kept: row.erasedPost, refs }) });
+    }
   }
 
-  async clearErasedPost({ cardKey }: { cardKey: string }): Promise<void> {
+  async clearErasedPost({ cardKey, handled }: { cardKey: string; handled: ErasedPost }): Promise<void> {
     const row = this.rows.get(cardKey);
-    if (row) this.rows.set(cardKey, { ...row, erasedPost: null });
+    if (!row) return;
+    const [left] = erasedPostsAfter({ kept: row.erasedPost, handled });
+    this.rows.set(cardKey, { ...row, erasedPost: left ?? null });
   }
 
   async clearUnsent({ cardKey, eventKey }: { cardKey: string; eventKey: string }): Promise<void> {

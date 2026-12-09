@@ -78,6 +78,41 @@ describe("SignUpCardService erasure and Slack", () => {
     expect(world.channel.posted).toEqual([]);
   });
 
+  /** The erased card's row, with Slack messages a lane left on it to remove. */
+  const leftBehind = async (refs: { channel: string; ts: string }[]) => {
+    await world.service.eraseForPerson({ userId: null, email: JORDAN });
+    const [row] = [...world.cards.rows.values()].filter((one) => one.erased && one.email === "");
+    await world.cards.keepLeftovers({ cardKey: row!.cardKey, refs });
+    return row!.cardKey;
+  };
+  const erasedPostOf = (cardKey: string) => world.cards.rows.get(cardKey)?.erasedPost;
+
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
+  it("keeps a message another run left while this run removed the earlier ones", async () => {
+    await world.happen(allowed);
+    const [posted] = world.channel.posted;
+    const later = { channel: "C_SIGNUPS", ts: "9.000" };
+    const cardKey = await leftBehind([{ channel: "C_SIGNUPS", ts: posted!.ts }]);
+    world.channel.afterNextRemove = () => world.cards.keepLeftovers({ cardKey, refs: [later] });
+    await world.replayLast();
+    expect(world.channel.posted).toEqual([]);
+    expect(erasedPostOf(cardKey)).toEqual({ search: null, leftovers: [later] });
+  });
+
+  /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
+  it("keeps a message whose removal failed, and forgets the ones removed", async () => {
+    await world.happen(allowed);
+    const [posted] = world.channel.posted;
+    const stuck = { channel: "C_SIGNUPS", ts: "8.000" };
+    const cardKey = await leftBehind([stuck, { channel: "C_SIGNUPS", ts: posted!.ts }]);
+    world.channel.failNextRemove = true;
+    await expect(world.replayLast()).rejects.toThrow("not removed");
+    expect(world.channel.posted).toEqual([]);
+    expect(erasedPostOf(cardKey)).toEqual({ search: null, leftovers: [stuck] });
+    await world.replayLast();
+    expect(erasedPostOf(cardKey)).toBeNull();
+  });
+
   /** @scenario "Erasing a person tombstones their card, and cards are swept with the attempts" */
   it("keys the Slack message with its own random key, never the card key in the event log", async () => {
     await world.happen(allowed);

@@ -33,6 +33,8 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   failNextPost = false;
   /** Set, the next removal fails once. */
   failNextRemove = false;
+  /** Set, it runs once right after the next removal lands. */
+  afterNextRemove: (() => Promise<void>) | null = null;
   #ts = 0;
 
   private constructor(
@@ -96,6 +98,9 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
     for (const posted of this.posted) {
       posted.lines = posted.lines.filter((line) => line.ts !== ref.ts);
     }
+    const after = this.afterNextRemove;
+    this.afterNextRemove = null;
+    await after?.();
   }
 
   /** Every thread line key `removeLines` was asked to delete, in order. */

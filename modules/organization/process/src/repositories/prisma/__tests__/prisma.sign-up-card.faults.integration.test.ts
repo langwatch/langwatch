@@ -205,7 +205,17 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
       search: null,
       leftovers: [first, second],
     });
-    await plain().clearErasedPost({ cardKey: cardKey! });
+    // A run that handled the first, while another run keeps a third: the second and third stay.
+    const third = { channel: "C0SIGNUPS", ts: "3.000" };
+    await Promise.all([
+      plain().clearErasedPost({ cardKey: cardKey!, handled: { search: null, leftovers: [first] } }),
+      plain().keepLeftovers({ cardKey: cardKey!, refs: [third] }),
+    ]);
+    const kept = (await plain().findCard({ cardKey: cardKey! }))[0]?.erasedPost;
+    expect(kept?.search).toBeNull();
+    expect(kept?.leftovers).toHaveLength(2);
+    expect(kept?.leftovers).toEqual(expect.arrayContaining([second, third]));
+    await plain().clearErasedPost({ cardKey: cardKey!, handled: kept! });
     expect((await plain().findCard({ cardKey: cardKey! }))[0]?.erasedPost).toBeNull();
   });
 });

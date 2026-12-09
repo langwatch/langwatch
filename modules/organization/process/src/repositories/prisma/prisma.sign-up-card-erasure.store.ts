@@ -7,7 +7,7 @@ import type { SignUpCardEventRecordedData } from "@langwatch/organization-contra
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
-import { erasedPostsOf } from "../../rules/sign-up-card-notice.rules.ts";
+import { type ErasedPost, erasedPostsOf } from "../../rules/sign-up-card-notice.rules.ts";
 import { scrubAccount, type ScrubOutcome } from "../../rules/sign-up-card-scrub.rules.ts";
 import { signUpCardStateSchema } from "../../rules/sign-up-card-state.rules.ts";
 import { addressMarkerOf, erasedInboxOf } from "../../rules/sign-up-card.rules.ts";
@@ -181,28 +181,28 @@ export async function eraseCards({
   return { erased: cards.length, scrubbedCardKeys };
 }
 
-/** Keeps on a tombstone the Slack messages its lane failed to remove, for the retry. */
-export async function keepErasedLeftovers({
-  prisma,
+/**
+ * Changes a tombstone's erased post: messages its lane failed to remove kept for the retry, or
+ * what a run handled forgotten. Inside the caller's serializable transaction, so two runs never
+ * lose each other's change.
+ */
+export async function changeErasedPost({
+  transaction,
   cardKey,
-  refs,
+  change,
 }: {
-  prisma: Transaction;
+  transaction: Transaction;
   cardKey: string;
-  refs: readonly { channel: string; ts: string }[];
+  change: (kept: ErasedPost | null) => ErasedPost[];
 }): Promise<void> {
-  const card = await prisma.signUpCard.findFirst({
+  const card = await transaction.signUpCard.findFirst({
     where: { cardKey, erasedAt: { not: null } },
     select: { erasedPost: true },
   });
   if (!card) return;
-  const kept = erasedPostSchema.catch(null).parse(card.erasedPost);
-  const erasedPost = {
-    search: kept?.search ?? null,
-    leftovers: [...(kept?.leftovers ?? []), ...refs],
-  };
-  await prisma.signUpCard.updateMany({
+  const [next] = change(erasedPostSchema.catch(null).parse(card.erasedPost));
+  await transaction.signUpCard.updateMany({
     where: { cardKey, erasedAt: { not: null } },
-    data: { erasedPost: json(erasedPost) },
+    data: { erasedPost: next ? json(next) : Prisma.DbNull },
   });
 }

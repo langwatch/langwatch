@@ -70,3 +70,37 @@ export function erasedPostsOf({
       ]
     : [];
 }
+
+type MessageRef = Readonly<{ channel: string; ts: string }>;
+
+/** The erased post with `refs` added to the messages left to remove. */
+export function withLeftovers({
+  kept,
+  refs,
+}: {
+  kept: ErasedPost | null;
+  refs: readonly MessageRef[];
+}): ErasedPost {
+  return { search: kept?.search ?? null, leftovers: [...(kept?.leftovers ?? []), ...refs] };
+}
+
+/** What is still to remove once a run `handled` part: a search or a message added since stays. */
+export function erasedPostsAfter({
+  kept,
+  handled,
+}: {
+  kept: ErasedPost | null;
+  handled: ErasedPost;
+}): ErasedPost[] {
+  if (kept === null) return [];
+  const done = new Set(handled.leftovers.map((ref) => `${ref.channel}/${ref.ts}`));
+  const leftovers = kept.leftovers.filter((ref) => !done.has(`${ref.channel}/${ref.ts}`));
+  const search =
+    kept.search !== null &&
+    handled.search !== null &&
+    kept.search.messageKey === handled.search.messageKey &&
+    kept.search.postingSince === handled.search.postingSince
+      ? null
+      : kept.search;
+  return search === null && leftovers.length === 0 ? [] : [{ search, leftovers }];
+}

@@ -1,8 +1,13 @@
 import type { SignUpCardEventRecordedData } from "@langwatch/organization-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
-import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
+import {
+  type ErasedPost,
+  erasedPostsAfter,
+  withLeftovers,
+} from "../../rules/sign-up-card-notice.rules.ts";
 import type { SignUpCardDetails, SignUpCardState } from "../../rules/sign-up-card-state.rules.ts";
 import {
   addressMarkerOf,
@@ -11,7 +16,7 @@ import {
   isRefusal,
 } from "../../rules/sign-up-card.rules.ts";
 import type { SignUpCardRepository, SignUpCardRow } from "../sign-up-card.repository.ts";
-import { eraseCards, keepErasedLeftovers } from "./prisma.sign-up-card-erasure.store.ts";
+import { changeErasedPost, eraseCards } from "./prisma.sign-up-card-erasure.store.ts";
 import { findUnsentEvents, mergeUnsent } from "./prisma.sign-up-card-unsent.store.ts";
 import {
   detailsSchema,
@@ -52,13 +57,14 @@ async function mergeDetails({
   const markers = [details.email, details.aliasEmail].flatMap((email) =>
     email === undefined ? [] : [erasedInboxOf({ inbox: addressMarkerOf({ email }) })],
   );
-  const refused = await transaction.signUpCard.count({
-    where: {
-      erasedAt: { not: null },
-      OR: [{ inbox: { in: markers } }, ...(userId ? [{ userIds: { has: userId } }] : [])],
-    },
-  });
-  if (refused > 0) return "refused";
+  // Two looks, each on its own index: an OR across them would scan, and lock, the whole table.
+  const [addressErased, accountErased] = await Promise.all([
+    markers.length > 0 ? transaction.signUpCard.count({ where: { inbox: { in: markers } } }) : 0,
+    userId
+      ? transaction.signUpCard.count({ where: { userIds: { has: userId }, erasedAt: { not: null } } })
+      : 0,
+  ]);
+  if (addressErased > 0 || accountErased > 0) return "refused";
   const next = detailsAfter({ kept: merged[eventKey], details });
   if (!next.changed) return "kept";
   const { count } = await transaction.signUpCard.updateMany({
@@ -199,14 +205,19 @@ export class PrismaSignUpCardRepository
     cardKey: string;
     refs: readonly { channel: string; ts: string }[];
   }): Promise<void> {
-    await keepErasedLeftovers({ prisma: this.prisma, cardKey, refs });
+    await this.serializableTransaction((transaction) =>
+      changeErasedPost({ transaction, cardKey, change: (kept) => [withLeftovers({ kept, refs })] }),
+    );
   }
 
-  async clearErasedPost({ cardKey }: { cardKey: string }): Promise<void> {
-    await this.prisma.signUpCard.updateMany({
-      where: { cardKey },
-      data: { erasedPost: Prisma.DbNull },
-    });
+  async clearErasedPost({ cardKey, handled }: { cardKey: string; handled: ErasedPost }): Promise<void> {
+    await this.serializableTransaction((transaction) =>
+      changeErasedPost({
+        transaction,
+        cardKey,
+        change: (kept) => erasedPostsAfter({ kept, handled }),
+      }),
+    );
   }
 
   async findUnsent({

@@ -25,6 +25,9 @@ import { hashedKey } from "../rules/sign-up-card.rules.ts";
 /** Slack's clock and ours may differ a little: the look-back starts this much earlier. */
 const LOOK_BACK_MARGIN_MINUTES = 5;
 
+const notRemoved = (failed: readonly SignUpCardMessageRef[]): Error =>
+  new Error(`${failed.length} message(s) of an erased sign-up card were not removed`);
+
 /** One lane run's Slack writes, taken back if the card turns out erased before they are saved. */
 type DrawRun = {
   row: SignUpCardRow;
@@ -98,14 +101,38 @@ export class SignUpCardDrawingService {
     };
   }
 
-  /** A tombstone's crashed post (its id never saved) is found in its window and deleted. */
+  /** A tombstone's crashed post is found and deleted; a message not removed stays for the retry. */
   async removeErasedPost(row: SignUpCardRow): Promise<void> {
     const channel = this.deps.channel;
     if (!row.erasedPost || !channel?.edits) return;
+    const { cardKey } = row;
     const { search, leftovers } = row.erasedPost;
     const found = search ? await this.#findErasedPost({ channel, search }) : [];
-    for (const ref of [...leftovers, ...found]) await channel.remove({ ref });
-    await this.deps.cards.clearErasedPost({ cardKey: row.cardKey });
+    const failed = await this.#removeEach({ channel, refs: [...leftovers, ...found] });
+    // Found but not removed: kept as a leftover before the search is forgotten.
+    const lost = failed.filter((ref) => !leftovers.includes(ref));
+    if (lost.length > 0) await this.deps.cards.keepLeftovers({ cardKey, refs: lost });
+    const removed = leftovers.filter((ref) => !failed.includes(ref));
+    await this.deps.cards.clearErasedPost({ cardKey, handled: { search, leftovers: removed } });
+    if (failed.length > 0) throw notRemoved(failed);
+  }
+
+  /** Removes each message, each tried even when another fails; answers the ones not removed. */
+  async #removeEach({
+    channel,
+    refs,
+  }: {
+    channel: SignUpCardChannel;
+    refs: readonly SignUpCardMessageRef[];
+  }): Promise<SignUpCardMessageRef[]> {
+    const failed: SignUpCardMessageRef[] = [];
+    for (const ref of refs) {
+      await channel.remove({ ref }).catch((error: unknown) => {
+        failed.push(ref);
+        this.deps.logger.error({ error }, "A sign-up card message of an erased card was not removed");
+      });
+    }
+    return failed;
   }
 
   #findErasedPost({
@@ -327,20 +354,11 @@ export class SignUpCardDrawingService {
     pending: string | null;
   }): Promise<boolean> {
     if (await this.#save({ row: run.row, ...save })) return true;
-    // Each one tried even when another fails; a failure fails the run so its retry cleans up.
-    const failed: SignUpCardMessageRef[] = [];
-    for (const ref of run.wrote.toReversed()) {
-      await run.channel.remove({ ref }).catch((error: unknown) => {
-        failed.push(ref);
-        this.deps.logger.error(
-          { error },
-          "A sign-up card message of an erased card was not removed",
-        );
-      });
-    }
+    // A failure fails the run, and is kept, so its retry cleans up.
+    const failed = await this.#removeEach({ channel: run.channel, refs: run.wrote.toReversed() });
     if (failed.length > 0) {
       await this.deps.cards.keepLeftovers({ cardKey: run.row.cardKey, refs: failed });
-      throw new Error(`${failed.length} message(s) of an erased sign-up card were not removed`);
+      throw notRemoved(failed);
     }
     this.deps.logger.warn(
       { removed: run.wrote.length },
