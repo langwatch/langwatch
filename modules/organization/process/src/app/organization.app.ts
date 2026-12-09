@@ -1099,6 +1099,15 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       .catch((error: unknown) => this.#infrastructure.signals.reportError(error));
   }
 
+  /** The account a door just wrote, on its address's card, so erasing the account finds it. */
+  async linkSignUpAccount(input: Readonly<{ userId: string; email: string }>): Promise<void> {
+    try {
+      await this.#signUpCards?.recordAccount(input);
+    } catch (error) {
+      this.#infrastructure.signals.reportError(error);
+    }
+  }
+
   /** Each named account's latest screening, for the Ops users list. */
   async findSignUpReviews(
     input: Readonly<{ userIds: readonly string[] }>,

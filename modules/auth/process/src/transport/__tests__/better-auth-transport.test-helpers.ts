@@ -124,6 +124,7 @@ export function betterAuthTransportFor(
       recordSignUpRefusal: async () => undefined,
       screenSignUp: async () => ({ outcome: "off" }),
       linkSignUpScreening: async () => undefined,
+      linkSignUpAccount: async () => undefined,
     },
     passkeySignUpEligibility: { enrolsLocally: async () => true },
     credentialGuard: CredentialSessionGuard.create(

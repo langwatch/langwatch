@@ -244,8 +244,8 @@ export class SignUpCardService {
   }
 
   /**
-   * A new account (worker, user's created fact) joins the card its address already has, so erasing
-   * the account finds a refusal card no screening linked. No card, nothing: none is opened.
+   * A new account (its door's request; user's created fact as backstop) joins its address's card,
+   * so erasing the account finds a refusal card no screening linked. No card, nothing is opened.
    */
   async recordAccount({ userId, email }: { userId: string; email: string }): Promise<void> {
     const sender = this.#sender;

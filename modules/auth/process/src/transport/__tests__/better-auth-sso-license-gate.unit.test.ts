@@ -119,6 +119,7 @@ function buildOptions(
       recordSignUpRefusal: async () => undefined,
       screenSignUp: async () => ({ outcome: "off" }),
       linkSignUpScreening: async () => undefined,
+      linkSignUpAccount: async () => undefined,
     },
     credentialGuard: CredentialSessionGuard.create(
       CredentialSignInPolicyService.create({

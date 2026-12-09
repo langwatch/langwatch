@@ -747,6 +747,7 @@ export class AuthModule implements AuthApiContract {
           recordSignUpRefusal: (input) => dependencies.organizations.recordSignUpRefusal(input),
           screenSignUp: (input) => dependencies.organizations.screenSignUp(input),
           linkSignUpScreening: (input) => dependencies.organizations.linkSignUpScreening(input),
+          linkSignUpAccount: (input) => dependencies.organizations.linkSignUpAccount(input),
           getInviteLanding: (input) => dependencies.organizations.getInviteLanding(input),
           requestFreshInvite: (input) => dependencies.organizations.requestFreshInvite(input),
           countMembershipsForUser: (input) =>
@@ -914,6 +915,7 @@ export class AuthModule implements AuthApiContract {
               recordSignUpRefusal: (input) => dependencies.organizations.recordSignUpRefusal(input),
               screenSignUp: (input) => dependencies.organizations.screenSignUp(input),
               linkSignUpScreening: (input) => dependencies.organizations.linkSignUpScreening(input),
+              linkSignUpAccount: (input) => dependencies.organizations.linkSignUpAccount(input),
             },
             sendResetPassword: AuthModule.passwordResetSender({
               mail: channels.passwordResetMail,

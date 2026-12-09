@@ -316,3 +316,8 @@ model SignUpCard {
   clock, not the event's own time, so refusals that arrive late still count in the flood window; (2) saving a
   state that has not seen the account yet never clears the row's `userId`, so erasure by account still finds
   the card while a link event is queued.
+- v4 third CodeRabbit round (2026-12-09, judge_vendor: none): reverses v4 CI and CodeRabbit round (c). Every
+  auth door that writes an account (Better Auth's after-create hook, passkey, credential registration) calls
+  `OrganizationApi.linkSignUpAccount` in the same request, screened or not, so the card's account id is on
+  the row before anything can erase the account; erasure never depends on reading the deleted account. The
+  user_created subscriber stays as the backstop for accounts written elsewhere.

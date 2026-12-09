@@ -87,8 +87,11 @@ export type SignUpPolicy = Readonly<{
   Pick<OrganizationApi, "recordSignUpRefusal"> &
   SignUpScreeningPeer;
 
-/** organization's one screening per sign-up (ADR-223), and the link to the account written. */
-export type SignUpScreeningPeer = Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
+/** organization's one screening per sign-up (ADR-223), and the links to the account written. */
+export type SignUpScreeningPeer = Pick<
+  OrganizationApi,
+  "screenSignUp" | "linkSignUpScreening" | "linkSignUpAccount"
+>;
 
 /**
  * This request's slot: what the provider profile said about the person, and the screening the
@@ -182,6 +185,8 @@ export async function linkCreatedUserScreening({
   /** The Better Auth request that wrote the account, when there was one. */
   context?: Readonly<{ path?: string; params?: Record<string, string | undefined> }> | null;
 }): Promise<void> {
+  // Screened or not, so erasing the account finds its address's refusal card (ADR-228).
+  await policy.linkSignUpAccount({ userId: user.id, email: user.email });
   const path =
     context?.path === undefined ? undefined : toConcretePath(context.path, context.params);
   const result =

@@ -87,6 +87,7 @@ export async function composedAuth({
         checkSignUp: async () => ({ allowed: true, via: "open" }),
         screenSignUp: async () => ({ outcome: "off" }),
         linkSignUpScreening: async () => undefined,
+        linkSignUpAccount: async () => undefined,
         countMembershipsForUser: async () => 0,
         findConfiguredSignInSecurityPolicies: async () => [],
       }),

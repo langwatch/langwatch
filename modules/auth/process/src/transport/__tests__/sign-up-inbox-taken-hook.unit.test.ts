@@ -38,6 +38,7 @@ function userCreateBefore({
       recordSignUpRefusal: async () => undefined,
       screenSignUp,
       linkSignUpScreening: async () => undefined,
+      linkSignUpAccount: async () => undefined,
     },
     findGoverningConnections,
     request: NO_SIGN_UP_REQUEST_SCOPE,

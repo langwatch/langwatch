@@ -34,7 +34,7 @@ type AccountWrites = Pick<UserApi, "registerCredentialAccount">;
 type SignUpPolicy = Readonly<{
   checkSignUp(input: Readonly<{ email: string; door?: SignUpCardDoor }>): Promise<SignUpVerdict>;
 }> &
-  Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
+  Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening" | "linkSignUpAccount">;
 type RegistrationDoors = Pick<
   AuthApi,
   | "assertSignUpOrigin"
@@ -138,6 +138,7 @@ export class CredentialRegistrationService {
       password: input.password,
       addressConfirmed,
     });
+    await this.peers.organizations.linkSignUpAccount({ userId: user.id, email });
     if (screening.outcome === "screened") {
       await this.peers.organizations.linkSignUpScreening({
         screeningId: screening.screening.screeningId,

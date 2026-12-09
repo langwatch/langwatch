@@ -65,6 +65,7 @@ function doors({
       },
     })),
     linkSignUpScreening: vi.fn<OrganizationApi["linkSignUpScreening"]>(async () => undefined),
+    linkSignUpAccount: vi.fn<OrganizationApi["linkSignUpAccount"]>(async () => undefined),
   };
   const auth = {
     assertSignUpOrigin: vi.fn<AuthApi["assertSignUpOrigin"]>(async () => undefined),
@@ -144,7 +145,26 @@ describe("registering through auth's door", () => {
         screeningId: "screening-1",
         userId: "user-1",
       });
+      expect(organizations.linkSignUpAccount).toHaveBeenCalledTimes(1);
+      expect(organizations.linkSignUpAccount).toHaveBeenCalledWith({
+        userId: "user-1",
+        email: "sam@acme.com",
+      });
       expect(users.registerCredentialAccount).toHaveBeenCalledTimes(1);
+    });
+
+    it("links the account to its address's card when screening is off", async () => {
+      const { organizations, service } = doors();
+      organizations.screenSignUp.mockResolvedValueOnce({ outcome: "off" });
+
+      await service.register(signUp({ email: "Sam@Acme.com" }));
+
+      expect(organizations.linkSignUpScreening).not.toHaveBeenCalled();
+      expect(organizations.linkSignUpAccount).toHaveBeenCalledTimes(1);
+      expect(organizations.linkSignUpAccount).toHaveBeenCalledWith({
+        userId: "user-1",
+        email: "sam@acme.com",
+      });
     });
   });
 
@@ -170,6 +190,7 @@ describe("registering through auth's door", () => {
       );
       expect(users.registerCredentialAccount).not.toHaveBeenCalled();
       expect(organizations.linkSignUpScreening).not.toHaveBeenCalled();
+      expect(organizations.linkSignUpAccount).not.toHaveBeenCalled();
     });
   });
 

@@ -39,6 +39,7 @@ function screeningPolicy() {
       },
     })),
     linkSignUpScreening: vi.fn<OrganizationApi["linkSignUpScreening"]>(async () => undefined),
+    linkSignUpAccount: vi.fn<OrganizationApi["linkSignUpAccount"]>(async () => undefined),
   };
 }
 
@@ -311,9 +312,14 @@ describe("user.create.after", () => {
       screeningId: "screening_1",
       userId: "user_sam",
     });
+    expect(screening.linkSignUpAccount).toHaveBeenCalledTimes(1);
+    expect(screening.linkSignUpAccount).toHaveBeenCalledWith({
+      userId: "user_sam",
+      email: "sam@acme.io",
+    });
   });
 
-  it("links nothing and screens no second time when the before hook's screening failed", async () => {
+  it("links the account but no screening, and screens no second time, when the before hook's screening failed", async () => {
     const screening = screeningPolicy();
     const slot = OAuthProfileEmailChannel.create();
 
@@ -328,6 +334,29 @@ describe("user.create.after", () => {
 
     expect(screening.screenSignUp).not.toHaveBeenCalled();
     expect(screening.linkSignUpScreening).not.toHaveBeenCalled();
+    expect(screening.linkSignUpAccount).toHaveBeenCalledTimes(1);
+    expect(screening.linkSignUpAccount).toHaveBeenCalledWith({
+      userId: "user_sam",
+      email: "sam@acme.io",
+    });
+  });
+
+  it("links the account to its address's card when screening is off", async () => {
+    const screening = screeningPolicy();
+    screening.screenSignUp.mockResolvedValue({ outcome: "off" });
+
+    await linkCreatedUserScreening({
+      policy: screening,
+      user: { id: "user_sam", email: "sam@acme.io" },
+      request: OAuthProfileEmailChannel.create(),
+    });
+
+    expect(screening.linkSignUpScreening).not.toHaveBeenCalled();
+    expect(screening.linkSignUpAccount).toHaveBeenCalledTimes(1);
+    expect(screening.linkSignUpAccount).toHaveBeenCalledWith({
+      userId: "user_sam",
+      email: "sam@acme.io",
+    });
   });
 
   it("outside a request, finds the screening again by its address and links it", async () => {

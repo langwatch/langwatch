@@ -22,7 +22,7 @@ export type PasskeySignUpDirectory = Pick<UserApi, "findByEmail" | "createPasske
 export type PasskeySignUpPolicy = Readonly<{
   checkSignUp(input: Readonly<{ email: string; door?: SignUpCardDoor }>): Promise<SignUpVerdict>;
 }> &
-  Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
+  Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening" | "linkSignUpAccount">;
 
 /** The mailbox proof a spent confirmation link minted: checked before the ceremony,
  *  spent after it. */
@@ -281,6 +281,7 @@ function createAfterVerification({
     }
 
     const user = await users.createPasskeyUser({ email: resolvedEmail });
+    await policy.linkSignUpAccount({ userId: user.id, email: resolvedEmail });
     if (screening.outcome === "screened") {
       await policy.linkSignUpScreening({
         screeningId: screening.screening.screeningId,

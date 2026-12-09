@@ -366,6 +366,11 @@ export interface OrganizationApi {
    * as the write. Never throws: a link that fails is reported and the sign-up goes on.
    */
   linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
+  /**
+   * Records the account a door just wrote on its address's sign-up card (ADR-228), screened or
+   * not, so erasing the account finds a refusal card. Never throws: a link that fails is reported.
+   */
+  linkSignUpAccount(input: Readonly<{ userId: string; email: string }>): Promise<void>;
   /** Each named account's latest screening, for the Ops users list; unscreened ones are absent. */
   findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
   /**

@@ -60,6 +60,14 @@ Records the account a door wrote after its screening (ADR-223 decision 5), in th
 linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
 ```
 
+#### `linkSignUpAccount`
+
+Records the account a door just wrote on its address's sign-up card (ADR-228), screened or not, so erasing the account finds a refusal card. Never throws: a link that fails is reported.
+
+```typescript
+linkSignUpAccount(input: Readonly<{ userId: string; email: string }>): Promise<void>;
+```
+
 #### `findSignUpReviews`
 
 Each named account's latest screening, for the Ops users list; unscreened ones are absent.

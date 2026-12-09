@@ -158,3 +158,10 @@ Feature: One sign-up card per person in #new-signups
     When the account is erased
     Then the card row is gone
     And a card older than 90 days is swept
+
+  @unit
+  Scenario: Erasing an account finds its refusal card even when screening was off
+    Given screening is off and "kim@acme.example" was refused, so its card names no account
+    When a door creates an account for "kim@acme.example"
+    And the account is erased before its created fact is handled
+    Then the card row is a tombstone holding no address
