@@ -16,6 +16,7 @@ const TAKEN: SignUpVerdict = {
   allowed: false,
   reason: "inbox_taken",
   holderEmail: "dev@acme.example",
+  holderUserId: "user_holder",
 };
 const RESTRICTED: SignUpVerdict = { allowed: false, reason: "invite_only" };
 

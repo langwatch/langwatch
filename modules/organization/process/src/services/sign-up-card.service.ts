@@ -3,6 +3,8 @@
  * sends one command to the person's card; `sync` runs in that card's ordered lane, folds the event,
  * redraws the message and threads its lines; a throw is retried. Spec: sign-up-cards.feature
  */
+import { randomBytes } from "node:crypto";
+
 import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
 import {
@@ -30,7 +32,7 @@ import type {
 } from "../repositories/sign-up-card.repository.ts";
 import {
   applyCardEvent,
-  cardKeyOf,
+  cardInboxOf,
   cardNoticeProps,
   hashedKey,
   isShown,
@@ -74,6 +76,8 @@ type SignUpCardDependencies = Readonly<{
   appUrl: string;
   now: () => Instant;
   logger: Pick<Logger, "warn" | "error">;
+  /** A fresh card key for an inbox with no card yet; random by default. */
+  newCardKey?: () => string;
 }>;
 
 /** One event as its producer knows it: the address, any names, and the event's ids and enums. */
@@ -88,6 +92,10 @@ export class SignUpCardService {
   #screening: SignUpCardScreening | undefined;
 
   private constructor(private readonly deps: SignUpCardDependencies) {}
+
+  #newCardKey(): string {
+    return this.deps.newCardKey?.() ?? randomBytes(32).toString("hex");
+  }
 
   static create(deps: SignUpCardDependencies): SignUpCardService {
     return new SignUpCardService(deps);
@@ -107,15 +115,34 @@ export class SignUpCardService {
   async record({ email, details, event }: SignUpCardRecord): Promise<void> {
     const sender = this.#sender;
     if (!sender) throw new Error("signup_card is not registered in this process");
-    const cardKey = cardKeyOf({ email });
-    const occurredAt = event.occurredAt ?? this.deps.now().epochMilliseconds;
-    await this.deps.cards.keepDetails({
-      cardKey,
+    const { cardKey, eventKey } = await this.#keep({
+      email,
       eventKey: event.eventKey,
       details: { email, ...details },
+    });
+    const occurredAt = event.occurredAt ?? this.deps.now().epochMilliseconds;
+    await sender.send({ ...event, eventKey, cardKey, occurredAt, tenantId: PLATFORM_TENANT_ID });
+  }
+
+  /** The inbox's random card key, and the event's key hashed with it so no name reaches the log. */
+  async #keep({
+    email,
+    eventKey,
+    details,
+  }: {
+    email: string;
+    eventKey: string;
+    details: SignUpCardDetails;
+  }): Promise<{ cardKey: string; eventKey: string }> {
+    const cardKey = await this.deps.cards.claimCard({
+      inbox: cardInboxOf({ email }),
+      email,
+      newCardKey: this.#newCardKey(),
       at: this.deps.now(),
     });
-    await sender.send({ ...event, cardKey, occurredAt, tenantId: PLATFORM_TENANT_ID });
+    const hashed = hashedKey(cardKey, eventKey);
+    await this.deps.cards.keepDetails({ cardKey, eventKey: hashed, details });
+    return { cardKey, eventKey: hashed };
   }
 
   /** For a request: a card that cannot be recorded is logged, never felt by the sign-up. */
@@ -202,12 +229,7 @@ export class SignUpCardService {
     screeningId: string;
     door: SignUpCardDoor;
   }): Promise<void> {
-    await this.deps.cards.keepDetails({
-      cardKey: cardKeyOf({ email }),
-      eventKey: `screened:${screeningId}`,
-      details: { email, door },
-      at: this.deps.now(),
-    });
+    await this.#keep({ email, eventKey: `screened:${screeningId}`, details: { email, door } });
   }
 
   /**
@@ -228,7 +250,12 @@ export class SignUpCardService {
       await this.recordQuietly({
         email: verdict.holderEmail,
         details: { aliasEmail: email },
-        event: { eventKey: `alias:${hashedKey(email)}:${bucket}`, kind: "alias", door },
+        event: {
+          eventKey: `alias:${email.trim().toLowerCase()}:${bucket}`,
+          kind: "alias",
+          door,
+          userId: verdict.holderUserId,
+        },
       });
       return;
     }
@@ -398,8 +425,18 @@ export class SignUpCardService {
         origin: this.#origin(),
       }),
     });
-    for (const { row, state } of states) {
-      await this.#save({ row, state: { ...state, announcement: "digest" } });
+    // The card's own lane marks each one, so a card event in between is never overwritten.
+    const sender = this.#sender;
+    if (!sender) throw new Error("signup_card is not registered in this process");
+    const at = this.deps.now().epochMilliseconds;
+    for (const { row } of states) {
+      await sender.send({
+        tenantId: PLATFORM_TENANT_ID,
+        cardKey: row.cardKey,
+        eventKey: hashedKey(row.cardKey, `digested:${at}`),
+        kind: "digested",
+        occurredAt: at,
+      });
     }
   }
 
@@ -411,7 +448,10 @@ export class SignUpCardService {
     userId: string | null;
     email: string | null;
   }): Promise<void> {
-    await this.deps.cards.deleteForPerson({ userId, email });
+    await this.deps.cards.deleteForPerson({
+      userId,
+      inbox: email === null ? null : cardInboxOf({ email }),
+    });
   }
 
   /** Cards older than 90 days go with the attempts' sweep; answers how many went. */

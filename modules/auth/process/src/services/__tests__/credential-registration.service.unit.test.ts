@@ -219,6 +219,7 @@ describe("registering through auth's door", () => {
         allowed: false,
         reason: "inbox_taken",
         holderEmail: "sam@mailbox.example",
+        holderUserId: "user_holder",
       });
 
       await expect(
@@ -322,6 +323,7 @@ describe("registering through auth's door", () => {
         allowed: false,
         reason: "inbox_taken",
         holderEmail: "john@gmail.com",
+        holderUserId: "user_holder",
       });
 
       await expect(service.register(signUp({ email: "j.ohn@gmail.com" }))).rejects.toMatchObject({

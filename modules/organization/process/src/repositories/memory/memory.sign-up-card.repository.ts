@@ -12,6 +12,8 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
   readonly rows = new Map<string, SignUpCardRow>();
   /** A test sets it to make the next `save` throw once, as a crash after Slack's OK would. */
   failNextSave = false;
+  /** A test sets it to make the save this many saves from now throw once. */
+  failSaveIn: number | null = null;
 
   private constructor() {
     super();
@@ -21,20 +23,23 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     return new MemorySignUpCardRepository();
   }
 
-  async keepDetails({
-    cardKey,
-    eventKey,
-    details,
+  async claimCard({
+    inbox,
+    email,
+    newCardKey,
     at,
   }: {
-    cardKey: string;
-    eventKey: string;
-    details: SignUpCardDetails;
+    inbox: string;
+    email: string;
+    newCardKey: string;
     at: Instant;
-  }): Promise<void> {
-    const row = this.rows.get(cardKey) ?? {
-      cardKey,
-      email: details.email,
+  }): Promise<string> {
+    const kept = [...this.rows.values()].find((row) => row.inbox === inbox);
+    if (kept) return kept.cardKey;
+    this.rows.set(newCardKey, {
+      cardKey: newCardKey,
+      inbox,
+      email,
       details: {},
       state: null,
       postedLineKeys: [],
@@ -42,11 +47,21 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
       slackChannel: null,
       slackTs: null,
       createdAt: at,
-    };
-    if (row.details[eventKey]) {
-      this.rows.set(cardKey, row);
-      return;
-    }
+    });
+    return newCardKey;
+  }
+
+  async keepDetails({
+    cardKey,
+    eventKey,
+    details,
+  }: {
+    cardKey: string;
+    eventKey: string;
+    details: SignUpCardDetails;
+  }): Promise<void> {
+    const row = this.rows.get(cardKey);
+    if (!row || row.details[eventKey]) return;
     this.rows.set(cardKey, { ...row, details: { ...row.details, [eventKey]: details } });
   }
 
@@ -63,6 +78,10 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     slackChannel: string | null;
     slackTs: string | null;
   }): Promise<void> {
+    if (this.failSaveIn !== null && --this.failSaveIn === 0) {
+      this.failSaveIn = null;
+      this.failNextSave = true;
+    }
     if (this.failNextSave) {
       this.failNextSave = false;
       throw new Error("save failed");
@@ -92,15 +111,15 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
 
   async deleteForPerson({
     userId,
-    email,
+    inbox,
   }: {
     userId: string | null;
-    email: string | null;
+    inbox: string | null;
   }): Promise<number> {
     let deleted = 0;
     for (const [key, row] of this.rows) {
       const linked = userId !== null && row.state?.userId === userId;
-      if (linked || (email !== null && row.email === email)) {
+      if (linked || (inbox !== null && row.inbox === inbox)) {
         this.rows.delete(key);
         deleted++;
       }

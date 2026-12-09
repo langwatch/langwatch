@@ -17,7 +17,7 @@ import {
 import { USER_DEACTIVATED_EVENT_TYPE, USER_ERASED_EVENT_TYPE } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
-import { cardKeyOf, type SignUpCardState } from "../../rules/sign-up-card.rules.ts";
+import { cardInboxOf, type SignUpCardState } from "../../rules/sign-up-card.rules.ts";
 import {
   SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS,
   SIGN_UP_REFUSAL_DIGEST_PROCESS_NAME,
@@ -239,8 +239,12 @@ describe("organization's signup_screening pipeline", () => {
     for (const index of [1, 2]) {
       const email = `held${index}@trash-mail.example`;
       const state = { ...HELD_STATE, email };
-      const cardKey = cardKeyOf({ email });
-      await cardRows.keepDetails({ cardKey, eventKey: "refused", details: { email }, at: NOW });
+      const cardKey = await cardRows.claimCard({
+        inbox: cardInboxOf({ email }),
+        email,
+        newCardKey: String(index).repeat(64),
+        at: NOW,
+      });
       await cardRows.save({
         cardKey,
         state,

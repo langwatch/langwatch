@@ -10,8 +10,8 @@ import {
 
 /**
  * One person's card in #new-signups (ADR-228): every sign-up event for an inbox is one recorded
- * card event on the `signup_card` aggregate, keyed by the inbox's hash. Ids and enums only (§9):
- * the address and names live on organization's card row, never in the event.
+ * card event on the `signup_card` aggregate, keyed by a random id per inbox. Ids and enums only
+ * (§9): the address and names live on organization's card row, never in the event.
  */
 export const SIGN_UP_CARD_EVENT_RECORDED_EVENT_TYPE =
   "lw.organization.sign_up_card_event_recorded" as const;
@@ -52,14 +52,16 @@ export const signUpCardEventKindSchema = z.enum([
   "accepted",
   "switched_off",
   "alias",
+  /** The flood digest took a held card: its own lane marks it, the lane the only writer. */
+  "digested",
 ]);
 export type SignUpCardEventKind = z.infer<typeof signUpCardEventKindSchema>;
 
 const signUpCardEventRecordedDataSchemaDefinition = z
   .object({
-    /** sha256 of the inbox, hex: the aggregate id. */
+    /** A random id per inbox, kept on the erasable card row: the aggregate id. */
     cardKey: z.string().regex(/^[0-9a-f]{64}$/),
-    /** Stable per event: a redelivery carries the same key, and the card folds it once. */
+    /** Stable per event and hashed with the card key: a redelivery folds once, names never show. */
     eventKey: z.string().min(1).max(200),
     kind: signUpCardEventKindSchema,
     occurredAt: z.number().int().nonnegative(),

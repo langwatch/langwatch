@@ -148,6 +148,7 @@ describe("given the organization and user modules installed on Cloud", () => {
         allowed: false,
         reason: "inbox_taken",
         holderEmail: "kim@acme-labs.example",
+        holderUserId: expect.any(String),
       });
       await expect(signUp("lee+2@acme-labs.example")).resolves.toEqual({
         allowed: true,
@@ -211,6 +212,7 @@ describe("given the organization and user modules installed on Cloud", () => {
         allowed: false,
         reason: "inbox_taken",
         holderEmail: "john@gmail.com",
+        holderUserId: expect.any(String),
       });
       await expect(signUp("johnny@gmail.com")).resolves.toEqual({ allowed: true, via: "open" });
     });

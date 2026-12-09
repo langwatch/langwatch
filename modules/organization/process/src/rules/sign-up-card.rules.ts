@@ -73,11 +73,10 @@ export function hashedKey(...parts: readonly string[]): string {
   return createHash("sha256").update(parts.join("\u0000")).digest("hex").slice(0, 32);
 }
 
-/** sha256 of the inbox, hex: every alias of one inbox shares it, and it never shows the address. */
-export function cardKeyOf({ email }: { email: string }): string {
+/** The inbox a card is found by: every alias of one inbox shares it. Kept on the row only. */
+export function cardInboxOf({ email }: { email: string }): string {
   const inbox = inboxOf({ email });
-  const key = inbox.kind === "inbox" ? inbox.inbox : email.trim().toLowerCase();
-  return createHash("sha256").update(`sign-up-card:${key}`).digest("hex");
+  return inbox.kind === "inbox" ? inbox.inbox : email.trim().toLowerCase();
 }
 
 const REFUSAL_WORDS: Readonly<Record<SignUpCardRefusal, string>> = {
@@ -208,6 +207,9 @@ function announcementAfter({
   event: SignUpCardEvent;
   flooding: boolean;
 }): SignUpCardState["announcement"] {
+  if (event.kind === "digested") {
+    return state.announcement === "held" ? "digest" : state.announcement;
+  }
   if (state.announcement === "card" || !opens(event)) return state.announcement;
   const refusal =
     state.verdict !== null && ["refused", "would_be_refused"].includes(state.verdict.word);
@@ -244,6 +246,34 @@ const emptyState = (event: SignUpCardEvent): SignUpCardState => ({
 const later = (a: { at: number; rank: number }, b: { at: number; rank: number }): boolean =>
   a.at > b.at || (a.at === b.at && a.rank >= b.rank);
 
+/** Each door the person came through once, in time order; a social door refined by the request. */
+function doorsAfter({
+  before,
+  event,
+}: {
+  before: SignUpCardState;
+  event: SignUpCardEvent;
+}): SignUpCardState["doors"] {
+  const door = event.details.door ?? event.door;
+  if (!door || before.doors.some((one) => one.door === door)) return before.doors;
+  return [...before.doors, { door, at: event.occurredAt }].toSorted((a, b) => a.at - b.at);
+}
+
+/** The company a founding event names, the latest by its own time; any other event keeps it. */
+function companyAfter({
+  before,
+  event,
+}: {
+  before: SignUpCardState;
+  event: SignUpCardEvent;
+}): SignUpCardState["company"] {
+  if (event.kind !== "company" && event.kind !== "organisation") return before.company;
+  const name = event.details.companyName ?? event.details.organisationName;
+  const at = event.occurredAt;
+  if (!name || (before.company !== null && at < before.company.at)) return before.company;
+  return { name, seriesCount: event.companySeriesCount ?? before.company?.seriesCount ?? 0, at };
+}
+
 /** Folds one event; a key already folded changes nothing. */
 export function applyCardEvent({
   state,
@@ -262,23 +292,8 @@ export function applyCardEvent({
   const takesVerdict =
     verdict !== null &&
     (before.verdict === null || later({ at, rank: verdict.rank }, before.verdict));
-  const door = event.details.door ?? event.door;
-  const doors =
-    door && !before.doors.some((one) => one.door === door)
-      ? [...before.doors, { door, at }].toSorted((a, b) => a.at - b.at)
-      : before.doors;
-  const founds = event.kind === "company" || event.kind === "organisation";
-  const companyName = founds
-    ? (event.details.companyName ?? event.details.organisationName)
-    : undefined;
-  const company =
-    companyName && (before.company === null || at >= before.company.at)
-      ? {
-          name: companyName,
-          seriesCount: event.companySeriesCount ?? before.company?.seriesCount ?? 0,
-          at,
-        }
-      : before.company;
+  const doors = doorsAfter({ before, event });
+  const company = companyAfter({ before, event });
   const known = new Set(before.lines.map((line) => line.key));
   const lines = [
     ...before.lines,

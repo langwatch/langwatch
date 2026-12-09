@@ -7,7 +7,7 @@ import {
 } from "@langwatch/organization-contract";
 import { z } from "zod";
 
-/** signup_card (ADR-228): one aggregate per person, keyed by the inbox's hash. */
+/** signup_card (ADR-228): one aggregate per person, keyed by a random id per inbox. */
 export const SIGN_UP_CARD_PIPELINE_NAME = "signup_card" as const;
 export const SIGN_UP_CARD_AGGREGATE_TYPE = "signup_card" as const;
 export const RECORD_SIGN_UP_CARD_EVENT_COMMAND_TYPE =

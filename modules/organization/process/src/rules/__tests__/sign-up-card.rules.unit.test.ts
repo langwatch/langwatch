@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyCardEvent,
-  cardKeyOf,
+  cardInboxOf,
   cardNoticeProps,
   type SignUpCardEvent,
   type SignUpCardState,
@@ -21,7 +21,7 @@ const JORDAN = "jordan.mvx@acme.example";
 
 const event = (input: Partial<SignUpCardEvent> & Pick<SignUpCardEvent, "eventKey" | "kind">) =>
   ({
-    cardKey: cardKeyOf({ email: JORDAN }),
+    cardKey: "a".repeat(64),
     occurredAt: T0,
     details: { email: JORDAN },
     ...input,
@@ -66,13 +66,12 @@ function permutations<T>(items: readonly T[]): T[][] {
   );
 }
 
-describe("cardKeyOf", () => {
-  it("gives every alias of one inbox the same key, as hex, never the address", () => {
-    const key = cardKeyOf({ email: "riley.chen@gmail.com" });
-    expect(key).toMatch(/^[0-9a-f]{64}$/);
-    expect(cardKeyOf({ email: "Riley.Chen+lw1@gmail.com" })).toBe(key);
-    expect(cardKeyOf({ email: "r.i.ley.chen@googlemail.com" })).toBe(key);
-    expect(cardKeyOf({ email: "riley.chen@acme.example" })).not.toBe(key);
+describe("cardInboxOf", () => {
+  it("finds every alias of one inbox by the same inbox", () => {
+    const inbox = cardInboxOf({ email: "riley.chen@gmail.com" });
+    expect(cardInboxOf({ email: "Riley.Chen+lw1@gmail.com" })).toBe(inbox);
+    expect(cardInboxOf({ email: "r.i.ley.chen@googlemail.com" })).toBe(inbox);
+    expect(cardInboxOf({ email: "riley.chen@acme.example" })).not.toBe(inbox);
   });
 });
 
@@ -122,7 +121,7 @@ describe("applyCardEvent", () => {
     const dana = "dana.pierce.88@acme.example";
     const refused = fold([
       event({
-        cardKey: cardKeyOf({ email: dana }),
+        cardKey: "b".repeat(64),
         eventKey: "screened:s2",
         kind: "screened",
         door: "google",

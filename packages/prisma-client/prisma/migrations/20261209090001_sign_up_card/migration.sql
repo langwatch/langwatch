@@ -4,6 +4,7 @@
 -- Organization module, ADR-228.
 CREATE TABLE IF NOT EXISTS "SignUpCard" (
     "cardKey" TEXT NOT NULL,
+    "inbox" TEXT NOT NULL,
     "email" TEXT NOT NULL,
     "details" JSONB NOT NULL DEFAULT '{}',
     "state" JSONB,
@@ -19,7 +20,7 @@ CREATE TABLE IF NOT EXISTS "SignUpCard" (
     CONSTRAINT "SignUpCard_pkey" PRIMARY KEY ("cardKey")
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS "SignUpCard_inbox_key" ON "SignUpCard"("inbox");
 CREATE INDEX IF NOT EXISTS "SignUpCard_userId_idx" ON "SignUpCard"("userId");
-CREATE INDEX IF NOT EXISTS "SignUpCard_email_idx" ON "SignUpCard"("email");
 CREATE INDEX IF NOT EXISTS "SignUpCard_announcement_createdAt_idx" ON "SignUpCard"("announcement", "createdAt");
 CREATE INDEX IF NOT EXISTS "SignUpCard_createdAt_idx" ON "SignUpCard"("createdAt");

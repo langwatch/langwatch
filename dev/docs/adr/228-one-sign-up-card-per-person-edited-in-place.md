@@ -135,7 +135,7 @@
 | crash leaves no twin | a crash after Slack's OK and before the save adopts the posted message or line | unit: Slack OK then throw, retry finds it by metadata |
 | words once | no visible top-level text on a coloured card | render unit test |
 | refusal text unchanged | a banned domain refuses with the "permanent address" words | spec `sign-up-banned-domains.feature` |
-| no personal data in events | `SignUpCardEventRecorded` and `sign_up_blocked` carry ids, enums and the inbox hash; the Slack metadata key is the hash | schema test on both events |
+| no personal data in events | `SignUpCardEventRecorded` and `sign_up_blocked` carry ids, enums and the random card key (v3); the Slack metadata key is that key | schema test on both events |
 | erased means gone | erasing a user deletes their card row | integration with `eraseForUser` |
 
 ## Assumptions
@@ -165,11 +165,14 @@ Postgres, organization-owned, expand only (v3: as built; the applied keys live i
 
 ```prisma
 /// One person's card in #new-signups (ADR-228): the state it is drawn from, each event's personal
-/// details, and its Slack message. Keyed by the inbox's hash; swept at 90 days, deleted on erasure.
+/// details, and its Slack message. Found by its inbox; swept at 90 days, deleted on erasure.
 /// Platform-wide. Owned by the organization module.
 model SignUpCard {
-  /// sha256 of the inbox, hex: the address is never the key.
+  /// A random id, the card's aggregate id in the event log: nothing links it to a person once
+  /// this row is erased.
   cardKey        String   @id
+  /// The inbox the card is found by (`cardInboxOf`): every alias of one inbox shares it.
+  inbox          String   @unique
   /// The first address seen for this inbox.
   email          String
   /// Each event's personal details (address, company and organisation names), by event key.
@@ -191,7 +194,6 @@ model SignUpCard {
   updatedAt      DateTime @updatedAt
 
   @@index([userId])
-  @@index([email])
   @@index([announcement, createdAt])
   @@index([createdAt])
 }
@@ -254,3 +256,10 @@ model SignUpCard {
   invitation door's join is the only join line. (4) Door `social` is refined by the request's provider into
   Google or GitHub on the card. (5) Personal details live per event key in `details`, so the event stays ids
   only (§9). (6) `SignUpAttempt.announcement` is no longer read or written; the column stays (expand only).
+- v3 review (2026-12-09, reviewer, judge_vendor: none): four findings folded in. (1) The card key is a random id
+  found by the inbox on the erasable row, and every event key is hashed with it: once the row is erased nothing
+  in the event log or Slack's metadata leads back to an address (a plain inbox hash could be matched by anyone
+  holding a candidate address). (2) `inbox_taken` carries the holder's account id, so an alias try links the
+  holder's card and erasure by account finds it. (3) The digest marks each held card with a `digested` event in
+  that card's own lane instead of writing rows, so the lane stays the only writer. (4) A crash right after a
+  thread line is posted is covered by a test of the pending-line look-up.

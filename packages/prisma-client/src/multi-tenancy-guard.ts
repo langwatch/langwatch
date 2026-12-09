@@ -159,7 +159,7 @@ const GLOBAL_MODELS = [
   // tenant is named, like SignUpAttempt.
   "SignUpReview",
   // One person's #new-signups card (ADR-228): written on the sign-up path before any tenant
-  // exists, by inbox hash, like SignUpAttempt.
+  // exists, by inbox, like SignUpAttempt.
   "SignUpCard",
   // The domains that allow plus-addressed sign-ups (ADR-221): platform-wide, read on the sign-up
   // path before any tenant exists, like BannedEmailDomain.

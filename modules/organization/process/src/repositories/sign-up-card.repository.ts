@@ -1,7 +1,7 @@
 /**
  * One person's card in #new-signups (ADR-228): the state it is drawn from, the details each event
  * brought (the address and names no event carries), and its Slack message. Platform-wide, keyed
- * by the inbox's hash; swept at 90 days and deleted when the account is erased.
+ * by its inbox; swept at 90 days and deleted when the account is erased.
  */
 import type { Instant } from "@langwatch/time";
 
@@ -9,6 +9,8 @@ import type { SignUpCardDetails, SignUpCardState } from "../rules/sign-up-card.r
 
 export type SignUpCardRow = Readonly<{
   cardKey: string;
+  /** The inbox the card is found by (`cardInboxOf`). */
+  inbox: string;
   /** The first address seen for this inbox. */
   email: string;
   /** Each event's personal details, by event key. */
@@ -23,12 +25,18 @@ export type SignUpCardRow = Readonly<{
 }>;
 
 export abstract class SignUpCardRepository {
-  /** Keeps one event's details before its command is sent: the row is made if missing. */
+  /** The inbox's card key: made from `newCardKey` with the row if missing, else the kept one. */
+  abstract claimCard(input: {
+    inbox: string;
+    email: string;
+    newCardKey: string;
+    at: Instant;
+  }): Promise<string>;
+  /** Keeps one event's details before its command is sent; a key kept already stays as it was. */
   abstract keepDetails(input: {
     cardKey: string;
     eventKey: string;
     details: SignUpCardDetails;
-    at: Instant;
   }): Promise<void>;
   /** The card, or none. */
   abstract findCard(input: { cardKey: string }): Promise<SignUpCardRow[]>;
@@ -45,8 +53,8 @@ export abstract class SignUpCardRepository {
   abstract countRefusalsShownSince(input: { since: Instant }): Promise<number>;
   /** Cards waiting for the flood digest, oldest first. */
   abstract findHeld(input: { limit: number }): Promise<SignUpCardRow[]>;
-  /** Deletes the cards linked to an account or holding this address; answers how many went. */
-  abstract deleteForPerson(input: { userId: string | null; email: string | null }): Promise<number>;
+  /** Deletes the cards linked to an account or found by this inbox; answers how many went. */
+  abstract deleteForPerson(input: { userId: string | null; inbox: string | null }): Promise<number>;
   /** Deletes every card created before `before`; answers how many went. */
   abstract deleteCreatedBefore(input: { before: Instant }): Promise<number>;
 }

@@ -200,6 +200,7 @@ describe("given passkey sign-up, which creates an account with no session", () =
           allowed: false,
           reason: "inbox_taken",
           holderEmail: "sam@mailbox.example",
+          holderUserId: "user_holder",
         });
         verification.live.set("proof_plus", "sam+trial@mailbox.example");
       });

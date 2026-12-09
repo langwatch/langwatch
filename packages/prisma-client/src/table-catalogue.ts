@@ -3926,6 +3926,7 @@ export const prismaModelFieldCatalogue = {
   ],
   "SignUpCard": [
     "cardKey",
+    "inbox",
     "email",
     "details",
     "state",

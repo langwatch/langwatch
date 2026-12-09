@@ -1,8 +1,8 @@
 import { SIGN_UP_BLOCKED_EVENT_TYPE, signUpBlockedEventDataSchema } from "@langwatch/auth-contract";
 /**
- * signup_card (ADR-228): one aggregate per person, keyed by the inbox's hash; the sync subscriber
- * redraws the person's one message in the card's ordered lane, and auth's own refusals arrive as
- * its fact (ADR-179). Spec: specs/internal-notices/sign-up-cards.feature
+ * signup_card (ADR-228): one aggregate per person, keyed by a random id per inbox; the sync
+ * subscriber redraws the person's one message in the card's ordered lane, and auth's own refusals
+ * arrive as its fact (ADR-179). Spec: specs/internal-notices/sign-up-cards.feature
  */
 import {
   defineAggregate,

@@ -79,7 +79,12 @@ export class SignUpPolicyService {
     // The settings answer first, so a taken and a free inbox get one refusal (ADR-117).
     const settled = await this.checkSettings({ email, hasAnyAccount });
     if (!settled.allowed) return settled;
-    return { allowed: false, reason: "inbox_taken", holderEmail: ruled.holderEmail };
+    return {
+      allowed: false,
+      reason: "inbox_taken",
+      holderEmail: ruled.holderEmail,
+      holderUserId: ruled.holderUserId,
+    };
   }
 
   private async checkSettings({

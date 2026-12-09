@@ -2677,7 +2677,7 @@ type Output = z.infer<typeof personalFeaturesSchema>; // ../contract/src/persona
 
 ### `plusAddressDomains`
 
-Contract `../contract/src/plus-address-domains.ts:142`, router `src/transport/plus-address-domains.trpc.ts:17`.
+Contract `../contract/src/plus-address-domains.ts:148`, router `src/transport/plus-address-domains.trpc.ts:17`.
 
 | Procedure                 | Kind  | Gate                           | Input  | Output                             |
 | ------------------------- | ----- | ------------------------------ | ------ | ---------------------------------- |
@@ -2685,7 +2685,7 @@ Contract `../contract/src/plus-address-domains.ts:142`, router `src/transport/pl
 
 ```typescript
 // plusAddressDomains.find
-// Input: inline, ../contract/src/plus-address-domains.ts:144
+// Input: inline, ../contract/src/plus-address-domains.ts:150
 type Input = unknown;
 type Output = z.infer<typeof plusAddressDomainsOverviewSchema>; // ../contract/src/plus-address-domains.ts:52
 ```

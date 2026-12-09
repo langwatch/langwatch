@@ -89,14 +89,14 @@ describe.each(stores)("SignUpCardRepository (%s)", (store, repository) => {
     minutes?: number;
     state?: SignUpCardState;
   }) {
-    const cardKey = keyOf(name);
     const email = `${name}-${scope}@acme.example`;
-    await repository.keepDetails({
-      cardKey,
-      eventKey: "refused:1",
-      details: { email },
+    const cardKey = await repository.claimCard({
+      inbox: email,
+      email,
+      newCardKey: keyOf(name),
       at: START.add({ minutes }),
     });
+    await repository.keepDetails({ cardKey, eventKey: "refused:1", details: { email } });
     if (state) {
       await repository.save({
         cardKey,
@@ -110,19 +110,25 @@ describe.each(stores)("SignUpCardRepository (%s)", (store, repository) => {
     return { cardKey, email };
   }
 
-  it("keeps each event's details once, and merges a second event's into the same card", async () => {
+  it("keeps one card per inbox and each event's details once, merging a second event's", async () => {
     const { cardKey, email } = await card({ name: "a" });
+    await expect(
+      repository.claimCard({
+        inbox: email,
+        email: "a+2@acme.example",
+        newCardKey: keyOf("a2"),
+        at: START.add({ minutes: 9 }),
+      }),
+    ).resolves.toBe(cardKey);
     await repository.keepDetails({
       cardKey,
       eventKey: "refused:1",
       details: { email: "other@acme.example" },
-      at: START.add({ minutes: 9 }),
     });
     await repository.keepDetails({
       cardKey,
       eventKey: "company:acme",
       details: { email, companyName: "ACME" },
-      at: START.add({ minutes: 9 }),
     });
 
     const [found] = await repository.findCard({ cardKey });
@@ -192,12 +198,12 @@ describe.each(stores)("SignUpCardRepository (%s)", (store, repository) => {
     const byAddress = await card({ name: "i", minutes: 500 });
 
     await expect(
-      repository.deleteForPerson({ userId: `user_${scope}`, email: null }),
+      repository.deleteForPerson({ userId: `user_${scope}`, inbox: null }),
     ).resolves.toBe(1);
     await expect(
-      repository.deleteForPerson({ userId: null, email: byAddress.email }),
+      repository.deleteForPerson({ userId: null, inbox: byAddress.email }),
     ).resolves.toBe(1);
-    await expect(repository.deleteForPerson({ userId: null, email: null })).resolves.toBe(0);
+    await expect(repository.deleteForPerson({ userId: null, inbox: null })).resolves.toBe(0);
     expect(await repository.findCard({ cardKey: linked.cardKey })).toEqual([]);
 
     const old = await card({ name: "j", minutes: -10 });

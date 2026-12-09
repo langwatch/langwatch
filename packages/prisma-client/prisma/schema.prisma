@@ -8769,11 +8769,14 @@ model SignUpReview {
 }
 
 /// One person's card in #new-signups (ADR-228): the state it is drawn from, each event's personal
-/// details, and its Slack message. Keyed by the inbox's hash; swept at 90 days, deleted on erasure.
+/// details, and its Slack message. Found by its inbox; swept at 90 days, deleted on erasure.
 /// Platform-wide. Owned by the organization module.
 model SignUpCard {
-  /// sha256 of the inbox, hex: the address is never the key.
+  /// A random id, the card's aggregate id in the event log: nothing links it to a person once
+  /// this row is erased.
   cardKey        String   @id
+  /// The inbox the card is found by (`cardInboxOf`): every alias of one inbox shares it.
+  inbox          String   @unique
   /// The first address seen for this inbox.
   email          String
   /// Each event's personal details (address, company and organisation names), by event key.
@@ -8795,7 +8798,6 @@ model SignUpCard {
   updatedAt      DateTime @updatedAt
 
   @@index([userId])
-  @@index([email])
   @@index([announcement, createdAt])
   @@index([createdAt])
 }

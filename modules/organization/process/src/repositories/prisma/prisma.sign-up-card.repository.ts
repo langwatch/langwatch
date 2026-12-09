@@ -25,6 +25,7 @@ const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringif
 function rowOf(card: StoredCard): SignUpCardRow {
   return {
     cardKey: card.cardKey,
+    inbox: card.inbox,
     email: card.email,
     details: detailsSchema.parse(card.details ?? {}),
     state: card.state === null ? null : signUpCardStateSchema.parse(card.state),
@@ -48,24 +49,46 @@ export class PrismaSignUpCardRepository
     return new PrismaSignUpCardRepository(prisma);
   }
 
-  /** Insert-if-missing, then a guarded merge on `updatedAt`, retried when another merge won. */
+  /** Insert-if-missing on the unique inbox, then one read: two first events share one key. */
+  async claimCard({
+    inbox,
+    email,
+    newCardKey,
+    at,
+  }: {
+    inbox: string;
+    email: string;
+    newCardKey: string;
+    at: Instant;
+  }): Promise<string> {
+    await this.prisma.signUpCard.createMany({
+      data: [
+        {
+          cardKey: newCardKey,
+          inbox,
+          email,
+          details: {},
+          postedLineKeys: [],
+          createdAt: toDate(at),
+        },
+      ],
+      skipDuplicates: true,
+    });
+    const card = await this.prisma.signUpCard.findUnique({ where: { inbox } });
+    if (!card) throw new Error("A sign-up card was claimed and not found");
+    return card.cardKey;
+  }
+
+  /** A guarded merge on `updatedAt`, retried when another merge won. */
   async keepDetails({
     cardKey,
     eventKey,
     details,
-    at,
   }: {
     cardKey: string;
     eventKey: string;
     details: SignUpCardDetails;
-    at: Instant;
   }): Promise<void> {
-    await this.prisma.signUpCard.createMany({
-      data: [
-        { cardKey, email: details.email, details: {}, postedLineKeys: [], createdAt: toDate(at) },
-      ],
-      skipDuplicates: true,
-    });
     for (let attempt = 0; attempt < MERGE_ATTEMPTS; attempt++) {
       const card = await this.prisma.signUpCard.findUnique({ where: { cardKey } });
       if (!card) return;
@@ -136,12 +159,12 @@ export class PrismaSignUpCardRepository
 
   async deleteForPerson({
     userId,
-    email,
+    inbox,
   }: {
     userId: string | null;
-    email: string | null;
+    inbox: string | null;
   }): Promise<number> {
-    const either = [...(userId ? [{ userId }] : []), ...(email ? [{ email }] : [])];
+    const either = [...(userId ? [{ userId }] : []), ...(inbox ? [{ inbox }] : [])];
     if (either.length === 0) return 0;
     const { count } = await this.prisma.signUpCard.deleteMany({ where: { OR: either } });
     return count;
