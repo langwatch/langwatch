@@ -192,17 +192,19 @@ export class SignUpCardService {
     const row = await screening?.attempts.findById({ screeningId: fact.screeningId });
     if (!screening || !row) return;
     const company = fact.door === "company";
-    // A count names a fake pattern, so only a check that did not let the company through has one.
-    const seriesCount =
-      company && fact.decision !== "allow" && row.companySeriesKey
-        ? await screening.attempts.countCompanySeries({
-            seriesKey: row.companySeriesKey,
-            since: row.createdAt.subtract({ hours: screening.companySeriesWindowHours }),
-            before: row.createdAt,
-            excludingUserId: row.userId,
-            excludingName: row.companyFoldedName ?? null,
-          })
-        : undefined;
+    // A count names a fake pattern; a check that lets the company through measures none, so it
+    // also clears a count an earlier check of the same name left on the card.
+    let seriesCount: number | undefined;
+    if (company && fact.decision === "allow") seriesCount = 0;
+    else if (company && row.companySeriesKey) {
+      seriesCount = await screening.attempts.countCompanySeries({
+        seriesKey: row.companySeriesKey,
+        since: row.createdAt.subtract({ hours: screening.companySeriesWindowHours }),
+        before: row.createdAt,
+        excludingUserId: row.userId,
+        excludingName: row.companyFoldedName ?? null,
+      });
+    }
     const companyName = row.companyName ?? undefined;
     await this.record({
       email: row.email,
