@@ -15,7 +15,7 @@ import {
   type SignUpCardState,
   signUpCardStateSchema,
 } from "../../rules/sign-up-card-state.rules.ts";
-import { erasedInboxOf, isRefusal } from "../../rules/sign-up-card.rules.ts";
+import { detailsAfter, erasedInboxOf, isRefusal } from "../../rules/sign-up-card.rules.ts";
 import type { SignUpCardRepository, SignUpCardRow } from "../sign-up-card.repository.ts";
 
 type PrismaSignUpCardDatabase = Pick<PrismaClient, "signUpCard" | "$transaction">;
@@ -131,11 +131,13 @@ async function scrubCards({
   cards,
   userId,
   emails,
+  scrubbedEventOf,
 }: {
   transaction: Pick<PrismaClient, "signUpCard">;
   cards: readonly StoredCard[];
   userId: string | null;
   emails: readonly string[];
+  scrubbedEventOf: (input: { cardKey: string }) => SignUpCardEventRecordedData;
 }): Promise<string[]> {
   const scrubbed: string[] = [];
   for (const card of cards) {
@@ -145,6 +147,8 @@ async function scrubCards({
       ? scrubAccount({ card: row, userId, emails })
       : { kind: "tombstone" };
     if (outcome.kind !== "scrub") continue;
+    const cleanup = scrubbedEventOf({ cardKey: card.cardKey });
+    const unsent = { ...unsentEntriesSchema.parse(card.unsent ?? {}), [cleanup.eventKey]: cleanup };
     await transaction.signUpCard.updateMany({
       where: { cardKey: card.cardKey },
       data: {
@@ -153,6 +157,8 @@ async function scrubCards({
         state: json(outcome.state),
         userIds: outcome.userIds,
         scrubs: { increment: 1 },
+        // Its lane's cleanup, kept with the scrub: sent next, or by the digest run if that fails.
+        unsent: json(unsent),
         pendingLineKey: outcome.pendingLineKey,
         scrubbedLineKeys: outcome.scrubbedLineKeys,
       },
@@ -175,9 +181,9 @@ async function mergeDetails({
   details: SignUpCardDetails;
 }): Promise<"kept" | "refused" | "lost"> {
   const card = await transaction.signUpCard.findUnique({ where: { cardKey } });
-  if (!card || card.erasedAt !== null) return "kept";
+  // Erased or swept since the claim: nothing to keep, so nothing is sent.
+  if (!card || card.erasedAt !== null) return "refused";
   const merged = detailsSchema.parse(card.details ?? {});
-  if (merged[eventKey]) return "kept";
   const { userId } = details;
   const refused = userId
     ? await transaction.signUpCard.count({
@@ -185,10 +191,12 @@ async function mergeDetails({
       })
     : 0;
   if (refused > 0) return "refused";
+  const next = detailsAfter({ kept: merged[eventKey], details });
+  if (next === null) return "kept";
   const { count } = await transaction.signUpCard.updateMany({
     where: { cardKey, updatedAt: card.updatedAt, erasedAt: null },
     data: {
-      details: json({ ...merged, [eventKey]: details }),
+      details: json({ ...merged, [eventKey]: next }),
       // The account, at once: erasure finds the card by it before the card's lane runs.
       ...(userId && !card.userIds.includes(userId) ? { userIds: { push: userId } } : {}),
     },
@@ -481,12 +489,14 @@ export class PrismaSignUpCardRepository
     inboxes,
     emails,
     newCardKeys,
+    scrubbedEventOf,
     at,
   }: {
     userId: string | null;
     inboxes: readonly string[];
     emails: readonly string[];
     newCardKeys: () => string;
+    scrubbedEventOf: (input: { cardKey: string }) => SignUpCardEventRecordedData;
     at: Instant;
   }): Promise<{ erased: number; scrubbedCardKeys: string[] }> {
     const either = [
@@ -500,7 +510,13 @@ export class PrismaSignUpCardRepository
       const found = await transaction.signUpCard.findMany({
         where: { erasedAt: null, OR: either },
       });
-      const scrubbedCardKeys = await scrubCards({ transaction, cards: found, userId, emails });
+      const scrubbedCardKeys = await scrubCards({
+        transaction,
+        cards: found,
+        userId,
+        emails,
+        scrubbedEventOf,
+      });
       const cards = found.filter((card) => !scrubbedCardKeys.includes(card.cardKey));
       await tombstoneCards({ transaction, cards, userId, at });
       // An account no tombstone refuses yet gets a marker, so a later claim for it is refused.

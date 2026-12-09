@@ -114,6 +114,9 @@ function replacementOf({
   return [...linked, ...shown].slice(0, 1).map(([, one]) => one.email);
 }
 
+const linksWithout = ({ links, userId }: { links: Record<string, string>; userId: string }) =>
+  Object.fromEntries(Object.entries(links).filter(([, linked]) => linked !== userId));
+
 /** The state without the account: its lines, its moves and their verdict gone, its keys inert. */
 function stateWithout({
   state,
@@ -137,6 +140,7 @@ function stateWithout({
     ...state,
     ...decisionOf({ moves }),
     moves,
+    ...(state.links ? { links: linksWithout({ links: state.links, userId }) } : {}),
     email: swap(state.email),
     userId: state.userId === userId ? (remaining[0] ?? null) : state.userId,
     company: companyWithout({ company: state.company, gone: goneNames }),

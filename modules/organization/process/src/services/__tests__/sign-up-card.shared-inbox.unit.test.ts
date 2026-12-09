@@ -181,4 +181,33 @@ describe("SignUpCardService with two accounts on one inbox", () => {
     expectNothingOfSecond();
     expectFirstAccountsCard();
   });
+  /** @scenario "Two accounts on one inbox share a card, and erasing one leaves only the other" */
+  it("keeps the Slack cleanup of every card an erasure scrubbed when a send fails", async () => {
+    const OTHER = { userId: "user_casey", email: "casey@mailbox.example" };
+    await firstAllowedSecondLinked();
+    await world.happen(screenedFor({ account: OTHER, key: "screened:casey", held: false }));
+    await world.service.recordAccount({
+      userId: SECOND.userId,
+      email: "casey+riley@mailbox.example",
+    });
+    await runLanes(world.sent.length - 1);
+    let failures = 1;
+    world.service.connect({
+      send: async (data) => {
+        if (data.kind === "scrubbed" && failures-- > 0) throw new Error("queue down");
+        world.sent.push(data);
+      },
+    });
+
+    await expect(
+      world.service.eraseForPerson({ userId: SECOND.userId, email: null }),
+    ).rejects.toThrow("queue down");
+
+    const pending = await world.cards.findUnsent({ limit: 10 });
+    expect(pending.map(({ data }) => data.kind)).toEqual(["scrubbed"]);
+    expect(world.sent.filter(({ kind }) => kind === "scrubbed")).toHaveLength(1);
+    expect(
+      new Set([...pending.map(({ cardKey }) => cardKey), world.sent.at(-1)!.cardKey]).size,
+    ).toBe(2);
+  });
 });

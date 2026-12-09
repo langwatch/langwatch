@@ -76,6 +76,7 @@ export class SignUpCardIntakeService {
       details: {
         ...(company && companyName ? { companyName } : {}),
         ...(row.userId ? { userId: row.userId } : {}),
+        screeningId: fact.screeningId,
       },
       event: {
         eventKey: company
@@ -130,7 +131,7 @@ export class SignUpCardIntakeService {
     if (!row) return;
     await this.deps.cards.record({
       email: row.email,
-      details: { userId },
+      details: { userId, screeningId },
       event: { eventKey: `linked:${screeningId}`, kind: "linked" },
     });
   }

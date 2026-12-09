@@ -17,6 +17,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { erasedInboxOf } from "../../../rules/sign-up-card.rules.ts";
 import { PrismaSignUpCardRepository } from "../prisma.sign-up-card.repository.ts";
+import { scrubbedEventOf } from "./support/sign-up-card-store-contract.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
 const AT = Temporal.Instant.from("2001-03-01T12:00:00Z");
@@ -95,6 +96,7 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
       inboxes: [inbox],
       emails: [],
       newCardKeys: () => key("t"),
+      scrubbedEventOf,
       at: AT,
     });
 
@@ -118,6 +120,7 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
             inboxes: [inbox],
             emails: [],
             newCardKeys: () => key("e"),
+            scrubbedEventOf,
             at: AT,
           }),
         ).resolves.toEqual({ erased: 0, scrubbedCardKeys: [] });
@@ -153,6 +156,7 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
           inboxes: [],
           emails: [],
           newCardKeys: () => key("m"),
+          scrubbedEventOf,
           at: AT,
         });
       },
@@ -192,6 +196,7 @@ describe.skipIf(!connection)("PrismaSignUpCardRepository faults", () => {
       inboxes: [inbox],
       emails: [],
       newCardKeys: () => key("f"),
+      scrubbedEventOf,
       at: AT,
     });
     await plain().keepLeftovers({ cardKey: cardKey!, refs: [first] });

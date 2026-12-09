@@ -49,8 +49,8 @@ export abstract class SignUpCardRepository {
     at: Instant;
   }): Promise<string[]>;
   /**
-   * Keeps one event's details before its command is sent; a key kept already stays as it was.
-   * False when the details name an erased account: the caller then sends nothing.
+   * Keeps one event's details before its command is sent; a key kept already keeps what it has and
+   * only gains what it lacked. False when the card or the account is erased: nothing is sent.
    */
   abstract keepDetails(input: {
     cardKey: string;
@@ -100,13 +100,15 @@ export abstract class SignUpCardRepository {
   /**
    * Erases the cards linked to an account or found by these inboxes: one other accounts share is
    * scrubbed of it (and its `emails`), any other is tombstoned, and an inbox with no card gets a
-   * tombstone so a late producer cannot recreate it. Answers the counts and the scrubbed cards.
+   * tombstone so a late producer cannot recreate it. Each scrubbed card keeps its cleanup event
+   * unsent in the same transaction. Answers the counts and the scrubbed cards.
    */
   abstract eraseForPerson(input: {
     userId: string | null;
     inboxes: readonly string[];
     emails: readonly string[];
     newCardKeys: () => string;
+    scrubbedEventOf: (input: { cardKey: string }) => SignUpCardEventRecordedData;
     at: Instant;
   }): Promise<{ erased: number; scrubbedCardKeys: string[] }>;
   /** Deletes every card created before `before`; answers how many went. */

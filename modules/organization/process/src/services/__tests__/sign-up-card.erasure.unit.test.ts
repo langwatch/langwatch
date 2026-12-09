@@ -231,4 +231,24 @@ describe("SignUpCardService erasure", () => {
     });
     expect(world.tombstonesOnly()).toBe(true);
   });
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("sends nothing when the card is erased between its claim and its details", async () => {
+    await world.happen({ ...allowed, email: "sam@acme.example", details: { userId: "user_sam" } });
+    const claim = world.cards.claimCard.bind(world.cards);
+    world.cards.claimCard = async (input) => {
+      world.cards.claimCard = claim;
+      const keys = await claim(input);
+      await world.service.eraseForPerson({ userId: "user_sam", email: "sam@acme.example" });
+      return keys;
+    };
+    const before = world.sent.length;
+
+    await world.service.record({
+      email: "sam@acme.example",
+      event: { eventKey: "refused:email:invite_only:9", kind: "refused", door: "email" },
+    });
+
+    expect(world.sent.slice(before)).toEqual([]);
+    expect(world.tombstonesOnly()).toBe(true);
+  });
 });

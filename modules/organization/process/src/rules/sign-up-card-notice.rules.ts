@@ -24,10 +24,19 @@ export function cardNoticeProps({
       ? { name: state.company.name, seriesCount: state.company.seriesCount }
       : null,
     aliasTries,
-    // The account the verdict's own event named, else the card's first linked account.
-    userId: state.verdict?.userId ?? state.userId,
+    userId: reviewedAccountOf({ state }),
     appUrl,
   };
+}
+
+/**
+ * The account the review buttons act on: the verdict's own. A screening's verdict whose account no
+ * link named yet has none (on a shared inbox it may be another's); any other falls back to the card's.
+ */
+function reviewedAccountOf({ state }: { state: SignUpCardState }): string | null {
+  const { verdict } = state;
+  if (verdict?.userId) return verdict.userId;
+  return verdict?.screeningId === undefined ? state.userId : null;
 }
 
 /** The thread lines Slack does not have yet, in their own time order. */

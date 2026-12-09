@@ -227,7 +227,11 @@ export class SignUpCardService {
     screeningId: string;
     door: SignUpCardDoor;
   }): Promise<void> {
-    await this.#keep({ email, eventKey: `screened:${screeningId}`, details: { email, door } });
+    await this.#keep({
+      email,
+      eventKey: `screened:${screeningId}`,
+      details: { email, door, screeningId },
+    });
   }
 
   /** The card lane: one event per card at a time, in order, retried by the queue on a throw. */
@@ -334,29 +338,34 @@ export class SignUpCardService {
       ? ((await this.#screening?.attempts.findLatestForUsers({ userIds: [userId] })) ?? [])
       : [];
     const emails = [...(email === null ? [] : [email]), ...linked.map(({ row }) => row.email)];
+    const occurredAt = this.deps.now().epochMilliseconds;
+    const scrubbedEventOf = ({ cardKey }: { cardKey: string }): SignUpCardEventRecordedData => ({
+      cardKey,
+      eventKey: hashedKey(cardKey, `scrubbed:${userId ?? ""}`),
+      kind: "scrubbed",
+      occurredAt,
+    });
     const { scrubbedCardKeys } = await this.deps.cards.eraseForPerson({
       userId,
       inboxes: [...new Set(emails.map((one) => cardInboxOf({ email: one })))],
       emails,
       newCardKeys: () => this.#newCardKey(),
+      scrubbedEventOf,
       at: this.deps.now(),
     });
+    // Each cleanup is already kept unsent with its scrub: cleared once sent, else the digest resends.
+    const failed: unknown[] = [];
     for (const cardKey of scrubbedCardKeys) {
-      const data: SignUpCardEventRecordedData = {
-        cardKey,
-        eventKey: hashedKey(cardKey, `scrubbed:${userId ?? ""}`),
-        kind: "scrubbed",
-        occurredAt: this.deps.now().epochMilliseconds,
-      };
+      const data = scrubbedEventOf({ cardKey });
       try {
         if (!this.#sender) throw new Error("signup_card is not registered in this process");
         await this.#sender.send({ ...data, tenantId: PLATFORM_TENANT_ID });
+        await this.deps.cards.clearUnsent({ cardKey, eventKey: data.eventKey });
       } catch (error) {
-        // Kept on the row, so the digest run sends it again and the lane cleans Slack.
-        await this.deps.cards.keepUnsent({ cardKey, eventKey: data.eventKey, data });
-        throw error;
+        failed.push(error);
       }
     }
+    if (failed.length > 0) throw failed[0];
   }
 
   /** Cards older than 90 days go with the attempts' sweep; answers how many went. */

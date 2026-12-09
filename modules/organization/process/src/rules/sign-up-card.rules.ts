@@ -10,6 +10,7 @@ import { inboxOf } from "@langwatch/organization-contract";
 import {
   blankCardState,
   type Move,
+  type SignUpCardDetails,
   type SignUpCardEvent,
   type SignUpCardState,
 } from "./sign-up-card-state.rules.ts";
@@ -264,15 +265,50 @@ function measuredLater({
   return at === kept.at && measured > kept.seriesCount;
 }
 
+/** The account and screening an event belongs to: its own, else its screening's link. */
+function ownerOf({ before, event }: { before: SignUpCardState; event: SignUpCardEvent }) {
+  const { userId, screeningId } = event.details;
+  const owner = userId ?? (screeningId ? before.links?.[screeningId] : undefined);
+  return { ...(owner ? { userId: owner } : {}), ...(screeningId ? { screeningId } : {}) };
+}
+
+type Owned = { userId?: string; screeningId?: string };
+
+/** A link names its screening's account: that screening's moves and verdict take it, no other. */
+function boundBy({
+  before,
+  event,
+}: {
+  before: SignUpCardState;
+  event: SignUpCardEvent;
+}): Pick<SignUpCardState, "moves" | "verdict" | "links"> {
+  const { userId, screeningId } = event.details;
+  if (event.kind !== "linked" || !userId || !screeningId) return before;
+  const bind = <T extends Owned>(one: T): T =>
+    one.screeningId === screeningId && one.userId === undefined ? { ...one, userId } : one;
+  return {
+    links: { ...before.links, [screeningId]: userId },
+    moves: before.moves?.map(bind),
+    verdict: before.verdict && bind(before.verdict),
+  };
+}
+
 /** The verdict and decision an event moved the card to, kept for a refold. */
-function moveOf({ event, verdict }: { event: SignUpCardEvent; verdict: Verdict }): Move {
-  const { userId } = event.details;
+function moveOf({
+  event,
+  verdict,
+  owner,
+}: {
+  event: SignUpCardEvent;
+  verdict: Verdict;
+  owner: Owned;
+}): Move {
   return {
     key: event.eventKey,
     word: verdict.word,
     at: event.occurredAt,
     rank: verdict.rank,
-    ...(userId ? { userId } : {}),
+    ...owner,
     ...(isStaff(verdict.rank)
       ? {}
       : { decidedBy: decidedByOf(event), signals: [...(event.signalIds ?? [])] }),
@@ -300,6 +336,7 @@ export function decisionOf({
           rank: verdict.rank,
           key: verdict.key,
           ...(verdict.userId ? { userId: verdict.userId } : {}),
+          ...(verdict.screeningId ? { screeningId: verdict.screeningId } : {}),
         }
       : null,
     decidedBy: decider?.decidedBy ?? { kind: "none" },
@@ -325,6 +362,8 @@ export function applyCardEvent({
   if (before.appliedKeys.includes(event.eventKey)) return { state: before, changed: false };
   const move = verdictMoveOf(event);
   const verdict = move.word === "unchanged" ? null : move;
+  const owner = ownerOf({ before, event });
+  const bound = boundBy({ before, event });
   const at = event.occurredAt;
   const takesVerdict =
     verdict !== null &&
@@ -357,16 +396,18 @@ export function applyCardEvent({
           at,
           rank: verdict.rank,
           key: event.eventKey,
-          ...(event.details.userId ? { userId: event.details.userId } : {}),
+          ...owner,
         }
-      : before.verdict,
+      : bound.verdict,
     decidedBy: decides ? decidedByOf(event) : before.decidedBy,
     decidedAt: decides ? { at, rank: verdict.rank, key: event.eventKey } : before.decidedAt,
     doors,
     company,
     userId: before.userId ?? event.details.userId ?? null,
     signals: decides ? [...(event.signalIds ?? [])] : before.signals,
-    moves: verdict === null ? before.moves : [...(before.moves ?? []), moveOf({ event, verdict })],
+    moves:
+      verdict === null ? bound.moves : [...(bound.moves ?? []), moveOf({ event, verdict, owner })],
+    ...(bound.links ? { links: bound.links } : {}),
     lines,
     appliedKeys: [...before.appliedKeys, event.eventKey],
   };
@@ -380,6 +421,22 @@ export function applyCardEvent({
     },
     changed: true,
   };
+}
+
+/**
+ * One event key's details after another producer's: what is kept stays, only missing fields are
+ * added (the door's provider and the screening's account share a key). Null when nothing changes.
+ */
+export function detailsAfter({
+  kept,
+  details,
+}: {
+  kept: SignUpCardDetails | undefined;
+  details: SignUpCardDetails;
+}): SignUpCardDetails | null {
+  if (!kept) return details;
+  const next = { ...details, ...kept };
+  return Object.keys(next).length === Object.keys(kept).length ? null : next;
 }
 
 /** Whether a refusal holds the card's verdict, for the flood count. */

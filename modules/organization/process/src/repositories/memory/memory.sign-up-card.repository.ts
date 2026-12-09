@@ -7,7 +7,7 @@ import {
   type SignUpCardDetails,
   type SignUpCardState,
 } from "../../rules/sign-up-card-state.rules.ts";
-import { erasedInboxOf, isRefusal } from "../../rules/sign-up-card.rules.ts";
+import { detailsAfter, erasedInboxOf, isRefusal } from "../../rules/sign-up-card.rules.ts";
 import { SignUpCardRepository, type SignUpCardRow } from "../sign-up-card.repository.ts";
 
 const blankRow = ({
@@ -111,11 +111,13 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     details: SignUpCardDetails;
   }): Promise<boolean> {
     const row = this.rows.get(cardKey);
-    if (!row || row.erased || row.details[eventKey]) return true;
+    if (!row || row.erased) return false;
     if (details.userId !== undefined && this.#refuses({ userId: details.userId })) return false;
+    const next = detailsAfter({ kept: row.details[eventKey], details });
+    if (next === null) return true;
     this.rows.set(cardKey, {
       ...row,
-      details: { ...row.details, [eventKey]: details },
+      details: { ...row.details, [eventKey]: next },
       userIds: linked({ userIds: row.userIds, userId: details.userId ?? null }),
     });
     return true;
@@ -265,12 +267,14 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     inboxes,
     emails,
     newCardKeys,
+    scrubbedEventOf,
     at,
   }: {
     userId: string | null;
     inboxes: readonly string[];
     emails: readonly string[];
     newCardKeys: () => string;
+    scrubbedEventOf: (input: { cardKey: string }) => SignUpCardEventRecordedData;
     at: Instant;
   }): Promise<{ erased: number; scrubbedCardKeys: string[] }> {
     let erased = 0;
@@ -285,6 +289,8 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
       if (outcome.kind === "scrub") {
         const { kind: _, ...scrubbed } = outcome;
         this.rows.set(key, { ...row, ...scrubbed, scrubs: row.scrubs + 1 });
+        const cleanup = scrubbedEventOf({ cardKey: key });
+        this.unsent.set(key, new Map(this.unsent.get(key)).set(cleanup.eventKey, cleanup));
         scrubbedCardKeys.push(key);
         continue;
       }

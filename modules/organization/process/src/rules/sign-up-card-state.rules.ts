@@ -22,6 +22,8 @@ export const signUpCardDetailsSchema = z.object({
   /** The account and organisation the event names: kept here, never in the event (ADR-228 v4). */
   userId: z.string().min(1).optional(),
   organizationId: z.string().min(1).optional(),
+  /** The screening the event belongs to: the door's link binds its account to it. */
+  screeningId: z.string().min(1).optional(),
 });
 export type SignUpCardDetails = z.infer<typeof signUpCardDetailsSchema>;
 
@@ -43,6 +45,7 @@ const moveSchema = z.object({
   at: z.number(),
   rank: z.number(),
   userId: z.string().optional(),
+  screeningId: z.string().optional(),
   /** Who decided and on what signals; none for a staff decision, which decides nothing. */
   decidedBy: decidedBySchema.optional(),
   signals: z.array(signUpSignalIdSchema).optional(),
@@ -60,6 +63,8 @@ export const signUpCardStateSchema = z.object({
       key: z.string().optional(),
       /** The account the verdict's event named: the review buttons act on it. */
       userId: z.string().optional(),
+      /** Its screening: until a link names the account, the card shows no review buttons. */
+      screeningId: z.string().optional(),
     })
     .nullable(),
   decidedBy: decidedBySchema,
@@ -95,6 +100,8 @@ export const signUpCardStateSchema = z.object({
   messageKey: z.string().optional(),
   /** Every verdict an event moved to, so erasing one account refolds the rest's (v4 bot review). */
   moves: z.array(moveSchema).optional(),
+  /** Each linked screening's account, so a screening folded after its link still finds it. */
+  links: z.record(z.string(), z.string()).optional(),
 });
 export type SignUpCardState = z.infer<typeof signUpCardStateSchema>;
 
