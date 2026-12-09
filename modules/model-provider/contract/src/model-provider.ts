@@ -695,6 +695,22 @@ export interface ModelCostSchema extends Named<typeof modelCostSchemaDefinition>
 export const modelCostSchema: ModelCostSchema = modelCostSchemaDefinition;
 export type ModelCost = z.infer<typeof modelCostSchema>;
 
+/** The rates a call is priced at once its prompt passes `promptTokensAbove`; the rest stay base. */
+const modelCostRateTierSchemaDefinition = z
+  .object({
+    promptTokensAbove: z.number().int().positive(),
+    inputCostPerToken: z.number().optional(),
+    outputCostPerToken: z.number().optional(),
+    cacheReadCostPerToken: z.number().optional(),
+    cacheCreationCostPerToken: z.number().optional(),
+    cacheCreation1hCostPerToken: z.number().optional(),
+    inputAudioCostPerToken: z.number().optional(),
+  })
+  .strict();
+export interface ModelCostRateTierSchema extends Named<typeof modelCostRateTierSchemaDefinition> {}
+export const modelCostRateTierSchema: ModelCostRateTierSchema = modelCostRateTierSchemaDefinition;
+export type ModelCostRateTier = z.infer<typeof modelCostRateTierSchema>;
+
 /** A catalog rate used to price one observed model invocation. */
 const modelCostRateSchemaDefinition = z
   .object({
@@ -718,6 +734,8 @@ const modelCostRateSchemaDefinition = z
     inputCostPerSecond: z.number().optional(),
     /** USD per web search tool call, billed apart from the tokens the search results add. */
     webSearchCostPerQuery: z.number().optional(),
+    /** Long-context rates, lowest threshold first (model-price-long-context-tiers.feature). */
+    tiers: z.array(modelCostRateTierSchema).optional(),
   })
   .strict();
 export interface ModelCostRateSchema extends Named<typeof modelCostRateSchemaDefinition> {}
@@ -748,6 +766,8 @@ const modelCostEstimateInputSchemaDefinition = z
     model: z.string().optional(),
     promptTokens: z.number().nullable(),
     completionTokens: z.number().nullable(),
+    /** One call's prompt size, for counts summed over calls sharing a tier; 0 prices base. */
+    promptTokensForTier: z.number().min(0).optional(),
   })
   .strict();
 export interface ModelCostEstimateInputSchema extends Named<

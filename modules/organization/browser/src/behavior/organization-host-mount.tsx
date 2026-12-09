@@ -51,6 +51,7 @@ class CapabilityOrganizationHost extends OrganizationHostApi {
       isLiteMember: boolean;
       /** Whether this deployment can send the invitation rather than only mint a link. */
       hasEmailProvider: boolean;
+      turnstileSiteKey: string | null;
       flags: UiFlags;
       openOverlay: <Props>(drawer: UiDrawerToken<Props>, props?: Partial<Props>) => void;
       closeOverlay: () => void;
@@ -110,6 +111,10 @@ class CapabilityOrganizationHost extends OrganizationHostApi {
 
   hasEmailProvider(): boolean {
     return this.deps.hasEmailProvider;
+  }
+
+  turnstileSiteKey(): string | null {
+    return this.deps.turnstileSiteKey;
   }
 
   isFeatureEnabled(flag: ReleaseFlagToken): boolean {
@@ -215,6 +220,7 @@ export default function OrganizationHostMount({ children }: { children?: ReactNo
         isPlanLoading: facts.isPlanLoading,
         isLiteMember: facts.isLiteMember,
         hasEmailProvider: deployment.hasEmailProvider,
+        turnstileSiteKey: deployment.turnstileSiteKey ?? null,
         flags,
         openOverlay: (drawer, props) => openDrawer(drawer, props),
         closeOverlay: () => closeDrawer(),
@@ -239,6 +245,7 @@ export default function OrganizationHostMount({ children }: { children?: ReactNo
       facts.isPlanLoading,
       facts.isLiteMember,
       deployment.hasEmailProvider,
+      deployment.turnstileSiteKey,
       openDrawer,
       closeDrawer,
       feedback,

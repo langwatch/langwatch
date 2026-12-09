@@ -1,6 +1,5 @@
 import type { ExperimentRunWorkflowVersion } from "@langwatch/experiment-contract";
 
-import { ExperimentRunItemStore } from "../../eventing/experiment-run-item.store.ts";
 import { ExperimentRunStateStore } from "../../eventing/experiment-run-state.store.ts";
 import { ExperimentPeopleRepository } from "../experiment-people.repository.ts";
 import { ExperimentRunAbortRepository } from "../experiment-run-abort.repository.ts";
@@ -82,17 +81,18 @@ export class MemoryExperimentRepositories {
     const abort = MemoryExperimentRunAbortRepository.create();
     const stream = MemoryExperimentRunEventStreamRepository.create();
     const activity = MemoryExperimentRunActivityRepository.create();
+    const runHistory = MemoryExperimentRunRepository.create({
+      workflowVersions: MemoryExperimentWorkflowVersionRepository.create(),
+    });
 
     return {
       experiments: MemoryExperimentRepository.create(),
-      runHistory: MemoryExperimentRunRepository.create({
-        workflowVersions: MemoryExperimentWorkflowVersionRepository.create(),
-      }),
+      runHistory,
       runSizes: MemoryExperimentRunSizeRepository.create(),
       dspySteps: MemoryExperimentDspyRepository.create(),
       people: MemoryExperimentPeopleRepository.create(),
       runProcessing: {
-        open: ({ defaultRetentionDays }) => ({
+        open: () => ({
           folds,
           abort,
           activity,
@@ -101,11 +101,7 @@ export class MemoryExperimentRepositories {
           experimentRunStateFoldStore: ExperimentRunStateStore.create({
             repository: MemoryExperimentRunStateRepository.create(),
           }),
-          // No analytical store in this tier: a run's result rows are folded, never kept.
-          experimentRunItemAppendStore: ExperimentRunItemStore.create({
-            clickhouse: null,
-            defaultRetentionDays,
-          }),
+          experimentRunItemAppendStore: runHistory.itemStore(),
         }),
       },
     };

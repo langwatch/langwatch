@@ -52,8 +52,8 @@ describe("PERMISSION_CATEGORIES", () => {
       "Permissions claimed by more than one category — granting one category would hand over the other's resources",
     ).toEqual([]);
 
-    // The only permissions outside the categories are the platform tier, braiding and
-    // the braid permission no grant confers; none may ride on an API key.
+    // The only permissions outside the categories are the platform tier, braiding, removing
+    // traces and the braid permission no grant confers; none may ride on an API key.
     const categorizable = new Set<string>(categorizablePermissions());
     const neverOnAKey = ALL_PERMISSIONS.filter((permission) => !categorizable.has(permission));
     expect(neverOnAKey).toEqual([
@@ -65,6 +65,9 @@ describe("PERMISSION_CATEGORIES", () => {
       "opsCopy:create",
       "opsSuspend:create",
       "opsBanDomain:create",
+      "opsFeatureFlag:update",
+      "traces:delete",
+      "opsPlusDomain:manage",
     ]);
 
     const neverOnAKeyInCategory = neverOnAKey.filter((permission) => owners.has(permission));
@@ -79,6 +82,12 @@ describe("PERMISSION_CATEGORIES", () => {
     expect(categorizablePermissions()).not.toContain("braids:manage");
     expect(defaultCliKeyPermissions()).not.toContain("braids:manage");
     expect(defaultCliKeyPermissions({ management: true })).not.toContain("braids:manage");
+  });
+
+  /** @scenario "An API key never carries the permission to remove traces" */
+  it("never offers traces:delete on a key, nor on a CLI login key's defaults", () => {
+    expect(categorizablePermissions()).not.toContain("traces:delete");
+    expect(defaultCliKeyPermissions({ management: true })).not.toContain("traces:delete");
   });
 
   it("only names permissions that exist in the registry", () => {
@@ -127,6 +136,7 @@ describe("PERMISSION_CATEGORIES", () => {
       { category: "Gateway", accessLevels: "read, write" },
       { category: "Governance", accessLevels: "read, write" },
       { category: "Feature Flags", accessLevels: "write" },
+      { category: "LangWatch models", accessLevels: "write" },
     ]);
   });
 

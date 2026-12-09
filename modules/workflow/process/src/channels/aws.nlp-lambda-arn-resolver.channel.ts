@@ -26,6 +26,7 @@ import {
   recordedImageOrder,
   studioLambdaRolloutStanding,
   withoutRemovedEnvironment,
+  withoutUndesiredFence,
   type StudioLambdaConfig,
 } from "../rules/nlp-lambda-config.rules.ts";
 import { type NlpLambdaArnResolver, type NlpLambdaResolution } from "./nlp-lambda.channel.ts";
@@ -362,11 +363,16 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     | { kind: "blocked" }
   > {
     const desired = buildStudioLambdaEnvironment(this.options.config);
-    const { kept: deployedEnv, carriedRemoved } = withoutRemovedEnvironment(
+    const { kept: withoutRemoved, carriedRemoved } = withoutRemovedEnvironment(
       input.deployed.Environment?.Variables,
     );
+    const { kept: deployedEnv, carriedUndesired } = withoutUndesiredFence({
+      variables: withoutRemoved,
+      desired,
+    });
     const drifted =
       carriedRemoved ||
+      carriedUndesired ||
       Object.entries(desired).some(([key, value]) => deployedEnv[key] !== value) ||
       input.deployed.MemorySize !== NLP_LAMBDA_MEMORY_SIZE_MB ||
       input.deployed.Timeout !== LAMBDA_INVOCATION_TIMEOUT_SECONDS;

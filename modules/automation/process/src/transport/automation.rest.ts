@@ -43,6 +43,7 @@ import {
   replaceCredentialsWithPlaceholder,
   splitStoredRuleFromDelivery,
 } from "../rules/trigger-redaction.rules.ts";
+import { setsWebhookDelivery } from "../rules/webhook-delivery.rules.ts";
 
 const logger = createLogger("langwatch:api:triggers");
 
@@ -110,13 +111,6 @@ function firePageWire(page: TriggerFirePage): AutomationRestFirePage {
     })),
     nextCursor: page.nextCursor ? encodeTriggerFireCursor(page.nextCursor) : null,
   };
-}
-
-/** An update that names the webhook channel or sends a delivery URL: a webhook's own fields. */
-function setsWebhookDelivery(input: Readonly<Record<string, unknown>>): boolean {
-  const params = input.actionParams;
-  const namesUrl = typeof params === "object" && params !== null && "url" in params;
-  return input.action === "SEND_WEBHOOK" || namesUrl;
 }
 
 /** The click an automation route asks a Langy key for, named from the automation itself. */

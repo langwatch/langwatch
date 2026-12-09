@@ -1,4 +1,4 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { type ClickHouseQueryClient, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { latestTraceVersionOnly } from "@langwatch/trace-contract";
 import type {
   TraceAttributedRecency,
@@ -425,6 +425,7 @@ export class ClickHouseTraceAttributedRollupRepository extends TraceAttributedRo
         FROM trace_summaries ts
         WHERE ts.TenantId = {tenantId:String}
           AND ts.OccurredAt < fromUnixTimestamp64Milli({beforeMs:UInt64})
+          AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
           ${match.sql}
           AND ${latestVersion("TenantId = {tenantId:String}")}
         ORDER BY ts.OccurredAt DESC, ts.TraceId DESC

@@ -6,6 +6,9 @@ import {
 } from "../errors.ts";
 import type { RestCaller, RestIdentity } from "../hosting/api-door.ts";
 
+/** The shortest previous token admitted during a rotation. */
+export const MIN_PREVIOUS_TOKEN_LENGTH = 32;
+
 export class BearerIdentity implements RestIdentity {
   readonly #name: string;
   readonly #token: string | undefined;
@@ -16,14 +19,18 @@ export class BearerIdentity implements RestIdentity {
     this.#previousToken = previousToken;
   }
   /**
-   * `previousToken` is also admitted while the secret rotates; unset or blank admits `token` only.
+   * `previousToken` is also admitted while the secret rotates; unset, blank or shorter than
+   * {@link MIN_PREVIOUS_TOKEN_LENGTH} (a placeholder such as "unset") admits `token` only.
    */
   static create(options: {
     name: string;
     token: string | undefined;
     previousToken?: string | undefined;
   }): BearerIdentity {
-    const previous = options.previousToken?.trim() ? options.previousToken : undefined;
+    const previous =
+      (options.previousToken?.trim().length ?? 0) >= MIN_PREVIOUS_TOKEN_LENGTH
+        ? options.previousToken
+        : undefined;
     return new BearerIdentity(options.name, options.token, previous);
   }
   authenticate(): never {
