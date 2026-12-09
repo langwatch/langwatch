@@ -53,6 +53,9 @@
       "path": "../../webhook/contract/tsconfig.build.json"
     },
     {
+      "path": "../../user/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../trace/contract/tsconfig.build.json"
     },
     {
@@ -155,10 +158,10 @@
       "path": "../../../packages/test-harness/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/handled-error/tsconfig.build.json"
+      "path": "../../instant-eval-judge/process/tsconfig.build.json"
     },
     {
-      "path": "../../user/contract/tsconfig.build.json"
+      "path": "../../../packages/handled-error/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).

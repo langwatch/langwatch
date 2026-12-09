@@ -4,7 +4,12 @@
  * Spec: specs/ai-gateway/langwatch-models-catalogue.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
+import {
+  NANO_USD_PER_USD,
+  type InstantEvalJudgeApi,
+  type InstantEvalJudgeSpendPricedEventData,
+} from "@langwatch/instant-eval-judge-contract";
+import { instantEvalJudgeOverMemory } from "@langwatch/instant-eval-judge-process/testing";
 import { gatewayInternalSignatureHeaders } from "@langwatch/process/gateway-internal-signature";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
@@ -108,17 +113,20 @@ describe("the LangWatch models door", () => {
   describe("when a decisions call on Instant is answered", () => {
     // supports: "A decisions call on Instant answers each question on the Decisions wire"
     it("answers 200 with the Decisions answers, the route header and the cost, over the door", async () => {
-      const judge = vi.fn<InstantEvalJudgeApi["judge"]>(async () => ({
-        outcome: "judged",
-        judgement: {
+      const priced: InstantEvalJudgeSpendPricedEventData[] = [];
+      const judge = instantEvalJudgeOverMemory({
+        placed: [{ projectId: "project-1", organizationId: "org-1" }],
+        answer: () => ({
           verdicts: [{ questionId: "polite", probability: 0.9 }],
           inputTokens: 600,
           isTextTruncated: false,
-        },
-        priceUsd: 0.0000429,
-      }));
+        }),
+      });
+      judge.connectSpend(async (fact) => {
+        priced.push(fact);
+      });
       const modelsDoor = LangwatchModelsDoorService.create({
-        judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
+        judge: createApiFixture<InstantEvalJudgeApi>({ judge: (call) => judge.judges.judge(call) }),
         pii: createApiFixture<DataPrivacyApi>({}),
       });
       const app = mountGatewayInternalRest({}, { modelsDoor });
@@ -145,8 +153,13 @@ describe("the LangWatch models door", () => {
       expect(await response.json()).toEqual({
         model: "langwatch/instant-preview",
         answers: [{ type: "predicate", name: "polite", probability: 0.9 }],
-        usage: { input_tokens: 600, output_tokens: 0, cost_usd: 0.0000429 },
+        usage: {
+          input_tokens: 600,
+          output_tokens: 0,
+          cost_usd: (priced[0]?.priceNanoUsd ?? 0) / NANO_USD_PER_USD,
+        },
       });
+      expect(priced).toMatchObject([{ model: "langwatch-instant-preview", inputTokens: 600 }]);
     });
   });
 });
