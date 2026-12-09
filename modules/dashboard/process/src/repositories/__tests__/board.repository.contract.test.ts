@@ -588,7 +588,6 @@ function contractCases(backend: DashboardBackend): void {
       await expect(starred("u")).resolves.toEqual([a.id]);
     });
 
-    /** @scenario "A star is stored once per member and board, against the board's owning project" */
     it("reads the member's starred boards in the projects named, once each, and no template", async () => {
       const own = await board("Own");
       const other = await board("Other", backend.otherProjectId());
@@ -635,6 +634,37 @@ function contractCases(backend: DashboardBackend): void {
       await expect(boards.findSidebarOrder({ ...key, organizationId: id("org") })).resolves.toEqual(
         [],
       );
+    });
+  });
+
+  describe("when a member adds boards to a product sidebar and removes others", () => {
+    /** @scenario "My additions and removals are stored per member, organization and area" */
+    it("keeps the last placement per member, organization, product and board", async () => {
+      const boards = backend.boards();
+      const key = { userId: id("user"), organizationId: id("org"), homeProduct: "me" as const };
+      const sorted = async (read: ReturnType<typeof boards.findSidebarPlacements>) => {
+        const { addedIds, removedIds } = await read;
+        return { addedIds: addedIds.toSorted(), removedIds: removedIds.toSorted() };
+      };
+      const none = { addedIds: [], removedIds: [] };
+
+      await expect(boards.findSidebarPlacements(key)).resolves.toEqual(none);
+      await boards.placeOnSidebar({ ...key, dashboardIds: ["a", "b"], placement: "added" });
+      await boards.placeOnSidebar({ ...key, dashboardIds: ["b", "c"], placement: "removed" });
+      await boards.placeOnSidebar({ ...key, dashboardIds: ["a"], placement: "added" });
+
+      await expect(sorted(boards.findSidebarPlacements(key))).resolves.toEqual({
+        addedIds: ["a"],
+        removedIds: ["b", "c"],
+      });
+      const elsewhere = [
+        { ...key, homeProduct: "llm-ops" as const },
+        { ...key, userId: id("user") },
+        { ...key, organizationId: id("org") },
+      ];
+      for (const other of elsewhere) {
+        await expect(boards.findSidebarPlacements(other)).resolves.toEqual(none);
+      }
     });
   });
 

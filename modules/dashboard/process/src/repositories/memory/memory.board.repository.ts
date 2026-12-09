@@ -4,6 +4,8 @@ import {
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   type DashboardHomeProduct,
   type DashboardScope,
+  type DashboardSidebarPlacement,
+  type DashboardSidebarPlacements,
   type DashboardStar,
   type StarredDashboard,
 } from "@langwatch/dashboard-contract";
@@ -17,6 +19,7 @@ import type {
   BoardUpdate,
   MemberStars,
   SidebarOrderKey,
+  SidebarPlacementKey,
 } from "../board.repository.ts";
 import { MemoryDashboardDatabase, type StoredFavourite } from "./memory.dashboard.database.ts";
 
@@ -198,6 +201,30 @@ export class MemoryBoardRepository implements BoardRepository {
     this.#database.sidebarOrders.set(sidebarOrderKey(input), [...input.dashboardIds]);
   }
 
+  async findSidebarPlacements(input: SidebarPlacementKey): Promise<DashboardSidebarPlacements> {
+    const prefix = placementPrefix(input);
+    const rows = [...this.#database.sidebarPlacements]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([, row]) => row);
+    const idsPlaced = (placement: DashboardSidebarPlacement) =>
+      rows.filter((row) => row.placement === placement).map((row) => row.dashboardId);
+    return { addedIds: idsPlaced("added"), removedIds: idsPlaced("removed") };
+  }
+
+  async placeOnSidebar(
+    input: SidebarPlacementKey & {
+      dashboardIds: readonly string[];
+      placement: DashboardSidebarPlacement;
+    },
+  ): Promise<void> {
+    for (const dashboardId of input.dashboardIds) {
+      this.#database.sidebarPlacements.set(`${placementPrefix(input)}${dashboardId}`, {
+        dashboardId,
+        placement: input.placement,
+      });
+    }
+  }
+
   async countOtherStars(input: {
     projectId: string;
     dashboardId: string;
@@ -265,3 +292,7 @@ const starProjects = ({ projectId, sharedProjectIds = [] }: MemberStars): string
 
 const sidebarOrderKey = ({ organizationId, userId, homeProduct }: SidebarOrderKey) =>
   JSON.stringify([organizationId, userId, homeProduct]);
+
+/** Every key of one member's sidebar starts with it; the board id ends the key. */
+const placementPrefix = ({ organizationId, userId, homeProduct }: SidebarPlacementKey) =>
+  `${JSON.stringify([organizationId, userId, homeProduct])}:`;

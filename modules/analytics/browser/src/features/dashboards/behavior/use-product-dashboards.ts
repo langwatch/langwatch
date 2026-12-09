@@ -1,7 +1,7 @@
 /**
  * One product's boards for its sidebar's Dashboards section, off `boards.listInOrganization`
- * (the library's own read, which a create or a move refreshes), for the project in view, in the
- * member's own order (`boards.sidebarOrder`), which a drag rewrites at once. ADR-002, decision 8.
+ * (refreshed by a create or a move), for the project in view, in the member's own order, which a
+ * drag rewrites at once, with their own placements in Coding agents and LLM Ops (ADR-003).
  */
 
 import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
@@ -11,6 +11,7 @@ import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
 import { type LibraryBoard, libraryBoardOf } from "../model/organization-library.ts";
 import { nextSidebarOrder, productSidebarBoards } from "../model/product-dashboards.ts";
+import { type SidebarPlacing, useSidebarPlacements } from "./use-sidebar-placements.ts";
 
 type SaveQueue = { confirmed: readonly string[]; isSaving: boolean; waiting?: string[] };
 
@@ -25,6 +26,8 @@ export function useProductDashboards({ product }: { product: DashboardHomeProduc
    * Unset until the stored order loads, so a save cannot drop another project's slots.
    */
   reorder: ((shownIds: readonly string[]) => void) | undefined;
+  /** Add existing and Remove from <area>; unset where the product takes no placements. */
+  area: SidebarPlacing["area"];
 } {
   const host = useAnalyticsHost();
   const organizationId = host.organizationId() ?? "";
@@ -39,6 +42,7 @@ export function useProductDashboards({ product }: { product: DashboardHomeProduc
     enabled: organizationId !== "",
   });
   const save = analyticsApi.boards.reorderSidebar.useMutation();
+  const placing = useSidebarPlacements({ product });
   // While saves are out, the section shows the latest drag's order from here, not the read.
   const [unsaved, setUnsaved] = useState<Readonly<Record<string, readonly string[]>>>({});
   // Per organization and product: the order the server last confirmed, whether a save is out,
@@ -53,6 +57,7 @@ export function useProductDashboards({ product }: { product: DashboardHomeProduc
     userId: host.userId(),
     projectId: host.project()?.id,
     order: shown,
+    placements: placing.placements,
   });
 
   const reorder = (shownIds: readonly string[]) => {
@@ -96,5 +101,6 @@ export function useProductDashboards({ product }: { product: DashboardHomeProduc
     allBoards,
     isLoaded: list.data !== void 0 && isOrderSettled,
     reorder: order.data !== void 0 ? reorder : void 0,
+    area: placing.area,
   };
 }

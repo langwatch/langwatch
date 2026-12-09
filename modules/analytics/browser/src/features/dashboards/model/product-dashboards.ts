@@ -7,14 +7,15 @@
 import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
 
 import { isOwnMyDashboard, type LibraryBoard, libraryBoardPath } from "./organization-library.ts";
+import { NO_SIDEBAR_PLACEMENTS, type SidebarPlacements } from "./sidebar-placements.ts";
 
 /** Boards a sidebar section or library group shows before "Show N more". */
 export const PRODUCT_BOARDS_SHOWN_MAX = 8;
 
 /**
- * The section's rows for one product: every board homed there the member can see for the project
- * in view, but no Project board or own My dashboard of another project. My dashboard comes first,
- * then the boards the member's `order` names, in order, then the rest by name.
+ * The section's rows: every board homed in the product the member can see for the project in
+ * view (no Project board or own My dashboard of another project), plus their additions, less their
+ * removals (ADR-003). My dashboard first, then the boards `order` names, then the rest by name.
  */
 export function productSidebarBoards({
   boards,
@@ -22,6 +23,7 @@ export function productSidebarBoards({
   userId,
   projectId,
   order = [],
+  placements = NO_SIDEBAR_PLACEMENTS,
 }: {
   /** Every board the library lists; the product's own are picked here. */
   boards: readonly LibraryBoard[];
@@ -31,15 +33,22 @@ export function productSidebarBoards({
   projectId: string | undefined;
   /** The member's own order of this section, as `boards.sidebarOrder` answers it. */
   order?: readonly string[];
+  /** The member's own Add existing and Remove from <area> on this sidebar. */
+  placements?: SidebarPlacements;
 }): readonly LibraryBoard[] {
   const isDefault = (board: LibraryBoard) => isOwnMyDashboard({ board, userId });
   const listsOnlyInItsProject = (board: LibraryBoard) =>
     board.scope === "PROJECT" || isDefault(board);
+  const added = new Set(placements.addedIds);
+  const removed = new Set(placements.removedIds);
+  const isHomedHere = (board: LibraryBoard) =>
+    board.homeProduct === product &&
+    (!listsOnlyInItsProject(board) || board.project?.id === projectId);
   const listed = boards.filter(
     (board) =>
-      board.homeProduct === product &&
       libraryBoardPath(board) !== void 0 &&
-      (!listsOnlyInItsProject(board) || board.project?.id === projectId),
+      !removed.has(board.id) &&
+      (isHomedHere(board) || added.has(board.id)),
   );
   const place = new Map(order.map((id, index) => [id, index]));
   const placeOf = (board: LibraryBoard) => place.get(board.id) ?? Number.POSITIVE_INFINITY;

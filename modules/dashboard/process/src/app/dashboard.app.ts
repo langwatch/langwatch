@@ -35,7 +35,9 @@ import {
   type DashboardScope,
   type DashboardScopeImpact,
   type DashboardScopeProjects,
+  type DashboardSidebarArea,
   type DashboardSidebarOrder,
+  type DashboardSidebarPlacements,
   type DashboardStar,
   type StarredDashboard,
   type DashboardGraphCountScope,
@@ -70,6 +72,7 @@ import {
 } from "../services/dashboard-access.service.ts";
 import { DashboardScopeService } from "../services/dashboard-scope.service.ts";
 import { DashboardSidebarOrderService } from "../services/dashboard-sidebar-order.service.ts";
+import { DashboardSidebarPlacementService } from "../services/dashboard-sidebar-placement.service.ts";
 import { DashboardStarService } from "../services/dashboard-star.service.ts";
 import { DashboardWidgetService } from "../services/dashboard-widget.service.ts";
 import { DashboardService, type WorkbenchAccess } from "../services/dashboard.service.ts";
@@ -164,6 +167,7 @@ export class DashboardModule implements DashboardApi {
   #organizationBoards: OrganizationBoardService;
   #stars: DashboardStarService;
   #sidebarOrders: DashboardSidebarOrderService;
+  #sidebarPlacements: DashboardSidebarPlacementService;
   #scopes: DashboardScopeService;
   #charts: SavedWorkbenchChartService;
   #savedViews: SavedViewService;
@@ -190,6 +194,7 @@ export class DashboardModule implements DashboardApi {
       organizationBoards: OrganizationBoardService;
       stars: DashboardStarService;
       sidebarOrders: DashboardSidebarOrderService;
+      sidebarPlacements: DashboardSidebarPlacementService;
       scopes: DashboardScopeService;
       charts: SavedWorkbenchChartService;
       savedViews: SavedViewService;
@@ -210,6 +215,7 @@ export class DashboardModule implements DashboardApi {
     this.#organizationBoards = services.organizationBoards;
     this.#stars = services.stars;
     this.#sidebarOrders = services.sidebarOrders;
+    this.#sidebarPlacements = services.sidebarPlacements;
     this.#scopes = services.scopes;
     this.#charts = services.charts;
     this.#savedViews = services.savedViews;
@@ -234,18 +240,24 @@ export class DashboardModule implements DashboardApi {
     const rollout = new AnalyticsDashboardsRollout(analytics);
     const access = DashboardAccessService.create({ repository: boards, projects, rollout, authz });
 
+    const organizationBoards = OrganizationBoardService.create({
+      repository: boards,
+      access,
+      projects,
+      users: setup.dependencies.users,
+    });
+
     return new DashboardModule({
       services: {
         dashboards: DashboardService.create({ repository, workbenchAccess }),
         boards: BoardService.create({ repository: boards, access }),
-        organizationBoards: OrganizationBoardService.create({
-          repository: boards,
-          access,
-          projects,
-          users: setup.dependencies.users,
-        }),
+        organizationBoards,
         stars: DashboardStarService.create({ repository: boards, access }),
         sidebarOrders: DashboardSidebarOrderService.create({ repository: boards }),
+        sidebarPlacements: DashboardSidebarPlacementService.create({
+          repository: boards,
+          library: organizationBoards,
+        }),
         scopes: DashboardScopeService.create({ repository: boards, access, projects, authz }),
         charts: SavedWorkbenchChartService.create({
           repository: setup.repositories.dashboards,
@@ -411,6 +423,35 @@ export class DashboardModule implements DashboardApi {
     dashboardIds: readonly string[];
   }): Promise<{ success: true }> {
     return this.#sidebarOrders.setSidebarOrder(input);
+  }
+
+  /** The member's own additions to and removals from Coding agents or LLM Ops. */
+  getSidebarPlacements(input: {
+    organizationId: string;
+    userId: string;
+    homeProduct: DashboardSidebarArea;
+  }): Promise<DashboardSidebarPlacements> {
+    return this.#sidebarPlacements.getPlacements(input);
+  }
+
+  /** Add existing: lists boards the member may see in their own sidebar. */
+  addToSidebar(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+    homeProduct: DashboardSidebarArea;
+    dashboardIds: readonly string[];
+  }): Promise<{ success: true }> {
+    return this.#sidebarPlacements.add(input);
+  }
+
+  /** Remove from <area>: the member's own sidebar only; the board stays as it is. */
+  removeFromSidebar(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+    homeProduct: DashboardSidebarArea;
+    dashboardId: string;
+  }): Promise<{ success: true }> {
+    return this.#sidebarPlacements.remove(input);
   }
 
   /** Where a reader opens each of these Reports boards. */

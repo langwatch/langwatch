@@ -99,6 +99,9 @@ describe("the dashboard tRPC declarations", () => {
         ["reorderStars", "mutation", "analytics:view"],
         ["sidebarOrder", "query", "organization:view"],
         ["reorderSidebar", "mutation", "organization:view"],
+        ["sidebarPlacements", "query", "organization:view"],
+        ["addToSidebar", "mutation", "organization:view"],
+        ["removeFromSidebar", "mutation", "organization:view"],
       ]);
     });
 

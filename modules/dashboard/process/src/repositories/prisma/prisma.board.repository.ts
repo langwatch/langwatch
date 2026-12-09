@@ -6,6 +6,8 @@ import {
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   type DashboardHomeProduct,
   type DashboardScope,
+  type DashboardSidebarPlacement,
+  type DashboardSidebarPlacements,
   type DashboardStar,
   type StarredDashboard,
 } from "@langwatch/dashboard-contract";
@@ -21,6 +23,7 @@ import type {
   BoardUpdate,
   MemberStars,
   SidebarOrderKey,
+  SidebarPlacementKey,
 } from "../board.repository.ts";
 
 /** The column a star matches on: the board id for a board, the template id for a template. */
@@ -88,6 +91,7 @@ export class PrismaBoardRepository
     "CustomGraph",
     "Dashboard",
     "DashboardSidebarOrder",
+    "DashboardSidebarPlacement",
   )
   implements BoardRepository
 {
@@ -330,6 +334,35 @@ export class PrismaBoardRepository
       where: { userId_organizationId_homeProduct: key },
       create: { ...key, dashboardIds: [...dashboardIds] },
       update: { dashboardIds: [...dashboardIds] },
+    });
+  }
+
+  async findSidebarPlacements(input: SidebarPlacementKey): Promise<DashboardSidebarPlacements> {
+    const rows = await this.prisma.dashboardSidebarPlacement.findMany({
+      where: input,
+      orderBy: { createdAt: "asc" },
+      select: { dashboardId: true, placement: true },
+    });
+    const idsPlaced = (placement: DashboardSidebarPlacement) =>
+      rows.filter((row) => row.placement === placement).map((row) => row.dashboardId);
+    return { addedIds: idsPlaced("added"), removedIds: idsPlaced("removed") };
+  }
+
+  async placeOnSidebar(
+    input: SidebarPlacementKey & {
+      dashboardIds: readonly string[];
+      placement: DashboardSidebarPlacement;
+    },
+  ): Promise<void> {
+    const { dashboardIds, placement, ...key } = input;
+    await this.transaction(async (transaction) => {
+      for (const dashboardId of dashboardIds) {
+        await transaction.dashboardSidebarPlacement.upsert({
+          where: { userId_organizationId_homeProduct_dashboardId: { ...key, dashboardId } },
+          create: { ...key, dashboardId, placement },
+          update: { placement },
+        });
+      }
     });
   }
 

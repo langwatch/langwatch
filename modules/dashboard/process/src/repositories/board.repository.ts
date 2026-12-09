@@ -2,6 +2,9 @@ import type {
   Board,
   DashboardHomeProduct,
   DashboardScope,
+  DashboardSidebarArea,
+  DashboardSidebarPlacement,
+  DashboardSidebarPlacements,
   DashboardStar,
   DashboardSummary,
   StarredDashboard,
@@ -50,6 +53,13 @@ export type SidebarOrderKey = Readonly<{
   organizationId: string;
   userId: string;
   homeProduct: DashboardHomeProduct;
+}>;
+
+/** Whose placements these are: one member, in one organization, in one product's sidebar. */
+export type SidebarPlacementKey = Readonly<{
+  organizationId: string;
+  userId: string;
+  homeProduct: DashboardSidebarArea;
 }>;
 
 /**
@@ -114,6 +124,15 @@ export interface BoardRepository {
   findSidebarOrder(input: SidebarOrderKey): Promise<string[]>;
   /** Replaces the member's own order of a product sidebar's section. */
   setSidebarOrder(input: SidebarOrderKey & { dashboardIds: readonly string[] }): Promise<void>;
+  /** The member's own additions to and removals from a sidebar; empty when none is stored. */
+  findSidebarPlacements(input: SidebarPlacementKey): Promise<DashboardSidebarPlacements>;
+  /** Places each board as given, replacing the member's earlier placement of it there. */
+  placeOnSidebar(
+    input: SidebarPlacementKey & {
+      dashboardIds: readonly string[];
+      placement: DashboardSidebarPlacement;
+    },
+  ): Promise<void>;
   /** How many members other than this one starred the board. */
   countOtherStars(input: {
     projectId: string;

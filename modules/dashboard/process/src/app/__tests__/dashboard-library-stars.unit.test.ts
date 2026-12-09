@@ -103,7 +103,6 @@ describe("stars in the organization's Dashboards library", () => {
   });
 
   describe("when I star a board owned by Shop from the library", () => {
-    /** @scenario "A star is stored once per member and board, against the board's owning project" */
     it("stores one row under Shop, ignores a repeat and removes only that row", async () => {
       const { appReading, board, starRows } = acme();
       const app = appReading([SHOP, OPS]);
@@ -123,7 +122,7 @@ describe("stars in the organization's Dashboards library", () => {
       await expect(starRows(ME, [SHOP, OPS])).resolves.toEqual([other.id]);
     });
 
-    /** @scenario "A star is stored once per member and board, against the board's owning project" */
+    /** @scenario "A star is stored once per member, area and board" */
     it("refuses a board I may not see as not found and stores nothing", async () => {
       const { appReading, board, starRows } = acme();
       const app = appReading([SHOP, OPS]);
@@ -140,7 +139,7 @@ describe("stars in the organization's Dashboards library", () => {
       await expect(starRows(ME, [SHOP, OPS])).resolves.toEqual([]);
     });
 
-    /** @scenario "A star is stored once per member and board, against the board's owning project" */
+    /** @scenario "A star is stored once per member, area and board" */
     it("drops every member's star on a board that is deleted", async () => {
       const { appReading, board, starRows } = acme();
       const app = appReading([SHOP, OPS]);

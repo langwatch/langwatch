@@ -92,6 +92,40 @@ export const dashboardSidebarOrderSchema: DashboardSidebarOrderSchema =
   dashboardSidebarOrderSchemaDefinition;
 export type DashboardSidebarOrder = z.infer<typeof dashboardSidebarOrderSchema>;
 
+/** The sidebars a member adds a board to or removes it from, for themselves (ADR-003). */
+export const DASHBOARD_SIDEBAR_AREAS = [
+  "llm-ops",
+  "me",
+] as const satisfies readonly DashboardHomeProduct[];
+export const dashboardSidebarAreaSchema = z.enum(DASHBOARD_SIDEBAR_AREAS);
+export type DashboardSidebarArea = z.infer<typeof dashboardSidebarAreaSchema>;
+
+/** A member's Add existing ("added") or Remove from <area> ("removed") of one board. */
+export type DashboardSidebarPlacement = "added" | "removed";
+
+/** Board ids added to a sidebar at once, at least one, each named once. */
+const dashboardSidebarAddIdsSchemaDefinition = z
+  .array(dashboardIdSchema)
+  .min(1)
+  .max(DASHBOARD_SIDEBAR_ORDER_MAX)
+  .refine((ids) => new Set(ids).size === ids.length, { message: "Each board is named once" });
+export interface DashboardSidebarAddIdsSchema extends Named<
+  typeof dashboardSidebarAddIdsSchemaDefinition
+> {}
+export const dashboardSidebarAddIdsSchema: DashboardSidebarAddIdsSchema =
+  dashboardSidebarAddIdsSchemaDefinition;
+
+/** One member's additions to and removals from one sidebar, over the boards homed there. */
+const dashboardSidebarPlacementsSchemaDefinition = z
+  .object({ addedIds: z.array(dashboardIdSchema), removedIds: z.array(dashboardIdSchema) })
+  .strict();
+export interface DashboardSidebarPlacementsSchema extends Named<
+  typeof dashboardSidebarPlacementsSchemaDefinition
+> {}
+export const dashboardSidebarPlacementsSchema: DashboardSidebarPlacementsSchema =
+  dashboardSidebarPlacementsSchemaDefinition;
+export type DashboardSidebarPlacements = z.infer<typeof dashboardSidebarPlacementsSchema>;
+
 const dashboardSchemaDefinition = z
   .object({
     id: dashboardIdSchema,

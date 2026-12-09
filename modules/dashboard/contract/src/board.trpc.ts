@@ -19,8 +19,11 @@ import {
   dashboardScopeImpactSchema,
   dashboardScopeProjectsSchema,
   dashboardScopeSchema,
+  dashboardSidebarAddIdsSchema,
+  dashboardSidebarAreaSchema,
   dashboardSidebarOrderIdsSchema,
   dashboardSidebarOrderSchema,
+  dashboardSidebarPlacementsSchema,
   dashboardStarSchema,
   organizationBoardSchema,
   starredDashboardSchema,
@@ -176,6 +179,35 @@ export const boardTrpc = defineTrpcContract("boards")
       ...organizationScopeSchema.shape,
       homeProduct: dashboardHomeProductSchema,
       dashboardIds: dashboardSidebarOrderIdsSchema,
+    }),
+  )
+  .withOutput(dashboardReorderResponseSchema)
+
+  /** The member's own additions to and removals from Coding agents or LLM Ops (ADR-003). */
+  .query("sidebarPlacements")
+  .withInput(
+    z.object({ ...organizationScopeSchema.shape, homeProduct: dashboardSidebarAreaSchema }),
+  )
+  .withOutput(dashboardSidebarPlacementsSchema)
+
+  /** Lists boards the member may see in their own Coding agents or LLM Ops sidebar. */
+  .mutation("addToSidebar")
+  .withInput(
+    z.object({
+      ...organizationScopeSchema.shape,
+      homeProduct: dashboardSidebarAreaSchema,
+      dashboardIds: dashboardSidebarAddIdsSchema,
+    }),
+  )
+  .withOutput(dashboardReorderResponseSchema)
+
+  /** Takes a board out of the member's own sidebar until they add it back; nothing is deleted. */
+  .mutation("removeFromSidebar")
+  .withInput(
+    z.object({
+      ...organizationScopeSchema.shape,
+      homeProduct: dashboardSidebarAreaSchema,
+      dashboardId: z.string(),
     }),
   )
   .withOutput(dashboardReorderResponseSchema)

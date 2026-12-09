@@ -7,8 +7,11 @@ build it!")
 
 **Behavioural contract:** [Dashboards v4](../specs/dashboards-v4.feature)
 
-**Keeps:** [ADR-002](./002-organization-wide-dashboards-area.md) decisions 4 (addresses never
-change, no product-prefixed board routes) and 8 (every board has one home product).
+**Keeps:** [ADR-002](./002-organization-wide-dashboards-area.md) decision 8 (every board has one
+home product), and decision 4 in part: a board's own address never changes.
+
+**Amended:** decisions 1 to 5 by [Revisions (9 Dec 2026)](#revisions-9-dec-2026), which win where
+they differ.
 
 ## Context
 
@@ -39,10 +42,11 @@ order per organisation and product.
 
 ## Decision
 
-1. **The home stays shared.** A board's home product is a property of the board, the same for
-   everyone, and every board keeps one (ADR-002 decision 8 holds). "Move to product…" still
-   changes it, under the same rules.
-2. **Stars, Add existing and Remove from <area> are per-member overlays on that home.** None
+1. **The home stays shared.** (Revised: "Star on…" replaces "Move to product…".) A board's home
+   product is a property of the board, the same for everyone, and every board keeps one
+   (ADR-002 decision 8 holds). "Move to product…" still changes it, under the same rules.
+2. **Stars, Add existing and Remove from <area> are per-member overlays on that home.** (Revised:
+   they are one placement; storage is open.) None
    changes the board, its home, its scope or another member's sidebar, and none needs edit
    rights: each needs only that the member may see the board.
    - A **star** puts a board in the member's Dashboards sidebar. A board made from the library's
@@ -57,19 +61,22 @@ order per organisation and product.
      removals, plus their additions they may still see. These are new per-member facts, keyed by
      member, organisation and product, like `DashboardSidebarOrder`; the build commit decides
      between extending that table and a new one. Either is an expand-only migration.
-3. **Boards keep their own address; the chrome comes from where the member came from.** No
+3. **Boards keep their own address; the chrome comes from where the member came from.**
+   (Reversed: the chrome is in the address.) No
    product-prefixed board routes are added (ADR-002 decision 4 holds); the mock's
    `/coding-agents/dashboards/...` addresses are not built. A board opened from a sidebar, or
    made from its "+", draws that sidebar's product chrome; from All dashboards or the Dashboards
    sidebar it draws the Dashboards chrome. Where the member came from travels with the
    navigation, not in the address. A board opened by its address alone (a link, a new tab) draws
    its home product's chrome, as before.
-4. **The sidebar menu keeps only "Remove from <area>"; Add existing has no star column.** The
+4. **The sidebar menu keeps only "Remove from <area>"; Add existing has no star column.**
+   (Revised: Add existing is in every area.) The
    design's "Shows in…" (tick every product whose sidebar lists a board) is not built: per member
    it repeats Add existing and Remove from <area>, and shared it would be an organisation-curated
    list (rejected below). The star belongs to the Dashboards sidebar only; a star column inside
    "Add to Coding agents" would read as adding to Coding agents.
-5. **Data from is one setting of the board.** An editor picks the board's source (a project, the
+5. **Data from is one setting of the board.** (Revised: it is the outer limit; no security
+   review.) An editor picks the board's source (a project, the
    member's own coding agents, Gateway traffic, Governance); everyone who opens the board reads
    that source under their own permissions, so a reader who may not read it sees the layout with
    no data. A board whose source was never picked reads as ADR-002 says. Where the setting is
@@ -108,7 +115,45 @@ several shared homes breaks decision 8, and the per-member form is Add existing 
 <area>.
 
 **Product-prefixed board routes** (`/coding-agents/dashboards/<id>`). Rejected by ADR-002
-decision 4: an address would change on a move and old links would break.
+decision 4: an address would change on a move and old links would break. Reversed by Revisions
+R4: with "Move to product…" gone, an area address names where the member placed a board, not its
+home, and `/dashboards/<id>`, the Dashboards area's address, never changes.
 
 **A new star table per member and organisation.** Rejected: `DashboardFavourite` already holds
 one star per member and board.
+
+## Revisions (9 Dec 2026)
+
+The product owner answered the open questions on 9 Dec 2026. These win over the decisions above.
+
+- **R1. Saved line in Gateway and Governance.** The New dashboard dialog reads "Saved in
+  <product>, reading all data you can read. You stay here."
+- **R2. Langy on Create.** A new board's Langy chat opens the Langy panel if it is closed.
+- **R3. Order of starred boards.** In any area's sidebar, a member's starred boards list oldest
+  star first, and the member can drag to reorder them, for themselves only.
+- **R4. The chrome is in the address.** `/dashboards/<id>` is the Dashboards area's address and
+  draws the Dashboards chrome; a board opened from the Dashboards sidebar or All dashboards stays
+  there. Every other area has `/<area>/dashboards/<id>` (`coding-agents`, `gateway`,
+  `governance`; for LLM Ops, `/<project>/dashboards/<id>`), which draws that area's chrome through
+  reload, a new tab and a shared link. No address draws a board's home product chrome any more.
+  An area address for an area the member may not open falls back to `/dashboards/<id>`. This
+  reverses decision 3 and the rejection of product-prefixed routes.
+- **R5. `/dashboards/new`** stays as built.
+- **R6. Add existing in every area:** Dashboards, Coding agents, LLM Ops, Gateway and Governance.
+  In a project, the picker lists and searches only that project's boards.
+- **R7. My dashboard** can be removed from a member's sidebar like any other board. It still
+  cannot be deleted, and removing it does not make a new one.
+- **R8. One placement.** "Move to product…" becomes "Star on…": Dashboards, Coding agents,
+  Governance, Gateway and each non-personal project. Starring a board on an area puts it in that
+  area's sidebar for that member only; Add existing stars, and Remove from <area> un-stars there.
+  Dashboards stars are the Dashboards area's placements. A board's home is now set at Create and
+  no menu changes it; it still decides which area's sidebar lists the board by default.
+  Storage is an open choice for the build: keep `DashboardFavourite` for Dashboards stars beside
+  `DashboardSidebarPlacement` (user, organisation, area, board; added or removed), or fold stars
+  into placements with a migration of existing favourites. Either is expand-only.
+- **R9. Data from is the outer limit.** Each widget can narrow inside it and never reads past it.
+  If narrowing proves too hard, the fallback is that a widget naming data outside Data from shows
+  an error.
+- **R10. Gateway needs no security review on a board.** A member who may see Gateway may use it
+  on a board; "Gateway traffic" and "All your data" no longer wait on ADR-002 decision 11's review,
+  and the `@security` tags are dropped.

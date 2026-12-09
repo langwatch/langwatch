@@ -194,6 +194,9 @@ export function starredLibraryBoards(boards: readonly LibraryBoard[]): LibraryBo
 /** The member's star on a board: whether it is in their Dashboards sidebar, and the toggle. */
 export type SidebarStarring = { isStarred: boolean; onToggle: () => void };
 
+/** Taking a board out of the member's own sidebar of one product; `label` names the product. */
+export type SidebarRemoval = { label: string; onRemove: () => void };
+
 /** "Move to product…": `onMove` where the member may move it, else why not, shown disabled. */
 export type BoardMenuMove = { onMove: () => void } | { refusal: string };
 
@@ -206,6 +209,8 @@ export type BoardMenuActions = {
   duplicateLabel?: string;
   /** "Add to sidebar" or "Remove from sidebar": the member's star (ADR-003). */
   sidebar?: SidebarStarring;
+  /** "Remove from <area>": out of the member's own Coding agents or LLM Ops sidebar (ADR-003). */
+  area?: SidebarRemoval;
   /** `onDelete` is absent for My dashboard, whose Delete shows disabled. */
   remove?: { onDelete?: () => void };
 };

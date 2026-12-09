@@ -10,9 +10,10 @@ import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/tes
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { StubAnalyticsHost } from "../../../testing.tsx";
+import { openDraftAddress } from "../behavior/use-draft-board.ts";
 import { ProductDashboardsSection } from "../ui/sections/product-dashboards-section.tsx";
 import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
 
@@ -70,6 +71,9 @@ function render({
         : Promise.resolve({ dashboardIds: sidebarOrder });
     }
     if (call.path === "boards.reorderSidebar") return Promise.resolve({ success: true });
+    if (call.path === "boards.sidebarPlacements") {
+      return Promise.resolve({ addedIds: [], removedIds: [] });
+    }
     if (call.path === "boards.create" || call.path === "boards.createAtScope") {
       // Stored, so every read after it lists the board.
       const input = call.input as {
@@ -91,6 +95,12 @@ function render({
   };
   renderDashboards({ element, host, answer });
   return { host, calls, user: userEvent.setup({ pointerEventsCheck: 0 }) };
+}
+
+/** The Coding agents and LLM Ops "+" is a menu; its New dashboard opens the dialog. */
+async function openNewDashboard(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Add a dashboard" }));
+  await user.click(await screen.findByRole("menuitem", { name: /New dashboard/ }));
 }
 
 const inputsTo = (calls: UiProcedureCall[], path: string) =>
@@ -257,7 +267,7 @@ describe("a product's Dashboards section", () => {
   describe("given a store project where the member may create but not update", () => {
     /** @scenario "Each product's sidebar lists its own boards" */
     it("offers New dashboard in LLM Ops, where a board can be Project, and none in Gateway", async () => {
-      render({
+      const { user } = render({
         element: (
           <>
             <ProductDashboardsSection product="llm-ops" />
@@ -268,10 +278,11 @@ describe("a product's Dashboards section", () => {
       });
 
       // Both sections read the same store project, so once LLM Ops offers it, Gateway has decided.
-      await screen.findByRole("button", { name: "New dashboard" });
-      const [llmOps, gateway] = screen.getAllByRole("region", { name: "Dashboards" });
-      if (!llmOps || !gateway) throw new Error("expected two Dashboards sections");
-      expect(within(llmOps).getByRole("button", { name: "New dashboard" })).toBeVisible();
+      await user.click(await screen.findByRole("button", { name: "Add a dashboard" }));
+      expect(await screen.findByRole("menuitem", { name: /New dashboard/ })).toBeVisible();
+      await user.keyboard("{Escape}");
+      const [, gateway] = screen.getAllByRole("region", { name: "Dashboards" });
+      if (!gateway) throw new Error("expected two Dashboards sections");
       expect(within(gateway).queryByRole("button", { name: "New dashboard" })).toBeNull();
     });
   });
@@ -375,6 +386,10 @@ describe("a product's Dashboards section", () => {
   });
 
   describe("given a new board open and not stored yet", () => {
+    // The board screen does this on arriving at the draft's address. This file shares modules
+    // with others in its worker, so a draft another file stored would otherwise hide the row.
+    beforeEach(() => openDraftAddress("proj-1"));
+
     /** @scenario "AC162h The product sidebar lists the new board while it is open" */
     it("lists it first by its untitled name as the page in view, with no empty note", async () => {
       render({
@@ -441,7 +456,7 @@ describe("a product's Dashboards section", () => {
         storeProjects: [IN_VIEW],
       });
 
-      await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+      await openNewDashboard(user);
       const name = await screen.findByRole("textbox");
       await user.clear(name);
       await user.type(name, "Support costs");
@@ -495,7 +510,7 @@ describe("a product's Dashboards section", () => {
         storeProjects: [IN_VIEW, PERSONAL],
       });
 
-      await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+      await openNewDashboard(user);
       await user.click(await screen.findByRole("button", { name: "Create" }));
 
       await waitFor(() =>
@@ -540,7 +555,7 @@ describe("a product's Dashboards section", () => {
         storeProjects: [IN_VIEW],
       });
 
-      await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+      await openNewDashboard(user);
       await user.click(await screen.findByRole("button", { name: "Create" }));
 
       await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));

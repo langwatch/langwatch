@@ -1,12 +1,21 @@
 /**
- * A board's "⋮" menu with what this member may do: Rename, Move to product…, Duplicate, Add to
- * or Remove from sidebar, and Delete; the library's and the sidebars' rows draw the same one.
+ * A board's "⋮" menu with what this member may do: Rename, Move to product…, Duplicate, Add to or
+ * Remove from sidebar, Remove from <area>, Delete; the library's and sidebars' rows draw it.
  * Hidden until its row is hovered or holds keyboard focus (`revealsBoardMenu`), and while open.
  */
 
 import { Menu } from "@langwatch/design-system/menu";
 import { Box, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
-import { Copy, FolderInput, MoreVertical, Pencil, Star, StarOff, Trash2 } from "lucide-react";
+import {
+  Copy,
+  FolderInput,
+  ListMinus,
+  MoreVertical,
+  Pencil,
+  Star,
+  StarOff,
+  Trash2,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import type {
@@ -33,7 +42,15 @@ export function BoardMenu({
   /** A table row shows its "⋮" at rest; a sidebar row only on hover or focus. */
   isAlwaysShown?: boolean;
 }) {
-  const { onRename, move, onDuplicate, duplicateLabel = "Duplicate", sidebar, remove } = actions;
+  const {
+    onRename,
+    move,
+    onDuplicate,
+    duplicateLabel = "Duplicate",
+    sidebar,
+    area,
+    remove,
+  } = actions;
   return (
     <MenuFrame name={name} isAlwaysShown={isAlwaysShown}>
       {onRename && (
@@ -48,6 +65,11 @@ export function BoardMenu({
         </Menu.Item>
       )}
       {sidebar && <SidebarItem sidebar={sidebar} />}
+      {area && (
+        <Menu.Item value="remove-from-area" onClick={area.onRemove}>
+          <MenuRow icon={<ListMinus size={13} />}>{`Remove from ${area.label}`}</MenuRow>
+        </Menu.Item>
+      )}
       {remove && (
         <>
           <Menu.Separator />

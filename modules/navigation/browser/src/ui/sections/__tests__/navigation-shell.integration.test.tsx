@@ -1901,14 +1901,12 @@ describe("a board opened from a sidebar (dashboards v4, item 5)", () => {
   });
 
   describe("when a board is opened by its address alone", () => {
-    /** @scenario "A board opened by its address draws its home product's chrome" */
     it("draws its home product's chrome in a new tab or from the address bar", () => {
       renderWithDesignSystem(tree("/dashboards/gateway_spend"));
 
       expect(product()).toHaveTextContent("Gateway");
     });
 
-    /** @scenario "A board opened by its address draws its home product's chrome" */
     it("draws its home product's chrome again on a reload after opening it from a sidebar", () => {
       const first = renderWithDesignSystem(tree("/dashboards"));
       first.rerender(tree("/dashboards/gateway_spend"));
@@ -1920,7 +1918,6 @@ describe("a board opened from a sidebar (dashboards v4, item 5)", () => {
       expect(product()).toHaveTextContent("Gateway");
     });
 
-    /** @scenario "A board opened by its address draws its home product's chrome" */
     it("draws its home product's chrome when Back or Forward reaches it", () => {
       const { rerender } = renderWithDesignSystem(tree("/dashboards"));
 

@@ -77,6 +77,9 @@ function renderSection({
     if (call.path === "boards.storeProjects") return Promise.resolve([IN_VIEW]);
     if (call.path === "boards.getAll") return Promise.resolve([]);
     if (call.path === "boards.sidebarOrder") return Promise.resolve({ dashboardIds: stored });
+    if (call.path === "boards.sidebarPlacements") {
+      return Promise.resolve({ addedIds: [], removedIds: [] });
+    }
     if (call.path === "boards.reorderSidebar") {
       const { isRefused, until } = saveAnswers[saveCount] ?? { isRefused: false };
       saveCount += 1;

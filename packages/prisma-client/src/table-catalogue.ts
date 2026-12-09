@@ -64,6 +64,7 @@ export const prismaTableCatalogue = {
   "Dashboard": "Dashboard",
   "DashboardFavourite": "DashboardFavourite",
   "DashboardSidebarOrder": "DashboardSidebarOrder",
+  "DashboardSidebarPlacement": "DashboardSidebarPlacement",
   "DashboardsV2": "DashboardsV2",
   "DashboardWidget": "DashboardWidget",
   "InsightProjection": "InsightProjection",
@@ -1280,6 +1281,16 @@ export const prismaModelFieldCatalogue = {
     "organizationId",
     "homeProduct",
     "dashboardIds",
+    "createdAt",
+    "updatedAt"
+  ],
+  "DashboardSidebarPlacement": [
+    "id",
+    "userId",
+    "organizationId",
+    "homeProduct",
+    "dashboardId",
+    "placement",
     "createdAt",
     "updatedAt"
   ],
@@ -4165,6 +4176,7 @@ export const prismaRelationCatalogue = {
   },
   "DashboardFavourite": {},
   "DashboardSidebarOrder": {},
+  "DashboardSidebarPlacement": {},
   "DashboardsV2": {},
   "DashboardWidget": {},
   "InsightProjection": {},

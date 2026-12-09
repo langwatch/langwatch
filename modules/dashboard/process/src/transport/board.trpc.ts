@@ -1,6 +1,6 @@
 /**
  * The server half of `boards.*`, the Dashboards area's boards. Reading and starring take
- * `analytics:view`, a member's own sidebar order `organization:view`; creating
+ * `analytics:view`, a member's own sidebar order and placements `organization:view`; creating
  * `analytics:create`, editing, scope and moving `analytics:update`, removing `analytics:delete`.
  */
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
@@ -200,6 +200,40 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
         userId: actor.id,
         homeProduct: input.homeProduct,
         dashboardIds: input.dashboardIds,
+      }),
+    )
+
+    // Add existing and Remove from <area> change only the member's own sidebar (ADR-003); the
+    // service then asks that the member may see each board, as the library lists it.
+    .procedure("sidebarPlacements")
+    .withPermission("organization:view")
+    .handle(async ({ app, input, actor }) =>
+      app.getSidebarPlacements({
+        organizationId: input.organizationId,
+        userId: actor.id,
+        homeProduct: input.homeProduct,
+      }),
+    )
+
+    .procedure("addToSidebar")
+    .withPermission("organization:view")
+    .handle(async ({ app, input, actor }) =>
+      app.addToSidebar({
+        organizationId: input.organizationId,
+        viewer: { userId: actor.id },
+        homeProduct: input.homeProduct,
+        dashboardIds: input.dashboardIds,
+      }),
+    )
+
+    .procedure("removeFromSidebar")
+    .withPermission("organization:view")
+    .handle(async ({ app, input, actor }) =>
+      app.removeFromSidebar({
+        organizationId: input.organizationId,
+        viewer: { userId: actor.id },
+        homeProduct: input.homeProduct,
+        dashboardId: input.dashboardId,
       }),
     )
     .build();
