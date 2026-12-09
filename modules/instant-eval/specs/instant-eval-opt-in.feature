@@ -92,21 +92,41 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       And an install with Connect switched off, or that holds no credential to present, is answered not_connected
       And an install that has judging turned off is answered ask_operator
 
-    # An own decision model needs no license (ADR-182), and LangWatch Instant (preview) needs only
-    # a connection and credits, so a self-hosted refusal never reads as a license wall.
+    # An own decision model needs no license (ADR-182), so a self-hosted refusal never reads as a
+    # license wall: the LangWatch Instant (preview) card says, as plain help, what lifts it here.
 
     @integration
     Scenario: Each self-hosted refusal says what to do about it
       Given an eval chip refused on a self-hosted install
       When the popover opens
       Then an install without Instant Evals in its license, with no license, not connected to LangWatch, or with judging turned off reads "Turn on Instant Evals"
-      And it never says "Enterprise" or "license"
+      And it never says "Enterprise", "Upgrade" or "Contact sales"
+      And of those four, only the install without Instant Evals in its license names a license
       And a switched-off organization names Settings, Connect, and offers no "Contact us"
       And no self-hosted refusal offers "Contact us"
 
     @integration
+    Scenario: An install whose license leaves out Instant Evals is told a license is needed, not to connect
+      Given an eval chip refused on a self-hosted install whose license does not include Instant Evals, or that holds no license
+      And the reader may manage the organization
+      When the popover opens
+      Then the "LangWatch Instant (preview)" card says it needs a license that includes hosted Instant Evals
+      And it is not marked "Recommended" and offers no "Connect to LangWatch"
+      And its "Open the License page" button leads to Settings > License
+      And the own decision model card still offers "Add a key"
+
+    @integration
+    Scenario: An install with judging turned off is sent to the operator who runs it
+      Given an eval chip refused on a self-hosted install that has judging turned off
+      When the popover opens
+      Then the "LangWatch Instant (preview)" card says to ask the operator who runs this install
+      And it is not marked "Recommended" and carries no button
+      And the own decision model card still offers "Add a key"
+      And with own decision models switched off, a member is given no link to send an admin
+
+    @integration
     Scenario: A self-hosted admin is offered two ways to turn Instant Evals on
-      Given an eval chip refused on a self-hosted install without hosted judging
+      Given an eval chip refused on a self-hosted install not connected to LangWatch
       And the reader may manage the organization
       When the popover opens
       Then the first card offers "LangWatch Instant (preview)", marked "Recommended", that runs on LangWatch Cloud with credits
@@ -135,7 +155,7 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
 
     @integration
     Scenario: With own decision models switched off, a self-hosted install is offered LangWatch Instant (preview) only
-      Given an eval chip refused on a self-hosted install without hosted judging
+      Given an eval chip refused on a self-hosted install not connected to LangWatch
       And own decision models are switched off for the organization
       When the popover opens
       Then only the "LangWatch Instant (preview)" card is shown

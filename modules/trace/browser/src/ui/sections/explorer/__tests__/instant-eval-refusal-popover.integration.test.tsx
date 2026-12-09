@@ -4,6 +4,7 @@
  * The popover an Instant Eval refusal opens under the search bar.
  * @see specs/traces-v2/instant-eval-search.feature ("A refusal is a popover, never an error state")
  */
+import { LICENSE_SETTINGS_HREF } from "@langwatch/browser-host/enterprise-lock";
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -375,21 +376,75 @@ describe("given an eval chip refused on a self-hosted install", () => {
   describe("when the install has no hosted judging", () => {
     /** @scenario "Each self-hosted refusal says what to do about it" */
     it.each(withoutHostedJudging)(
-      "reads Turn on Instant Evals for %s, never Enterprise or license",
+      "reads Turn on Instant Evals for %s, never Enterprise, Upgrade or Contact sales",
       (kind) => {
         renderRefusal(kind, { canManageOrganization: true });
         const popover = screen.getByTestId("instant-eval-refusal");
         expect(screen.getByText("Turn on Instant Evals")).toBeInTheDocument();
-        expect(popover.textContent).not.toMatch(/enterprise|licen[cs]e/i);
+        expect(popover.textContent).not.toMatch(/enterprise|upgrade|contact sales/i);
         expect(screen.queryByText("Contact us")).toBeNull();
       },
     );
+
+    /** @scenario "Each self-hosted refusal says what to do about it" */
+    it.each(["not_connected", "ask_operator"] as const)("never names a license for %s", (kind) => {
+      renderRefusal(kind, { canManageOrganization: true });
+      expect(screen.getByTestId("instant-eval-refusal").textContent).not.toMatch(/licen[cs]e/i);
+    });
+  });
+
+  describe("when the license leaves out Instant Evals", () => {
+    /** @scenario "An install whose license leaves out Instant Evals is told a license is needed, not to connect" */
+    it("says a license is needed and leads to the License page, not to Connect", () => {
+      renderRefusal("not_in_license", { canManageOrganization: true });
+      const hosted = screen.getByTestId("instant-eval-turn-on-hosted");
+      expect(
+        within(hosted).getByText(/needs a license that includes hosted Instant Evals/),
+      ).toBeInTheDocument();
+      expect(within(hosted).queryByText("Recommended")).toBeNull();
+      expect(screen.queryByRole("link", { name: "Connect to LangWatch" })).toBeNull();
+      expect(within(hosted).getByRole("link", { name: "Open the License page" })).toHaveAttribute(
+        "href",
+        LICENSE_SETTINGS_HREF,
+      );
+      const ownModel = screen.getByTestId("instant-eval-turn-on-own-model");
+      expect(within(ownModel).getByRole("link", { name: "Add a key" })).toHaveAttribute(
+        "href",
+        INSTANT_EVALS_SETUP_HREF,
+      );
+    });
+  });
+
+  describe("when the install has judging turned off", () => {
+    /** @scenario "An install with judging turned off is sent to the operator who runs it" */
+    it("sends the reader to the operator, with no button on the hosted card", () => {
+      renderRefusal("ask_operator", { canManageOrganization: true });
+      const hosted = screen.getByTestId("instant-eval-turn-on-hosted");
+      expect(
+        within(hosted).getByText(/ask the operator who runs this install/i),
+      ).toBeInTheDocument();
+      expect(within(hosted).queryByText("Recommended")).toBeNull();
+      expect(within(hosted).queryByRole("link")).toBeNull();
+      expect(screen.queryByRole("link", { name: "Connect to LangWatch" })).toBeNull();
+      const ownModel = screen.getByTestId("instant-eval-turn-on-own-model");
+      expect(within(ownModel).getByRole("link", { name: "Add a key" })).toHaveAttribute(
+        "href",
+        INSTANT_EVALS_SETUP_HREF,
+      );
+    });
+
+    /** @scenario "An install with judging turned off is sent to the operator who runs it" */
+    it("gives a member no link to send when own decision models are switched off", () => {
+      renderRefusal("ask_operator", { offersOwnModel: false });
+      expect(screen.getByTestId("instant-eval-turn-on-hosted")).toBeInTheDocument();
+      expect(screen.queryByTestId("instant-eval-ask-admin")).toBeNull();
+    });
   });
 
   describe("when the reader may manage the organization", () => {
     /** @scenario "A self-hosted admin is offered two ways to turn Instant Evals on" */
     it("offers LangWatch Instant (preview) first, then the own decision model, each with its button", () => {
-      renderRefusal("not_in_license", { canManageOrganization: true });
+      renderRefusal("not_connected", { canManageOrganization: true });
       const hosted = screen.getByTestId("instant-eval-turn-on-hosted");
       const ownModel = screen.getByTestId("instant-eval-turn-on-own-model");
       expect(
@@ -471,7 +526,7 @@ describe("given an eval chip refused on a self-hosted install", () => {
   describe("when own decision models are switched off for the organization", () => {
     /** @scenario "With own decision models switched off, a self-hosted install is offered LangWatch Instant (preview) only" */
     it("shows only the LangWatch Instant (preview) card", () => {
-      renderRefusal("not_in_license", { canManageOrganization: true, offersOwnModel: false });
+      renderRefusal("not_connected", { canManageOrganization: true, offersOwnModel: false });
       expect(screen.getByTestId("instant-eval-turn-on-hosted")).toBeInTheDocument();
       expect(screen.queryByTestId("instant-eval-turn-on-own-model")).toBeNull();
       expect(screen.getByTestId("instant-eval-refusal").textContent).not.toMatch(
@@ -483,7 +538,7 @@ describe("given an eval chip refused on a self-hosted install", () => {
     it("gives a member the Connect settings link to send", async () => {
       const writeText = vi.fn().mockResolvedValue(undefined);
       Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-      renderRefusal("not_in_license", { offersOwnModel: false });
+      renderRefusal("not_connected", { offersOwnModel: false });
 
       await userEvent.click(screen.getByRole("button", { name: "Copy link" }));
 

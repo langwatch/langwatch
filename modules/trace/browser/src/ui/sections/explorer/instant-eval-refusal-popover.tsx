@@ -1,3 +1,4 @@
+import { LICENSE_SETTINGS_HREF } from "@langwatch/browser-host/enterprise-lock";
 import { Link as RoutedLink } from "@langwatch/browser-host/link";
 /**
  * The refusal an Instant Eval met, anchored under the search bar: what the eval would have found,
@@ -130,21 +131,30 @@ interface InstantEvalTurnOnCopy {
   turnOn: true;
   title: string;
   body: string;
-  hosted: { title: string; body: string; action: { label: string; href: string } };
-  ownModel?: { title: string; body: string; action: { label: string; href: string } };
+  hosted: TurnOnOptionCopy & { isRecommended: boolean };
+  ownModel?: TurnOnOptionCopy & { action: { label: string; href: string } };
   more: { label: string; href: string };
   dismiss: string;
 }
 
-/** The two ways in, said the same whichever reason kept hosted judging off. */
+/** One way to turn Instant Evals on; no action when nothing in the product lifts it. */
+type TurnOnOptionCopy = { title: string; body: string; action?: { label: string; href: string } };
+
+const HOSTED_TITLE = "LangWatch Instant (preview)";
+
+/**
+ * The two ways in. LangWatch Instant (preview) says what lifts it on this install: a connection,
+ * a license that includes it, or the operator; only the connection is one press away.
+ */
 const TURN_ON_COPY: InstantEvalTurnOnCopy = {
   turnOn: true,
   title: "Turn on Instant Evals",
   body: INSTANT_EVALS_DESCRIPTION,
   hosted: {
-    title: "LangWatch Instant (preview)",
+    title: HOSTED_TITLE,
     body: "Runs on LangWatch Cloud. Connect this install to your LangWatch organization and add credits. You pay per eval.",
     action: { label: "Connect to LangWatch", href: CONNECT_SETTINGS_HREF },
+    isRecommended: true,
   },
   ownModel: {
     title: "Your own decision model",
@@ -164,9 +174,24 @@ const SELF_HOSTED_REFUSAL_COPY: Record<
   Exclude<ExplorerSelfHostedInstantEvalOffer, "switched_off">,
   InstantEvalTurnOnCopy
 > & { switched_off: InstantEvalRefusalCopy } = {
-  not_in_license: TURN_ON_COPY,
+  not_in_license: {
+    ...TURN_ON_COPY,
+    hosted: {
+      title: HOSTED_TITLE,
+      body: "Runs on LangWatch Cloud and needs a license that includes hosted Instant Evals. You pay per eval.",
+      action: { label: "Open the License page", href: LICENSE_SETTINGS_HREF },
+      isRecommended: false,
+    },
+  },
   not_connected: TURN_ON_COPY,
-  ask_operator: TURN_ON_COPY,
+  ask_operator: {
+    ...TURN_ON_COPY,
+    hosted: {
+      title: HOSTED_TITLE,
+      body: "Runs on LangWatch Cloud, and this install is not set up to use it. Ask the operator who runs this install to turn it on. You pay per eval.",
+      isRecommended: false,
+    },
+  },
   switched_off: {
     title: "Instant Evals are switched off for your organization",
     body: "Your license includes Instant Evals, and an organization admin switched them off. An admin can switch them back on in Settings, Connect.",
@@ -447,7 +472,7 @@ function TurnOnOption({
   canAct,
   testId,
 }: {
-  option: { title: string; body: string; action: { label: string; href: string } };
+  option: TurnOnOptionCopy;
   icon: React.ReactNode;
   isRecommended?: boolean;
   canAct: boolean;
@@ -468,7 +493,7 @@ function TurnOnOption({
       }
       description={option.body}
       footer={
-        canAct ? (
+        canAct && option.action ? (
           <Button
             asChild
             size="xs"
@@ -501,6 +526,8 @@ function TurnOnInstantEvals({
   canManageOrganization: boolean;
   onDismiss: () => void;
 }) {
+  // An operator's choice leaves an admin nothing to press, so a member gets no link to send.
+  const adminHref = (copy.ownModel ?? copy.hosted).action?.href;
   return (
     <VStack align="stretch" gap={3} data-testid="instant-eval-turn-on">
       <VStack align="stretch" gap={1}>
@@ -514,7 +541,7 @@ function TurnOnInstantEvals({
       <TurnOnOption
         option={copy.hosted}
         icon={<Sparkles size={16} />}
-        isRecommended
+        isRecommended={copy.hosted.isRecommended}
         canAct={canManageOrganization}
         testId="instant-eval-turn-on-hosted"
       />
@@ -526,7 +553,7 @@ function TurnOnInstantEvals({
           testId="instant-eval-turn-on-own-model"
         />
       )}
-      {!canManageOrganization && <AskAnAdmin href={(copy.ownModel ?? copy.hosted).action.href} />}
+      {!canManageOrganization && adminHref && <AskAnAdmin href={adminHref} />}
       <HStack gap={2}>
         <Text textStyle="xs">
           <RoutedLink href={copy.more.href} target="_blank" rel="noopener noreferrer">
