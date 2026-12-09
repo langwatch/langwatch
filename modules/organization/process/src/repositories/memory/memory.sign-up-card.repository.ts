@@ -1,5 +1,5 @@
 import type { SignUpCardEventRecordedData } from "@langwatch/organization-contract";
-import { SignUpCardError } from "@langwatch/organization-contract";
+import { SignUpCardError } from "@langwatch/organization-contract/sign-up-card.errors";
 import type { Instant } from "@langwatch/time";
 
 import {

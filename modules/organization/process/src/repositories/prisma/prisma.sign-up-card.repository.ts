@@ -1,5 +1,5 @@
 import type { SignUpCardEventRecordedData } from "@langwatch/organization-contract";
-import { SignUpCardError } from "@langwatch/organization-contract";
+import { SignUpCardError } from "@langwatch/organization-contract/sign-up-card.errors";
 import { PrismaRepository } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";

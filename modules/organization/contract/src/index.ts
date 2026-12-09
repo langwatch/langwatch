@@ -13,7 +13,6 @@ export * from "./organization-settings.events.ts";
 export * from "./inbox-claim.events.ts";
 export * from "./organization.trpc-schemas.ts";
 export * from "./organization.errors.ts";
-export * from "./sign-up-card.errors.ts";
 export * from "./organization.config.ts";
 export * from "./organization.api.ts";
 export * from "./organization.responses.ts";

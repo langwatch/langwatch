@@ -5,10 +5,10 @@
  */
 import {
   type SignUpCardDoor,
-  SignUpCardError,
   type SignUpScreenedEventData,
   type SignUpVerdict,
 } from "@langwatch/organization-contract";
+import { SignUpCardError } from "@langwatch/organization-contract/sign-up-card.errors";
 import type { Instant } from "@langwatch/time";
 
 import type { BlockedSignUpChannel } from "../channels/blocked-sign-up.channel.ts";

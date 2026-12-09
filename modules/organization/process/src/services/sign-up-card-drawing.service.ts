@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 
 import { renderSignUpCardLine, type SlackNoticeMessage } from "@langwatch/internal-slack";
 import type { Logger } from "@langwatch/observability";
-import { SignUpCardError } from "@langwatch/organization-contract";
+import { SignUpCardError } from "@langwatch/organization-contract/sign-up-card.errors";
 import type { Instant } from "@langwatch/time";
 
 import type { SignUpCardChannel, SignUpCardMessageRef } from "../channels/sign-up-card.channel.ts";
