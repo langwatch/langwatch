@@ -388,6 +388,32 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     ]);
     expect(splitModel.calls.length).toBeGreaterThan(1);
   });
+
+  /** @scenario "An answered split span is tallied with its calls and as oversized" */
+  it("tallies the answered span once with its characters, its calls and as one oversized batch", async () => {
+    const { text, planted } = plantedText([
+      filler(1_000),
+      { pii: "Maria van der Berg", entity: "PERSON" },
+      filler(11_000),
+    ]);
+    const { clear, splitModel, cleared } = setup({ planted });
+
+    await clear([text]);
+
+    expect(cleared).toEqual([
+      {
+        outcome: "ok",
+        sizes: {
+          texts: 1,
+          characters: text.length,
+          calls: splitModel.calls.length,
+          heldTexts: 0,
+          heldCalls: 0,
+          oversizedBatches: 1,
+        },
+      },
+    ]);
+  });
 });
 
 describe("PiiRedactionModelService, where splitting is on (ADR-207 v3)", () => {

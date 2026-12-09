@@ -3365,4 +3365,18 @@ export interface LwqlPrismaRows {
     readonly batches: "Int";
     readonly updatedAt: "DateTime";
   };
+  readonly PiiRedactionDailyUsage: {
+    readonly day: "DateTime";
+    readonly organizationId: "String";
+    readonly use: "String";
+    readonly outcome: "String";
+    readonly batches: "Int";
+    readonly texts: "BigInt";
+    readonly characters: "BigInt";
+    readonly calls: "BigInt";
+    readonly heldTexts: "BigInt";
+    readonly heldCalls: "BigInt";
+    readonly oversizedBatches: "Int";
+    readonly updatedAt: "DateTime";
+  };
 }

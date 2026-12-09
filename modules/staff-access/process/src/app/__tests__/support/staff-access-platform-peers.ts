@@ -4,7 +4,11 @@
  * PII redaction outcomes and bug report screening; `PlatformPeerState` lets a test move them.
  * @see modules/staff-access/specs/staff-access-functions-platform.feature
  */
-import type { DataPrivacyApi, PiiRedactionOutcomeCount } from "@langwatch/data-privacy-contract";
+import type {
+  DataPrivacyApi,
+  PiiRedactionOutcomeCount,
+  PiiRedactionUsageCount,
+} from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type {
   EvaluationApi,
@@ -12,6 +16,7 @@ import type {
   EvaluatorProjectUsageQuery,
   EvaluatorTypeUsage,
 } from "@langwatch/evaluation-contract";
+import type { GatewayApi, GatewayPiiRedactionSpendDay } from "@langwatch/gateway-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
 import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
 import type {
@@ -42,6 +47,11 @@ export type PlatformPeerState = {
   projectNameAsks: string[][];
   piiOutcomes: PiiRedactionOutcomeCount[];
   piiOutcomeAsks: { since: number; until: number }[];
+  piiUsage: PiiRedactionUsageCount[];
+  piiUsageAsks: { since: number; until: number }[];
+  piiLedger: GatewayPiiRedactionSpendDay[];
+  piiLedgerAsks: { fromMs: number; toMs: number }[];
+  piiLedgerServersUnread: number;
   bugReportScreening: BugReportScreeningSummary;
   bugReportScreeningAsks: { since: number; until: number }[];
 };
@@ -85,6 +95,116 @@ function piiOutcomes(): PiiRedactionOutcomeCount[] {
   ];
 }
 
+/** One tallied usage row with no sizes but its batches; a test spreads in the sizes it needs. */
+function usageRow(
+  row: Pick<PiiRedactionUsageCount, "day" | "organizationId" | "use" | "outcome" | "batches"> &
+    Partial<PiiRedactionUsageCount>,
+): PiiRedactionUsageCount {
+  return {
+    texts: 0,
+    characters: 0,
+    calls: 0,
+    heldTexts: 0,
+    heldCalls: 0,
+    oversizedBatches: 0,
+    ...row,
+  };
+}
+
+/**
+ * ACME's tallied usage on the first PII day: Strict spans answered in split calls, one held,
+ * one timeout to Presidio, and one evaluator check. Globex has none tallied.
+ */
+function piiUsage(): PiiRedactionUsageCount[] {
+  const acme = { day: PII_DAY, organizationId: "org_acme" };
+  return [
+    usageRow({
+      ...acme,
+      use: "trace_masking",
+      outcome: "ok",
+      batches: 3,
+      texts: 9,
+      characters: 30_000,
+      calls: 8,
+      heldCalls: 1,
+      oversizedBatches: 2,
+    }),
+    usageRow({
+      ...acme,
+      use: "trace_masking",
+      outcome: "held",
+      batches: 1,
+      texts: 2,
+      characters: 500,
+      heldTexts: 2,
+    }),
+    usageRow({
+      ...acme,
+      use: "trace_masking",
+      outcome: "timeout",
+      batches: 1,
+      texts: 1,
+      characters: 4_000,
+      calls: 1,
+    }),
+    usageRow({
+      ...acme,
+      use: "evaluator",
+      outcome: "ok",
+      batches: 1,
+      texts: 1,
+      characters: 200,
+      calls: 1,
+    }),
+  ];
+}
+
+/** The model's ledger: ACME billed on both PII days, Globex free-listed but costlier, one gone. */
+function piiLedger(): GatewayPiiRedactionSpendDay[] {
+  return [
+    {
+      day: PII_DAY,
+      organizationId: "org_acme",
+      batches: 5,
+      texts: 12,
+      characters: 30_700,
+      freeCharacters: 0,
+      priceNanoUsd: 15_350_000,
+      costNanoUsd: 2_000_000,
+    },
+    {
+      day: PII_DAY + DAY_MS,
+      organizationId: "org_acme",
+      batches: 1,
+      texts: 1,
+      characters: 100,
+      freeCharacters: 0,
+      priceNanoUsd: 50_000,
+      costNanoUsd: 100_000,
+    },
+    {
+      day: PII_DAY + DAY_MS,
+      organizationId: "org_globex",
+      batches: 40,
+      texts: 40,
+      characters: 400_000,
+      freeCharacters: 400_000,
+      priceNanoUsd: 0,
+      costNanoUsd: 90_000_000,
+    },
+    {
+      day: PII_DAY + DAY_MS,
+      organizationId: "org_gone",
+      batches: 1,
+      texts: 1,
+      characters: 10,
+      freeCharacters: 0,
+      priceNanoUsd: 5_000,
+      costNanoUsd: 1_000,
+    },
+  ];
+}
+
 export function platformPeerState(): PlatformPeerState {
   return {
     mirrorProjectId: "project_langy_mirror",
@@ -103,6 +223,11 @@ export function platformPeerState(): PlatformPeerState {
     projectNameAsks: [],
     piiOutcomes: piiOutcomes(),
     piiOutcomeAsks: [],
+    piiUsage: piiUsage(),
+    piiUsageAsks: [],
+    piiLedger: piiLedger(),
+    piiLedgerAsks: [],
+    piiLedgerServersUnread: 0,
     bugReportScreening: bugReportScreening(),
     bugReportScreeningAsks: [],
   };
@@ -365,12 +490,29 @@ export const platformPeers = {
       return projectIds.flatMap((projectId) => projectIdentity(projectId) ?? []);
     },
   }),
-  piiOutcomes: (state: PlatformPeerState): Pick<DataPrivacyApi, "countPiiRedactionOutcomes"> => ({
+  piiOutcomes: (
+    state: PlatformPeerState,
+  ): Pick<DataPrivacyApi, "countPiiRedactionOutcomes" | "findPiiRedactionUsage"> => ({
     countPiiRedactionOutcomes: async (input) => {
       state.piiOutcomeAsks.push(input);
       return state.piiOutcomes.filter(
         (row) => row.day >= input.since - (input.since % DAY_MS) && row.day < input.until,
       );
+    },
+    findPiiRedactionUsage: async (input) => {
+      state.piiUsageAsks.push(input);
+      return state.piiUsage.filter(
+        (row) => row.day >= input.since - (input.since % DAY_MS) && row.day < input.until,
+      );
+    },
+  }),
+  piiLedger: (state: PlatformPeerState): Pick<GatewayApi, "findPiiRedactionSpendDays"> => ({
+    findPiiRedactionSpendDays: async (input) => {
+      state.piiLedgerAsks.push(input);
+      return {
+        days: state.piiLedger.filter((row) => row.day >= input.fromMs && row.day < input.toMs),
+        unreadServers: state.piiLedgerServersUnread,
+      };
     },
   }),
   evaluatorUsage: (state: PlatformPeerState): Pick<EvaluationApi, "countEvaluatorUsageByType"> => ({

@@ -8796,3 +8796,22 @@ model PiiRedactionDailyOutcome {
 
   @@id([day, organizationId, outcome])
 }
+
+/// PII redaction model usage per UTC day, organization, use ("trace_masking", "evaluator") and
+/// outcome, owned by data-privacy: batches, texts, characters, model calls and held repeats.
+model PiiRedactionDailyUsage {
+  day              DateTime @db.Date
+  organizationId   String
+  use              String
+  outcome          String
+  batches          Int      @default(0)
+  texts            BigInt   @default(0)
+  characters       BigInt   @default(0)
+  calls            BigInt   @default(0)
+  heldTexts        BigInt   @default(0)
+  heldCalls        BigInt   @default(0)
+  oversizedBatches Int      @default(0)
+  updatedAt        DateTime @updatedAt
+
+  @@id([day, organizationId, use, outcome])
+}
