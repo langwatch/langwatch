@@ -9,18 +9,12 @@ import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
 import { signUpRefusalDigestNotice } from "@langwatch/internal-slack";
 import type { Logger } from "@langwatch/observability";
-import type {
-  SignUpCardDoor,
-  SignUpCardEventRecordedData,
-  SignUpScreenedEventData,
-  SignUpVerdict,
-} from "@langwatch/organization-contract";
+import type { SignUpCardDoor, SignUpCardEventRecordedData } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
 import type { BlockedSignUpChannel } from "../channels/blocked-sign-up.channel.ts";
 import type { SignUpCardChannel } from "../channels/sign-up-card.channel.ts";
 import type { RecordSignUpCardEventCommandData } from "../eventing/sign-up-card.events.ts";
-import type { SignUpAttemptRepository } from "../repositories/sign-up-attempt.repository.ts";
 import type { SignUpCardRepository } from "../repositories/sign-up-card.repository.ts";
 import { isShown, linesToPost } from "../rules/sign-up-card-notice.rules.ts";
 import {
@@ -34,33 +28,21 @@ import {
 } from "../rules/sign-up-card.rules.ts";
 import { tallyReasons } from "../rules/sign-up-screening-reason.rules.ts";
 import { SignUpCardDrawingService } from "./sign-up-card-drawing.service.ts";
+import {
+  SignUpCardIntakeService,
+  type SignUpCardScreening,
+} from "./sign-up-card-intake.service.ts";
+
+type Intake = SignUpCardIntakeService;
 
 /** ADR-223's flood: more than 10 refusals within 15 minutes wait for one digest. */
 const FLOOD_WINDOW_MINUTES = 15;
 const REFUSALS_BEFORE_DIGEST = 10;
 const DIGEST_BATCH = 5_000;
-/** One front-door refusal line per door and reason in this window, however often it is asked. */
-const REFUSAL_BUCKET_MS = 10 * 60 * 1000;
-/** Auth keeps a blocked sign-up's address this long; one missing inside it is not written yet. */
-const BLOCKED_KEPT_MS = 24 * 60 * 60 * 1000;
 /** A digest looks back this far for its own post, so a retry never posts it twice. */
 const DIGEST_LOOK_BACK_HOURS = 1;
 
-/** The screening's coarse door, as the card names it; a social door is refined by the request. */
-const cardDoorOf = (door: SignUpScreenedEventData["door"]): SignUpCardDoor =>
-  door === "company" ? "email" : door;
-
 type CardSender = Pick<EventingCommandSender<RecordSignUpCardEventCommandData>, "send">;
-
-/** The screening the cards read, set where screening runs (ADR-223). */
-type SignUpCardScreening = Readonly<{
-  /** The screening's own rows: a screened fact's address, door and company. */
-  attempts: Pick<SignUpAttemptRepository, "findById" | "countCompanySeries" | "findLatestForUsers">;
-  /** The company-name series window, to count a company's look-alikes on its card. */
-  companySeriesWindowHours: number;
-  /** `SIGN_UP_SCREENING`: a refusal reads "Refused" in enforce, "Would be refused" in watch. */
-  mode: "watch" | "enforce";
-}>;
 
 type SignUpCardDependencies = Readonly<{
   cards: SignUpCardRepository;
@@ -87,9 +69,33 @@ export class SignUpCardService {
   #screening: SignUpCardScreening | undefined;
 
   readonly #drawing: SignUpCardDrawingService;
+  readonly #intake: SignUpCardIntakeService;
 
   private constructor(private readonly deps: SignUpCardDependencies) {
     this.#drawing = SignUpCardDrawingService.create(deps);
+    this.#intake = SignUpCardIntakeService.create({
+      cards: this,
+      blockedSignUps: deps.blockedSignUps,
+      screening: () => this.#screening,
+      now: deps.now,
+    });
+  }
+
+  /** Screened facts, staff decisions, links and refusals, as card events (the intake service). */
+  recordScreened(input: Parameters<Intake["recordScreened"]>[0]): Promise<void> {
+    return this.#intake.recordScreened(input);
+  }
+  recordReview(input: Parameters<Intake["recordReview"]>[0]): Promise<void> {
+    return this.#intake.recordReview(input);
+  }
+  recordLinked(input: Parameters<Intake["recordLinked"]>[0]): Promise<void> {
+    return this.#intake.recordLinked(input);
+  }
+  recordRefusal(input: Parameters<Intake["recordRefusal"]>[0]): Promise<void> {
+    return this.#intake.recordRefusal(input);
+  }
+  recordBlocked(input: Parameters<Intake["recordBlocked"]>[0]): Promise<void> {
+    return this.#intake.recordBlocked(input);
   }
 
   #newCardKey(): string {
@@ -186,90 +192,6 @@ export class SignUpCardService {
     }
   }
 
-  /** A screened fact (worker): the attempt row brings the address, door and company. */
-  async recordScreened({ fact }: { fact: SignUpScreenedEventData }): Promise<void> {
-    const screening = this.#screening;
-    const row = await screening?.attempts.findById({ screeningId: fact.screeningId });
-    if (!screening || !row) return;
-    const company = fact.door === "company";
-    // A count names a fake pattern; a check that lets the company through measures none, so it
-    // also clears a count an earlier check of the same name left on the card.
-    let seriesCount: number | undefined;
-    if (company && fact.decision === "allow") seriesCount = 0;
-    else if (company && row.companySeriesKey) {
-      seriesCount = await screening.attempts.countCompanySeries({
-        seriesKey: row.companySeriesKey,
-        since: row.createdAt.subtract({ hours: screening.companySeriesWindowHours }),
-        before: row.createdAt,
-        excludingUserId: row.userId,
-        excludingName: row.companyFoldedName ?? null,
-      });
-    }
-    const companyName = row.companyName ?? undefined;
-    await this.record({
-      email: row.email,
-      details: {
-        ...(company && companyName ? { companyName } : {}),
-        ...(row.userId ? { userId: row.userId } : {}),
-      },
-      event: {
-        eventKey: company
-          ? `company:${hashedKey(row.companyFoldedName ?? companyName ?? fact.screeningId)}:${fact.screeningId}`
-          : `screened:${fact.screeningId}`,
-        kind: company ? "company" : "screened",
-        occurredAt: fact.occurredAt,
-        ...(company ? {} : { door: cardDoorOf(fact.door) }),
-        decision: fact.decision,
-        decidedBy: fact.decidedBy,
-        signalIds: [...fact.signalIds],
-        underReview: fact.underReview,
-        mode: screening.mode,
-        ...(fact.modelRefuseProbability === undefined
-          ? {}
-          : { modelRefuseProbability: fact.modelRefuseProbability }),
-        ...(seriesCount === undefined ? {} : { companySeriesCount: seriesCount }),
-      },
-    });
-  }
-
-  /** Staff accepted, or the account was switched off: the card redraws. */
-  async recordReview({
-    kind,
-    screeningId,
-    userId,
-    occurredAt,
-  }: {
-    kind: "accepted" | "switched_off";
-    screeningId: string;
-    userId: string;
-    occurredAt: number;
-  }): Promise<void> {
-    const row = await this.#screening?.attempts.findById({ screeningId });
-    if (!row) return;
-    await this.record({
-      email: row.email,
-      details: { userId },
-      event: { eventKey: `${kind}:${screeningId}`, kind, occurredAt },
-    });
-  }
-
-  /** The door linked the account to its screening: the card learns it, so its buttons show. */
-  async recordLinked({
-    screeningId,
-    userId,
-  }: {
-    screeningId: string;
-    userId: string;
-  }): Promise<void> {
-    const row = await this.#screening?.attempts.findById({ screeningId });
-    if (!row) return;
-    await this.record({
-      email: row.email,
-      details: { userId },
-      event: { eventKey: `linked:${screeningId}`, kind: "linked" },
-    });
-  }
-
   /**
    * A new account (its door's request; user's created fact as backstop) claims its address's card
    * row with the account id, shown on no card, so erasing the account finds any refusal card,
@@ -306,74 +228,6 @@ export class SignUpCardService {
     door: SignUpCardDoor;
   }): Promise<void> {
     await this.#keep({ email, eventKey: `screened:${screeningId}`, details: { email, door } });
-  }
-
-  /**
-   * A front-door refusal (request): one line per door and reason per 10 minutes, however often
-   * the policy is asked; a second sign-up for a taken inbox is a line on the holder's card.
-   */
-  async recordRefusal({
-    email,
-    door,
-    verdict,
-  }: {
-    email: string;
-    door: SignUpCardDoor;
-    verdict: Extract<SignUpVerdict, { allowed: false }>;
-  }): Promise<void> {
-    const bucket = Math.floor(this.deps.now().epochMilliseconds / REFUSAL_BUCKET_MS);
-    if (verdict.reason === "inbox_taken") {
-      await this.recordQuietly({
-        email: verdict.holderEmail,
-        details: { aliasEmail: email, userId: verdict.holderUserId },
-        event: {
-          eventKey: `alias:${email.trim().toLowerCase()}:${bucket}`,
-          kind: "alias",
-          door,
-        },
-      });
-      return;
-    }
-    await this.recordQuietly({
-      email,
-      event: {
-        eventKey: `refused:${door}:${verdict.reason}:${bucket}`,
-        kind: "refused",
-        door,
-        refusal: verdict.reason,
-      },
-    });
-  }
-
-  /**
-   * Auth refused a sign-up itself (worker, peer subscriber): its address is read once by `blockId`.
-   * Missing inside auth's 24 hours it throws for a retry; gone after them it leaves no line.
-   */
-  async recordBlocked({
-    blockId,
-    occurredAt,
-  }: {
-    blockId: string;
-    occurredAt: number;
-  }): Promise<void> {
-    const [blocked] = await this.deps.blockedSignUps.findBlockedSignUp({ blockId });
-    if (!blocked) {
-      if (this.deps.now().epochMilliseconds - occurredAt < BLOCKED_KEPT_MS) {
-        throw new Error("A blocked sign-up's address is not readable yet; retry");
-      }
-      return;
-    }
-    await this.record({
-      email: blocked.email,
-      event: {
-        // The same refusal repeated in one bucket is one line, as at the front door.
-        eventKey: `blocked:${blocked.door}:${blocked.reason}:${Math.floor(blocked.occurredAt / REFUSAL_BUCKET_MS)}`,
-        kind: "refused",
-        door: blocked.door,
-        refusal: blocked.reason,
-        occurredAt: blocked.occurredAt,
-      },
-    });
   }
 
   /** The card lane: one event per card at a time, in order, retried by the queue on a throw. */
@@ -415,7 +269,9 @@ export class SignUpCardService {
         otherwise: state.decidedBy.kind === "rule" ? state.decidedBy.words : "AI judge",
       })),
     );
-    const watch = states.every(({ state }) => state.verdict?.word === "would_be_refused");
+    const wouldBeRefused = states.filter(
+      ({ state }) => state.verdict?.word === "would_be_refused",
+    ).length;
     // Each hold (the card and the event that held it) is the key: a retry finds its own post,
     // and a new hold of the same cards gets a new one.
     const holdOf = (row: { cardKey: string; state: SignUpCardState | null }) =>
@@ -436,9 +292,9 @@ export class SignUpCardService {
         messageKey: digestKey,
         message: signUpRefusalDigestNotice.render({
           props: {
-            refused: states.length,
+            refused: states.length - wouldBeRefused,
+            wouldBeRefused,
             windowMinutes: FLOOD_WINDOW_MINUTES,
-            mode: watch ? "watch" : "enforce",
             reasons,
             appUrl: this.deps.appUrl,
           },

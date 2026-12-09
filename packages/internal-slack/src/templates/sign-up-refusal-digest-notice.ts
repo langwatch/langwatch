@@ -7,14 +7,17 @@ import { z } from "zod";
 
 import { count, defineNotice } from "../notice.ts";
 
-const signUpRefusalDigestSchema = z.object({
-  refused: z.number().int().positive(),
-  windowMinutes: z.number().int().positive(),
-  mode: z.enum(["watch", "enforce"]),
-  /** Each signal's words and how many of the refusals named it, most first. */
-  reasons: z.array(z.object({ reason: z.string().min(1), count: z.number().int().positive() })),
-  appUrl: z.url(),
-});
+const signUpRefusalDigestSchema = z
+  .object({
+    /** Refused by an enforced rule; watch mode's screening only would have refused the others. */
+    refused: z.number().int().nonnegative(),
+    wouldBeRefused: z.number().int().nonnegative().default(0),
+    windowMinutes: z.number().int().positive(),
+    /** Each signal's words and how many of the refusals named it, most first. */
+    reasons: z.array(z.object({ reason: z.string().min(1), count: z.number().int().positive() })),
+    appUrl: z.url(),
+  })
+  .refine((props) => props.refused + props.wouldBeRefused > 0, "a digest counts someone");
 
 export type SignUpRefusalDigestNoticeProps = z.input<typeof signUpRefusalDigestSchema>;
 
@@ -25,11 +28,16 @@ export const signUpRefusalDigestNotice = defineNotice({
     "More than 10 sign-ups were refused within 15 minutes; one summary of the ones held back, instead of a post each. To the signups channel.",
   schema: signUpRefusalDigestSchema,
   compose: (props) => {
-    const verb = props.mode === "watch" ? "would be refused" : "refused";
+    const parts = [
+      ...(props.refused > 0 ? [`${count(props.refused)} more refused`] : []),
+      ...(props.wouldBeRefused > 0
+        ? [`${count(props.wouldBeRefused)} ${props.refused > 0 ? "" : "more "}would be refused`]
+        : []),
+    ];
     return {
       kind: "lines",
       emoji: "⛔",
-      lead: `${count(props.refused)} more ${verb}`,
+      lead: parts.join(", "),
       subject: `more than 10 within ${props.windowMinutes} minutes`,
       chips: props.reasons.map((reason) => `${reason.reason} ×${count(reason.count)}`),
       actions: [
@@ -44,9 +52,9 @@ export const signUpRefusalDigestNotice = defineNotice({
   },
   fixtures: {
     "a flood": {
-      refused: 37,
+      refused: 0,
+      wouldBeRefused: 37,
       windowMinutes: 15,
-      mode: "watch",
       reasons: [
         { reason: "Random-looking address", count: 31 },
         { reason: "Numbered suffix", count: 29 },

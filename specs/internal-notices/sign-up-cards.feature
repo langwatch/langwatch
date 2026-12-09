@@ -158,6 +158,7 @@ Feature: One sign-up card per person in #new-signups
     When 13 people are refused within 15 minutes, at the front door or by the screening
     Then the first 10 get their own card
     And the other 3 wait, and the next digest posts one summary counting 3 refusals, with no address
+    And a summary that holds real refusals and watch mode's would-be refusals counts each apart
     And a held refusal delivered again after the window posts nothing
     And a held person's later non-refusal event posts their card, refusal line included
 

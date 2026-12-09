@@ -240,6 +240,23 @@ describe("the sign-up refusal digest notice", () => {
     ]);
     expect(message.text).not.toContain("@");
   });
+
+  /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
+  it("counts real refusals apart from watch mode's would-be refusals in one summary", () => {
+    const message = render({
+      notice: signUpRefusalDigestNotice,
+      props: {
+        refused: 2,
+        wouldBeRefused: 1,
+        windowMinutes: 15,
+        reasons: [{ reason: "Trash email", count: 3 }],
+        appUrl: "https://app.langwatch.ai",
+      },
+    });
+    expect(linesOf(message)[0]).toBe(
+      "⛔ *2 more refused, 1 would be refused* · more than 10 within 15 minutes",
+    );
+  });
 });
 
 describe("the SCIM sync summary notice", () => {
