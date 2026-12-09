@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import os
+import sys
 from abc import ABC
 import traceback
 from typing import (
@@ -15,11 +16,10 @@ from typing import (
 )
 
 from pydantic import BaseModel, ConfigDict, Field
-import litellm
 from tenacity import (
     Retrying,
     RetryCallState,
-    retry_if_not_exception_type,
+    retry_if_exception,
     wait_random_exponential,
 )
 from tqdm.auto import tqdm as tqdm_auto
@@ -28,7 +28,7 @@ from langevals_core.egress import EgressDestinationRefusedError
 from langevals_core.litellm_patch import (
     RequestEndpointWithoutKeyError,
     VertexServiceAccountKeyRequiredError,
-    patch_litellm,
+    patch_litellm_on_import,
 )
 from langevals_core.request_env import bind_request_env, request_env
 from langevals_core.usage_ledger import ModelUsage, collect_usage
@@ -42,7 +42,7 @@ with warnings.catch_warnings():
     from tqdm.notebook import tqdm as tqdm_notebook
 from functools import partialmethod
 
-patch_litellm()
+patch_litellm_on_import()
 
 EvalCategories = Literal[
     "quality", "rag", "safety", "policy", "other", "custom", "similarity"
@@ -215,12 +215,30 @@ RETRY_MAX_WAIT_SECONDS = 10
 FAST_FAILURE_SECONDS = 10
 # Only a transient provider error earns that extra attempt: a second judge call
 # is billed, and an auth, not-found or answer-parsing failure fails the same way.
-TRANSIENT_PROVIDER_ERRORS = (
-    litellm.RateLimitError,
-    litellm.InternalServerError,
-    litellm.ServiceUnavailableError,
-    litellm.APIConnectionError,
-)
+# litellm loads only for evaluators that call it, and only then can it raise.
+def is_transient_provider_error(failure: Optional[BaseException]) -> bool:
+    litellm = sys.modules.get("litellm")
+    if litellm is None or isinstance(failure, litellm.Timeout):
+        return False
+    transient = (
+        litellm.RateLimitError,
+        litellm.InternalServerError,
+        litellm.ServiceUnavailableError,
+        litellm.APIConnectionError,
+    )
+    return isinstance(failure, transient)
+
+
+# A 400 from the model provider is deterministic: a content policy block, a bad
+# parameter, an oversized prompt. A refused destination or credential is
+# refused again on every attempt.
+def never_retried(failure: BaseException) -> bool:
+    litellm = sys.modules.get("litellm")
+    if litellm is not None and isinstance(failure, litellm.BadRequestError):
+        return True
+    return isinstance(
+        failure, (EgressDestinationRefusedError, VertexServiceAccountKeyRequiredError)
+    )
 
 
 def stop_retrying(attempts: int) -> Callable[[RetryCallState], bool]:
@@ -234,8 +252,7 @@ def stop_retrying(attempts: int) -> Callable[[RetryCallState], bool]:
         outcome = state.outcome
         failure = outcome.exception() if outcome is not None else None
         return (
-            not isinstance(failure, TRANSIENT_PROVIDER_ERRORS)
-            or isinstance(failure, litellm.Timeout)
+            not is_transient_provider_error(failure)
             or state.seconds_since_start > FAST_FAILURE_SECONDS
         )
 
@@ -377,20 +394,10 @@ class BaseEvaluator(BaseModel, Generic[TEntry, TSettings, TResult], ABC):
     def __evaluate_entry_bound(self, entry, retries, restore_tqdm):
         try:
             retryer = Retrying(
-                # A 400 from the model provider is deterministic: a content
-                # policy block, a bad parameter, an oversized prompt. Retrying
-                # it only burns time and can push a single evaluation past the
-                # caller's request timeout, which turns a clear "content policy
-                # violation" into an opaque timeout. Fail fast and return the
-                # real error instead.
-                # A refused destination or credential is refused again on every attempt.
-                retry=retry_if_not_exception_type(
-                    (
-                        litellm.BadRequestError,
-                        EgressDestinationRefusedError,
-                        VertexServiceAccountKeyRequiredError,
-                    )
-                ),
+                # Retrying a deterministic failure only burns time and can push
+                # one evaluation past the caller's request timeout, turning a
+                # clear "content policy violation" into an opaque timeout.
+                retry=retry_if_exception(lambda failure: not never_retried(failure)),
                 stop=stop_retrying(retries),
                 wait=wait_random_exponential(
                     multiplier=1,
