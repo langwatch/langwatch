@@ -52,6 +52,45 @@ export function basicContract({
     expect(await repository.findCard({ cardKey: keyOf("missing") })).toEqual([]);
   });
 
+  it("adds the fields a second keep under one key brings, links its account, and refuses an erased card", async () => {
+    const { cardKey, email } = await card({ name: "m", minutes: 700 });
+    const userId = `user_merge_${scope}`;
+    await expect(
+      repository.keepDetails({
+        cardKey,
+        eventKey: "screened:s",
+        details: { email, door: "email" },
+      }),
+    ).resolves.toBe(true);
+    await expect(
+      repository.keepDetails({
+        cardKey,
+        eventKey: "screened:s",
+        details: { email, userId, screeningId: "s" },
+      }),
+    ).resolves.toBe(true);
+    const [merged] = await repository.findCard({ cardKey });
+    expect(merged?.details["screened:s"]).toEqual({
+      email,
+      door: "email",
+      userId,
+      screeningId: "s",
+    });
+    expect(merged?.userIds).toContain(userId);
+
+    await repository.eraseForPerson({
+      userId: null,
+      inboxes: [email],
+      emails: [],
+      newCardKeys: () => keyOf(`t${nanoid(4).toLowerCase()}`),
+      scrubbedEventOf,
+      at: START.add({ minutes: 701 }),
+    });
+    await expect(
+      repository.keepDetails({ cardKey, eventKey: "late:1", details: { email } }),
+    ).resolves.toBe(false);
+  });
+
   it("stores the folded state, the posted lines and the Slack message, and reads them back", async () => {
     const state = stateFor({
       email: "",

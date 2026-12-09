@@ -83,6 +83,13 @@ export function sharedInboxContract({
         at: START.add({ minutes: 900 }),
       }),
     ).resolves.toEqual({ erased: 0, scrubbedCardKeys: [cardKey] });
+    // The scrub's Slack cleanup is kept unsent in its own transaction, until a send clears it.
+    const cleanup = scrubbedEventOf();
+    const pending = async () =>
+      (await repository.findUnsent({ limit: 1_000 })).filter((one) => one.cardKey === cardKey);
+    expect(await pending()).toEqual([{ cardKey, eventKey: cleanup.eventKey, data: cleanup }]);
+    await repository.clearUnsent({ cardKey: cardKey!, eventKey: cleanup.eventKey });
+    expect(await pending()).toEqual([]);
     const [scrubbed] = await repository.findCard({ cardKey: cardKey! });
     expect(scrubbed).toMatchObject({
       erased: false,
