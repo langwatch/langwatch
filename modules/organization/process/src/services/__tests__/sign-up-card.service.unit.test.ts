@@ -82,6 +82,22 @@ describe("SignUpCardService", () => {
     expect(search.until.since(search.since).total("minutes")).toBeLessThanOrEqual(15);
   });
 
+  /** @scenario "A crash after Slack's OK does not leave a second message" */
+  it("looks for a crashed thread line only around its own attempt when retried hours later", async () => {
+    // The save right after Slack's OK for the line fails, as a crash there would leave it.
+    world.channel.afterNextLine = async () => {
+      world.cards.failNextSave = true;
+    };
+    await expect(world.happen(allowed)).rejects.toThrow("save failed");
+    world.now = START.add({ hours: 3 });
+    await world.replayLast();
+    expect(world.channel.posted[0]!.lines).toHaveLength(1);
+    const search = world.channel.lineSearches.at(-1)!;
+    expect(search.since.epochMilliseconds).toBeLessThanOrEqual(START.epochMilliseconds);
+    expect(search.until.epochMilliseconds).toBeGreaterThanOrEqual(START.epochMilliseconds);
+    expect(search.until.since(search.since).total("minutes")).toBeLessThanOrEqual(15);
+  });
+
   /** @scenario "Every event for one person edits one message and adds one thread line" */
   it("searches Slack for nothing before a card's first post, however old its row", async () => {
     await world.service.recordAccount({ userId: "user_jordan", email: JORDAN });

@@ -9,7 +9,7 @@ type Posted = {
   at: number;
   messageKey: string | null;
   message: SlackNoticeMessage;
-  lines: { key: string; text: string; ts: string }[];
+  lines: { key: string; text: string; ts: string; at: number }[];
 };
 
 /** Records the channel as Slack would hold it: messages, their edits and their threads. */
@@ -21,8 +21,12 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   calls = 0;
   /** The window of every card search, in the order asked. */
   readonly searches: { since: Instant; until: Instant }[] = [];
+  /** The window of every thread line search, in the order asked. */
+  readonly lineSearches: { since: Instant; until: Instant }[] = [];
   /** Set, it runs once right after the next card post lands: a test's erasure mid-lane. */
   afterNextPost: (() => Promise<void>) | null = null;
+  /** Set, it runs once right after the next thread line lands. */
+  afterNextLine: (() => Promise<void>) | null = null;
   /** Set, it runs once right after the next card edit lands. */
   afterNextUpdate: (() => Promise<void>) | null = null;
   /** Set, the next card post fails once, as Slack would in a blip. */
@@ -144,22 +148,33 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   }): Promise<SignUpCardMessageRef[]> {
     this.#up();
     const ts = `${++this.#ts}.000`;
-    this.posted.find((posted) => posted.ts === ref.ts)?.lines.push({ key: lineKey, text, ts });
+    this.posted
+      .find((posted) => posted.ts === ref.ts)
+      ?.lines.push({ key: lineKey, text, ts, at: this.now().epochMilliseconds });
+    const after = this.afterNextLine;
+    this.afterNextLine = null;
+    await after?.();
     return [{ channel: ref.channel, ts }];
   }
 
   async hasLine({
     ref,
     lineKey,
+    since,
+    until,
   }: {
     ref: SignUpCardMessageRef;
     lineKey: string;
+    since: Instant;
+    until: Instant;
   }): Promise<boolean> {
     this.#up();
+    this.lineSearches.push({ since, until });
+    const inWindow = (at: number) => at >= since.epochMilliseconds && at <= until.epochMilliseconds;
     return (
       this.posted
         .find((posted) => posted.ts === ref.ts)
-        ?.lines.some((line) => line.key === lineKey) ?? false
+        ?.lines.some((line) => line.key === lineKey && inWindow(line.at)) ?? false
     );
   }
 }

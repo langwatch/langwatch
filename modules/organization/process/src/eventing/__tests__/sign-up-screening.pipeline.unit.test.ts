@@ -210,7 +210,8 @@ describe("organization's signup_screening pipeline", () => {
     });
     await card?.handle(event as never, { tenantId: "platform", aggregateId: "screening_1" });
 
-    expect(channel.posted.map((posted) => posted.message.colour)).toEqual([NOTICE_COLOURS.amber]);
+    // Watch holds nobody: the model's unsure lets the person in, so the card reads Allowed.
+    expect(channel.posted.map((posted) => posted.message.colour)).toEqual([NOTICE_COLOURS.green]);
     expect(JSON.stringify(channel.posted[0]?.message.blocks)).toContain("sam@mail.example");
     expect(JSON.stringify(event)).not.toContain("sam@mail.example");
   });

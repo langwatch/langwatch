@@ -137,8 +137,8 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   scim_membership: "indefinite",
   scim_sso_connection_view: "indefinite",
   scim_sync: "indefinite",
-  // Sign-up cards (ADR-228): ids, enums and a random card key; the address lives in Postgres.
-  signup_card: "indefinite",
+  // Sign-up cards (ADR-228): their pipeline names the cards' own 90 days, so no key outlives them.
+  signup_card: "traces",
   // Sign-up screening verdicts (ADR-223): ids and enums only; the address lives in Postgres.
   signup_screening: "indefinite",
   sso_connection: "indefinite",

@@ -3048,16 +3048,16 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 ### Pipeline `signup_card` (aggregate `signup_card`)
 
-Declared at `src/eventing/sign-up-card.pipeline.ts:45`. Events: `signUpCardEventRecordedEventSchema`.
+Declared at `src/eventing/sign-up-card.pipeline.ts:46`. Events: `signUpCardEventRecordedEventSchema`.
 
 | Kind            | Name                     | Handles                                                                         | Declared at                                |
 | --------------- | ------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------ |
-| command         | `recordSignUpCardEvent`  | –                                                                               | `src/eventing/sign-up-card.pipeline.ts:50` |
-| subscriber      | `signUpCardSync`         | `lw.organization.sign_up_card_event_recorded` from [organization](../README.md) | `src/eventing/sign-up-card.pipeline.ts:51` |
-| peer subscriber | `signUpCardAuthBlocked`  | `lw.auth.sign_up_blocked` from [auth](../../auth/README.md)                     | `src/eventing/sign-up-card.pipeline.ts:58` |
-| peer subscriber | `signUpCardUserCreated`  | `lw.user.created` from [user](../../user/README.md)                             | `src/eventing/sign-up-card.pipeline.ts:66` |
-| peer subscriber | `signUpCardSsoJoined`    | `lw.identity.sso_joined` from [identity](../../identity/README.md)              | `src/eventing/sign-up-card.pipeline.ts:76` |
-| peer subscriber | `signUpCardSsoAutoAdded` | `lw.auth.sso_auto_added` from [auth](../../auth/README.md)                      | `src/eventing/sign-up-card.pipeline.ts:81` |
+| command         | `recordSignUpCardEvent`  | –                                                                               | `src/eventing/sign-up-card.pipeline.ts:51` |
+| subscriber      | `signUpCardSync`         | `lw.organization.sign_up_card_event_recorded` from [organization](../README.md) | `src/eventing/sign-up-card.pipeline.ts:52` |
+| peer subscriber | `signUpCardAuthBlocked`  | `lw.auth.sign_up_blocked` from [auth](../../auth/README.md)                     | `src/eventing/sign-up-card.pipeline.ts:59` |
+| peer subscriber | `signUpCardUserCreated`  | `lw.user.created` from [user](../../user/README.md)                             | `src/eventing/sign-up-card.pipeline.ts:67` |
+| peer subscriber | `signUpCardSsoJoined`    | `lw.identity.sso_joined` from [identity](../../identity/README.md)              | `src/eventing/sign-up-card.pipeline.ts:77` |
+| peer subscriber | `signUpCardSsoAutoAdded` | `lw.auth.sso_auto_added` from [auth](../../auth/README.md)                      | `src/eventing/sign-up-card.pipeline.ts:82` |
 
 ### Pipeline `signup_screening` (aggregate `signup_screening`)
 

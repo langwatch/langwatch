@@ -133,8 +133,8 @@ describe("SlackBotSignUpCardChannel", () => {
     expect(await channel.findCard({ messageKey: "b".repeat(64), since, until })).toEqual([]);
     const before = { since: since.subtract({ minutes: 10 }), until: since };
     expect(await channel.findCard({ messageKey: MESSAGE_KEY, ...before })).toEqual([]);
-    expect(await channel.hasLine({ ref: ref!, lineKey: "screened:s1" })).toBe(true);
-    expect(await channel.hasLine({ ref: ref!, lineKey: "company:acme" })).toBe(false);
+    expect(await channel.hasLine({ ref: ref!, lineKey: "screened:s1", since, until })).toBe(true);
+    expect(await channel.hasLine({ ref: ref!, lineKey: "company:acme", since, until })).toBe(false);
     const history = slack.seen.find((one) => one.path.endsWith("/conversations.history"));
     expect(history?.query.get("include_all_metadata")).toBe("true");
     expect(history?.query.get("oldest")).toBe(String(since.epochMilliseconds / 1_000));

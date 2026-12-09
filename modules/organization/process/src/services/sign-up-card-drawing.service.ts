@@ -143,18 +143,40 @@ export class SignUpCardDrawingService {
     pending: string | null;
   }): Promise<void> {
     if (!(await this.#saved({ run, state, ref, posted, pending }))) return;
+    let current = state;
     for (const line of linesToPost({ state, posted })) {
       const lineKey = hashedKey(state.messageKey, line.key);
-      const already = pending === line.key && (await run.channel.hasLine({ ref, lineKey }));
+      const already =
+        pending === line.key && (await this.#hasLine({ run, ref, lineKey, state: current }));
       if (!already) {
+        current = { ...current, lineSince: this.deps.now().epochMilliseconds };
         // The guarded save is the erasure check right before the post.
-        if (!(await this.#saved({ run, state, ref, posted, pending: line.key }))) return;
+        const saving = { run, state: current, ref, posted, pending: line.key };
+        if (!(await this.#saved(saving))) return;
         const text = renderSignUpCardLine(line).text;
         run.wrote.push(...(await run.channel.postLine({ ref, lineKey, text })));
       }
       posted.push(line.key);
     }
-    await this.#saved({ run, state, ref, posted, pending: null });
+    await this.#saved({ run, state: current, ref, posted, pending: null });
+  }
+
+  /** Looks for a crashed line only around its own last attempt, as the card post does. */
+  #hasLine({
+    run,
+    ref,
+    lineKey,
+    state,
+  }: {
+    run: DrawRun;
+    ref: SignUpCardMessageRef;
+    lineKey: string;
+    state: SignUpCardState;
+  }): Promise<boolean> {
+    const margin = { minutes: LOOK_BACK_MARGIN_MINUTES };
+    const at = Temporal.Instant.fromEpochMilliseconds(state.lineSince ?? 0);
+    const since = state.lineSince === undefined ? at : at.subtract(margin);
+    return run.channel.hasLine({ ref, lineKey, since, until: at.add(margin) });
   }
 
   /** The webhook cannot edit: it posts when the card first shows and when its verdict changes. */

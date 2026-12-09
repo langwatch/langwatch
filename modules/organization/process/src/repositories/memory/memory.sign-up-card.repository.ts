@@ -192,7 +192,8 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     }
     const row = this.rows.get(input.cardKey);
     if (!row || row.erased) return false;
-    const { cardKey: _, ...saved } = input;
+    // A copy, as a database would keep it: the caller's arrays may change after the save.
+    const { cardKey: _, ...saved } = { ...input, postedLineKeys: [...input.postedLineKeys] };
     // A state that has not seen the account yet never clears the link `keepDetails` wrote.
     this.rows.set(input.cardKey, { ...row, ...saved, userId: input.state.userId ?? row.userId });
     return true;

@@ -62,8 +62,8 @@ export const signUpCardStateSchema = z.object({
       name: z.string(),
       seriesCount: z.number().int(),
       at: z.number(),
-      /** When the shown series count was measured, so the latest count wins in any order. */
-      countAt: z.number().optional(),
+      /** Each company's latest measured count, by folded name, so any order shows the same. */
+      counts: z.record(z.string(), z.object({ seriesCount: z.number().int(), at: z.number() })),
     })
     .nullable(),
   userId: z.string().nullable(),
@@ -80,6 +80,8 @@ export const signUpCardStateSchema = z.object({
   announcedBy: z.string().optional(),
   /** When the bot last tried to post the card, saved before Slack: a crash's look-back window. */
   postingSince: z.number().optional(),
+  /** When the bot last tried the pending thread line, saved before Slack: its look-back window. */
+  lineSince: z.number().optional(),
   /** The random key Slack's metadata carries; never the card key, gone with the tombstone. */
   messageKey: z.string().optional(),
 });
@@ -89,6 +91,9 @@ export type SignUpCardState = z.infer<typeof signUpCardStateSchema>;
 export function hashedKey(...parts: readonly string[]): string {
   return createHash("sha256").update(parts.join("\u0000")).digest("hex").slice(0, 32);
 }
+
+/** How long a card, its tombstone and its events live (ADR-228): swept or expired after it. */
+export const CARD_RETENTION_DAYS = 90;
 
 /** An erased inbox's tombstone: refuses a new card for it until the 90-day sweep (ADR-228 v4). */
 export function erasedInboxOf({ inbox }: { inbox: string }): string {
@@ -111,9 +116,11 @@ type VerdictMove = Verdict | typeof UNCHANGED;
 
 function screenedMove(event: SignUpCardEvent): VerdictMove {
   if (event.decision === "allow") return { word: "allowed", rank: RANK.screened };
-  if (event.decision === "unsure") return { word: "held", rank: RANK.screened };
+  // Watch holds nobody, under review or not: unsure lets them in, a refusal only would be.
+  if (event.decision === "unsure") {
+    return { word: event.mode === "watch" ? "allowed" : "held", rank: RANK.screened };
+  }
   if (event.decision !== "refuse") return UNCHANGED;
-  // Watch holds nobody, under review or not: it only would be refused, with no review buttons.
   if (event.mode === "watch") return { word: "would_be_refused", rank: RANK.screened };
   if (event.underReview) return { word: "held_red", rank: RANK.screened };
   return { word: "refused", rank: RANK.screened };
@@ -129,9 +136,11 @@ function verdictMoveOf(event: SignUpCardEvent): VerdictMove {
       return screenedMove(event);
     case "company":
       if (!event.underReview) return UNCHANGED;
-      // Watch holds nobody: a company refusal there only would be refused.
-      if (event.decision === "refuse" && event.mode === "watch") {
-        return { word: "would_be_refused", rank: RANK.company };
+      // Watch holds nobody: a company refusal there only would be refused, unsure changes nothing.
+      if (event.mode === "watch") {
+        return event.decision === "refuse"
+          ? { word: "would_be_refused", rank: RANK.company }
+          : UNCHANGED;
       }
       return { word: event.decision === "refuse" ? "held_red" : "held", rank: RANK.company };
     case "accepted":
@@ -289,30 +298,40 @@ function companyAfter({
 }): SignUpCardState["company"] {
   if (event.kind !== "company" && event.kind !== "organisation") return before.company;
   const name = event.details.companyName ?? event.details.organisationName;
-  const at = event.occurredAt;
   if (!name) return before.company;
-  // A series count belongs to the company it was measured for; the latest measured one wins.
-  const same = before.company?.name === name ? before.company : null;
-  const count = countAfter({ same, event });
-  if (before.company !== null && at < before.company.at) {
-    return same ? { ...same, ...count } : before.company;
+  const at = event.occurredAt;
+  const counts = { ...before.company?.counts };
+  const measured = event.companySeriesCount;
+  const kept = counts[companyKey(name)];
+  if (measured !== undefined && measuredLater({ at, measured, kept })) {
+    counts[companyKey(name)] = { seriesCount: measured, at };
   }
-  return { name, at, ...count };
+  const keepsName =
+    before.company !== null &&
+    (at < before.company.at || (at === before.company.at && name < before.company.name));
+  const shown = keepsName && before.company ? before.company : { name, at };
+  return {
+    name: shown.name,
+    at: shown.at,
+    seriesCount: counts[companyKey(shown.name)]?.seriesCount ?? 0,
+    counts,
+  };
 }
 
-function countAfter({
-  same,
-  event,
+const companyKey = (name: string): string => name.trim().toLowerCase();
+
+/** Whether a measured count replaces the kept one: later, or larger at the same instant. */
+function measuredLater({
+  at,
+  measured,
+  kept,
 }: {
-  same: SignUpCardState["company"];
-  event: SignUpCardEvent;
-}): { seriesCount: number; countAt?: number } {
-  const measured = event.companySeriesCount;
-  const keptAt = same?.countAt ?? (same && same.seriesCount > 0 ? same.at : undefined);
-  if (measured !== undefined && (keptAt === undefined || event.occurredAt >= keptAt)) {
-    return { seriesCount: measured, countAt: event.occurredAt };
-  }
-  return same ? { seriesCount: same.seriesCount, countAt: same.countAt } : { seriesCount: 0 };
+  at: number;
+  measured: number;
+  kept: { seriesCount: number; at: number } | undefined;
+}): boolean {
+  if (!kept || at > kept.at) return true;
+  return at === kept.at && measured > kept.seriesCount;
 }
 
 /** Folds one event; a key already folded changes nothing. */

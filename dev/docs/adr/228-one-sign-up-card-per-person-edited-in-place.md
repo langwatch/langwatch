@@ -120,7 +120,7 @@
 | blocked address kept by auth | 24 hours                                     | long enough for the peer subscriber's retries                      |
 | `SIGN_UP_CARD_METADATA_TYPE` | `"signup_card"`                              | Slack message metadata event type carrying the card key            |
 | flood                        | > 10 refusals in 15 min                      | unchanged from ADR-223                                             |
-| card retention               | 90 days, with the attempts sweep             | the card's state holds the address                                 |
+| card retention               | 90 days: rows with the sweep, events by TTL  | the card's state holds the address                                 |
 
 ## Invariants
 
@@ -216,6 +216,12 @@ model SignUpCard {
 - Negative: a new table with personal data (swept and erased like the attempts). Until production has the bot,
   the webhook still cannot edit, so a person may get one post per event there (new look, words once).
 - Neutral: ops' bug-report alert moves onto the shared client with no change in what it posts.
+- Known limits, accepted (final review, 2026-12-09): each is a rare crash window, logged, with no
+  wider data exposure. (1) A crash between a thread reply's post and its save, after an erasure,
+  leaves that reply in Slack. (2) The webhook cannot take a post back, so a card erased while the
+  webhook posts it is only logged. (3) A crash before `keepUnsent` loses that event's resend.
+  (4) When Redis fails on both of auth's tries, the blocked sign-up is logged, not carded.
+  (5) When identity's join fact fails to send after the membership is written, no join line shows.
 
 ## Open questions
 
@@ -360,3 +366,9 @@ model SignUpCard {
   wrote for an erased card, the tombstone keeps those message ids (`erasedPost.leftovers`) before the
   run fails, and the retried lane removes them with any post it finds in the search window. This
   covers an edited card, whose Slack id was saved, as well as a first post.
+- v4 final review (2026-12-09, judge_vendor: none): watch mode holds nobody, so an unsure screening
+  reads Allowed and an unsure company check changes nothing, with no review buttons. Each company
+  keeps its own latest measured series count, so delivery order cannot change the count on show. A
+  crashed thread line is looked for only around its own last attempt (`lineSince`), as the card is.
+  signup_card events take the cards' 90 days in the event log through the pipeline's own retention,
+  so no event key outlives the window. The known limits above are accepted with no code.

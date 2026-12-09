@@ -25,6 +25,7 @@ import type { SignUpCardRepository } from "../repositories/sign-up-card.reposito
 import { isShown, linesToPost } from "../rules/sign-up-card-notice.rules.ts";
 import {
   applyCardEvent,
+  CARD_RETENTION_DAYS,
   cardInboxOf,
   hashedKey,
   needsFloodCount,
@@ -38,7 +39,6 @@ import { SignUpCardDrawingService } from "./sign-up-card-drawing.service.ts";
 const FLOOD_WINDOW_MINUTES = 15;
 const REFUSALS_BEFORE_DIGEST = 10;
 const DIGEST_BATCH = 5_000;
-const CARD_RETENTION_DAYS = 90;
 /** One front-door refusal line per door and reason in this window, however often it is asked. */
 const REFUSAL_BUCKET_MS = 10 * 60 * 1000;
 /** Auth keeps a blocked sign-up's address this long; one missing inside it is not written yet. */

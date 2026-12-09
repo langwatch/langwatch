@@ -60,6 +60,33 @@ describe("applyCardEvent verdicts", () => {
   });
 
   /** @scenario "The card says Refused in enforce and Would be refused in watch" */
+  it("holds nobody in watch: an unsure screening or company check reads Allowed, with no buttons", () => {
+    const unsure = event({
+      eventKey: "screened:wu",
+      kind: "screened",
+      door: "existing",
+      decision: "unsure",
+      decidedBy: "model",
+      underReview: true,
+      mode: "watch",
+      userId: "user_jordan",
+    });
+    const companyUnsure = event({
+      eventKey: "company:wu",
+      kind: "company",
+      decision: "unsure",
+      decidedBy: "series",
+      underReview: true,
+      mode: "watch",
+      companySeriesCount: 3,
+      details: { email: JORDAN, companyName: "acme52116" },
+    });
+    for (const one of [unsure, companyUnsure]) {
+      expect(cardNoticeProps({ state: fold([one])!, appUrl: APP }).verdict).toBe("allowed");
+    }
+  });
+
+  /** @scenario "The card says Refused in enforce and Would be refused in watch" */
   it("reads Would be refused, not Held, for an account watch let in", () => {
     const watched = event({
       eventKey: "screened:w",

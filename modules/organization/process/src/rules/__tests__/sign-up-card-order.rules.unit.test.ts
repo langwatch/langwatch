@@ -223,4 +223,36 @@ describe("applyCardEvent in any order", () => {
       expect(cardNoticeProps({ state: fold(order)!, appUrl: APP }).company?.seriesCount).toBe(2);
     }
   });
+
+  /** @scenario "Events in any order leave the same card" */
+  it("keeps each company's own series count, whichever company is on show, in every order", () => {
+    const measuredA = event({
+      eventKey: "company:a",
+      kind: "company",
+      occurredAt: T0 + 1_000,
+      decision: "unsure",
+      decidedBy: "series",
+      underReview: true,
+      companySeriesCount: 7,
+      details: { email: JORDAN, companyName: "acme52116" },
+    });
+    const createdB = event({
+      eventKey: "organisation:b",
+      kind: "organisation",
+      occurredAt: T0 + 2_000,
+      details: { email: JORDAN, companyName: "globex52116" },
+    });
+    const createdA = event({
+      eventKey: "organisation:a",
+      kind: "organisation",
+      occurredAt: T0 + 3_000,
+      details: { email: JORDAN, companyName: "acme52116" },
+    });
+    for (const order of permutations([measuredA, createdB, createdA])) {
+      expect(cardNoticeProps({ state: fold(order)!, appUrl: APP }).company).toEqual({
+        name: "acme52116",
+        seriesCount: 7,
+      });
+    }
+  });
 });

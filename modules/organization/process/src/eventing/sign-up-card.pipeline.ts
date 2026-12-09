@@ -24,6 +24,7 @@ import { USER_CREATED_EVENT_TYPE, userCreatedEventDataSchema } from "@langwatch/
 
 import type { OrganizationModule } from "../app/organization.app.ts";
 import type { OrganizationRepositories } from "../repositories/organization.repositories.ts";
+import { CARD_RETENTION_DAYS } from "../rules/sign-up-card.rules.ts";
 import { RecordSignUpCardEventCommand } from "./sign-up-card.commands.ts";
 import {
   SIGN_UP_CARD_AGGREGATE_TYPE,
@@ -93,7 +94,10 @@ export function buildSignUpCardPipeline({
 }: {
   cards: SignUpCardKeeper;
 }): SignUpCardDefinition {
-  return signUpCardCommands({ cards }).build();
+  // Every card event expires with the cards, whatever the tenant's own retention (ADR-228).
+  return signUpCardCommands({ cards })
+    .withRetention({ resolve: async () => ({ traces: CARD_RETENTION_DAYS }) })
+    .build();
 }
 
 export const signUpCardEventing = defineEventingModule({

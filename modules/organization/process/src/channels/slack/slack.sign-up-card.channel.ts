@@ -136,15 +136,20 @@ export class SlackBotSignUpCardChannel extends SignUpCardChannel {
   async hasLine({
     ref,
     lineKey,
+    since,
+    until,
   }: {
     ref: SignUpCardMessageRef;
     lineKey: string;
+    since: Instant;
+    until: Instant;
   }): Promise<boolean> {
     const found = await this.client.findMessagesByMetadata({
       channel: ref.channel,
       eventType: LINE_TYPE,
       key: lineKey,
-      oldest: 0,
+      oldest: Math.floor(since.epochMilliseconds / 1_000),
+      latest: Math.ceil(until.epochMilliseconds / 1_000),
       threadTs: ref.ts,
       label: "Sign-up card thread look-back",
     });

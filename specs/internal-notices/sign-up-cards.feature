@@ -160,6 +160,12 @@ Feature: One sign-up card per person in #new-signups
     And a card older than 90 days is swept
 
   @unit
+  Scenario: A card's events expire from the event log with the cards, after 90 days
+    Given a card's events in the event log
+    Then they are stamped with the same 90 days as the card rows
+    And none of them is kept forever
+
+  @unit
   Scenario: Erasing an account finds its refusal card even when screening was off
     Given screening is off and "kim@acme.example" was refused, so its card names no account
     When a door creates an account for "kim@acme.example"
