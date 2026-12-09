@@ -423,8 +423,23 @@ const CREDENTIAL_KEYWORD =
   String.raw`(?:x[_.\- ]?)?(?:` +
   String.raw`(?:${QUALIFIER_ALTERNATION})[_.\- ]?(?:api[_.\- ]?)?key` +
   String.raw`|(?:${QUALIFIER_ALTERNATION})?[_.\- ]?(?:api[_.\- ]?)?` +
-  String.raw`(?:token|secret|password|passwd|pwd|credentials?|authorization|cookie)` +
+  String.raw`(?:token|secret|password|passwd|passphrase|pwd|credentials?|authorization|cookie)` +
   String.raw`)`;
+
+/**
+ * One character of an assigned value. A bracket ends it only as template syntax: an opener
+ * closed later (`<your-password>`, `getPassword()`, `${TOKEN}`) or a closer ending the run.
+ * A lone `<`, `>` or `]` inside a typed password is just a symbol in it.
+ */
+const ASSIGNED_VALUE_PLAIN = "[^\\s\"'`,;<>(){}\\[\\]\\\\]";
+const ASSIGNED_VALUE_RUN_AHEAD = "[^\\s\"'`,;\\\\]{0,64}?";
+const ASSIGNED_VALUE_CHAR = [
+  ASSIGNED_VALUE_PLAIN,
+  ...["<>", "()", "{}", "[]"].map(
+    ([open = "", close = ""]) => `\\${open}(?!${ASSIGNED_VALUE_RUN_AHEAD}\\${close})`,
+  ),
+  `[>)}\\]](?=${ASSIGNED_VALUE_PLAIN})`,
+].join("|");
 
 /**
  * A base64 payload after `Basic `, as opposed to the English word that follows
@@ -604,12 +619,14 @@ const VALUE_RULES: ValueRule[] = [
     regex: new RegExp(
       `((?:^|[\\W_])(?:${CREDENTIAL_KEYWORD})(?:\\s+[A-Za-z]{1,8}){0,2}["'\`]?` +
         `(?:\\s*[:=]{1,2}\\s*|[ \\t?-]+)["'\`]?)` +
-        `([^\\s"'\`,;<>(){}\\[\\]\\\\]{${CONTEXT_VALUE_MIN_LENGTH},})`,
+        `((?:${ASSIGNED_VALUE_CHAR}){${CONTEXT_VALUE_MIN_LENGTH},})(?=(\\()?)`,
       "gi",
     ),
     accept: (groups) => {
       const introduction = groups[1] ?? "";
       const value = groups[2] ?? "";
+      // A value followed by `(` is a function being called: `password = getPasswordFromVault()`.
+      if (groups[3]) return false;
       const strict = /[:=]\s*["'`]?$/.test(introduction);
       return strict ? isCredentialValue(value) : isKeyMaterial(value);
     },
