@@ -5,9 +5,9 @@ import { SignUpCardChannel, type SignUpCardMessageRef } from "../sign-up-card.ch
 
 type Posted = {
   ts: string;
-  cardKey: string | null;
+  messageKey: string | null;
   message: SlackNoticeMessage;
-  lines: { key: string; text: string }[];
+  lines: { key: string; text: string; ts: string }[];
 };
 
 /** Records the channel as Slack would hold it: messages, their edits and their threads. */
@@ -17,8 +17,10 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   outage: Error | null = null;
   /** Every call Slack received, answered or not. */
   calls = 0;
-  /** The look-back bound of every card search, oldest first in the order asked. */
-  readonly searchedSince: Instant[] = [];
+  /** The window of every card search, in the order asked. */
+  readonly searches: { since: Instant; until: Instant }[] = [];
+  /** Set, it runs once right after the next card post lands: a test's erasure mid-lane. */
+  afterNextPost: (() => Promise<void>) | null = null;
   #ts = 0;
 
   private constructor(readonly edits: boolean) {
@@ -42,15 +44,26 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
 
   async post({
     message,
-    cardKey,
+    messageKey,
   }: {
     message: SlackNoticeMessage;
-    cardKey?: string;
+    messageKey?: string;
   }): Promise<SignUpCardMessageRef[]> {
     this.#up();
     const ts = `${++this.#ts}.000`;
-    this.posted.push({ ts, cardKey: cardKey ?? null, message, lines: [] });
+    this.posted.push({ ts, messageKey: messageKey ?? null, message, lines: [] });
+    const after = this.afterNextPost;
+    this.afterNextPost = null;
+    await after?.();
     return this.edits ? [{ channel: "C_SIGNUPS", ts }] : [];
+  }
+
+  async remove({ ref }: { ref: SignUpCardMessageRef }): Promise<void> {
+    this.#up();
+    this.deleteMessage({ ts: ref.ts });
+    for (const posted of this.posted) {
+      posted.lines = posted.lines.filter((line) => line.ts !== ref.ts);
+    }
   }
 
   async update({
@@ -68,16 +81,18 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
   }
 
   async findCard({
-    cardKey,
+    messageKey,
     since,
+    until,
   }: {
-    cardKey: string;
+    messageKey: string;
     since: Instant;
+    until: Instant;
   }): Promise<SignUpCardMessageRef[]> {
     this.#up();
-    this.searchedSince.push(since);
+    this.searches.push({ since, until });
     return this.posted
-      .filter((posted) => this.edits && posted.cardKey === cardKey)
+      .filter((posted) => this.edits && posted.messageKey === messageKey)
       .map(({ ts }) => ({ channel: "C_SIGNUPS", ts }));
   }
 
@@ -89,9 +104,11 @@ export class MemorySignUpCardChannel extends SignUpCardChannel {
     ref: SignUpCardMessageRef;
     lineKey: string;
     text: string;
-  }): Promise<void> {
+  }): Promise<SignUpCardMessageRef[]> {
     this.#up();
-    this.posted.find((posted) => posted.ts === ref.ts)?.lines.push({ key: lineKey, text });
+    const ts = `${++this.#ts}.000`;
+    this.posted.find((posted) => posted.ts === ref.ts)?.lines.push({ key: lineKey, text, ts });
+    return [{ channel: ref.channel, ts }];
   }
 
   async hasLine({

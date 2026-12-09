@@ -8799,6 +8799,8 @@ model SignUpCard {
   erasedAt       DateTime?
   /// When the card last turned shown or held; the flood counts refusals by it.
   announcedAt    DateTime?
+  /// Events whose send failed in their request, by event key: the digest run sends them again.
+  unsent         Json?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 

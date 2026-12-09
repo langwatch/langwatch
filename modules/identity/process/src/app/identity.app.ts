@@ -124,6 +124,7 @@ import {
 } from "../features/sso-arrival/services/sso-break-glass.service.ts";
 import { SsoIssuerDirectoryService } from "../features/sso-arrival/services/sso-issuer-directory.service.ts";
 import { SsoIssuerEndpointOriginsService } from "../features/sso-arrival/services/sso-issuer-endpoint-origins.service.ts";
+import { SsoJoinFactService } from "../features/sso-arrival/services/sso-join-fact.service.ts";
 import {
   SsoLegacyIdentityRetirementService,
   type SsoLegacyAccessRetirement,
@@ -293,7 +294,6 @@ function arrivalMemberships(organizations: OrganizationApi): SsoArrivalMembershi
       const summary = await organizations.findProvisioningSummary(organizationId);
       return summary ? { id: summary.id, name: summary.name } : null;
     },
-    announceSsoJoin: (args) => organizations.announceSsoJoin(args),
   };
 }
 
@@ -748,6 +748,7 @@ export class IdentityModule
       addresses: setup.dependencies.users,
       waysIn: proofAdoption,
       sessions: setup.channels.authCommands,
+      joins: SsoJoinFactService.create({ eventing: identityEventing }),
       notifications: SsoArrivalNoticeService.create({ notifier: joinRequestNotifier }),
     });
     const ssoTestArrival = SsoTestArrivalService.create({

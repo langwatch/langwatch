@@ -1,8 +1,13 @@
-import { SIGN_UP_BLOCKED_EVENT_TYPE, signUpBlockedEventDataSchema } from "@langwatch/auth-contract";
+import {
+  SIGN_UP_BLOCKED_EVENT_TYPE,
+  SSO_AUTO_ADDED_EVENT_TYPE,
+  signUpBlockedEventDataSchema,
+  ssoAutoAddedEventDataSchema,
+} from "@langwatch/auth-contract";
 /**
- * signup_card (ADR-228): one aggregate per person, keyed by a random id per inbox; the sync
- * subscriber redraws the person's one message in the card's ordered lane, and auth's own refusals
- * arrive as its fact (ADR-179). Spec: specs/internal-notices/sign-up-cards.feature
+ * signup_card (ADR-228): one aggregate per person, keyed by a random id per inbox, redrawn in
+ * its ordered lane; auth's refusals and SSO joins (identity's, auth's) arrive as facts (ADR-179).
+ * Spec: specs/internal-notices/sign-up-cards.feature
  */
 import {
   defineAggregate,
@@ -10,6 +15,7 @@ import {
   definePipeline,
   type EventingSetup,
 } from "@langwatch/eventing";
+import { SSO_JOINED_EVENT_TYPE, ssoJoinedEventDataSchema } from "@langwatch/identity-contract";
 import {
   SIGN_UP_CARD_EVENT_RECORDED_EVENT_TYPE,
   type SignUpCardEventRecordedData,
@@ -25,11 +31,13 @@ import {
   signUpCardEventRecordedEventSchema,
 } from "./sign-up-card.events.ts";
 
-/** What the pipeline asks of the cards: an event's sync in the card's lane, and auth's refusals. */
+/** What the pipeline asks of the cards: an event's sync in the card's lane, and peers' facts. */
 type SignUpCardKeeper = Readonly<{
   sync: (input: { event: SignUpCardEventRecordedData }) => Promise<void>;
   recordBlocked: (input: { blockId: string; occurredAt: number }) => Promise<void>;
   recordAccount: (input: { userId: string }) => Promise<void>;
+  /** Throws when the line could not be written, so the lane redelivers the fact. */
+  recordJoined: (input: { userId: string; organizationId: string }) => Promise<void>;
 }>;
 
 function signUpCardCommands({ cards }: { cards: SignUpCardKeeper }) {
@@ -63,6 +71,17 @@ function signUpCardCommands({ cards }: { cards: SignUpCardKeeper }) {
           if (created.backfilled === true) return;
           await cards.recordAccount({ userId: created.userId });
         },
+      })
+      // A join single sign-on made is a "Joined" line; the line's key collapses a redelivery.
+      .withPeerSubscriber("signUpCardSsoJoined", {
+        eventType: SSO_JOINED_EVENT_TYPE,
+        data: ssoJoinedEventDataSchema,
+        handle: ({ userId, organizationId }) => cards.recordJoined({ userId, organizationId }),
+      })
+      .withPeerSubscriber("signUpCardSsoAutoAdded", {
+        eventType: SSO_AUTO_ADDED_EVENT_TYPE,
+        data: ssoAutoAddedEventDataSchema,
+        handle: ({ userId, organizationId }) => cards.recordJoined({ userId, organizationId }),
       })
   );
 }

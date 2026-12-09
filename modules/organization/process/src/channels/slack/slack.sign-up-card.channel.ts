@@ -47,13 +47,13 @@ export class SlackBotSignUpCardChannel extends SignUpCardChannel {
 
   async post({
     message,
-    cardKey,
+    messageKey,
   }: {
     message: SlackNoticeMessage;
-    cardKey?: string;
+    messageKey?: string;
   }): Promise<SignUpCardMessageRef[]> {
-    const metadata = cardKey
-      ? { event_type: CARD_TYPE, event_payload: { key: cardKey } }
+    const metadata = messageKey
+      ? { event_type: CARD_TYPE, event_payload: { key: messageKey } }
       : undefined;
     const posted = await this.client.postMessage({
       channel: this.channel,
@@ -85,17 +85,20 @@ export class SlackBotSignUpCardChannel extends SignUpCardChannel {
   }
 
   async findCard({
-    cardKey,
+    messageKey,
     since,
+    until,
   }: {
-    cardKey: string;
+    messageKey: string;
     since: Instant;
+    until: Instant;
   }): Promise<SignUpCardMessageRef[]> {
     const found = await this.client.findMessagesByMetadata({
       channel: this.channel,
       eventType: CARD_TYPE,
-      key: cardKey,
+      key: messageKey,
       oldest: Math.floor(since.epochMilliseconds / 1_000),
+      latest: Math.ceil(until.epochMilliseconds / 1_000),
       label: "Sign-up card look-back",
     });
     return found.map(({ ts }) => ({ channel: this.channel, ts }));
@@ -109,8 +112,8 @@ export class SlackBotSignUpCardChannel extends SignUpCardChannel {
     ref: SignUpCardMessageRef;
     lineKey: string;
     text: string;
-  }): Promise<void> {
-    await this.client.postMessage({
+  }): Promise<SignUpCardMessageRef[]> {
+    const posted = await this.client.postMessage({
       channel: ref.channel,
       payload: {
         text,
@@ -118,6 +121,15 @@ export class SlackBotSignUpCardChannel extends SignUpCardChannel {
         metadata: { event_type: LINE_TYPE, event_payload: { key: lineKey } },
       },
       label: "Sign-up card thread line",
+    });
+    return [posted];
+  }
+
+  async remove({ ref }: { ref: SignUpCardMessageRef }): Promise<void> {
+    await this.client.deleteMessage({
+      channel: ref.channel,
+      ts: ref.ts,
+      label: "Sign-up card removal",
     });
   }
 
@@ -174,7 +186,11 @@ export class SlackWebhookSignUpCardChannel extends SignUpCardChannel {
     return [];
   }
 
-  async postLine(): Promise<void> {}
+  async postLine(): Promise<SignUpCardMessageRef[]> {
+    return [];
+  }
+
+  async remove(): Promise<void> {}
 
   async hasLine(): Promise<boolean> {
     return false;

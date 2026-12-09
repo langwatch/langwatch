@@ -3939,6 +3939,7 @@ export const prismaModelFieldCatalogue = {
     "slackTs",
     "erasedAt",
     "announcedAt",
+    "unsent",
     "createdAt",
     "updatedAt"
   ],

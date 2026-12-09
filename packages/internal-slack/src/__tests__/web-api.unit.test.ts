@@ -93,7 +93,7 @@ describe("SlackWebApiClient", () => {
       const send = respond(
         {
           ok: true,
-          messages: [message("1", "card", "k1"), message("2", "card", "other")],
+          messages: [message("2", "card", "other")],
           response_metadata: { next_cursor: "next" },
         },
         { ok: true, messages: [message("3", "card", "k1"), message("4", "other", "k1")] },
@@ -107,7 +107,7 @@ describe("SlackWebApiClient", () => {
         label: "find",
       });
 
-      expect(found).toEqual([{ ts: "1" }, { ts: "3" }]);
+      expect(found).toEqual([{ ts: "3" }]);
       const first = new URL(send.mock.calls[0]![0]);
       const second = new URL(send.mock.calls[1]![0]);
       expect(first.pathname).toBe("/api/conversations.history");
@@ -134,6 +134,28 @@ describe("SlackWebApiClient", () => {
 
       expect(found).toEqual([{ ts: "11" }]);
       expect(send).toHaveBeenCalledTimes(12);
+    });
+
+    it("returns a match it already saw instead of throwing when the pages run on", async () => {
+      let page = 0;
+      const send = vi.fn<SlackWebApiFetch>(async () =>
+        Response.json({
+          ok: true,
+          messages: page++ === 0 ? [message("1", "card", "k1")] : [],
+          response_metadata: { next_cursor: "more" },
+        }),
+      );
+
+      const found = await clientOver(send).findMessagesByMetadata({
+        channel: "C1",
+        eventType: "card",
+        key: "k1",
+        oldest: 1,
+        label: "find",
+      });
+
+      expect(found).toEqual([{ ts: "1" }]);
+      expect(send).toHaveBeenCalledTimes(1);
     });
 
     it("throws instead of returning a partial result when the page cap is reached", async () => {

@@ -1049,20 +1049,22 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     await this.#signUpCards?.recordRefusal(input);
   }
 
-  /** A join single sign-on made: a "Joined" line on the person's card, as an invitation's is. */
-  async announceSsoJoin(
-    input: Readonly<{ userId: string; userEmail: string; organizationId: string }>,
-  ): Promise<void> {
-    const { signals } = this.#infrastructure;
-    try {
-      const organization = await this.#dependencies.membership.findProvisioningSummary(
-        input.organizationId,
-      );
-      if (!organization) return;
-      await signals.announceJoin({ ...input, organizationName: organization.name });
-    } catch (error) {
-      signals.reportError(error);
-    }
+  /**
+   * A join single sign-on made, from identity's or auth's fact: a "Joined" line on the person's
+   * card, as an invitation's is (ADR-228). Throws so the peer lane redelivers (ADR-179).
+   */
+  async recordSsoJoin(input: Readonly<{ userId: string; organizationId: string }>): Promise<void> {
+    const organization = await this.#dependencies.membership.findProvisioningSummary(
+      input.organizationId,
+    );
+    if (!organization) return;
+    const account = await this.#signUpAccounts?.findById({ id: input.userId });
+    if (!account?.email) return;
+    await this.#infrastructure.signals.announceJoin({
+      ...input,
+      userEmail: account.email,
+      organizationName: organization.name,
+    });
   }
 
   /** One screening per sign-up; never a refusal in watch mode. */
@@ -2613,6 +2615,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
           if (account?.email)
             await this.#signUpCards?.recordAccount({ userId, email: account.email });
         },
+        recordJoined: (input) => this.recordSsoJoin(input),
       },
     });
   }

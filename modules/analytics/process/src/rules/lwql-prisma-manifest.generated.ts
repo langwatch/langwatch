@@ -3364,6 +3364,7 @@ export interface LwqlPrismaRows {
     readonly slackTs: "String?";
     readonly erasedAt: "DateTime?";
     readonly announcedAt: "DateTime?";
+    readonly unsent: "Json?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

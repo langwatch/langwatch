@@ -88,7 +88,6 @@ export function betterAuthTransportFor(
       findBySsoDomain: async () => null,
       createMembership: async () => ({ outcome: "created", seat: "MEMBER", pending: false }),
       countMembershipsForUser: async () => 0,
-      announceSsoJoin: async () => undefined,
     },
     announcements: {
       signUpNurturing: () => undefined,

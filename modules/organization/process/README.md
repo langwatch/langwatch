@@ -36,14 +36,6 @@ Puts a door's refusal on the person's sign-up card, for a door that asked `check
 recordSignUpRefusal(input: Readonly<{ email: string; door: SignUpCardDoor; verdict: Extract<SignUpVerdict, { allowed: false }>; }>): Promise<void>;
 ```
 
-#### `announceSsoJoin`
-
-A join single sign-on made, as a "Joined" line on the person's sign-up card (ADR-228). The organization's name is read here. Never throws: a line that fails is reported.
-
-```typescript
-announceSsoJoin(input: Readonly<{ userId: string; userEmail: string; organizationId: string }>): Promise<void>;
-```
-
 #### `screenSignUp`
 
 Screens one sign-up at the last check before its door writes the account (ADR-223); a repeat within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed` when it could not run, which never refuses.
@@ -3056,14 +3048,16 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 ### Pipeline `signup_card` (aggregate `signup_card`)
 
-Declared at `src/eventing/sign-up-card.pipeline.ts:37`. Events: `signUpCardEventRecordedEventSchema`.
+Declared at `src/eventing/sign-up-card.pipeline.ts:45`. Events: `signUpCardEventRecordedEventSchema`.
 
-| Kind            | Name                    | Handles                                                                         | Declared at                                |
-| --------------- | ----------------------- | ------------------------------------------------------------------------------- | ------------------------------------------ |
-| command         | `recordSignUpCardEvent` | –                                                                               | `src/eventing/sign-up-card.pipeline.ts:42` |
-| subscriber      | `signUpCardSync`        | `lw.organization.sign_up_card_event_recorded` from [organization](../README.md) | `src/eventing/sign-up-card.pipeline.ts:43` |
-| peer subscriber | `signUpCardAuthBlocked` | `lw.auth.sign_up_blocked` from [auth](../../auth/README.md)                     | `src/eventing/sign-up-card.pipeline.ts:50` |
-| peer subscriber | `signUpCardUserCreated` | `lw.user.created` from [user](../../user/README.md)                             | `src/eventing/sign-up-card.pipeline.ts:58` |
+| Kind            | Name                     | Handles                                                                         | Declared at                                |
+| --------------- | ------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------ |
+| command         | `recordSignUpCardEvent`  | –                                                                               | `src/eventing/sign-up-card.pipeline.ts:50` |
+| subscriber      | `signUpCardSync`         | `lw.organization.sign_up_card_event_recorded` from [organization](../README.md) | `src/eventing/sign-up-card.pipeline.ts:51` |
+| peer subscriber | `signUpCardAuthBlocked`  | `lw.auth.sign_up_blocked` from [auth](../../auth/README.md)                     | `src/eventing/sign-up-card.pipeline.ts:58` |
+| peer subscriber | `signUpCardUserCreated`  | `lw.user.created` from [user](../../user/README.md)                             | `src/eventing/sign-up-card.pipeline.ts:66` |
+| peer subscriber | `signUpCardSsoJoined`    | `lw.identity.sso_joined` from [identity](../../identity/README.md)              | `src/eventing/sign-up-card.pipeline.ts:76` |
+| peer subscriber | `signUpCardSsoAutoAdded` | `lw.auth.sso_auto_added` from [auth](../../auth/README.md)                      | `src/eventing/sign-up-card.pipeline.ts:81` |
 
 ### Pipeline `signup_screening` (aggregate `signup_screening`)
 

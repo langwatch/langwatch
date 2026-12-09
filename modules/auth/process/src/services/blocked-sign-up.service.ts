@@ -29,16 +29,22 @@ export class BlockedSignUpService {
     return new BlockedSignUpService(deps);
   }
 
-  /** Best effort: the refusal never waits on it, and a failure is logged, never thrown. */
+  /** Best effort: the write is tried twice, and a failure is reported at error, never thrown. */
   async record(refusal: BlockedSignUpRefusal): Promise<void> {
     const { blockedSignUps, recordFact, logger } = this.deps;
     const blockId = (this.deps.mintBlockId ?? mintBlockId)();
     const at = (this.deps.now ?? (() => nowInstant().epochMilliseconds))();
+    const record = () => blockedSignUps.record({ blockId, at, ...refusal });
     try {
-      await blockedSignUps.record({ blockId, at, ...refusal });
+      // Tried again at once: a Redis blip must not lose the refusal.
+      await record().catch(record);
     } catch (error) {
       // No fact without its address: organization would chase a blockId that was never written.
-      logger.error({ error, blockId }, "a blocked sign-up's address could not be kept");
+      // Reported with what the card would have said, so the refusal is never lost silently.
+      logger.error(
+        { error, blockId, reason: refusal.reason, door: refusal.door },
+        "a blocked sign-up's address could not be kept, so it reaches no sign-up card",
+      );
       return;
     }
     try {

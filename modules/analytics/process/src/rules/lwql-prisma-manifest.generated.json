@@ -33431,6 +33431,15 @@
           "documentation": "When the card last turned shown or held; the flood counts refusals by it."
         },
         {
+          "name": "unsent",
+          "columnName": "unsent",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Events whose send failed in their request, by event key: the digest run sends them again."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

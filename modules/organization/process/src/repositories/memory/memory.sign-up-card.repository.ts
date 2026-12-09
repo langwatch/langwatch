@@ -1,3 +1,4 @@
+import type { SignUpCardEventRecordedData } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
 import {
@@ -40,6 +41,8 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
   failSaveIn: number | null = null;
   /** A test sets it to make each card read answer late, so two syncs at once would race. */
   readDelayMs = 0;
+  /** Set, it runs once right after the next card read: a test's erasure while a lane runs. */
+  afterNextRead: (() => Promise<void>) | null = null;
 
   private constructor() {
     super();
@@ -95,9 +98,50 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     });
   }
 
+  /** Unsent events by card, then by event key; a twin of the row's `unsent` column. */
+  readonly unsent = new Map<string, Map<string, SignUpCardEventRecordedData>>();
+
+  async keepUnsent({
+    cardKey,
+    eventKey,
+    data,
+  }: {
+    cardKey: string;
+    eventKey: string;
+    data: SignUpCardEventRecordedData;
+  }): Promise<void> {
+    const row = this.rows.get(cardKey);
+    if (!row || row.erased) return;
+    const kept = this.unsent.get(cardKey) ?? new Map<string, SignUpCardEventRecordedData>();
+    kept.set(eventKey, data);
+    this.unsent.set(cardKey, kept);
+  }
+
+  async findUnsent({
+    limit,
+  }: {
+    limit: number;
+  }): Promise<{ cardKey: string; eventKey: string; data: SignUpCardEventRecordedData }[]> {
+    return [...this.unsent.entries()]
+      .filter(([cardKey]) => this.rows.get(cardKey)?.erased === false)
+      .slice(0, limit)
+      .flatMap(([cardKey, kept]) =>
+        [...kept.entries()].map(([eventKey, data]) => ({ cardKey, eventKey, data })),
+      );
+  }
+
+  async clearUnsent({ cardKey, eventKey }: { cardKey: string; eventKey: string }): Promise<void> {
+    const kept = this.unsent.get(cardKey);
+    kept?.delete(eventKey);
+    if (kept?.size === 0) this.unsent.delete(cardKey);
+  }
+
   async findCard({ cardKey }: { cardKey: string }): Promise<SignUpCardRow[]> {
     const row = this.rows.get(cardKey);
     if (this.readDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.readDelayMs));
+    const after = this.afterNextRead;
+    this.afterNextRead = null;
+    await after?.();
     return row ? [row] : [];
   }
 
@@ -108,7 +152,7 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
     pendingLineKey: string | null;
     slackChannel: string | null;
     slackTs: string | null;
-  }): Promise<void> {
+  }): Promise<boolean> {
     if (this.failSaveIn !== null && --this.failSaveIn === 0) {
       this.failSaveIn = null;
       this.failNextSave = true;
@@ -118,11 +162,11 @@ export class MemorySignUpCardRepository extends SignUpCardRepository {
       throw new Error("save failed");
     }
     const row = this.rows.get(input.cardKey);
-    if (!row) return;
-    if (row.erased) return;
+    if (!row || row.erased) return false;
     const { cardKey: _, ...saved } = input;
     // A state that has not seen the account yet never clears the link `keepDetails` wrote.
     this.rows.set(input.cardKey, { ...row, ...saved, userId: input.state.userId ?? row.userId });
+    return true;
   }
 
   async countRefusalsShownSince({ since }: { since: Instant }): Promise<number> {

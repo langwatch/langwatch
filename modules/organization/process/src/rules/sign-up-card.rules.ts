@@ -76,8 +76,10 @@ export const signUpCardStateSchema = z.object({
   announcedAt: z.number().optional(),
   /** The event that last turned it shown or held: each hold's own name, for its digest mark. */
   announcedBy: z.string().optional(),
-  /** When the bot first tried to post the card, saved before Slack: a crash's look-back bound. */
+  /** When the bot last tried to post the card, saved before Slack: a crash's look-back window. */
   postingSince: z.number().optional(),
+  /** The random key Slack's metadata carries; never the card key, gone with the tombstone. */
+  messageKey: z.string().optional(),
 });
 export type SignUpCardState = z.infer<typeof signUpCardStateSchema>;
 
@@ -140,9 +142,10 @@ function screenedMove(event: SignUpCardEvent): VerdictMove {
   if (event.decision === "allow") return { word: "allowed", rank: RANK.screened };
   if (event.decision === "unsure") return { word: "held", rank: RANK.screened };
   if (event.decision !== "refuse") return UNCHANGED;
-  // Let in under review is held; watch holds nobody, so it only would be refused.
+  // Watch holds nobody, under review or not: it only would be refused, with no review buttons.
+  if (event.mode === "watch") return { word: "would_be_refused", rank: RANK.screened };
   if (event.underReview) return { word: "held_red", rank: RANK.screened };
-  return { word: event.mode === "watch" ? "would_be_refused" : "refused", rank: RANK.screened };
+  return { word: "refused", rank: RANK.screened };
 }
 
 const isStaff = (rank: number): boolean => rank === RANK.review;
@@ -283,7 +286,7 @@ const later = (a: Moment, b: Moment): boolean => {
   return (a.key ?? "") >= (b.key ?? "");
 };
 
-/** Each door the person came through once, in time order; a social door refined by the request. */
+/** Each door once, at its earliest own time, in that order whatever the delivery order. */
 function doorsAfter({
   before,
   event,
@@ -292,8 +295,13 @@ function doorsAfter({
   event: SignUpCardEvent;
 }): SignUpCardState["doors"] {
   const door = event.details.door ?? event.door;
-  if (!door || before.doors.some((one) => one.door === door)) return before.doors;
-  return [...before.doors, { door, at: event.occurredAt }].toSorted((a, b) => a.at - b.at);
+  if (!door) return before.doors;
+  const known = before.doors.find((one) => one.door === door);
+  if (known && known.at <= event.occurredAt) return before.doors;
+  return [
+    ...before.doors.filter((one) => one.door !== door),
+    { door, at: event.occurredAt },
+  ].toSorted((a, b) => a.at - b.at || a.door.localeCompare(b.door));
 }
 
 /** The company a founding event names, the latest by its own time; any other event keeps it. */

@@ -176,7 +176,7 @@ function serviceOver({
         : { applied: false },
     );
   const findOrganization = vi.fn().mockResolvedValue(ORG);
-  const announceSsoJoin = vi.fn<() => Promise<void>>().mockResolvedValue();
+  const recordJoined = vi.fn<() => Promise<void>>().mockResolvedValue();
   const joinedAutomatically = vi.fn<() => Promise<void>>().mockResolvedValue();
   const startNurturing = vi.fn();
   const adopt = vi.fn<() => Promise<void>>().mockResolvedValue();
@@ -226,8 +226,8 @@ function serviceOver({
         createMembership,
         applyPendingInvite,
         findOrganization,
-        announceSsoJoin,
       },
+      joins: { recordJoined },
       joinRequests: { requestFromSsoArrival, recordSsoArrival },
       notifications: { joinedAutomatically, startNurturing },
       adoption: { adopt },
@@ -248,7 +248,7 @@ function serviceOver({
     attachBindings,
     joinedAutomatically,
     startNurturing,
-    announceSsoJoin,
+    recordJoined,
     createMembership,
     readPendingAdmission,
     completeAdmission,
@@ -954,8 +954,8 @@ describe("given a process that composed nowhere for a join request to be raised"
         createMembership,
         applyPendingInvite: vi.fn(),
         findOrganization: vi.fn(),
-        announceSsoJoin: vi.fn(),
       },
+      joins: { recordJoined: vi.fn() },
       adoption: { adopt },
       addresses: usersHoldingTheArrival().users,
       waysIn: {
@@ -1626,20 +1626,20 @@ describe("given a person who changed their address to another on the connection'
   });
 });
 
-describe("the join line on the person's sign-up card (ADR-228)", () => {
-  const SIGN_UP_CARD_JOIN = { userId: USER.id, userEmail: USER.email, organizationId: ORG.id };
+describe("the join fact the person's sign-up card is drawn from (ADR-228, ADR-179)", () => {
+  // Ids only: the address stays out of the event log, organization reads it itself.
+  const SSO_JOIN = { userId: USER.id, organizationId: ORG.id };
 
   /** @scenario "A join through SSO is a line on the person's card" */
-  it("announces a new automatic join once", async () => {
+  it("records a new automatic join as one fact", async () => {
     const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
 
     await admit(parts);
 
-    expect(parts.announceSsoJoin).toHaveBeenCalledTimes(1);
-    expect(parts.announceSsoJoin).toHaveBeenCalledWith(SIGN_UP_CARD_JOIN);
+    expect(parts.recordJoined).toHaveBeenCalledExactlyOnceWith(SSO_JOIN);
   });
 
-  it("announces a join through a waiting invitation once", async () => {
+  it("records a join through a waiting invitation as one fact", async () => {
     const parts = serviceOver({
       row: connection({ arrivalPolicy: "admit" }),
       pendingInvite: { inviteId: "inv_1" },
@@ -1647,26 +1647,26 @@ describe("the join line on the person's sign-up card (ADR-228)", () => {
 
     await admit(parts);
 
-    expect(parts.announceSsoJoin).toHaveBeenCalledTimes(1);
-    expect(parts.announceSsoJoin).toHaveBeenCalledWith(SIGN_UP_CARD_JOIN);
+    expect(parts.recordJoined).toHaveBeenCalledExactlyOnceWith(SSO_JOIN);
   });
 
   /** @scenario "A join through SSO is a line on the person's card" */
-  it("announces nothing for a sign-in that already had the membership", async () => {
+  it("records nothing for a sign-in that already had the membership", async () => {
     const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), member: true });
 
     await admit(parts);
 
-    expect(parts.announceSsoJoin).not.toHaveBeenCalled();
+    expect(parts.recordJoined).not.toHaveBeenCalled();
   });
 
-  it("still admits them when the card cannot be told", async () => {
+  it("still admits them when the fact cannot be recorded, and says so at error", async () => {
     const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
-    parts.announceSsoJoin.mockRejectedValueOnce(new Error("card store down"));
+    parts.recordJoined.mockRejectedValueOnce(new Error("command queue down"));
 
     await admit(parts);
 
     expect(parts.attachBindings).toHaveBeenCalledTimes(1);
     expect(parts.adopt).toHaveBeenCalledWith({ userId: USER.id });
+    expect(log.error).toHaveBeenCalledOnce();
   });
 });

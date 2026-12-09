@@ -3,11 +3,14 @@
  * message and threads its lines, the webhook posts on first show and on a verdict change, and
  * every step is saved on the card row so a retry picks up where a crash left off.
  */
+import { randomBytes } from "node:crypto";
+
 import {
   renderSignUpCardLine,
   signUpCardNotice,
   type SlackNoticeMessage,
 } from "@langwatch/internal-slack";
+import type { Logger } from "@langwatch/observability";
 import { type Instant, Temporal } from "@langwatch/time";
 
 import type { SignUpCardChannel, SignUpCardMessageRef } from "../channels/sign-up-card.channel.ts";
@@ -26,7 +29,15 @@ import {
 /** Slack's clock and ours may differ a little: the look-back starts this much earlier. */
 const LOOK_BACK_MARGIN_MINUTES = 5;
 
+/** One lane run's Slack writes, taken back if the card turns out erased before they are saved. */
+type DrawRun = {
+  row: SignUpCardRow;
+  channel: SignUpCardChannel;
+  wrote: SignUpCardMessageRef[];
+};
+
 type SignUpCardDrawingDependencies = Readonly<{
+  logger: Pick<Logger, "warn" | "error">;
   cards: SignUpCardRepository;
   /** Absent where neither the bot nor the webhook is set: the state is saved, nothing drawn. */
   channel: SignUpCardChannel | undefined;
@@ -65,29 +76,53 @@ export class SignUpCardDrawingService {
     channel: SignUpCardChannel;
   }): Promise<void> {
     const message = this.#render(folded);
+    const run: DrawRun = { row, channel, wrote: [] };
     let ref: SignUpCardMessageRef | undefined =
       row.slackChannel && row.slackTs ? { channel: row.slackChannel, ts: row.slackTs } : undefined;
     let posted = [...row.postedLineKeys];
     let pending = row.pendingLineKey;
+    const keyed = await this.#keyed({ run, state: folded });
+    if (!keyed) return;
     if (ref) {
+      if (!(await this.#live(row))) return;
       // Deleted in Slack (`message_not_found`): a fresh card with its whole thread.
       [ref] = await channel.update({ ref, message });
-      if (!ref) [posted, pending] = [[], null];
+      if (ref) run.wrote.push(ref);
+      else [posted, pending] = [[], null];
     }
-    const state = ref ? folded : await this.#markPosting({ row, state: folded });
-    ref ??= await this.#adoptOrPost({ row, state, channel, message });
-    if (!ref) throw new Error("Slack answered a sign-up card post without its message id");
-    await this.#save({ row, state, ref, posted, pending });
+    const drawn = ref
+      ? { ref, state: keyed }
+      : await this.#adoptOrPost({ run, state: keyed, message });
+    if (!drawn.ref) return;
+    await this.#postLines({ run, state: drawn.state, ref: drawn.ref, posted, pending });
+  }
+
+  async #postLines({
+    run,
+    state,
+    ref,
+    posted,
+    pending,
+  }: {
+    run: DrawRun;
+    state: SignUpCardState & { messageKey: string };
+    ref: SignUpCardMessageRef;
+    posted: string[];
+    pending: string | null;
+  }): Promise<void> {
+    if (!(await this.#saved({ run, state, ref, posted, pending }))) return;
     for (const line of linesToPost({ state, posted })) {
-      const lineKey = hashedKey(row.cardKey, line.key);
-      const already = pending === line.key && (await channel.hasLine({ ref, lineKey }));
+      const lineKey = hashedKey(state.messageKey, line.key);
+      const already = pending === line.key && (await run.channel.hasLine({ ref, lineKey }));
       if (!already) {
-        await this.#save({ row, state, ref, posted, pending: line.key });
-        await channel.postLine({ ref, lineKey, text: renderSignUpCardLine(line).text });
+        // The guarded save is the erasure check right before the post.
+        if (!(await this.#saved({ run, state, ref, posted, pending: line.key }))) return;
+        const text = renderSignUpCardLine(line).text;
+        run.wrote.push(...(await run.channel.postLine({ ref, lineKey, text })));
       }
       posted.push(line.key);
     }
-    await this.#save({ row, state, ref, posted, pending: null });
+    await this.#saved({ run, state, ref, posted, pending: null });
   }
 
   /** The webhook cannot edit: it posts when the card first shows and when its verdict changes. */
@@ -102,9 +137,13 @@ export class SignUpCardDrawingService {
   }): Promise<void> {
     const { verdict } = cardNoticeProps({ state, appUrl: this.deps.appUrl });
     if (state.postedVerdict !== verdict) {
+      if (!(await this.#live(row))) return;
       await channel.post({ message: this.#render(state) });
     }
-    await this.#save({ row, state: { ...state, postedVerdict: verdict } });
+    // The webhook cannot delete: a card erased right after its post is only reported.
+    if (!(await this.#save({ row, state: { ...state, postedVerdict: verdict } }))) {
+      this.deps.logger.error("A sign-up card was erased while the webhook posted it");
+    }
   }
 
   #render(state: SignUpCardState): SlackNoticeMessage {
@@ -122,40 +161,94 @@ export class SignUpCardDrawingService {
     };
   }
 
-  /** No message yet, or a deleted one: a card posted before a failed save is found, not twinned. */
+  /**
+   * No message yet, or a deleted one: a card the last attempt posted before its save failed is
+   * found by its key around that attempt's saved time, not twinned. A new attempt saves its time
+   * first; that guarded save is also the erasure check right before the post.
+   */
   async #adoptOrPost({
-    row,
+    run,
     state,
-    channel,
     message,
   }: {
-    row: SignUpCardRow;
-    state: SignUpCardState;
-    channel: SignUpCardChannel;
+    run: DrawRun;
+    state: SignUpCardState & { messageKey: string };
     message: SlackNoticeMessage;
-  }): Promise<SignUpCardMessageRef | undefined> {
-    const since = Temporal.Instant.fromEpochMilliseconds(
-      state.postingSince ?? this.deps.now().epochMilliseconds,
-    ).subtract({ minutes: LOOK_BACK_MARGIN_MINUTES });
-    const [found] = await channel.findCard({ cardKey: row.cardKey, since });
-    const [adopted] = found ? await channel.update({ ref: found, message }) : [];
-    if (adopted) return adopted;
-    const [ref] = await channel.post({ message, cardKey: row.cardKey });
-    return ref;
+  }): Promise<{ ref?: SignUpCardMessageRef; state: SignUpCardState & { messageKey: string } }> {
+    const { row, channel } = run;
+    if (state.postingSince !== undefined) {
+      const at = Temporal.Instant.fromEpochMilliseconds(state.postingSince);
+      const margin = { minutes: LOOK_BACK_MARGIN_MINUTES };
+      const [found] = await channel.findCard({
+        messageKey: state.messageKey,
+        since: at.subtract(margin),
+        until: at.add(margin),
+      });
+      if (found && !(await this.#live(row))) {
+        // Erased since a crashed attempt posted it: its id was never saved, so it goes now.
+        await channel.remove({ ref: found });
+        return { state };
+      }
+      const [adopted] = found ? await channel.update({ ref: found, message }) : [];
+      if (adopted) {
+        run.wrote.push(adopted);
+        return { ref: adopted, state };
+      }
+    }
+    const marked = { ...state, postingSince: this.deps.now().epochMilliseconds };
+    if (!(await this.#save({ row, state: marked }))) return { state: marked };
+    const [ref] = await channel.post({ message, messageKey: marked.messageKey });
+    if (!ref) throw new Error("Slack answered a sign-up card post without its message id");
+    run.wrote.push(ref);
+    return { ref, state: marked };
   }
 
-  /** The first post attempt's time, saved before Slack is called: a crash's look-back bound. */
-  async #markPosting({
-    row,
+  /** The card's own random Slack key, saved before Slack sees it: never the card key. */
+  async #keyed({
+    run,
     state,
   }: {
-    row: SignUpCardRow;
+    run: DrawRun;
     state: SignUpCardState;
-  }): Promise<SignUpCardState> {
-    if (state.postingSince !== undefined) return state;
-    const marked = { ...state, postingSince: this.deps.now().epochMilliseconds };
-    await this.#save({ row, state: marked });
-    return marked;
+  }): Promise<(SignUpCardState & { messageKey: string }) | undefined> {
+    const { messageKey } = state;
+    if (messageKey !== undefined) return { ...state, messageKey };
+    const keyed = { ...state, messageKey: randomBytes(32).toString("hex") };
+    return (await this.#save({ row: run.row, state: keyed })) ? keyed : undefined;
+  }
+
+  /** Erased or swept since the lane read it: nothing more goes to Slack. */
+  async #live(row: SignUpCardRow): Promise<boolean> {
+    const [now] = await this.deps.cards.findCard({ cardKey: row.cardKey });
+    return now !== undefined && !now.erased;
+  }
+
+  /** A save that finds the card erased takes back what this run put in Slack. */
+  async #saved({
+    run,
+    ...save
+  }: {
+    run: DrawRun;
+    state: SignUpCardState;
+    ref: SignUpCardMessageRef;
+    posted: readonly string[];
+    pending: string | null;
+  }): Promise<boolean> {
+    if (await this.#save({ row: run.row, ...save })) return true;
+    // Each one tried even when another fails: once erased, no later run comes back for them.
+    for (const ref of run.wrote.toReversed()) {
+      await run.channel.remove({ ref }).catch((error: unknown) => {
+        this.deps.logger.error(
+          { error },
+          "A sign-up card message of an erased card was not removed",
+        );
+      });
+    }
+    this.deps.logger.warn(
+      { removed: run.wrote.length },
+      "A sign-up card was erased while its lane drew it; what it posted was removed",
+    );
+    return false;
   }
 
   async #save({
@@ -170,8 +263,8 @@ export class SignUpCardDrawingService {
     ref?: SignUpCardMessageRef;
     posted?: readonly string[];
     pending?: string | null;
-  }): Promise<void> {
-    await this.deps.cards.save({
+  }): Promise<boolean> {
+    return this.deps.cards.save({
       cardKey: row.cardKey,
       state,
       postedLineKeys: posted ?? row.postedLineKeys,

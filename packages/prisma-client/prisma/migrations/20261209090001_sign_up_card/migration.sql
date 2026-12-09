@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS "SignUpCard" (
     "slackTs" TEXT,
     "erasedAt" TIMESTAMP(3),
     "announcedAt" TIMESTAMP(3),
+    "unsent" JSONB,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
     CONSTRAINT "SignUpCard_pkey" PRIMARY KEY ("cardKey")

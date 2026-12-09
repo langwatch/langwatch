@@ -3,6 +3,7 @@
  * brought (the address and names no event carries), and its Slack message. Platform-wide, found
  * by its inbox; swept at 90 days. Erasure leaves a tombstone with no address until the sweep.
  */
+import type { SignUpCardEventRecordedData } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
 import type { SignUpCardDetails, SignUpCardState } from "../rules/sign-up-card.rules.ts";
@@ -43,9 +44,21 @@ export abstract class SignUpCardRepository {
     eventKey: string;
     details: SignUpCardDetails;
   }): Promise<void>;
+  /** Keeps an event whose send failed, for the digest run to send again. */
+  abstract keepUnsent(input: {
+    cardKey: string;
+    eventKey: string;
+    data: SignUpCardEventRecordedData;
+  }): Promise<void>;
+  /** Unsent events on live cards, at most `limit` cards' worth. */
+  abstract findUnsent(input: {
+    limit: number;
+  }): Promise<{ cardKey: string; eventKey: string; data: SignUpCardEventRecordedData }[]>;
+  /** Forgets an unsent event once it went out. */
+  abstract clearUnsent(input: { cardKey: string; eventKey: string }): Promise<void>;
   /** The card, or none. */
   abstract findCard(input: { cardKey: string }): Promise<SignUpCardRow[]>;
-  /** Saves what the card lane folded and posted; the lane is the only writer of these. */
+  /** Saves what the card lane folded and posted; false when the card is erased or gone. */
   abstract save(input: {
     cardKey: string;
     state: SignUpCardState;
@@ -53,7 +66,7 @@ export abstract class SignUpCardRepository {
     pendingLineKey: string | null;
     slackChannel: string | null;
     slackTs: string | null;
-  }): Promise<void>;
+  }): Promise<boolean>;
   /** Cards a refusal showed or held since `since`: the flood count. */
   abstract countRefusalsShownSince(input: { since: Instant }): Promise<number>;
   /** Cards waiting for the flood digest, oldest first. */

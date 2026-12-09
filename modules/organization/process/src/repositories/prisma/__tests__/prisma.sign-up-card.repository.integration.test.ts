@@ -15,7 +15,7 @@ import { Temporal } from "@langwatch/time";
 import { nanoid } from "nanoid";
 import { afterAll, describe, expect, it } from "vitest";
 
-import type { SignUpCardState } from "../../../rules/sign-up-card.rules.ts";
+import { erasedInboxOf, type SignUpCardState } from "../../../rules/sign-up-card.rules.ts";
 import { MemorySignUpCardRepository } from "../../memory/memory.sign-up-card.repository.ts";
 import type { SignUpCardRepository } from "../../sign-up-card.repository.ts";
 import { PrismaSignUpCardRepository } from "../prisma.sign-up-card.repository.ts";
@@ -198,6 +198,35 @@ describe.each(stores)("SignUpCardRepository (%s)", (store, repository) => {
     );
   });
 
+  /** @scenario "Slack down never touches the sign-up, and the card is posted once it is back" */
+  it("keeps an unsent event until it is cleared, and never one of an erased card", async () => {
+    const { cardKey, email } = await card({ name: "u", minutes: 800 });
+    const data = {
+      // The event's own card key is opaque to the store: any hex key.
+      cardKey: "c".repeat(64),
+      eventKey: "b".repeat(64),
+      kind: "refused" as const,
+      door: "email" as const,
+      refusal: "disposable_email" as const,
+      occurredAt: START.epochMilliseconds,
+    };
+    await repository.keepUnsent({ cardKey, eventKey: data.eventKey, data });
+    const mine = async () =>
+      (await repository.findUnsent({ limit: 1_000 })).filter((one) => one.cardKey === cardKey);
+    expect(await mine()).toEqual([{ cardKey, eventKey: data.eventKey, data }]);
+    await repository.clearUnsent({ cardKey, eventKey: data.eventKey });
+    expect(await mine()).toEqual([]);
+
+    await repository.keepUnsent({ cardKey, eventKey: data.eventKey, data });
+    await repository.eraseForPerson({
+      userId: null,
+      inboxes: [email],
+      newCardKeys: () => keyOf(`v${nanoid(4).toLowerCase()}`),
+      at: START.add({ minutes: 801 }),
+    });
+    expect(await mine()).toEqual([]);
+  });
+
   /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
   it("turns an erased person's cards into tombstones that refuse a new card, and sweeps them", async () => {
     const userId = `user_${scope}`;
@@ -263,5 +292,121 @@ describe.each(stores)("SignUpCardRepository (%s)", (store, repository) => {
     expect(await repository.findCard({ cardKey: old.cardKey })).toEqual([]);
     await repository.deleteCreatedBefore({ before: at.add({ minutes: 1 }) });
     expect(await repository.findCard({ cardKey: linked.cardKey })).toEqual([]);
+  });
+});
+
+describe.skipIf(!connection)("SignUpCardRepository (prisma) when a claim crashes part-way", () => {
+  /** A client whose tombstone look fails, as a process dying right after its first statement. */
+  const crashingAfterInsert = () => {
+    const client = connection!.client;
+    const cards = new Proxy(client.signUpCard, {
+      get: (target, prop) =>
+        prop === "count" || prop === "findUnique"
+          ? async () => {
+              throw new Error("crashed");
+            }
+          : Reflect.get(target, prop),
+    });
+    return new Proxy(client, {
+      get: (target, prop) => {
+        if (prop === "signUpCard") return cards;
+        const value: unknown = Reflect.get(target, prop);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("never writes a live row for an erased inbox, even when the claim dies after its first write", async () => {
+    const inbox = `crash-${namespace}-${nanoid(6).toLowerCase()}@acme.example`;
+    const tombKey = `tomb${namespace}`.padEnd(64, "0").slice(0, 64);
+    const at = START.add({ minutes: 700 });
+    const repository = PrismaSignUpCardRepository.create(connection!.client);
+    await repository.eraseForPerson({
+      userId: null,
+      inboxes: [inbox],
+      newCardKeys: () => tombKey,
+      at,
+    });
+
+    const crashing = PrismaSignUpCardRepository.create(crashingAfterInsert());
+    await crashing
+      .claimCard({
+        inbox,
+        userId: null,
+        email: inbox,
+        newCardKey: `live${namespace}`.padEnd(64, "0"),
+        at,
+      })
+      .catch(() => undefined);
+
+    try {
+      expect(await connection!.client.signUpCard.count({ where: { inbox } })).toBe(0);
+    } finally {
+      await connection!.client.signUpCard.deleteMany({ where: { cardKey: tombKey } });
+      await connection!.client.signUpCard.deleteMany({ where: { inbox } });
+    }
+  });
+});
+
+describe.skipIf(!connection)("SignUpCardRepository (prisma) when a claim races an erasure", () => {
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("never leaves a live card beside a tombstone, however the two interleave", async () => {
+    const repository = PrismaSignUpCardRepository.create(connection!.client);
+    const at = START.add({ minutes: 900 });
+    const inboxes = Array.from(
+      { length: 40 },
+      (_, index) => `race${index}-${namespace}-${nanoid(4).toLowerCase()}@acme.example`,
+    );
+    await Promise.all(
+      inboxes.flatMap((inbox, index) => [
+        repository
+          .claimCard({
+            inbox,
+            userId: null,
+            email: inbox,
+            newCardKey: `c${index}${namespace}`.padEnd(64, "0").slice(0, 64),
+            at,
+          })
+          .catch(() => []),
+        repository
+          .eraseForPerson({
+            userId: null,
+            inboxes: [inbox],
+            newCardKeys: () => `e${index}${namespace}`.padEnd(64, "0").slice(0, 64),
+            at,
+          })
+          .catch(() => 0),
+      ]),
+    );
+    try {
+      // An erasure that gave up threw to its caller; one that committed left no live card.
+      const live = await connection!.client.signUpCard.findMany({
+        where: { inbox: { in: inboxes }, erasedAt: null },
+        select: { inbox: true },
+      });
+      const tombs = new Set(
+        (
+          await connection!.client.signUpCard.findMany({
+            where: { inbox: { in: inboxes.map((inbox) => erasedInboxOf({ inbox })) } },
+            select: { inbox: true },
+          })
+        ).map((row) => row.inbox),
+      );
+      expect(live.filter(({ inbox }) => tombs.has(erasedInboxOf({ inbox })))).toEqual([]);
+    } finally {
+      await connection!.client.signUpCard.deleteMany({
+        where: {
+          OR: [
+            { inbox: { in: inboxes } },
+            {
+              cardKey: {
+                in: inboxes.map((_, i) => `e${i}${namespace}`.padEnd(64, "0").slice(0, 64)),
+              },
+            },
+          ],
+        },
+      });
+    }
   });
 });

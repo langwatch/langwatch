@@ -121,7 +121,6 @@ function signupRepo(
     createMembership: vi
       .fn<SsoDomainOrganizations["createMembership"]>()
       .mockResolvedValue(admission),
-    announceSsoJoin: vi.fn<SsoDomainOrganizations["announceSsoJoin"]>().mockResolvedValue(),
   };
   return { double: hooksRepo({}), mocks, organizations: organizationsOver(mocks) };
 }
@@ -201,10 +200,11 @@ describe("signing in through a domain-matched organization's identity provider",
     /** @scenario New user with matching SSO domain joins the SSO org */
     it("joins the new user to the organization as a member", async () => {
       const { mocks, organizations } = signupRepo(ACME);
+      const announcements = new RecordingAnnouncements();
 
       await afterUserCreate({
         user: { id: "user_new", email: "new@acme.com", name: "New User", emailVerified: true },
-        collaborators: signupCollaborators({ organizations }),
+        collaborators: signupCollaborators({ organizations, announcements }),
       });
 
       // The organization decides the seat and writes the grant, audited to the domain rule.
@@ -216,12 +216,10 @@ describe("signing in through a domain-matched organization's identity provider",
           commandId: "sso-auto-join:org_acme:user_new",
         },
       });
-      // ADR-228: the join is a line on the person's sign-up card.
-      expect(mocks.announceSsoJoin).toHaveBeenCalledExactlyOnceWith({
-        userId: "user_new",
-        userEmail: "new@acme.com",
-        organizationId: "org_acme",
-      });
+      // ADR-228: auth's sso_auto_added fact, ids only, is what the sign-up card reacts to.
+      expect(announcements.ssoAutoAddNurturing).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ userId: "user_new", organizationId: "org_acme" }),
+      );
     });
 
     it("announces the seat the admission gave, so a Lite fallback reads as Lite", async () => {
@@ -258,7 +256,6 @@ describe("signing in through a domain-matched organization's identity provider",
         email: "invited@acme.com",
       });
       expect(mocks.createMembership).not.toHaveBeenCalled();
-      expect(mocks.announceSsoJoin).toHaveBeenCalledTimes(1);
       expect(announcements.ssoAutoAddNurturing).toHaveBeenCalledWith(
         expect.objectContaining({ userId: "user_new", organizationId: "org_acme", role: "MEMBER" }),
       );
@@ -286,7 +283,7 @@ describe("signing in through a domain-matched organization's identity provider",
 
     /** @scenario "A new account joined by its email domain with no seat left is held with no grant" */
     it("announces nothing for a person held pending", async () => {
-      const { mocks, organizations } = signupRepo(ACME, {
+      const { organizations } = signupRepo(ACME, {
         outcome: "created",
         seat: "EXTERNAL",
         pending: true,
@@ -299,7 +296,6 @@ describe("signing in through a domain-matched organization's identity provider",
       });
 
       expect(announcements.ssoAutoAddNurturing).not.toHaveBeenCalled();
-      expect(mocks.announceSsoJoin).not.toHaveBeenCalled();
     });
   });
 
@@ -319,7 +315,6 @@ describe("signing in through a domain-matched organization's identity provider",
 
       expect(mocks.createMembership).toHaveBeenCalledTimes(1);
       expect(announcements.ssoAutoAddNurturing).not.toHaveBeenCalled();
-      expect(mocks.announceSsoJoin).not.toHaveBeenCalled();
     });
   });
 

@@ -64,9 +64,9 @@
    backoff without blocking other cards (record §9). The handler: read the card row; skip a key already in
    `appliedKeys` (ADR-179 decision 3, the accumulating form); fold; post or `chat.update` the render; post the
    thread lines not yet in `postedLineKeys`; save. Slack down throws, and the queue retries. A crash after Slack's
-   OK and before the save is the one case the queue cannot see: before a first post the handler saves the time of
-   that attempt (`postingSince`) and looks back from it, less 5 minutes, through `conversations.history` for a
-   message whose metadata carries this card's key and adopts it; a line is written to `pendingLineKey` before it is posted, and a `pendingLineKey` left behind is
+   OK and before the save is the one case the queue cannot see: before each post the handler saves the time of
+   that attempt (`postingSince`); a retry searches `conversations.history` only within 5 minutes either side
+   of it for a message whose metadata carries the card's own random `messageKey`, and adopts it; a line is written to `pendingLineKey` before it is posted, and a `pendingLineKey` left behind is
    first looked up in `conversations.replies`. The command carries the event key as its idempotency key
    (`packages/eventing/src/services/commands/commandDispatcher.ts:56-64`); the store collapses duplicates only on
    read (`eventStoreUtils.ts:114`), so a second `checkSignUp` for one sign-up may still reach the subscriber, and
@@ -327,3 +327,16 @@ model SignUpCard {
 - v4 fifth CodeRabbit round (2026-12-09, judge_vendor: none): because a claimed row can be days older than its
   first post, the bot's look-back after a crash starts at the card's first post attempt (`postingSince` in the
   state, saved before Slack is called, less a 5-minute clock margin), never at the row's `createdAt`.
+- v4 second independent review (2026-12-09, judge_vendor: none, captain: the owner's review lead): (A) a claim checks for a tombstone and inserts in one serializable transaction, and erasure runs serializable too, so a tombstoned inbox or account never gets a row, a crash in between commits nothing, and a claim racing an erasure is run again. (B) The bot checks the card is still live right
+  before every Slack post or edit (a guarded save before each post, a read before each edit); a save that
+  finds the card erased deletes what that run put in Slack and is logged, never ignored. (C) Door chips keep
+  each door's earliest own time, so delivery order cannot reorder them. (D) Watch mode holds nobody: a
+  refusal in watch reads Would be refused with no review buttons, even under review. (E) Slack metadata
+  carries the card's own random `messageKey` (in the state, gone with the tombstone), and thread line keys
+  hash with it, never with the card key the event log keeps. (F) An event whose send fails in the request
+  is kept on the row (`unsent`) before the error goes up, and the digest run sends it again; auth tries its
+  address write twice, then reports at error. (G) An SSO join is a fact, not an Api call: identity records `lw.identity.sso_joined` (ids only) and auth's `lw.auth.sso_auto_added` already stands; organization's peer subscribers put the Joined line and throw so the lane redelivers. `OrganizationApi.announceSsoJoin` is deleted. (H) A search returns as soon as a
+  page has a match, and a crash's search covers only the last attempt's window (its saved `postingSince`,
+  plus or minus 5 minutes, saved again before each new post), so a busy channel cannot push it past the
+  page cap. Accepted as written, no change: the flood race across lanes, partial digest marks, and no line
+  for an allowed company check.

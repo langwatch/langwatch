@@ -123,7 +123,32 @@ export class SignUpCardService {
     // The person was erased: nothing of theirs comes back until the tombstone is swept.
     for (const { cardKey, eventKey } of kept) {
       const occurredAt = event.occurredAt ?? this.deps.now().epochMilliseconds;
-      await sender.send({ ...event, eventKey, cardKey, occurredAt, tenantId: PLATFORM_TENANT_ID });
+      const data = { ...event, eventKey, cardKey, occurredAt };
+      try {
+        await sender.send({ ...data, tenantId: PLATFORM_TENANT_ID });
+      } catch (error) {
+        // Kept on the row first, so the digest run sends it again if every try here fails.
+        await this.deps.cards.keepUnsent({ cardKey, eventKey, data });
+        throw error;
+      }
+    }
+  }
+
+  /** Sends again what a request could not; each one goes once, by its event key. */
+  async #resendUnsent(sender: CardSender): Promise<void> {
+    for (const { cardKey, eventKey, data } of await this.deps.cards.findUnsent({
+      limit: DIGEST_BATCH,
+    })) {
+      try {
+        await sender.send({ ...data, tenantId: PLATFORM_TENANT_ID });
+        await this.deps.cards.clearUnsent({ cardKey, eventKey });
+      } catch (error) {
+        // One that keeps failing is reported and tried next run; it never blocks the digest.
+        this.deps.logger.error(
+          { error, kind: data.kind },
+          "An unsent sign-up card event failed again",
+        );
+      }
     }
   }
 
@@ -374,8 +399,9 @@ export class SignUpCardService {
     await this.#drawing.draw({ row, state });
   }
 
-  /** The held refusals in one post, counts and words only; nothing held, nothing posted. */
+  /** Sends what requests could not, then the held refusals in one post, counts and words only. */
   async digest(): Promise<void> {
+    if (this.#sender) await this.#resendUnsent(this.#sender);
     const held = await this.deps.cards.findHeld({ limit: DIGEST_BATCH });
     if (held.length === 0) return;
     const states = held.flatMap((row) => (row.state ? [{ row, state: row.state }] : []));
@@ -396,13 +422,14 @@ export class SignUpCardService {
     const channel = this.deps.channel;
     const [already] = channel
       ? await channel.findCard({
-          cardKey: digestKey,
+          messageKey: digestKey,
           since: this.deps.now().subtract({ hours: DIGEST_LOOK_BACK_HOURS }),
+          until: this.deps.now(),
         })
       : [];
     if (channel && !already)
       await channel.post({
-        cardKey: digestKey,
+        messageKey: digestKey,
         message: signUpRefusalDigestNotice.render({
           props: {
             refused: states.length,

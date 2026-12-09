@@ -119,6 +119,38 @@ describe("applyCardEvent", () => {
     ]);
   });
 
+  /** @scenario "The card says Refused in enforce and Would be refused in watch" */
+  it("shows an existing account the screening would refuse in watch mode as would be refused, not held", () => {
+    const watched = event({
+      eventKey: "screened:w1",
+      kind: "screened",
+      door: "existing",
+      decision: "refuse",
+      decidedBy: "model",
+      modelRefuseProbability: 0.93,
+      underReview: true,
+      mode: "watch",
+      userId: "user_jordan",
+    });
+    const props = cardNoticeProps({ state: fold([watched])!, appUrl: APP });
+    expect(props.verdict).toBe("would_be_refused");
+  });
+
+  /** @scenario "Events in any order leave the same card" */
+  it("orders the door chips by each door's earliest time, however the events arrive", () => {
+    const refusedAt = (eventKey: string, door: "email" | "google", occurredAt: number) =>
+      event({ eventKey, kind: "refused", door, refusal: "disposable_email", occurredAt });
+    const emailFirst = refusedAt("refused:e1", "email", T0 + 1_000);
+    const google = refusedAt("refused:g2", "google", T0 + 2_000);
+    const emailAgain = refusedAt("refused:e3", "email", T0 + 3_000);
+    for (const order of permutations([emailFirst, google, emailAgain])) {
+      expect(cardNoticeProps({ state: fold(order)!, appUrl: APP }).doors).toEqual([
+        "email",
+        "google",
+      ]);
+    }
+  });
+
   /** @scenario "Events in any order leave the same card" */
   it("leaves the same card for every pair of event kinds in either order", () => {
     const kinds = [

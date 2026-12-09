@@ -349,13 +349,6 @@ export interface OrganizationApi {
     }>,
   ): Promise<void>;
   /**
-   * A join single sign-on made, as a "Joined" line on the person's sign-up card (ADR-228). The
-   * organization's name is read here. Never throws: a line that fails is reported.
-   */
-  announceSsoJoin(
-    input: Readonly<{ userId: string; userEmail: string; organizationId: string }>,
-  ): Promise<void>;
-  /**
    * Screens one sign-up at the last check before its door writes the account (ADR-223); a repeat
    * within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed`
    * when it could not run, which never refuses.

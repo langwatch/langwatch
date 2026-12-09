@@ -13,20 +13,27 @@ export abstract class SignUpCardChannel {
   /** Posts a message; answers where it sits, or none on the webhook. */
   abstract post(input: {
     message: SlackNoticeMessage;
-    cardKey?: string;
+    messageKey?: string;
   }): Promise<SignUpCardMessageRef[]>;
   /** Redraws the message; answers none when it is gone from Slack (`message_not_found`). */
   abstract update(input: {
     ref: SignUpCardMessageRef;
     message: SlackNoticeMessage;
   }): Promise<SignUpCardMessageRef[]>;
-  /** This card's message posted since `since`, found by its metadata key. */
-  abstract findCard(input: { cardKey: string; since: Instant }): Promise<SignUpCardMessageRef[]>;
+  /** The message posted between `since` and `until` with this metadata key (never the card key). */
+  abstract findCard(input: {
+    messageKey: string;
+    since: Instant;
+    until: Instant;
+  }): Promise<SignUpCardMessageRef[]>;
+  /** Posts one thread line; answers where it sits. */
   abstract postLine(input: {
     ref: SignUpCardMessageRef;
     lineKey: string;
     text: string;
-  }): Promise<void>;
+  }): Promise<SignUpCardMessageRef[]>;
+  /** Deletes a message this bot posted: what went out for a card erased meanwhile. */
+  abstract remove(input: { ref: SignUpCardMessageRef }): Promise<void>;
   /** Whether the thread already holds the line with this key. */
   abstract hasLine(input: { ref: SignUpCardMessageRef; lineKey: string }): Promise<boolean>;
 }

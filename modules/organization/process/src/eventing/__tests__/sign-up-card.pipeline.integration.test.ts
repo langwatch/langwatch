@@ -59,6 +59,7 @@ function lane({ queueFactory }: { queueFactory: QueueFactory }) {
         sync: (input) => service.sync(input),
         recordBlocked: (input) => service.recordBlocked(input),
         recordAccount: async () => undefined,
+        recordJoined: async () => undefined,
       },
     }),
   );

@@ -217,7 +217,7 @@ describe("a sign-up auth refuses itself", () => {
   });
 
   describe("when the address cannot be kept", () => {
-    it("records no fact, so organization never chases an address that was never written", async () => {
+    it("tries the write twice, then records no fact, so organization never chases a missing address", async () => {
       const { app, blockedSignUps, recordSignUpBlocked } = await bootAuth();
       const record = vi.spyOn(blockedSignUps, "record").mockRejectedValue(new Error("redis down"));
 
@@ -229,7 +229,7 @@ describe("a sign-up auth refuses itself", () => {
       });
 
       await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(record).toHaveBeenCalledTimes(1);
+      expect(record).toHaveBeenCalledTimes(2);
       expect(recordSignUpBlocked).not.toHaveBeenCalled();
     });
   });

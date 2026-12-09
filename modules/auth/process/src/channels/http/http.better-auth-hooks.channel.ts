@@ -74,7 +74,7 @@ export type BetterAuthHookCollaborators = Readonly<{
 /** Organization reads and writes the hooks make through organization's own Api. */
 export type SsoDomainOrganizations = Pick<
   OrganizationApi,
-  "findBySsoDomain" | "createMembership" | "countMembershipsForUser" | "announceSsoJoin"
+  "findBySsoDomain" | "createMembership" | "countMembershipsForUser"
 >;
 
 /** The one identity ledger write the account hook makes: a link proposal. */
@@ -260,8 +260,8 @@ function refusalLogLine({ reason }: { reason: SignUpRefusalReason }): string {
 }
 
 /**
- * Success-side announcements once the membership landed: the log line and the nurturing call.
- * The sign-up card is organization's, from the membership it records (ADR-228).
+ * Success-side announcements once the membership landed: the log line and auth's `sso_auto_added`
+ * fact, which nurturing and organization's sign-up card react to (ADR-228, ADR-179).
  */
 const announceSsoAutoJoin = ({
   announcements,
@@ -310,16 +310,8 @@ const joinSsoOrganization = async ({
     email: user.email,
   });
 
-  // ADR-228: every join is a line on the person's sign-up card; organization never throws here.
-  const joinedCard = () =>
-    collaborators.organizations.announceSsoJoin({
-      userId: user.id,
-      userEmail: user.email,
-      organizationId: org.id,
-    });
   if (invite.applied) {
     announceSsoAutoJoin({ announcements, user, org, inviteId: invite.inviteId, role: invite.role });
-    await joinedCard();
     return;
   }
 
@@ -352,7 +344,6 @@ const joinSsoOrganization = async ({
     return;
   }
   announceSsoAutoJoin({ announcements, user, org, inviteId: null, role: admission.seat });
-  await joinedCard();
 };
 
 /**

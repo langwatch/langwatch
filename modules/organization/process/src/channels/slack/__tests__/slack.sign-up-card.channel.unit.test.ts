@@ -69,6 +69,12 @@ async function fakeSlack(): Promise<{ base: string; seen: Seen[]; messages: Mess
         const known = messages.some((one) => one.ts === body?.ts);
         return answer(known ? { ok: true } : { ok: false, error: "message_not_found" });
       }
+      if (url.pathname.endsWith("/chat.delete")) {
+        const at = messages.findIndex((one) => one.ts === body?.ts);
+        if (at < 0) return answer({ ok: false, error: "message_not_found" });
+        messages.splice(at, 1);
+        return answer({ ok: true });
+      }
       if (url.pathname.endsWith("/conversations.history")) {
         return answer({ ok: true, messages: messages.filter((one) => !one.thread_ts) });
       }
@@ -90,7 +96,7 @@ const card = signUpCardNotice.renderUnknown({
   props: allowed?.props,
   origin: { environment: "app.langwatch.ai", sentAt: 1_796_750_100_000 },
 });
-const CARD_KEY = "a".repeat(64);
+const MESSAGE_KEY = "a".repeat(64);
 
 describe("SlackBotSignUpCardChannel", () => {
   /** @scenario "A crash after Slack's OK does not leave a second message" */
@@ -102,17 +108,40 @@ describe("SlackBotSignUpCardChannel", () => {
       apiBase: slack.base,
     });
 
-    const [ref] = await channel.post({ message: card, cardKey: CARD_KEY });
+    const [ref] = await channel.post({ message: card, messageKey: MESSAGE_KEY });
     await channel.postLine({ ref: ref!, lineKey: "screened:s1", text: "Allowed" });
 
     const since = Temporal.Instant.from("2026-12-08T17:00:00Z");
-    expect(await channel.findCard({ cardKey: CARD_KEY, since })).toEqual([ref]);
-    expect(await channel.findCard({ cardKey: "b".repeat(64), since })).toEqual([]);
+    const until = since.add({ minutes: 10 });
+    expect(await channel.findCard({ messageKey: MESSAGE_KEY, since, until })).toEqual([ref]);
+    expect(await channel.findCard({ messageKey: "b".repeat(64), since, until })).toEqual([]);
     expect(await channel.hasLine({ ref: ref!, lineKey: "screened:s1" })).toBe(true);
     expect(await channel.hasLine({ ref: ref!, lineKey: "company:acme" })).toBe(false);
     const history = slack.seen.find((one) => one.path.endsWith("/conversations.history"));
     expect(history?.query.get("include_all_metadata")).toBe("true");
     expect(history?.query.get("oldest")).toBe(String(since.epochMilliseconds / 1_000));
+    expect(history?.query.get("latest")).toBe(String(until.epochMilliseconds / 1_000));
+  });
+
+  /** @scenario "Erasing a person deletes their card, and cards are swept with the attempts" */
+  it("deletes a message it posted, and takes one already gone as done", async () => {
+    const slack = await fakeSlack();
+    const channel = SlackBotSignUpCardChannel.create({
+      token: "xoxb-test",
+      channel: "C0SIGNUPS",
+      apiBase: slack.base,
+    });
+
+    const [ref] = await channel.post({ message: card, messageKey: MESSAGE_KEY });
+    await channel.remove({ ref: ref! });
+    await channel.remove({ ref: ref! });
+
+    expect(slack.messages).toEqual([]);
+    const deletes = slack.seen.filter((one) => one.path.endsWith("/chat.delete"));
+    expect(deletes.map((one) => one.body)).toEqual([
+      { channel: "C0SIGNUPS", ts: ref!.ts },
+      { channel: "C0SIGNUPS", ts: ref!.ts },
+    ]);
   });
 
   /** @scenario "Every event for one person edits one message and adds one thread line" */
@@ -124,7 +153,7 @@ describe("SlackBotSignUpCardChannel", () => {
       apiBase: slack.base,
     });
 
-    const [ref] = await channel.post({ message: card, cardKey: CARD_KEY });
+    const [ref] = await channel.post({ message: card, messageKey: MESSAGE_KEY });
     await channel.update({ ref: ref!, message: card });
     await channel.postLine({ ref: ref!, lineKey: "screened:s1", text: "Allowed" });
 
@@ -143,7 +172,7 @@ describe("SlackBotSignUpCardChannel", () => {
       channel: "C0SIGNUPS",
       apiBase: slack.base,
     });
-    const [ref] = await channel.post({ message: card, cardKey: CARD_KEY });
+    const [ref] = await channel.post({ message: card, messageKey: MESSAGE_KEY });
 
     expect(await channel.update({ ref: ref!, message: card })).toEqual([ref]);
     expect(
@@ -157,7 +186,7 @@ describe("SlackBotSignUpCardChannel", () => {
       channel: "C0SIGNUPS",
       apiBase: `${(await fakeSlack()).base}/refusing`,
     });
-    await expect(channel.post({ message: card, cardKey: CARD_KEY })).rejects.toThrow(
+    await expect(channel.post({ message: card, messageKey: MESSAGE_KEY })).rejects.toThrow(
       "not_in_channel",
     );
   });

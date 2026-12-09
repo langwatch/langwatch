@@ -1830,11 +1830,7 @@ type BuildBetterAuthOptions = Readonly<{
    */
   organizations: Pick<
     OrganizationApi,
-    | "applyPendingInvite"
-    | "findBySsoDomain"
-    | "createMembership"
-    | "countMembershipsForUser"
-    | "announceSsoJoin"
+    "applyPendingInvite" | "findBySsoDomain" | "createMembership" | "countMembershipsForUser"
   >;
   /** Who the installation lets create an account: the app's composed sign-up verdict. */
   signUpPolicy: SignUpPolicy;

@@ -123,16 +123,35 @@ export class SlackWebApiClient {
     await this.call({ method: "chat.update", json: { channel, ts, ...payload }, label });
   }
 
+  /** Deletes a message this bot posted; one already gone (`message_not_found`) is fine. */
+  async deleteMessage({
+    channel,
+    ts,
+    label,
+  }: {
+    channel: string;
+    ts: string;
+    label: string;
+  }): Promise<void> {
+    try {
+      await this.call({ method: "chat.delete", json: { channel, ts }, label });
+    } catch (error) {
+      if (error instanceof SlackRejectedError && error.code === "message_not_found") return;
+      throw error;
+    }
+  }
+
   /**
    * Messages in a channel (or one thread) since `oldest` (epoch seconds) with
-   * this metadata event type and payload key. Pages to the last cursor; a
-   * cut-off throws, as a partial list would read as absence.
+   * this metadata event type and payload key, from the first page that has
+   * any. Reaching the page cap with none throws, as it would read as absence.
    */
   async findMessagesByMetadata({
     channel,
     eventType,
     key,
     oldest,
+    latest,
     threadTs,
     label,
   }: {
@@ -140,15 +159,17 @@ export class SlackWebApiClient {
     eventType: string;
     key: string;
     oldest: number;
+    /** Epoch seconds; none reads up to now. */
+    latest?: number;
     threadTs?: string;
     label: string;
   }): Promise<{ ts: string }[]> {
-    const found: { ts: string }[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < MAX_HISTORY_PAGES; page++) {
       const query: Record<string, string> = {
         channel,
         oldest: String(oldest),
+        ...(latest === undefined ? {} : { latest: String(latest) }),
         include_all_metadata: "true",
         ...(threadTs ? { ts: threadTs } : {}),
         ...(cursor ? { cursor } : {}),
@@ -158,9 +179,9 @@ export class SlackWebApiClient {
         query,
         label,
       });
-      found.push(...matching({ messages: body.messages ?? [], eventType, key }));
+      const found = matching({ messages: body.messages ?? [], eventType, key });
       cursor = body.response_metadata?.next_cursor || undefined;
-      if (!cursor) return found;
+      if (found.length > 0 || !cursor) return found;
     }
     throw new Error(`${label}: search cut off after ${MAX_HISTORY_PAGES} pages; retry`);
   }
