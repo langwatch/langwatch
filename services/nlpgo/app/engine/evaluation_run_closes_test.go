@@ -110,17 +110,25 @@ func TestRecordEntry_NodeWithStatusAndScoreOutputsIsNotAnEvaluatorUnlessItIsOne(
 			{ID: "judge", Type: dsl.ComponentEvaluator},
 			{ID: "sub_eval", Type: dsl.ComponentCustom, Data: dsl.Component{BehaveAs: &evaluator}},
 			{ID: "broken_judge", Type: dsl.ComponentEvaluator},
+			{ID: "gated_judge", Type: dsl.ComponentEvaluator},
+			{ID: "skipping_judge", Type: dsl.ComponentEvaluator},
+			{ID: "erroring_judge", Type: dsl.ComponentEvaluator},
+			{ID: "chatty_judge", Type: dsl.ComponentEvaluator},
 		},
 	}
 	r := newEvaluationReporter(ExecuteRequest{Workflow: wf, RunID: "run"}, 1, "https://x", stub, noopLogger{})
 	freeText := map[string]any{"status": "Needs a human to look at it", "score": 0.4}
 	r.recordEntry(0, map[string]any{"q": "a"}, &ExecuteResult{
 		Nodes: map[string]*NodeState{
-			"decision":     {ID: "decision", Outputs: freeText},
-			"end":          {ID: "end", Outputs: freeText},
-			"judge":        {ID: "judge", Outputs: map[string]any{"status": "processed", "score": 1.0, "passed": true}},
-			"sub_eval":     {ID: "sub_eval", Outputs: map[string]any{"passed": false}},
-			"broken_judge": {ID: "broken_judge", Status: "error", Error: &NodeError{Message: "evaluator unreachable"}},
+			"decision":       {ID: "decision", Outputs: freeText},
+			"end":            {ID: "end", Outputs: freeText},
+			"judge":          {ID: "judge", Outputs: map[string]any{"status": "processed", "score": 1.0, "passed": true}},
+			"sub_eval":       {ID: "sub_eval", Outputs: map[string]any{"passed": false}},
+			"broken_judge":   {ID: "broken_judge", Status: "error", Error: &NodeError{Message: "evaluator unreachable"}},
+			"gated_judge":    {ID: "gated_judge", Status: "skipped"},
+			"skipping_judge": {ID: "skipping_judge", Outputs: map[string]any{"status": "skipped", "details": "no expected output"}},
+			"erroring_judge": {ID: "erroring_judge", Outputs: map[string]any{"status": "error", "details": "bad input"}},
+			"chatty_judge":   {ID: "chatty_judge", Outputs: map[string]any{"status": "Looks fine to me", "score": 1.0}},
 		},
 	}, "trace", 1)
 
@@ -133,7 +141,10 @@ func TestRecordEntry_NodeWithStatusAndScoreOutputsIsNotAnEvaluatorUnlessItIsOne(
 		statuses[row["evaluator"].(string)] = row["status"]
 		details[row["evaluator"].(string)] = row["details"]
 	}
-	assert.Equal(t, map[string]any{"judge": "processed", "sub_eval": "processed", "broken_judge": "error"}, statuses,
+	assert.Equal(t, map[string]any{
+		"judge": "processed", "sub_eval": "processed", "broken_judge": "error",
+		"gated_judge": "skipped", "skipping_judge": "skipped", "erroring_judge": "error", "chatty_judge": "processed",
+	}, statuses,
 		"only evaluator nodes are evaluations, each with a status the control plane accepts")
 	assert.Equal(t, "evaluator unreachable", details["broken_judge"], "a failed evaluator says why")
 }
@@ -168,6 +179,25 @@ func TestExecuteStream_RefusedResultsBatchStillClosesTheRunAndReportsTheError(t 
 	assert.Contains(t, last["error"], "400", "the Studio is shown the control plane's refusal")
 }
 
+// slowEvaluationWorkflow is Entry -> LLM -> End, whose LLM row blocks until
+// the evaluation is cancelled when run on a blockingLLM.
+func slowEvaluationWorkflow(t *testing.T) *dsl.Workflow {
+	t.Helper()
+	llmConfigJSON, err := json.Marshal(map[string]any{"model": "openai/gpt-5-mini"})
+	require.NoError(t, err)
+	wf := entryToEndWorkflow()
+	wf.Nodes = append(wf.Nodes, dsl.Node{ID: "answer", Type: dsl.ComponentSignature, Data: dsl.Component{
+		Parameters: []dsl.Field{{Identifier: "llm", Type: dsl.FieldTypeLLM, Value: llmConfigJSON}},
+		Inputs:     []dsl.Field{{Identifier: "question", Type: dsl.FieldTypeStr}},
+		Outputs:    []dsl.Field{{Identifier: "answer", Type: dsl.FieldTypeStr}},
+	}})
+	wf.Edges = []dsl.Edge{
+		{Source: "entry", SourceHandle: "outputs.question", Target: "answer", TargetHandle: "inputs.question"},
+		{Source: "answer", SourceHandle: "outputs.answer", Target: "end", TargetHandle: "inputs.question"},
+	}
+	return wf
+}
+
 // blockingLLM holds every call until its context ends, so a row stays
 // in flight until the evaluation is cancelled.
 type blockingLLM struct{ started chan struct{} }
@@ -192,18 +222,7 @@ func TestExecuteStream_StopEvaluationExecutionClosesTheRunAndCancelsIt(t *testin
 	llm := &blockingLLM{started: make(chan struct{}, 1)}
 	eng := New(Options{LLM: llm, LangWatchBaseURL: srv.URL})
 
-	llmConfigJSON, err := json.Marshal(map[string]any{"model": "openai/gpt-5-mini"})
-	require.NoError(t, err)
-	wf := entryToEndWorkflow()
-	wf.Nodes = append(wf.Nodes, dsl.Node{ID: "answer", Type: dsl.ComponentSignature, Data: dsl.Component{
-		Parameters: []dsl.Field{{Identifier: "llm", Type: dsl.FieldTypeLLM, Value: llmConfigJSON}},
-		Inputs:     []dsl.Field{{Identifier: "question", Type: dsl.FieldTypeStr}},
-		Outputs:    []dsl.Field{{Identifier: "answer", Type: dsl.FieldTypeStr}},
-	}})
-	wf.Edges = []dsl.Edge{
-		{Source: "entry", SourceHandle: "outputs.question", Target: "answer", TargetHandle: "inputs.question"},
-		{Source: "answer", SourceHandle: "outputs.answer", Target: "end", TargetHandle: "inputs.question"},
-	}
+	wf := slowEvaluationWorkflow(t)
 
 	running, err := eng.ExecuteStream(context.Background(), ExecuteRequest{
 		Workflow: wf, Type: "execute_evaluation", RunID: "run_stop", EvaluateOn: "full",
@@ -274,18 +293,11 @@ func TestExecuteStream_StopEvaluationExecutionNeverCancelsAnotherProjectsRun(t *
 	rec := &batchRecorder{}
 	srv := rec.serve(t)
 	eng := New(Options{LangWatchBaseURL: srv.URL})
-	cancelled := false
 	ours, theirs := "project_a", "project_b"
 	running := entryToEndWorkflow()
 	running.ProjectID = &ours
-	_, endRun := eng.registerEvaluationRun(context.Background(), ExecuteRequest{Workflow: running, RunID: "run_shared"})
+	runCtx, endRun := eng.registerEvaluationRun(context.Background(), ExecuteRequest{Workflow: running, RunID: "run_shared"})
 	t.Cleanup(endRun)
-	eng.evalRuns.Range(func(_, v any) bool {
-		run := v.(*evaluationRun)
-		inner := run.cancel
-		run.cancel = func() { cancelled = true; inner() }
-		return true
-	})
 
 	stopper := entryToEndWorkflow()
 	stopper.ProjectID = &theirs
@@ -295,7 +307,7 @@ func TestExecuteStream_StopEvaluationExecutionNeverCancelsAnotherProjectsRun(t *
 	require.NoError(t, err)
 	drain(stop)
 
-	assert.False(t, cancelled, "a stop from another project must not cancel this project's run")
+	assert.NoError(t, runCtx.Err(), "a stop from another project must not cancel this project's run")
 }
 
 // @scenario "Stopping an evaluation closes the run as stopped"
@@ -314,4 +326,49 @@ func TestExecuteStream_StopWhoseBatchIsRefusedSaysSoInsteadOfStopped(t *testing.
 	last := states[len(states)-1]
 	assert.Equal(t, "evaluation_results_not_saved", last["error_type"], "a stop that saved nothing must not claim the run stopped")
 	assert.NotContains(t, last["timestamps"], "stopped_at")
+}
+
+// @scenario "Stopping an evaluation closes the run as stopped"
+func TestExecuteStream_StopHereWhoseOwnBatchIsRefusedStillClosesTheRunAsStopped(t *testing.T) {
+	rec := &batchRecorder{answer: func(body map[string]any) int {
+		if datasetLen(body) == 0 && timestampsOf(body)["stopped_at"] != nil {
+			return http.StatusBadGateway // the stop's own closing batch
+		}
+		return http.StatusOK
+	}}
+	srv := rec.serve(t)
+	llm := &blockingLLM{started: make(chan struct{}, 1)}
+	eng := New(Options{LLM: llm, LangWatchBaseURL: srv.URL})
+	wf := slowEvaluationWorkflow(t)
+
+	running, err := eng.ExecuteStream(context.Background(), ExecuteRequest{
+		Workflow: wf, Type: "execute_evaluation", RunID: "run_here", EvaluateOn: "full",
+	}, ExecuteStreamOptions{})
+	require.NoError(t, err)
+	runDone := make(chan []StreamEvent, 1)
+	go func() { runDone <- drain(running) }()
+	select {
+	case <-llm.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("evaluation never started a row")
+	}
+
+	stop, err := eng.ExecuteStream(context.Background(), ExecuteRequest{
+		Workflow: wf, Type: "stop_evaluation_execution", RunID: "run_here",
+	}, ExecuteStreamOptions{})
+	require.NoError(t, err)
+	stopStates := evaluationStates(drain(stop))
+	<-runDone
+
+	require.NotEmpty(t, stopStates)
+	last := stopStates[len(stopStates)-1]
+	assert.Equal(t, "Evaluation stopped", last["error"], "the run was cancelled here, so the stop answers stopped")
+	var ownFinal map[string]any
+	for _, body := range rec.posted() {
+		if datasetLen(body) > 0 {
+			ownFinal = body
+		}
+	}
+	require.NotNil(t, ownFinal, "the run posts its own final batch")
+	assert.Contains(t, timestampsOf(ownFinal), "stopped_at", "the run's own final batch records the stop")
 }

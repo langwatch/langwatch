@@ -8,8 +8,9 @@ Feature: A Studio evaluation run always closes
     the control plane in one batch. A run closes only when a batch carries
     finished_at or stopped_at.
 
-    # Bindings: services/nlpgo/app/engine/evaluation_run_closes_test.go and
-    # modules/workflow/contract/src/__tests__/workflow-run-permissions.unit.test.ts
+    # Bindings: services/nlpgo/app/engine/evaluation_run_closes_test.go,
+    # modules/workflow/contract/src/__tests__/workflow-run-permissions.unit.test.ts and
+    # modules/experiment/process/src/eventing/__tests__/experiment-run-state.projection.unit.test.ts
 
   @unit
   Scenario: A node that is not an evaluator never lands in the evaluations list
@@ -32,6 +33,12 @@ Feature: A Studio evaluation run always closes
     Then the engine posts a batch that stamps stopped_at for that run
     And the running evaluation is cancelled when the engine that receives the stop runs it
     And the Studio is told the evaluation stopped
+
+  @unit
+  Scenario: A stopped run stays stopped when a later finished batch arrives
+    Given a run whose completion stamped stopped_at
+    When a later batch for the same run carries only finished_at
+    Then the run still reads as stopped
 
   @unit
   Scenario: The stop event may post the closing batch
