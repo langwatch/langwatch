@@ -564,4 +564,30 @@ describe("HttpInstantEvalHostedDecisionsChannel", () => {
     expect(sends).toBe(3);
     expect(answered.verdicts).toEqual([{ questionId: "upset", probability: 0.81 }]);
   });
+
+  /** @scenario "The router's own Decisions leg never names a LangWatch model" */
+  it("sends nothing for a langwatch/ model, which would loop into the gateway's door", async () => {
+    let sends = 0;
+    agent
+      .get("https://api.openai.com")
+      .intercept({ path: "/v1/decisions", method: "POST" })
+      .reply(() => {
+        sends += 1;
+        return { statusCode: 200, data: JSON.stringify({ answers: [] }) };
+      })
+      .persist();
+    const channel = HttpInstantEvalHostedDecisionsChannel.create({
+      apiKey: "lw-decisions",
+      dispatcher: agent,
+    });
+
+    const judgement = await channel.classify({
+      text: "user: late",
+      questions: [QUESTION],
+      model: "langwatch/instant-preview",
+    });
+
+    expect(judgement.skippedReason).toBe("classifier_not_configured");
+    expect(sends).toBe(0);
+  });
 });
