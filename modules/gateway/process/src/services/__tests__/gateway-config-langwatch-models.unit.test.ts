@@ -108,9 +108,9 @@ function bareMaterialiser() {
     budgetDecisions: memoryGatewayService({ store: MemoryGatewayStore.create({}), projects })
       .service,
     modelProviders: createApiFixture<ModelProviderApi>({
-          getGatewayKeysEpoch: () => "",
-          privateEndpointBindingsForOrganization: async () => [],
-        }),
+      getGatewayKeysEpoch: () => "",
+      privateEndpointBindingsForOrganization: async () => [],
+    }),
     assembly: GatewayConfigAssemblyService.create({ repository, platformProviders, projects }),
   });
   return materialiser;
