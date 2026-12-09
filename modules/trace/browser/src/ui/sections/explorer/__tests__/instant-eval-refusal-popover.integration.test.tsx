@@ -355,12 +355,13 @@ describe("given an eval chip refused on a self-hosted install", () => {
       canManageOrganization = false,
       offersOwnModel = true,
       onClose = () => {},
-      organizationSlug,
+      organizationSlug = "acme",
     }: {
       canManageOrganization?: boolean;
       offersOwnModel?: boolean;
       onClose?: () => void;
-      organizationSlug?: string;
+      /** `null` renders the popover before the organization is known. */
+      organizationSlug?: string | null;
     } = {},
   ) {
     render(
@@ -372,7 +373,7 @@ describe("given an eval chip refused on a self-hosted install", () => {
         isEnabling={false}
         canManageOrganization={canManageOrganization}
         offersOwnModel={offersOwnModel}
-        organizationSlug={organizationSlug}
+        organizationSlug={organizationSlug ?? undefined}
       >
         <span>anchor</span>
       </InstantEvalRefusalPopover>,
@@ -498,7 +499,7 @@ describe("given an eval chip refused on a self-hosted install", () => {
       await userEvent.click(screen.getByRole("button", { name: "Copy link" }));
 
       expect(writeText).toHaveBeenCalledWith(
-        `${window.location.origin}${INSTANT_EVALS_SETUP_HREF}`,
+        `${window.location.origin}${INSTANT_EVALS_SETUP_HREF}&org=acme`,
       );
       expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
     });
@@ -516,6 +517,19 @@ describe("given an eval chip refused on a self-hosted install", () => {
       );
     });
 
+    /** @scenario "A member's copied link opens the choice in the member's organization" */
+    it("holds the link back until the member's organization is known", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+      renderRefusal("ask_operator", { organizationSlug: null });
+
+      const copyLink = screen.getByRole("button", { name: "Copy link" });
+      expect(copyLink).toBeDisabled();
+      await userEvent.click(copyLink);
+      expect(writeText).not.toHaveBeenCalled();
+      expect(screen.getByText("Getting the link ready.")).toBeInTheDocument();
+    });
+
     /** @scenario "A member whose browser can't copy is left the link to copy by hand" */
     it("keeps the link on screen and says to copy it by hand when the write is refused", async () => {
       const writeText = vi.fn().mockRejectedValue(new DOMException("denied", "NotAllowedError"));
@@ -527,7 +541,7 @@ describe("given an eval chip refused on a self-hosted install", () => {
       expect(await screen.findByText(/Select the link above/)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
       expect(screen.getByTestId("instant-eval-ask-admin-address")).toHaveTextContent(
-        `${window.location.origin}${INSTANT_EVALS_SETUP_HREF}`,
+        `${window.location.origin}${INSTANT_EVALS_SETUP_HREF}&org=acme`,
       );
     });
 
@@ -562,7 +576,9 @@ describe("given an eval chip refused on a self-hosted install", () => {
 
       await userEvent.click(screen.getByRole("button", { name: "Copy link" }));
 
-      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}${CONNECT_SETTINGS_HREF}`);
+      expect(writeText).toHaveBeenCalledWith(
+        `${window.location.origin}${CONNECT_SETTINGS_HREF}?org=acme`,
+      );
     });
   });
 

@@ -8,6 +8,7 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ModelProviderHostProvider } from "../../../model/model-provider-host.ts";
 import { FakeModelProviderHost, renderWithModelProviderHost } from "../../../testing.tsx";
 import { DefaultModelsSection } from "../default-models-section.tsx";
 import "@testing-library/jest-dom/vitest";
@@ -129,6 +130,21 @@ function renderSection({
       displayNames={displayNames}
     />,
     host,
+  );
+}
+
+/** The section under another host, for a rerender after the address changed. */
+function sectionUnder(host: FakeModelProviderHost) {
+  return (
+    <ModelProviderHostProvider value={host}>
+      <DefaultModelsSection
+        filter={{ kind: "all" }}
+        enabledProviderKeys={null}
+        noProvidersConfigured={false}
+        hierarchy={HIERARCHY}
+        displayNames={{}}
+      />
+    </ModelProviderHostProvider>
   );
 }
 
@@ -512,6 +528,33 @@ describe("given the page is opened on the Instant Evals setup address", () => {
 
       expect(host.drawerOpens).toEqual([]);
       expect(host.queryWrites).toEqual([]);
+    });
+
+    /** @scenario "The Instant Evals setup address waits for the organization it names" */
+    it("opens the named organization's config once the switch has dropped org", () => {
+      mockGetDefaultModels.mockReturnValue({ data: FAKE_PAYLOAD, isLoading: false });
+      const before = new FakeModelProviderHost({ query: { setup: "instant-evals", org: "beta" } });
+      const { rerender } = renderSection({ host: before });
+      const after = new FakeModelProviderHost({
+        query: { setup: "instant-evals" },
+        scope: {
+          organizationId: "org-2",
+          teamId: "team-1",
+          projectId: "proj-1",
+          projectSlug: "web-app",
+        },
+      });
+
+      rerender(sectionUnder(after));
+
+      expect(before.drawerOpens).toEqual([]);
+      expect(after.drawerOpens).toEqual([
+        {
+          drawer: "defaultModelOverride",
+          params: { editingId: "cfg_acme_org", focusRole: "INSTANT_EVALS" },
+          withoutQuery: ["setup"],
+        },
+      ]);
     });
   });
 

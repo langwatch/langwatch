@@ -151,6 +151,7 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       When the reader presses "Copy link"
       Then the copied address names the reader's organization
       And an admin who last worked in another organization lands on this organization's choice
+      And until the reader's organization is known, "Copy link" is disabled and says the link is being made ready
 
     @integration
     Scenario: A member whose browser can't copy is left the link to copy by hand

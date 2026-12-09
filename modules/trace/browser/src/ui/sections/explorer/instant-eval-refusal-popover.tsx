@@ -534,7 +534,8 @@ function TurnOnInstantEvals({
 }) {
   // An operator's choice leaves an admin nothing to press, so a member gets no link to send.
   const href = (copy.ownModel ?? copy.hosted).action?.href;
-  const adminHref = href && withOrganization({ href, organizationSlug });
+  const adminHref =
+    href && organizationSlug ? withOrganization({ href, organizationSlug }) : void 0;
   return (
     <VStack align="stretch" gap={3} data-testid="instant-eval-turn-on">
       <VStack align="stretch" gap={1}>
@@ -560,7 +561,7 @@ function TurnOnInstantEvals({
           testId="instant-eval-turn-on-own-model"
         />
       )}
-      {!canManageOrganization && adminHref && <AskAnAdmin href={adminHref} />}
+      {!canManageOrganization && href && <AskAnAdmin href={adminHref} />}
       <HStack gap={2}>
         <Text textStyle="xs">
           <RoutedLink href={copy.more.href} target="_blank" rel="noopener noreferrer">
@@ -585,9 +586,8 @@ function withOrganization({
   organizationSlug,
 }: {
   href: string;
-  organizationSlug: string | undefined;
+  organizationSlug: string;
 }): string {
-  if (!organizationSlug) return href;
   const separator = href.includes("?") ? "&" : "?";
   return `${href}${separator}org=${encodeURIComponent(organizationSlug)}`;
 }
@@ -596,11 +596,14 @@ function withOrganization({
  * What a member sees in place of the buttons: who can act, and a link to send them. Without
  * clipboard access the address stays on screen, selectable, with a line saying to copy it by hand.
  */
-function AskAnAdmin({ href }: { href: string }) {
+function AskAnAdmin({ href }: { href: string | undefined }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  const address = typeof window === "undefined" ? href : `${window.location.origin}${href}`;
+  // Undefined until the reader's organization is known: a link without it lands an admin in theirs.
+  const address =
+    href === undefined || typeof window === "undefined" ? href : `${window.location.origin}${href}`;
   const copy = async () => {
     try {
+      if (!address) return;
       if (!navigator.clipboard) throw new Error("clipboard unavailable");
       await navigator.clipboard.writeText(address);
       setCopyState("copied");
@@ -628,18 +631,23 @@ function AskAnAdmin({ href }: { href: string }) {
         >
           {address}
         </Text>
-        <Button size="xs" variant="outline" onClick={() => void copy()}>
+        <Button size="xs" variant="outline" disabled={!address} onClick={() => void copy()}>
           {copied ? <Check size={14} /> : <Copy size={14} />}
           {copied ? "Copied" : "Copy link"}
         </Button>
       </HStack>
       <Text textStyle="xs" color="fg.muted">
-        {copyState === "failed"
-          ? "Couldn't copy it. Select the link above and send it to an admin."
-          : "Send it to an admin so they can turn it on."}
+        {askAdminNote({ isReady: !!address, copyFailed: copyState === "failed" })}
       </Text>
     </VStack>
   );
+}
+
+/** The line under the link a member sends an admin. */
+function askAdminNote({ isReady, copyFailed }: { isReady: boolean; copyFailed: boolean }) {
+  if (!isReady) return "Getting the link ready.";
+  if (copyFailed) return "Couldn't copy it. Select the link above and send it to an admin.";
+  return "Send it to an admin so they can turn it on.";
 }
 
 /** The quiet link to Default models, where a project picks its own decision model. */
