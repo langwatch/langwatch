@@ -95019,7 +95019,7 @@ What holds for the hooks:
 - `org_id` is declared on the connect function, so LangWatch lists it with its default in the run dialog. The record schemas live in `test_world.py`, and setup applies them.
 - Record values arrive in the order the scenario sets them. Plain values arrive as keyword arguments in Python and as `params` in TypeScript. A turn does not receive the record values: it reads what it needs from `state`.
 - In Python, a hook's keyword arguments join the agent's parameters. Give `org_id` the same type and default on the agent and on each hook, or the SDK logs `parameters_invalid` and does not register the agent. Do not name a parameter `state`: it is a turn field.
-- A turn that returns a state (`langwatch.AgentReply(output, state=...)`, or `{ output, state }` in TypeScript) replaces the run's state, and teardown sees only the latest. A turn that creates records of its own carries the earlier state forward and adds its ids, so teardown deletes those too.
+- A turn that returns a state (`langwatch.AgentReply(output, state=...)`, or `{ output, state }` in TypeScript) replaces the run's state, and teardown sees only the latest. A turn that creates records of its own carries the earlier state forward and adds its ids, so teardown deletes those too. A turn that raises returns no state, so teardown never sees a record it made before the error: undo it in the turn before raising, or mark test records, such as with a `test-` prefix, so a cleanup script can find and delete them later.
 - When setup fails, LangWatch still calls teardown, with the state `None` (`null`), so `create_world` undoes its own partial work before it raises.
 - Restart the agent process after the change, and check with `langwatch agent get <agent-id> --format json` that `org_id` is listed under `parameters`.
 
@@ -95316,13 +95316,17 @@ For way C, show each drafted test before you write it to the codebase and run it
 A test suite holds no targets and no parameter values: both travel with each run. One suite serves every organisation, and each run names its organisation:
 
 ```bash
-langwatch test-suite run "<suite>" --target connected:support-agent@staging --param org_id=org_eu_test --wait
-langwatch test-suite run "<suite>" --target connected:support-agent@staging --param org_id=org_us_test --wait
+langwatch test-suite run "<suite>" --target connected:support-agent@staging --param org_id=org_eu_test
+langwatch test-suite run "<suite>" --target connected:support-agent@staging --param org_id=org_us_test
 ```
 
-For a connector, the target is the connector agent instead; `langwatch test-suite run --help` lists the target forms. A `--param` name that neither a scenario of the run nor the target's agent declares is refused with `scenario_parameter_unknown` before anything is scheduled. Each run records the values it used, so the results show which organisation it tested.
+Each command schedules the run and prints its link under **View:**. In an interactive session, hand the user that link and do not add `--wait`: the page shows the results as they arrive. A `--param` name that neither a scenario of the run nor the target's agent declares is refused with `scenario_parameter_unknown` before anything is scheduled. Each run records the values it used, so the results show which organisation it tested.
 
-In CI, run one matrix row per organisation:
+- **The environment.** A `@staging` target finds only an agent registered in `staging`. The agent registers in the first of `LANGWATCH_AGENT_ENVIRONMENT`, `APP_ENV`, `ENVIRONMENT` or `NODE_ENV` its process sets, and in `development` when none is set. Start the agent process with `LANGWATCH_AGENT_ENVIRONMENT=staging`.
+- **Ids made only of digits.** `--param` reads such a value as a number: `--param org_id=42` sends `42`. A TypeScript string parameter turns it back into text, but a Python `org_id: str` refuses it before setup runs. When organisation ids are digits only, declare `org_id: str | int` on the Python agent and on each hook, and pass `str(org_id)` on.
+- **A Scenario Connector cannot be run from the CLI.** `--target` takes only `prompt`, `http`, `code`, `workflow` and `connected` targets. Start a connector's runs on the platform: open the suite, press **Run suite**, choose the connector as the agent and set `org_id` in the run dialog, once per organisation. Runs per organisation from the CLI or CI need the SDK-connected agent (way A), or scenarios in code (way C).
+
+In CI, run one matrix row per organisation, with `--wait` so a failed run fails the job:
 
 ```yaml
 jobs:
@@ -95343,10 +95347,10 @@ jobs:
           LANGWATCH_API_KEY: ${{ secrets.LANGWATCH_API_KEY }}
 ```
 
-- The agent process behind `connected:support-agent@staging` has to be online for the whole run, or the run is refused with `agent_offline`. When each region has its own deployment, put the target in the matrix too (`connected:support-agent@staging-eu`).
+- The agent process behind `connected:support-agent@staging`, started with `LANGWATCH_AGENT_ENVIRONMENT=staging`, has to be online for the whole run, or the run is refused with `agent_offline`. When each region has its own deployment, put the target in the matrix too (`connected:support-agent@staging-eu`, from a process started with `LANGWATCH_AGENT_ENVIRONMENT=staging-eu`).
 - `--wait` exits non-zero when any run did not pass, and a **Not scored** run counts as not passed.
 - When slow data is seeded by a script, run it as a step before the run, with the same `org_id`. It skips what exists, so it costs little after the first time.
-- For way C, the matrix sets `ORG_ID` and runs `pytest` instead.
+- For way C, the step runs `pytest` instead, and maps the matrix value in its `env` as `ORG_ID: ${{ matrix.org_id }}`. Without it, every row tests `org_sandbox`.
 
 ## Common Mistakes
 
