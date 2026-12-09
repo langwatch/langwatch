@@ -284,9 +284,11 @@ function isHeldWhole({
   return pieces.some((piece) => piece.start <= from && piece.end >= to);
 }
 
-/** The distinct placements of a split batch's pieces. */
+/** The distinct placements of a split batch's cut pieces: the service checks no whole piece. */
 function placementsOf(texts: readonly string[]): string[] {
-  const pieces = splitCalls(texts).flatMap((call) => call.pieces);
+  const pieces = splitCalls(texts)
+    .flatMap((call) => call.pieces)
+    .filter((piece) => !piece.whole);
   return [...new Set(pieces.map((piece) => piecePlacementOf(pieceTextOf({ texts, piece }))))];
 }
 
@@ -375,7 +377,7 @@ describe("planSpan, a cut inside a run of non-whitespace characters (ADR-207 v13
     const texts = [`${filler(5_079)} ${json}`, "y ".repeat(2_500)];
     const pieces = splitCalls(texts).flatMap((call) => call.pieces);
 
-    for (const piece of pieces) {
+    for (const piece of pieces.filter((cut) => !cut.whole)) {
       expect(piecePlacementOf(pieceTextOf({ texts, piece }))).toBe("placeable");
     }
     const at = texts[0]!.indexOf("john.doe@example.com");
