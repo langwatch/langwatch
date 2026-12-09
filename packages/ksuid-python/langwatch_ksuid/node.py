@@ -162,6 +162,8 @@ class Node:
 
             # Convert MAC address to bytes
             mac_bytes = bytes.fromhex(mac_address.replace(":", ""))
+            if len(mac_bytes) != 6:
+                return None
 
             # Create 8-byte buffer
             buf = bytearray(8)
@@ -221,7 +223,8 @@ class Node:
                 if os.path.exists(addr_file):
                     with open(addr_file) as f:
                         mac = f.read().strip()
-                        if mac and mac != "00:00:00:00:00:00":
+                        # Tunnel interfaces (sit0, gre0) have shorter addresses
+                        if len(mac.split(":")) == 6 and mac != "00:00:00:00:00:00":
                             return mac
 
             return None
