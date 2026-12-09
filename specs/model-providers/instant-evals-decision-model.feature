@@ -579,6 +579,13 @@ Feature: Instant Evals decision model column in Default models
     And "setup=instant-evals" leaves the address, so a reload does not open the picker again
 
   @integration
+  Scenario: The Instant Evals setup address waits for the organization it names
+    Given I open Settings > Model Providers with "setup=instant-evals" and "org=<slug>" in the address
+    When the page loads before the organization switch has happened
+    Then no drawer opens and "setup=instant-evals" stays in the address
+    And once the named organization is selected, its Default models drawer opens
+
+  @integration
   Scenario: The Instant Evals setup address never replaces a drawer the address already opens
     Given I open Settings > Model Providers with "setup=instant-evals" and a provider form in the address
     When the page loads

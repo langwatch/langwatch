@@ -501,6 +501,20 @@ describe("given the page is opened on the Instant Evals setup address", () => {
     });
   });
 
+  describe("when the address still names an organization to switch to", () => {
+    /** @scenario "The Instant Evals setup address waits for the organization it names" */
+    it("opens nothing and keeps the setup key until the switch has happened", () => {
+      mockGetDefaultModels.mockReturnValue({ data: FAKE_PAYLOAD, isLoading: false });
+      const host = new FakeModelProviderHost({
+        query: { setup: "instant-evals", org: "acme" },
+      });
+      renderSection({ host });
+
+      expect(host.drawerOpens).toEqual([]);
+      expect(host.queryWrites).toEqual([]);
+    });
+  });
+
   describe("when the address has no setup query", () => {
     it("opens no drawer", () => {
       mockGetDefaultModels.mockReturnValue({ data: FAKE_PAYLOAD, isLoading: false });

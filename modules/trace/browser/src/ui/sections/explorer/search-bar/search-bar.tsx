@@ -393,6 +393,7 @@ export const SearchBar: React.FC = () => {
         isEnabling={instantEval.isEnabling}
         viaConnect={instantEvalAccess.viaConnect}
         canManageOrganization={canManageOrganization}
+        organizationSlug={organization?.slug}
         offersOwnModel={offersOwnModel}
         canPickDecisionModel={canPickDecisionModel}
         decisionModels={decisionModels}

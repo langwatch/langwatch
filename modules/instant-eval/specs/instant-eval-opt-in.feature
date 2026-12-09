@@ -145,6 +145,14 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       And "Copy link" copies the address of Model providers with the Instant Evals picker open
 
     @integration
+    Scenario: A member's copied link opens the choice in the member's organization
+      Given an eval chip refused on a self-hosted install without hosted judging
+      And the reader may not manage the organization
+      When the reader presses "Copy link"
+      Then the copied address names the reader's organization
+      And an admin who last worked in another organization lands on this organization's choice
+
+    @integration
     Scenario: A member whose browser can't copy is left the link to copy by hand
       Given an eval chip refused on a self-hosted install without hosted judging
       And the reader may not manage the organization

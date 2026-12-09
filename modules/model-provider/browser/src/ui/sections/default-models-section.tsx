@@ -65,6 +65,9 @@ const INSTANT_EVALS_SETUP_QUERY = { key: "setup", value: "instant-evals" } as co
 /** The query key a drawer opened by address is named in. */
 const DRAWER_ADDRESS_KEY = "drawer.open";
 
+/** The one-shot organization switch the app applies, then removes, on arrival. */
+const ORGANIZATION_SWITCH_KEY = "org";
+
 /** A saved default as the browser holds one: its instants are ISO strings. */
 type ConfigRow = WireOf<ModelDefaultConfigSnapshot>;
 
@@ -148,8 +151,10 @@ export function DefaultModelsSection({
   const setupConfigs = dataQuery.data?.configs;
   useEffect(() => {
     if (!isInstantEvalsSetup || openedSetupRef.current || !setupConfigs || !organizationId) return;
-    openedSetupRef.current = true;
     const query = host.route().query;
+    // A copied link names its organization; the app selects it and drops `org` first.
+    if (query[ORGANIZATION_SWITCH_KEY]) return;
+    openedSetupRef.current = true;
     if (query[DRAWER_ADDRESS_KEY]) {
       host.setQuery({ ...query, [INSTANT_EVALS_SETUP_QUERY.key]: undefined }, { replace: true });
       return;

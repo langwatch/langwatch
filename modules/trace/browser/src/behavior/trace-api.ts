@@ -576,6 +576,7 @@ export type TraceApiMap = {
         input: Record<string, never>;
         output: {
           id: string;
+          slug: string;
           presenceEnabled: boolean;
           teams: {
             id: string;

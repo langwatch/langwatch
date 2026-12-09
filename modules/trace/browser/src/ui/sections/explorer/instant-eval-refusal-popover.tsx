@@ -107,6 +107,8 @@ interface InstantEvalRefusalPopoverProps {
   onPickDecisionModel?: (model: string) => void;
   /** The model being saved, if any. */
   pickingDecisionModel?: string | null;
+  /** The reader's organization, named in the link a member copies for an admin. */
+  organizationSlug?: string;
   children: React.ReactElement;
 }
 
@@ -324,6 +326,7 @@ export function InstantEvalRefusalPopover({
   decisionModels,
   onPickDecisionModel,
   pickingDecisionModel = null,
+  organizationSlug,
   children,
 }: InstantEvalRefusalPopoverProps) {
   const refusalCopy = refusal
@@ -339,6 +342,7 @@ export function InstantEvalRefusalPopover({
     <TurnOnInstantEvals
       copy={turnOnCopy}
       canManageOrganization={canManageOrganization}
+      organizationSlug={organizationSlug}
       onDismiss={onClose}
     />
   ) : null;
@@ -520,14 +524,17 @@ function TurnOnOption({
 function TurnOnInstantEvals({
   copy,
   canManageOrganization,
+  organizationSlug,
   onDismiss,
 }: {
   copy: InstantEvalTurnOnCopy;
   canManageOrganization: boolean;
+  organizationSlug: string | undefined;
   onDismiss: () => void;
 }) {
   // An operator's choice leaves an admin nothing to press, so a member gets no link to send.
-  const adminHref = (copy.ownModel ?? copy.hosted).action?.href;
+  const href = (copy.ownModel ?? copy.hosted).action?.href;
+  const adminHref = href && withOrganization({ href, organizationSlug });
   return (
     <VStack align="stretch" gap={3} data-testid="instant-eval-turn-on">
       <VStack align="stretch" gap={1}>
@@ -567,6 +574,22 @@ function TurnOnInstantEvals({
       </HStack>
     </VStack>
   );
+}
+
+/**
+ * A settings address naming the organization as `?org=`, which the app selects on arrival, so an
+ * admin who last worked in another organization lands on this one.
+ */
+function withOrganization({
+  href,
+  organizationSlug,
+}: {
+  href: string;
+  organizationSlug: string | undefined;
+}): string {
+  if (!organizationSlug) return href;
+  const separator = href.includes("?") ? "&" : "?";
+  return `${href}${separator}org=${encodeURIComponent(organizationSlug)}`;
 }
 
 /**

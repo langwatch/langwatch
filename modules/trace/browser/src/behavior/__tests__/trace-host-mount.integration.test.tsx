@@ -15,6 +15,7 @@ const { getScopeGraph, hasFirstMessage, reading, row, lentLangy, feedback } = vi
   const graph = () => [
     {
       id: "org_1",
+      slug: "acme",
       presenceEnabled: organizationRow.presenceEnabled,
       teams: [{ id: "team_1", projects: [{ id: "proj_agent", ...projectRow }] }],
     },
@@ -84,6 +85,7 @@ function ProjectReading() {
       <output aria-label="organization presence">
         {String(host.organization()?.presenceEnabled)}
       </output>
+      <output aria-label="organization slug">{String(host.organization()?.slug)}</output>
     </>
   );
 }
@@ -168,6 +170,15 @@ describe("TraceHostMount", () => {
 
       expect(screen.getByLabelText("organization presence")).toHaveTextContent("false");
       expect(screen.getByLabelText("project presence")).toHaveTextContent("false");
+    });
+  });
+
+  describe("when the scope graph names the project's organization", () => {
+    /** @scenario "A member's copied link opens the choice in the member's organization" */
+    it("hands the explorer the organization's slug", () => {
+      renderMount();
+
+      expect(screen.getByLabelText("organization slug")).toHaveTextContent("acme");
     });
   });
 
