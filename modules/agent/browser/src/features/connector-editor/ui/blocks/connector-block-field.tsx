@@ -147,14 +147,32 @@ function BlockPreview({
           onClick={() => setShowBelow(true)}
         />
       )}
+      {isExpanded && (
+        <Button
+          variant="ghost"
+          size="2xs"
+          width="full"
+          justifyContent="flex-start"
+          color="fg.muted"
+          fontWeight="normal"
+          aria-label={`Show fewer lines in ${kind} code`}
+          onClick={() => {
+            setShowAbove(false);
+            setShowBelow(false);
+          }}
+        >
+          <ChevronUp size={12} />
+          Show fewer lines
+        </Button>
+      )}
     </Box>
   );
 }
 
 /**
- * One block on one header row: its step, name and purpose, with Edit and a collapse chevron. Every
- * block is always there. Call opens by default; Setup and Teardown open only once they hold more
- * than their pass-through starter. Any block opens on an error.
+ * One block on one header row: step, name and purpose, with Edit and a collapse chevron. Call opens
+ * by default; Setup and Teardown open once they hold more than their starter. A block opens when an
+ * error first appears on it; after that the reader's toggle wins.
  */
 export function ConnectorBlockField({
   kind,
@@ -165,9 +183,13 @@ export function ConnectorBlockField({
 }: ConnectorBlockFieldProps) {
   // Unset until the reader opens or closes the block, so a block seeded or written after mount
   // still opens; once set, the reader's choice outlives edits to the code.
-  const [openChoice, setOpenChoice] = useState<boolean | undefined>(undefined);
-  const isOpen =
-    Boolean(error) || (openChoice ?? (kind === "call" || !isUntouchedBlock({ kind, code })));
+  const [openChoice, setOpenChoice] = useState<boolean | undefined>(error ? true : undefined);
+  const [hadError, setHadError] = useState(Boolean(error));
+  if (Boolean(error) !== hadError) {
+    setHadError(Boolean(error));
+    if (error) setOpenChoice(true);
+  }
+  const isOpen = openChoice ?? (kind === "call" || !isUntouchedBlock({ kind, code }));
   const title = BLOCK_TITLE_BY_KIND[kind];
 
   return (
@@ -179,11 +201,15 @@ export function ConnectorBlockField({
       <HStack gap={3} justify="space-between">
         <BlockHeading kind={kind} />
         <HStack gap={1} flexShrink={0}>
-          <Button size="xs" variant="outline" aria-label={`Edit ${kind} code`} onClick={onEdit}>
+          <Button size="xs" variant="outline" aria-label={`Edit ${title}`} onClick={onEdit}>
             Edit
           </Button>
           <Collapsible.Trigger asChild>
-            <IconButton size="xs" variant="ghost" aria-label={`${title} code`}>
+            <IconButton
+              size="xs"
+              variant="outline"
+              aria-label={isOpen ? `Collapse ${title}` : `Expand ${title}`}
+            >
               {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
             </IconButton>
           </Collapsible.Trigger>
@@ -193,9 +219,25 @@ export function ConnectorBlockField({
         <VStack align="stretch" gap={2} paddingTop={2} paddingStart={5}>
           <BlockPreview key={code} kind={kind} code={code} errorLine={errorLine} onEdit={onEdit} />
           {error && (
-            <Text fontSize="sm" color="fg.error" role="alert">
-              {error}
-            </Text>
+            <HStack
+              gap={2}
+              align="start"
+              justify="space-between"
+              data-testid={`connector-block-error-${kind}`}
+            >
+              <Text fontSize="sm" color="fg.error" role="alert" flex={1} minWidth={0}>
+                {error}
+              </Text>
+              <Button
+                size="xs"
+                variant="outline"
+                flexShrink={0}
+                aria-label={`Fix ${title} in editor`}
+                onClick={onEdit}
+              >
+                Fix in editor
+              </Button>
+            </HStack>
           )}
         </VStack>
       </Collapsible.Content>

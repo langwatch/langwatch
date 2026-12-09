@@ -49,35 +49,74 @@ Every block receives its inputs in the `input` dict. The table shows which block
 The editor starts each block with this code:
 
 ```python
-# Call
+# No imports needed for Any, Literal, Optional, TypedDict (typing)
+# or BaseModel, Field (pydantic).
+
+
+class Message(TypedDict):
+    role: str
+    content: Any
+
+
+class CallInput(TypedDict):
+    message: str  # the user's message this turn
+    # the whole conversation, this message included
+    history: list[Message]
+    state: dict  # the run's state
+    params: dict  # the run's parameter values
+    # the scenario's conversation id, the same for every block
+    threadId: str
+    # send it so a retried turn is not applied twice
+    idempotencyKey: str
+
+
 class Code:
-    def __call__(self, input: dict):
-        # input["message"]: the user's message this turn
-        # input["history"]: the whole conversation, this message included, each {"role": ..., "content": ...}
-        # input["state"]: the run's state
-        # input["threadId"]: the scenario's conversation id, the same for every block of the run
-        # input["idempotencyKey"]: send it so a retried turn is not applied twice
+    def __call__(self, input: CallInput):
         # A secret this agent names reads as secrets.NAME
-        # Also return "state" to replace the run's state for later turns, teardown and the judge.
+        # Also return "state" to replace the run's state for later
+        # turns, teardown and the judge.
         return {"reply": f"You said: {input['message']}"}
 ```
 
 ```python
-# Setup
+# No imports needed for Any, Literal, Optional, TypedDict (typing)
+# or BaseModel, Field (pydantic).
+
+
+class SetupInput(TypedDict):
+    params: dict  # the run's parameter values
+    # the scenario's conversation id, the same for every block
+    threadId: str
+    idempotencyKey: str
+
+
 class Code:
-    def __call__(self, input: dict):
-        # Make the test data this run needs, for example an account in your API.
-        # input["params"]: the run's parameters. A fixture field the scenario left out holds its
-        # schema default, or is absent: generate it (e.g. a unique email).
-        # Return the state the call and teardown blocks get, and optional run-scoped secrets.
-        return {"state": {"accountId": "acc_1"}}
+    def __call__(self, input: SetupInput):
+        # Runs once before the run. Make the test data it needs, for
+        # example an account in your API, and return it as state:
+        # {"state": {"accountId": ...}}. Call and teardown get that
+        # state.
+        # Run parameters are typed, defaulted arguments after input,
+        # e.g. tier: Literal["free", "gold"] = "free".
+        return {"state": {}}
 ```
 
 ```python
-# Teardown
+# No imports needed for Any, Literal, Optional, TypedDict (typing)
+# or BaseModel, Field (pydantic).
+
+
+class TeardownInput(TypedDict):
+    state: dict  # the run's state: setup's, or a call's update
+    params: dict  # the run's parameter values
+    # the scenario's conversation id, the same for every block
+    threadId: str
+    idempotencyKey: str
+
+
 class Code:
-    def __call__(self, input: dict):
-        # Remove what setup made; input["state"] is the run's state (setup's, or a call's update).
+    def __call__(self, input: TeardownInput):
+        # Runs once after the run. Remove what setup made.
         return {}
 ```
 

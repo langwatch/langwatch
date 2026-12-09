@@ -248,7 +248,7 @@ class TestDeriveConnectorSchema:
 
         assert derived["inputSchema"]["properties"]["tier"]["default"] == "free"
 
-    # @scenario "A legacy connector keeps its declared parameters"
+    # @scenario "A connector whose blocks take only input declares no inputs"
     def test_an_untyped_connector_derives_an_empty_schema(self):
         derived = derive_connector_schema(
             [{"kind": "call", "code": UNTYPED}, {"kind": "setup", "code": UNTYPED}]

@@ -7,7 +7,8 @@ import type { PythonField } from "../../../model/workflow/code/python-provider.s
 
 export type ConnectorBlockKind = "setup" | "call" | "teardown";
 
-export const CALL_STARTER = `# No imports needed for Any, Literal, Optional, TypedDict (typing) or BaseModel, Field (pydantic).
+export const CALL_STARTER = `# No imports needed for Any, Literal, Optional, TypedDict (typing)
+# or BaseModel, Field (pydantic).
 
 
 class Message(TypedDict):
@@ -17,44 +18,55 @@ class Message(TypedDict):
 
 class CallInput(TypedDict):
     message: str  # the user's message this turn
-    history: list[Message]  # the whole conversation, this message included
+    # the whole conversation, this message included
+    history: list[Message]
     state: dict  # the run's state
     params: dict  # the run's parameter values
-    threadId: str  # the scenario's conversation id, the same for every block of the run
-    idempotencyKey: str  # send it so a retried turn is not applied twice
+    # the scenario's conversation id, the same for every block
+    threadId: str
+    # send it so a retried turn is not applied twice
+    idempotencyKey: str
 
 
 class Code:
     def __call__(self, input: CallInput):
         # A secret this agent names reads as secrets.NAME
-        # Also return "state" to replace the run's state for later turns, teardown and the judge.
+        # Also return "state" to replace the run's state for later
+        # turns, teardown and the judge.
         return {"reply": f"You said: {input['message']}"}
 `;
 
-export const SETUP_STARTER = `# No imports needed for Any, Literal, Optional, TypedDict (typing) or BaseModel, Field (pydantic).
+export const SETUP_STARTER = `# No imports needed for Any, Literal, Optional, TypedDict (typing)
+# or BaseModel, Field (pydantic).
 
 
 class SetupInput(TypedDict):
     params: dict  # the run's parameter values
-    threadId: str  # the scenario's conversation id, the same for every block of the run
+    # the scenario's conversation id, the same for every block
+    threadId: str
     idempotencyKey: str
 
 
 class Code:
     def __call__(self, input: SetupInput):
-        # Runs once before the run. Make the test data it needs, for example an account in your API,
-        # and return it as state: {"state": {"accountId": ...}}. Call and teardown get that state.
-        # Run parameters are typed, defaulted arguments after input, e.g. tier: Literal["free", "gold"] = "free".
+        # Runs once before the run. Make the test data it needs, for
+        # example an account in your API, and return it as state:
+        # {"state": {"accountId": ...}}. Call and teardown get that
+        # state.
+        # Run parameters are typed, defaulted arguments after input,
+        # e.g. tier: Literal["free", "gold"] = "free".
         return {"state": {}}
 `;
 
-export const TEARDOWN_STARTER = `# No imports needed for Any, Literal, Optional, TypedDict (typing) or BaseModel, Field (pydantic).
+export const TEARDOWN_STARTER = `# No imports needed for Any, Literal, Optional, TypedDict (typing)
+# or BaseModel, Field (pydantic).
 
 
 class TeardownInput(TypedDict):
     state: dict  # the run's state: setup's, or a call's update
     params: dict  # the run's parameter values
-    threadId: str  # the scenario's conversation id, the same for every block of the run
+    # the scenario's conversation id, the same for every block
+    threadId: str
     idempotencyKey: str
 
 

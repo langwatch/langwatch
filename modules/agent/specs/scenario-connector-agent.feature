@@ -161,6 +161,7 @@ Feature: Scenario Connector agent
       Then those lines appear in place above the snippet and that row is gone
       And the row below is still there until it is clicked too
       And a block that fits its preview shows neither row
+      And an expanded preview shows a "Show fewer lines" row that folds it back to the trimmed window
       And editing the block's code folds the preview back to its trimmed window
 
     @integration
@@ -197,20 +198,27 @@ Feature: Scenario Connector agent
       And nothing in the section can be edited
 
     @integration
-    Scenario: A code error shows above the parameters naming the block and line
+    Scenario: A code error shows at the block it names, with its line
       Given a saved typed connector whose parameters were read from its code
       When a user edits the call block to code with a syntax error on line 3 and closes the code editor
-      Then an error above the parameters names the call block and line 3, with a "Fix in editor" action
-      And it says the last parameters read are shown
+      Then the call block shows an error naming line 3, with a "Fix in editor" action
       And the call block's preview shows line 3 highlighted
+      And the Parameters section says only that the last parameters read are shown
       And the parameters read last are still listed
+
+    @integration
+    Scenario: A block's error opens it once, then the reader's toggle wins
+      Given a collapsed block
+      When a code error appears on it
+      Then the block opens
+      And the reader can collapse it again while the error stays
 
     @integration
     Scenario: A code error with no earlier parameters says only the error
       Given a user writing a new connector whose blocks have declared no parameters yet
       When they close the code editor on a block with a code error
-      Then an error above the parameters names the block and line, with a "Fix in editor" action
-      And it does not say that the last parameters read are shown
+      Then the block shows an error naming its line, with a "Fix in editor" action
+      And the Parameters section does not say that the last parameters read are shown
       And the section does not say there are no parameters yet
 
     @unit

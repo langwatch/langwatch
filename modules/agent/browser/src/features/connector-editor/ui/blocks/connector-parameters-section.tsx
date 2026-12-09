@@ -1,12 +1,4 @@
-import {
-  Box,
-  Button,
-  Code,
-  HStack,
-  Spinner,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { Box, Code, HStack, Spinner, Text, VStack } from "@langwatch/design-system/primitives";
 import { AlertCircle } from "lucide-react";
 
 import { InputSchemaParameters } from "../../../../ui/blocks/input-schema-parameters.tsx";
@@ -17,7 +9,6 @@ import {
   type ConnectorParametersIssue,
   type ConnectorParametersView,
 } from "../../model/connector-parameters.ts";
-import type { ConnectorBlockKind } from "../../model/connector-starters.ts";
 
 const DECLARE_EXAMPLE = 'def __call__(self, input: dict, tier: Literal["free", "gold"] = "free")';
 
@@ -28,12 +19,9 @@ const DECLARE_EXAMPLE = 'def __call__(self, input: dict, tier: Literal["free", "
 export function ConnectorParametersSection({
   view,
   isDeriving,
-  onEdit,
 }: {
   view: ConnectorParametersView;
   isDeriving: boolean;
-  /** Opens a block's code editor, for the block an error names. */
-  onEdit: (kind: ConnectorBlockKind) => void;
 }) {
   return (
     <VStack
@@ -46,7 +34,7 @@ export function ConnectorParametersSection({
         title="Parameters"
         hint="Defaults come from your code; override per scenario."
       />
-      {view.issue && <IssueLine issue={view.issue} onEdit={onEdit} />}
+      {view.issue && <IssueNote issue={view.issue} hasSchema={view.schema !== undefined} />}
       {isDeriving && (
         <HStack gap={2} color="fg.muted">
           <Spinner size="xs" />
@@ -62,14 +50,18 @@ export function ConnectorParametersSection({
   );
 }
 
-function IssueLine({
-  issue,
-  onEdit,
-}: {
-  issue: ConnectorParametersIssue;
-  onEdit: (kind: ConnectorBlockKind) => void;
-}) {
-  const { block } = issue;
+/**
+ * An error tied to no block reads here in full. A block's own error shows at that block, so the
+ * section only says the table is the last one read.
+ */
+function IssueNote({ issue, hasSchema }: { issue: ConnectorParametersIssue; hasSchema: boolean }) {
+  if (issue.block) {
+    return hasSchema && issue.whenShown ? (
+      <Text fontSize="xs" color="fg.muted" data-testid="connector-parameters-stale">
+        {issue.whenShown}
+      </Text>
+    ) : null;
+  }
   return (
     <HStack
       gap={2}
@@ -84,17 +76,6 @@ function IssueLine({
       <Text fontSize="sm" flex={1} minWidth={0}>
         {issue.text}
       </Text>
-      {block && (
-        <Button
-          size="xs"
-          variant="outline"
-          flexShrink={0}
-          aria-label={`Fix ${block} in editor`}
-          onClick={() => onEdit(block)}
-        >
-          Fix in editor
-        </Button>
-      )}
     </HStack>
   );
 }

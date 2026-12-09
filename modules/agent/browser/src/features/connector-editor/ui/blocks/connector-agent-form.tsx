@@ -77,18 +77,14 @@ export function ConnectorAgentForm({
             key={kind}
             kind={kind}
             code={codeOf(kind)}
-            error={errors[kind]}
+            error={errors[kind] ?? blockIssueText({ parameters, kind })}
             errorLine={parameters.issue?.block === kind ? parameters.issue.line : undefined}
             onEdit={() => setEditing(kind)}
           />
         ))}
       </FormSection>
 
-      <ConnectorParametersSection
-        view={parameters}
-        isDeriving={isDerivingParameters}
-        onEdit={setEditing}
-      />
+      <ConnectorParametersSection view={parameters} isDeriving={isDerivingParameters} />
 
       <FormSection title="Run settings">
         <ConnectorSecretsField
@@ -124,10 +120,22 @@ export function ConnectorAgentForm({
         outputs={editing ? BLOCK_OUTPUTS_BY_KIND[editing] : NO_OUTPUTS}
         secretNames={form.secretNames}
         renderModal={CodeEditorModalHost}
+        title={`${editing ?? "call"}.py`}
         {...(projectId ? { projectId } : {})}
       />
     </VStack>
   );
+}
+
+/** A derive's code error, worded for the block it names. */
+function blockIssueText({
+  parameters,
+  kind,
+}: {
+  parameters: ConnectorParametersView;
+  kind: ConnectorBlockKind;
+}) {
+  return parameters.issue?.block === kind ? parameters.issue.blockText : undefined;
 }
 
 function FormSection({ title, children }: { title: string; children: ReactNode }) {

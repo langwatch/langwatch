@@ -2,6 +2,7 @@
  * The Scenario Connector agent's config as the agent module reads it (ADR-194).
  * @vitest-environment node
  * @see modules/agent/specs/scenario-connector-agent.feature
+ * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 import { describe, expect, it } from "vitest";
 

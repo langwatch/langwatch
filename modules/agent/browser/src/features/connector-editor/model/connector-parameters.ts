@@ -37,6 +37,8 @@ export type ConnectorParametersIssue = {
   whenShown?: string;
   block?: ConnectorBlockKind;
   line?: number;
+  /** The error as the named block's own alert words it. */
+  blockText?: string;
 };
 
 export type ConnectorParametersView = {
@@ -136,15 +138,20 @@ export function connectorParametersView({
   };
 }
 
-/** The issue as shown: its closing sentence only when there are last parameters beneath it. */
+/**
+ * The issue as shown: its closing sentence only when there are last parameters beneath it.
+ * A block's issue keeps the sentence apart, for the Parameters note; the block shows its own text.
+ */
 function settled({
-  issue: { whenShown, ...issue },
+  issue,
   parametersShown,
 }: {
   issue: ConnectorParametersIssue;
   parametersShown: boolean;
 }): ConnectorParametersIssue {
-  return whenShown && parametersShown ? { ...issue, text: `${issue.text} ${whenShown}` } : issue;
+  const { whenShown, ...rest } = issue;
+  if (!whenShown || !parametersShown) return rest;
+  return issue.block ? issue : { ...rest, text: `${issue.text} ${whenShown}` };
 }
 
 /** Why a derive kept the schema before it, naming the block and line of a code error. */
@@ -169,6 +176,7 @@ export function issueOf(issue: ConnectorInputSchemaIssue): ConnectorParametersIs
         text: `${where}: ${message}`,
         whenShown,
         block: issue.block,
+        blockText: `${issue.line ? `Line ${issue.line}: ` : ""}${message}`,
         ...(issue.line ? { line: issue.line } : {}),
       };
     }

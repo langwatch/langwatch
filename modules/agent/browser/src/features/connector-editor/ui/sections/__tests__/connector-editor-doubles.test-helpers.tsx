@@ -99,14 +99,17 @@ export const codeEditorDouble = {
     code,
     setCode,
     onClose,
+    title,
   }: {
     open: boolean;
+    title?: string;
     code: string;
     setCode: (code: string) => void;
     onClose: () => void;
   }) =>
     open ? (
       <div>
+        <span data-testid="code-editor-title">{title}</span>
         <textarea
           aria-label="Block code"
           value={code}

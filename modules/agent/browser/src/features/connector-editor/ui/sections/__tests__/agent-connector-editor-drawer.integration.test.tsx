@@ -49,10 +49,13 @@ const TEARDOWN_CODE = "class Code:\n    def __call__(self, input: dict):\n      
 const CALL_CODE =
   'class Code:\n    def __call__(self, input: dict):\n        return {"reply": "hi"}\n';
 
+const TITLE_BY_KIND = { setup: "Setup", call: "Call", teardown: "Teardown" } as const;
+
 /** Opens a block's code editor, replaces its code and closes the editor again. */
 function writeBlock(kind: "setup" | "call" | "teardown", code: string) {
   const block = screen.getByTestId(`connector-block-${kind}`);
-  fireEvent.click(within(block).getByRole("button", { name: `Edit ${kind} code` }));
+  fireEvent.click(within(block).getByRole("button", { name: `Edit ${TITLE_BY_KIND[kind]}` }));
+  expect(screen.getByTestId("code-editor-title")).toHaveTextContent(`${kind}.py`);
   fireEvent.change(screen.getByRole("textbox", { name: "Block code" }), {
     target: { value: code },
   });
@@ -244,11 +247,11 @@ describe("AgentConnectorEditorDrawer", () => {
       const setup = within(screen.getByTestId("connector-block-setup"));
       const call = within(screen.getByTestId("connector-block-call"));
       const teardown = within(screen.getByTestId("connector-block-teardown"));
-      const callTrigger = call.getByRole("button", { name: "Call code" });
-      const teardownTrigger = teardown.getByRole("button", { name: "Teardown code" });
+      const callTrigger = call.getByRole("button", { name: "Collapse Call" });
+      const teardownTrigger = teardown.getByRole("button", { name: "Expand Teardown" });
       expect(setup.getByText("1")).toBeVisible();
       expect(setup.getByText("Creates test data before the run")).toBeVisible();
-      expect(setup.getByRole("button", { name: "Edit setup code" })).toHaveTextContent("Edit");
+      expect(setup.getByRole("button", { name: "Edit Setup" })).toHaveTextContent("Edit");
       expect(setup.getByText(/# make the account/)).toBeVisible();
       expect(call.getByText("Sends each message to your agent")).toBeVisible();
       expect(callTrigger).toHaveAttribute("aria-expanded", "true");
@@ -271,7 +274,7 @@ describe("AgentConnectorEditorDrawer", () => {
 
       const teardown = within(screen.getByTestId("connector-block-teardown"));
       expect(teardown.getByText("Cleans up after the run")).toBeInTheDocument();
-      expect(teardown.getByRole("button", { name: "Edit teardown code" })).toBeInTheDocument();
+      expect(teardown.getByRole("button", { name: "Edit Teardown" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Add / })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
       expect(teardown.getByText(/Remove what setup made/)).toBeInTheDocument();
@@ -312,7 +315,12 @@ describe("AgentConnectorEditorDrawer", () => {
 
       await user.click(callBlock().getByRole("button", { name: /Show 4 more lines/ }));
       expect(callBlock().getByText(/step_8/)).toBeInTheDocument();
-      expect(callBlock().queryByRole("button", { name: /Show / })).not.toBeInTheDocument();
+      expect(callBlock().queryByRole("button", { name: /Show \d+/ })).not.toBeInTheDocument();
+
+      await user.click(callBlock().getByRole("button", { name: "Show fewer lines in call code" }));
+      expect(callBlock().queryByText(/import os/)).not.toBeInTheDocument();
+      expect(callBlock().getByRole("button", { name: /Show 4 lines above/ })).toBeInTheDocument();
+      expect(callBlock().queryByRole("button", { name: /Show fewer/ })).not.toBeInTheDocument();
     });
 
     /** @scenario "A trimmed preview says how many lines are hidden and expands in place" */
@@ -398,8 +406,8 @@ describe("AgentConnectorEditorDrawer", () => {
       },
     };
 
-    /** @scenario "A code error shows above the parameters naming the block and line" */
-    it("warns above the parameters with the call block and line 3, still listing tier", async () => {
+    /** @scenario "A code error shows at the block it names, with its line" */
+    it("shows the error at the call block with its line, still listing tier", async () => {
       connectorState.derivation = TIER_DERIVED;
       await openSaved(TYPED_CONNECTOR);
       await waitFor(() => expect(deriveMock).toHaveBeenCalledOnce());
@@ -415,14 +423,45 @@ describe("AgentConnectorEditorDrawer", () => {
 
       writeBlock("call", "class Code:\n    def __call__(self, input: dict\n        return {}\n");
 
-      const issue = await screen.findByTestId("connector-parameters-issue");
-      expect(issue).toHaveTextContent(
-        "Call, line 3: SyntaxError: invalid syntax. Showing the last parameters read.",
+      const error = await within(screen.getByTestId("connector-block-call")).findByRole("alert");
+      expect(error).toHaveTextContent("Line 3: SyntaxError: invalid syntax.");
+      expect(
+        within(screen.getByTestId("connector-block-call")).getByRole("button", {
+          name: "Fix Call in editor",
+        }),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId("connector-parameters-issue")).not.toBeInTheDocument();
+      expect(parametersSection().getByTestId("connector-parameters-stale")).toHaveTextContent(
+        "Showing the last parameters read.",
       );
-      expect(within(issue).getByRole("button", { name: "Fix call in editor" })).toBeInTheDocument();
-      const tier = parametersSection().getByRole("row", { name: /tier/ });
-      expect(tier).toHaveTextContent("tierstringfree, goldfreeSetup, Call");
-      expect(issue.compareDocumentPosition(tier) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(parametersSection().getByRole("row", { name: /tier/ })).toHaveTextContent(
+        "tierstringfree, goldfreeSetup, Call",
+      );
+    });
+
+    /** @scenario "A block's error opens it once, then the reader's toggle wins" */
+    it("opens a collapsed block when its error appears, then lets the reader collapse it", async () => {
+      const user = userEvent.setup();
+      connectorState.derivation = TIER_DERIVED;
+      await openSaved(TYPED_CONNECTOR);
+      await waitFor(() => expect(deriveMock).toHaveBeenCalledOnce());
+      await user.click(screen.getByRole("button", { name: "Collapse Teardown" }));
+      connectorState.derivation = {
+        status: "failed",
+        issue: { reason: "code_error", block: "teardown", line: 2, message: "NameError: x" },
+      };
+
+      writeBlock("teardown", "class Code:\n    def __call__(self, input: dict):\n        x\n");
+
+      const trigger = await screen.findByRole("button", { name: "Collapse Teardown" });
+      expect(trigger).toHaveAttribute("aria-expanded", "true");
+      await user.click(trigger);
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Expand Teardown" })).toHaveAttribute(
+          "aria-expanded",
+          "false",
+        ),
+      );
     });
   });
 
@@ -443,9 +482,9 @@ describe("AgentConnectorEditorDrawer", () => {
 
       writeBlock("setup", "class Code:\n    def __call__(self, input: dict):\n        Missing\n");
 
-      const issue = await screen.findByTestId("connector-parameters-issue");
-      expect(issue).toHaveTextContent("Setup, line 71: NameError: name 'Missing' is not defined.");
-      expect(issue).not.toHaveTextContent("last parameters");
+      const error = await within(screen.getByTestId("connector-block-setup")).findByRole("alert");
+      expect(error).toHaveTextContent("Line 71: NameError: name 'Missing' is not defined.");
+      expect(screen.queryByTestId("connector-parameters-stale")).not.toBeInTheDocument();
       expect(
         parametersSection().queryByTestId("connector-parameters-empty"),
       ).not.toBeInTheDocument();
