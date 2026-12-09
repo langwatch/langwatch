@@ -321,6 +321,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
           traces: dependencies.traces,
           evaluations: dependencies.evaluations,
           dataPrivacy: dependencies.dataPrivacy,
+          gateway: dependencies.gateway,
           lease,
         }),
         billing: StaffAccessBillingFunctionReadsService.create({ billing: dependencies.billing }),

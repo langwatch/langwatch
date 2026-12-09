@@ -11,7 +11,7 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | data-privacy                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                 |
-| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:175` (22 operations) |
+| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:181` (23 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                               |
 
 ## What data-privacy owns
@@ -117,19 +117,21 @@ organization.
   split, it skips the model and goes to Presidio, logged and counted as `too_long`.
 - **Split batches.** Where the model is a Lambda function (`PII_REDACTION_MODEL_ENDPOINT` an ARN)
   and the organization has `release_pii_redaction_model_split_enabled`, a batch over 8,000
-  characters is cut, whatever its length, into pieces of about 4,000 that overlap by 200, and the
-  answers are merged by widest range (ADR-207). Split calls go to the same endpoint as single
-  calls, each naming its context; what differs by context sits in one table, `MODEL_CALL_RULES`. A
-  process runs eight split calls at once. Every call waits for a slot of its own, so long batches
-  take turns and a short one is not held back by a long one. A piece that times out or is refused
-  is sent again by itself, three tries in all; a throttle uses up none of them (below). A batch has
-  15 minutes (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its waits and calls. It goes to Presidio
-  whole when a piece uses up its tries, or at the deadline: `throttled` when a piece is still
-  waiting for room, `breaker_open`, `busy` when no slot came free, or `timeout`. A piece that holds
-  a backslash and would read as JSON on its own, a piece with a trimmed edge, or one whose findings
-  do not rebuild the model's own masked text, sends the whole batch to Presidio as `unplaceable`.
-  The batch is billed once on its characters. With a model reached over HTTP, or the flag off, it
-  stays `too_long`; a split flag that cannot be read is `routing_error`.
+  characters is split, whatever its length: a text of 8,000 characters or less goes whole (up to
+  4,000 shared with other whole texts, longer in a call of its own), and a longer text is cut into
+  pieces of about 4,000 that overlap by 200, the answers merged by widest range (ADR-207). Split
+  calls go to the same endpoint as single calls, each naming its context; what differs by context
+  sits in one table, `MODEL_CALL_RULES`. A process runs eight split calls at once. Every call waits
+  for a slot of its own, so long batches take turns and a short one is not held back by a long one.
+  A piece that times out or is refused is sent again by itself, three tries in all; a throttle uses
+  up none of them (below). A batch has 15 minutes (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its
+  waits and calls. It goes to Presidio whole when a piece uses up its tries, or at the deadline:
+  `throttled` when a piece is still waiting for room, `breaker_open`, `busy` when no slot came free,
+  or `timeout`. A piece that holds a backslash and would read as JSON on its own, a piece with a
+  trimmed edge, or one whose findings do not rebuild the model's own masked text, sends the whole
+  batch to Presidio as `unplaceable`. The batch is billed once on its characters. With a model
+  reached over HTTP, or the flag off, it stays `too_long`; a split flag that cannot be read is
+  `routing_error`.
 - **Evaluator checks.** A PII evaluator or guardrail check is one model call up to 1,000 characters
   (`PII_EVALUATION_PIECE_CHARACTERS`). A longer one is cut into pieces of that size that overlap by
   200 and run at the same time, because a caller waits for it (ADR-213). Its calls are the `check`
@@ -139,9 +141,10 @@ organization.
   after another. A check is billed once on its characters, and never goes to Presidio.
 - **Repeated long texts.** A process keeps the model's clearing of each text of 2,000 characters
   or more for ten minutes, so a system prompt sent on every call is analysed once per process
-  (ADR-207 decision 14). The span is still billed on all its characters, its usage line counts the
-  held texts (outcome `held` when nothing was sent), and `pii_redaction_model_repeats_held`
-  counts them.
+  (ADR-207 decision 14), also inside a split batch, where a text that fits one call goes whole and
+  is answered as it would be alone. The span is still billed on all its characters, its usage
+  line counts the held texts (outcome `held` when nothing was sent), and
+  `pii_redaction_model_repeats_held` counts them.
 - **A full model.** When Lambda throttles a single call (`TooManyRequestsException`), the model has
   no room right now. A redaction batch waits 1 to 2 s and is sent again, the wait doubling up to 15
   to 30 s, until it is answered or has waited 2 minutes in all (`SINGLE_CALL_RULES`); then it goes

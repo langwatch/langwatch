@@ -588,6 +588,14 @@ How many organizations this person has a membership row in, disabled ones includ
 countMembershipsForUser(input: Readonly<{ userId: string }>): Promise<number>;
 ```
 
+#### `holdsConfirmedMember`
+
+Whether an active member confirmed their address: an ownerless key's email check (ADR-220).
+
+```typescript
+holdsConfirmedMember(input: Readonly<{ organizationId: string }>): Promise<boolean>;
+```
+
 #### `getOrganizationMembers`
 
 ```typescript
@@ -3050,9 +3058,9 @@ Declared at `src/eventing/sign-up-screening.pipeline.ts:99`. Events: `signUpScre
 
 | Kind   | Leaf                               | Environment variable                    | Declared at                                 |
 | ------ | ---------------------------------- | --------------------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:425`           |
-| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:426`           |
-| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:427`           |
+| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:426`           |
+| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:427`           |
+| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:428`           |
 | config | `signUp.mode`                      | `SIGN_UP_MODE`                          | `../contract/src/organization.config.ts:29` |
 | config | `signUp.allowedDomains`            | `SIGN_UP_ALLOWED_DOMAINS`               | `../contract/src/organization.config.ts:30` |
 | config | `signUp.adminEmails`               | `ADMIN_EMAILS`                          | `../contract/src/organization.config.ts:31` |

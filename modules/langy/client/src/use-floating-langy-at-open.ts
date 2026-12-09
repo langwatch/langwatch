@@ -13,8 +13,8 @@ const useLangyStore = readSlice<LangySliceSurface>({
 
 /**
  * Whether Langy was open in floating mode when the component first mounted, never updated.
- * The floating card has to hop out before the drawer slides in, so the drawer waits only
- * if Langy was floating at open.
+ * The floating card has to hop out before a drawer slides in, so the drawer waits only
+ * if Langy was floating at open. False where Langy is not installed.
  */
 export function useFloatingLangyAtOpen(): boolean {
   const floatingLangyOpen = useLangyStore((s) => s.isOpen && s.panelMode === "floating");

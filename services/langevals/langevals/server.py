@@ -11,7 +11,8 @@ import anyio.to_thread
 import dotenv
 
 import langevals_core.offline_defaults  # noqa: F401  (before litellm, see module)
-import litellm
+from langevals_core.litellm_patch import patch_litellm_on_import
+from langevals_core.on_import import when_imported
 from fastapi.responses import RedirectResponse
 
 from langevals.staged_payload import StagedPayloadMiddleware
@@ -187,7 +188,11 @@ MODEL_CALL_ATTEMPTS, MODEL_TIMEOUT_SECONDS = resolve_model_call_bounds(
     batch_deadline=EVALUATION_TIMEOUT_SECONDS,
     model_timeout=positive_float_or_none(os.getenv("LANGEVALS_MODEL_TIMEOUT")),
 )
-litellm.request_timeout = MODEL_TIMEOUT_SECONDS
+# litellm loads only when an evaluator uses it; the settings follow it there.
+patch_litellm_on_import()
+when_imported(
+    "litellm", lambda litellm: setattr(litellm, "request_timeout", MODEL_TIMEOUT_SECONDS)
+)
 # Spare threads for anything the framework runs off the event loop that is not
 # an evaluation. The pool is sized from the knob plus this, never below it.
 THREAD_POOL_HEADROOM = 8
