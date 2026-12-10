@@ -9,7 +9,7 @@ import {
   serializeOptionalTypedScalarValue,
 } from "@langwatch/design-system/json-value-text";
 import {
-  isFixtureValue,
+  isJsonParameterValue,
   type RunParameterValues,
   type ScenarioParameterDefinition,
 } from "@langwatch/scenario-contract";
@@ -50,13 +50,13 @@ export function formatStoredParameterLine(values: RunParameterValues): string {
 }
 
 /**
- * The line a set of declared parameters starts on: every default, in order. A fixture default is
- * left out: the line is text, and the run takes the scenario's own fixture on the server.
+ * The line a set of declared parameters starts on: every default, in order. An object or list
+ * default is left out: the line is text, and the run takes the scenario's own on the server.
  */
 export function formatParameterLine(definitions: readonly ScenarioParameterDefinition[]): string {
   return definitions
     .filter((definition) => definition.secret !== true)
-    .filter(({ defaultValue }) => defaultValue === undefined || !isFixtureValue(defaultValue))
+    .filter(({ defaultValue }) => defaultValue === undefined || !isJsonParameterValue(defaultValue))
     .map(
       (definition) =>
         `${definition.name}=${displayTypedValue({

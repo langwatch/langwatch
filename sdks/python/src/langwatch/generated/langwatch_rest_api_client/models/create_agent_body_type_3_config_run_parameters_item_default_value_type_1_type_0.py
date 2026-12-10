@@ -6,11 +6,11 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-T = TypeVar("T", bound="RunRunPlanBodyParametersAdditionalPropertyType1Type1Item")
+T = TypeVar("T", bound="CreateAgentBodyType3ConfigRunParametersItemDefaultValueType1Type0")
 
 
 @_attrs_define
-class RunRunPlanBodyParametersAdditionalPropertyType1Type1Item:
+class CreateAgentBodyType3ConfigRunParametersItemDefaultValueType1Type0:
     """ """
 
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -25,10 +25,10 @@ class RunRunPlanBodyParametersAdditionalPropertyType1Type1Item:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        run_run_plan_body_parameters_additional_property_type_1_type_1_item = cls()
+        create_agent_body_type_3_config_run_parameters_item_default_value_type_1_type_0 = cls()
 
-        run_run_plan_body_parameters_additional_property_type_1_type_1_item.additional_properties = d
-        return run_run_plan_body_parameters_additional_property_type_1_type_1_item
+        create_agent_body_type_3_config_run_parameters_item_default_value_type_1_type_0.additional_properties = d
+        return create_agent_body_type_3_config_run_parameters_item_default_value_type_1_type_0
 
     @property
     def additional_keys(self) -> list[str]:

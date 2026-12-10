@@ -6,11 +6,11 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-T = TypeVar("T", bound="PatchApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item")
+T = TypeVar("T", bound="PollConnectedAgentInstanceResponse200FramesItemType0ParamsAdditionalPropertyType3Type0")
 
 
 @_attrs_define
-class PatchApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item:
+class PollConnectedAgentInstanceResponse200FramesItemType0ParamsAdditionalPropertyType3Type0:
     """ """
 
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -25,10 +25,10 @@ class PatchApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyTyp
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        patch_api_suites_by_id_response_200_targets_item_run_parameters_additional_property_type_1_type_1_item = cls()
+        poll_connected_agent_instance_response_200_frames_item_type_0_params_additional_property_type_3_type_0 = cls()
 
-        patch_api_suites_by_id_response_200_targets_item_run_parameters_additional_property_type_1_type_1_item.additional_properties = d
-        return patch_api_suites_by_id_response_200_targets_item_run_parameters_additional_property_type_1_type_1_item
+        poll_connected_agent_instance_response_200_frames_item_type_0_params_additional_property_type_3_type_0.additional_properties = d
+        return poll_connected_agent_instance_response_200_frames_item_type_0_params_additional_property_type_3_type_0
 
     @property
     def additional_keys(self) -> list[str]:

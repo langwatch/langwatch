@@ -6,11 +6,11 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-T = TypeVar("T", bound="GetApiScenariosResponse200ItemParametersItemDefaultValueType1Type1Item")
+T = TypeVar("T", bound="UpdateAgentResponse200ParametersItemDefaultValueType3Type0")
 
 
 @_attrs_define
-class GetApiScenariosResponse200ItemParametersItemDefaultValueType1Type1Item:
+class UpdateAgentResponse200ParametersItemDefaultValueType3Type0:
     """ """
 
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -25,10 +25,10 @@ class GetApiScenariosResponse200ItemParametersItemDefaultValueType1Type1Item:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        get_api_scenarios_response_200_item_parameters_item_default_value_type_1_type_1_item = cls()
+        update_agent_response_200_parameters_item_default_value_type_3_type_0 = cls()
 
-        get_api_scenarios_response_200_item_parameters_item_default_value_type_1_type_1_item.additional_properties = d
-        return get_api_scenarios_response_200_item_parameters_item_default_value_type_1_type_1_item
+        update_agent_response_200_parameters_item_default_value_type_3_type_0.additional_properties = d
+        return update_agent_response_200_parameters_item_default_value_type_3_type_0
 
     @property
     def additional_keys(self) -> list[str]:

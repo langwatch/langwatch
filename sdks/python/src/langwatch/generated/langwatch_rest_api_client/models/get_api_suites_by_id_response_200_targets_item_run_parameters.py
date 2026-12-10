@@ -10,9 +10,6 @@ if TYPE_CHECKING:
     from ..models.get_api_suites_by_id_response_200_targets_item_run_parameters_additional_property_type_1_type_0 import (
         GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0,
     )
-    from ..models.get_api_suites_by_id_response_200_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-        GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item,
-    )
 
 
 T = TypeVar("T", bound="GetApiSuitesByIdResponse200TargetsItemRunParameters")
@@ -27,7 +24,7 @@ class GetApiSuitesByIdResponse200TargetsItemRunParameters:
         bool
         | float
         | GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0
-        | list[GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item]
+        | list[Any]
         | str,
     ] = _attrs_field(init=False, factory=dict)
 
@@ -41,10 +38,7 @@ class GetApiSuitesByIdResponse200TargetsItemRunParameters:
             if isinstance(prop, GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0):
                 field_dict[prop_name] = prop.to_dict()
             elif isinstance(prop, list):
-                field_dict[prop_name] = []
-                for additional_property_type_1_type_1_item_data in prop:
-                    additional_property_type_1_type_1_item = additional_property_type_1_type_1_item_data.to_dict()
-                    field_dict[prop_name].append(additional_property_type_1_type_1_item)
+                field_dict[prop_name] = prop
 
             else:
                 field_dict[prop_name] = prop
@@ -55,9 +49,6 @@ class GetApiSuitesByIdResponse200TargetsItemRunParameters:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.get_api_suites_by_id_response_200_targets_item_run_parameters_additional_property_type_1_type_0 import (
             GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0,
-        )
-        from ..models.get_api_suites_by_id_response_200_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-            GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item,
         )
 
         d = dict(src_dict)
@@ -72,7 +63,7 @@ class GetApiSuitesByIdResponse200TargetsItemRunParameters:
                 bool
                 | float
                 | GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0
-                | list[GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item]
+                | list[Any]
                 | str
             ):
                 try:
@@ -88,14 +79,7 @@ class GetApiSuitesByIdResponse200TargetsItemRunParameters:
                 try:
                     if not isinstance(data, list):
                         raise TypeError()
-                    additional_property_type_1_type_1 = []
-                    _additional_property_type_1_type_1 = data
-                    for additional_property_type_1_type_1_item_data in _additional_property_type_1_type_1:
-                        additional_property_type_1_type_1_item = GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item.from_dict(
-                            additional_property_type_1_type_1_item_data
-                        )
-
-                        additional_property_type_1_type_1.append(additional_property_type_1_type_1_item)
+                    additional_property_type_1_type_1 = cast(list[Any], data)
 
                     return additional_property_type_1_type_1
                 except (TypeError, ValueError, AttributeError, KeyError):
@@ -104,7 +88,7 @@ class GetApiSuitesByIdResponse200TargetsItemRunParameters:
                     bool
                     | float
                     | GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0
-                    | list[GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item]
+                    | list[Any]
                     | str,
                     data,
                 )
@@ -123,11 +107,7 @@ class GetApiSuitesByIdResponse200TargetsItemRunParameters:
     def __getitem__(
         self, key: str
     ) -> (
-        bool
-        | float
-        | GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0
-        | list[GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item]
-        | str
+        bool | float | GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0 | list[Any] | str
     ):
         return self.additional_properties[key]
 
@@ -137,7 +117,7 @@ class GetApiSuitesByIdResponse200TargetsItemRunParameters:
         value: bool
         | float
         | GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type0
-        | list[GetApiSuitesByIdResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item]
+        | list[Any]
         | str,
     ) -> None:
         self.additional_properties[key] = value
