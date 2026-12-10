@@ -295,13 +295,19 @@ const RECORD_ID_PREFIXES = new Set([
 
 /**
  * Chat workspace record ids (`message_000000DSUx4UGfCpVOBd4uE0mwEL2`). The words are generic, so
- * only the id form is kept: one run of letters and digits, at most a trailing separator.
+ * only the exact id form is kept: lower case word, `_`, a 29-character body starting with `0`. The
+ * optional trailing separator is what is left when a key glued to the id was already redacted.
  */
 const CHAT_RECORD_ID_PREFIXES = new Set(["agent", "message", "channel", "workspace", "feeditem"]);
-const CHAT_RECORD_ID_BODY_REGEX = /^[A-Za-z0-9]{20,32}[_+/-]?$/;
+const CHAT_RECORD_ID_BODY = "0[A-Za-z0-9]{28}";
+const CHAT_RECORD_ID_BODY_REGEX = new RegExp(`^${CHAT_RECORD_ID_BODY}[_+/-]?$`);
 
-function isChatRecordId(prefix: string, body: string): boolean {
-  return CHAT_RECORD_ID_PREFIXES.has(prefix.toLowerCase()) && CHAT_RECORD_ID_BODY_REGEX.test(body);
+function isChatRecordId(match: string, prefix: string, body: string): boolean {
+  return (
+    CHAT_RECORD_ID_PREFIXES.has(prefix) &&
+    match.startsWith(`${prefix}_`) &&
+    CHAT_RECORD_ID_BODY_REGEX.test(body)
+  );
 }
 
 /**
@@ -504,11 +510,15 @@ const VALUE_RULES: ValueRule[] = [
   {
     // Provider secret keys share the `sk-` namespace (OpenAI `sk-proj-`, Anthropic `sk-ant-`,
     // LangWatch `sk-lw-`). The base64url body has `_` and `-`, so the whole token is matched up to
-    // the next non-key char. A leading `_` or `-` is allowed: a key glued to a record id
-    // (`message_<id>_sk-proj-...`) must be caught here, as the shape rule declines that token.
+    // the next non-key char. A key glued to a chat record id by `_` is caught too, since the shape
+    // rule declines that token; any other `_sk-` (`cache_sk-learn-...`) is a name, not a key.
     id: "provider_api_key",
     description: "Provider API key (sk-...)",
-    regex: /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g,
+    regex: new RegExp(
+      `(?:\\b|(?<=(?:${[...CHAT_RECORD_ID_PREFIXES].join("|")})_${CHAT_RECORD_ID_BODY}_))` +
+        "sk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])",
+      "g",
+    ),
   },
   {
     id: "stripe_secret_key",
@@ -606,7 +616,7 @@ const VALUE_RULES: ValueRule[] = [
     ),
     accept: (groups) =>
       !isNonCredentialPrefix(groups[1] ?? "") &&
-      !isChatRecordId(groups[1] ?? "", groups[2] ?? "") &&
+      !isChatRecordId(groups[0] ?? "", groups[1] ?? "", groups[2] ?? "") &&
       !STORED_OBJECT_PATH_TAIL_REGEX.test(groups[2] ?? "") &&
       isKeyShapedBody(groups[2] ?? ""),
     precondition: (text) => text.includes("_") || text.includes("-"),

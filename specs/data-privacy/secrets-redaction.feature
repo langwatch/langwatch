@@ -112,9 +112,10 @@ Feature: Redacting secrets from traces
   @unit
   Scenario: A key that only starts with a chat workspace word is still redacted
     Given text holding a key that begins with agent, message, channel, workspace or feed item
-    And the rest of the key is not a single run of letters and digits the length of a record id
+    And the key is not written exactly as a record id: the lower case word, an underscore and a 29 character id body
     When the text is redacted
     Then the key is replaced
+    And a shape-only key glued to a record id by a hyphen is replaced together with the id
 
   @unit
   Scenario: A placeholder standing in for a credential stays readable

@@ -720,8 +720,16 @@ describe("redactSecretsInText, given chat workspace record ids", () => {
   /** @scenario "A chat workspace record id survives secret redaction" */
   it("still redacts a provider key written straight after a hyphen", () => {
     const key = `sk-proj-${BODY.slice(0, 40)}`;
+    const recordId = `message_${ID_BODY}`;
 
-    expect(redact(`pass -${key} to the cli`).text).toBe("pass -[SECRET] to the cli");
+    expect(redact(`${recordId} -${key}`).text).toBe(`${recordId} -[SECRET]`);
+  });
+
+  /** @scenario "Ordinary identifiers are never mistaken for secrets" */
+  it("keeps a snake case name that only contains sk- after an underscore", () => {
+    const text = "model=cache_sk-learn-random-forest-v2";
+
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
   });
 });
 
@@ -731,6 +739,10 @@ describe("redactSecretsInText, given a key that starts with a chat workspace wor
     ["a key named after the word", `agent_token_${BODY.slice(0, 40)}`],
     ["a secret named after the word", `workspace_secret_${BODY.slice(0, 40)}`],
     ["a body longer than a record id", `agent_${BODY.slice(0, 40)}`],
+    ["a 30 character body", `agent_${BODY.slice(0, 30)}`],
+    ["a 32 character body", `message_${BODY.slice(0, 32)}`],
+    ["an upper case prefix", `WORKSPACE_${BODY.slice(0, 29)}`],
+    ["a hyphen after the word", `channel-${BODY.slice(0, 29)}`],
   ])("redacts %s", (_label, key) => {
     expect(redact(`use ${key} here`).text).toBe("use [SECRET] here");
   });
@@ -739,9 +751,7 @@ describe("redactSecretsInText, given a key that starts with a chat workspace wor
   it("redacts a shape-only key joined to a record id by a hyphen", () => {
     const key = `zyq_${BODY.slice(0, 30)}`;
 
-    expect(redact(`channel_000000DSUx4UGfCpVOBd4uE0mwEL2-${key}`).text).not.toContain(
-      BODY.slice(0, 30),
-    );
+    expect(redact(`channel_000000DSUx4UGfCpVOBd4uE0mwEL2-${key}`).text).toBe("[SECRET]");
   });
 });
 
