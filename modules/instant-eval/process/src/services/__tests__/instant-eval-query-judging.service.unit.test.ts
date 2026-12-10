@@ -10,7 +10,6 @@ import {
   INSTANT_EVAL_CLASSIFIER_LIMITS,
   type InstantEvalJudgement,
   type InstantEvalJudgeSpendRecord,
-  type InstantEvalPricing,
   type InstantEvalVerdict,
   INSTANT_EVAL_PRICING,
   InstantEvalJudgeStoppedError,
@@ -112,7 +111,6 @@ function harness({
   queryTokenBudget = 4_000_000,
   concurrency,
   recordJudgeSpend,
-  holdPricing = INSTANT_EVAL_PRICING,
   results,
   gatewayRefusal,
   isSearchRouted = false,
@@ -124,8 +122,6 @@ function harness({
   concurrency?: number;
   /** The Instant Evals judge's record, which writes the ledger row from its priced fact. */
   recordJudgeSpend?: (input: InstantEvalJudgeSpendRecord) => Promise<void>;
-  /** What the judge says a query's hold is priced at: its dearest reachable rate. */
-  holdPricing?: InstantEvalPricing;
   /** Where kept results are recalled and written; absent, nothing is kept. */
   results?: EvalResultsRecallService;
   /** What a gateway budget set to block refuses with, once it is reached. */
@@ -191,7 +187,6 @@ function harness({
         await spend.recordSpend(record);
       },
     },
-    holdPricing: async () => holdPricing,
     queryTokenBudget,
     searchRouting: { isRouted: async () => isSearchRouted },
     ownModels: { isOwnDecisionModel: async () => isOwnDecisionModel },
@@ -634,22 +629,45 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
       expect(events).toEqual([`reserve ${ceiling} with 0 judged`, "release after 1 recorded"]);
     });
 
-    /** @scenario "A judged query is held at the dearest rate a route can reach" */
-    it("holds at the dearest rate a routed call could reach, as the judge names it", async () => {
-      const holdPricing = { usdPerMillionInputTokens: 3, markup: 1.3 };
-      const { service, events } = harness({ queryTokenBudget: 1_000, holdPricing });
+    /** @scenario "An unrouted judged query is held at the classifier's published rate" */
+    it("holds an unrouted query at the classifier's published rate, so 0.30 USD left still runs it", async () => {
+      // 0.70 USD of the 1 USD free budget is spent: 0.2184 fits, a 0.52 hold at 0.10 per million would not.
+      const { service, judge, events } = harness({ spentNanoUsd: 0.7 * NANO });
 
-      await service.judgeQuery({
+      const judged = await service.judgeQuery({
         projectId: "project-1",
         judgements: [booleanCall("annoyed")],
         rows: [{ annoyed: "one" }],
       });
 
-      const ceiling = instantEvalPriceUsd({
-        costUsd: instantEvalCostUsd({ inputTokens: 1_000, pricing: holdPricing }),
-        pricing: holdPricing,
+      expect(judged.rows).toEqual([{ annoyed: 0.9 }]);
+      expect(judge.requests[0]).not.toHaveProperty("route");
+      const hold = instantEvalPriceUsd({
+        costUsd: instantEvalCostUsd({ inputTokens: 4_000_000, pricing: INSTANT_EVAL_PRICING }),
+        pricing: INSTANT_EVAL_PRICING,
       });
-      expect(events[0]).toBe(`reserve ${ceiling} with 0 judged`);
+      expect(hold).toBe(0.2184);
+      expect(events[0]).toBe(`reserve ${hold} with 0 judged`);
+    });
+
+    /** @scenario "An unrouted judged query is held at the classifier's published rate" */
+    it("holds a routed query at its ceiling, so 0.30 USD left refuses it before anything is judged", async () => {
+      const { service, judge, events } = harness({
+        spentNanoUsd: 0.7 * NANO,
+        isSearchRouted: true,
+      });
+
+      const refusal = await refusalOf(() =>
+        service.judgeQuery({
+          projectId: "project-1",
+          judgements: [booleanCall("annoyed")],
+          rows: [{ annoyed: "one" }],
+        }),
+      );
+
+      expect(refusal.code).toBe("instant_eval_free_budget_exhausted");
+      expect(judge.requests).toEqual([]);
+      expect(events).toEqual(["reserve 0.78 with 0 judged"]);
     });
 
     it("keeps the hold when the spend could not be recorded, still answering", async () => {
@@ -678,7 +696,7 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
     };
 
     /** @scenario "With the search router flag off a judged query sends no route" */
-    it("sends no route and no ceiling while the flag is off, and holds at the hold rate", async () => {
+    it("sends no route and no ceiling while the flag is off, and holds at the classifier's rate", async () => {
       const { service, judge, events } = harness({ queryTokenBudget: 1_000 });
 
       await service.judgeQuery(query);

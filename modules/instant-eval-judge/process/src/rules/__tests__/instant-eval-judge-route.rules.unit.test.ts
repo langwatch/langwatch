@@ -572,7 +572,7 @@ describe("the query hold rate", () => {
     usdPerMillionOutputTokens: 0,
   });
 
-  /** @scenario "A judged query is held at the dearest rate a route can reach" */
+  /** @scenario "The judge's query hold rate is the dearest rate a route can reach" */
   it("holds at the dearest input rate a route can reach, skipping switched-off backends", () => {
     const off = syntheticRouteTable({
       backends: { "llm-a": { kind: "anthropic_messages", model: "m", enabled: false } },
@@ -616,7 +616,7 @@ describe("the query hold rate", () => {
     ).toEqual(["backend llm-a: no price in the route pricing"]);
   });
 
-  /** @scenario "A judged query is held at the dearest rate a route can reach" */
+  /** @scenario "The judge's query hold rate is the dearest rate a route can reach" */
   it("holds at the classifier's published rate under the public table", () => {
     const hold = instantEvalJudgeQueryHoldPricingOf({
       table: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,

@@ -371,7 +371,6 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       budget,
       gatewayBudget,
       spend: judgedSpend,
-      holdPricing: () => setup.channels.judges.queryHoldPricing(),
       queryTokenBudget: setup.config.queryTokenBudget,
       searchRouting: InstantEvalSearchRoutingService.create({
         flags: setup.dependencies.featureFlags,
