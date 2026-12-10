@@ -302,7 +302,7 @@ function useJsonDefault({
     onUpdate({ index, patch: { defaultValue: serializeOptionalScalarValue(text) } });
   };
 
-  // The text carries across, so a value typed before the switch is not lost.
+  // The text carries across as it reads, so switching off and on again gives the default back.
   const toggleJson = () => {
     swapping.current = true;
     if (edit) {
@@ -310,7 +310,8 @@ function useJsonDefault({
       onScalarText(edit.text);
       return;
     }
-    onJsonText(displayOptionalValue(definition.defaultValue));
+    const value = definition.defaultValue;
+    onJsonText(typeof value === "string" ? value : displayOptionalValue(value));
   };
 
   return { edit, controlRef, onScalarText, onJsonText, toggleJson };

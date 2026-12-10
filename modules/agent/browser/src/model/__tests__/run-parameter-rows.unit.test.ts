@@ -121,6 +121,18 @@ describe("runParameterRowsFrom", () => {
     });
   });
 
+  describe("given a JSON row with no default", () => {
+    it("saves untyped and reloads as JSON, so it is not narrowed to text", () => {
+      const saved = saveOf([row({ name: "payload", type: "json" })]);
+      expect(saved).toEqual({ ok: true, patch: { runParameters: [{ name: "payload" }] } });
+
+      const stored = saved.ok ? saved.patch.runParameters : [];
+      const [reloaded] = runParameterRowsFrom({ stored }).rows;
+      expect(reloaded?.type).toBe("json");
+      expect(saveOf([reloaded!])).toEqual(saved);
+    });
+  });
+
   describe("given a string row whose default starts with a bracket", () => {
     it("saves it as a string, since only the JSON type reads JSON", () => {
       const greeting = row({ name: "greeting", defaultValue: "[EN] Hello" });

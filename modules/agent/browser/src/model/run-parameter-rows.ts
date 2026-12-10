@@ -131,10 +131,16 @@ function rowFromEntry(entry: Record<string, unknown>): RunParameterRow {
     type,
     options: text,
     loadedOptions: { text, type, values: options },
-    defaultValue: type === "json" ? JSON.stringify(entry.defaultValue) : textOf(entry.defaultValue),
+    defaultValue: isJsonValue(entry.defaultValue)
+      ? JSON.stringify(entry.defaultValue)
+      : textOf(entry.defaultValue),
     required: entry.required === true,
     description: typeof entry.description === "string" ? entry.description : "",
   };
+}
+
+function isJsonValue(value: unknown): boolean {
+  return typeof value === "object" && value !== null;
 }
 
 function isRunParameterValue(value: unknown): value is RunParameterValue {
@@ -143,13 +149,14 @@ function isRunParameterValue(value: unknown): value is RunParameterValue {
 
 /**
  * An object or list default reads as JSON. A declaration with no type reads as its values' type,
- * so a number default stays a number.
+ * so a number default stays a number; with no values either it takes any JSON, which is how the
+ * JSON type saves.
  */
 function typeOf({ declared, values }: { declared: unknown; values: unknown[] }): RunParameterType {
-  const [defaultValue] = values;
-  if (typeof defaultValue === "object" && defaultValue !== null) return "json";
+  if (isJsonValue(values[0])) return "json";
   const known = SCALAR_TYPES.find((type) => type === declared);
   if (known) return known;
+  if (values.every((value) => value === void 0)) return "json";
   if (values.some((value) => typeof value === "number")) return "number";
   if (values.some((value) => typeof value === "boolean")) return "boolean";
   return "string";

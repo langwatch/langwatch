@@ -461,6 +461,7 @@ Feature: Scenario run parameters
     And the editor shows that default as JSON in a mono text area on its own line under the row
     And each parameter keeps its cells, JSON box and description together in a block of its own
     And the row's type reads "JSON", and it is saved with no type, which takes any JSON
+    And a JSON row with no default reloads as JSON, not as text
     And only the JSON type reads its default as JSON, so a string default "[EN] Hello" stays text
     And text that does not parse is marked invalid, with an icon and a short message under the field
 
@@ -471,6 +472,7 @@ Feature: Scenario run parameters
     Then the default is edited in a JSON field on its own line, which takes the focus
     And the saved scenario holds the default as an object, shown as plain JSON when reopened
     And with the switch off, a default "[EN] Hello" stays a string
+    And switching off carries the text to the one-line field, and switching on again gives it back
     And text that does not parse is marked invalid, with an icon and a short message under the field
     And the save is refused, and the editor reopens on that field
 

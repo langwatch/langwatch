@@ -398,6 +398,63 @@ describe("scenario editor parameters", () => {
         });
       });
 
+      describe("when the JSON switch is turned off and on again", () => {
+        async function declareOrder(user: ReturnType<typeof renderDrawer>, text: string) {
+          await openParametersEditor(user);
+          await user.type(screen.getByTestId("scenario-parameter-name-0"), "order");
+          await user.click(screen.getByTestId("scenario-parameter-json-switch-0"));
+          await user.type(screen.getByTestId("scenario-parameter-default-0"), text);
+        }
+
+        it("carries the text to the one-line field, which saves it as a string", async () => {
+          const user = renderDrawer();
+          // "{{" is user-event's escape for a literal brace.
+          await declareOrder(user, '{{"id":12}');
+
+          await user.click(screen.getByTestId("scenario-parameter-json-switch-0"));
+
+          const field = screen.getByTestId("scenario-parameter-default-0");
+          expect(field.tagName).toBe("INPUT");
+          expect(screen.getByTestId("scenario-parameter-json-switch-0")).toHaveAttribute(
+            "aria-pressed",
+            "false",
+          );
+          await clickDone(user);
+          expect(await save(user)).toMatchObject({
+            parameters: [{ name: "order", defaultValue: '{"id":12}' }],
+          });
+        });
+
+        it("gives back the same object default", async () => {
+          const user = renderDrawer();
+          await declareOrder(user, '{{"id":12}');
+
+          await user.click(screen.getByTestId("scenario-parameter-json-switch-0"));
+          await user.click(screen.getByTestId("scenario-parameter-json-switch-0"));
+
+          const json = screen.getByTestId("scenario-parameter-default-0");
+          expect(json).toHaveValue('{"id":12}');
+          expect(json).not.toHaveAttribute("aria-invalid");
+          await clickDone(user);
+          expect(await save(user)).toMatchObject({
+            parameters: [{ name: "order", defaultValue: { id: 12 } }],
+          });
+        });
+
+        it("gives back text that does not parse, still marked invalid", async () => {
+          const user = renderDrawer();
+          await declareOrder(user, '{{"id":');
+
+          await user.click(screen.getByTestId("scenario-parameter-json-switch-0"));
+          expect(screen.getByTestId("scenario-parameter-default-0")).toHaveValue('{"id":');
+          await user.click(screen.getByTestId("scenario-parameter-json-switch-0"));
+
+          const json = screen.getByTestId("scenario-parameter-default-0");
+          expect(json).toHaveValue('{"id":');
+          expect(json).toHaveAttribute("aria-invalid", "true");
+        });
+      });
+
       describe("when the JSON default does not parse", () => {
         async function declareUnparsedTags(user: ReturnType<typeof renderDrawer>) {
           await openParametersEditor(user);
