@@ -304,16 +304,14 @@ const CHAT_RECORD_ID_IN_TOKEN = new RegExp(
   `[_+/-]*(?<![A-Za-z0-9])${CHAT_RECORD_ID}(?![A-Za-z0-9])[_+/-]*`,
   "g",
 );
+/** Capped so a long lower case run, which could be a lower case key, still goes. */
 const PLAIN_WORD_REGEX = /^[a-z]{1,16}$/;
 
 function isChatRecordIdToken({ token }: { token: string }): boolean {
   const rest = token.replace(CHAT_RECORD_ID_IN_TOKEN, "\n");
   if (rest === token) return false;
   const segments = rest.split(/[\n/_+-]+/).filter(Boolean);
-  return (
-    segments.every((segment) => PLAIN_WORD_REGEX.test(segment)) &&
-    !isKeyShapedBody(segments.join(""))
-  );
+  return segments.every((segment) => PLAIN_WORD_REGEX.test(segment));
 }
 
 /**

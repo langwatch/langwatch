@@ -782,6 +782,20 @@ describe("redactSecretsInText, given a key that starts with a chat workspace wor
   });
 
   /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it("keeps a lower case word of up to 16 letters after a record id", () => {
+    const text = "channel_000000DSUx4UGfCpVOBd4uE0mwEL2_conversationlogs";
+
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it("redacts a lower case run longer than 16 letters after a record id", () => {
+    const text = "channel_000000DSUx4UGfCpVOBd4uE0mwEL2_internationalization";
+
+    expect(redact(text).text).toBe("[SECRET]");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
   it("redacts a shape-only key joined to a record id by a hyphen", () => {
     const key = `zyq_${BODY.slice(0, 30)}`;
 
