@@ -309,7 +309,7 @@ interface Body {
   idempotencyKey?: string;
   parameters?: Record<
     string,
-    string | number | boolean | Record<string, BodySchema0> | Record<string, BodySchema0>[]
+    string | number | boolean | Record<string, BodySchema0> | BodySchema0[]
   >;
   note?: string;
   maxParallel?: number;

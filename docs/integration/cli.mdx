@@ -516,7 +516,7 @@ Both targets run with `account_tier=platinum`, and each one with its own `model`
 
 ### Pass values into a run
 
-Every run command accepts a repeatable `--param key=value`. A parameter is a constant value that the whole run shares: a fixture id, a tenant, a plan, a region.
+Every run command accepts a repeatable `--param key=value`. A parameter is a constant value that the whole run shares: a customer id, a tenant, a plan, a region.
 
 ```bash
 langwatch test-suite run <test-suite-id> --target http:<agent-id> --param account_tier=platinum --param region=eu-central
