@@ -72,6 +72,9 @@ func (r Repo) input(ctx context.Context, set Set, refs comparedRefs) (Input, err
 	if in.Diverged, err = r.divergedPorts(ctx, in, refs.released); err != nil {
 		return Input{}, err
 	}
+	if in.Copies, err = r.copiesOf(ctx, in); err != nil {
+		return Input{}, err
+	}
 	return in, nil
 }
 
@@ -96,7 +99,7 @@ func (r Repo) releasedEntries(ctx context.Context, set Set, refs []string) ([]st
 func (r Repo) divergedPorts(ctx context.Context, in Input, refs []string) ([]Divergence, error) {
 	var diverged []Divergence
 	for _, entry := range portedEntries(in) {
-		divergence, found, err := r.divergence(ctx, port{set: in.Set, entry: entry}, refs)
+		divergence, found, err := r.divergence(ctx, setEntry{set: in.Set, entry: entry}, refs)
 		if err != nil {
 			return nil, err
 		}
@@ -107,21 +110,21 @@ func (r Repo) divergedPorts(ctx context.Context, in Input, refs []string) ([]Div
 	return diverged, nil
 }
 
-// port is one released migration the branch head carries.
-type port struct {
+// setEntry is one migration entry of a set.
+type setEntry struct {
 	set   Set
 	entry string
 }
 
 // divergence reports the first release line whose copy of p differs from the
 // branch head's.
-func (r Repo) divergence(ctx context.Context, p port, refs []string) (Divergence, bool, error) {
+func (r Repo) divergence(ctx context.Context, p setEntry, refs []string) (Divergence, bool, error) {
 	head, err := r.objectID(ctx, "HEAD", p.set.Directory+"/"+p.entry)
 	if err != nil {
 		return Divergence{}, false, err
 	}
 	for _, ref := range refs {
-		path, released, err := r.releasedCopy(ctx, ref, p)
+		path, released, err := r.copyAt(ctx, ref, p)
 		if err != nil {
 			return Divergence{}, false, err
 		}
@@ -132,9 +135,9 @@ func (r Repo) divergence(ctx context.Context, p port, refs []string) (Divergence
 	return Divergence{}, false, nil
 }
 
-// releasedCopy finds p on ref under the set's directory or a previous one,
+// copyAt finds p on ref under the set's directory or a previous one,
 // returning its path and object id, or an empty path when ref lacks it.
-func (r Repo) releasedCopy(ctx context.Context, ref string, p port) (string, string, error) {
+func (r Repo) copyAt(ctx context.Context, ref string, p setEntry) (string, string, error) {
 	for _, directory := range slices.Concat([]string{p.set.Directory}, p.set.PreviousDirectories) {
 		entries, err := r.entriesAt(ctx, ref, directory)
 		if err != nil {
@@ -151,6 +154,46 @@ func (r Repo) releasedCopy(ctx context.Context, ref string, p port) (string, str
 		return path, id, nil
 	}
 	return "", "", nil
+}
+
+// copiesOf pairs each renumber candidate, as the base tip has it, with every
+// entry the branch head adds that has the same object id, and so the same bytes.
+func (r Repo) copiesOf(ctx context.Context, in Input) ([]Copy, error) {
+	candidates := renumberCandidates(in)
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	added, err := r.headEntriesByID(ctx, in.Set, addedEntries(in))
+	if err != nil {
+		return nil, err
+	}
+	var copies []Copy
+	for _, entry := range candidates {
+		path, id, err := r.copyAt(ctx, in.BaseRef, setEntry{set: in.Set, entry: entry})
+		if err != nil {
+			return nil, err
+		}
+		if path == "" {
+			continue
+		}
+		for _, to := range added[id] {
+			copies = append(copies, Copy{From: entry, To: to})
+		}
+	}
+	return copies, nil
+}
+
+// headEntriesByID groups the set's entries at HEAD by their object id.
+func (r Repo) headEntriesByID(ctx context.Context, set Set, entries []string) (map[string][]string, error) {
+	byID := map[string][]string{}
+	for _, entry := range entries {
+		id, err := r.objectID(ctx, "HEAD", set.Directory+"/"+entry)
+		if err != nil {
+			return nil, err
+		}
+		byID[id] = append(byID[id], entry)
+	}
+	return byID, nil
 }
 
 func (r Repo) objectID(ctx context.Context, ref, path string) (string, error) {

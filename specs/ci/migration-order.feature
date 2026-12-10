@@ -51,6 +51,25 @@ Feature: Migration order check
     Then the check fails
     And the comment gives the git checkout that restores it
 
+  # Goose panics on two files at one version, so a database built from main
+  # since the second merged ran neither: moving one, unchanged, repairs main.
+  @unit
+  Scenario: A PR renumbers one of two migrations that share a goose number on main
+    Given main carries two ClickHouse migrations numbered 141
+    And no release line carries the one the PR moves
+    When the PR renames one of them, contents unchanged, to 142, a free number above main's newest
+    And leaves the other at 141
+    Then the check passes
+
+  @unit
+  Scenario: Any other change to a migration that shares a key on main still fails
+    Given main carries two ClickHouse migrations numbered 141
+    When the PR renames one with changed contents, below main's newest or onto a taken number
+    Or the PR renames both, copies one to two new numbers, or renames one a release line carries
+    Or the PR renames a merged migration whose number no other migration on main shares
+    Then the check fails, saying the migration already merged
+    And two Prisma migrations sharing a timestamp on main get no such exception
+
   @unit
   Scenario: A migration is added with no ordering key
     When the PR adds a migration whose name has no key prefix

@@ -544,3 +544,103 @@ func TestStepsReadsManifestsOnTheReleaseLine(t *testing.T) {
 		t.Errorf("released steps = %+v", in.Released)
 	}
 }
+
+// sharedGooseNumberFindings commits 00140 and two files sharing 00141 on main,
+// optionally marks main as a release line, branches "feature", applies change
+// there and returns the ClickHouse findings.
+func sharedGooseNumberFindings(t *testing.T, released bool, change func(t *testing.T, root string)) []migrationorder.Finding {
+	t.Helper()
+	root := initRepo(t)
+	commitMigrationContent(t, root, clickhouseDir, "00140_a.sql", "SELECT 140;\n")
+	commitMigrationContent(t, root, clickhouseDir, "00141_evaluation.sql", "SELECT 'evaluation';\n")
+	commitMigrationContent(t, root, clickhouseDir, "00141_suite.sql", "SELECT 'suite';\n")
+	var refs []string
+	if released {
+		gitIn(t, root, "branch", "release")
+		refs = append(refs, "release")
+	}
+	gitIn(t, root, "checkout", "-q", "-b", "feature")
+	change(t, root)
+	inputs, err := migrationorder.Repo{Root: root}.Inputs(t.Context(), "main", refs...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := slices.IndexFunc(inputs, func(in migrationorder.Input) bool { return in.Set.Name == "ClickHouse" })
+	if index < 0 {
+		t.Fatalf("no ClickHouse input in %+v", inputs)
+	}
+	return migrationorder.Check(inputs[index])
+}
+
+func moveMigration(from, to string) func(t *testing.T, root string) {
+	return func(t *testing.T, root string) {
+		t.Helper()
+		gitIn(t, root, "mv", clickhouseDir+"/"+from, clickhouseDir+"/"+to)
+		gitIn(t, root, "commit", "-q", "-m", "move "+from)
+	}
+}
+
+// @scenario "A PR renumbers one of two migrations that share a goose number on main"
+func TestCheckAcceptsRenumberingOneOfTwoSharedGooseNumbers(t *testing.T) {
+	findings := sharedGooseNumberFindings(t, false, moveMigration("00141_suite.sql", "00142_suite.sql"))
+	if len(findings) != 0 {
+		t.Errorf("an unchanged move of one shared goose number to a free one, want no finding, got %+v", findings)
+	}
+}
+
+// @scenario "Any other change to a migration that shares a key on main still fails"
+func TestCheckRefusesEveryOtherChangeToASharedKey(t *testing.T) {
+	cases := []struct {
+		name     string
+		released bool
+		change   func(t *testing.T, root string)
+		merged   []string
+	}{
+		{"contents changed", false, func(t *testing.T, root string) {
+			t.Helper()
+			moveMigration("00141_suite.sql", "00142_suite.sql")(t, root)
+			commitMigrationContent(t, root, clickhouseDir, "00142_suite.sql", "SELECT 'suite v2';\n")
+		}, []string{"00141_suite.sql"}},
+		{"moved below main's newest", false, moveMigration("00141_suite.sql", "00139_suite.sql"), []string{"00141_suite.sql"}},
+		{"moved onto a taken number", false, moveMigration("00141_suite.sql", "00140_suite.sql"), []string{"00141_suite.sql"}},
+		{"both moved", false, func(t *testing.T, root string) {
+			t.Helper()
+			moveMigration("00141_suite.sql", "00142_suite.sql")(t, root)
+			moveMigration("00141_evaluation.sql", "00143_evaluation.sql")(t, root)
+		}, []string{"00141_evaluation.sql", "00141_suite.sql"}},
+		{"copied to two new numbers", false, func(t *testing.T, root string) {
+			t.Helper()
+			moveMigration("00141_suite.sql", "00142_suite.sql")(t, root)
+			commitMigrationContent(t, root, clickhouseDir, "00143_suite_again.sql", "SELECT 'suite';\n")
+		}, []string{"00141_suite.sql"}},
+		{"a release line carries it", true, moveMigration("00141_suite.sql", "00142_suite.sql"), []string{"00141_suite.sql"}},
+		{"its number is not shared", false, moveMigration("00140_a.sql", "00142_a.sql"), []string{"00140_a.sql"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var merged []string
+			for _, f := range sharedGooseNumberFindings(t, c.released, c.change) {
+				if f.Problem == "already merged, and migrations that have run somewhere cannot change" {
+					merged = append(merged, f.Entry)
+				}
+			}
+			if !slices.Equal(merged, c.merged) {
+				t.Errorf("already-merged findings = %v, want %v", merged, c.merged)
+			}
+		})
+	}
+
+	prisma := migrationorder.Input{
+		Set:       setNamed(t, "Prisma"),
+		BaseRef:   "origin/main",
+		Base:      []string{"20261201000000_one", "20261201000000_two"},
+		MergeBase: []string{"20261201000000_one", "20261201000000_two"},
+		Head:      []string{"20261201000000_one", "20261202000000_two"},
+		Touched:   []string{"20261201000000_two"},
+		Copies:    []migrationorder.Copy{{From: "20261201000000_two", To: "20261202000000_two"}},
+	}
+	findings := migrationorder.Check(prisma)
+	if len(findings) != 1 || findings[0].Entry != "20261201000000_two" || !strings.HasPrefix(findings[0].Problem, "already merged") {
+		t.Errorf("a renamed Prisma migration sharing a timestamp, want one already-merged finding, got %+v", findings)
+	}
+}
