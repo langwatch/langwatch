@@ -151,9 +151,10 @@ export class EvaluationExecutionOutcomeService {
       },
     });
     const { result, costId } = execution;
-    if (result.status === "skipped") {
-      return [];
-    }
+    // A trace that cannot be evaluated records no run: bulk re-evaluations would
+    // otherwise write one verdictless row per monitor and trace (#6835). An
+    // evaluator's own skip is an answer, so it records a skipped run.
+    if (result.notEvaluatable) return [];
 
     const score = deriveVerdictScore(result) ?? void 0;
     const passed = deriveVerdictPassed(result) ?? void 0;

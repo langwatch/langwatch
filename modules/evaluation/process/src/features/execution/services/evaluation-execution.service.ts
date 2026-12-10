@@ -192,7 +192,9 @@ export class EvaluationExecutionService {
 
   async executeForTrace(params: TraceEvaluationParams): Promise<EvaluationExecutionResult> {
     const scored = await this.scoreTrace(params);
-    if (scored.kind === "skipped") return { status: "skipped", details: scored.details };
+    if (scored.kind === "skipped") {
+      return { status: "skipped", details: scored.details, notEvaluatable: true };
+    }
 
     return executionResultOf(scored);
   }
@@ -248,9 +250,8 @@ export class EvaluationExecutionService {
 
     // A thread-based evaluation needs a thread_id to group the conversation. A trace without
     // one can never be thread-evaluated, so skip it here — before building thread data (which
-    // would throw) and before calling the evaluator. Callers drop every skipped result silently
-    // so a thread monitor running over non-thread traces stays cheap instead of erroring on
-    // every trace.
+    // would throw) and before calling the evaluator. The online pipeline drops this skip
+    // silently, so a thread monitor over non-thread traces stays cheap instead of erroring.
     if (isThreadLevel && !trace.metadata?.thread_id) {
       return { kind: "skipped", details: "Trace has no thread_id for thread-based evaluation" };
     }

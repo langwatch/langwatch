@@ -37,6 +37,22 @@ Feature: An online evaluation run records its result columns
     And it records nothing for judged on and cost
 
   @unit
+  Scenario: An evaluator that answers skipped records a skipped run with its result columns
+    Given a project with release_online_evaluations_foundations on
+    And a monitor on the built-in check "lingua/language_detection"
+    When the evaluator answers skipped because the text is too short
+    Then a reported result with status "skipped" is emitted with the evaluator's details
+    And it records origin "online" and engine "specialised"
+    And it records nothing for judged on and cost
+
+  @unit
+  Scenario: A trace the pipeline cannot evaluate records no run
+    Given a trace that has no thread_id and a thread-based monitor
+    When the pipeline scores the trace
+    Then the skip is marked as not evaluatable and the evaluator is not called
+    And no evaluation result event is emitted
+
+  @unit
   Scenario: A project with the flag off records no result columns
     Given a project with release_online_evaluations_foundations off
     When an evaluation runs

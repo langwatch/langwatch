@@ -178,6 +178,9 @@ const evaluationExecutionResultSchemaDefinition = z.object({
   cost: evaluationCostSchema.optional(),
   evaluationThreadId: z.string().optional(),
   inputs: z.record(z.string(), z.unknown()).optional(),
+  /** A skip the trace itself caused (no thread_id, errored with no I/O): the evaluator never ran
+   * and an online run records nothing for it (#6835). An evaluator's own skip leaves it unset. */
+  notEvaluatable: z.literal(true).optional(),
 });
 export interface EvaluationExecutionResultSchema extends Named<
   typeof evaluationExecutionResultSchemaDefinition

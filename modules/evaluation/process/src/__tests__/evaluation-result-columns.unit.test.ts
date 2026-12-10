@@ -169,6 +169,55 @@ describe("Feature: An online evaluation run records its result columns", () => {
     });
   });
 
+  describe("given a monitor on a built-in check that answers skipped", () => {
+    describe("when the text is too short for the evaluator", () => {
+      /** @scenario An evaluator that answers skipped records a skipped run with its result columns */
+      it("reports a skipped run with the evaluator's details and the result columns", async () => {
+        const reported = await run({
+          checkType: "lingua/language_detection",
+          executionResult: { status: "skipped", details: "Input has less than 7 words" },
+        });
+
+        expect(reported).toMatchObject({
+          status: "skipped",
+          details: "Input has less than 7 words",
+          origin: "online",
+          engine: "specialised",
+          judgedOn: null,
+          costUsd: null,
+          conversationId: "thread-1",
+        });
+      });
+    });
+  });
+
+  describe("given a trace the pipeline cannot evaluate", () => {
+    describe("when the skip is marked as not evaluatable", () => {
+      /** @scenario A trace the pipeline cannot evaluate records no run */
+      it("emits no result event", async () => {
+        const deps = buildExecutionDeps({
+          monitor: buildMonitor({ id: "monitor_c", projectId: "project_c" }),
+          executionResult: { status: "skipped", details: "no thread", notEvaluatable: true },
+        });
+        const events = await EvaluationExecutionIntentService.create({
+          ...deps,
+          resultColumns: resultColumnsService("on"),
+        }).handle(
+          buildExecuteCommand({
+            tenantId: "project_c",
+            evaluatorId: "monitor_c",
+            evaluatorType: "langevals/llm_boolean",
+            evaluationId: "eval_c",
+            traceId: "trace_c",
+          }),
+        );
+
+        expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+        expect(events).toEqual([]);
+      });
+    });
+  });
+
   describe("given a project with the flag off", () => {
     describe("when an evaluation runs", () => {
       /** @scenario A project with the flag off records no result columns */
