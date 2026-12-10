@@ -43,6 +43,7 @@ function readsOver({
     evaluations: {
       ...(evaluations ?? platformPeers.evaluatorUsage(state)),
       ...platformPeers.typeRuns(state),
+      ...platformPeers.versionCoverage(state),
     },
     organizations: createApiFixture({}),
     monitors: createApiFixture({}),
@@ -50,6 +51,7 @@ function readsOver({
     auth: createApiFixture({}),
     dataPrivacy: createApiFixture({}),
     gateway: createApiFixture({}),
+    automations: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
 }
@@ -82,7 +84,7 @@ function retentionStore({ count }: { count: number }) {
         return rewrites.track([]);
       },
     }),
-    traces: createApiFixture<Pick<TraceApi, "countIngestionByProject">>({
+    traces: createApiFixture<Pick<TraceApi, "countIngestionByProject" | "findTraceStartTimes">>({
       countIngestionByProject: async (input) => {
         counted.push(input.projectIds);
         return input.projectIds.map((projectId) => ({
@@ -100,6 +102,7 @@ function retentionStore({ count }: { count: number }) {
     auth: createApiFixture({}),
     dataPrivacy: createApiFixture({}),
     gateway: createApiFixture({}),
+    automations: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
   return {
@@ -160,7 +163,7 @@ function typeStore({
       },
     }),
     dataRetention: createApiFixture({}),
-    traces: createApiFixture<Pick<TraceApi, "countIngestionByProject">>({
+    traces: createApiFixture<Pick<TraceApi, "countIngestionByProject" | "findTraceStartTimes">>({
       countIngestionByProject: async ({ projectIds }) => {
         read.projects.push(...projectIds.map((id) => `traces:${id}`));
         read.traceReads.push([...projectIds]);
@@ -168,7 +171,12 @@ function typeStore({
       },
     }),
     evaluations: createApiFixture<
-      Pick<EvaluationApi, "countEvaluatorUsageByType" | "countEvaluatorRunsByProject">
+      Pick<
+        EvaluationApi,
+        | "countEvaluatorUsageByType"
+        | "countEvaluatorRunsByProject"
+        | "countEvaluatorVersionCoverage"
+      >
     >({
       countEvaluatorRunsByProject: async () => ({
         projects: [run("project_a1", 30), run("project_a2", 20), run("project_b1", 10)],
@@ -215,6 +223,7 @@ function typeStore({
     }),
     dataPrivacy: createApiFixture({}),
     gateway: createApiFixture({}),
+    automations: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
   return { reads, read };
