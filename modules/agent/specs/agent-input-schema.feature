@@ -6,11 +6,10 @@ Feature: An agent's setup inputs read as one input schema
   nothing a run, a scenario or a page does changes.
 
   Background: how today's declarations map.
-    A scalar run parameter is a property with its type, description, default and options
-    (as "enum"); a required one is listed in "required". A connector's fixture type is an
-    entity schema in "$defs", named after the type, which its property refers to with "$ref":
-    directly for a single entity, as "items" of an array for a list. The type's description
-    sits on the property. Fixture types come first, in the order declared.
+    A run parameter is a property with its type, description, default and options (as "enum");
+    a required one is listed in "required". An untyped parameter, which takes any JSON value,
+    is a property with no type. A connector's stored fixture types are not read (decision
+    2026-12-10, drop scenario fixtures).
 
   @unit
   Scenario: A connected agent's registered parameters read as one input schema
@@ -21,13 +20,11 @@ Feature: An agent's setup inputs read as one input schema
     And "tier" lists its options as "enum"
 
   @unit
-  Scenario: A Scenario Connector's fixture types and run parameters read as one input schema
-    Given a connector declaring a list fixture type "users", a single fixture type "account" and a run parameter "world"
+  Scenario: A Scenario Connector's run parameters read as one input schema, its stored fixture types left out
+    Given a connector stored with a fixture type "users" and a run parameter "world"
     When its input schema is read
-    Then "users" is an array whose items refer to the "users" entity in "$defs"
-    And "account" refers to the "account" entity in "$defs"
-    And "world" is a scalar property after them
-    And each fixture type's schema sits in "$defs" as stored
+    Then "world" is its only property
+    And the schema has no "$defs"
 
   @unit
   Scenario: An authored agent's run parameters read as one input schema
@@ -43,9 +40,9 @@ Feature: An agent's setup inputs read as one input schema
 
   @unit
   Scenario: Declarations read back unchanged through the input schema
-    Given run parameters and fixture types as an agent declares them today
+    Given typed and untyped run parameters as an agent declares them today
     When they are mapped into an input schema and read back
-    Then the parameters and fixture types are the same as declared
+    Then the parameters are the same as declared
 
   @unit
   Scenario: Register stores the input schema and its hash as the SDK sent them
@@ -79,8 +76,15 @@ Feature: An agent's setup inputs read as one input schema
     Then it is refused, naming where the cycle closes
 
   @unit
-  Scenario: Register accepts shared entities and value links
-    Given an input schema where two properties refer to the same "$defs" entity
-    And a default holds a value link {"$ref": "users[0]"}
+  Scenario: Register accepts shared definitions and a default shaped like a link
+    Given an input schema where two properties refer to the same "$defs" definition
+    And a default holds an object with a "$ref" key, {"$ref": "users[0]"}
     When it is checked for register
     Then it is accepted
+
+  @unit
+  Scenario: A registered object, list or model parameter declares an untyped parameter
+    Given a connected agent registered with "customers" as an array of a "$defs" model, "project" as an object and "order" as a bare "$ref"
+    When its declared parameters are read
+    Then each is declared with no type, so a run may give it any JSON value
+    And no note says it is presented as text

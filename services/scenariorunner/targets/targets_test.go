@@ -184,8 +184,8 @@ func TestConnectedAgentRetriesABusyAgentThenRecordsTheInstance(t *testing.T) {
 	assert.Equal(t, &Instance{Hostname: "box"}, agent.ServedInstance())
 }
 
-// @scenario "The Go runner sends a connected agent's fixtures in run.fixtures"
-func TestConnectedAgentSendsFixturesInRunAndScalarsInParams(t *testing.T) {
+// @scenario "The Go runner sends object values in params"
+func TestConnectedAgentSendsObjectValuesInParams(t *testing.T) {
 	var body string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
@@ -202,8 +202,8 @@ func TestConnectedAgentSendsFixturesInRunAndScalarsInParams(t *testing.T) {
 
 	_, err = agent.Call(context.Background(), userTurn("t", "go"))
 	require.NoError(t, err)
-	assert.Contains(t, body, `"params":{"loyalty_tier":"gold"}`)
-	assert.Contains(t, body, `"run":{"fixtures":{"customers":[{"name":"Anna"}],"project":{}}}`)
+	assert.Contains(t, body, `"params":{"loyalty_tier":"gold","customers":[{"name":"Anna"}],"project":{}}`)
+	assert.NotContains(t, body, `"run"`)
 }
 
 func TestConnectedAgentNamesTheRelaysCode(t *testing.T) {

@@ -147,7 +147,7 @@ describe("SerializedConnectedAgentAdapter", () => {
     });
   });
 
-  describe("when the run has a fixture parameter beside a scalar one", () => {
+  describe("when the run has an object parameter beside a scalar one", () => {
     const parameters = { loyalty_tier: "gold", customers: [{ name: "Anna" }] };
 
     async function sendSetupTurnAndTeardown() {
@@ -166,7 +166,7 @@ describe("SerializedConnectedAgentAdapter", () => {
       return relay.sent;
     }
 
-    /** @scenario "A connected agent's calls with a fixture parameter are accepted by the relay" */
+    /** @scenario "A connected agent's calls with an object parameter are accepted by the relay" */
     it("sends setup, turn and teardown bodies the relay's call schema accepts", async () => {
       const sent = await sendSetupTurnAndTeardown();
 
@@ -176,16 +176,13 @@ describe("SerializedConnectedAgentAdapter", () => {
       }
     });
 
-    /** @scenario "A connected agent's hooks and turns receive the fixtures in run.fixtures" */
-    it("keeps the scalar in params and sends the fixture in run.fixtures on every call", async () => {
+    /** @scenario "A connected agent's calls carry object values in params" */
+    it("sends both values in params on every call, with no other copy in the run", async () => {
       const sent = await sendSetupTurnAndTeardown();
 
       for (const call of sent) {
-        expect(call.body).toMatchObject({
-          params: { loyalty_tier: "gold" },
-          run: { fixtures: { customers: [{ name: "Anna" }] } },
-        });
-        expect(call.body).not.toHaveProperty("params.customers");
+        expect(call.body).toMatchObject({ params: parameters });
+        expect(call.body).not.toHaveProperty("run.fixtures");
       }
     });
   });

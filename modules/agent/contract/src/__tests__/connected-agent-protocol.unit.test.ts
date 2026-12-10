@@ -120,30 +120,25 @@ describe("the call envelope", () => {
     });
   });
 
-  describe("when the run carries fixtures", () => {
-    /** @scenario "The call run carries fixtures of entity objects and refuses any other value" */
-    it("accepts one entity or a list of them, and refuses a scalar or a list of scalars", () => {
-      const withFixtures = (fixtures: unknown) => ({ ...envelope, run: { fixtures } });
-      const customers = [{ name: "Anna", referredBy: { $ref: "customers[0].id" } }];
+  describe("when params carry JSON values", () => {
+    /** @scenario "The call envelope carries JSON values in params" */
+    it("keeps scalars, objects and lists as they were sent", () => {
+      const params = { loyalty_tier: "gold", customers: [{ name: "Anna" }], ids: [1, 2] };
 
-      expect(callEnvelopeSchema.parse(withFixtures({ customers, project: {} })).run).toEqual({
-        fixtures: { customers, project: {} },
-      });
-      expect(callEnvelopeSchema.validate(withFixtures({ loyalty_tier: "gold" }))).toBe(false);
-      expect(callEnvelopeSchema.validate(withFixtures({ customers: ["Anna"] }))).toBe(false);
+      expect(callEnvelopeSchema.parse({ ...envelope, params }).params).toEqual(params);
     });
 
-    it("refuses a fixture nested past 32 levels, however deep, without overflowing the stack", () => {
-      const withFixtures = (fixtures: unknown) => ({ ...envelope, run: { fixtures } });
+    it("refuses a value nested past 32 levels, however deep, without overflowing the stack", () => {
+      const withProject = (project: unknown) => ({ ...envelope, params: { project } });
       const nested = (levels: number) => {
         let value: Record<string, unknown> = {};
         for (let level = 1; level < levels; level++) value = { a: value };
         return value;
       };
 
-      expect(callEnvelopeSchema.validate(withFixtures({ project: nested(32) }))).toBe(true);
-      expect(callEnvelopeSchema.validate(withFixtures({ project: nested(33) }))).toBe(false);
-      expect(callEnvelopeSchema.validate(withFixtures({ project: nested(100_000) }))).toBe(false);
+      expect(callEnvelopeSchema.validate(withProject(nested(32)))).toBe(true);
+      expect(callEnvelopeSchema.validate(withProject(nested(33)))).toBe(false);
+      expect(callEnvelopeSchema.validate(withProject(nested(100_000)))).toBe(false);
     });
   });
 });

@@ -61,6 +61,17 @@ function scalarTypeOf(property: Record<string, unknown>): {
   return { type: "string", isDowngraded: true };
 }
 
+/**
+ * Whether a property takes a JSON object or list: an object or array type, or a `$ref` such as
+ * pydantic and zod emit for a model. It declares an untyped parameter, which takes any JSON.
+ */
+function isJsonProperty(property: Record<string, unknown>): boolean {
+  const declared = Array.isArray(property.type) ? property.type : [property.type];
+  const concrete = declared.filter((name) => name !== "null");
+  if (concrete.length === 1 && (concrete[0] === "object" || concrete[0] === "array")) return true;
+  return concrete.every((name) => name === undefined) && typeof property.$ref === "string";
+}
+
 /** A string the text type accepts, cut to the cap, or nothing. */
 function findCoercedString(value: unknown): string | undefined {
   if (typeof value === "string") {
@@ -212,6 +223,17 @@ function normalizeProperty({
   assertUsableName(name);
   const property = propertyObjectOf(raw);
   assertNotSecret({ name, property });
+  const description =
+    typeof property.description === "string"
+      ? property.description.slice(0, MAX_PARAMETER_DESCRIPTION_LENGTH)
+      : undefined;
+  if (isJsonProperty(property)) {
+    return {
+      name,
+      ...(description !== undefined && { description }),
+      ...(required && { required: true }),
+    } as ConnectedParameterDefinition;
+  }
 
   const { type, isDowngraded } = scalarTypeOf(property);
   if (isDowngraded) {
@@ -221,10 +243,6 @@ function normalizeProperty({
   }
 
   const defaultValue = findCoercedValue(property.default, type);
-  const description =
-    typeof property.description === "string"
-      ? property.description.slice(0, MAX_PARAMETER_DESCRIPTION_LENGTH)
-      : undefined;
   const options = findOptions({ name, property, type, notes });
 
   return {

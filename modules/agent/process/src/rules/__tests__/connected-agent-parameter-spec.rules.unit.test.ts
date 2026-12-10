@@ -57,11 +57,33 @@ describe("normalizeParameterSchema", () => {
     /** @scenario "An unsupported property type is downgraded to text with a note" */
     it("presents it as a string and says so", () => {
       const { parameters, notes } = normalizeParameterSchema({
-        properties: { filters: { type: "object" } },
+        properties: { filters: { type: ["string", "number"] } },
       });
       expect(parameters).toEqual([{ name: "filters", type: "string" }]);
       expect(notes).toEqual([
-        '"filters": the type "object" is not supported and is presented as text',
+        '"filters": the type "string | number" is not supported and is presented as text',
+      ]);
+    });
+  });
+
+  describe("when a property takes an object, a list or a model", () => {
+    /** @scenario "A registered object, list or model parameter declares an untyped parameter" */
+    it("declares each untyped, with no note and no default", () => {
+      const { parameters, notes } = normalizeParameterSchema({
+        properties: {
+          customers: { type: "array", items: { $ref: "#/$defs/Customer" } },
+          project: { type: ["object", "null"], default: {}, description: "The project" },
+          order: { $ref: "#/$defs/Order" },
+        },
+        required: ["customers"],
+        $defs: { Customer: { type: "object" }, Order: { type: "object" } },
+      });
+
+      expect(notes).toEqual([]);
+      expect(parameters).toEqual([
+        { name: "customers", required: true },
+        { name: "project", description: "The project" },
+        { name: "order" },
       ]);
     });
   });

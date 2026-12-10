@@ -54,7 +54,7 @@ function restoreCursor({
   inputRef,
   at,
 }: {
-  inputRef: React.RefObject<HTMLInputElement | null>;
+  inputRef: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
   at: number;
 }) {
   requestAnimationFrame(() => {
@@ -74,7 +74,7 @@ function handleListKey({
   onClose,
   onNavigate,
 }: {
-  event: React.KeyboardEvent<HTMLInputElement>;
+  event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>;
   ui: SuggestionUIState<ParameterSuggestionRow>;
   isListOpen: boolean;
   onAccept: (row: ParameterSuggestionRow) => void;
@@ -111,7 +111,7 @@ export function useParameterLineField({
   onChange: (value: string) => void;
   definitions: readonly DeclaredParameter[];
   mode: ParameterFieldMode;
-  inputRef: React.RefObject<HTMLInputElement | null>;
+  inputRef: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
 }) {
   const [cursor, setCursor] = useState(0);
   const { isOpen, setIsOpen, open, closeAfterBlur } = useListOpenState();
@@ -168,7 +168,7 @@ export function useParameterLineField({
     restoreCursor({ inputRef, at: next.cursor });
   };
 
-  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) =>
+  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     handleListKey({
       event,
       ui,

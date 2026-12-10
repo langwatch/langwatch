@@ -337,7 +337,6 @@ export class ScenarioModule implements ScenarioApi {
       ids,
       testSuiteIds,
       clock,
-      agents: setup.dependencies.agents,
     });
     const creationCaps = ScenarioCreationCapService.create({
       plans: setup.dependencies.plans,

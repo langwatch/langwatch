@@ -1,18 +1,18 @@
 /**
- * A fixture parameter's value: one line of JSON that opens in place into the whole value,
+ * An object or list parameter value: one line of JSON that opens in place into the whole value,
  * foldable and copyable as the hook state reads.
  * @see modules/scenario/specs/run-drawer-parameters.feature
  */
 
 import { Box, Collapsible, Icon, Text } from "@langwatch/design-system/primitives";
-import { type FixtureValue as Fixture, parameterValueText } from "@langwatch/scenario-contract";
+import { type JsonParameterValue, parameterValueText } from "@langwatch/scenario-contract";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import { JsonCopyBox } from "./json-copy-box.tsx";
 
 /** The JSON stays closed until asked for, so a long list does not push the conversation down. */
-export function FixtureValue({ name, value }: { name: string; value: Fixture }) {
+export function JsonValue({ name, value }: { name: string; value: JsonParameterValue }) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (

@@ -132,9 +132,9 @@ export class HttpSerializedWorkflowAgentChannel extends SerializedAgentChannel {
   }
 
   /**
-   * The run's parameters as entry inputs. Entry inputs are strings on the
-   * wire, so a number or a boolean is coerced here and a fixture becomes its JSON; a code node
-   * that wants the native value reads it from `params.NAME` instead.
+   * The run's parameters as entry inputs. Entry inputs are strings on the wire, so a number
+   * or a boolean is coerced here and an object or list becomes its JSON; a code node that
+   * wants the native value reads it from `params.NAME` instead.
    */
   private parametersAsEntryInputs(): Record<string, string> {
     return Object.fromEntries(

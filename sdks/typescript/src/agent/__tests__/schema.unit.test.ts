@@ -123,6 +123,8 @@ describe("parameterSpecsFromSchema()", () => {
         token: { type: "string" },
         weird: { type: ["number", "null"] },
         blob: { type: "object" },
+        customers: { type: "array", items: { $ref: "#/$defs/Customer" }, default: [] },
+        account: { $ref: "#/$defs/Account" },
       },
       required: ["retries", "token"],
     });
@@ -132,7 +134,9 @@ describe("parameterSpecsFromSchema()", () => {
       { name: "retries", type: "number", description: "How many", required: true },
       { name: "token", type: "string", required: true },
       { name: "weird", type: "number", required: false },
-      { name: "blob", type: "string", required: false },
+      { name: "blob", required: false },
+      { name: "customers", default: [], required: false },
+      { name: "account", required: false },
     ]);
   });
 });
@@ -204,6 +208,17 @@ describe("resolveParameterValues()", () => {
     it("passes it through", () => {
       const values = resolveParameterValues({ specs, supplied: { plan: "pro", extra: "x" } });
       expect(values.extra).toBe("x");
+    });
+  });
+  describe("when an untyped parameter receives an object or list", () => {
+    /** @scenario "A connected agent reads object values from params" */
+    it("passes the JSON on unchanged", () => {
+      const jsonSpecs = parameterSpecsFromSchema({
+        type: "object",
+        properties: { customers: { type: "array" }, project: { type: "object" } },
+      });
+      const supplied = { customers: [{ name: "Anna" }], project: { this: 12 } };
+      expect(resolveParameterValues({ specs: jsonSpecs, supplied })).toEqual(supplied);
     });
   });
 });

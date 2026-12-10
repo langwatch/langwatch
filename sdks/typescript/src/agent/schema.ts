@@ -10,7 +10,10 @@ export type ParameterType = "string" | "number" | "boolean";
 
 /** One entry of the definition map. */
 export interface ParameterDefinition {
-  /** The value type. Read from `options`, then `default`, else string. */
+  /**
+   * The value type. Read from `options`, then `default`, else string; an object default is
+   * untyped.
+   */
   type?: ParameterType;
   /** A closed list of accepted values. */
   options?: readonly string[];
@@ -79,7 +82,8 @@ export type ParameterInput = ParameterDefinitions | StandardJsonSchema | JsonSch
 /** One parameter as the platform lists it, derived from the schema. */
 export interface ParameterSpec {
   name: string;
-  type: ParameterType;
+  /** Absent for an object, list or `$ref` property: it takes any JSON, passed on unchanged. */
+  type?: ParameterType;
   options?: string[];
   default?: AgentParameterValue;
   description?: string;
@@ -113,10 +117,11 @@ const isJsonSchemaObject = (value: unknown): value is JsonSchemaObject =>
 const isDefinitionMap = (value: unknown): value is ParameterDefinitions =>
   isRecord(value) && Object.values(value).every(isRecord);
 
-const definitionType = (definition: ParameterDefinition): ParameterType => {
+const definitionType = (definition: ParameterDefinition): ParameterType | undefined => {
   if (definition.type) return definition.type;
   if (definition.options) return "string";
   const value = definition.default;
+  if (typeof value === "object") return undefined;
   if (typeof value === "number") return "number";
   if (typeof value === "boolean") return "boolean";
   return "string";
@@ -126,7 +131,8 @@ const definitionMapToSchema = (definitions: ParameterDefinitions): JsonSchemaObj
   const properties: Record<string, Record<string, unknown>> = {};
   const required: string[] = [];
   for (const [name, definition] of Object.entries(definitions)) {
-    const property: Record<string, unknown> = { type: definitionType(definition) };
+    const type = definitionType(definition);
+    const property: Record<string, unknown> = type === undefined ? {} : { type };
     if (definition.options) property.enum = [...definition.options];
     if (definition.default !== undefined) property.default = definition.default;
     else required.push(name);
@@ -167,10 +173,12 @@ export function toParameterSchema(input: ParameterInput | undefined): JsonSchema
   throw new AgentParameterError(ACCEPTED_FORMS);
 }
 
-const specType = (property: Record<string, unknown>): ParameterType => {
+const specType = (property: Record<string, unknown>): ParameterType | undefined => {
   const type = Array.isArray(property.type)
     ? property.type.find((item) => item !== "null")
     : property.type;
+  if (type === "object" || type === "array") return undefined;
+  if (type === undefined && typeof property.$ref === "string") return undefined;
   if (type === "number" || type === "integer") return "number";
   if (type === "boolean") return "boolean";
   return "string";
@@ -181,28 +189,47 @@ const scalar = (value: unknown): AgentParameterValue | undefined =>
     ? value
     : undefined;
 
+const jsonValue = (value: unknown): AgentParameterValue | undefined =>
+  typeof value === "object" && value !== null ? (value as AgentParameterValue) : scalar(value);
+
 /**
  * The parameters a schema declares, one spec per property, the way the
- * platform lists them. Unsupported property types read as text.
+ * platform lists them. Object, list and `$ref` properties are untyped; other
+ * unsupported types read as text.
  */
 export function parameterSpecsFromSchema(schema: JsonSchemaObject): ParameterSpec[] {
   const properties = isRecord(schema.properties) ? schema.properties : {};
   const required = new Set(Array.isArray(schema.required) ? schema.required : []);
-  const specs: ParameterSpec[] = [];
-  for (const [name, raw] of Object.entries(properties)) {
-    const property = isRecord(raw) ? raw : {};
-    const spec: ParameterSpec = { name, type: specType(property) };
-    const options = Array.isArray(property.enum)
-      ? property.enum.filter((item): item is string => typeof item === "string")
-      : undefined;
-    if (options && options.length > 0) spec.options = options;
-    const fallback = scalar(property.default);
-    if (fallback !== undefined) spec.default = fallback;
-    if (typeof property.description === "string") spec.description = property.description;
-    spec.required = fallback === undefined && required.has(name);
-    specs.push(spec);
-  }
-  return specs;
+  return Object.entries(properties).map(([name, raw]) =>
+    specFromProperty({ name, property: isRecord(raw) ? raw : {}, required: required.has(name) }),
+  );
+}
+
+const stringOptions = (property: Record<string, unknown>): string[] | undefined => {
+  if (!Array.isArray(property.enum)) return undefined;
+  const options = property.enum.filter((item): item is string => typeof item === "string");
+  return options.length > 0 ? options : undefined;
+};
+
+/** One property as a spec: an untyped one keeps a JSON default, a typed one a scalar. */
+function specFromProperty({
+  name,
+  property,
+  required,
+}: {
+  name: string;
+  property: Record<string, unknown>;
+  required: boolean;
+}): ParameterSpec {
+  const type = specType(property);
+  const spec: ParameterSpec = type === undefined ? { name } : { name, type };
+  const options = stringOptions(property);
+  if (options) spec.options = options;
+  const fallback = type === undefined ? jsonValue(property.default) : scalar(property.default);
+  if (fallback !== undefined) spec.default = fallback;
+  if (typeof property.description === "string") spec.description = property.description;
+  spec.required = fallback === undefined && required;
+  return spec;
 }
 
 const coerce = ({
@@ -212,6 +239,7 @@ const coerce = ({
   spec: ParameterSpec;
   value: AgentParameterValue;
 }): AgentParameterValue => {
+  if (spec.type === undefined) return value;
   if (spec.type === "number") {
     return coerceNumber(spec.name, value);
   }
@@ -223,7 +251,7 @@ const coerce = ({
       `parameter "${spec.name}" must be true or false, got ${JSON.stringify(value)}`,
     );
   }
-  const asString = typeof value === "string" ? value : String(value);
+  const asString = asText(value);
   if (spec.options && !spec.options.includes(asString)) {
     throw new AgentParameterError(
       `parameter "${spec.name}" must be one of ${spec.options.join(", ")}, got ${JSON.stringify(value)}`,
@@ -322,7 +350,18 @@ export function createParameterReader({
   };
 }
 
+function asText(value: AgentParameterValue): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
 function coerceNumber(name: string, value: AgentParameterValue): number {
+  if (typeof value === "object") {
+    throw new AgentParameterError(
+      `parameter "${name}" must be a number, got ${JSON.stringify(value)}`,
+    );
+  }
   const asNumber = typeof value === "number" ? value : Number(value);
   if (typeof value === "boolean") {
     throw new AgentParameterError(

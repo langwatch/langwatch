@@ -15,8 +15,39 @@ export interface MessageSchema extends Named<typeof messageSchemaDefinition> {}
 export const messageSchema: MessageSchema = messageSchemaDefinition;
 export type ProtocolMessage = z.infer<typeof messageSchema>;
 
-/** A run parameter value: a JSON scalar. */
-const paramValueSchemaDefinition = z.union([z.string(), z.number(), z.boolean()]);
+/** How deep one value may nest, itself counted as one: the scenario contract's limit. */
+const MAX_PARAMETER_VALUE_DEPTH = 32;
+
+/** Whether a value nests past the limit, measured over a stack so no depth can overflow it. */
+function nestsTooDeep(value: unknown): boolean {
+  const pending: { node: unknown; depth: number }[] = [{ node: value, depth: 1 }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node, depth } = next;
+    if (typeof node !== "object" || node === null) continue;
+    if (depth > MAX_PARAMETER_VALUE_DEPTH) return true;
+    for (const child of Object.values(node)) pending.push({ node: child, depth: depth + 1 });
+  }
+  return false;
+}
+
+/** An object or list value: any JSON inside. */
+const jsonParamValueSchema = z.union([z.record(z.string(), z.json()), z.array(z.json())]);
+
+const paramValueUnionSchema = z.union([z.string(), z.number(), z.boolean(), jsonParamValueSchema]);
+/** A run parameter value: a JSON scalar, object or list. Refuses past the depth limit first. */
+const paramValueSchemaDefinition = z.preprocess<
+  unknown,
+  typeof paramValueUnionSchema,
+  z.input<typeof paramValueUnionSchema>
+>((value, context) => {
+  if (nestsTooDeep(value)) {
+    context.addIssue({
+      code: "custom",
+      message: `A parameter value nests at most ${MAX_PARAMETER_VALUE_DEPTH} levels of objects and lists`,
+    });
+  }
+  return value;
+}, paramValueUnionSchema);
 export interface ParamValueSchema extends Named<typeof paramValueSchemaDefinition> {}
 export const paramValueSchema: ParamValueSchema = paramValueSchemaDefinition;
 
@@ -158,54 +189,11 @@ export interface RefusedFrameSchema extends Named<typeof refusedFrameSchemaDefin
 export const refusedFrameSchema: RefusedFrameSchema = refusedFrameSchemaDefinition;
 export type RefusedFrame = z.infer<typeof refusedFrameSchema>;
 
-/** One test-data entity a fixture parameter names: a JSON object of fields. */
-const fixtureEntitySchema = z.record(z.string(), z.json());
-
-/** How deep one fixture may nest, itself counted as one: the scenario contract's limit. */
-const MAX_FIXTURE_DEPTH = 32;
-
-/** Whether a value nests past the limit, measured over a stack so no depth can overflow it. */
-function nestsTooDeep(value: unknown): boolean {
-  const pending: { node: unknown; depth: number }[] = [{ node: value, depth: 1 }];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const { node, depth } = next;
-    if (typeof node !== "object" || node === null) continue;
-    if (depth > MAX_FIXTURE_DEPTH) return true;
-    for (const child of Object.values(node)) pending.push({ node: child, depth: depth + 1 });
-  }
-  return false;
-}
-
-const fixtureValueSchema = z.union([fixtureEntitySchema, z.array(fixtureEntitySchema)]);
-// The depth check refuses first, so z.json() never recurses deep enough to overflow the stack.
-const boundedFixtureValueSchema = z.preprocess<
-  unknown,
-  typeof fixtureValueSchema,
-  z.input<typeof fixtureValueSchema>
->((value, context) => {
-  if (nestsTooDeep(value)) {
-    context.addIssue({
-      code: "custom",
-      message: `A fixture nests at most ${MAX_FIXTURE_DEPTH} levels of objects and lists`,
-    });
-  }
-  return value;
-}, fixtureValueSchema);
-
-/** A run's fixture parameters by name: one entity, or a list of them. */
-const fixturesSchemaDefinition = z.record(
-  z.string().regex(SCENARIO_PARAMETER_NAME_PATTERN),
-  boundedFixtureValueSchema,
-);
-export interface FixturesSchema extends Named<typeof fixturesSchemaDefinition> {}
-export const fixturesSchema: FixturesSchema = fixturesSchemaDefinition;
-
-/** The run a call belongs to, and the fixtures its scalar `params` cannot carry. */
+/** The run a call belongs to. */
 const callRunSchemaDefinition = z.object({
   scenarioRunId: z.string().optional(),
   scenarioName: z.string().optional(),
   batchRunId: z.string().optional(),
-  fixtures: fixturesSchema.optional(),
 });
 export interface CallRunSchema extends Named<typeof callRunSchemaDefinition> {}
 export const callRunSchema: CallRunSchema = callRunSchemaDefinition;

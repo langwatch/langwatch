@@ -24,7 +24,7 @@ export interface ConnectedParameterDefinitionSchema extends Named<
 > {}
 export const connectedParameterDefinitionSchema: ConnectedParameterDefinitionSchema =
   connectedParameterDefinitionSchemaDefinition;
-/** A parameter an agent declares: its default and options are scalars, never a fixture. */
+/** A parameter an agent declares: its default and options are scalars. */
 export type ConnectedParameterDefinition = z.infer<typeof connectedParameterDefinitionSchema>;
 
 const connectedAgentConfigSchemaDefinition = z.object({
