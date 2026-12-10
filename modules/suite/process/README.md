@@ -170,7 +170,7 @@ cancelRun(input: CancelScenarioBatchInput): Promise<ScenarioCancelBatchRunResult
 
 #### `getHeldBackRuns`
 
-The runs this plan's open capped suite runs hold back until a slot frees.
+The runs this plan's capped suite runs hold back, and those they closed before queueing.
 
 ```typescript
 getHeldBackRuns(input: HeldBackRunsTrpcInput): Promise<SuiteRunHeldBackRun[]>;
@@ -510,11 +510,11 @@ Permission `scenarios:manage`. Declared at `src/transport/test-suites.rest.ts:29
 Answers at `/api/v1/test-suites/templates/:templateId/apply`.
 
 ```typescript
-// Params: suiteTemplateIdParamsSchema, ../contract/src/suite.ts:504
+// Params: suiteTemplateIdParamsSchema, ../contract/src/suite.ts:509
 interface Params {
   templateId: string;
 }
-// Body: applySuiteTemplateBodySchema, ../contract/src/suite.ts:514
+// Body: applySuiteTemplateBodySchema, ../contract/src/suite.ts:519
 interface Body {
   fit: {
     agentName: string;
@@ -523,7 +523,7 @@ interface Body {
   };
   name?: string;
 }
-// Response: appliedSuiteTemplateSchema, ../contract/src/suite.ts:493
+// Response: appliedSuiteTemplateSchema, ../contract/src/suite.ts:498
 interface Response {
   suiteId: string;
   slug: string;
@@ -682,10 +682,11 @@ interface Output {
 }
 
 // suites.getHeldBackRuns
-// Input: heldBackRunsTrpcInputSchema, ../contract/src/suite-trpc.schemas.ts:332
+// Input: heldBackRunsTrpcInputSchema, ../contract/src/suite-trpc.schemas.ts:337
 interface Input {
   projectId: string;
   scenarioSetId: string;
+  batchRunIds?: string[];
 }
 // Output: inline, ../contract/src/suite.trpc.ts:121
 type Output = {
@@ -695,6 +696,7 @@ type Output = {
   name?: string;
   targetType: string;
   targetReferenceId: string;
+  closedStatus?: string;
 }[];
 
 // suites.getSummaries
@@ -768,7 +770,7 @@ type Input = z.infer<typeof suiteProjectInputSchema>; // ../contract/src/suite-t
 // Output: suiteTemplateSchema.array() (inline, ../contract/src/suite.trpc.ts:165)
 
 // suites.testSuites.applyTemplate
-// Input: applySuiteTemplateTrpcInputSchema, ../contract/src/suite.ts:477
+// Input: applySuiteTemplateTrpcInputSchema, ../contract/src/suite.ts:482
 interface Input {
   templateId: string;
   fit: {
@@ -779,7 +781,7 @@ interface Input {
   name?: string;
   projectId: string;
 }
-type Output = z.infer<typeof appliedSuiteTemplateSchema>; // ../contract/src/suite.ts:493
+type Output = z.infer<typeof appliedSuiteTemplateSchema>; // ../contract/src/suite.ts:498
 ```
 
 ## Sockets
