@@ -13,6 +13,7 @@ import type {
   TraceStartTime,
   TraceUsageCount,
 } from "@langwatch/trace-contract";
+import { isStorageAnchoredVersion } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { TraceExistenceRepository, type TraceProjectCount } from "../trace-existence.repository.ts";
@@ -30,7 +31,14 @@ const PROJECT_COUNT_CHUNK = 1_000;
 const presenceRowsSchema = z.array(
   z.looseObject({ FirstSeenMs: chNumber, LastSeenMs: chNumber, SpanCount: chNumber }),
 );
-const traceStartRowsSchema = z.array(z.looseObject({ TraceId: chString, StartedAtMs: chNumber }));
+const traceStartRowsSchema = z.array(
+  z.looseObject({
+    TraceId: chString,
+    Version: chString,
+    EarliestSpanStartMs: chNumber,
+    OccurredAtMs: chNumber,
+  }),
+);
 const traceCostRowsSchema = z.array(
   z.looseObject({ TraceId: chString, TotalCost: chNumber.nullable() }),
 );
@@ -211,13 +219,25 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
     const result = await client.query({
       // ID_BOUND_SKIP: bounded by the caller's own occurred-time range, not by id.
       query: `
-          SELECT TraceId, toUnixTimestamp64Milli(argMax(OccurredAt, UpdatedAt)) AS StartedAtMs
+          SELECT
+            TraceId,
+            tupleElement(Latest, 1) AS Version,
+            tupleElement(Latest, 2) AS EarliestSpanStartMs,
+            tupleElement(Latest, 3) AS OccurredAtMs
+          FROM (
+            SELECT
+              TraceId,
+              argMax(
+                tuple(Version, EarliestSpanStartMs, toUnixTimestamp64Milli(OccurredAt)),
+                UpdatedAt
+              ) AS Latest
           FROM trace_summaries
           WHERE TenantId = {tenantId:String}
             AND TraceId IN ({traceIds:Array(String)})
             AND OccurredAt >= fromUnixTimestamp64Milli({from:Int64})
             AND OccurredAt <= fromUnixTimestamp64Milli({to:Int64})
           GROUP BY TraceId
+          )
         `,
       query_params: {
         tenantId: projectId,
@@ -227,9 +247,12 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
       },
       format: "JSONEachRow",
     });
-    return traceStartRowsSchema
-      .parse(await result.json())
-      .map((row) => ({ traceId: row.TraceId, startedAt: row.StartedAtMs }));
+    // OccurredAt is the frozen storage anchor (ADR-087); the span baseline is the start, except
+    // on a row written before the split, where the one column held both.
+    return traceStartRowsSchema.parse(await result.json()).map((row) => ({
+      traceId: row.TraceId,
+      startedAt: isStorageAnchoredVersion(row.Version) ? row.EarliestSpanStartMs : row.OccurredAtMs,
+    }));
   }
 
   async countUsage({

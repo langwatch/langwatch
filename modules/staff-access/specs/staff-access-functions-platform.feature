@@ -380,3 +380,10 @@ Feature: Platform ops functions
     Given a redeemed "ops:read" session naming "platform.bug_reports"
     When the agent calls it with a range of 40 days
     Then it is refused 422 with "staff_function_bad_input"
+
+  @unit
+  Scenario: evaluators.version_coverage pages read the range the first page read
+    Given a first page of version coverage read with no range end, and a cursor for the rest
+    When the next page is read an hour later with that cursor
+    Then it reads the same range end as the first page
+    And a cursor sent with a different range end is refused with "staff_function_bad_cursor"

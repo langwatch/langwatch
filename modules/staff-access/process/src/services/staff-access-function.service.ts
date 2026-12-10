@@ -98,9 +98,6 @@ export class StaffAccessFunctionService {
       ? JSON.stringify(this.deps.reads.trailInputOf({ name, input: parsed.data }))
       : null;
     const eventId = await this.trail({ session, row, name, input: trailed, organizationId });
-    if (parsed.success && organizationId) {
-      await this.auditWrite({ session, row, name, organizationId });
-    }
     const startedAt = this.deps.now();
     const finish = (
       status: number,
@@ -125,6 +122,7 @@ export class StaffAccessFunctionService {
       throw refused;
     }
     try {
+      if (organizationId) await this.auditWrite({ session, row, name, organizationId });
       const raw = await this.deps.reads.run({
         name,
         input: parsed.data,

@@ -139,6 +139,10 @@ describe("the digest.send_test write function", () => {
         "staff_access_audit_unavailable",
       );
       expect(w.state.digestTests).toEqual([]);
+      expect((await call.trail()).at(-1)).toMatchObject({
+        functionName: "digest.send_test",
+        errorCode: "staff_access_audit_unavailable",
+      });
     });
   });
 

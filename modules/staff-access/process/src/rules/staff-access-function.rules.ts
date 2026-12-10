@@ -292,3 +292,34 @@ async function checkUntilFull<Row>({
   }
   return { items, lastChecked: ids.at(-1) };
 }
+
+/**
+ * The range end a page's cursor was handed out for (its key starts `<end>|`), so a later page
+ * reads the same range even when the caller left `until` out.
+ * @throws {StaffFunctionBadCursorError} for a cursor this page did not hand out, or one sent with
+ *   a different range end
+ */
+export function getWindowEndByCursor({
+  cursor,
+  until,
+  name,
+}: {
+  cursor: string;
+  until?: string | undefined;
+  name: string;
+}): string {
+  const [windowEnd = "", rest] = keyOfCursor({ cursor, name }).split("|");
+  let sameWindow = false;
+  try {
+    const pinned = Temporal.Instant.from(windowEnd);
+    const asked =
+      until === undefined
+        ? pinned
+        : Temporal.Instant.fromEpochMilliseconds(Temporal.Instant.from(until).epochMilliseconds);
+    sameWindow = rest !== undefined && Temporal.Instant.compare(pinned, asked) === 0;
+  } catch {
+    // An unreadable window end is refused below like a foreign cursor.
+  }
+  if (!sameWindow) throw new StaffFunctionBadCursorError();
+  return windowEnd;
+}

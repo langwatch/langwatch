@@ -14,6 +14,7 @@ import {
   type EvaluatorProjectUsageRowQuery,
   type EvaluatorTypeUsageRow,
   type EvaluatorTypeUsageRowQuery,
+  type EvaluatorTypeVersionRowQuery,
   type EvaluatorTypeVersionRead,
   type EvaluatorTypeVersionRow,
   type MonitorPerformanceBucket,
@@ -419,7 +420,9 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
   }
 
   /** Every placement read on its own: one that cannot be read is counted, never fails the read. */
-  async findTypeVersionRows(input: EvaluatorTypeUsageRowQuery): Promise<EvaluatorTypeVersionRead> {
+  async findTypeVersionRows(
+    input: EvaluatorTypeVersionRowQuery,
+  ): Promise<EvaluatorTypeVersionRead> {
     if (input.until <= input.since) return { rows: [], unreadServers: 0 };
     const placements = [undefined, ...(this.options.privateOrganizations?.() ?? [])];
     const results = await Promise.allSettled(
@@ -441,14 +444,14 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         "Evaluator version coverage could not read one ClickHouse server",
       );
     });
-    return { rows: mergeTypeVersionRows({ rows, limit: input.limit }), unreadServers };
+    return { rows: mergeTypeVersionRows({ rows }), unreadServers };
   }
 
   private async findTypeVersionRowsOn({
     input,
     organizationId,
   }: {
-    input: EvaluatorTypeUsageRowQuery;
+    input: EvaluatorTypeVersionRowQuery;
     organizationId: string | undefined;
   }): Promise<EvaluatorTypeVersionRow[]> {
     const client = await this.options.resolveClient("");
@@ -484,12 +487,10 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
   )
   GROUP BY EvaluatorType
   ORDER BY Runs DESC, EvaluatorType
-  LIMIT {limit:UInt32}
 `,
       query_params: {
         since: clickHouseMomentOf(input.since),
         until: clickHouseMomentOf(input.until),
-        limit: input.limit,
       },
       format: "JSONEachRow",
       clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
@@ -637,10 +638,8 @@ function mergeTypeUsageRows({
 /** Per-placement version rows summed per evaluator type: no tenant sits on two placements. */
 function mergeTypeVersionRows({
   rows,
-  limit,
 }: {
   rows: readonly EvaluatorTypeVersionRow[];
-  limit: number;
 }): EvaluatorTypeVersionRow[] {
   const byType = new Map<string, EvaluatorTypeVersionRow>();
   for (const row of rows) {
@@ -659,7 +658,7 @@ function mergeTypeVersionRows({
           },
     );
   }
-  return [...byType.values()]
-    .toSorted((a, b) => b.runs - a.runs || (a.evaluatorType < b.evaluatorType ? -1 : 1))
-    .slice(0, limit);
+  return [...byType.values()].toSorted(
+    (a, b) => b.runs - a.runs || (a.evaluatorType < b.evaluatorType ? -1 : 1),
+  );
 }

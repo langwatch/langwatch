@@ -91,6 +91,9 @@ export type EvaluatorProjectUsageRow = {
   evaluators: { evaluatorId: string; guardrail: boolean }[];
 };
 
+/** A version coverage read: every type in the range, never cut, so totals stay whole. */
+export type EvaluatorTypeVersionRowQuery = { since: number; until: number };
+
 export type EvaluatorProjectUsageRowQuery = {
   evaluatorType: string;
   since: number;
@@ -115,7 +118,7 @@ export abstract class MonitorPerformanceRepository {
    * and without an evaluator version; a server that cannot be read is counted, never fails it.
    */
   abstract findTypeVersionRows(
-    input: EvaluatorTypeUsageRowQuery,
+    input: EvaluatorTypeVersionRowQuery,
   ): Promise<EvaluatorTypeVersionRead>;
   /** Every tenant's runs of one type scheduled in `[since, until)`, per tenant, busiest first. */
   abstract findTypeProjectRows(

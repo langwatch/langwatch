@@ -112,7 +112,7 @@ describe("ClickHouseMonitorPerformanceRepository version coverage", () => {
         privateOrganizations: () => ["org_acme"],
       });
 
-      const read = await repository.findTypeVersionRows({ since: 0, until: 1_000, limit: 10 });
+      const read = await repository.findTypeVersionRows({ since: 0, until: 1_000 });
 
       expect(placements.asked.toSorted()).toEqual(["org_acme", SHARED]);
       expect(read).toEqual({
@@ -143,7 +143,7 @@ describe("ClickHouseMonitorPerformanceRepository version coverage", () => {
         privateOrganizations: () => ["org_acme"],
       });
 
-      const read = await repository.findTypeVersionRows({ since: 0, until: 1_000, limit: 10 });
+      const read = await repository.findTypeVersionRows({ since: 0, until: 1_000 });
 
       expect(read.unreadServers).toBe(1);
       expect(read.rows.map((row) => [row.evaluatorType, row.runs])).toEqual([

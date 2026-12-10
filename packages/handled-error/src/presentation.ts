@@ -5455,7 +5455,7 @@ const presentations = {
   digest_member_tests_rate_limited: {
     title: "Too many test digests just now",
     describe: () =>
-      "This organization had five test digests this hour. Wait an hour, then ask again.",
+      "This organization made five test digest requests this hour. Wait an hour, then ask again.",
   },
   digest_owner_tests_rate_limited: {
     title: "Too many test digests just now",

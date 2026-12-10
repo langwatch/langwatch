@@ -146,3 +146,29 @@ describe("the alert fire lag read", () => {
     });
   });
 });
+
+describe("a version coverage page read on later", () => {
+  /** @scenario "evaluators.version_coverage pages read the range the first page read" */
+  it("reads the first page's range end again, and refuses a cursor sent with another end", async () => {
+    const { state, reads } = readsOver();
+    const since = "2026-11-01T00:00:00Z";
+
+    const first = await reads.versionCoverage({ input: { since, limit: 1 }, at: AT });
+    const cursor = first.types.nextCursor ?? "";
+    await reads.versionCoverage({
+      input: { since, limit: 1, cursor },
+      at: AT.add({ hours: 2 }),
+    });
+
+    expect(state.versionCoverageAsks.map((ask) => ask.until)).toEqual([
+      AT.epochMilliseconds,
+      AT.epochMilliseconds,
+    ]);
+    await expect(
+      reads.versionCoverage({
+        input: { since, until: "2026-11-02T09:00:00Z", limit: 1, cursor },
+        at: AT,
+      }),
+    ).rejects.toMatchObject({ code: "staff_function_bad_cursor" });
+  });
+});

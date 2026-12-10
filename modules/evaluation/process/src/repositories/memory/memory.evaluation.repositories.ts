@@ -14,6 +14,7 @@ import {
   type EvaluatorProjectUsageRowQuery,
   type EvaluatorTypeUsageRow,
   type EvaluatorTypeUsageRowQuery,
+  type EvaluatorTypeVersionRowQuery,
   type EvaluatorTypeVersionRead,
   type EvaluatorTypeVersionRow,
   type MonitorPerformanceBucket,
@@ -110,12 +111,14 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
       .slice(0, input.limit);
   }
 
-  async findTypeVersionRows(input: EvaluatorTypeUsageRowQuery): Promise<EvaluatorTypeVersionRead> {
+  async findTypeVersionRows(
+    input: EvaluatorTypeVersionRowQuery,
+  ): Promise<EvaluatorTypeVersionRead> {
     const evaluators = new Map<string, { type: string; runs: number; versioned: number }>();
     for (const { tenantId, run } of this.runs.findEveryRun()) {
       const scheduledAt = run.scheduledAt ?? run.createdAt;
       if (scheduledAt < input.since || scheduledAt >= input.until) continue;
-      const key = `${tenantId}\u0000${run.evaluatorId}`;
+      const key = `${tenantId}\u0000${run.evaluatorId}\u0000${run.evaluatorType}`;
       const evaluator = evaluators.get(key) ?? { type: run.evaluatorType, runs: 0, versioned: 0 };
       evaluator.runs += 1;
       if (run.evaluatorVersion != null) evaluator.versioned += 1;
@@ -139,9 +142,9 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
       rows.set(evaluator.type, row);
     }
     return {
-      rows: [...rows.values()]
-        .toSorted((a, b) => b.runs - a.runs || (a.evaluatorType < b.evaluatorType ? -1 : 1))
-        .slice(0, input.limit),
+      rows: [...rows.values()].toSorted(
+        (a, b) => b.runs - a.runs || (a.evaluatorType < b.evaluatorType ? -1 : 1),
+      ),
       unreadServers: 0,
     };
   }

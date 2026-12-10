@@ -15,6 +15,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
   DAY_MS,
+  getWindowEndByCursor,
   isoOfMs,
   pageInputOf,
   pageOf,
@@ -58,11 +59,7 @@ export class StaffAccessOnlineEvaluationReadsService {
     input: StaffAccessFunctionInput<"evaluators.version_coverage">;
     at: Instant;
   }): Promise<StaffAccessFunctionOutput<"evaluators.version_coverage">> {
-    const range = rangeOf({
-      since: input.since,
-      ...(input.until ? { until: input.until } : {}),
-      at,
-    });
+    const { range, windowEnd } = pinnedRangeOf({ input, at, name: VERSION_TYPES_PAGE });
     const coverage = await this.deps.evaluations.countEvaluatorVersionCoverage({
       since: range.since.epochMilliseconds,
       until: range.until.epochMilliseconds,
@@ -81,8 +78,9 @@ export class StaffAccessOnlineEvaluationReadsService {
           ...type,
           versionedShare: type.runs === 0 ? null : type.versionedRuns / type.runs,
         })),
-        keyOf: (type) => mostFirstKey({ count: type.runs, id: type.evaluatorType }),
-        name: "evaluators.version_coverage.types",
+        keyOf: (type) =>
+          `${windowEnd}|${mostFirstKey({ count: type.runs, id: type.evaluatorType })}`,
+        name: VERSION_TYPES_PAGE,
         ...pageInputOf(input),
       }),
     };
@@ -118,11 +116,7 @@ export class StaffAccessOnlineEvaluationReadsService {
     input: StaffAccessFunctionInput<"automation.alert_fire_lag">;
     at: Instant;
   }): Promise<StaffAccessFunctionOutput<"automation.alert_fire_lag">> {
-    const range = rangeOf({
-      since: input.since,
-      ...(input.until ? { until: input.until } : {}),
-      at,
-    });
+    const { range, windowEnd } = pinnedRangeOf({ input, at, name: FIRE_LAG_PROJECTS_PAGE });
     const since = range.since.epochMilliseconds;
     const until = range.until.epochMilliseconds;
     const read = await this.deps.automations.findEvaluationAlertFires({
@@ -153,8 +147,9 @@ export class StaffAccessOnlineEvaluationReadsService {
           triggers: project.triggers,
           ...figuresOf(project),
         })),
-        keyOf: (project) => mostFirstKey({ count: project.over1Hour, id: project.projectId }),
-        name: "automation.alert_fire_lag.projects",
+        keyOf: (project) =>
+          `${windowEnd}|${mostFirstKey({ count: project.over1Hour, id: project.projectId })}`,
+        name: FIRE_LAG_PROJECTS_PAGE,
         ...pageInputOf(input),
       }),
     };
@@ -194,6 +189,27 @@ export class StaffAccessOnlineEvaluationReadsService {
     });
     return starts;
   }
+}
+
+const VERSION_TYPES_PAGE = "evaluators.version_coverage.types";
+const FIRE_LAG_PROJECTS_PAGE = "automation.alert_fire_lag.projects";
+
+/** The asked range, its end pinned by a continuation cursor so later pages read the same one. */
+function pinnedRangeOf({
+  input,
+  at,
+  name,
+}: {
+  input: { since: string; until?: string | undefined; cursor?: string | undefined };
+  at: Instant;
+  name: string;
+}): { range: ReturnType<typeof rangeOf>; windowEnd: string } {
+  const until =
+    input.cursor === undefined
+      ? input.until
+      : getWindowEndByCursor({ cursor: input.cursor, until: input.until, name });
+  const range = rangeOf({ since: input.since, ...(until ? { until } : {}), at });
+  return { range, windowEnd: range.until.toString({ smallestUnit: "millisecond" }) };
 }
 
 function startKeyOf({ projectId, traceId }: { projectId: string; traceId: string }): string {

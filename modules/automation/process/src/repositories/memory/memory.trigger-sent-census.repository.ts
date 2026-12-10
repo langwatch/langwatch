@@ -32,7 +32,10 @@ export class MemoryTriggerSentCensusRepository extends TriggerSentCensusReposito
       this.memory.sends.filter((send) => rules.send(send)).length +
       this.memory.graphTriggerSent.filter((incident, index) => rules.incident(incident, index))
         .length;
-    const oldest = created.length === 0 ? null : Math.min(...created);
+    const oldest = created.reduce<number | null>(
+      (least, at) => (least === null || at < least ? at : least),
+      null,
+    );
     return Promise.resolve({
       rows: created.length,
       expiredRows: created.filter((at) => at < cutoff).length,

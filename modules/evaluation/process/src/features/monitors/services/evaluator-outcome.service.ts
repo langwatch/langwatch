@@ -117,7 +117,7 @@ export class EvaluatorOutcomeService {
     }));
   }
 
-  /** One read over every tenant: each type's runs with and without a version, busiest first. */
+  /** One read over every tenant: every type's runs with and without a version, busiest first. */
   async countEvaluatorVersionCoverage(
     input: EvaluatorTypeUsageQuery,
   ): Promise<EvaluatorVersionCoverageCount> {
@@ -126,7 +126,6 @@ export class EvaluatorOutcomeService {
     const read = await this.repository.findTypeVersionRows({
       since: query.since,
       until: query.until,
-      limit: EVALUATOR_TYPE_USAGE_MAX_TYPES,
     });
     return {
       types: read.rows.map(({ versionedRuns, ...row }) => ({

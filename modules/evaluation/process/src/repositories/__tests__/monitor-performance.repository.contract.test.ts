@@ -300,7 +300,7 @@ describe.each(backends)("given the $name monitor performance repository", ({ giv
         }),
       ]);
 
-      const read = await repository.findTypeVersionRows({ since: SINCE, until: UNTIL, limit: 10 });
+      const read = await repository.findTypeVersionRows({ since: SINCE, until: UNTIL });
 
       expect(read).toEqual({
         rows: [
@@ -330,9 +330,9 @@ describe.each(backends)("given the $name monitor performance repository", ({ giv
         run({ tenantId: FIRST, status: "processed", scheduledAt: SINCE, evaluatorVersion: 1 }),
       ]);
 
-      await expect(
-        repository.findTypeVersionRows({ since: UNTIL, until: SINCE, limit: 10 }),
-      ).resolves.toEqual({ rows: [], unreadServers: 0 });
+      await expect(repository.findTypeVersionRows({ since: UNTIL, until: SINCE })).resolves.toEqual(
+        { rows: [], unreadServers: 0 },
+      );
     });
   });
 });
