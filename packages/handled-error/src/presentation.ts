@@ -3680,6 +3680,10 @@ const presentations = {
     title: "That test suite isn't available",
     describe: () => "It may have been archived or removed. Reload, then pick a test suite again.",
   },
+  scenario_batch_stopped: {
+    title: "This run was stopped",
+    describe: () => "Its run was stopped before it started. Run it again to start a new one.",
+  },
   scenario_folder_slug_unavailable: {
     title: "That test suite name isn't available",
     describe: () => "Choose a different name and try again.",
