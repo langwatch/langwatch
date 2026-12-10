@@ -157,3 +157,34 @@ describe("given haven runs the storage seed for a stack whose llm lane names no 
     });
   });
 });
+
+describe("given haven runs the storage seed for a stack whose llm lane names no OpenRouter key", () => {
+  /** @scenario "haven seeds an OpenRouter provider at llmsim" */
+  it("stores an OpenRouter row whose base_url is llmsim", async () => {
+    const rows: Prisma.ModelProviderUpsertArgs["create"][] = [];
+    const store: ModelProviderSeedStore = {
+      modelProvider: {
+        upsert: async ({ where, create }) => {
+          rows.push(create);
+          return { id: where.id ?? "" };
+        },
+      },
+      modelProviderScope: { upsert: async () => ({}) },
+    };
+    const encryption = aesEncryption(new Uint8Array(32).fill(7));
+
+    await seedModelProvidersFromEnv({
+      prisma: store,
+      environment: { HAVEN_SEED_LLMSIM_BASE_URL: "http://127.0.0.1:21651" },
+      organizationId: "org-1",
+      encryption,
+    });
+
+    const sealed = rows.find((row) => row.provider === "openrouter")?.customKeys;
+    expect(typeof sealed).toBe("string");
+    expect(JSON.parse(encryption.decrypt(typeof sealed === "string" ? sealed : ""))).toMatchObject({
+      OPENROUTER_API_KEY: expect.any(String),
+      base_url: "http://127.0.0.1:21651",
+    });
+  });
+});
