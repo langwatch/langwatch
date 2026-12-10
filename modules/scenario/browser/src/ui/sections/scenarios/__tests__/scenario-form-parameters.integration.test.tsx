@@ -354,12 +354,33 @@ describe("scenario editor parameters", () => {
         });
       });
 
+      it("keeps text that starts with a bracket a string", async () => {
+        const user = renderDrawer();
+
+        await openParametersEditor(user);
+        await user.type(screen.getByTestId("scenario-parameter-name-0"), "greeting");
+        // "[[" is user-event's escape for a literal bracket.
+        await user.type(screen.getByTestId("scenario-parameter-default-0"), "[[EN] Hello");
+
+        expect(screen.getByTestId("scenario-parameter-default-0").tagName).toBe("INPUT");
+        await clickDone(user);
+
+        expect(await save(user)).toMatchObject({
+          parameters: [{ name: "greeting", defaultValue: "[EN] Hello" }],
+        });
+      });
+
       /** @scenario "The definitions editor takes an object or list default as JSON" */
       it("saves a typed object default as an object, edited in its own JSON field", async () => {
         const user = renderDrawer();
 
         await openParametersEditor(user);
         await user.type(screen.getByTestId("scenario-parameter-name-0"), "order");
+        await user.click(screen.getByTestId("scenario-parameter-json-switch-0"));
+        expect(screen.getByTestId("scenario-parameter-json-switch-0")).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
         // "{{" and "[[" are user-event's escapes for a literal brace and bracket.
         await user.type(
           screen.getByTestId("scenario-parameter-default-0"),
@@ -377,19 +398,38 @@ describe("scenario editor parameters", () => {
         });
       });
 
-      /** @scenario "The definitions editor takes an object or list default as JSON" */
-      it("says under the JSON field when it does not parse", async () => {
-        const user = renderDrawer();
+      describe("when the JSON default does not parse", () => {
+        async function declareUnparsedTags(user: ReturnType<typeof renderDrawer>) {
+          await openParametersEditor(user);
+          await user.type(screen.getByTestId("scenario-parameter-name-0"), "tags");
+          await user.click(screen.getByTestId("scenario-parameter-json-switch-0"));
+          await user.type(screen.getByTestId("scenario-parameter-default-0"), '[["late"');
+        }
 
-        await openParametersEditor(user);
-        await user.type(screen.getByTestId("scenario-parameter-name-0"), "tags");
-        await user.type(screen.getByTestId("scenario-parameter-default-0"), '[["late"');
+        /** @scenario "The definitions editor takes an object or list default as JSON" */
+        it("says so under the JSON field, with an icon", async () => {
+          await declareUnparsedTags(renderDrawer());
 
-        const json = screen.getByTestId("scenario-parameter-default-0");
-        expect(json).toHaveAttribute("aria-invalid", "true");
-        expect(json).toHaveAccessibleDescription(INVALID_JSON_DEFAULT_MESSAGE);
-        const message = screen.getByTestId("scenario-parameter-json-error-0");
-        expect(message.querySelector("svg")).not.toBeNull();
+          const json = screen.getByTestId("scenario-parameter-default-0");
+          expect(json).toHaveAttribute("aria-invalid", "true");
+          expect(json).toHaveAccessibleDescription(INVALID_JSON_DEFAULT_MESSAGE);
+          const message = screen.getByTestId("scenario-parameter-json-error-0");
+          expect(message.querySelector("svg")).not.toBeNull();
+        });
+
+        /** @scenario "The definitions editor takes an object or list default as JSON" */
+        it("refuses the save and reopens the editor on that field", async () => {
+          const user = renderDrawer();
+          await declareUnparsedTags(user);
+          await clickDone(user);
+
+          await user.click(screen.getByTestId("save-button"));
+
+          const json = await screen.findByTestId("scenario-parameter-default-0");
+          expect(json).toHaveValue('["late"');
+          expect(json).toHaveAttribute("aria-invalid", "true");
+          expect(mocks.mockUpdateMutateAsync).not.toHaveBeenCalled();
+        });
       });
     });
 

@@ -1,7 +1,6 @@
 import {
   displayOptionalValue,
   INVALID_JSON_DEFAULT_MESSAGE,
-  opensJsonObject,
   parseJsonObjectValue,
   serializeOptionalScalarValue,
 } from "@langwatch/design-system/json-value-text";
@@ -18,8 +17,13 @@ import {
 import { Switch } from "@langwatch/design-system/switch";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import type { ScenarioParameterDefinition } from "@langwatch/scenario-contract";
-import { AlertCircle, Plus, X } from "lucide-react";
+import { AlertCircle, Braces, Plus, X } from "lucide-react";
 import { useCallback, useRef, useState, type ReactNode } from "react";
+
+import {
+  isUnparsedJsonDefault,
+  UnparsedJsonDefault,
+} from "../../model/scenarios/unparsed-json-default.ts";
 
 type ScenarioParameterDefinitionsInputProps = {
   value: ScenarioParameterDefinition[];
@@ -147,6 +151,9 @@ function ParameterRow({
 }) {
   const isSecret = definition.secret === true;
   const jsonDefault = useJsonDefault({ index, definition, onUpdate });
+  const showsJson = jsonDefault.edit !== void 0 && !isSecret;
+  // The JSON field already says this under itself.
+  const rowError = showsJson && error === INVALID_JSON_DEFAULT_MESSAGE ? void 0 : error;
 
   return (
     <VStack align="stretch" gap={1}>
@@ -185,6 +192,7 @@ function ParameterRow({
           definition={definition}
           disabled={disabled}
           isSecret={isSecret}
+          showsJson={showsJson}
           jsonDefault={jsonDefault}
         />
         <SecretSwitchCell
@@ -210,17 +218,17 @@ function ParameterRow({
           </Tooltip>
         )}
       </HStack>
-      {jsonDefault.edit && (
+      {showsJson && jsonDefault.edit && (
         <JsonDefaultField
           index={index}
-          text={jsonDefault.edit.text}
+          edit={jsonDefault.edit}
           disabled={disabled}
           jsonDefault={jsonDefault}
         />
       )}
-      {error && (
+      {rowError && (
         <Text fontSize="xs" color="fg.error" data-testid={`scenario-parameter-error-${index}`}>
-          {error}
+          {rowError}
         </Text>
       )}
     </VStack>
@@ -233,21 +241,30 @@ type UpdateRow = (update: { index: number; patch: Partial<ScenarioParameterDefin
 type JsonEdit = { text: string; value: unknown };
 
 type JsonDefault = {
+  /** Present while the default is edited as JSON. */
   edit: JsonEdit | undefined;
   controlRef: (control: HTMLInputElement | HTMLTextAreaElement | null) => void;
   onScalarText: (text: string) => void;
   onJsonText: (text: string) => void;
+  toggleJson: () => void;
 };
 
 function jsonEditOf(value: unknown): JsonEdit | undefined {
+  if (isUnparsedJsonDefault(value)) return { text: value.text, value };
   if (typeof value !== "object" || value === null) return void 0;
   return { text: JSON.stringify(value, null, 2), value };
 }
 
+/** No default for empty text; text that does not parse is held so the save is refused. */
+function jsonValueOf(text: string): ScenarioParameterDefinition["defaultValue"] {
+  if (text.trim() === "") return void 0;
+  return parseJsonObjectValue(text) ?? new UnparsedJsonDefault(text);
+}
+
 /**
  * The default as JSON text while it is an object or list, so typing is not reformatted on each
- * key. Text that starts to open one moves the default to its own JSON field, focus included; a
- * stored string such as "[draft]" stays one value while it is edited.
+ * key. Only the JSON switch moves a default into or out of JSON, so text that starts with a
+ * bracket, such as "[EN] Hello", stays a string. The field swapped in takes the focus.
  */
 function useJsonDefault({
   index,
@@ -276,29 +293,27 @@ function useJsonDefault({
   }, []);
 
   const onJsonText = (text: string) => {
-    if (text.trim() === "") {
-      swapping.current = true;
-      setEdit(void 0);
-      onUpdate({ index, patch: { defaultValue: void 0 } });
-      return;
-    }
-    // Unparseable text is kept as typed, with the field's error, rather than dropped.
-    const value = parseJsonObjectValue(text) ?? text;
+    const value = jsonValueOf(text);
     setEdit({ text, value });
     onUpdate({ index, patch: { defaultValue: value } });
   };
 
   const onScalarText = (text: string) => {
-    const shownText = displayOptionalValue(definition.defaultValue);
-    if (opensJsonObject(text) && !opensJsonObject(shownText)) {
-      swapping.current = true;
-      onJsonText(text);
-      return;
-    }
     onUpdate({ index, patch: { defaultValue: serializeOptionalScalarValue(text) } });
   };
 
-  return { edit, controlRef, onScalarText, onJsonText };
+  // The text carries across, so a value typed before the switch is not lost.
+  const toggleJson = () => {
+    swapping.current = true;
+    if (edit) {
+      setEdit(void 0);
+      onScalarText(edit.text);
+      return;
+    }
+    onJsonText(displayOptionalValue(definition.defaultValue));
+  };
+
+  return { edit, controlRef, onScalarText, onJsonText, toggleJson };
 }
 
 function DefaultValueCell({
@@ -306,45 +321,89 @@ function DefaultValueCell({
   definition,
   disabled,
   isSecret,
+  showsJson,
   jsonDefault,
 }: {
   index: number;
   definition: ScenarioParameterDefinition;
   disabled: boolean;
   isSecret: boolean;
+  showsJson: boolean;
   jsonDefault: JsonDefault;
 }) {
-  if (jsonDefault.edit) {
-    return (
-      <Box flex={DEFAULT_VALUE_FLEX} minWidth={0}>
-        {/* The box sits right under the row; the tag only says where the default went. */}
-        <Badge size="sm" variant="subtle" fontFamily="mono">
-          JSON
-        </Badge>
-      </Box>
-    );
-  }
   return (
-    <Tooltip
-      content={SECRET_DEFAULT_TOOLTIP}
-      disabled={!isSecret}
-      positioning={{ placement: "top" }}
-    >
-      <Box flex={DEFAULT_VALUE_FLEX} minWidth={0}>
-        <Input
-          ref={jsonDefault.controlRef}
-          value={displayOptionalValue(definition.defaultValue)}
-          onChange={(e) => jsonDefault.onScalarText(e.target.value)}
-          placeholder={isSecret ? "" : "gold"}
-          size="sm"
-          width="full"
-          fontFamily="mono"
-          textStyle="bodySm"
-          disabled={disabled || isSecret}
-          aria-label={`Parameter ${index + 1} default value`}
-          data-testid={`scenario-parameter-default-${index}`}
-        />
-      </Box>
+    <HStack flex={DEFAULT_VALUE_FLEX} minWidth={0} gap={1}>
+      {showsJson ? (
+        // The box sits right under the row; the tag only says where the default went.
+        <Box flex={1} minWidth={0}>
+          <Badge size="sm" variant="subtle" fontFamily="mono">
+            JSON
+          </Badge>
+        </Box>
+      ) : (
+        <Tooltip
+          content={SECRET_DEFAULT_TOOLTIP}
+          disabled={!isSecret}
+          positioning={{ placement: "top" }}
+        >
+          <Box flex={1} minWidth={0}>
+            <Input
+              ref={jsonDefault.controlRef}
+              value={displayOptionalValue(definition.defaultValue)}
+              onChange={(e) => jsonDefault.onScalarText(e.target.value)}
+              placeholder={isSecret ? "" : "gold"}
+              size="sm"
+              width="full"
+              fontFamily="mono"
+              textStyle="bodySm"
+              disabled={disabled || isSecret}
+              aria-label={`Parameter ${index + 1} default value`}
+              data-testid={`scenario-parameter-default-${index}`}
+            />
+          </Box>
+        </Tooltip>
+      )}
+      <JsonSwitch
+        index={index}
+        isOn={showsJson}
+        disabled={disabled || isSecret}
+        onToggle={jsonDefault.toggleJson}
+      />
+    </HStack>
+  );
+}
+
+/** Moves the default into or out of JSON; the only way a default becomes an object or list. */
+function JsonSwitch({
+  index,
+  isOn,
+  disabled,
+  onToggle,
+}: {
+  index: number;
+  isOn: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  const hint = isOn
+    ? "Enter the default as one value"
+    : "Enter the default as a JSON object or list";
+  return (
+    <Tooltip content={hint} positioning={{ placement: "top" }}>
+      <Button
+        type="button"
+        size="xs"
+        variant={isOn ? "subtle" : "ghost"}
+        colorPalette="gray"
+        color={isOn ? "fg" : "fg.subtle"}
+        onClick={onToggle}
+        disabled={disabled}
+        aria-pressed={isOn}
+        aria-label={`Parameter ${index + 1} default as JSON`}
+        data-testid={`scenario-parameter-json-switch-${index}`}
+      >
+        <Braces size={14} />
+      </Button>
     </Tooltip>
   );
 }
@@ -352,22 +411,23 @@ function DefaultValueCell({
 /** An object or list default, on its own line under the row so its JSON reads whole. */
 function JsonDefaultField({
   index,
-  text,
+  edit,
   disabled,
   jsonDefault,
 }: {
   index: number;
-  text: string;
+  edit: JsonEdit;
   disabled: boolean;
   jsonDefault: JsonDefault;
 }) {
-  const invalid = parseJsonObjectValue(text) === void 0;
+  const invalid = isUnparsedJsonDefault(edit.value);
   const errorId = `scenario-parameter-json-error-${index}`;
   return (
     <VStack align="stretch" gap={1} paddingRight={8}>
       <Textarea
         ref={jsonDefault.controlRef}
-        value={text}
+        value={edit.text}
+        placeholder={'{"order_id": "A-1042"}'}
         onChange={(e) => jsonDefault.onJsonText(e.target.value)}
         size="sm"
         autoresize

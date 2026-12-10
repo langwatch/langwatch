@@ -15,14 +15,12 @@ import {
 } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { AlertCircle, ChevronDown, ChevronRight, Plus, X } from "lucide-react";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   BLANK_RUN_PARAMETER_ROW,
   jsonDefaultError,
-  jsonDefaultKind,
   RUN_PARAMETER_TYPES,
-  rowWithDefault,
   rowWithType,
   type RunParameterErrors,
   type RunParameterRow,
@@ -90,7 +88,7 @@ export function RunParametersEditor({
         <VStack align="stretch" gap={3} paddingTop={3}>
           <Text fontSize="sm" color="fg.muted">
             Values a run passes to this agent by name. A scenario declaring the same name sets the
-            default. A default may be a JSON object or list.
+            default. Pick the JSON type for an object or list default.
           </Text>
           {rows.length === 0 ? (
             <Text fontSize="sm" color="fg.subtle" data-testid="run-parameters-empty">
@@ -151,26 +149,6 @@ export function RunParametersEditor({
   );
 }
 
-type DefaultControl = HTMLInputElement | HTMLTextAreaElement;
-
-/**
- * Typing that opens or empties a JSON default swaps its field for another element, so the new
- * one takes the focus and the caret, and the typing carries on.
- */
-function useFocusAcrossSwap() {
-  const swapping = useRef(false);
-  const markSwap = () => {
-    swapping.current = true;
-  };
-  const controlRef = useCallback((control: DefaultControl | null) => {
-    if (!control || !swapping.current) return;
-    swapping.current = false;
-    control.focus();
-    control.setSelectionRange(control.value.length, control.value.length);
-  }, []);
-  return { markSwap, controlRef };
-}
-
 /** One parameter: its cells, then a JSON default on its own line, then its save problem. */
 function ParameterRow({
   index,
@@ -187,14 +165,9 @@ function ParameterRow({
   onUpdate: (row: RunParameterRow) => void;
   onRemove: () => void;
 }) {
-  const { markSwap, controlRef } = useFocusAcrossSwap();
   const jsonError = jsonDefaultError(row);
-  const updateDefault = (text: string) => {
-    const next = rowWithDefault({ row, text });
-    if (next.defaultAsJson !== row.defaultAsJson) markSwap();
-    onUpdate(next);
-  };
-  const isJson = row.defaultAsJson === true && row.type !== "boolean";
+  const updateDefault = (text: string) => onUpdate({ ...row, defaultValue: text });
+  const isJson = row.type === "json";
   const errorId = `run-parameter-json-error-${index}`;
 
   return (
@@ -222,13 +195,7 @@ function ParameterRow({
                 JSON
               </Badge>
             ) : (
-              <DefaultField
-                index={index}
-                row={row}
-                disabled={disabled}
-                controlRef={controlRef}
-                onText={updateDefault}
-              />
+              <DefaultField index={index} row={row} disabled={disabled} onText={updateDefault} />
             )
           }
           onUpdate={onUpdate}
@@ -238,7 +205,6 @@ function ParameterRow({
       {isJson && (
         <VStack align="stretch" gap={1} paddingRight={REMOVE_GUTTER}>
           <Textarea
-            ref={controlRef}
             value={row.defaultValue}
             onChange={(event) => updateDefault(event.target.value)}
             size="sm"
@@ -306,7 +272,7 @@ function RowCells({
 }) {
   const label = `Parameter ${index + 1}`;
   const isBoolean = row.type === "boolean";
-  const isJson = row.defaultAsJson === true;
+  const isJson = row.type === "json";
 
   return (
     <>
@@ -320,7 +286,23 @@ function RowCells({
         aria-label={`${label} name`}
         data-testid={`run-parameter-name-${index}`}
       />
-      <TypeField index={index} row={row} disabled={disabled} onUpdate={onUpdate} />
+      <NativeSelect.Root size="sm" disabled={disabled}>
+        <NativeSelect.Field
+          value={row.type}
+          onChange={(event) =>
+            onUpdate(rowWithType({ row, type: event.target.value as RunParameterType }))
+          }
+          aria-label={`${label} type`}
+          data-testid={`run-parameter-type-${index}`}
+        >
+          {RUN_PARAMETER_TYPES.map((type) => (
+            <option key={type} value={type}>
+              {type === "json" ? "JSON" : type}
+            </option>
+          ))}
+        </NativeSelect.Field>
+        <NativeSelect.Indicator />
+      </NativeSelect.Root>
       <Input
         value={isJson ? "" : row.options}
         onChange={(event) => onUpdate({ ...row, options: event.target.value })}
@@ -364,74 +346,20 @@ function RowCells({
 
 /** A JSON default takes any value, so it lists no options. */
 function optionsPlaceholder(row: RunParameterRow): string {
-  if (row.defaultAsJson) return "None";
+  if (row.type === "json") return "None";
   return row.type === "boolean" ? "true, false" : "Any value";
 }
 
-/** The declared type, or, while the default is JSON, the kind that JSON is, which is saved. */
-function TypeField({
-  index,
-  row,
-  disabled,
-  onUpdate,
-}: {
-  index: number;
-  row: RunParameterRow;
-  disabled: boolean;
-  onUpdate: (row: RunParameterRow) => void;
-}) {
-  const label = `Parameter ${index + 1} type`;
-  if (row.defaultAsJson) {
-    return (
-      <Tooltip
-        content="Set by the JSON default. Clear the default to pick a type."
-        positioning={{ placement: "top" }}
-      >
-        <Text
-          fontSize="sm"
-          fontFamily="mono"
-          paddingX={3}
-          aria-label={label}
-          data-testid={`run-parameter-type-${index}`}
-        >
-          {jsonDefaultKind(row)}
-        </Text>
-      </Tooltip>
-    );
-  }
-  return (
-    <NativeSelect.Root size="sm" disabled={disabled}>
-      <NativeSelect.Field
-        value={row.type}
-        onChange={(event) =>
-          onUpdate(rowWithType({ row, type: event.target.value as RunParameterType }))
-        }
-        aria-label={label}
-        data-testid={`run-parameter-type-${index}`}
-      >
-        {RUN_PARAMETER_TYPES.map((type) => (
-          <option key={type} value={type}>
-            {type}
-          </option>
-        ))}
-      </NativeSelect.Field>
-      <NativeSelect.Indicator />
-    </NativeSelect.Root>
-  );
-}
-
-/** A boolean picks true or false; anything else is typed as one value, or opens as JSON. */
+/** A boolean picks true or false; anything else is typed as one value. */
 function DefaultField({
   index,
   row,
   disabled,
-  controlRef,
   onText,
 }: {
   index: number;
   row: RunParameterRow;
   disabled: boolean;
-  controlRef: (control: DefaultControl | null) => void;
   onText: (text: string) => void;
 }) {
   const label = `Parameter ${index + 1} default`;
@@ -456,7 +384,6 @@ function DefaultField({
   }
   return (
     <Input
-      ref={controlRef}
       value={row.defaultValue}
       onChange={(event) => onText(event.target.value)}
       placeholder="None"

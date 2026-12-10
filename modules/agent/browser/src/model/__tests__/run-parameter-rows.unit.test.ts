@@ -8,8 +8,6 @@ import { describe, expect, it } from "vitest";
 import {
   BLANK_RUN_PARAMETER_ROW,
   editedRunParameterRows,
-  jsonDefaultKind,
-  rowWithDefault,
   rowWithType,
   runParameterRowsFrom,
   runParametersToSave,
@@ -81,6 +79,7 @@ describe("runParameterRowsFrom", () => {
     it("shows it as JSON and saves it back unchanged when another row is edited", () => {
       const { rows } = runParameterRowsFrom({ stored });
       expect(rows.map((entry) => entry.defaultValue)).toEqual(['{"id":12}', "[1,2]"]);
+      expect(rows.map((entry) => entry.type)).toEqual(["json", "json"]);
 
       const save = saveOf([...rows, row({ name: "extra" })]);
 
@@ -108,36 +107,29 @@ describe("runParameterRowsFrom", () => {
     });
   });
 
-  describe("given a string row whose default is typed as an object", () => {
-    const typed = rowWithDefault({
-      row: row({ name: "account", options: "a, b" }),
-      text: '{"id":"a1"}',
+  describe("given a string row switched to the JSON type", () => {
+    const switched = rowWithType({
+      row: row({ name: "account", options: "a, b", defaultValue: '{"id":"a1"}' }),
+      type: "json",
     });
 
-    it("saves the default as that object, untyped and with no options", () => {
-      expect(saveOf([typed])).toEqual({
+    it("saves its default as that object, untyped and with no options", () => {
+      expect(saveOf([switched])).toEqual({
         ok: true,
         patch: { runParameters: [{ name: "account", defaultValue: { id: "a1" } }] },
       });
     });
-
-    it("names its type after the JSON: object, list, or JSON while it does not parse", () => {
-      expect(jsonDefaultKind(typed)).toBe("object");
-      expect(jsonDefaultKind({ ...typed, defaultValue: "[1]" })).toBe("list");
-      expect(jsonDefaultKind({ ...typed, defaultValue: "[1" })).toBe("JSON");
-    });
   });
 
-  describe("given a stored string default that starts with a bracket", () => {
-    it("stays one value when it is edited", () => {
-      const [draft] = runParameterRowsFrom({
-        stored: [{ name: "label", type: "string", defaultValue: "[draft]" }],
-      }).rows;
-      const edited = rowWithDefault({ row: draft!, text: "[draft] v2" });
+  describe("given a string row whose default starts with a bracket", () => {
+    it("saves it as a string, since only the JSON type reads JSON", () => {
+      const greeting = row({ name: "greeting", defaultValue: "[EN] Hello" });
 
-      expect(saveOf([edited])).toMatchObject({
+      expect(saveOf([greeting])).toEqual({
         ok: true,
-        patch: { runParameters: [{ name: "label", defaultValue: "[draft] v2" }] },
+        patch: {
+          runParameters: [{ name: "greeting", type: "string", defaultValue: "[EN] Hello" }],
+        },
       });
     });
   });

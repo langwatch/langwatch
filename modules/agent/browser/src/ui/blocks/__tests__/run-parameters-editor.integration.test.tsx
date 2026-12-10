@@ -123,8 +123,8 @@ describe("RunParametersEditor", () => {
   describe("given a stored object default", () => {
     const account: RunParameterRow = {
       ...named("account"),
+      type: "json",
       defaultValue: '{"id":12}',
-      defaultAsJson: true,
     };
 
     /** @scenario "An authored agent's object default survives an edit of the agent" */
@@ -139,10 +139,10 @@ describe("RunParametersEditor", () => {
       expect(screen.getByTestId("run-parameter-default-1").tagName).toBe("INPUT");
     });
 
-    it("names its type after the JSON and takes no options", () => {
+    it("shows the JSON type and takes no options", () => {
       renderWithDesignSystem(<Harness initial={[account]} />);
 
-      expect(screen.getByTestId("run-parameter-type-0")).toHaveTextContent("object");
+      expect(screen.getByTestId("run-parameter-type-0")).toHaveValue("json");
       expect(screen.getByTestId("run-parameter-options-0")).toBeDisabled();
     });
 
@@ -166,7 +166,7 @@ describe("RunParametersEditor", () => {
   describe("given a JSON default between two scalar parameters", () => {
     /** @scenario "An authored agent's object default survives an edit of the agent" */
     it("keeps each parameter's fields, JSON box and description in its own block", () => {
-      const json: RunParameterRow = { ...named("tags"), defaultValue: "[1]", defaultAsJson: true };
+      const json: RunParameterRow = { ...named("tags"), type: "json", defaultValue: "[1]" };
       renderWithDesignSystem(<Harness initial={[named("order"), json, named("tier")]} />);
 
       ["order", "tags", "tier"].forEach((name, index) => {
@@ -180,18 +180,31 @@ describe("RunParametersEditor", () => {
   });
 
   describe("given a string parameter with no default", () => {
-    describe("when the user types an object into its default", () => {
-      it("moves the default to a JSON text area and keeps the typing going there", async () => {
+    describe("when the user types text that starts with a bracket", () => {
+      it("keeps it a one-line string default", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<Harness initial={[named("greeting")]} />);
+
+        // "[[" is user-event's escape for a literal bracket.
+        await user.type(screen.getByTestId("run-parameter-default-0"), "[[EN] Hello");
+
+        expect(screen.getByTestId("run-parameter-default-0").tagName).toBe("INPUT");
+        expect(latest[0]).toMatchObject({ type: "string", defaultValue: "[EN] Hello" });
+      });
+    });
+
+    describe("when the user picks the JSON type and types an object", () => {
+      it("edits the default in a JSON text area", async () => {
         const user = userEvent.setup();
         renderWithDesignSystem(<Harness initial={[named("account")]} />);
 
+        await user.selectOptions(screen.getByTestId("run-parameter-type-0"), "json");
         // "{{" and "[[" are user-event's escapes for a literal brace and bracket.
         await user.type(screen.getByTestId("run-parameter-default-0"), '{{"ids":[[1]}');
 
         const json = screen.getByTestId("run-parameter-default-0");
         expect(json.tagName).toBe("TEXTAREA");
-        expect(json).toHaveFocus();
-        expect(latest[0]).toMatchObject({ defaultValue: '{"ids":[1]}', defaultAsJson: true });
+        expect(latest[0]).toMatchObject({ type: "json", defaultValue: '{"ids":[1]}' });
       });
     });
   });

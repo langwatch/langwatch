@@ -118,11 +118,6 @@ export interface JsonFieldList extends Array<JsonField> {}
 /** A JSON object or list, as a run parameter value may hold. */
 export type JsonObjectValue = { [key: string]: JsonField } | JsonFieldList;
 
-/** Whether text opens a JSON object or list, so it is edited as JSON rather than one value. */
-export function opensJsonObject(text: string): boolean {
-  return /^\s*[{[]/.test(text);
-}
-
 /** Text parsed as a JSON object or list; anything else, or invalid JSON, is undefined. */
 export function parseJsonObjectValue(text: string): JsonObjectValue | undefined {
   try {

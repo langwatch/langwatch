@@ -60,8 +60,11 @@ instead of three (the SDK, the run and the browser preview), which is what ADR-2
 
 Removing `run.fixtures` outright rather than keeping a deprecated copy means a hook written
 against it receives none on the new platform; such a hook reads the same values from `params`
-instead. The docs listed `run.fixtures` as needing an SDK release after 2.5.0 (TypeScript) or
-2.0.1 (Python) and said that release had not shipped yet, so few hooks can depend on it.
+instead. `run.fixtures` shipped in TypeScript SDK 2.6.0 and Python SDK 2.1.0, and the TypeScript
+SDK up to 3.1.0 also drops object values from `params`. So a hook on those releases gets no test
+data until it moves to the SDK release after TypeScript 3.1.0 or Python 2.2.0, which reads object
+values from `params`. This is a breaking change for the SDKs and the agent REST responses, and it
+is released as one. The feature had days of use, so no compatibility copy is kept.
 
 ## Consequences
 

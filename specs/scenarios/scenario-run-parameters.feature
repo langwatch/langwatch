@@ -460,16 +460,19 @@ Feature: Scenario run parameters
     Then "account" keeps its object default
     And the editor shows that default as JSON in a mono text area on its own line under the row
     And each parameter keeps its cells, JSON box and description together in a block of its own
-    And the row's type reads "object", taken from the JSON, and it is saved with no type
+    And the row's type reads "JSON", and it is saved with no type, which takes any JSON
+    And only the JSON type reads its default as JSON, so a string default "[EN] Hello" stays text
     And text that does not parse is marked invalid, with an icon and a short message under the field
 
   @integration
   Scenario: The definitions editor takes an object or list default as JSON
     Given the parameters editor of a scenario
-    When an object is typed into a parameter's default
-    Then the default moves to a JSON field on its own line, keeping the focus
+    When the parameter's JSON switch is turned on and an object is typed into its default
+    Then the default is edited in a JSON field on its own line, which takes the focus
     And the saved scenario holds the default as an object, shown as plain JSON when reopened
+    And with the switch off, a default "[EN] Hello" stays a string
     And text that does not parse is marked invalid, with an icon and a short message under the field
+    And the save is refused, and the editor reopens on that field
 
   @unit
   Scenario: An agent's config cannot declare a secret parameter
