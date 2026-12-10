@@ -159,13 +159,16 @@ export class InstantEvalJudgeRouterService {
         : [],
     );
     let inputTokens = 0;
+    let outputTokens = 0;
     let costNanoUsd = 0;
     for (const paid of [...done.map((part) => part.judgement), ...stopped]) {
       inputTokens += paid.inputTokens;
+      outputTokens += paid.outputTokens ?? 0;
       costNanoUsd += paid.costNanoUsd ?? 0;
     }
     if (!isInstantEvalSpendBillable({ inputTokens, costNanoUsd })) return cause;
-    return new InstantEvalJudgeStoppedError({ inputTokens, costNanoUsd, cause });
+    const reported = outputTokens > 0 ? { outputTokens } : {};
+    return new InstantEvalJudgeStoppedError({ inputTokens, ...reported, costNanoUsd, cause });
   }
 
   /** Today's classifier call, priced as routed; under a ceiling it holds its worst case first. */

@@ -100,9 +100,9 @@ export type InstantEvalJudgeKindPart = Readonly<{
 }>;
 
 /**
- * The parts as one judgement: verdicts in the order asked, tokens and cost summed, the longest
- * limiter wait (the parts ran side by side). A skip only when no part answered anything. The
- * routing names the first part's mode, slot and view; every flag carries its kind.
+ * The parts as one judgement: verdicts in the order asked, tokens (input and output) and cost
+ * summed, the longest limiter wait (the parts ran side by side). A skip only when no part
+ * answered anything. The routing names the first part's mode, slot and view; flags name kinds.
  */
 export function instantEvalMergedJudgementOf({
   questions,
@@ -120,10 +120,19 @@ export function instantEvalMergedJudgementOf({
       ? (parts.find((part) => part.judgement.skippedReason)?.judgement.skippedReason ??
         "classifier_failed")
       : undefined;
+  const reportingOutput = parts.filter((part) => part.judgement.outputTokens !== undefined);
   return {
     verdicts,
     ...(skippedReason ? { skippedReason } : {}),
     inputTokens: parts.reduce((sum, part) => sum + part.judgement.inputTokens, 0),
+    ...(reportingOutput.length > 0
+      ? {
+          outputTokens: reportingOutput.reduce(
+            (sum, part) => sum + (part.judgement.outputTokens ?? 0),
+            0,
+          ),
+        }
+      : {}),
     isTextTruncated: parts.some((part) => part.judgement.isTextTruncated),
     limiterWaitMs: Math.max(0, ...parts.map((part) => part.judgement.limiterWaitMs ?? 0)),
     costNanoUsd: parts.reduce((sum, part) => sum + (part.judgement.costNanoUsd ?? 0), 0),

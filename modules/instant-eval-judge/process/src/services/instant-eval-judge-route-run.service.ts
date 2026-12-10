@@ -87,6 +87,7 @@ export class InstantEvalJudgeRouteRunService {
   private readonly backends: InstantEvalJudgeBackendSendService;
   private readonly flags: string[] = [];
   private inputTokens = 0;
+  private outputTokens = 0;
   private costNanoUsd = 0;
 
   private constructor(input: InstantEvalJudgeRouteRunInput) {
@@ -382,6 +383,7 @@ export class InstantEvalJudgeRouteRunService {
       pricing: this.deps.pricing,
     });
     this.inputTokens = after.spend.inputTokens;
+    this.outputTokens += outputTokens;
     this.costNanoUsd = after.spend.costNanoUsd;
     if (!after.isUnpriced) return this.costNanoUsd - before;
     this.flags.push(`unpriced:${backend}`);
@@ -432,8 +434,10 @@ export class InstantEvalJudgeRouteRunService {
     };
   }
 
+  /** What the paid legs spent; output tokens only when a leg reported some, as a merge does. */
   private spent() {
-    return { inputTokens: this.inputTokens, costNanoUsd: this.costNanoUsd };
+    const { inputTokens, outputTokens, costNanoUsd } = this;
+    return { inputTokens, ...(outputTokens > 0 ? { outputTokens } : {}), costNanoUsd };
   }
 
   /** Whether a leg billed anything, input tokens or a cost for output alone. */
