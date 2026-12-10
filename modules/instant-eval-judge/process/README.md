@@ -66,7 +66,7 @@ recordSpend(input: InstantEvalJudgeSpendRecord): Promise<void>;
 
 #### `queryHoldPricing`
 
-An unrouted judged query's hold rates: the dearest base input rate a search or LLM-judge route could reach (a scenario-only backend is left out), never below the classifier's (ADR-190 d7). A routed query is held at its cost ceiling instead (ADR-190 d13).
+The dearest base input rate a search or LLM-judge route could reach (a scenario-only backend is left out), never below the classifier's. No judged query is held at it: an unrouted query is held at the classifier's published rate (ADR-190 d7), a routed one at its cost ceiling (ADR-190 d13).
 
 ```typescript
 queryHoldPricing(): Promise<InstantEvalPricing>;

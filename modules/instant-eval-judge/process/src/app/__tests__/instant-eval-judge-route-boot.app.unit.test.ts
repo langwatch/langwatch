@@ -126,7 +126,7 @@ describe("InstantEvalJudgeModule.create with a gated route table", () => {
     );
   });
 
-  /** @scenario "A judged query is held at the dearest rate a route can reach" */
+  /** @scenario "The judge's query hold rate is the dearest rate a route can reach" */
   it("holds a judged query at the dearest rate the gated routes reach", async () => {
     const dear = { usdPerMillionInputTokens: 7, usdPerMillionOutputTokens: 0 };
     const judge = await boot({

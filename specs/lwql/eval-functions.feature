@@ -351,7 +351,7 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     Given the search router flag is off for the project's organization
     When a statement with an eval function is executed
     Then every classifier request carries no route and no cost ceiling
-    And the query is held at the query token budget priced at the judge's hold rate, as before
+    And the query is held at the query token budget priced at the classifier's published rate
 
   @unit @integration
   Scenario: With the search router flag on a judged query is routed under its cost ceiling
@@ -373,8 +373,17 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     And the project judges on its own decision model
     When a statement with an eval function is executed
     Then every classifier request carries no route and no cost ceiling
-    And the query is held at the query token budget priced at the judge's hold rate, not the ceiling
+    And the query is held at the query token budget priced at the classifier's published rate, not the ceiling
     And a free organization with less than the ceiling but more than that hold left still runs it
+
+  @unit @regression
+  Scenario: An unrouted judged query is held at the classifier's published rate
+    Given a free organization with 0.30 USD of its free budget left
+    And a deployed route table whose search or LLM-judge routes reach a backend dearer than the classifier
+    When a statement with an eval function is executed and the query sends no route
+    Then the query is held at the query token budget priced at the classifier's published rate, 0.2184 USD at the default budget
+    And it runs, because an unrouted query is charged at that rate and never more
+    And a routed query is still held at its cost ceiling times the markup, so the same organization is refused it
 
   @unit
   Scenario: A routed query's ceiling holds sends up to the ceiling and no further
