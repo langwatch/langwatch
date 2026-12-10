@@ -246,10 +246,10 @@ function twinnableReads({
     defaultDatabase: database,
   });
   if (!twinned.has(qualified)) return [];
-  const withNames = collectNodes(statements, (node) => node.type === "WithElement").map(
-    ({ name }) => String(name).trim().toLowerCase(),
+  const withNames = collectNodes(statements, (node) => node.type === "WithElement").flatMap(
+    ({ name }) => (typeof name === "string" ? [name] : []),
   );
-  if (written === undefined && withNames.includes(table.name.toLowerCase())) return [];
+  if (written === undefined && withNames.includes(table.name)) return [];
   if (reachesPastTwin({ statements, name: table.name, alias })) return [];
   return [{ table, name: table.name, alias, database: written ?? database }];
 }
