@@ -5452,6 +5452,11 @@ const presentations = {
     title: "Your account has no email address",
     describe: () => "Add an email address to your account, then send the test again.",
   },
+  digest_member_tests_rate_limited: {
+    title: "Too many test digests just now",
+    describe: () =>
+      "This organization had five test digests this hour. Wait an hour, then ask again.",
+  },
   digest_owner_tests_rate_limited: {
     title: "Too many test digests just now",
     describe: () => "Wait an hour, then ask again.",

@@ -316,6 +316,7 @@ export const APP_ERROR_CODES = [
   "digest_member_address_missing",
   "digest_member_deactivated",
   "digest_member_not_found",
+  "digest_member_tests_rate_limited",
   "digest_member_unsubscribed",
   "digest_nothing_to_send",
   "digest_operator_address_missing",

@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable automation capability shared by transports and process peers.
 
-Peers call these through the token, declared at `../contract/src/automation.api.ts:79`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/automation.api.ts:84`; nothing else in this package is public.
 
 #### `getAllForProject`
 
@@ -464,6 +464,22 @@ The usage report's figures (ADR-156, section 10).
 
 ```typescript
 countUsage(input: { projectIds: readonly string[]; since?: number; }): Promise<AutomationUsageCount>;
+```
+
+#### `getTriggerSentRetention`
+
+Staff investigation read (ADR-202): the TriggerSent prune's last runs and what it has left.
+
+```typescript
+getTriggerSentRetention(): Promise<AutomationTriggerSentRetention>;
+```
+
+#### `findEvaluationAlertFires`
+
+Staff investigation read (ADR-202): sent alerts of triggers that read evaluations, across every project, fired in `[since, until)`, newest first, at most `limit`.
+
+```typescript
+findEvaluationAlertFires(input: AutomationEvaluationAlertFireQuery): Promise<AutomationEvaluationAlertFire[]>;
 ```
 
 ## REST transport
@@ -1028,7 +1044,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                   | Declared at                               |
 | ------ | --------------------------- | -------------------------------------- | ----------------------------------------- |
-| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:439`           |
+| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:445`           |
 | config | `emailHourlyCap`            | `TRIGGER_EMAIL_HOURLY_CAP`             | `../contract/src/automation.config.ts:18` |
 | config | `tenantDailyCap`            | `TRIGGER_EMAIL_TENANT_DAILY_CAP`       | `../contract/src/automation.config.ts:19` |
 | config | `persistDailyCapFree`       | `TRIGGER_PERSIST_DAILY_CAP_FREE`       | `../contract/src/automation.config.ts:20` |

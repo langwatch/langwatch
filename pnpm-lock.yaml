@@ -15943,6 +15943,9 @@ importers:
       '@langwatch/config':
         specifier: workspace:*
         version: link:../../../packages/config
+      '@langwatch/enterprise-digest-contract':
+        specifier: workspace:*
+        version: link:../../../enterprise/modules/digest/contract
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../packages/handled-error
@@ -16004,6 +16007,9 @@ importers:
       '@langwatch/enterprise-billing-contract':
         specifier: workspace:*
         version: link:../../../enterprise/modules/billing/contract
+      '@langwatch/enterprise-digest-contract':
+        specifier: workspace:*
+        version: link:../../../enterprise/modules/digest/contract
       '@langwatch/entitlement-contract':
         specifier: workspace:*
         version: link:../../entitlement/contract
