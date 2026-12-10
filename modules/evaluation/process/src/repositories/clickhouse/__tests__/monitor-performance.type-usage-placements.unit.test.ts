@@ -154,7 +154,7 @@ describe("ClickHouseMonitorPerformanceRepository version coverage", () => {
 
   describe("when a staff report reads the platform", () => {
     /** @scenario "A staff report runs once, bounded, and dedups in sort-key order" */
-    it("asks each statement to group in sort-key order, under 25 s, never to run again, and to end within 90 s", async () => {
+    it("asks each statement to group in sort-key order, under 25 s, never to run again, and to start no attempt after 90 s", async () => {
       const queries: EvaluationClickHouseQuery[] = [];
       const client: EvaluationClickHouseClient = {
         insert: () => Promise.reject(new Error("the staff reads never insert")),

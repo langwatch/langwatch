@@ -59,4 +59,4 @@ Feature: Evaluation counts evaluator usage across the platform for a staff inves
     When evaluation reads usage by type, runs per project or version coverage for a staff report
     Then the statement asks to aggregate in the order of its sort key, with a 25 second cap
     And a statement that reached its cap is not run again
-    And the whole read, retries included, is aborted after 90 seconds
+    And no attempt starts after 90 seconds, so the read ends well inside 120 seconds
