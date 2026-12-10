@@ -1,84 +1,69 @@
 /**
  * The board the address opens, asked of `boards.resolve` while the organization's library is on.
- * The shell reads it for the chrome and hands it to the top bar's project pick through context.
+ * The chrome is in the address (ADR-003, Revisions R4); the shell hands the board to the top
+ * bar's project pick through context, and an area the member may not open falls back here.
  */
 
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 
-import { type NavigationHistoryAction, useNavigationHost } from "../model/navigation-host.ts";
+import { useNavigationHost } from "../model/navigation-host.ts";
 import {
+  areaBoardFallbackPath,
   isOrganizationCuratedPath,
-  isOrganizationDraftPath,
   type OpenBoard,
   openBoardIdAt,
 } from "../model/open-board.ts";
 import { navigationApi } from "./navigation-api.ts";
 import { useFollowBoardProject } from "./use-follow-board-project.ts";
+import { useReachableProducts } from "./use-reachable-products.ts";
 
 /** Every From LangWatch board is homed in LLM Ops and read for the project in view (D5). */
 const CURATED_BOARD: OpenBoard = { homeProduct: "llm-ops", isProjectShared: false };
 
-export function useOpenBoard({ enabled }: { enabled: boolean }): {
-  openBoard: OpenBoard | null;
-  /** True while the board's home is still being asked; a failed read is no board. */
-  isLoading: boolean;
-} {
+export function useOpenBoard({ enabled }: { enabled: boolean }): OpenBoard | null {
   const host = useNavigationHost();
   const pathname = host.pathname();
   const organizationId = host.organization()?.id ?? "";
   const dashboardId = openBoardIdAt(pathname) ?? "";
-  const stayingId = useStayingBoardId({
-    pathname,
-    dashboardId,
-    historyAction: host.historyAction(),
-  });
-  const isStaying = dashboardId !== "" && dashboardId === stayingId;
   const asks = enabled && organizationId !== "" && dashboardId !== "";
   const resolved = navigationApi.boards.resolve.useQuery(
     { organizationId, dashboardId },
     { enabled: asks },
   );
   useFollowBoardProject({ board: asks ? resolved.data : void 0 });
-  if (enabled && isOrganizationCuratedPath(pathname)) {
-    return { openBoard: CURATED_BOARD, isLoading: false };
-  }
-  if (!asks) return { openBoard: null, isLoading: false };
-  if (isStaying) {
-    // Only the chrome stays; the read still runs for the board's scope and its project.
-    const isProjectShared = resolved.data?.scope === "PROJECT";
-    return { openBoard: { homeProduct: "dashboards", isProjectShared }, isLoading: false };
-  }
-  if (resolved.data) {
-    const { homeProduct, scope } = resolved.data;
-    return { openBoard: { homeProduct, isProjectShared: scope === "PROJECT" }, isLoading: false };
-  }
-  return { openBoard: null, isLoading: !resolved.isError };
+  if (enabled && isOrganizationCuratedPath(pathname)) return CURATED_BOARD;
+  if (!asks || !resolved.data) return null;
+  const { homeProduct, scope } = resolved.data;
+  return { homeProduct, isProjectShared: scope === "PROJECT" };
 }
 
 /**
- * The board the draft at `/dashboards/new` was stored as: the address replaced in place, not
- * Back or a link, until the address moves on. It keeps the Dashboards chrome, so the open widget
- * editor stays mounted; the board's home product applies the next time it is opened (ADR-002).
+ * Where an area's board address goes when the member may not open that area; pending while the
+ * products they may open are still asked, so the refused area's chrome never flashes.
  */
-function useStayingBoardId({
-  pathname,
-  dashboardId,
-  historyAction,
-}: {
-  pathname: string;
-  dashboardId: string;
-  historyAction: NavigationHistoryAction;
-}): string | null {
-  const [at, setAt] = useState<StayingReading>(() => ({ pathname, staying: null }));
-  if (at.pathname === pathname) return at.staying;
-  const isStored =
-    dashboardId !== "" && historyAction === "replace" && isOrganizationDraftPath(at.pathname);
-  const next: StayingReading = { pathname, staying: isStored ? dashboardId : null };
-  setAt(next);
-  return next.staying;
+export function useAreaBoardFallback(): { destination: string | null; isPending: boolean } {
+  const host = useNavigationHost();
+  const { reachableProducts, isLoading } = useReachableProducts();
+  const destination = areaBoardFallbackPath({
+    pathname: host.pathname(),
+    search: host.search(),
+    reachableProducts,
+  });
+  if (destination === null) return { destination: null, isPending: false };
+  return isLoading ? { destination: null, isPending: true } : { destination, isPending: false };
 }
 
-type StayingReading = { pathname: string; staying: string | null };
+/** Replaces an area's board address the member may not open with the board's own address. */
+export function useAreaBoardFallbackRedirect(): void {
+  const host = useNavigationHost();
+  const { destination } = useAreaBoardFallback();
+  const replaced = useRef<string | null>(null);
+  useEffect(() => {
+    if (destination === null || replaced.current === destination) return;
+    replaced.current = destination;
+    host.replace(destination);
+  }, [host, destination]);
+}
 
 /** The open board the shell resolved; null outside a shell or with no board open. */
 export const OpenBoardContext = createContext<OpenBoard | null>(null);

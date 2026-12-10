@@ -568,6 +568,73 @@ describe.each(backends)("given the $name credential repository", ({ create }) =>
     });
   });
 
+  describe("when an address proof confirms an account's address", () => {
+    it("confirms it, keeps the password, and a second proof changes nothing", async () => {
+      const { users } = create();
+      const account = await users.createCredentialUser({
+        name: "Ada",
+        email: EMAIL,
+        passwordHash: "hash",
+        issuer: ISSUER,
+        emailVerified: false,
+      });
+
+      await expect(users.markEmailConfirmed({ id: account.id, email: EMAIL })).resolves.toBe(
+        "confirmed",
+      );
+      await expect(users.markEmailConfirmed({ id: account.id, email: EMAIL })).resolves.toBe(
+        "already_confirmed",
+      );
+
+      await expect(users.findById(account.id)).resolves.toMatchObject({ emailVerified: true });
+      await expect(users.hasPassword(account.id)).resolves.toBe(true);
+    });
+
+    it("matches the held address case aside", async () => {
+      const { users } = create();
+      const account = await users.createPasskeyUser({
+        email: EMAIL,
+        issuer: ISSUER,
+        emailVerified: false,
+      });
+
+      await expect(
+        users.markEmailConfirmed({ id: account.id, email: EMAIL.toUpperCase() }),
+      ).resolves.toBe("confirmed");
+    });
+
+    it("refuses a proof for an address the account no longer holds, changing nothing", async () => {
+      const { users } = create();
+      const account = await users.createCredentialUser({
+        name: "Ada",
+        email: EMAIL,
+        passwordHash: "hash",
+        issuer: ISSUER,
+        emailVerified: false,
+      });
+
+      await expect(
+        users.markEmailConfirmed({ id: account.id, email: "someone-else@example.com" }),
+      ).resolves.toBe("not_held");
+      await expect(users.markEmailConfirmed({ id: "user-nobody", email: EMAIL })).resolves.toBe(
+        "not_held",
+      );
+      await expect(users.findById(account.id)).resolves.toMatchObject({ emailVerified: false });
+    });
+  });
+
+  describe("when a directory mints an account", () => {
+    it("is born confirmed only when the caller says its proof holds", async () => {
+      const { users } = create();
+
+      const vouched = await users.create({ name: "Ada", email: EMAIL, addressConfirmed: true });
+      const typed = await users.create({ name: "Grace", email: "grace@example.com" });
+
+      expect(vouched.emailVerified).toBe(true);
+      expect(typed.emailVerified).toBe(false);
+    });
+  });
+
   describe("when accounts are read by creation time or by company domain", () => {
     async function mint(users: UserRepositories["users"], email: string) {
       return users.createCredentialUser({

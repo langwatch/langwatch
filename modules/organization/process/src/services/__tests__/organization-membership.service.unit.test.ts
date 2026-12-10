@@ -65,6 +65,7 @@ describe("OrganizationMembershipService", () => {
     findOrganizationWithMembers: vi.fn(),
     findMemberById: vi.fn(),
     findActiveMemberUsers: vi.fn(),
+    hasConfirmedActiveMember: vi.fn(),
     findMemberUsersIncludingDeactivated: vi.fn(),
     findMemberDepartments: vi.fn(),
     findMemberTeamIds: vi.fn(),

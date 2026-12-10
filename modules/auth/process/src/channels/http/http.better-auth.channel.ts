@@ -1,12 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { passkey } from "@better-auth/passkey";
-import type {
-  SSOOptions,
-  SSOUserResolution,
-  SSOUserResolutionContext,
-  SSOUserResolutionInput,
-} from "@better-auth/sso";
+import type { SSOOptions, SSOUserResolution, SSOUserResolutionInput } from "@better-auth/sso";
 import { sso } from "@better-auth/sso";
 import {
   isCredentialMutationPath,
@@ -21,6 +16,7 @@ import {
 } from "@langwatch/auth-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
+  type AdoptionRetirement,
   type AssertedEmailVerification,
   assertedEmailVerification,
   type IdentityApi,
@@ -519,6 +515,18 @@ export function recordCallbackAccount({ evidence, account, context }: CallbackEv
   });
 }
 
+/** The address the SSO plugin's provider asserted for this written account, in this request. */
+function findAssertedEmails({
+  evidence,
+  account,
+}: Pick<CallbackEvidenceArgs, "evidence" | "account">): string[] {
+  if (typeof account.providerId !== "string" || typeof account.accountId !== "string") return [];
+  return evidence.findSsoAssertedEmails({
+    providerId: account.providerId,
+    providerAccountId: account.accountId,
+  });
+}
+
 /**
  * Builds the Better Auth transport around the process-owned mailer.
  */
@@ -825,6 +833,8 @@ export const createAuthOptions = ({
               providerId: account.providerId as string,
               accountId: account.accountId as string,
             },
+            assertedEmail:
+              findAssertedEmails({ evidence: sessionClaims.evidence, account })[0] ?? null,
             collaborators: hooks,
           });
         },
@@ -847,6 +857,8 @@ export const createAuthOptions = ({
               providerId: account.providerId as string,
               accountId: account.accountId as string,
             },
+            assertedEmail:
+              findAssertedEmails({ evidence: sessionClaims.evidence, account })[0] ?? null,
             collaborators: hooks,
             findGoverningConnections,
           });
@@ -882,7 +894,8 @@ export const createAuthOptions = ({
             context,
           );
         },
-        after: async (session) => {
+        after: async (session, context) => {
+          await credentialGuard.afterSessionCreate({ session, context });
           await afterSessionCreate({
             repo,
             organizations: hooks.organizations,
@@ -988,9 +1001,18 @@ export const ssoSamlOptions: NonNullable<SSOOptions["saml"]> = {
 function ssoPlugin({
   assertions,
   evidence,
+  users,
+  sessions,
+  identity,
 }: {
   assertions: SsoAssertions;
   evidence: Pick<SessionCallbackEvidenceChannel, "recordAuthenticatedSsoAccount">;
+  users: Pick<UserApi, "adoptByFederatedSignIn" | "markEmailConfirmed">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  identity: Pick<
+    BetterAuthIdentityCeremonies,
+    "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+  >;
 }): ReturnType<typeof sso> {
   return sso({
     /**
@@ -1014,14 +1036,15 @@ function ssoPlugin({
       clockTolerance: SIGN_IN_CLOCK_TOLERANCE_SECONDS,
       maxTokenAge: ID_TOKEN_MAX_AGE_SECONDS,
     },
-    resolveUser: async (input, context) => {
-      const resolution = await resolveSsoUser({ assertions, input, context });
+    resolveUser: async (input) => {
+      const resolution = await resolveSsoUser({ assertions, input, users, sessions, identity });
       // The exact account admitted here is the one the session it mints is attributed to.
       if (resolution.action !== "reject") {
         evidence.recordAuthenticatedSsoAccount({
           providerId: input.providerId,
           providerAccountId: input.accountKey.accountId,
           issuer: input.accountKey.issuer,
+          email: input.providerUser.email,
         });
       }
       return resolution;
@@ -1048,11 +1071,20 @@ function emailVerificationOf(input: SSOUserResolutionInput): AssertedEmailVerifi
 export async function resolveSsoUser({
   assertions,
   input,
-  context,
+  users,
+  sessions,
+  identity,
 }: {
   assertions: SsoAssertions;
   input: SSOUserResolutionInput;
-  context: SSOUserResolutionContext;
+  /** user's adoption, asked when the connection's domain proof vouches for an account. */
+  users: Pick<UserApi, "adoptByFederatedSignIn" | "markEmailConfirmed">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  /** identity's half of that adoption, for a person whose ways in identity serves. */
+  identity: Pick<
+    BetterAuthIdentityCeremonies,
+    "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+  >;
 }): Promise<SSOUserResolution> {
   try {
     const decision = await assertions.decide({
@@ -1075,12 +1107,7 @@ export async function resolveSsoUser({
       emailVerification: emailVerificationOf(input),
     });
     if (resolution.action !== "link" || !resolution.confirmAddress) return resolution;
-    // Inside the library's callback transaction, so a failed link leaves the address unconfirmed.
-    await context.database.update({
-      model: "user",
-      where: [{ field: "id", value: resolution.userId }],
-      update: { emailVerified: true },
-    });
+    await adoptBySsoProof({ users, sessions, identity, userId: resolution.userId, input });
     return { action: "link", userId: resolution.userId, profile: resolution.profile };
   } catch (error) {
     /** We log our own failure because nobody else will: the plugin discards
@@ -1091,6 +1118,81 @@ export async function resolveSsoUser({
     );
     throw error;
   }
+}
+
+/**
+ * ADR-220 decision 6: the domain proof vouches for an unconfirmed account. Its sessions end, every
+ * way in goes from user's and identity's tables and only then is it confirmed, before the library
+ * writes the link. A way only that link could replace waits for the arrival, unconfirmed (v13).
+ */
+async function adoptBySsoProof({
+  users,
+  sessions,
+  identity,
+  userId,
+  input,
+}: {
+  users: Pick<UserApi, "adoptByFederatedSignIn" | "markEmailConfirmed">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  identity: Pick<
+    BetterAuthIdentityCeremonies,
+    "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+  >;
+  userId: string;
+  input: SSOUserResolutionInput;
+}): Promise<void> {
+  const email = input.providerUser.email;
+  await sessions.revokeAllBrowserSessions({ userId });
+  // Before the library writes the link, so no competing adoption can have removed it yet.
+  const adoption = await users.adoptByFederatedSignIn({
+    userId,
+    email,
+    vouchedBy: { provider: input.providerId, providerAccountId: input.accountKey.accountId },
+    vouchingLinkWritten: false,
+  });
+  if (adoption.outcome === "already_confirmed") return;
+  if (adoption.outcome !== "adopted") {
+    throw new Error("the account no longer holds the address the connection vouched for");
+  }
+  const retirement = await identity.retireWaysInAfterAdoption({
+    userId,
+    keep: {
+      kind: "link",
+      providerId: input.providerId,
+      providerAccountId: input.accountKey.accountId,
+    },
+    removedAccountIds: adoption.removedAccountIds,
+  });
+  await finishAdoption({ users, sessions, identity, userId, email, retirement });
+}
+
+/**
+ * The last steps of an adoption (ADR-220 v14): its sessions end again, whatever an earlier run
+ * dropped, then, once nothing removed is left live, identity verifies and user confirms the
+ * address. False when a way in is still live, so nothing is verified or confirmed.
+ */
+async function finishAdoption({
+  users,
+  sessions,
+  identity,
+  userId,
+  email,
+  retirement,
+}: {
+  users: Pick<UserApi, "markEmailConfirmed">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  identity: Pick<BetterAuthIdentityCeremonies, "verifyProvedAddressAfterAdoption">;
+  userId: string;
+  email: string;
+  retirement: AdoptionRetirement;
+}): Promise<boolean> {
+  await sessions.revokeAllBrowserSessions({ userId });
+  if (!retirement.complete) return false;
+  await identity.verifyProvedAddressAfterAdoption({ userId, provedAddress: email });
+  if ((await users.markEmailConfirmed({ userId, email })) === "not_held") {
+    throw new Error("the account no longer holds the address the proof confirmed");
+  }
+  return true;
 }
 
 /**
@@ -1256,7 +1358,13 @@ const transportOptions = ({
             }),
           ]
         : []),
-      ssoPlugin({ assertions: ssoAssertions, evidence: callbackEvidence }),
+      ssoPlugin({
+        assertions: ssoAssertions,
+        evidence: callbackEvidence,
+        users,
+        sessions: auth,
+        identity,
+      }),
       signUpConfirmationPlugin({ verification: signUpVerification, users }),
     ],
     secondaryStorage,
@@ -1273,12 +1381,44 @@ const transportOptions = ({
       },
       onPasswordReset: async ({ user }, request) => {
         await database.clearPasswordResetRequirement({ userId: user.id });
-        await auth.revokeAllBrowserSessions({ userId: user.id });
+        await adoptByReset({ users, sessions: auth, identity, user });
         passwordResetSession.recordPasswordReset({ userId: user.id, request });
       },
     },
   } satisfies BetterAuthOptions;
 };
+
+/**
+ * Spending the mailed link proves the mailbox (ADR-220, 6): sessions end, an unconfirmed account
+ * drops every way in but the new password in user's and then identity's tables, and is confirmed
+ * last. A failure fails the reset unconfirmed, and the next one runs it all again (v13).
+ */
+async function adoptByReset({
+  users,
+  sessions,
+  identity,
+  user,
+}: {
+  users: Pick<UserApi, "adoptByPasswordReset" | "markEmailConfirmed">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  identity: Pick<
+    BetterAuthIdentityCeremonies,
+    "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+  >;
+  user: { id: string; email: string };
+}): Promise<void> {
+  await sessions.revokeAllBrowserSessions({ userId: user.id });
+  const adoption = await users.adoptByPasswordReset({ userId: user.id, email: user.email });
+  if (adoption.outcome !== "adopted") return;
+  const retirement = await identity.retireWaysInAfterAdoption({
+    userId: user.id,
+    keep: { kind: "password" },
+    removedAccountIds: adoption.removedAccountIds,
+  });
+  const userId = user.id;
+  if (!(await finishAdoption({ users, sessions, identity, userId, email: user.email, retirement })))
+    throw new Error("identity left a way in the reset's adoption removed, so nothing is confirmed");
+}
 
 export type BetterAuthTransport = Auth<TransportOptions>;
 
