@@ -47,12 +47,15 @@ function span({
 class FakeTraceReads implements ScenarioJudgeTraceReads {
   readonly reads: { projectId: string; traceId: string; protections: unknown }[] = [];
   readonly protectionsAsked: string[] = [];
+  readonly calls: string[] = [];
   adminView: Protections = ADMIN_VIEW;
 
   constructor(
     private readonly stored: { projectId: string; span: Span }[],
     /** Spans the store answers beside the asked trace's own, as a leaking read would. */
     private readonly leaked: Span[] = [],
+    /** The store's per-trace limit, which truncates silently. */
+    private readonly storeLimit = JUDGE_TRACE_MAX_SPANS,
   ) {}
 
   findExistingTraceIds: ScenarioJudgeTraceReads["findExistingTraceIds"] = async ({
@@ -72,11 +75,11 @@ class FakeTraceReads implements ScenarioJudgeTraceReads {
 
   readOrderedSpansForTrace: ScenarioJudgeTraceReads["readOrderedSpansForTrace"] = async (input) => {
     this.reads.push(input);
+    this.calls.push("read");
     const own = this.stored
       .filter((row) => row.projectId === input.projectId && row.span.trace_id === input.traceId)
       .map((row) => row.span)
-      // The store's per-trace limit, which truncates silently.
-      .slice(0, JUDGE_TRACE_MAX_SPANS);
+      .slice(0, this.storeLimit);
     return [...own, ...this.leaked];
   };
 
@@ -84,6 +87,7 @@ class FakeTraceReads implements ScenarioJudgeTraceReads {
     projectId,
     traceId,
   }) => {
+    this.calls.push("count");
     const own = this.stored.filter(
       (row) => row.projectId === projectId && row.span.trace_id === traceId,
     );
@@ -187,6 +191,18 @@ describe("ScenarioJudgeTraceReadService", () => {
       stored.push(...spansOfRunTrace(JUDGE_TRACE_MAX_SPANS + 5));
 
       await expect(run.read(RUN_TRACE)).resolves.toEqual({ status: 413 });
+    });
+
+    /** @scenario "A read the store cut short of the trace is refused" */
+    it("refuses a read the store cut below the reply cap", async () => {
+      const stored: { projectId: string; span: Span }[] = [];
+      const traces = new FakeTraceReads(stored, [], 3);
+      const run = await pinnedRun(traces);
+      stored.push(...spansOfRunTrace(5));
+
+      await expect(run.read(RUN_TRACE)).resolves.toEqual({ status: 413 });
+      // Counted before the read, so a span arriving mid-read cannot make the read look short.
+      expect(traces.calls).toEqual(["count", "read"]);
     });
 
     /** @scenario "A trace of exactly the reply cap is answered whole" */

@@ -40,9 +40,10 @@ in PR 10476 and not merged.
    `TraceApi.readOrderedSpansForTrace` for the pinned id in the run's project, which reads by
    tenant and that one trace id and never follows a link, parent or thread. It answers
    `{ spans }`, the shape `/api/trace/:id` answers with, capped at 10,000 spans (the store's own
-   per-trace cap). After the read the worker counts the trace's distinct stored spans
-   (`TraceApi.findTracePresence`); spans only arrive, so a count within the cap proves the read
-   whole, and a larger trace is answered 413 rather than truncated. Other readers are unchanged.
+   per-trace cap). Before the read the worker counts the trace's distinct stored spans
+   (`TraceApi.findTracePresence`); spans only arrive, so a read can only outgrow that count. A
+   larger trace, a read short of the count, or one reaching the cap past it, is answered 413.
+   Other readers are unchanged.
 5. **Protections as Admins see them.** `TraceApi.resolveAdminProtections` opens a restricted
    category where Admins or all members are its audience. Content restricted to no one, or to
    another role or group only, and custom attribute rules stay hidden. System instructions and

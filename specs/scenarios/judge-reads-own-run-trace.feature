@@ -66,7 +66,13 @@ Feature: The scenario judge reads its own run's trace through the worker
   Scenario: A trace too large for one reply is refused, never truncated
     Given the run's trace holds more spans than one reply may carry
     When the judge reads the run's trace
-    Then the worker counts the trace's spans after the read and answers 413 with no spans
+    Then the worker counts the trace's spans before the read and answers 413 with no spans
+
+  @unit
+  Scenario: A read the store cut short of the trace is refused
+    Given the store returns fewer of the run's spans than it holds
+    When the judge reads the run's trace
+    Then the worker answers 413 with no spans
 
   @unit
   Scenario: A trace of exactly the reply cap is answered whole

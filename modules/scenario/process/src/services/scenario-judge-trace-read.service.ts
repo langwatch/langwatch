@@ -60,13 +60,17 @@ export class ScenarioJudgeTraceReadService implements ScenarioChildJudgeTraceRun
   async read(traceId: string): Promise<JudgeTraceReadOutcome> {
     if (!mayReadJudgeTrace({ pin: this.#pin, traceId })) return { status: 403 };
     const { traces, projectId } = this.input;
+    // Counted first: spans only arrive, so a read can only outgrow the count, never fall short.
+    const stored = await this.#spanCount(traceId);
     const spans = await traces.readOrderedSpansForTrace({
       projectId,
       traceId,
       protections: await this.#judgeProtections(),
     });
-    // Counted after the read: spans only arrive, so a count within the cap proves the read whole.
-    if ((await this.#spanCount(traceId)) > JUDGE_TRACE_MAX_SPANS) return { status: 413 };
+    // Short of the count, the store cut it; at the cap and past the count, it may have.
+    const isCut =
+      spans.length < stored || (spans.length >= JUDGE_TRACE_MAX_SPANS && spans.length > stored);
+    if (stored > JUDGE_TRACE_MAX_SPANS || isCut) return { status: 413 };
     return { status: 200, spans: spans.filter((span) => span.trace_id === traceId) };
   }
 
