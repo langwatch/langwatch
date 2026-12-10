@@ -496,14 +496,13 @@ const VALUE_RULES: ValueRule[] = [
     regex: /\b(?:gh[posru]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g,
   },
   {
-    // Provider secret keys share the `sk-` namespace: OpenAI (`sk-proj-...`,
-    // legacy `sk-...`), Anthropic (`sk-ant-...`), LangWatch (`sk-lw-...`), and
-    // others. The body is base64url, so it includes `_` and `-` and has no inner
-    // word boundary; matching the whole token and stopping at the next non-key
-    // char catches modern keys a `[A-Za-z0-9]+\b` rule misses.
+    // Provider secret keys share the `sk-` namespace (OpenAI `sk-proj-`, Anthropic `sk-ant-`,
+    // LangWatch `sk-lw-`). The base64url body has `_` and `-` and no inner word boundary, so the
+    // whole token is matched up to the next non-key char. A leading `_` is allowed: a key glued to
+    // a record id (`message_<id>_sk-proj-...`) must be caught here, as the shape rule declines it.
     id: "provider_api_key",
     description: "Provider API key (sk-...)",
-    regex: /\bsk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g,
+    regex: /(?<![A-Za-z0-9-])sk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g,
   },
   {
     id: "stripe_secret_key",

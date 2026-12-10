@@ -104,7 +104,7 @@ Feature: Redacting secrets from traces
   @unit
   Scenario: A chat workspace record id survives secret redaction
     Given text holding an agent, message, channel, workspace or feed item record id
-    And a provider key or a key caught on shape alone written next to one
+    And a provider key or a key caught on shape alone written next to one, or a provider key joined to one by an underscore
     When the text is redacted
     Then every record id is left as written
     And the key is replaced

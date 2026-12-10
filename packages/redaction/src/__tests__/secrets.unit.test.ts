@@ -700,6 +700,14 @@ describe("redactSecretsInText, given chat workspace record ids", () => {
 
     expect(redact(`${recordId},${key}`).text).toBe(`${recordId},[SECRET]`);
   });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a provider key joined to a record id by an underscore", () => {
+    const key = `sk-proj-${BODY.slice(0, 40)}`;
+    const recordId = `message_${ID_BODY}`;
+
+    expect(redact(`${recordId}_${key}`).text).toBe(`${recordId}_[SECRET]`);
+  });
 });
 
 describe("redactSecretsInText, given a payload the size of the scan budget", () => {
