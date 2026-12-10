@@ -4,7 +4,6 @@ import { AlertCircle } from "lucide-react";
 import { InputSchemaParameters } from "../../../../ui/blocks/input-schema-parameters.tsx";
 import { SectionTitle } from "../../../../ui/elements/section-title.tsx";
 import {
-  BLOCK_TITLE_BY_KIND,
   type ConnectorInputUsedBy,
   type ConnectorParametersIssue,
   type ConnectorParametersView,
@@ -43,7 +42,7 @@ export function ConnectorParametersSection({
       )}
       <InputSchemaParameters
         schema={view.schema}
-        {...(view.usedBy ? { usedBy: usedByTitles(view.usedBy) } : {})}
+        {...(view.usedBy ? { definedIn: definedInOf(view.usedBy) } : {})}
         empty={view.issue ? null : <DeclareHint />}
       />
     </VStack>
@@ -89,10 +88,14 @@ function DeclareHint() {
   );
 }
 
-function usedByTitles(usedBy: ConnectorInputUsedBy): Record<string, string[]> {
+/**
+ * Each block using an input declares it alike, so the first in run order is where it is
+ * defined.
+ */
+function definedInOf(usedBy: ConnectorInputUsedBy): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(usedBy).flatMap(([name, blocks]): [string, string[]][] =>
-      blocks.length > 0 ? [[name, blocks.map((kind) => BLOCK_TITLE_BY_KIND[kind])]] : [],
+    Object.entries(usedBy).flatMap(([name, [first]]): [string, string][] =>
+      first ? [[name, first]] : [],
     ),
   );
 }

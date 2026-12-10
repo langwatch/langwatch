@@ -67,14 +67,12 @@ function parametersSection() {
   return within(screen.getByTestId("connector-parameters-section"));
 }
 
-/** The tier row: its name and default, its options and the blocks that use it in the info label. */
+/** The tier row: its name and default, and the step that defines it in the info label. */
 async function expectTierRow(section: ReturnType<typeof parametersSection>) {
   const tier = within(await section.findByTestId("input-schema-row-tier"));
   expect(tier.getByTestId("input-schema-name-tier")).toHaveTextContent("tier");
   expect(tier.getByText("free")).toBeInTheDocument();
-  expect(
-    tier.getByRole("button", { name: "One of free, gold. Used by Setup, Call." }),
-  ).toBeInTheDocument();
+  expect(tier.getByRole("button", { name: "Defined in setup" })).toBeInTheDocument();
 }
 
 /** A tier the blocks' code types as Literal["free", "gold"] = "free", used by setup and call. */
@@ -379,8 +377,8 @@ describe("AgentConnectorEditorDrawer", () => {
   });
 
   describe("when a user types a parameter in the blocks' code", () => {
-    /** @scenario "Parameters show read-only from the code with Used by" */
-    it("derives the unsaved blocks on closing the code editor and lists tier with its blocks", async () => {
+    /** @scenario "Parameters show read-only from the code with the step that defines them" */
+    it("derives the unsaved blocks on closing the code editor and lists tier with its defining step", async () => {
       renderConnectorDrawer();
       await screen.findByTestId("connector-block-setup");
       connectorState.derivation = TIER_DERIVED;

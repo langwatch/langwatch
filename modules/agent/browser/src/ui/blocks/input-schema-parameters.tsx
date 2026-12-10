@@ -18,19 +18,19 @@ const DEFAULT_EMPTY = (
 );
 
 /**
- * The parameter rows of an input schema, or `empty` while it declares none. `usedBy`, when
- * given, names what uses each top-level input in that input's info tooltip.
+ * The parameter rows of an input schema, or `empty` while it declares none. `definedIn`, when
+ * given, names the step that defines each top-level input in that input's info tooltip.
  */
 export function InputSchemaParameters({
   schema,
-  usedBy,
+  definedIn,
   empty = DEFAULT_EMPTY,
 }: {
   schema: InputSchemaDocument | undefined;
-  usedBy?: Readonly<Record<string, readonly string[]>>;
+  definedIn?: Readonly<Record<string, string>>;
   empty?: ReactNode;
 }) {
   const rows = inputSchemaRows(schema);
   if (rows.length === 0) return empty;
-  return <InputSchemaFieldRows rows={rows} {...(usedBy ? { usedBy } : {})} />;
+  return <InputSchemaFieldRows rows={rows} {...(definedIn ? { definedIn } : {})} />;
 }

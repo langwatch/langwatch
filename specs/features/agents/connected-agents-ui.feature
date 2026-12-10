@@ -182,14 +182,14 @@ Feature: Connected agents in the product
   Scenario: The drawer lists the parameters the agent declares
     Given a connected agent that declares "model" with two options and a default
     When its drawer is open
-    Then the parameters section names the parameter, its type and its default, with its options in the parameter's info
+    Then the parameters section names the parameter, its type and its default, without listing its options
     And the section does not show the parameter's description
 
   @integration
   Scenario: The connected agent drawer lists parameters from the registered input schema
     Given a connected agent whose code registered a "tier" with options gold and silver and a list of "users" entities
     When its drawer is open
-    Then the parameters section lists "tier" with its default from the code and its options in its info
+    Then the parameters section lists "tier" with its default from the code, without listing its options
     And "users" reads as a list whose fields are listed indented below it
     And no default can be edited, and the section says defaults come from the code
 

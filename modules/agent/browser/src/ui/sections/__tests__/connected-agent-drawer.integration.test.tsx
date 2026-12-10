@@ -128,14 +128,14 @@ afterEach(() => {
 describe("the connected agent drawer", () => {
   describe("given a connected agent that declares a parameter", () => {
     /** @scenario "The drawer lists the parameters the agent declares" */
-    it("names the parameter, its type and its default, its options in the info label, and no description", () => {
+    it("names the parameter, its type and its default, and no options or description", () => {
       renderDrawer(connectedAgent());
       const row = parameterRow({ name: "model" });
 
       expect(row.getByTestId("input-schema-name-model")).toHaveTextContent("model");
       expect(row.getByText("Text")).toBeInTheDocument();
       expect(row.getByText("small")).toBeInTheDocument();
-      expect(row.getByRole("button", { name: "One of small, large." })).toBeInTheDocument();
+      expect(row.queryByRole("button", { name: /One of/ })).not.toBeInTheDocument();
       expect(
         within(screen.getByTestId("connected-agent-parameters")).queryByText("Which model answers"),
       ).not.toBeInTheDocument();
@@ -158,13 +158,13 @@ describe("the connected agent drawer", () => {
     });
 
     /** @scenario "The connected agent drawer lists parameters from the registered input schema" */
-    it("lists tier with its code default and options, and users as a required list", () => {
+    it("lists tier with its code default and no options, and users as a required list", () => {
       renderDrawer(registered);
       const tier = parameterRow({ name: "tier" });
       const users = parameterRow({ name: "users" });
 
       expect(tier.getByText("silver")).toBeInTheDocument();
-      expect(tier.getByRole("button", { name: "One of gold, silver." })).toBeInTheDocument();
+      expect(tier.queryByRole("button", { name: /One of/ })).not.toBeInTheDocument();
       expect(users.getByText("List")).toBeInTheDocument();
       expect(users.getByText("required")).toBeInTheDocument();
       expect(users.getByText("no default")).toBeInTheDocument();

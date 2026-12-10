@@ -1,11 +1,11 @@
 /**
- * An input schema in the prompt editor's variable rows (FieldEditorRow), read only. Options and
- * what uses an input sit in the row's info tooltip, as prompt variables do.
+ * An input schema in the prompt editor's variable rows (FieldEditorRow), read only. The step that
+ * defines an input sits in the row's info tooltip, as prompt variables do.
  * @see specs/features/agents/connected-agents-ui.feature
  */
 
 import { FieldEditorName, FieldEditorRow } from "@langwatch/design-system/field-editor";
-import { Badge, Box, chakra, Text, VStack } from "@langwatch/design-system/primitives";
+import { Badge, Box, chakra, Code, Text, VStack } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { FieldTypeSelect } from "@langwatch/design-system/variable-mapping";
 import { Info } from "lucide-react";
@@ -24,16 +24,16 @@ const FIELD_TYPE_BY_SCHEMA_TYPE: Record<string, string> = {
 /** One read-only variable row per input, an entity's fields indented under it. */
 export function InputSchemaFieldRows({
   rows,
-  usedBy,
+  definedIn,
 }: {
   rows: readonly InputSchemaRow[];
-  usedBy?: Readonly<Record<string, readonly string[]>>;
+  definedIn?: Readonly<Record<string, string>>;
 }) {
   return (
     <VStack align="stretch" gap={1} containerType="inline-size" data-testid="input-schema-rows">
       {rows.map((row) => (
         <VStack key={row.name} align="stretch" gap={1}>
-          <ParameterRow row={row} usedBy={usedBy?.[row.name]} />
+          <ParameterRow row={row} definedIn={definedIn?.[row.name]} />
           {row.fields.length > 0 && (
             <VStack
               align="stretch"
@@ -55,8 +55,7 @@ export function InputSchemaFieldRows({
   );
 }
 
-function ParameterRow({ row, usedBy }: { row: InputSchemaRow; usedBy?: readonly string[] }) {
-  const info = infoText({ row, usedBy });
+function ParameterRow({ row, definedIn }: { row: InputSchemaRow; definedIn?: string }) {
   return (
     <FieldEditorRow
       data-testid={`input-schema-row-${row.name}`}
@@ -86,12 +85,19 @@ function ParameterRow({ row, usedBy }: { row: InputSchemaRow; usedBy?: readonly 
         </>
       }
       info={
-        info ? (
+        definedIn ? (
           // Beside the icon: above it, the first row's tooltip covers the section heading.
-          <Tooltip content={info} positioning={{ placement: "right" }}>
+          <Tooltip
+            content={
+              <>
+                Defined in <Code fontSize="xs">{definedIn}</Code>
+              </>
+            }
+            positioning={{ placement: "right" }}
+          >
             <chakra.button
               type="button"
-              aria-label={info}
+              aria-label={`Defined in ${definedIn}`}
               color="fg.subtle"
               cursor="help"
               flexShrink={0}
@@ -130,14 +136,6 @@ function ParameterRow({ row, usedBy }: { row: InputSchemaRow; usedBy?: readonly 
 function fieldType(schemaType: string): string {
   if (schemaType.startsWith("list")) return "list";
   return FIELD_TYPE_BY_SCHEMA_TYPE[schemaType] ?? schemaType;
-}
-
-function infoText({ row, usedBy }: { row: InputSchemaRow; usedBy?: readonly string[] }) {
-  const parts = [
-    ...(row.options.length > 0 ? [`One of ${row.options.join(", ")}.`] : []),
-    ...(usedBy && usedBy.length > 0 ? [`Used by ${usedBy.join(", ")}.`] : []),
-  ];
-  return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
 function noop() {}

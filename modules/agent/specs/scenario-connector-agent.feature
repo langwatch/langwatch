@@ -190,11 +190,11 @@ Feature: Scenario Connector agent
 
     # Parameters come from the blocks' typed code (ADR-226): the editor shows them, never edits them.
     @integration
-    Scenario: Parameters show read-only from the code with Used by
+    Scenario: Parameters show read-only from the code with the step that defines them
       Given a user editing a connector whose setup and call blocks take tier: Literal["free", "gold"] = "free"
       When they close the code editor
       Then the editor derives the schema of the unsaved blocks
-      And the Parameters section lists tier as a string with the options free and gold, the default free, used by Setup and Call
+      And the Parameters section lists tier as a string with the options free and gold, the default free, and its info says it is defined in setup
       And nothing in the section can be edited
 
     @integration
