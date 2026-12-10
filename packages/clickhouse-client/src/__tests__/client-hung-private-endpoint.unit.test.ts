@@ -3,7 +3,7 @@
  * timeout is the only answer, so it fails once, and it never holds the shared slots.
  * Spec: specs/private-dataplane/clickhouse-routing.feature
  */
-import type { LimiterStats } from "@langwatch/limiter";
+import { AcquireAbortedError, type LimiterStats } from "@langwatch/limiter";
 import { describe, expect, it, vi } from "vitest";
 
 import { ClickHouseQueryClient, ClickHouseUnavailableErrorFactory } from "../client.ts";
@@ -326,9 +326,17 @@ describe("ClickHouseQueryClient", () => {
     /** @scenario "A cancelled read is refused before its route is looked up" */
     it("is refused by its slot without waiting for the directory", async () => {
       const lookups: string[] = [];
+      const executed: QueryRequest[] = [];
       const client = new ClickHouseQueryClient({
         tenantGuard: new TenantGuard(),
-        driver: { execute: neverRuns, insert: neverRuns, command: neverRuns },
+        driver: {
+          execute: (request) => {
+            executed.push(request);
+            return neverRuns();
+          },
+          insert: neverRuns,
+          command: neverRuns,
+        },
         limiter: admission({ instance: "routed" }),
         privateTargetLimiter: ({ target }) => admission({ instance: target }),
         privateRoutes: new Map([[PRIVATE_ORG, "http://private.clickhouse:8123"]]),
@@ -340,11 +348,10 @@ describe("ClickHouseQueryClient", () => {
       const cancelled = new AbortController();
       cancelled.abort();
 
-      const failure = await failureOf(
+      await expect(
         client.query({ ...readFor(PRIVATE_PROJECT), signal: cancelled.signal }),
-      );
-
-      expect(failure).toBeInstanceOf(Error);
+      ).rejects.toBeInstanceOf(AcquireAbortedError);
+      expect(executed).toEqual([]);
       expect(lookups).toEqual([]);
     });
   });
