@@ -92,9 +92,17 @@ export interface InboxHolderSchema extends Named<typeof inboxHolderSchemaDefinit
 export const inboxHolderSchema: InboxHolderSchema = inboxHolderSchemaDefinition;
 export type InboxHolder = z.infer<typeof inboxHolderSchema>;
 
-/** `actor` is who minted it, stamped on the created fact (a directory push names SCIM's). */
+/**
+ * `addressConfirmed`: the caller holds a proof of the address (a directory's verified domain).
+ * `actor` is who minted it, stamped on the created fact (a directory push names SCIM's).
+ */
 const createUserInputSchemaDefinition = z
-  .object({ name: z.string(), email: userEmailSchema, actor: ledgerActorSchema.optional() })
+  .object({
+    name: z.string(),
+    email: userEmailSchema,
+    addressConfirmed: z.boolean().optional(),
+    actor: ledgerActorSchema.optional(),
+  })
   .strict();
 export interface CreateUserInputSchema extends Named<typeof createUserInputSchemaDefinition> {}
 export const createUserInputSchema: CreateUserInputSchema = createUserInputSchemaDefinition;
@@ -219,6 +227,67 @@ export const adoptUnconfirmedAccountOutcomeSchema = z.enum([
   "signed_in",
 ]);
 export type AdoptUnconfirmedAccountOutcome = z.infer<typeof adoptUnconfirmedAccountOutcomeSchema>;
+
+/** A proof of one account's address: a mailed link spent, or a directory vouching (ADR-220). */
+const markEmailConfirmedInputSchemaDefinition = z
+  .object({ userId: z.string().min(1), email: userEmailSchema })
+  .strict();
+export interface MarkEmailConfirmedInputSchema extends Named<
+  typeof markEmailConfirmedInputSchemaDefinition
+> {}
+export const markEmailConfirmedInputSchema: MarkEmailConfirmedInputSchema =
+  markEmailConfirmedInputSchemaDefinition;
+export type MarkEmailConfirmedInput = z.infer<typeof markEmailConfirmedInputSchema>;
+
+/** What a proof did. `not_held`: no such account, or it holds another address now; no change. */
+export const emailConfirmationOutcomeSchema = z.enum([
+  "confirmed",
+  "already_confirmed",
+  "not_held",
+]);
+export type EmailConfirmationOutcome = z.infer<typeof emailConfirmationOutcomeSchema>;
+
+/**
+ * A single sign-on's proof: the link that vouched, by provider and the provider's account id.
+ * `vouchingLinkWritten`: the sign-in wrote that link already, so its absence means a competing
+ * adoption removed it and this one deletes nothing (`link_gone`, ADR-220 v14).
+ */
+const adoptByFederatedSignInInputSchemaDefinition = z
+  .object({
+    userId: z.string().min(1),
+    email: userEmailSchema,
+    vouchedBy: z
+      .object({ provider: z.string().min(1), providerAccountId: z.string().min(1) })
+      .strict(),
+    vouchingLinkWritten: z.boolean(),
+  })
+  .strict();
+export interface AdoptByFederatedSignInInputSchema extends Named<
+  typeof adoptByFederatedSignInInputSchemaDefinition
+> {}
+export const adoptByFederatedSignInInputSchema: AdoptByFederatedSignInInputSchema =
+  adoptByFederatedSignInInputSchemaDefinition;
+export type AdoptByFederatedSignInInput = z.infer<typeof adoptByFederatedSignInInputSchema>;
+
+/**
+ * What an adoption by a proof did. `adopted`: the ways in went and the address is still
+ * unconfirmed, for the caller to confirm last (ADR-220 v13). `droppedWaysIn` counts the
+ * passwords, passkeys, links and two-step enrolments it removed, as `countFederatedAdoptionDrops`.
+ */
+export const proofAdoptionOutcomeSchema = z.enum([
+  "adopted",
+  "already_confirmed",
+  "not_held",
+  "link_gone",
+]);
+const proofAdoptionSchemaDefinition = z.object({
+  outcome: proofAdoptionOutcomeSchema,
+  droppedWaysIn: z.number().int().nonnegative(),
+  removedAccountIds: z.array(z.string()),
+});
+export interface ProofAdoptionSchema extends Named<typeof proofAdoptionSchemaDefinition> {}
+export const proofAdoptionSchema: ProofAdoptionSchema = proofAdoptionSchemaDefinition;
+export type ProofAdoption = z.infer<typeof proofAdoptionSchema>;
 
 /** What an unlink did. `last_account` is a refusal, not a failure. */
 export const unlinkUserAccountOutcomeSchema = z.enum(["unlinked", "last_account", "not_found"]);
