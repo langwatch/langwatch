@@ -195,6 +195,7 @@ class ClickHouseUnavailableError extends HandledError {
     super("clickhouse_unavailable", "Database temporarily unavailable", {
       httpStatus: 503,
       fault: "platform",
+      retryable: true,
       ...remediation("clickhouse_unavailable"),
       reasons: options.reasons,
     });
