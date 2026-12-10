@@ -28,6 +28,7 @@ import type { ScenarioRunSecretSeal } from "../repositories/scenario.repository.
 import type { ScenarioExecutionPoolService } from "./scenario-execution-pool.service.ts";
 import { ScenarioExecutionService } from "./scenario-execution.service.ts";
 import { ScenarioFailureHandlerService } from "./scenario-failure-handler.service.ts";
+import { ScenarioJudgeTraceReadService } from "./scenario-judge-trace-read.service.ts";
 import { ScenarioProcessorMetricsService } from "./scenario-processor-metrics.service.ts";
 import { ScenarioProcessorService } from "./scenario-processor.service.ts";
 import type { ScenarioService } from "./scenario.service.ts";
@@ -171,6 +172,8 @@ export class ScenarioExecutorService {
       featureFlags: this.input.peers.featureFlags,
       pool,
       nonces: this.input.voiceNonces,
+      judgeTraces: ({ projectId }) =>
+        ScenarioJudgeTraceReadService.create({ traces: this.input.peers.traces, projectId }),
       voicePublicUrl: this.input.host.voicePublicUrl,
     });
   }

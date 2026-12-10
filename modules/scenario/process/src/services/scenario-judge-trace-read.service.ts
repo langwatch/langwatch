@@ -1,0 +1,89 @@
+/**
+ * Answers one run child's judge for its own run's trace over IPC, with no API key (ADR-229): the
+ * child pins the run's trace id once, and each read returns that one trace's spans as the
+ * project's Admins see them. Any other trace id, and any read before the pin holds, is refused.
+ */
+
+import type {
+  JudgeTracePinOutcome,
+  JudgeTraceReadOutcome,
+} from "@langwatch/scenario-contract/judge-trace-child-messages";
+import type { Protections, TraceApi } from "@langwatch/trace-contract";
+
+import type { ScenarioChildJudgeTraceRun } from "../channels/scenario-child.channel.ts";
+import {
+  claimJudgeTrace,
+  mayReadJudgeTrace,
+  OPEN_JUDGE_TRACE_PIN,
+  settleJudgeTraceClaim,
+  type JudgeTracePin,
+} from "../rules/judge-trace-pin.rules.ts";
+
+/** The trace reads the judge's answers need: one trace by id, never a thread or a linked trace. */
+export type ScenarioJudgeTraceReads = Pick<
+  TraceApi,
+  "findExistingTraceIds" | "resolveAdminProtections" | "readOrderedSpansForTrace"
+>;
+
+/** One run's pin and reads, for as long as its child lives, in the run's own project only. */
+export class ScenarioJudgeTraceReadService implements ScenarioChildJudgeTraceRun {
+  static create(input: {
+    traces: ScenarioJudgeTraceReads;
+    projectId: string;
+  }): ScenarioJudgeTraceReadService {
+    return new ScenarioJudgeTraceReadService(input);
+  }
+
+  #pin: JudgeTracePin = OPEN_JUDGE_TRACE_PIN;
+  #protections: Promise<Protections> | undefined;
+
+  private constructor(
+    private readonly input: { traces: ScenarioJudgeTraceReads; projectId: string },
+  ) {}
+
+  async pin(traceId: string): Promise<JudgeTracePinOutcome> {
+    const claim = claimJudgeTrace({ pin: this.#pin, traceId });
+    if (claim.outcome === "already-pinned") return { ok: true };
+    if (claim.outcome === "refused") return { ok: false, error: claim.reason };
+    // Claimed before the await, so a second pin arriving meanwhile is refused.
+    this.#pin = claim.pin;
+    const isFresh = await this.#isFresh(traceId);
+    this.#pin = settleJudgeTraceClaim({ pin: this.#pin, traceId, isFresh });
+    return isFresh ? { ok: true } : { ok: false, error: "the trace id is already in use" };
+  }
+
+  async read(traceId: string): Promise<JudgeTraceReadOutcome> {
+    if (!mayReadJudgeTrace({ pin: this.#pin, traceId })) return { status: 403 };
+    const { traces, projectId } = this.input;
+    const spans = await traces.readOrderedSpansForTrace({
+      projectId,
+      traceId,
+      protections: await this.#adminProtections(),
+    });
+    return { status: 200, spans: spans.filter((span) => span.trace_id === traceId) };
+  }
+
+  /** A trace id nobody has written under yet: one that already exists is never the run's own. */
+  async #isFresh(traceId: string): Promise<boolean> {
+    try {
+      const existing = await this.input.traces.findExistingTraceIds({
+        projectId: this.input.projectId,
+        traceIds: [traceId],
+      });
+      return existing.length === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Resolved once per run: the judge polls the same trace every second until it settles. */
+  #adminProtections(): Promise<Protections> {
+    this.#protections ??= this.input.traces
+      .resolveAdminProtections({ projectId: this.input.projectId })
+      .catch((error: unknown) => {
+        this.#protections = undefined;
+        throw error;
+      });
+    return this.#protections;
+  }
+}

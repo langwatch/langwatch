@@ -1,0 +1,195 @@
+/**
+ * @see specs/scenarios/judge-reads-own-run-trace.feature
+ */
+import type { BaseSpan, Protections, Span } from "@langwatch/trace-contract";
+import { describe, expect, it } from "vitest";
+
+import {
+  ScenarioJudgeTraceReadService,
+  type ScenarioJudgeTraceReads,
+} from "../scenario-judge-trace-read.service.ts";
+
+const PROJECT = "project-1";
+const RUN_TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
+const OTHER_TRACE = "0af7651916cd43dd8448eb211c80319c";
+
+const ADMIN_VIEW: Protections = { canSeeCapturedInput: true, canSeeCapturedOutput: true };
+
+function span({
+  spanId,
+  traceId,
+  parentId,
+  params,
+}: {
+  spanId: string;
+  traceId: string;
+  parentId?: string;
+  params?: BaseSpan["params"];
+}): Span {
+  return {
+    span_id: spanId,
+    trace_id: traceId,
+    parent_id: parentId ?? null,
+    type: "span",
+    timestamps: { started_at: 1, finished_at: 2 },
+    params: params ?? null,
+  };
+}
+
+/** The project's stored spans, read the way the trace module reads one trace: by id, in-project. */
+class FakeTraceReads implements ScenarioJudgeTraceReads {
+  readonly reads: { projectId: string; traceId: string; protections: unknown }[] = [];
+  readonly protectionsAsked: string[] = [];
+
+  constructor(
+    private readonly stored: { projectId: string; span: Span }[],
+    /** Spans the store answers beside the asked trace's own, as a leaking read would. */
+    private readonly leaked: Span[] = [],
+  ) {}
+
+  findExistingTraceIds: ScenarioJudgeTraceReads["findExistingTraceIds"] = async ({
+    projectId,
+    traceIds,
+  }) =>
+    traceIds.filter((traceId) =>
+      this.stored.some((row) => row.projectId === projectId && row.span.trace_id === traceId),
+    );
+
+  resolveAdminProtections: ScenarioJudgeTraceReads["resolveAdminProtections"] = async ({
+    projectId,
+  }) => {
+    this.protectionsAsked.push(projectId);
+    return ADMIN_VIEW;
+  };
+
+  readOrderedSpansForTrace: ScenarioJudgeTraceReads["readOrderedSpansForTrace"] = async (input) => {
+    this.reads.push(input);
+    const own = this.stored
+      .filter((row) => row.projectId === input.projectId && row.span.trace_id === input.traceId)
+      .map((row) => row.span);
+    return [...own, ...this.leaked];
+  };
+}
+
+/** A run whose child pinned RUN_TRACE before any of its spans were stored. */
+async function pinnedRun(traces: FakeTraceReads) {
+  const run = ScenarioJudgeTraceReadService.create({ traces, projectId: PROJECT });
+  await expect(run.pin(RUN_TRACE)).resolves.toEqual({ ok: true });
+  return run;
+}
+
+describe("ScenarioJudgeTraceReadService", () => {
+  describe("given a run that pinned its fresh trace id", () => {
+    /** @scenario "The judge of an http run reads its own trace with restricted content visible" */
+    it("answers the trace's spans in the run's project, read as Admins see them", async () => {
+      const stored: { projectId: string; span: Span }[] = [];
+      const traces = new FakeTraceReads(stored);
+      const run = await pinnedRun(traces);
+      stored.push({ projectId: PROJECT, span: span({ spanId: "a", traceId: RUN_TRACE }) });
+
+      const answer = await run.read(RUN_TRACE);
+
+      expect(answer).toEqual({ status: 200, spans: [span({ spanId: "a", traceId: RUN_TRACE })] });
+      expect(traces.reads).toEqual([
+        { projectId: PROJECT, traceId: RUN_TRACE, protections: ADMIN_VIEW },
+      ]);
+      expect(traces.protectionsAsked).toEqual([PROJECT]);
+    });
+
+    /** @scenario "The judge's read of another trace id is refused" */
+    it("refuses a read of another trace id without reading anything", async () => {
+      const traces = new FakeTraceReads([
+        { projectId: PROJECT, span: span({ spanId: "x", traceId: OTHER_TRACE }) },
+      ]);
+      const run = await pinnedRun(traces);
+
+      await expect(run.read(OTHER_TRACE)).resolves.toEqual({ status: 403 });
+      expect(traces.reads).toEqual([]);
+    });
+
+    /** @scenario "A second pin to another trace id is refused" */
+    it("refuses a second pin to another id and keeps answering the first", async () => {
+      const traces = new FakeTraceReads([]);
+      const run = await pinnedRun(traces);
+
+      await expect(run.pin(OTHER_TRACE)).resolves.toMatchObject({ ok: false });
+      await expect(run.read(RUN_TRACE)).resolves.toMatchObject({ status: 200 });
+      await expect(run.read(OTHER_TRACE)).resolves.toEqual({ status: 403 });
+    });
+
+    /** @scenario "A span linking to another trace never pulls that trace into the judge's read" */
+    it("reads only the run's trace id when a span names another trace", async () => {
+      const stored: { projectId: string; span: Span }[] = [];
+      const leakedFromOther = span({ spanId: "o2", traceId: OTHER_TRACE });
+      const traces = new FakeTraceReads(stored, [leakedFromOther]);
+      const run = await pinnedRun(traces);
+      const linking = span({
+        spanId: "a",
+        traceId: RUN_TRACE,
+        parentId: "o1",
+        params: {
+          "langwatch.thread.id": "conversation-1",
+          links: [{ trace_id: OTHER_TRACE, span_id: "o1" }],
+        },
+      });
+      stored.push(
+        { projectId: PROJECT, span: linking },
+        {
+          projectId: PROJECT,
+          span: span({
+            spanId: "o1",
+            traceId: OTHER_TRACE,
+            params: { "langwatch.thread.id": "conversation-1" },
+          }),
+        },
+      );
+
+      const answer = await run.read(RUN_TRACE);
+
+      expect(answer).toEqual({ status: 200, spans: [linking] });
+      expect(traces.reads.map((read) => read.traceId)).toEqual([RUN_TRACE]);
+    });
+  });
+
+  describe("given a trace id the project already holds spans under", () => {
+    /** @scenario "A trace id that already holds spans cannot be pinned" */
+    it("refuses the pin and answers no read for the run", async () => {
+      const traces = new FakeTraceReads([
+        { projectId: PROJECT, span: span({ spanId: "x", traceId: OTHER_TRACE }) },
+      ]);
+      const run = ScenarioJudgeTraceReadService.create({ traces, projectId: PROJECT });
+
+      await expect(run.pin(OTHER_TRACE)).resolves.toMatchObject({ ok: false });
+      await expect(run.read(OTHER_TRACE)).resolves.toEqual({ status: 403 });
+      await expect(run.pin(RUN_TRACE)).resolves.toMatchObject({ ok: false });
+      expect(traces.reads).toEqual([]);
+    });
+  });
+
+  describe("given two pins racing before the first is checked", () => {
+    it("lets only the first claim the run", async () => {
+      const run = ScenarioJudgeTraceReadService.create({
+        traces: new FakeTraceReads([]),
+        projectId: PROJECT,
+      });
+
+      const [first, second] = await Promise.all([run.pin(RUN_TRACE), run.pin(OTHER_TRACE)]);
+
+      expect(first).toEqual({ ok: true });
+      expect(second).toMatchObject({ ok: false });
+    });
+  });
+
+  describe("when the existence check fails", () => {
+    it("refuses the pin rather than trusting the id", async () => {
+      const traces = new FakeTraceReads([]);
+      traces.findExistingTraceIds = async () => {
+        throw new Error("clickhouse down");
+      };
+      const run = ScenarioJudgeTraceReadService.create({ traces, projectId: PROJECT });
+
+      await expect(run.pin(RUN_TRACE)).resolves.toMatchObject({ ok: false });
+      await expect(run.read(RUN_TRACE)).resolves.toEqual({ status: 403 });
+    });
+  });
+});
