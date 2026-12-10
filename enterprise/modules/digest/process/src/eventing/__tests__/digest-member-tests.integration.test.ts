@@ -92,6 +92,10 @@ describe("a staff session sending a member test digests", () => {
       await expect(testsOf({ email: "someone@elsewhere.test" })).rejects.toMatchObject({
         code: "digest_member_not_found",
       });
+      // An address whose account lives elsewhere answers exactly like an unknown one.
+      const elsewhere = await testsOf({ email: emailOf(OPERATOR) }).catch((error) => error);
+      expect(elsewhere).toMatchObject({ code: "digest_member_not_found" });
+      expect(JSON.stringify({ ...elsewhere, message: elsewhere.message })).not.toContain(OPERATOR);
       await expect(
         digest.sendMemberTests({
           organizationId: OTHER_ORGANIZATION,

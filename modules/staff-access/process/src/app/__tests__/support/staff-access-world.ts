@@ -1114,7 +1114,6 @@ export async function codeOf(promise: Promise<unknown>): Promise<string | undefi
   }
 }
 
-/** An agent's request for `functions`, approved and redeemed, as the door identifies its token. */
 /** The digest module as staff access sees it: it refuses anyone who is not a member. */
 function digestStandIn({
   calls,
@@ -1141,6 +1140,7 @@ function digestStandIn({
   });
 }
 
+/** An agent's request for `functions`, approved and redeemed, as the door identifies its token. */
 export async function redeemedSession({
   world,
   scopes,

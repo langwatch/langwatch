@@ -76,7 +76,7 @@ export class DigestMemberTestsService {
     const organizationIds = await this.deps.organizations.organizationIdsForMember({
       userId: user.id,
     });
-    if (!organizationIds.includes(organizationId)) throw new DigestMemberNotFoundError(user.id);
+    if (!organizationIds.includes(organizationId)) throw new DigestMemberNotFoundError(asked);
     return user.id;
   }
 
