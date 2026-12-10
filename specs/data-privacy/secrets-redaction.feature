@@ -102,6 +102,14 @@ Feature: Redacting secrets from traces
     Then nothing is replaced
 
   @unit
+  Scenario: A chat workspace record id survives secret redaction
+    Given text holding an agent, message, channel, workspace or feed item record id
+    And a provider key or a key caught on shape alone written next to one
+    When the text is redacted
+    Then every record id is left as written
+    And the key is replaced
+
+  @unit
   Scenario: A placeholder standing in for a credential stays readable
     Given documentation text where a credential is written as a placeholder or an environment variable reference
     When the text is redacted

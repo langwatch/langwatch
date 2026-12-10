@@ -291,6 +291,11 @@ const RECORD_ID_PREFIXES = new Set([
   "acct",
   "cus",
   "sub",
+  "agent",
+  "message",
+  "channel",
+  "workspace",
+  "feeditem",
 ]);
 
 /**

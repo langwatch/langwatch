@@ -672,6 +672,36 @@ describe("redactSecretsInText, given text that only looks like secrets", () => {
   });
 });
 
+describe("redactSecretsInText, given chat workspace record ids", () => {
+  const ID_BODY = "000000DSUx4UGfCpVOBd4uE0mwEL2";
+  const recordIds = ["agent", "message", "channel", "workspace", "feeditem"].map(
+    (prefix) => `${prefix}_${ID_BODY}`,
+  );
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it.each(recordIds)("keeps %s whole in free text", (recordId) => {
+    const text = `replied to ${recordId} in the thread`;
+
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a provider key written next to a record id", () => {
+    const key = `sk-proj-${BODY.slice(0, 40)}`;
+    const recordId = `message_${ID_BODY}`;
+
+    expect(redact(`${recordId} ${key}`).text).toBe(`${recordId} [SECRET]`);
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a key caught on shape alone next to a record id", () => {
+    const key = `zyq_${BODY.slice(0, 30)}`;
+    const recordId = `channel_${ID_BODY}`;
+
+    expect(redact(`${recordId},${key}`).text).toBe(`${recordId},[SECRET]`);
+  });
+});
+
 describe("redactSecretsInText, given a payload the size of the scan budget", () => {
   /** @scenario "A large payload is scanned within the ingestion budget" */
   it("completes well inside the ingestion budget", () => {
