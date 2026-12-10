@@ -42,7 +42,8 @@ const STRONG_TOOL_TURN_MARKER = new RegExp(
   [
     String.raw`['"]role['"]\s*:\s*['"]([\w-]*tool[\w-]*|function|ipython|observation)['"]`,
     String.raw`['"]tool_call_id['"]\s*:|\btool_call_id\s*=`,
-    String.raw`['"]tool_calls['"]\s*:`,
+    String.raw`['"]tool_calls['"]\s*:|\btool_calls\s*=\s*\[`,
+    String.raw`['"]function(Call|Response)['"]\s*:`,
   ].join("|"),
   "i",
 );
@@ -61,6 +62,9 @@ const TOOL_TURN_MARKER = new RegExp(
   ].join("|"),
   "i",
 );
+
+/** A structure printed inside text (`Request: [{"type": ...}]`): the weak markers apply to it. */
+const EMBEDDED_STRUCTURE = /\{["']|\[\{/;
 
 /** Beyond this nesting a value is hidden whole: fail-closed, and no stack overflow. */
 const MAX_DEPTH = 64;
@@ -221,7 +225,10 @@ function parseSerialised(value: string): unknown {
  * string we cannot parse that still names a tool turn is hidden whole: fail-closed.
  */
 function hideToolTurnsInString(value: string, placeholder: string, depth: number): string {
-  if (!mayBeSerialised(value)) return STRONG_TOOL_TURN_MARKER.test(value) ? placeholder : value;
+  if (!mayBeSerialised(value)) {
+    const marker = EMBEDDED_STRUCTURE.test(value) ? TOOL_TURN_MARKER : STRONG_TOOL_TURN_MARKER;
+    return marker.test(value) ? placeholder : value;
+  }
   const parsed = parseSerialised(value);
   if (typeof parsed === "string" && parsed !== value) {
     const inner = hideToolTurnsInString(parsed, placeholder, depth + 1);

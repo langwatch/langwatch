@@ -125,6 +125,18 @@ describe("given a tool turn printed inside a message's text", () => {
       "an SSE body opening with an id line, naming the tool turn only by its type",
       `id: 7\ndata: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"${SECRET}`,
     ],
+    [
+      "prefixed Gemini JSON",
+      `Output: {"parts":[{"functionCall":{"name":"x","args":{"q":"${SECRET}"}}}]}`,
+    ],
+    [
+      "prefixed Anthropic JSON",
+      `Request: [{"type":"tool_use","id":"t1","name":"x","input":{"q":"${SECRET}"}}]`,
+    ],
+    [
+      "a LangChain AIMessage without additional_kwargs",
+      `content='' tool_calls=[{'name': 'lookup', 'args': {'acct': '${SECRET}'}}]`,
+    ],
   ])("hides %s", (_shape, text) => {
     expect(JSON.stringify(hide([{ role: "assistant", content: text }]))).not.toContain(SECRET);
   });
