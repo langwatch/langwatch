@@ -75,9 +75,9 @@ export function isDispatchableTraceSpan(
 }
 
 /**
- * Evaluation's peer reaction to trace's span_received and origin_resolved: reads the folded
- * summary, applies the origin, cap and loop guards, then queues one evaluation per enabled
- * on-message monitor. A missing summary retries a bounded number of times, then completes.
+ * Evaluation's reaction to trace's span_received and origin_resolved: with no enabled monitor
+ * it stops; otherwise it reads the folded summary, applies the origin, cap and loop guards and
+ * queues one evaluation per monitor. A missing summary retries a bounded number of times.
  */
 export function createTraceEvaluationTrigger(deps: TraceEvaluationTriggerDeps): (input: {
   tenantId: string;
@@ -87,6 +87,10 @@ export function createTraceEvaluationTrigger(deps: TraceEvaluationTriggerDeps): 
   deliveryAttempt?: number;
 }) => Promise<void> {
   return async ({ tenantId, traceId, event, deliveryAttempt }) => {
+    // Monitors first: the Postgres read is cheaper than the summary read and its retries.
+    const monitors = await deps.monitors.getEnabledOnMessageMonitors(tenantId);
+    if (monitors.length === 0) return;
+
     // Anchored on the event's own time; a full miss reads 31 days once, so retries stay cheap.
     const foldState = await deps.findSummary({
       projectId: tenantId,
@@ -111,7 +115,14 @@ export function createTraceEvaluationTrigger(deps: TraceEvaluationTriggerDeps): 
     if (hasReachedProcessingCap({ tenantId, traceId, foldState })) return;
     if (await causalityLoopGuardFired({ deps, event, foldState, tenantId, traceId })) return;
 
-    await dispatchEvaluations({ deps, tenantId, traceId, foldState, occurredAt: event.occurredAt });
+    await dispatchEvaluations({
+      deps,
+      monitors,
+      tenantId,
+      traceId,
+      foldState,
+      occurredAt: event.occurredAt,
+    });
   };
 }
 
@@ -253,20 +264,19 @@ function buildTraceEvaluationFields(foldState: TraceSummaryData) {
 
 async function dispatchEvaluations({
   deps,
+  monitors,
   tenantId,
   traceId,
   foldState,
   occurredAt,
 }: {
   deps: TraceEvaluationTriggerDeps;
+  monitors: readonly MonitorSummary[];
   tenantId: string;
   traceId: string;
   foldState: TraceSummaryData;
   occurredAt: number;
 }): Promise<void> {
-  const monitors = await deps.monitors.getEnabledOnMessageMonitors(tenantId);
-  if (monitors.length === 0) return;
-
   // One executeEvaluation command per monitor; the command's dedup and delay handle the rest.
   const traceFields = buildTraceEvaluationFields(foldState);
   for (const monitor of monitors) {

@@ -296,7 +296,7 @@ describe("createTraceEvaluationTrigger", () => {
 
       /** @scenario "A trace whose summary never folds completes at the retry bound" */
       it("completes without throwing at the bound and dispatches nothing", async () => {
-        const { built, dispatch, listMonitors } = subscriber({});
+        const { built, dispatch } = subscriber({});
         built.folded.state = null;
 
         await expect(
@@ -304,7 +304,6 @@ describe("createTraceEvaluationTrigger", () => {
         ).resolves.toBeUndefined();
 
         expect(dispatch.sent).toEqual([]);
-        expect(listMonitors).not.toHaveBeenCalled();
       });
 
       /** @scenario "A trace whose summary has not folded retries the trigger a bounded number of times" */
@@ -657,6 +656,49 @@ describe("createTraceEvaluationTrigger", () => {
         expect(dispatch.sent).toEqual([]);
       });
     });
+
+    describe("when the trigger handles a trace event", () => {
+      /** @scenario "A project with no monitors does not read or wait for the trace summary" */
+      it("never reads the trace summary", async () => {
+        const { built, lookups } = subscriber({ monitors: [] });
+
+        await run(built, spanEvent(), foldState());
+
+        expect(lookups).toEqual([]);
+      });
+
+      /** @scenario "A project with no monitors does not read or wait for the trace summary" */
+      it("completes on the first attempt when the summary has not folded", async () => {
+        const { built, dispatch, lookups } = subscriber({ monitors: [] });
+        built.folded.state = null;
+
+        await expect(
+          built.trigger({
+            tenantId: "tenant-1",
+            traceId: "trace-1",
+            event: { type: SPAN_RECEIVED_EVENT_TYPE, occurredAt: 1 },
+            deliveryAttempt: 1,
+          }),
+        ).resolves.toBeUndefined();
+
+        expect(lookups).toEqual([]);
+        expect(dispatch.sent).toEqual([]);
+      });
+    });
+  });
+
+  describe("given a project with enabled monitors", () => {
+    describe("when the trigger dispatches a trace", () => {
+      /** @scenario "One evaluation command is sent per monitor" */
+      it("reads the project's monitors once", async () => {
+        const { built, listMonitors } = subscriber({ monitors: [monitor()] });
+
+        await run(built, spanEvent(), foldState());
+
+        expect(listMonitors).toHaveBeenCalledTimes(1);
+        expect(listMonitors).toHaveBeenCalledWith("tenant-1");
+      });
+    });
   });
 });
 
@@ -719,11 +761,10 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
   describe("when trace has no origin", () => {
     /** @scenario "Evaluation trigger skips traces with empty origin and no SDK info" */
     it("returns early without dispatching evaluations", async () => {
-      const { built, dispatch, listMonitors } = subscriber({});
+      const { built, dispatch } = subscriber({});
 
       await run(built, spanEvent(), foldState({ attributes: {} }));
 
-      expect(listMonitors).not.toHaveBeenCalled();
       expect(dispatch.sent).toEqual([]);
     });
   });
@@ -731,7 +772,7 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
   describe("when the event is a derived enrichment (topic assignment)", () => {
     /** @scenario a topic assignment does not re-run evaluations */
     it("does not dispatch evaluations", async () => {
-      const { built, dispatch, listMonitors } = subscriber({});
+      const { built, dispatch } = subscriber({});
 
       await run(
         built,
@@ -739,7 +780,6 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
         foldState({ attributes: { "langwatch.origin": "application" } }),
       );
 
-      expect(listMonitors).not.toHaveBeenCalled();
       expect(dispatch.sent).toEqual([]);
     });
   });
@@ -789,7 +829,7 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
 
     /** @scenario Evaluations are skipped for a trace over the processing cap */
     it("skips evaluation dispatch once the trace passes the cap (span still stored elsewhere)", async () => {
-      const { built, dispatch, listMonitors } = subscriber({});
+      const { built, dispatch } = subscriber({});
       const state = foldState({
         attributes: { "langwatch.origin": "application" },
         spanCount: MAX_PROCESSED_SPANS,
@@ -798,7 +838,6 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
 
       await run(built, spanEvent(), state);
 
-      expect(listMonitors).not.toHaveBeenCalled();
       expect(dispatch.sent).toEqual([]);
     });
   });
