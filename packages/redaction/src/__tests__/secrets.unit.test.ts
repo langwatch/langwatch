@@ -758,6 +758,13 @@ describe("redactSecretsInText, given a key that starts with a chat workspace wor
   });
 
   /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it.each(["_", "__", "/", "_x_"])("redacts a bare key glued to a record id by %s", (glue) => {
+    const text = `message_000000DSUx4UGfCpVOBd4uE0mwEL2${glue}${BODY.slice(0, 40)}`;
+
+    expect(redact(text).text).toBe("[SECRET]");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
   it("redacts a shape-only key joined to a record id by a hyphen", () => {
     const key = `zyq_${BODY.slice(0, 30)}`;
 

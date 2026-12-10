@@ -305,9 +305,12 @@ const CHAT_RECORD_ID_IN_TOKEN = new RegExp(
   "g",
 );
 
+/** Judged against every built-in rule; a leftover piece that is key-shaped alone counts too. */
 function isChatRecordIdToken({ token }: { token: string }): boolean {
   const rest = token.replace(CHAT_RECORD_ID_IN_TOKEN, "\n");
-  return rest !== token && detectSecretsInText({ text: rest }).length === 0;
+  if (rest === token) return false;
+  const pieces = rest.split(/[\n/]+/).map((piece) => piece.replace(/^[_+-]+|[_+-]+$/g, ""));
+  return !pieces.some(isKeyShapedBody) && detectSecretsInText({ text: rest }).length === 0;
 }
 
 /**
