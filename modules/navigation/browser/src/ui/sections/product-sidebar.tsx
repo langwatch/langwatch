@@ -11,6 +11,8 @@ import { useRef, useState } from "react";
 import {
   DashboardsSidebarStars,
   ProductDashboards,
+  SavedDashboards,
+  StarredDashboards,
 } from "../../behavior/lent-saved-dashboards.tsx";
 import { useSidebarWidthStore } from "../../behavior/sidebar-width.store.ts";
 import { useAdminMenu } from "../../behavior/use-admin-menu.ts";
@@ -38,6 +40,7 @@ import {
   ORGANIZATION_DASHBOARDS_PATH,
   type ProductId,
 } from "../../model/products.ts";
+import { dashboardsAreaAt, toProjectRoutePattern } from "../../model/project-nav-items.ts";
 import { QUIET_SIDEBAR_CHIP } from "../../model/quiet-chip-style.ts";
 import { resolveSettingsBackTarget } from "../../model/resolve-settings-back-target.ts";
 import {
@@ -334,16 +337,30 @@ function SectionItemsNav({
 }
 
 /**
- * The Dashboards sidebar body: the organization's library and stars, as at `/dashboards/<id>`
- * (ADR-003, Revisions R4), once the organization's Dashboards area is open.
+ * The Dashboards sidebar body: the organization's library and stars once its area is open, as at
+ * `/dashboards/<id>` (ADR-003, Revisions R4); otherwise, where the project reaches Dashboards on
+ * its own rollout, the project's saved-dashboards list with its "+".
  */
 function DashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
   const host = useNavigationHost();
   const hasOrganizationArea = useOrganizationLibrary();
+  const { reachableProducts } = useReachableProducts();
   if (isOrganizationDashboardsPath(host.pathname()) || hasOrganizationArea === true) {
     return <OrganizationDashboardsSidebarBody showExpanded={showExpanded} />;
   }
-  return null;
+  if (!showExpanded || hasOrganizationArea === void 0) return null;
+  if (!reachableProducts.includes("dashboards")) return null;
+  return <ProjectDashboardsSidebarBody />;
+}
+
+/** A project-targeted rollout's Dashboards sidebar, with the board the address opens marked. */
+function ProjectDashboardsSidebarBody() {
+  const host = useNavigationHost();
+  const pattern = toProjectRoutePattern({
+    pathname: host.pathname(),
+    projectSlug: host.project()?.slug,
+  });
+  return <SavedDashboards openPath={dashboardsAreaAt(pattern)?.openPath} />;
 }
 
 /**
@@ -369,7 +386,8 @@ function OrganizationDashboardsSidebarBody({ showExpanded }: { showExpanded: boo
 
 /**
  * The Dashboards section analytics lends: each product lists its own boards (ADR-002,
- * decision 8), once the organization's Dashboards area is open.
+ * decision 8) once the organization's Dashboards area is open. A project-targeted rollout keeps
+ * LLM Ops on the project's own section, as the page it reaches is that project's.
  */
 function SidebarDashboardsSection({
   surface,
@@ -380,8 +398,9 @@ function SidebarDashboardsSection({
 }) {
   const { reachableProducts } = useReachableProducts();
   const hasOrganizationArea = useOrganizationLibrary();
-  if (!showExpanded || !hasOrganizationArea) return null;
+  if (!showExpanded || hasOrganizationArea === void 0) return null;
   if (surface === "llm-ops" && !reachableProducts.includes("dashboards")) return null;
+  if (!hasOrganizationArea) return surface === "llm-ops" ? <StarredDashboards /> : null;
   const product = homeProductOf(surface);
   return product ? <ProductDashboards product={product} /> : null;
 }

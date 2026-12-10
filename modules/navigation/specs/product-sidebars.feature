@@ -195,11 +195,11 @@ Feature: Product sidebars
     But a keyboard close keeps focus on the Support entry
 
   # Owner list, 2026-10-08; reshaped by product owner feedback, 2026-10-27. Analytics lends
-  # a pinned section, a dashboard being pinned to a project by the member's star there. No
-  # sidebar places it since the area's flags were deleted (2026-11-25): every sidebar lists its
-  # own boards ("Each product's sidebar lists its own boards" in
-  # modules/dashboard/specs/dashboards-organization-area.feature). The scenarios below bind the
-  # lent section's own tests until that code is removed.
+  # a pinned section, a dashboard being pinned to a project by the member's star there. With the
+  # organization's area open every sidebar lists its own boards ("Each product's sidebar lists its
+  # own boards" in modules/dashboard/specs/dashboards-organization-area.feature); LLM Ops places
+  # this section only in a project-targeted rollout with the organization's read off (same file).
+  # The scenarios below bind the lent section's own tests.
   @integration
   Scenario: The LLM Ops sidebar has a Dashboards section listing the pinned dashboards
     Given I can reach Dashboards and I have pinned dashboards to this project

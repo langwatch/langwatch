@@ -929,6 +929,19 @@ Feature: Organization-wide Dashboards area
     And on a page with no project the flag is evaluated for the organization
     # Evidence: screenshots and the flag evaluation's target in the network panel
 
+  # Review of PR 9916: a project still reaches Dashboards on its own read of release_dashboards,
+  # so its sidebar keeps that project's boards when the organization's read answers off.
+  @integration
+  Scenario: A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar
+    Given release_dashboards is off for "Acme" as an organization but on for the project "Shop"
+    When I open "/shop/dashboards" or a board under it
+    Then the Dashboards sidebar lists "Shop"'s boards with the open one marked, and its "+" for a member who may create one
+    And it has no "All dashboards" entry, since the organization's area is shut
+    And the LLM Ops sidebar in "Shop" shows "Shop"'s own Dashboards section with its "+"
+    And a member who cannot reach Dashboards in "Shop" sees neither
+    And with the organization's read on, the sidebars are the library's and each product's instead
+    # Evidence: screenshots of both sidebars with the flag targeted at "Shop" alone
+
   # Next PR: home products (ADR-002, decision 8).
   @integration @unimplemented
   Scenario: The public dashboards API is unchanged

@@ -142,6 +142,7 @@ afterEach(() => {
 });
 
 const NO_CREATE = MEMBER.filter((permission) => permission !== "analytics:create");
+const NO_UPDATE = MEMBER.filter((permission) => permission !== "analytics:update");
 const RELEASE = curatedBoardById("release")!;
 
 const inputsTo = (server: ReturnType<typeof curatedServer>, path: string) =>
@@ -196,6 +197,24 @@ describe("given a member opens a From LangWatch board", () => {
       expect(await screen.findByRole("heading", { name: "Ready to ship?" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Add a widget" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Use this template" })).toBeNull();
+      expect(screen.queryByTitle("Edit name")).toBeNull();
+      expect(screen.queryByTitle("Edit description")).toBeNull();
+      expect(screen.queryByTitle("Drag to move")).toBeNull();
+      await user.click(screen.getAllByRole("button", { name: /^Actions for / })[0]!);
+      const items = await screen.findAllByRole("menuitem");
+      expect(items.map((item) => item.textContent?.trim())).toEqual(["Export CSV Still loading"]);
+      expect(server.calls.filter(({ path }) => WRITES.test(path))).toEqual([]);
+    });
+  });
+
+  describe("when the member may create dashboards but not update them", () => {
+    /** @scenario "AC184 View-only: a board the reader cannot edit offers no edit control" */
+    it("offers Use this template but no rename, description or widget edit", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const { server } = openCurated({ templateId: "release", permissions: NO_UPDATE });
+
+      expect(await screen.findByRole("button", { name: "Use this template" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add a widget" })).toBeNull();
       expect(screen.queryByTitle("Edit name")).toBeNull();
       expect(screen.queryByTitle("Edit description")).toBeNull();
       expect(screen.queryByTitle("Drag to move")).toBeNull();

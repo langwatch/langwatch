@@ -1,7 +1,7 @@
 /**
  * `/<project>/dashboards/curated/<templateId>`: a From LangWatch board, a template live and stored
- * nowhere. A member who may make boards gets every edit; the first asks, then makes their own copy
- * (dashboards-v2.feature). `organization-curated.screen.tsx` opens it at the organization level.
+ * nowhere. A member who may make and update boards gets every edit; the first asks, then makes
+ * their own copy (dashboards-v2.feature). `organization-curated.screen.tsx` opens it org-wide.
  */
 
 import { curatedBoardPointerId } from "@langwatch/analytics-catalogue";
@@ -108,6 +108,8 @@ function OpenCuratedBoard({
   const mayCreate = atOrganization
     ? store.storeProject !== void 0 && store.mayShare
     : reader.mayCreate;
+  // An edit's copy is then updated (boards.update), so edits also ask analytics:update (AC184).
+  const mayEdit = mayCreate && (atOrganization || reader.mayEdit);
   const { createWithWidget } = useBoardFromTemplate({
     atOrganization,
     storeProject: store.storeProject,
@@ -129,7 +131,7 @@ function OpenCuratedBoard({
           name={board.name}
           description={board.job}
           isFromLangWatch
-          {...(mayCreate
+          {...(mayEdit
             ? {
                 onRename: (name: string) => modify.request({ kind: "rename", name }),
                 onDescribe: (description: string) =>
@@ -145,7 +147,7 @@ function OpenCuratedBoard({
           action={
             mayCreate ? (
               <>
-                <AddWidgetButton onClick={addWidget} />
+                {mayEdit && <AddWidgetButton onClick={addWidget} />}
                 <UseTemplateButton
                   isCreating={template.creatingId !== void 0}
                   onClick={() => void template.add(board.card.board)}
@@ -225,7 +227,7 @@ function OpenCuratedBoard({
               onLimitFailureChange={({ widget, limited }) =>
                 limitFailedWidgets.report({ key: widget.key, limited })
               }
-              {...(mayCreate
+              {...(mayEdit
                 ? {
                     onEdit: ({ key }) => modify.request({ kind: "editWidget", key }),
                     onDelete: ({ key }) => modify.request({ kind: "removeWidget", key }),
@@ -234,7 +236,7 @@ function OpenCuratedBoard({
                   }
                 : {})}
             />
-            {mayCreate && <AddBlockCard onClick={addWidget} />}
+            {mayEdit && <AddBlockCard onClick={addWidget} />}
           </VStack>
         </DashboardRefreshedAtContext.Provider>
       </DashboardRefetchIntervalContext.Provider>

@@ -10,6 +10,10 @@ import {
   DashboardsSidebarStarsToken,
   ProductDashboardsToken,
   type ProductDashboardsProps,
+  SavedDashboardsToken,
+  type SavedDashboardsProps,
+  StarredDashboardsToken,
+  type StarredDashboardsProps,
 } from "@langwatch/analytics-client";
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
@@ -79,8 +83,12 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
     ops: { getBadgeCounts: { useQuery: () => ({}) } },
     featureFlag: {
       isEnabledForEachOrganization: {
-        useQuery: () => ({
-          data: { enabledByOrganizationId: { "organization-1": organizationLibrary.open } },
+        useQuery: ({ flag }: { flag: string }) => ({
+          data: {
+            enabledByOrganizationId: {
+              "organization-1": flag === "release_dashboards" && organizationLibrary.open,
+            },
+          },
           isLoading: false,
         }),
       },
@@ -134,6 +142,20 @@ function createdDaysAgo(days: number): string {
   ).toString();
 }
 
+/** Stands in for analytics' lent saved-dashboards list, echoing the address it was told is open. */
+function LentSavedDashboards({ openPath }: SavedDashboardsProps) {
+  return <div data-testid="saved-dashboards">Saved dashboards open:{openPath || "none"}</div>;
+}
+
+/** Stands in for analytics' lent pinned section, echoing the project it was handed. */
+function LentStarredDashboards({ project }: StarredDashboardsProps) {
+  return (
+    <div data-testid="starred-dashboards">
+      {project ? `Pinned dashboards in ${project.name}` : "Pinned dashboards"}
+    </div>
+  );
+}
+
 /** Stands in for analytics' lent product Dashboards section, echoing its product. */
 function LentProductDashboards({ product }: ProductDashboardsProps) {
   return <div data-testid="product-dashboards">Dashboards of {product}</div>;
@@ -152,6 +174,8 @@ const analyticsLends = uiDeclarations([
       lends: [
         { token: ProductDashboardsToken, load: async () => ({ default: LentProductDashboards }) },
         { token: DashboardsSidebarStarsToken, load: async () => ({ default: LentSidebarStars }) },
+        { token: SavedDashboardsToken, load: async () => ({ default: LentSavedDashboards }) },
+        { token: StarredDashboardsToken, load: async () => ({ default: LentStarredDashboards }) },
       ],
     },
   },
@@ -465,13 +489,70 @@ describe("the Dashboards section analytics lends", () => {
     });
   });
 
-  describe("given Dashboards is off for the organization, in LLM Ops", () => {
+  describe("given Dashboards is off for the organization and for the project, in LLM Ops", () => {
     /** @scenario "Each product's sidebar lists its own boards" */
     it("draws no section", async () => {
       organizationLibrary.open = false;
-      renderSidebar({ surface: "llm-ops", pathname: "/demo" });
+      renderSidebar({ surface: "llm-ops", pathname: "/demo", dashboardsFlag: false });
 
       await expectNoSection();
+      expect(screen.queryByTestId("starred-dashboards")).toBeNull();
+    });
+  });
+});
+
+describe("a project-targeted rollout of Dashboards with the organization's read off", () => {
+  describe("given the Dashboards sidebar at the project's Dashboards address", () => {
+    /** @scenario "A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar" */
+    it("lists the project's boards, marking the open one, with no All dashboards", async () => {
+      organizationLibrary.open = false;
+      renderSidebar({ surface: "dashboards", pathname: "/demo/dashboards/agent-flight-deck" });
+
+      expect(await screen.findByTestId("saved-dashboards")).toHaveTextContent(
+        "open:agent-flight-deck",
+      );
+      expect(screen.queryByRole("link", { name: "All dashboards" })).toBeNull();
+      expect(screen.queryByTestId("sidebar-stars")).toBeNull();
+    });
+  });
+
+  describe("given the LLM Ops sidebar in that project", () => {
+    /** @scenario "A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar" */
+    it("shows the project's own Dashboards section, not a product's", async () => {
+      organizationLibrary.open = false;
+      renderSidebar({ surface: "llm-ops", pathname: "/demo" });
+
+      expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
+        "Pinned dashboards",
+      );
+      await expectNoSection();
+    });
+  });
+
+  describe("given a member who cannot reach Dashboards in the project", () => {
+    /** @scenario "A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar" */
+    it("draws neither the list nor the section", async () => {
+      organizationLibrary.open = false;
+      renderSidebar({ surface: "dashboards", pathname: "/demo/dashboards", permissions: [] });
+      await expect(screen.findByTestId("saved-dashboards", {}, { timeout: 300 })).rejects.toThrow(
+        "Unable to find an element",
+      );
+      cleanup();
+
+      renderSidebar({ surface: "llm-ops", pathname: "/demo", permissions: [] });
+      await expect(screen.findByTestId("starred-dashboards", {}, { timeout: 300 })).rejects.toThrow(
+        "Unable to find an element",
+      );
+    });
+  });
+
+  describe("given the organization's area is open", () => {
+    /** @scenario "A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar" */
+    it("keeps the library's sidebar and the product's section instead", async () => {
+      renderSidebar({ surface: "llm-ops", pathname: "/demo" });
+
+      expect(await screen.findByTestId("product-dashboards")).toBeInTheDocument();
+      expect(screen.queryByTestId("starred-dashboards")).toBeNull();
     });
   });
 });
