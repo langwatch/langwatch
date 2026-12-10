@@ -7,6 +7,7 @@ import type { RunScenarioEvaluationsDeps } from "@langwatch/scenario-contract";
 import type { Protections, TraceApi } from "@langwatch/trace-contract";
 
 import type { GradingReader } from "../rules/grading-reader.rules.ts";
+import { turnSafeTraceProtections } from "../rules/turn-safe-trace-view.rules.ts";
 
 type GradingTraceReads = Pick<
   TraceApi,
@@ -80,8 +81,8 @@ export class ScenarioGradingSpansService {
 }
 
 /**
- * The view grading reads through: refused while the policy is unresolved, and with no plan
- * window, which grading never read through: only content and cost visibility follow the reader.
+ * The view grading reads through: refused while the policy is unresolved, the conversation hidden
+ * while its system or tool turns are, and no plan window, which grading never read through.
  */
 function gradingView({
   projectId,
@@ -91,5 +92,10 @@ function gradingView({
   protections: Protections;
 }): Protections {
   if (protections.policyUnresolved === true) throw new GradingViewUnresolvedError(projectId);
-  return { ...protections, visibilityCutoffMs: null, withheldFromMs: null, overPlan: null };
+  return {
+    ...turnSafeTraceProtections(protections),
+    visibilityCutoffMs: null,
+    withheldFromMs: null,
+    overPlan: null,
+  };
 }

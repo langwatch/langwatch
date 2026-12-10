@@ -12,8 +12,8 @@ Feature: Grading a scenario run reads its traces as the run's reporter sees them
   # scenario-event.rest.ts (scenarioEventReporter), scenario-event.service.ts,
   # voice-session.service.ts, grading-reader.rules.ts,
   # scenario-grading-spans.service.ts, scenario-evaluations.intent.ts
-  # Hiding system and tool turns inside a visible input comes from the trace read
-  # (applySpanProtections), not from grading.
+  # Grading hides the whole conversation while system or tool turns are hidden
+  # (turn-safe-trace-view.rules.ts); the trace read applies the placeholder.
 
   @unit
   Scenario: A run's messages record the credential that reported them, never the payload's claim
@@ -91,10 +91,9 @@ Feature: Grading a scenario run reads its traces as the run's reporter sees them
     Then grading reads no spans and fails, so it is retried
     And it never grades through the fail-closed view
 
-  # Bound once PR 10482 strips hidden turns inside span input and output.
-  @unit @unimplemented
+  @unit
   Scenario: Grading never sees system or tool turns the reporter's view hides
     Given a reporter whose view hides system or tool content but shows the input
-    And a trace whose input holds system and tool turns
     When the run is graded
-    Then the spans grading reads carry no system or tool turn
+    Then grading reads every span's input, output and their message-carrying params as hidden
+    And when the reporter's view shows system and tool content, grading reads them as given

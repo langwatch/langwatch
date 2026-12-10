@@ -24,15 +24,32 @@ const keyView: Protections = {
   withheldFromMs: 456,
   overPlan: { members: 6, maxMembers: 5 },
 };
+const everyCategoryVisible: Protections["contentCategories"] = {
+  input: { canSee: true, restrictVisibleTo: null },
+  output: { canSee: true, restrictVisibleTo: null },
+  system: { canSee: true, restrictVisibleTo: null },
+  tools: { canSee: true, restrictVisibleTo: null },
+};
 const memberView: Protections = {
   canSeeCosts: true,
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
+  contentCategories: everyCategoryVisible,
 };
 const publicView: Protections = {
   canSeeCosts: false,
   canSeeCapturedInput: true,
   canSeeCapturedOutput: false,
+  contentCategories: everyCategoryVisible,
+};
+const toolsHiddenView: Protections = {
+  canSeeCosts: false,
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+  contentCategories: {
+    ...everyCategoryVisible,
+    tools: { canSee: false, restrictVisibleTo: "Admins" },
+  },
 };
 const unresolvedView: Protections = {
   canSeeCosts: false,
@@ -233,6 +250,43 @@ describe("ScenarioGradingSpansService", () => {
       await expect(
         spans.getSpansByTraceId({ tenantId: PROJECT_ID, traceId: "trace-late" }),
       ).rejects.toBeInstanceOf(GradingViewUnresolvedError);
+    });
+  });
+
+  describe("when the reporter's view hides system or tool turns", () => {
+    /** @scenario "Grading never sees system or tool turns the reporter's view hides" */
+    it("reads the conversation as hidden, input and output alike", async () => {
+      const { traces, spanReads } = fakeTraces({ key: toolsHiddenView });
+      const spans = await ScenarioGradingSpansService.create({ traces }).forReader({
+        projectId: PROJECT_ID,
+        reader: keyReader(),
+      });
+
+      await spans.getSpansByTraceId({ tenantId: PROJECT_ID, traceId: "trace-1" });
+
+      expect(spanReads[0]?.protections).toMatchObject({
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        contentCategories: {
+          input: { canSee: false, restrictVisibleTo: "Admins" },
+          output: { canSee: false, restrictVisibleTo: "Admins" },
+        },
+      });
+    });
+  });
+
+  describe("when the reporter's view shows system and tool turns", () => {
+    /** @scenario "Grading never sees system or tool turns the reporter's view hides" */
+    it("reads the conversation as the reporter sees it", async () => {
+      const { traces, spanReads } = fakeTraces({ key: memberView });
+      const spans = await ScenarioGradingSpansService.create({ traces }).forReader({
+        projectId: PROJECT_ID,
+        reader: keyReader(),
+      });
+
+      await spans.getSpansByTraceId({ tenantId: PROJECT_ID, traceId: "trace-1" });
+
+      expect(spanReads[0]?.protections).toMatchObject(memberView);
     });
   });
 });
