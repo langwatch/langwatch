@@ -1,7 +1,6 @@
 /**
- * System instructions and tool calls ride inside the captured conversation in formats too many to
- * parse safely, so while either is hidden a scenario reader reads the whole conversation as hidden,
- * and the trace read redacts input, output and their params keys with its usual placeholder.
+ * System and tool turns are too varied to parse, so while either is hidden the reader treats
+ * the whole conversation as hidden. A dropped category hides it from every reader, admins too.
  */
 
 import type { CategoryVisibility, Protections } from "@langwatch/trace-contract";

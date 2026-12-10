@@ -64,6 +64,24 @@ describe("turnSafeTraceProtections", () => {
     });
   });
 
+  describe("when the project drops tool content", () => {
+    /** @scenario "A dropped system or tool category hides the conversation from every grading reader" */
+    it("hides input and output even for a reader who sees everything else", () => {
+      const view = viewWith({ tools: { canSee: false, restrictVisibleTo: null } });
+
+      expect(turnSafeTraceProtections(view)).toEqual({
+        ...view,
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        contentCategories: {
+          ...view.contentCategories,
+          input: { canSee: false, restrictVisibleTo: null },
+          output: { canSee: false, restrictVisibleTo: null },
+        },
+      });
+    });
+  });
+
   describe("when the view names no categories", () => {
     it("hides input and output, failing closed", () => {
       const view: Protections = {

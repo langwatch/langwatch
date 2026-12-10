@@ -98,3 +98,10 @@ Feature: Grading a scenario run reads its traces as the run's reporter sees them
     When the run is graded
     Then grading reads every span's input, output and their message-carrying params as hidden
     And when the reporter's view shows system and tool content, grading reads them as given
+
+  @unit
+  Scenario: A dropped system or tool category hides the conversation from every grading reader
+    Given a project whose privacy policy drops tool content
+    And a reporter who could otherwise see every category, an admin included
+    When the run is graded
+    Then grading reads every span's input and output as hidden
