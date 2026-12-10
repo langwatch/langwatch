@@ -24,10 +24,8 @@ import {
   ScenarioExecutionPoolService,
   type ExecutionJobData,
 } from "../services/scenario-execution-pool.service.ts";
-import {
-  BATCH_STOPPED_RUN_ERROR,
-  ScenarioProcessorService,
-} from "../services/scenario-processor.service.ts";
+import { ScenarioProcessorService } from "../services/scenario-processor.service.ts";
+import { BATCH_STOPPED_RUN_ERROR } from "../services/scenario-run-cancel-closer.service.ts";
 
 const job = (id: string): ExecutionJobData => ({
   projectId: "project-1",
