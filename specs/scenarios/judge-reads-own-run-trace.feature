@@ -27,12 +27,13 @@ Feature: The scenario judge reads its own run's trace through the worker
     And the output is visible
 
   @unit
-  Scenario: Restricted turns inside the run's conversation stay hidden from the judge
-    Given a project that restricts system turns to no one and tool calls to a group only
-    And the run's conversation holds system, user, assistant and tool turns
+  Scenario: Hidden system or tool turns hide the judge's whole conversation
+    Given a project whose Admins may not see system instructions or tool calls
+    And the run's conversation carries them in any format, such as a stringified Anthropic payload
     When the judge reads the run's trace
-    Then the system and tool turns and the assistant's tool calls are stripped
-    And the user and assistant turns still reach the judge
+    Then every span's input, output and conversation attributes read as the redacted placeholder
+    And other span attributes still reach the judge
+    And other readers of the trace are unaffected
 
   @unit
   Scenario: The judge's read of another trace id is refused
@@ -65,7 +66,13 @@ Feature: The scenario judge reads its own run's trace through the worker
   Scenario: A trace too large for one reply is refused, never truncated
     Given the run's trace holds more spans than one reply may carry
     When the judge reads the run's trace
-    Then the worker answers 413 and sends no spans
+    Then the worker counts the trace's spans after the read and answers 413 with no spans
+
+  @unit
+  Scenario: A trace of exactly the reply cap is answered whole
+    Given the run's trace holds exactly as many spans as one reply may carry
+    When the judge reads the run's trace
+    Then the worker answers 200 with every span
 
   @unit
   Scenario: A request that is not a trace read goes to the real network untouched

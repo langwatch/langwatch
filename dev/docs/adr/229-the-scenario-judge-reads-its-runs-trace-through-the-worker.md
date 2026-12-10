@@ -40,12 +40,16 @@ in PR 10476 and not merged.
    `TraceApi.readOrderedSpansForTrace` for the pinned id in the run's project, which reads by
    tenant and that one trace id and never follows a link, parent or thread. It answers
    `{ spans }`, the shape `/api/trace/:id` answers with, capped at 10,000 spans (the store's own
-   per-trace cap, which it reads one span past so truncation shows); a larger trace is answered
-   413 rather than truncated.
+   per-trace cap). After the read the worker counts the trace's distinct stored spans
+   (`TraceApi.findTracePresence`); spans only arrive, so a count within the cap proves the read
+   whole, and a larger trace is answered 413 rather than truncated. Other readers are unchanged.
 5. **Protections as Admins see them.** `TraceApi.resolveAdminProtections` opens a restricted
    category where Admins or all members are its audience. Content restricted to no one, or to
-   another role or group only, and custom attribute rules stay hidden, including system and tool
-   turns inside a visible conversation, which the span read strips as the trace drawer does.
+   another role or group only, and custom attribute rules stay hidden. System instructions and
+   tool calls ride inside the conversation in many formats, so while either is hidden from the
+   judge, its view hides input and output too (`judgeTraceProtections`), failing closed: the
+   trace read answers its redacted placeholder for every span's input, output and conversation
+   attributes. Other readers of the trace are unchanged.
 
 ## Rationale / Trade-offs
 

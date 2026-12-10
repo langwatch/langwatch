@@ -13,7 +13,7 @@ import type { PlanProvider } from "@langwatch/entitlement-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { Span } from "@langwatch/trace-contract";
+import type { Protections, Span } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { applySpanProtections } from "../../../features/read/rules/trace-read-redaction.rules.ts";
@@ -73,49 +73,57 @@ describe("TraceViewerProtectionService.resolveAsAdmins", () => {
     });
   });
 
-  describe("given system turns restricted to no one and tool calls to a group only", () => {
-    /** @scenario "Restricted turns inside the run's conversation stay hidden from the judge" */
-    it("strips those turns from the span's conversation and keeps the permitted ones", async () => {
-      const protections = await resolveAsAdmins({
-        ...PLATFORM_DEFAULT_DATA_PRIVACY,
-        categories: {
-          ...PLATFORM_DEFAULT_DATA_PRIVACY.categories,
-          input: { disposition: "restrict", audience: { ...EMPTY_AUDIENCE, admins: true } },
-          system: { disposition: "restrict", audience: { ...EMPTY_AUDIENCE } },
-          tools: { disposition: "restrict", audience: { ...EMPTY_AUDIENCE, groupIds: ["g-1"] } },
-        },
+  describe("given the judge's view, which hides a conversation carrying hidden turns", () => {
+    /** @scenario "Hidden system or tool turns hide the judge's whole conversation" */
+    it("replaces a stringified Anthropic payload with the placeholder, wherever it rides", () => {
+      const hidden = { canSee: false, restrictVisibleTo: "no one" };
+      const judgeView: Protections = {
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        contentCategories: { input: hidden, output: hidden, system: hidden, tools: hidden },
+      };
+      const anthropic = JSON.stringify({
+        system: "secret instructions",
+        messages: [
+          { role: "user", content: [{ type: "text", text: "What is the weather?" }] },
+          {
+            role: "assistant",
+            content: [{ type: "tool_use", id: "c-1", name: "weather", input: {} }],
+          },
+          {
+            role: "user",
+            content: [{ type: "tool_result", tool_use_id: "c-1", content: "secret result" }],
+          },
+        ],
       });
-      const conversation = [
-        { role: "system", content: "secret instructions" },
-        { role: "user", content: "What is the weather?" },
-        {
-          role: "assistant",
-          content: "Checking",
-          tool_calls: [
-            { id: "c-1", type: "function", function: { name: "weather", arguments: "{}" } },
-          ],
-        },
-        { role: "tool", tool_call_id: "c-1", content: "secret tool result" },
-      ];
-      const permitted = [
-        { role: "user", content: "What is the weather?" },
-        { role: "assistant", content: "Checking" },
-      ];
       const span = {
         span_id: "s-1",
         trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
         parent_id: null,
         type: "llm",
         timestamps: { started_at: Date.now(), finished_at: Date.now() },
-        input: { type: "chat_messages", value: conversation },
-        params: { gen_ai: { input: { messages: JSON.stringify(conversation) } } },
+        input: { type: "text", value: anthropic },
+        output: { type: "text", value: anthropic },
+        params: {
+          gen_ai: {
+            input: { messages: anthropic },
+            output: { messages: anthropic },
+            request: { model: "claude" },
+          },
+        },
       } as Span;
 
-      const read = applySpanProtections(span, protections, new Set());
+      const read = applySpanProtections(span, judgeView, new Set());
 
-      expect(protections.canSeeCapturedInput).toBe(true);
-      expect(read.input).toEqual({ type: "chat_messages", value: permitted });
-      expect(read.params).toEqual({ gen_ai: { input: { messages: JSON.stringify(permitted) } } });
+      expect(read.input).toEqual({ type: "text", value: "[REDACTED]" });
+      expect(read.output).toEqual({ type: "text", value: "[REDACTED]" });
+      expect(read.params).toEqual({
+        gen_ai: {
+          input: { messages: "[REDACTED] (visible to no one)" },
+          output: { messages: "[REDACTED] (visible to no one)" },
+          request: { model: "claude" },
+        },
+      });
     });
   });
 

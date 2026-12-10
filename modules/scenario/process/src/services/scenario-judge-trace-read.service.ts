@@ -1,7 +1,7 @@
 /**
- * Answers one run child's judge for its own run's trace over IPC, with no API key (ADR-229): the
- * child pins the run's trace id once, and each read returns that one trace's spans as the
- * project's Admins see them. Any other trace id, and any read before the pin holds, is refused.
+ * Answers one run child's judge for its own run's trace over IPC, with no API key: the child pins
+ * the run's trace id once, and each read returns that trace as the project's Admins see it. Any
+ * other trace id, and any read before the pin holds, is refused. See ADR-229.
  */
 
 import {
@@ -19,11 +19,15 @@ import {
   settleJudgeTraceClaim,
   type JudgeTracePin,
 } from "../rules/judge-trace-pin.rules.ts";
+import { judgeTraceProtections } from "../rules/judge-trace-view.rules.ts";
 
 /** The trace reads the judge's answers need: one trace by id, never a thread or a linked trace. */
 export type ScenarioJudgeTraceReads = Pick<
   TraceApi,
-  "findExistingTraceIds" | "resolveAdminProtections" | "readOrderedSpansForTrace"
+  | "findExistingTraceIds"
+  | "resolveAdminProtections"
+  | "readOrderedSpansForTrace"
+  | "findTracePresence"
 >;
 
 /** One run's pin and reads, for as long as its child lives, in the run's own project only. */
@@ -59,12 +63,20 @@ export class ScenarioJudgeTraceReadService implements ScenarioChildJudgeTraceRun
     const spans = await traces.readOrderedSpansForTrace({
       projectId,
       traceId,
-      protections: await this.#adminProtections(),
+      protections: await this.#judgeProtections(),
     });
-    const own = spans.filter((span) => span.trace_id === traceId);
-    // Refused outright rather than truncated, so the judge never grades half a trace.
-    if (own.length > JUDGE_TRACE_MAX_SPANS) return { status: 413 };
-    return { status: 200, spans: own };
+    // Counted after the read: spans only arrive, so a count within the cap proves the read whole.
+    if ((await this.#spanCount(traceId)) > JUDGE_TRACE_MAX_SPANS) return { status: 413 };
+    return { status: 200, spans: spans.filter((span) => span.trace_id === traceId) };
+  }
+
+  /** The trace's distinct stored spans, the set the read draws from. */
+  async #spanCount(traceId: string): Promise<number> {
+    const presence = await this.input.traces.findTracePresence({
+      projectId: this.input.projectId,
+      traceId,
+    });
+    return presence.reduce((total, row) => total + row.spanCount, 0);
   }
 
   /** A trace id nobody has written under yet: one that already exists is never the run's own. */
@@ -81,9 +93,10 @@ export class ScenarioJudgeTraceReadService implements ScenarioChildJudgeTraceRun
   }
 
   /** Resolved once per run: the judge polls the same trace every second until it settles. */
-  #adminProtections(): Promise<Protections> {
+  #judgeProtections(): Promise<Protections> {
     this.#protections ??= this.input.traces
       .resolveAdminProtections({ projectId: this.input.projectId })
+      .then(judgeTraceProtections)
       .catch((error: unknown) => {
         this.#protections = undefined;
         throw error;

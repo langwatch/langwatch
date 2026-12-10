@@ -14,7 +14,13 @@ const PROJECT = "project-1";
 const RUN_TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
 const OTHER_TRACE = "0af7651916cd43dd8448eb211c80319c";
 
-const ADMIN_VIEW: Protections = { canSeeCapturedInput: true, canSeeCapturedOutput: true };
+const SEEN = { canSee: true, restrictVisibleTo: "Admins" };
+
+const ADMIN_VIEW: Protections = {
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+  contentCategories: { input: SEEN, output: SEEN, system: SEEN, tools: SEEN },
+};
 
 function span({
   spanId,
@@ -37,13 +43,11 @@ function span({
   };
 }
 
-/** The store's per-trace read: the cap plus one span, so an overflow shows. */
-const STORE_SPAN_LIMIT = JUDGE_TRACE_MAX_SPANS + 1;
-
 /** The project's stored spans, read the way the trace module reads one trace: by id, in-project. */
 class FakeTraceReads implements ScenarioJudgeTraceReads {
   readonly reads: { projectId: string; traceId: string; protections: unknown }[] = [];
   readonly protectionsAsked: string[] = [];
+  adminView: Protections = ADMIN_VIEW;
 
   constructor(
     private readonly stored: { projectId: string; span: Span }[],
@@ -63,7 +67,7 @@ class FakeTraceReads implements ScenarioJudgeTraceReads {
     projectId,
   }) => {
     this.protectionsAsked.push(projectId);
-    return ADMIN_VIEW;
+    return this.adminView;
   };
 
   readOrderedSpansForTrace: ScenarioJudgeTraceReads["readOrderedSpansForTrace"] = async (input) => {
@@ -71,8 +75,21 @@ class FakeTraceReads implements ScenarioJudgeTraceReads {
     const own = this.stored
       .filter((row) => row.projectId === input.projectId && row.span.trace_id === input.traceId)
       .map((row) => row.span)
-      .slice(0, STORE_SPAN_LIMIT);
+      // The store's per-trace limit, which truncates silently.
+      .slice(0, JUDGE_TRACE_MAX_SPANS);
     return [...own, ...this.leaked];
+  };
+
+  findTracePresence: ScenarioJudgeTraceReads["findTracePresence"] = async ({
+    projectId,
+    traceId,
+  }) => {
+    const own = this.stored.filter(
+      (row) => row.projectId === projectId && row.span.trace_id === traceId,
+    );
+    if (own.length === 0) return [];
+    const spanCount = new Set(own.map((row) => row.span.span_id)).size;
+    return [{ traceId, projectId, firstSeenAt: 1, lastSeenAt: 2, spanCount }];
   };
 }
 
@@ -172,6 +189,7 @@ describe("ScenarioJudgeTraceReadService", () => {
       await expect(run.read(RUN_TRACE)).resolves.toEqual({ status: 413 });
     });
 
+    /** @scenario "A trace of exactly the reply cap is answered whole" */
     it("answers a complete trace of exactly the cap", async () => {
       const stored: { projectId: string; span: Span }[] = [];
       const run = await pinnedRun(new FakeTraceReads(stored));
@@ -181,6 +199,34 @@ describe("ScenarioJudgeTraceReadService", () => {
 
       expect(answer.status).toBe(200);
       expect(answer.spans).toHaveLength(JUDGE_TRACE_MAX_SPANS);
+    });
+  });
+
+  describe("given a project whose Admins may not see system or tool turns", () => {
+    /** @scenario "Hidden system or tool turns hide the judge's whole conversation" */
+    it("reads the trace with input and output hidden as well", async () => {
+      const traces = new FakeTraceReads([]);
+      traces.adminView = {
+        ...ADMIN_VIEW,
+        contentCategories: {
+          input: SEEN,
+          output: SEEN,
+          system: { canSee: false, restrictVisibleTo: "no one" },
+          tools: SEEN,
+        },
+      };
+      const run = await pinnedRun(traces);
+
+      await run.read(RUN_TRACE);
+
+      expect(traces.reads[0]?.protections).toMatchObject({
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        contentCategories: {
+          input: { canSee: false, restrictVisibleTo: "no one" },
+          output: { canSee: false, restrictVisibleTo: "no one" },
+        },
+      });
     });
   });
 
