@@ -3,6 +3,7 @@
  * @see specs/scenarios/scenario-run-parameters.feature
  */
 import { MAX_AGENT_RUN_PARAMETERS } from "@langwatch/agent-contract";
+import { INVALID_JSON_DEFAULT_MESSAGE } from "@langwatch/design-system/json-value-text";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -123,9 +124,10 @@ describe("RunParametersEditor", () => {
     const account: RunParameterRow = {
       ...named("account"),
       defaultValue: '{"id":12}',
-      loadedDefault: { text: '{"id":12}', value: { id: 12 } },
+      defaultAsJson: true,
     };
 
+    /** @scenario "An authored agent's object default survives an edit of the agent" */
     it("edits it as JSON in a mono text area, and a scalar default in a one-line field", () => {
       renderWithDesignSystem(<Harness initial={[account, named("tier")]} />);
 
@@ -138,16 +140,32 @@ describe("RunParametersEditor", () => {
     });
 
     describe("when the user leaves it unparseable", () => {
-      it("marks the text area invalid", async () => {
+      it("marks the text area invalid and says why under it", async () => {
         const user = userEvent.setup();
         renderWithDesignSystem(<Harness initial={[account]} />);
 
         await user.type(screen.getByTestId("run-parameter-default-0"), "x");
 
-        expect(screen.getByTestId("run-parameter-default-0")).toHaveAttribute(
-          "aria-invalid",
-          "true",
-        );
+        const json = screen.getByTestId("run-parameter-default-0");
+        expect(json).toHaveAttribute("aria-invalid", "true");
+        expect(json).toHaveAccessibleDescription(INVALID_JSON_DEFAULT_MESSAGE);
+      });
+    });
+  });
+
+  describe("given a string parameter with no default", () => {
+    describe("when the user types an object into its default", () => {
+      it("moves the default to a JSON text area and keeps the typing going there", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<Harness initial={[named("account")]} />);
+
+        // "{{" and "[[" are user-event's escapes for a literal brace and bracket.
+        await user.type(screen.getByTestId("run-parameter-default-0"), '{{"ids":[[1]}');
+
+        const json = screen.getByTestId("run-parameter-default-0");
+        expect(json.tagName).toBe("TEXTAREA");
+        expect(json).toHaveFocus();
+        expect(latest[0]).toMatchObject({ defaultValue: '{"ids":[1]}', defaultAsJson: true });
       });
     });
   });

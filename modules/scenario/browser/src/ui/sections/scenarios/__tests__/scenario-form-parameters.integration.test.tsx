@@ -3,6 +3,7 @@
  * @see specs/scenarios/scenario-run-parameters.feature
  * @see specs/scenarios/secret-run-parameters.feature
  */
+import { INVALID_JSON_DEFAULT_MESSAGE } from "@langwatch/design-system/json-value-text";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -185,6 +186,25 @@ describe("scenario editor parameters", () => {
     cleanup();
   });
 
+  describe("given a scenario whose parameter has a stored object default", () => {
+    beforeEach(() => {
+      mocks.mockGetByIdData = scenarioDeclaring([
+        { name: "order", defaultValue: { order_id: "A-1042" } },
+      ]);
+    });
+
+    /** @scenario "The definitions editor takes an object or list default as JSON" */
+    it("shows it as plain JSON in its own field, not as a quoted string", async () => {
+      const user = renderDrawer();
+
+      await openParametersEditor(user);
+
+      const json = screen.getByTestId("scenario-parameter-default-0");
+      expect(json.tagName).toBe("TEXTAREA");
+      expect(json).toHaveValue('{\n  "order_id": "A-1042"\n}');
+    });
+  });
+
   describe("given a scenario that already declares parameters", () => {
     beforeEach(() => {
       mocks.mockGetByIdData = scenarioDeclaring([
@@ -332,6 +352,42 @@ describe("scenario editor parameters", () => {
         expect(await save(user)).toMatchObject({
           parameters: [{ name: "seats", defaultValue: 12 }],
         });
+      });
+
+      /** @scenario "The definitions editor takes an object or list default as JSON" */
+      it("saves a typed object default as an object, edited in its own JSON field", async () => {
+        const user = renderDrawer();
+
+        await openParametersEditor(user);
+        await user.type(screen.getByTestId("scenario-parameter-name-0"), "order");
+        // "{{" and "[[" are user-event's escapes for a literal brace and bracket.
+        await user.type(
+          screen.getByTestId("scenario-parameter-default-0"),
+          '{{"order_id":"A-1042","items":[[1,2]}',
+        );
+
+        const json = screen.getByTestId("scenario-parameter-default-0");
+        expect(json.tagName).toBe("TEXTAREA");
+        expect(json).toHaveValue('{"order_id":"A-1042","items":[1,2]}');
+        expect(json).not.toHaveAttribute("aria-invalid");
+        await clickDone(user);
+
+        expect(await save(user)).toMatchObject({
+          parameters: [{ name: "order", defaultValue: { order_id: "A-1042", items: [1, 2] } }],
+        });
+      });
+
+      /** @scenario "The definitions editor takes an object or list default as JSON" */
+      it("says under the JSON field when it does not parse", async () => {
+        const user = renderDrawer();
+
+        await openParametersEditor(user);
+        await user.type(screen.getByTestId("scenario-parameter-name-0"), "tags");
+        await user.type(screen.getByTestId("scenario-parameter-default-0"), '[["late"');
+
+        const json = screen.getByTestId("scenario-parameter-default-0");
+        expect(json).toHaveAttribute("aria-invalid", "true");
+        expect(json).toHaveAccessibleDescription(INVALID_JSON_DEFAULT_MESSAGE);
       });
     });
 

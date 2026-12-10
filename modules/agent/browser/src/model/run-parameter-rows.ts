@@ -7,6 +7,11 @@ import {
   agentRunParametersSchema,
   type AgentRunParameterDefinition,
 } from "@langwatch/agent-contract";
+import {
+  INVALID_JSON_DEFAULT_MESSAGE,
+  opensJsonObject,
+  parseJsonObjectValue,
+} from "@langwatch/design-system/json-value-text";
 
 export const RUN_PARAMETER_TYPES = ["string", "number", "boolean"] as const;
 export type RunParameterType = (typeof RUN_PARAMETER_TYPES)[number];
@@ -23,8 +28,8 @@ export type RunParameterRow = {
   description: string;
   /** The options as stored, kept while `options` is unedited so a comma inside one survives. */
   loadedOptions?: { text: string; type: RunParameterType; values: RunParameterValue[] };
-  /** An object or list default as stored, kept while `defaultValue` still shows it unedited. */
-  loadedDefault?: { text: string; value: StoredDefault };
+  /** The default is an object or list, edited as JSON text; absent for one value. */
+  defaultAsJson?: true;
 };
 
 /** The rows, and whether the user edited them: an untouched list is left out of a save. */
@@ -49,7 +54,6 @@ export const BLANK_RUN_PARAMETER_ROW: RunParameterRow = {
 };
 
 const NAME_MISSING = "Enter a parameter name.";
-export const INVALID_JSON_DEFAULT = "Enter the default as a JSON object or list.";
 
 /**
  * The rows a stored list seeds, read per entry so a list the schema now refuses still shows
@@ -60,25 +64,30 @@ export function runParameterRowsFrom({ stored }: { stored: unknown }): RunParame
   return { rows: stored.filter(isRecord).map(rowFromEntry), touched: false };
 }
 
-/** Whether the row's default is an object or list, edited as JSON rather than as one value. */
-export function hasJsonDefault(row: RunParameterRow): boolean {
-  return row.loadedDefault !== void 0;
+/**
+ * The row with its default text replaced. Text that starts to open an object or list turns the
+ * default into JSON, so a stored string such as "[draft]" stays one value while it is edited.
+ */
+export function rowWithDefault({
+  row,
+  text,
+}: {
+  row: RunParameterRow;
+  text: string;
+}): RunParameterRow {
+  const opensNow = opensJsonObject(text) && !opensJsonObject(row.defaultValue);
+  const asJson = text.trim() !== "" && (row.defaultAsJson === true || opensNow);
+  const next: RunParameterRow = { ...row, defaultValue: text };
+  if (asJson) next.defaultAsJson = true;
+  else delete next.defaultAsJson;
+  return next;
 }
 
-/** The row's default read as JSON, or nothing when it is not an object or list. */
-function parsedJsonDefault(text: string): StoredDefault | undefined {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return objectDefaultOf(parsed)?.value;
-  } catch {
-    return void 0;
-  }
-}
-
-/** Whether a JSON default holds text that is not an object or list; an empty one clears it. */
-export function jsonDefaultIsInvalid(row: RunParameterRow): boolean {
+/** Why the row's JSON default cannot be saved, or nothing when it parses. */
+export function jsonDefaultError(row: RunParameterRow): string | undefined {
   const text = row.defaultValue.trim();
-  return hasJsonDefault(row) && text !== "" && parsedJsonDefault(text) === void 0;
+  if (!row.defaultAsJson || text === "" || parseJsonObjectValue(text) !== void 0) return void 0;
+  return INVALID_JSON_DEFAULT_MESSAGE;
 }
 
 /** The rows after a user edit. */
@@ -100,7 +109,8 @@ export function rowWithType({
 }): RunParameterRow {
   if (type !== "boolean") return { ...row, type };
   const keepsDefault = row.defaultValue === "true" || row.defaultValue === "false";
-  return { ...row, type, options: "", defaultValue: keepsDefault ? row.defaultValue : "" };
+  const text = keepsDefault ? row.defaultValue : "";
+  return rowWithDefault({ row: { ...row, type, options: "" }, text });
 }
 
 /** What a save sends: nothing while untouched, else the checked list or the rows' problems. */
@@ -128,23 +138,17 @@ function rowFromEntry(entry: Record<string, unknown>): RunParameterRow {
   const options = Array.isArray(entry.options) ? entry.options.filter(isRunParameterValue) : [];
   const type = typeOf({ declared: entry.type, values: [entry.defaultValue, ...options] });
   const text = options.map(textOf).join(", ");
-  const loadedDefault = objectDefaultOf(entry.defaultValue);
+  const isJson = typeof entry.defaultValue === "object" && entry.defaultValue !== null;
   return {
     name: typeof entry.name === "string" ? entry.name : "",
     type,
     options: text,
     loadedOptions: { text, type, values: options },
-    ...(loadedDefault ? { loadedDefault } : {}),
-    defaultValue: loadedDefault?.text ?? textOf(entry.defaultValue),
+    ...(isJson ? { defaultAsJson: true as const } : {}),
+    defaultValue: isJson ? JSON.stringify(entry.defaultValue) : textOf(entry.defaultValue),
     required: entry.required === true,
     description: typeof entry.description === "string" ? entry.description : "",
   };
-}
-
-/** A stored object or list default with the compact JSON its row shows. */
-function objectDefaultOf(value: unknown): { text: string; value: StoredDefault } | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  return { text: JSON.stringify(value), value: value as StoredDefault };
 }
 
 function isRunParameterValue(value: unknown): value is RunParameterValue {
@@ -175,12 +179,11 @@ function definitionFromRow(row: RunParameterRow): AgentRunParameterDefinition {
   };
 }
 
-/** The stored object or list while unedited, else the text read as JSON or as the row's type. */
+/** The default read as JSON or as the row's type; unparseable JSON stays text for its error. */
 function defaultFromRow(row: RunParameterRow): StoredDefault | undefined {
-  if (row.loadedDefault?.text === row.defaultValue) return row.loadedDefault.value;
   const text = row.defaultValue.trim();
   if (text === "") return void 0;
-  if (hasJsonDefault(row)) return parsedJsonDefault(text) ?? text;
+  if (row.defaultAsJson) return parseJsonObjectValue(text) ?? text;
   return valueOf({ text, type: row.type });
 }
 
@@ -210,9 +213,10 @@ function valueOf({ text, type }: { text: string; type: RunParameterType }) {
 
 function ownRowError(row: RunParameterRow): string | undefined {
   if (row.name.trim() === "") return NAME_MISSING;
-  if (jsonDefaultIsInvalid(row)) return INVALID_JSON_DEFAULT;
+  const jsonError = jsonDefaultError(row);
+  if (jsonError !== void 0) return jsonError;
   if (row.type === "number") {
-    const ownDefault = hasJsonDefault(row) ? [] : [row.defaultValue];
+    const ownDefault = row.defaultAsJson ? [] : [row.defaultValue];
     const values = [...row.options.split(","), ...ownDefault].map((value) => value.trim());
     const notNumber = values.find((value) => value !== "" && !Number.isFinite(Number(value)));
     if (notNumber !== void 0) return `"${notNumber}" is not a number.`;

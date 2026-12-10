@@ -101,3 +101,35 @@ export function displayTypedValue({
   if (type === "string" && typeof value === "string") return value;
   return displayOptionalValue(value);
 }
+
+/** What an object or list default field says when its text does not parse to one. */
+export const INVALID_JSON_DEFAULT_MESSAGE = "Enter the default as a JSON object or list.";
+
+/** A JSON value inside an object or list. */
+export type JsonField =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonFieldList
+  | { [key: string]: JsonField };
+/** An interface, not `JsonField[]`, so deep form types do not recurse on it without end. */
+export interface JsonFieldList extends Array<JsonField> {}
+/** A JSON object or list, as a run parameter value may hold. */
+export type JsonObjectValue = { [key: string]: JsonField } | JsonFieldList;
+
+/** Whether text opens a JSON object or list, so it is edited as JSON rather than one value. */
+export function opensJsonObject(text: string): boolean {
+  return /^\s*[{[]/.test(text);
+}
+
+/** Text parsed as a JSON object or list; anything else, or invalid JSON, is undefined. */
+export function parseJsonObjectValue(text: string): JsonObjectValue | undefined {
+  try {
+    // JSON.parse yields JSON by construction; the annotation names that shape.
+    const parsed: JsonField = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null ? parsed : void 0;
+  } catch {
+    return void 0;
+  }
+}

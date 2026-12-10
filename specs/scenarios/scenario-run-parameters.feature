@@ -458,7 +458,16 @@ Feature: Scenario run parameters
     Given an authored agent whose stored "runParameters" hold "account" with an object default
     When the user edits another parameter and saves
     Then "account" keeps its object default
-    And the editor shows that default as JSON in a mono text area, marked invalid if it stops parsing
+    And the editor shows that default as JSON in a mono text area on its own line under the row
+    And text that does not parse is marked invalid, with a short message under the field
+
+  @integration
+  Scenario: The definitions editor takes an object or list default as JSON
+    Given the parameters editor of a scenario
+    When an object is typed into a parameter's default
+    Then the default moves to a JSON field on its own line, keeping the focus
+    And the saved scenario holds the default as an object, shown as plain JSON when reopened
+    And text that does not parse is marked invalid, with a short message under the field
 
   @unit
   Scenario: An agent's config cannot declare a secret parameter

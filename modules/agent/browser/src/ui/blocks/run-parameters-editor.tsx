@@ -15,13 +15,13 @@ import {
 } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
-import { Fragment, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 
 import {
   BLANK_RUN_PARAMETER_ROW,
-  hasJsonDefault,
-  jsonDefaultIsInvalid,
+  jsonDefaultError,
   RUN_PARAMETER_TYPES,
+  rowWithDefault,
   rowWithType,
   type RunParameterErrors,
   type RunParameterRow,
@@ -83,7 +83,7 @@ export function RunParametersEditor({
         <VStack align="stretch" gap={3} paddingTop={3}>
           <Text fontSize="sm" color="fg.muted">
             Values a run passes to this agent by name. A scenario declaring the same name sets the
-            default.
+            default. A default may be a JSON object or list.
           </Text>
           {rows.length === 0 ? (
             <Text fontSize="sm" color="fg.subtle" data-testid="run-parameters-empty">
@@ -100,26 +100,15 @@ export function RunParametersEditor({
               <span />
               {rows.map((row, index) => (
                 // Rows are addressed by position: a name is empty while it is typed.
-                <Fragment key={index}>
-                  <RowCells
-                    index={index}
-                    row={row}
-                    disabled={disabled}
-                    onUpdate={(next) => update(index, next)}
-                    onRemove={() => change(rows.filter((_, at) => at !== index))}
-                  />
-                  {errors?.rows[index] && (
-                    <Text
-                      gridColumn="1 / -1"
-                      fontSize="xs"
-                      color="fg.error"
-                      role="alert"
-                      data-testid={`run-parameter-error-${index}`}
-                    >
-                      {errors.rows[index]}
-                    </Text>
-                  )}
-                </Fragment>
+                <ParameterRow
+                  key={index}
+                  index={index}
+                  row={row}
+                  error={errors?.rows[index]}
+                  disabled={disabled}
+                  onUpdate={(next) => update(index, next)}
+                  onRemove={() => change(rows.filter((_, at) => at !== index))}
+                />
               ))}
             </Grid>
           )}
@@ -154,16 +143,133 @@ export function RunParametersEditor({
   );
 }
 
-function RowCells({
+type DefaultControl = HTMLInputElement | HTMLTextAreaElement;
+
+/**
+ * Typing that opens or empties a JSON default swaps its field for another element, so the new
+ * one takes the focus and the caret, and the typing carries on.
+ */
+function useFocusAcrossSwap() {
+  const swapping = useRef(false);
+  const markSwap = () => {
+    swapping.current = true;
+  };
+  const controlRef = useCallback((control: DefaultControl | null) => {
+    if (!control || !swapping.current) return;
+    swapping.current = false;
+    control.focus();
+    control.setSelectionRange(control.value.length, control.value.length);
+  }, []);
+  return { markSwap, controlRef };
+}
+
+/** One parameter: its cells, then a JSON default on its own line, then its save problem. */
+function ParameterRow({
   index,
   row,
+  error,
   disabled,
   onUpdate,
   onRemove,
 }: {
   index: number;
   row: RunParameterRow;
+  error: string | undefined;
   disabled: boolean;
+  onUpdate: (row: RunParameterRow) => void;
+  onRemove: () => void;
+}) {
+  const { markSwap, controlRef } = useFocusAcrossSwap();
+  const jsonError = jsonDefaultError(row);
+  const updateDefault = (text: string) => {
+    const next = rowWithDefault({ row, text });
+    if (next.defaultAsJson !== row.defaultAsJson) markSwap();
+    onUpdate(next);
+  };
+  const isJson = row.defaultAsJson === true && row.type !== "boolean";
+
+  return (
+    <>
+      <RowCells
+        index={index}
+        row={row}
+        disabled={disabled}
+        defaultField={
+          isJson ? (
+            <Text fontSize="xs" color="fg.muted">
+              JSON below
+            </Text>
+          ) : (
+            <DefaultField
+              index={index}
+              row={row}
+              disabled={disabled}
+              controlRef={controlRef}
+              onText={updateDefault}
+            />
+          )
+        }
+        onUpdate={onUpdate}
+        onRemove={onRemove}
+      />
+      {isJson && (
+        <VStack gridColumn="1 / -1" align="stretch" gap={1}>
+          <Textarea
+            ref={controlRef}
+            value={row.defaultValue}
+            onChange={(event) => updateDefault(event.target.value)}
+            size="sm"
+            autoresize
+            resize="none"
+            rows={1}
+            maxHeight="240px"
+            fontFamily="mono"
+            spellCheck={false}
+            disabled={disabled}
+            aria-label={`Parameter ${index + 1} default, as JSON`}
+            aria-invalid={jsonError !== void 0 || undefined}
+            aria-describedby={jsonError ? `run-parameter-json-error-${index}` : undefined}
+            data-testid={`run-parameter-default-${index}`}
+          />
+          {jsonError && (
+            <Text
+              id={`run-parameter-json-error-${index}`}
+              fontSize="xs"
+              color="fg.error"
+              data-testid={`run-parameter-json-error-${index}`}
+            >
+              {jsonError}
+            </Text>
+          )}
+        </VStack>
+      )}
+      {error && error !== jsonError && (
+        <Text
+          gridColumn="1 / -1"
+          fontSize="xs"
+          color="fg.error"
+          role="alert"
+          data-testid={`run-parameter-error-${index}`}
+        >
+          {error}
+        </Text>
+      )}
+    </>
+  );
+}
+
+function RowCells({
+  index,
+  row,
+  disabled,
+  defaultField,
+  onUpdate,
+  onRemove,
+}: {
+  index: number;
+  row: RunParameterRow;
+  disabled: boolean;
+  defaultField: ReactNode;
   onUpdate: (row: RunParameterRow) => void;
   onRemove: () => void;
 }) {
@@ -209,7 +315,7 @@ function RowCells({
         aria-label={`${label} options, comma-separated`}
         data-testid={`run-parameter-options-${index}`}
       />
-      <DefaultField index={index} row={row} disabled={disabled} onUpdate={onUpdate} />
+      {defaultField}
       <Box display="flex" justifyContent="center">
         <Checkbox
           checked={row.required}
@@ -249,28 +355,29 @@ function RowCells({
   );
 }
 
-/** A boolean picks true or false; an object or list default is JSON; anything else is one value. */
+/** A boolean picks true or false; anything else is typed as one value, or opens as JSON. */
 function DefaultField({
   index,
   row,
   disabled,
-  onUpdate,
+  controlRef,
+  onText,
 }: {
   index: number;
   row: RunParameterRow;
   disabled: boolean;
-  onUpdate: (row: RunParameterRow) => void;
+  controlRef: (control: DefaultControl | null) => void;
+  onText: (text: string) => void;
 }) {
   const label = `Parameter ${index + 1} default`;
   const testId = `run-parameter-default-${index}`;
-  const update = (defaultValue: string) => onUpdate({ ...row, defaultValue });
 
   if (row.type === "boolean") {
     return (
       <NativeSelect.Root size="sm" disabled={disabled}>
         <NativeSelect.Field
           value={row.defaultValue}
-          onChange={(event) => update(event.target.value)}
+          onChange={(event) => onText(event.target.value)}
           aria-label={label}
           data-testid={testId}
         >
@@ -282,30 +389,11 @@ function DefaultField({
       </NativeSelect.Root>
     );
   }
-  if (hasJsonDefault(row)) {
-    return (
-      <Textarea
-        value={row.defaultValue}
-        onChange={(event) => update(event.target.value)}
-        placeholder="None"
-        size="sm"
-        autoresize
-        resize="none"
-        rows={1}
-        maxHeight="200px"
-        fontFamily="mono"
-        spellCheck={false}
-        disabled={disabled}
-        aria-label={`${label}, as JSON`}
-        aria-invalid={jsonDefaultIsInvalid(row) || undefined}
-        data-testid={testId}
-      />
-    );
-  }
   return (
     <Input
+      ref={controlRef}
       value={row.defaultValue}
-      onChange={(event) => update(event.target.value)}
+      onChange={(event) => onText(event.target.value)}
       placeholder="None"
       size="sm"
       fontFamily="mono"

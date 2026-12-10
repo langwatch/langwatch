@@ -1,13 +1,24 @@
 import {
   displayOptionalValue,
+  INVALID_JSON_DEFAULT_MESSAGE,
+  opensJsonObject,
+  parseJsonObjectValue,
   serializeOptionalScalarValue,
 } from "@langwatch/design-system/json-value-text";
-import { Box, Button, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  Box,
+  Button,
+  HStack,
+  Input,
+  Text,
+  Textarea,
+  VStack,
+} from "@langwatch/design-system/primitives";
 import { Switch } from "@langwatch/design-system/switch";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import type { ScenarioParameterDefinition } from "@langwatch/scenario-contract";
 import { Plus, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 
 type ScenarioParameterDefinitionsInputProps = {
   value: ScenarioParameterDefinition[];
@@ -134,6 +145,7 @@ function ParameterRow({
   onRemove: (index: number) => void;
 }) {
   const isSecret = definition.secret === true;
+  const jsonDefault = useJsonDefault({ index, definition, onUpdate });
 
   return (
     <VStack align="stretch" gap={1}>
@@ -172,7 +184,7 @@ function ParameterRow({
           definition={definition}
           disabled={disabled}
           isSecret={isSecret}
-          onUpdate={onUpdate}
+          jsonDefault={jsonDefault}
         />
         <SecretSwitchCell
           index={index}
@@ -197,6 +209,14 @@ function ParameterRow({
           </Tooltip>
         )}
       </HStack>
+      {jsonDefault.edit && (
+        <JsonDefaultField
+          index={index}
+          text={jsonDefault.edit.text}
+          disabled={disabled}
+          jsonDefault={jsonDefault}
+        />
+      )}
       {error && (
         <Text fontSize="xs" color="fg.error" data-testid={`scenario-parameter-error-${index}`}>
           {error}
@@ -208,19 +228,100 @@ function ParameterRow({
 
 type UpdateRow = (update: { index: number; patch: Partial<ScenarioParameterDefinition> }) => void;
 
+/** A JSON default as typed, and the value it last handed to the form. */
+type JsonEdit = { text: string; value: unknown };
+
+type JsonDefault = {
+  edit: JsonEdit | undefined;
+  controlRef: (control: HTMLInputElement | HTMLTextAreaElement | null) => void;
+  onScalarText: (text: string) => void;
+  onJsonText: (text: string) => void;
+};
+
+function jsonEditOf(value: unknown): JsonEdit | undefined {
+  if (typeof value !== "object" || value === null) return void 0;
+  return { text: JSON.stringify(value, null, 2), value };
+}
+
+/**
+ * The default as JSON text while it is an object or list, so typing is not reformatted on each
+ * key. Text that starts to open one moves the default to its own JSON field, focus included; a
+ * stored string such as "[draft]" stays one value while it is edited.
+ */
+function useJsonDefault({
+  index,
+  definition,
+  onUpdate,
+}: {
+  index: number;
+  definition: ScenarioParameterDefinition;
+  onUpdate: UpdateRow;
+}): JsonDefault {
+  const [edit, setEdit] = useState(() => jsonEditOf(definition.defaultValue));
+  const swapping = useRef(false);
+
+  // A value set from outside (a reset, a removed row above, the secret switch) replaces the text.
+  const stored = JSON.stringify(definition.defaultValue);
+  const shown = edit ? JSON.stringify(edit.value) : void 0;
+  if ((edit && shown !== stored) || (!edit && jsonEditOf(definition.defaultValue))) {
+    setEdit(jsonEditOf(definition.defaultValue));
+  }
+
+  const controlRef = useCallback((control: HTMLInputElement | HTMLTextAreaElement | null) => {
+    if (!control || !swapping.current) return;
+    swapping.current = false;
+    control.focus();
+    control.setSelectionRange(control.value.length, control.value.length);
+  }, []);
+
+  const onJsonText = (text: string) => {
+    if (text.trim() === "") {
+      swapping.current = true;
+      setEdit(void 0);
+      onUpdate({ index, patch: { defaultValue: void 0 } });
+      return;
+    }
+    // Unparseable text is kept as typed, with the field's error, rather than dropped.
+    const value = parseJsonObjectValue(text) ?? text;
+    setEdit({ text, value });
+    onUpdate({ index, patch: { defaultValue: value } });
+  };
+
+  const onScalarText = (text: string) => {
+    const shownText = displayOptionalValue(definition.defaultValue);
+    if (opensJsonObject(text) && !opensJsonObject(shownText)) {
+      swapping.current = true;
+      onJsonText(text);
+      return;
+    }
+    onUpdate({ index, patch: { defaultValue: serializeOptionalScalarValue(text) } });
+  };
+
+  return { edit, controlRef, onScalarText, onJsonText };
+}
+
 function DefaultValueCell({
   index,
   definition,
   disabled,
   isSecret,
-  onUpdate,
+  jsonDefault,
 }: {
   index: number;
   definition: ScenarioParameterDefinition;
   disabled: boolean;
   isSecret: boolean;
-  onUpdate: UpdateRow;
+  jsonDefault: JsonDefault;
 }) {
+  if (jsonDefault.edit) {
+    return (
+      <Box flex={DEFAULT_VALUE_FLEX} minWidth={0}>
+        <Text textStyle="bodySm" color="fg.muted" paddingX={3}>
+          JSON below
+        </Text>
+      </Box>
+    );
+  }
   return (
     <Tooltip
       content={SECRET_DEFAULT_TOOLTIP}
@@ -229,15 +330,9 @@ function DefaultValueCell({
     >
       <Box flex={DEFAULT_VALUE_FLEX} minWidth={0}>
         <Input
+          ref={jsonDefault.controlRef}
           value={displayOptionalValue(definition.defaultValue)}
-          onChange={(e) =>
-            onUpdate({
-              index,
-              patch: {
-                defaultValue: serializeOptionalScalarValue(e.target.value),
-              },
-            })
-          }
+          onChange={(e) => jsonDefault.onScalarText(e.target.value)}
           placeholder={isSecret ? "" : "gold"}
           size="sm"
           width="full"
@@ -249,6 +344,49 @@ function DefaultValueCell({
         />
       </Box>
     </Tooltip>
+  );
+}
+
+/** An object or list default, on its own line under the row so its JSON reads whole. */
+function JsonDefaultField({
+  index,
+  text,
+  disabled,
+  jsonDefault,
+}: {
+  index: number;
+  text: string;
+  disabled: boolean;
+  jsonDefault: JsonDefault;
+}) {
+  const invalid = parseJsonObjectValue(text) === void 0;
+  const errorId = `scenario-parameter-json-error-${index}`;
+  return (
+    <VStack align="stretch" gap={1} paddingRight={8}>
+      <Textarea
+        ref={jsonDefault.controlRef}
+        value={text}
+        onChange={(e) => jsonDefault.onJsonText(e.target.value)}
+        size="sm"
+        autoresize
+        resize="none"
+        rows={2}
+        maxHeight="240px"
+        fontFamily="mono"
+        textStyle="bodySm"
+        spellCheck={false}
+        disabled={disabled}
+        aria-label={`Parameter ${index + 1} default value, as JSON`}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? errorId : undefined}
+        data-testid={`scenario-parameter-default-${index}`}
+      />
+      {invalid && (
+        <Text id={errorId} fontSize="xs" color="fg.error" data-testid={errorId}>
+          {INVALID_JSON_DEFAULT_MESSAGE}
+        </Text>
+      )}
+    </VStack>
   );
 }
 

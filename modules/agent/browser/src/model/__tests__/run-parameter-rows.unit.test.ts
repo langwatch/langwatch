@@ -2,12 +2,13 @@
  * @see specs/scenarios/scenario-run-parameters.feature
  */
 import { MAX_AGENT_RUN_PARAMETERS } from "@langwatch/agent-contract";
+import { INVALID_JSON_DEFAULT_MESSAGE } from "@langwatch/design-system/json-value-text";
 import { describe, expect, it } from "vitest";
 
 import {
   BLANK_RUN_PARAMETER_ROW,
   editedRunParameterRows,
-  INVALID_JSON_DEFAULT,
+  rowWithDefault,
   rowWithType,
   runParameterRowsFrom,
   runParametersToSave,
@@ -102,7 +103,32 @@ describe("runParameterRowsFrom", () => {
       const [account] = runParameterRowsFrom({ stored }).rows;
       const save = saveOf([{ ...account!, defaultValue: '{"id":' }]);
 
-      expect(save).toEqual({ ok: false, errors: { rows: [INVALID_JSON_DEFAULT] } });
+      expect(save).toEqual({ ok: false, errors: { rows: [INVALID_JSON_DEFAULT_MESSAGE] } });
+    });
+  });
+
+  describe("given a string row whose default is typed as an object", () => {
+    it("saves the default as that object", () => {
+      const typed = rowWithDefault({ row: row({ name: "account" }), text: '{"id":"a1"}' });
+
+      expect(saveOf([typed])).toMatchObject({
+        ok: true,
+        patch: { runParameters: [{ name: "account", defaultValue: { id: "a1" } }] },
+      });
+    });
+  });
+
+  describe("given a stored string default that starts with a bracket", () => {
+    it("stays one value when it is edited", () => {
+      const [draft] = runParameterRowsFrom({
+        stored: [{ name: "label", type: "string", defaultValue: "[draft]" }],
+      }).rows;
+      const edited = rowWithDefault({ row: draft!, text: "[draft] v2" });
+
+      expect(saveOf([edited])).toMatchObject({
+        ok: true,
+        patch: { runParameters: [{ name: "label", defaultValue: "[draft] v2" }] },
+      });
     });
   });
 
