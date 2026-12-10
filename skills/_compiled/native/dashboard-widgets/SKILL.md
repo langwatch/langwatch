@@ -23,6 +23,77 @@ LangWatchQL analytics is switched per project. If any command answers with error
 
 The `langwatch dashboard` commands use the project of your API key. Only `langwatch dashboard widget schema` also reads `LANGWATCH_PROJECT_ID` and accepts `--project <slug-or-id>`; pass `--project` there only when you need a *different* project than the one in scope. Do not invent a `langwatch project ...` command to look the project up (there isn't one; `langwatch projects list` is the read command, plural).
 
+## Design: a board tells a story
+
+A board answers one question, and each widget answers one part of it. If the reader has to read numbers to find the answer, the widget has failed. These rules sit on top of Step 3 (theme colours, filling the card, the loading, error and empty branches), which still holds.
+
+**Each widget**
+
+- **One question.** The widget's name states the takeaway or asks the question: "Error rate under the 2% limit" or "Is anyone waiting over 10 s?", never "Events by model".
+- **Readable in 3 seconds:** a headline number or a status word, plus one chart. No table on the face of the board: a list opens behind a click (`LW.navigate`) or goes in a detail widget at the bottom.
+- **Every number is compared** with the previous period, a baseline, a target or a limit. A number with no comparison is not shown. For the previous period, add a second query bounded by `subtractSeconds({dashboard_context_period_start:DateTime}, dateDiff('second', {dashboard_context_period_start:DateTime}, {dashboard_context_period_end:DateTime}))` and `{dashboard_context_period_start:DateTime}`.
+- **Colour carries meaning only.** Grey (`fg-subtle`) by default and one accent (`blue-solid`) for the takeaway. Amber means watch and red (`fg-error`) means act, each always paired with a word or icon so it reads without colour. Never red against green. When categories need their own hues, use `chart-1` to `chart-5` in order: the first four follow the Okabe-Ito colour-blind-safe order (orange, blue, green, yellow).
+- **At most 5 series** in a chart; fold the rest into "other" in the query.
+- **Every number opens its traces** with the same filter and the board's period (see Drill-down below).
+- **Empty and broken states say why:** "No evaluations ran in this period", "Last 3 days only: the full period is too large". Never a blank box, and never 0 for a value that is missing (show "–").
+- Grouping by a heavy attribute (a metadata key, a span attribute) can run out of query memory over a long period: cap it at about 3 days and say so in the widget.
+- Never show input, output, prompt text or any other content column. Show counts, rates, durations and names.
+
+**Each board**
+
+- **A one-line purpose at the top**, phrased as the question the board answers: set it as the board's description (`langwatch dashboard update <dashboardId> --description "Is the support agent healthy right now?"`).
+- **Order: problems first** (errors, slow or failing evaluations, anything near a limit), then activity, then detail.
+- **A top row of 3 to 5 status tiles** that answer "is anything wrong right now?", and 4 to 6 widgets in all.
+- **Layout cannot be set through the API today:** `widget add` puts each widget on the next free row, and position and size change only in the UI. So add widgets in board order, status tiles first, and tell the person in your reply to drag them into place.
+
+| Question | Chart | Notes |
+| --- | --- | --- |
+| Is anything wrong now? | Status tile (`StatusTile`) | Headline, status word, comparison |
+| Compare items | Sorted horizontal bars (`HBars`, `Leaderboard`) | Bars start at zero |
+| Trend over time | Line (`Spark`, `AreaTimeseries`) | A dashed reference line for the baseline or limit |
+| Part of a whole | Stacked bar (`StackedBars`) | Never a pie |
+| Spread or outliers | Histogram, or p50 and p95 | Never an average alone |
+| Relationship | Scatter | |
+| Activity by time and actor | Heatmap (`Heatmap`) | |
+| Many similar series | Small multiples | Lock all to the same scale |
+
+### Start from the kit
+
+`kit.jsx`, next to this file, holds the colour tokens, the status tiles, the comparison line (`versus`), reference lines, links to traces (`toTraces`) and the loading, broken and empty faces (`gate`, `empty`). Widgets cannot share code yet, so paste the whole kit at the top of each widget file and write the widget below it; this is temporary until shared widget code exists. Add any other Recharts names to the kit's import line rather than importing them a second time.
+
+The hex ban in Step 3 stands, with one exception the kit already carries: amber is `var(--chakra-colors-fg-warning, #E69F00)`, because the widget frame has no warning token yet.
+
+{/* Amber exception until the widget frame gets a warning token: https://github.com/langwatch/tasks/issues/1389 */}
+
+A status tile with a comparison and a link to its traces, below the pasted kit:
+
+```jsx
+const LIMIT = 2;
+
+export default function Widget() {
+  const now = LW.useChartQuery("errors_now", {});
+  const before = LW.useChartQuery("errors_before", {});
+  const g = gate(now, before);
+  if (g) return g;
+  const rate = (rows) => (rows[0] && num(rows[0].traces) ? (100 * num(rows[0].errors)) / num(rows[0].traces) : null);
+  const current = rate(now.data);
+  if (current === null) return empty("No traces in this period, so there is no error rate yet.");
+  const status = statusOf({ value: current, watch: LIMIT / 2, act: LIMIT });
+  return (
+    <StatusTile
+      status={status}
+      headline={pct(current)}
+      word={{ ok: "Healthy", watch: "Watch", act: "Over the limit" }[status]}
+      comparison={`${versus({ now: current, before: rate(before.data), format: pct })}. Limit ${LIMIT}%.`}
+      onOpen={toTraces({ status: "error" })}
+      openTitle="Open the failed traces"
+    />
+  );
+}
+```
+
+`errors_now` is `SELECT count() AS traces, countIf(HasError) AS errors FROM trace_metrics WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime} AND Source IN {dashboard_context_sources:Array(String)}`; `errors_before` is the same over the previous period.
+
 ## Step 1: Discover the schema before writing any SQL
 
 Never guess dataset or column names. The schema command lists every view your credentials may query, each column's type and description, and a runnable example query per view. It is large (hundreds of kilobytes), so never print it whole: save it to a file, read the view names, then read only the view you need.
@@ -92,6 +163,7 @@ The widget runs in a frame on the dashboard, in the reader's light or dark theme
 - `--chakra-colors-fg` (text), `--chakra-colors-fg-subtle` (labels, axes), `--chakra-colors-border-muted` (grid lines, tile borders)
 - `--chakra-colors-bg-card` and `--chakra-colors-border-card` (a tooltip or panel), `--chakra-colors-fg-error`, `--chakra-colors-fg-success`
 - `--chakra-colors-chart-1` to `--chakra-colors-chart-8` (series colours)
+- `--chakra-colors-blue-solid` (the one accent, see Design above)
 
 Never write a hex colour, `white` or a light background such as `#f8fafc`: a stat tile like that is a white block in dark mode. A tile has no background of its own, only a `1px solid var(--chakra-colors-border-muted)` border. `LW.theme` (`"light"` or `"dark"`) is there for anything the variables do not cover.
 

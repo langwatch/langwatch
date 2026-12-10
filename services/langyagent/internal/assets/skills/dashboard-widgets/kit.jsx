@@ -1,0 +1,280 @@
+/* oxlint-disable no-unused-vars -- a prelude pasted above each widget, which uses what it needs */
+import { ResponsiveContainer, LineChart, Line, ReferenceLine, YAxis, Tooltip } from "recharts";
+// Widget kit: paste it whole at the top of each widget file until widgets can share code.
+// Grey by default, one accent; amber (watch) and red (act) only for status, always with a word.
+const C = (n) => `var(--chakra-colors-${n})`;
+const INK = C("fg");
+const GREY = C("fg-subtle");
+const RULE = C("border-muted");
+const ACCENT = C("blue-solid");
+// The one hex allowed: the frame passes no warning token yet, so amber falls back to
+// Okabe-Ito orange.
+const AMBER = "var(--chakra-colors-fg-warning, #E69F00)";
+const RED = C("fg-error");
+const SERIES = [C("chart-1"), C("chart-2"), C("chart-3"), C("chart-4"), C("chart-5")];
+const STATUS = {
+  ok: { color: GREY, icon: "●" },
+  watch: { color: AMBER, icon: "▲" },
+  act: { color: RED, icon: "■" },
+};
+
+const num = (v) =>
+  v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? null : Number(v);
+const fmt = (v) => (v === null ? "–" : Math.round(v).toLocaleString());
+const pct = (v) => (v === null ? "–" : `${v < 10 ? v.toFixed(1) : Math.round(v)}%`);
+
+/** "ok", "watch" or "act" against two thresholds; `higherIsWorse: false` when a drop is bad. */
+function statusOf({ value, watch, act, higherIsWorse = true }) {
+  const past = (limit) => (higherIsWorse ? value >= limit : value <= limit);
+  if (value === null) return "ok";
+  if (past(act)) return "act";
+  if (past(watch)) return "watch";
+  return "ok";
+}
+
+/** One comparison line in plain words: "Up 12% from 1,075 last period". */
+function versus({ now, before, label = "last period", format = fmt }) {
+  if (before === null) return `No data ${label} to compare with`;
+  if (now === null || now === before) return `Same as ${label} (${format(before)})`;
+  const word = now > before ? "Up" : "Down";
+  const change = before === 0 ? "" : ` ${Math.round((100 * Math.abs(now - before)) / before)}%`;
+  return `${word}${change} from ${format(before)} ${label}`;
+}
+
+/** The board's own period as the epoch-ms range LW.navigate("traces", ...) reads. */
+const boardWindow = () => ({
+  startDate: LW.dashboardContext.timeWindow.start,
+  endDate: Math.min(LW.dashboardContext.timeWindow.end, Date.now()),
+});
+const go = (target, params) => () => LW.navigate(target, params || {});
+const toTraces = (filters) => go("traces", { ...boardWindow(), ...filters });
+
+const Root = ({ children }) => (
+  <div
+    style={{
+      height: "100%",
+      display: "flex",
+      flexDirection: "column",
+      gap: 4,
+      color: INK,
+      fontSize: 12,
+      fontVariantNumeric: "tabular-nums",
+    }}
+  >
+    {children}
+  </div>
+);
+const Note = ({ children, color = GREY }) => (
+  <div style={{ fontSize: 11, color, lineHeight: 1.35 }}>{children}</div>
+);
+const BUTTON_RESET = {
+  background: "none",
+  border: "none",
+  padding: 0,
+  margin: 0,
+  font: "inherit",
+  color: "inherit",
+  textAlign: "inherit",
+  cursor: "pointer",
+};
+/** A button when there is somewhere to go, plain text otherwise. */
+const Open = ({ onOpen, title, style, children }) =>
+  onOpen ? (
+    <button type="button" title={title} onClick={onOpen} style={{ ...BUTTON_RESET, ...style }}>
+      {children}
+    </button>
+  ) : (
+    <div style={style}>{children}</div>
+  );
+
+/** Loading and broken faces for the queries; null once each has rows (an empty list too). */
+function gate(...queries) {
+  const failed = queries.find((q) => q.isError);
+  if (failed) {
+    return (
+      <Root>
+        <Note color={RED}>Couldn't load: {failed.error.message}</Note>
+      </Root>
+    );
+  }
+  if (queries.some((q) => q.isLoading || q.data === null)) {
+    return (
+      <Root>
+        <Note>Loading…</Note>
+      </Root>
+    );
+  }
+  return null;
+}
+
+/** The empty face: say why there is nothing, e.g. "No evaluations ran in this period". */
+const empty = (why) => (
+  <Root>
+    <Note>{why}</Note>
+  </Root>
+);
+
+/** A top-row tile: headline, status word, comparison, optional sparkline; signals a problem. */
+function StatusTile({
+  status = "ok",
+  headline,
+  word,
+  detail,
+  comparison,
+  spark,
+  onOpen,
+  openTitle,
+}) {
+  const s = STATUS[status];
+  LW.signal?.({ problem: status !== "ok" });
+  return (
+    <Root>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+        <Open
+          onOpen={onOpen}
+          title={openTitle}
+          style={{
+            fontSize: 30,
+            fontWeight: 600,
+            lineHeight: 1.1,
+            color: status === "ok" ? INK : s.color,
+          }}
+        >
+          {headline}
+        </Open>
+        <span style={{ fontSize: 12, fontWeight: 600, color: s.color }}>
+          {s.icon} {word}
+        </span>
+      </div>
+      {detail ? <div style={{ fontSize: 12, lineHeight: 1.35 }}>{detail}</div> : null}
+      <Note>{comparison}</Note>
+      {spark ? <div style={{ flex: 1, minHeight: 28 }}>{spark}</div> : null}
+    </Root>
+  );
+}
+
+/** Thin grey trend lines on a bare axis; a dashed line marks the baseline, target or limit. */
+function Spark({ data, series, refY, refLabel, domain }) {
+  const label = refLabel
+    ? { value: refLabel, position: "insideTopLeft", fontSize: 9, fill: GREY }
+    : undefined;
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <LineChart data={data} margin={{ top: 8, right: 4, bottom: 2, left: 4 }}>
+        <YAxis hide domain={domain || [0, "auto"]} />
+        <Tooltip
+          contentStyle={{
+            background: C("bg-card"),
+            border: `1px solid ${C("border-card")}`,
+            fontSize: 11,
+          }}
+          labelFormatter={(_, p) => (p && p[0] && p[0].payload.label) || ""}
+          formatter={(v, name) => [v === null ? "–" : v, name]}
+        />
+        {refY === null || refY === undefined ? null : (
+          <ReferenceLine y={refY} stroke={GREY} strokeDasharray="3 3" label={label} />
+        )}
+        {series.map((s) => (
+          <Line
+            key={s.key}
+            name={s.name || s.key}
+            dataKey={s.key}
+            type="monotone"
+            stroke={s.color || GREY}
+            strokeWidth={1.5}
+            dot={false}
+            isAnimationActive={false}
+          />
+        ))}
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** One bar of HBars: the value from zero, a dark tick at the previous period, a note. */
+function HBar({ name, value, prev, max, note, onOpen, title }) {
+  return (
+    <Open
+      onOpen={onOpen}
+      title={title}
+      style={{
+        display: "grid",
+        gridTemplateColumns: "minmax(72px, 32%) 1fr auto",
+        alignItems: "center",
+        gap: 6,
+      }}
+    >
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        {name}
+      </span>
+      <div style={{ position: "relative", height: 12 }}>
+        <div
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: 0,
+            width: `${(100 * value) / max}%`,
+            background: GREY,
+            opacity: 0.45,
+            borderRadius: 2,
+          }}
+        />
+        {prev ? (
+          <div
+            title={`Previous period: ${fmt(prev)}`}
+            style={{
+              position: "absolute",
+              top: -2,
+              bottom: -2,
+              left: `calc(${(100 * prev) / max}% - 1px)`,
+              width: 2,
+              background: INK,
+            }}
+          />
+        ) : null}
+      </div>
+      <span style={{ whiteSpace: "nowrap", textAlign: "right" }}>
+        {fmt(value)}
+        {note ? (
+          <span style={{ marginLeft: 6, color: note.color || GREY }}>{note.text}</span>
+        ) : null}
+      </span>
+    </Open>
+  );
+}
+
+/**
+ * Sorted horizontal bars from zero, labelled directly, at most 5 rows plus "other".
+ * `prev(row)` draws the previous-period tick, `note(row)` a `{ text, color }` on the right,
+ * `onOpen(row)` the bar's click handler, e.g. `(r) => toTraces({ model: r.model })`.
+ */
+function HBars({ rows, label, value, prev, note, onOpen, openTitle }) {
+  const prevOf = (r) => (prev ? prev(r) || 0 : 0);
+  const max = Math.max(1, ...rows.map((r) => Math.max(value(r), prevOf(r))));
+  return (
+    <div
+      style={{
+        flex: 1,
+        minHeight: 0,
+        overflow: "auto",
+        display: "flex",
+        flexDirection: "column",
+        gap: 3,
+      }}
+    >
+      {rows.map((r) => (
+        <HBar
+          key={label(r)}
+          name={label(r)}
+          value={value(r)}
+          prev={prevOf(r)}
+          max={max}
+          note={note ? note(r) : null}
+          onOpen={onOpen ? onOpen(r) : undefined}
+          title={openTitle}
+        />
+      ))}
+    </div>
+  );
+}
