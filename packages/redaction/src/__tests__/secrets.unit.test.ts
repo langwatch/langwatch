@@ -708,6 +708,41 @@ describe("redactSecretsInText, given chat workspace record ids", () => {
 
     expect(redact(`${recordId}_${key}`).text).toBe(`${recordId}_[SECRET]`);
   });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a provider key joined to a record id by a hyphen", () => {
+    const key = `sk-proj-${BODY.slice(0, 40)}`;
+    const recordId = `message_${ID_BODY}`;
+
+    expect(redact(`${recordId}-${key}`).text).toBe(`${recordId}-[SECRET]`);
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a provider key written straight after a hyphen", () => {
+    const key = `sk-proj-${BODY.slice(0, 40)}`;
+
+    expect(redact(`pass -${key} to the cli`).text).toBe("pass -[SECRET] to the cli");
+  });
+});
+
+describe("redactSecretsInText, given a key that starts with a chat workspace word", () => {
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it.each([
+    ["a key named after the word", `agent_token_${BODY.slice(0, 40)}`],
+    ["a secret named after the word", `workspace_secret_${BODY.slice(0, 40)}`],
+    ["a body longer than a record id", `agent_${BODY.slice(0, 40)}`],
+  ])("redacts %s", (_label, key) => {
+    expect(redact(`use ${key} here`).text).toBe("use [SECRET] here");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it("redacts a shape-only key joined to a record id by a hyphen", () => {
+    const key = `zyq_${BODY.slice(0, 30)}`;
+
+    expect(redact(`channel_000000DSUx4UGfCpVOBd4uE0mwEL2-${key}`).text).not.toContain(
+      BODY.slice(0, 30),
+    );
+  });
 });
 
 describe("redactSecretsInText, given a payload the size of the scan budget", () => {

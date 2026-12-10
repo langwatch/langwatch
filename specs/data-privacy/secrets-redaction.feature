@@ -104,10 +104,17 @@ Feature: Redacting secrets from traces
   @unit
   Scenario: A chat workspace record id survives secret redaction
     Given text holding an agent, message, channel, workspace or feed item record id
-    And a provider key or a key caught on shape alone written next to one, or a provider key joined to one by an underscore
+    And a provider key or a key caught on shape alone written next to one, or a provider key joined to one by an underscore or a hyphen
     When the text is redacted
     Then every record id is left as written
     And the key is replaced
+
+  @unit
+  Scenario: A key that only starts with a chat workspace word is still redacted
+    Given text holding a key that begins with agent, message, channel, workspace or feed item
+    And the rest of the key is not a single run of letters and digits the length of a record id
+    When the text is redacted
+    Then the key is replaced
 
   @unit
   Scenario: A placeholder standing in for a credential stays readable

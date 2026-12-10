@@ -291,12 +291,18 @@ const RECORD_ID_PREFIXES = new Set([
   "acct",
   "cus",
   "sub",
-  "agent",
-  "message",
-  "channel",
-  "workspace",
-  "feeditem",
 ]);
+
+/**
+ * Chat workspace record ids (`message_000000DSUx4UGfCpVOBd4uE0mwEL2`). The words are generic, so
+ * only the id form is kept: one run of letters and digits, at most a trailing separator.
+ */
+const CHAT_RECORD_ID_PREFIXES = new Set(["agent", "message", "channel", "workspace", "feeditem"]);
+const CHAT_RECORD_ID_BODY_REGEX = /^[A-Za-z0-9]{20,32}[_+/-]?$/;
+
+function isChatRecordId(prefix: string, body: string): boolean {
+  return CHAT_RECORD_ID_PREFIXES.has(prefix.toLowerCase()) && CHAT_RECORD_ID_BODY_REGEX.test(body);
+}
 
 /**
  * Keys published on purpose. PostHog's `phc_` ships in bundles by design, so
@@ -497,12 +503,12 @@ const VALUE_RULES: ValueRule[] = [
   },
   {
     // Provider secret keys share the `sk-` namespace (OpenAI `sk-proj-`, Anthropic `sk-ant-`,
-    // LangWatch `sk-lw-`). The base64url body has `_` and `-` and no inner word boundary, so the
-    // whole token is matched up to the next non-key char. A leading `_` is allowed: a key glued to
-    // a record id (`message_<id>_sk-proj-...`) must be caught here, as the shape rule declines it.
+    // LangWatch `sk-lw-`). The base64url body has `_` and `-`, so the whole token is matched up to
+    // the next non-key char. A leading `_` or `-` is allowed: a key glued to a record id
+    // (`message_<id>_sk-proj-...`) must be caught here, as the shape rule declines that token.
     id: "provider_api_key",
     description: "Provider API key (sk-...)",
-    regex: /(?<![A-Za-z0-9-])sk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g,
+    regex: /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g,
   },
   {
     id: "stripe_secret_key",
@@ -600,6 +606,7 @@ const VALUE_RULES: ValueRule[] = [
     ),
     accept: (groups) =>
       !isNonCredentialPrefix(groups[1] ?? "") &&
+      !isChatRecordId(groups[1] ?? "", groups[2] ?? "") &&
       !STORED_OBJECT_PATH_TAIL_REGEX.test(groups[2] ?? "") &&
       isKeyShapedBody(groups[2] ?? ""),
     precondition: (text) => text.includes("_") || text.includes("-"),
