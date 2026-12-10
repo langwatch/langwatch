@@ -134,6 +134,12 @@ describe("the Evaluations map", () => {
     expect(evaluationsMapOf({ a: later, b: earlier })).toEqual({ "task-resolved": "resolved" });
   });
 
+  /** @scenario "A judged online evaluation puts its label under its slug" */
+  it.each(["constructor", "toString", "__proto__"])("holds a result under the slug %s", (slug) => {
+    const map = evaluationsMapOf({ a: outcome({ onlineEvaluationSlug: slug, passed: true }) });
+    expect(Object.entries(map)).toEqual([[slug, "pass"]]);
+  });
+
   /** @scenario "Two results judged at the same moment resolve the same way in any order" */
   it("keeps the same result for a tie whatever order the results arrive in", () => {
     const no = outcome({ label: "no", evaluationOccurredAt: 1_000, sourceEventId: "e1" });

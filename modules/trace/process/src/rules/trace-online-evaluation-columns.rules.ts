@@ -115,7 +115,7 @@ export function withEvaluationResult({
   const value = deriveEvaluationsValue(outcome);
   const slug = outcome.onlineEvaluationSlug;
   if (value === undefined || !slug) return evaluations;
-  const held = evaluations[slug];
+  const held = Object.hasOwn(evaluations, slug) ? evaluations[slug] : undefined;
   if (held && !judgedAfter({ value, occurredAt: outcome.evaluationOccurredAt }, held)) {
     return evaluations;
   }
