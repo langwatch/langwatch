@@ -114,6 +114,18 @@ describe("recordPricedSpend", () => {
     expect(sent[0]?.usage).toMatchObject({ input_tokens: 12_000, output_tokens: 0, audio_ms: 0 });
   });
 
+  /** @scenario "A System One call's spend row stores the output tokens its answer reports" */
+  it("puts the output tokens it was given on the confirmed outcome the row is folded from", async () => {
+    const { sent, service } = serviceOver({ withPipeline: true });
+
+    await service.recordPricedSpend({ ...PRICED, outputTokens: 3 });
+
+    expect(sent[0]).toMatchObject({
+      cost_nano_usd: 13_000_000,
+      usage: { input_tokens: 12_000, output_tokens: 3 },
+    });
+  });
+
   it("answers unavailable, not a fault, on a process with no spend pipeline registered", async () => {
     const { sent, service } = serviceOver({ withPipeline: false });
 
