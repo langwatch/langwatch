@@ -8,7 +8,7 @@ import {
   EVALUATION_SCHEDULED_EVENT_TYPE,
   EVALUATION_STARTED_EVENT_TYPE,
 } from "./evaluation-event.constants.ts";
-import { evaluationResultColumnsSchema } from "./evaluation-result-columns.ts";
+import { evaluationResultColumnsSchema } from "./evaluation.ts";
 
 /**
  * Base metadata for evaluation events.
