@@ -31,9 +31,6 @@
       "path": "../../../packages/handled-error/tsconfig.build.json"
     },
     {
-      "path": "../../../enterprise/modules/digest/contract/tsconfig.build.json"
-    },
-    {
       "path": "../../../packages/config/tsconfig.build.json"
     },
     {

@@ -3,14 +3,12 @@
  * member of the approved organization, at their own address, through the digest module.
  * Spec: modules/staff-access/specs/staff-access-functions-digest.feature
  */
-import {
-  DIGEST_MY_TEST_SKIP_REASONS,
-  digestTemplateIdSchema,
-  digestTestTemplateSchema,
-} from "@langwatch/enterprise-digest-contract";
 import { z } from "zod";
 
 import { entry, staffAccessPageSchema } from "./staff-access-function-shapes.ts";
+
+// The digest module's own words, spelled here so the router's type graph stays off its contract.
+const digestTestTemplateSchema = z.enum(["auto", "every-row"]);
 
 export const STAFF_ACCESS_DIGEST_FUNCTIONS = {
   "digest.send_test": entry({
@@ -40,9 +38,9 @@ export const STAFF_ACCESS_DIGEST_FUNCTIONS = {
               template: digestTestTemplateSchema,
               outcome: z.enum(["sent", "skipped", "failed"]),
               /** The digest version the test rendered; null unless sent. */
-              templateId: digestTemplateIdSchema.nullable(),
+              templateId: z.string().nullable(),
               /** Why nothing went; null unless skipped. */
-              reason: z.enum(DIGEST_MY_TEST_SKIP_REASONS).nullable(),
+              reason: z.string().nullable(),
             })
             .strict(),
         ),

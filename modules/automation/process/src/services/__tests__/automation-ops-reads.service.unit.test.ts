@@ -47,7 +47,7 @@ function triggerOf(
     message: null,
     alertType: null,
     customGraphId: null,
-    notificationCadence: "IMMEDIATE",
+    notificationCadence: "immediate",
     traceDebounceMs: 0,
     templates: {
       slackTemplateType: null,
