@@ -1205,7 +1205,7 @@ findTracePresence(input: { projectId: string; traceId: string }): Promise<TraceP
 
 #### `findTraceStartTimes`
 
-A staff investigation's trace start times (ADR-202): each named trace's latest summary `OccurredAt` (epoch ms) when it falls inside `occurredAt`; unknown ids are absent.
+A staff investigation's trace start times (ADR-202, ADR-087): each named trace's latest summary `EarliestSpanStartMs`, or `OccurredAt` on a pre-anchor row or a trace with no span yet. The window `occurredAt` is matched on `OccurredAt`; unknown ids are absent.
 
 ```typescript
 findTraceStartTimes(input: { projectId: string; traceIds: readonly string[]; occurredAt: { from: number; to: number }; }): Promise<TraceStartTime[]>;
