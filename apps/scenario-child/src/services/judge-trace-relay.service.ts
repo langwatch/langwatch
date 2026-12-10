@@ -64,10 +64,10 @@ export class JudgeTraceRelayService {
       );
     }
     if (route.kind === "not-found") return new Response(null, { status: 404 });
-    const outcome = await channel.read({
-      traceId: route.traceId,
-      signal: init?.signal ?? undefined,
-    });
+    const signal = init?.signal ?? (request instanceof Request ? request.signal : undefined);
+    // An abort listener added to an already-aborted signal never fires, so reject up front.
+    signal?.throwIfAborted();
+    const outcome = await channel.read({ traceId: route.traceId, signal });
     return new Response(JSON.stringify({ spans: outcome.spans ?? [] }), {
       status: outcome.status,
       headers: { "content-type": "application/json" },

@@ -25,14 +25,22 @@ const LANGWATCH = "https://app.langwatch.test";
 class FakeJudgeTraceChannel {
   readonly pins: string[] = [];
   readonly reads: string[] = [];
+  readonly signals: (AbortSignal | undefined)[] = [];
 
   async pin(traceId: string): Promise<JudgeTracePinOutcome> {
     this.pins.push(traceId);
     return { ok: true };
   }
 
-  async read({ traceId }: { traceId: string }): Promise<JudgeTraceReadOutcome> {
+  async read({
+    traceId,
+    signal,
+  }: {
+    traceId: string;
+    signal?: AbortSignal | undefined;
+  }): Promise<JudgeTraceReadOutcome> {
     this.reads.push(traceId);
+    this.signals.push(signal);
     return { status: 200, spans: [{ span_id: "s1", trace_id: traceId }] };
   }
 }
@@ -84,6 +92,34 @@ describe("JudgeTraceRelayService", () => {
       });
       expect(channel.reads).toEqual([RUN_TRACE]);
       expect(realRequests).toEqual([]);
+    });
+
+    it("passes the signal of a Request input on to the worker's read", async () => {
+      const { relay, channel } = relayWith();
+      const controller = new AbortController();
+
+      await relay.fetch(
+        new Request(`${JUDGE_TRACE_ORIGIN}/api/trace/${RUN_TRACE}`, {
+          signal: controller.signal,
+        }),
+      );
+      controller.abort(new Error("judge gave up"));
+
+      expect(channel.signals[0]?.aborted).toBe(true);
+    });
+
+    it("rejects a Request already aborted without asking the worker", async () => {
+      const { relay, channel } = relayWith();
+      const reason = new Error("judge gave up");
+
+      await expect(
+        relay.fetch(
+          new Request(`${JUDGE_TRACE_ORIGIN}/api/trace/${RUN_TRACE}`, {
+            signal: AbortSignal.abort(reason),
+          }),
+        ),
+      ).rejects.toBe(reason);
+      expect(channel.reads).toEqual([]);
     });
 
     it("answers a malformed trace id 404 without asking the worker", async () => {
