@@ -189,6 +189,13 @@ Feature: Handled errors — what the customer actually reads
   # error's `retryable` says which, and every transport carries it, so the
   # copy and the tips can follow it without a second code.
   @unit @bdd @handled-errors @presentation
+  Scenario: A search that ran out of memory is told to read less, not to narrow the time range
+    Given a search failed with "query_memory_exceeded"
+    When the failure reaches a person or an API caller
+    Then its description and tips name leaving out wide columns and a narrower view such as trace_metrics
+    And none of them tell the reader to narrow the time range
+
+  @unit @bdd @handled-errors @presentation
   Scenario: An analytics SQL refusal a retry can clear says to try again shortly
     Given LangWatchQL cannot answer because a pushed key map is still filling in, an organisation's server is not answering, or a read the gate needs failed
     When the refusal reaches a person or an API caller

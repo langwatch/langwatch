@@ -42,7 +42,7 @@ Feature: A dashboard widget frame shows what its queries report
 
     # A heavy query is not a broken one: each limit card says "Nothing is broken.", what
     # happened, then the step that helps. A reader who cannot change the query is offered
-    # "Pick a shorter time range."; an editor also a filter, or fewer fields on memory.
+    # "Pick a shorter time range."; an editor, on memory, is told to read fewer columns or use a narrower view.
 
     @integration
     Scenario: A built-in widget that fails on a limit says nothing is broken
@@ -65,7 +65,7 @@ Feature: A dashboard widget frame shows what its queries report
     Scenario: An editable widget that fails on memory says its query used too much
       Given a stored widget on a board the reader can edit, with Langy
       When its query fails with "query_memory_exceeded"
-      Then the card says "Nothing is broken. This widget needed more memory than LangWatch allows. Pick a shorter time range, add a filter, or select fewer fields."
+      Then the card says "Nothing is broken. This widget needed more memory than LangWatch allows. Read fewer columns, or use a narrower view such as trace_metrics."
       And it offers "Edit with Langy", "Edit code" and Retry
 
     @integration

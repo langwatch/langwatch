@@ -127,7 +127,7 @@ describe("widgetLimitWords", () => {
     /** @scenario "An editable widget that fails on memory says its query used too much" */
     it("says nothing is broken and offers fewer fields to an editor", () => {
       expect(words("query_memory_exceeded", CAN_EDIT)).toEqual({
-        message: `${OVER_MEMORY} Pick a shorter time range, add a filter, or select fewer fields.`,
+        message: `${OVER_MEMORY} Read fewer columns, or use a narrower view such as trace_metrics.`,
         shortMessage: "Hit the memory limit.",
       });
     });

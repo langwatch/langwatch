@@ -221,9 +221,9 @@ const registry = {
   },
   query_memory_exceeded: {
     tips: [
-      "Narrow the time range",
-      "Add filters to reduce the amount of data scanned",
-      "Request fewer attribute/metadata fields",
+      "Leave out wide columns such as Attributes, input and output",
+      "Use a narrower view, such as trace_metrics instead of traces",
+      "Aggregate in the query rather than reading raw rows",
     ],
   },
   query_scan_limit_exceeded: {
