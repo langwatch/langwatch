@@ -12,6 +12,8 @@ import {
 import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
+import { gradingReaderOf, type GradingReader } from "../rules/grading-reader.rules.ts";
+
 const logger = createLogger("langwatch:simulation-processing:scenario-evaluations");
 
 /** Ids only: the executor reads everything else from the run's own events. */
@@ -24,12 +26,17 @@ export const gradeRunIntentSchema = z.object({
 type GradeRunIntent = z.infer<typeof gradeRunIntentSchema>;
 
 export interface ScenarioGradingDeps {
-  evaluations: RunScenarioEvaluationsDeps;
+  evaluations: Omit<RunScenarioEvaluationsDeps, "spans">;
   /** The run's own events, where its finished event pinned the evaluators. */
   loadPriorEvents: (params: {
     tenantId: string;
     scenarioRunId: string;
   }) => Promise<readonly SimulationProcessingEvent[]>;
+  /** The run's spans as its reader sees them: grading reads as the reporter sees. */
+  spansFor: (params: {
+    projectId: string;
+    reader: GradingReader;
+  }) => Promise<RunScenarioEvaluationsDeps["spans"]>;
 }
 
 /**
@@ -40,9 +47,8 @@ export interface ScenarioGradingDeps {
 export function createGradeRunHandler(deps: ScenarioGradingDeps): IntentExecutor<GradeRunIntent> {
   return async (intent, context) => {
     const { tenantId, scenarioRunId, scenarioId, planId } = intent;
-    const finished = (await deps.loadPriorEvents({ tenantId, scenarioRunId }))
-      .filter(isSimulationRunFinishedEvent)
-      .at(-1);
+    const events = await deps.loadPriorEvents({ tenantId, scenarioRunId });
+    const finished = events.filter(isSimulationRunFinishedEvent).at(-1);
     const evaluators =
       finished?.data.evaluators ??
       (await loadRunAttachments({
@@ -52,10 +58,11 @@ export function createGradeRunHandler(deps: ScenarioGradingDeps): IntentExecutor
         planId,
       }));
     if (evaluators.attachments.length === 0) return;
+    const spans = await deps.spansFor({ projectId: tenantId, reader: gradingReaderOf(events) });
 
     try {
       await runScenarioEvaluations({
-        deps: deps.evaluations,
+        deps: { ...deps.evaluations, spans },
         payload: {
           tenantId,
           scenarioRunId,

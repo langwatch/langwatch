@@ -38,6 +38,7 @@ export * from "./features/simulation/simulation.service.ts";
 export * from "./schemas/index.ts";
 export * from "./agent-test-scenario.ts";
 export * from "./features/run/run-actor.ts";
+export * from "./features/run/run-reporter.ts";
 export * from "./result-atoms.ts";
 export * from "./features/run/run-models.ts";
 export * from "./features/run/run-trace-wait.ts";

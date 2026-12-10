@@ -219,7 +219,11 @@ function gradingDeps({
   return {
     recorded,
     attachmentReads,
-    deps: { evaluations, loadPriorEvents: async () => priorEvents },
+    deps: {
+      evaluations,
+      loadPriorEvents: async () => priorEvents,
+      spansFor: async () => evaluations.spans,
+    },
   };
 }
 
@@ -260,6 +264,50 @@ describe("grading a finished run", () => {
       expect(attachmentReads).toEqual([]);
       expect(recorded[0]?.evaluations).toEqual([
         expect.objectContaining({ evaluatorId: "eval-exact", status: "passed" }),
+      ]);
+    });
+  });
+
+  describe("when the run's messages were reported with an API key", () => {
+    /** @scenario "Grading a run reported with an API key reads its traces as that key sees them" */
+    it("reads the run's spans through that key's view", async () => {
+      const pinned = {
+        suiteId: "suite-1",
+        planId: "plan-1",
+        attachments: [conversationAttachment],
+      };
+      const reportedSnapshot: SimulationProcessingEvent = {
+        id: "evt-0",
+        aggregateId: "run-1",
+        aggregateType: "simulation_run",
+        tenantId: createTenantId(projectId),
+        createdAt: 4_000,
+        occurredAt: 4_000,
+        type: SIMULATION_RUN_EVENT_TYPES.MESSAGE_SNAPSHOT,
+        version: SIMULATION_EVENT_VERSIONS.MESSAGE_SNAPSHOT,
+        data: {
+          scenarioRunId: "run-1",
+          messages: [],
+          traceIds: ["trace-1"],
+          reportedBy: { type: "apiKey", id: "key-1" },
+        },
+      };
+      const { deps } = gradingDeps({
+        attachments: [],
+        priorEvents: [reportedSnapshot, finishedEvent({ evaluators: pinned })],
+      });
+      const readers: unknown[] = [];
+
+      await createGradeRunHandler({
+        ...deps,
+        spansFor: async (params) => {
+          readers.push(params);
+          return deps.evaluations.spans;
+        },
+      })(intent, attempt(1));
+
+      expect(readers).toEqual([
+        { projectId, reader: { kind: "reporter", reporter: { type: "apiKey", id: "key-1" } } },
       ]);
     });
   });
