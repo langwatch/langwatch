@@ -131,7 +131,7 @@ function ParametersTable({ agent }: { agent: ConnectedAgentBrowser }) {
                     ? parameter.options.map(String).join(", ")
                     : "any value"}
                 </ListTable.Cell>
-                <ListTable.Cell>
+                <ListTable.Cell mono={typeof parameter.defaultValue === "object"}>
                   {parameter.defaultValue === undefined
                     ? "none"
                     : displayValue(parameter.defaultValue)}

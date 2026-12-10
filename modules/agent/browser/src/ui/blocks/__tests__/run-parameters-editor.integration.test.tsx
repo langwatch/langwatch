@@ -119,6 +119,39 @@ describe("RunParametersEditor", () => {
     });
   });
 
+  describe("given a stored object default", () => {
+    const account: RunParameterRow = {
+      ...named("account"),
+      defaultValue: '{"id":12}',
+      loadedDefault: { text: '{"id":12}', value: { id: 12 } },
+    };
+
+    it("edits it as JSON in a mono text area, and a scalar default in a one-line field", () => {
+      renderWithDesignSystem(<Harness initial={[account, named("tier")]} />);
+
+      const json = screen.getByTestId("run-parameter-default-0");
+      expect(json.tagName).toBe("TEXTAREA");
+      expect(json).toHaveValue('{"id":12}');
+      expect(json).toHaveStyle({ fontFamily: "var(--chakra-fonts-mono)" });
+      expect(json).not.toHaveAttribute("aria-invalid");
+      expect(screen.getByTestId("run-parameter-default-1").tagName).toBe("INPUT");
+    });
+
+    describe("when the user leaves it unparseable", () => {
+      it("marks the text area invalid", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<Harness initial={[account]} />);
+
+        await user.type(screen.getByTestId("run-parameter-default-0"), "x");
+
+        expect(screen.getByTestId("run-parameter-default-0")).toHaveAttribute(
+          "aria-invalid",
+          "true",
+        );
+      });
+    });
+  });
+
   describe("given a row with a problem", () => {
     it("shows the problem on that row", () => {
       renderWithDesignSystem(

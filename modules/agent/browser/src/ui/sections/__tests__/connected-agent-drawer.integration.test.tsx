@@ -124,6 +124,18 @@ describe("the connected agent drawer", () => {
     });
   });
 
+  describe("given a declared parameter with an object default", () => {
+    it("shows the default as compact JSON in mono", () => {
+      renderDrawer(
+        connectedAgent({ parameters: [{ name: "account", defaultValue: { id: "a1", seats: 3 } }] }),
+      );
+      const table = within(screen.getByTestId("connected-agent-parameters"));
+
+      const cell = table.getByText('{"id":"a1","seats":3}');
+      expect(cell).toHaveStyle({ fontFamily: "var(--chakra-fonts-mono)" });
+    });
+  });
+
   describe("given a connected agent with one connected instance", () => {
     /** @scenario "The drawer lists the instances that hold the agent" */
     it("names the hostname, the label, the process id and when it connected", () => {

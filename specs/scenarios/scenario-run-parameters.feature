@@ -454,6 +454,13 @@ Feature: Scenario run parameters
     Then it declares "customers" with its object default, and "world"
 
   @unit
+  Scenario: An authored agent's object default survives an edit of the agent
+    Given an authored agent whose stored "runParameters" hold "account" with an object default
+    When the user edits another parameter and saves
+    Then "account" keeps its object default
+    And the editor shows that default as JSON in a mono text area, marked invalid if it stops parsing
+
+  @unit
   Scenario: An agent's config cannot declare a secret parameter
     Given an agent config declaring "api_token" as secret
     When the config is saved

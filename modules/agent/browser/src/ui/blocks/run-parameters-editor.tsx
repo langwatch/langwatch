@@ -10,6 +10,7 @@ import {
   Input,
   NativeSelect,
   Text,
+  Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
@@ -18,6 +19,8 @@ import { Fragment, useState, type ReactNode } from "react";
 
 import {
   BLANK_RUN_PARAMETER_ROW,
+  hasJsonDefault,
+  jsonDefaultIsInvalid,
   RUN_PARAMETER_TYPES,
   rowWithType,
   type RunParameterErrors,
@@ -206,32 +209,7 @@ function RowCells({
         aria-label={`${label} options, comma-separated`}
         data-testid={`run-parameter-options-${index}`}
       />
-      {isBoolean ? (
-        <NativeSelect.Root size="sm" disabled={disabled}>
-          <NativeSelect.Field
-            value={row.defaultValue}
-            onChange={(event) => onUpdate({ ...row, defaultValue: event.target.value })}
-            aria-label={`${label} default`}
-            data-testid={`run-parameter-default-${index}`}
-          >
-            <option value="">none</option>
-            <option value="true">true</option>
-            <option value="false">false</option>
-          </NativeSelect.Field>
-          <NativeSelect.Indicator />
-        </NativeSelect.Root>
-      ) : (
-        <Input
-          value={row.defaultValue}
-          onChange={(event) => onUpdate({ ...row, defaultValue: event.target.value })}
-          placeholder="None"
-          size="sm"
-          fontFamily="mono"
-          disabled={disabled}
-          aria-label={`${label} default`}
-          data-testid={`run-parameter-default-${index}`}
-        />
-      )}
+      <DefaultField index={index} row={row} disabled={disabled} onUpdate={onUpdate} />
       <Box display="flex" justifyContent="center">
         <Checkbox
           checked={row.required}
@@ -268,6 +246,73 @@ function RowCells({
         </Tooltip>
       )}
     </>
+  );
+}
+
+/** A boolean picks true or false; an object or list default is JSON; anything else is one value. */
+function DefaultField({
+  index,
+  row,
+  disabled,
+  onUpdate,
+}: {
+  index: number;
+  row: RunParameterRow;
+  disabled: boolean;
+  onUpdate: (row: RunParameterRow) => void;
+}) {
+  const label = `Parameter ${index + 1} default`;
+  const testId = `run-parameter-default-${index}`;
+  const update = (defaultValue: string) => onUpdate({ ...row, defaultValue });
+
+  if (row.type === "boolean") {
+    return (
+      <NativeSelect.Root size="sm" disabled={disabled}>
+        <NativeSelect.Field
+          value={row.defaultValue}
+          onChange={(event) => update(event.target.value)}
+          aria-label={label}
+          data-testid={testId}
+        >
+          <option value="">none</option>
+          <option value="true">true</option>
+          <option value="false">false</option>
+        </NativeSelect.Field>
+        <NativeSelect.Indicator />
+      </NativeSelect.Root>
+    );
+  }
+  if (hasJsonDefault(row)) {
+    return (
+      <Textarea
+        value={row.defaultValue}
+        onChange={(event) => update(event.target.value)}
+        placeholder="None"
+        size="sm"
+        autoresize
+        resize="none"
+        rows={1}
+        maxHeight="200px"
+        fontFamily="mono"
+        spellCheck={false}
+        disabled={disabled}
+        aria-label={`${label}, as JSON`}
+        aria-invalid={jsonDefaultIsInvalid(row) || undefined}
+        data-testid={testId}
+      />
+    );
+  }
+  return (
+    <Input
+      value={row.defaultValue}
+      onChange={(event) => update(event.target.value)}
+      placeholder="None"
+      size="sm"
+      fontFamily="mono"
+      disabled={disabled}
+      aria-label={label}
+      data-testid={testId}
+    />
   );
 }
 

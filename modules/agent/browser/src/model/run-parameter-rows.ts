@@ -49,6 +49,7 @@ export const BLANK_RUN_PARAMETER_ROW: RunParameterRow = {
 };
 
 const NAME_MISSING = "Enter a parameter name.";
+export const INVALID_JSON_DEFAULT = "Enter the default as a JSON object or list.";
 
 /**
  * The rows a stored list seeds, read per entry so a list the schema now refuses still shows
@@ -57,6 +58,27 @@ const NAME_MISSING = "Enter a parameter name.";
 export function runParameterRowsFrom({ stored }: { stored: unknown }): RunParameterRows {
   if (!Array.isArray(stored)) return NO_RUN_PARAMETERS;
   return { rows: stored.filter(isRecord).map(rowFromEntry), touched: false };
+}
+
+/** Whether the row's default is an object or list, edited as JSON rather than as one value. */
+export function hasJsonDefault(row: RunParameterRow): boolean {
+  return row.loadedDefault !== void 0;
+}
+
+/** The row's default read as JSON, or nothing when it is not an object or list. */
+function parsedJsonDefault(text: string): StoredDefault | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return objectDefaultOf(parsed)?.value;
+  } catch {
+    return void 0;
+  }
+}
+
+/** Whether a JSON default holds text that is not an object or list; an empty one clears it. */
+export function jsonDefaultIsInvalid(row: RunParameterRow): boolean {
+  const text = row.defaultValue.trim();
+  return hasJsonDefault(row) && text !== "" && parsedJsonDefault(text) === void 0;
 }
 
 /** The rows after a user edit. */
@@ -153,11 +175,12 @@ function definitionFromRow(row: RunParameterRow): AgentRunParameterDefinition {
   };
 }
 
-/** The stored object or list while its text is unedited, else the text read as the row's type. */
+/** The stored object or list while unedited, else the text read as JSON or as the row's type. */
 function defaultFromRow(row: RunParameterRow): StoredDefault | undefined {
   if (row.loadedDefault?.text === row.defaultValue) return row.loadedDefault.value;
   const text = row.defaultValue.trim();
   if (text === "") return void 0;
+  if (hasJsonDefault(row)) return parsedJsonDefault(text) ?? text;
   return valueOf({ text, type: row.type });
 }
 
@@ -187,8 +210,10 @@ function valueOf({ text, type }: { text: string; type: RunParameterType }) {
 
 function ownRowError(row: RunParameterRow): string | undefined {
   if (row.name.trim() === "") return NAME_MISSING;
+  if (jsonDefaultIsInvalid(row)) return INVALID_JSON_DEFAULT;
   if (row.type === "number") {
-    const values = [...row.options.split(","), row.defaultValue].map((value) => value.trim());
+    const ownDefault = hasJsonDefault(row) ? [] : [row.defaultValue];
+    const values = [...row.options.split(","), ...ownDefault].map((value) => value.trim());
     const notNumber = values.find((value) => value !== "" && !Number.isFinite(Number(value)));
     if (notNumber !== void 0) return `"${notNumber}" is not a number.`;
   }

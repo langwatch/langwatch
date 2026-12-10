@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   BLANK_RUN_PARAMETER_ROW,
   editedRunParameterRows,
+  INVALID_JSON_DEFAULT,
   rowWithType,
   runParameterRowsFrom,
   runParametersToSave,
@@ -74,6 +75,7 @@ describe("runParameterRowsFrom", () => {
       { name: "ids", type: "string", defaultValue: [1, 2] },
     ];
 
+    /** @scenario "An authored agent's object default survives an edit of the agent" */
     it("shows it as JSON and saves it back unchanged when another row is edited", () => {
       const { rows } = runParameterRowsFrom({ stored });
       expect(rows.map((entry) => entry.defaultValue)).toEqual(['{"id":12}', "[1,2]"]);
@@ -86,14 +88,21 @@ describe("runParameterRowsFrom", () => {
       });
     });
 
-    it("reads an edited default as the row's type", () => {
+    it("reads an edited default as JSON", () => {
       const [account] = runParameterRowsFrom({ stored }).rows;
       const save = saveOf([{ ...account!, defaultValue: '{"id":13}' }]);
 
       expect(save).toMatchObject({
         ok: true,
-        patch: { runParameters: [{ name: "account", defaultValue: '{"id":13}' }] },
+        patch: { runParameters: [{ name: "account", defaultValue: { id: 13 } }] },
       });
+    });
+
+    it("refuses an edited default that is not a JSON object or list on its row", () => {
+      const [account] = runParameterRowsFrom({ stored }).rows;
+      const save = saveOf([{ ...account!, defaultValue: '{"id":' }]);
+
+      expect(save).toEqual({ ok: false, errors: { rows: [INVALID_JSON_DEFAULT] } });
     });
   });
 
