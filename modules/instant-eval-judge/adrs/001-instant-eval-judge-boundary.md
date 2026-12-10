@@ -140,7 +140,9 @@ Added by the router (ADR-190), all read on LangWatch cloud only:
   Unset, the hosted classifier is priced at its published rate.
 - `INSTANT_EVAL_DECISIONS_API_KEY`, `INSTANT_EVAL_ANTHROPIC_API_KEY`,
   `INSTANT_EVAL_OPENAI_API_KEY` and `INSTANT_EVAL_GEMINI_API_KEY` (secrets, optional):
-  LangWatch's keys for the router's decision model, Anthropic, OpenAI and Gemini legs.
+  LangWatch's keys for the router's decision model, Anthropic, OpenAI and Gemini legs. Each one
+  unset falls back to the platform's own key for its provider: `OPENAI_API_KEY` for Decisions and
+  OpenAI, `ANTHROPIC_API_KEY` for Anthropic, `GEMINI_API_KEY` for Gemini. Its own name wins when set.
 
 ## Errors
 

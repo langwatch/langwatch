@@ -10,7 +10,7 @@ import type {
 } from "@langwatch/instant-eval-judge-contract";
 import { Secret } from "@langwatch/secrets";
 
-/** LangWatch's Decisions API key for the router; read on LangWatch Cloud only. */
+/** LangWatch's Decisions API key for the router; unset, `OPENAI_API_KEY`. LangWatch Cloud only. */
 export const hostedDecisionsApiKey = Secret.load("INSTANT_EVAL_DECISIONS_API_KEY", {
   optional: true,
 });

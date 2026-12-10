@@ -65,6 +65,14 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And a call with no route is still refused as not configured
 
   @unit
+  Scenario: A router key falls back to the platform's key for its provider
+    Given LangWatch Cloud with no router key of its own for a provider
+    When it holds the platform's key for that provider
+    Then the router's legs for that provider call with the platform's key
+    And a router key of its own, when set, wins over the platform's key
+    And with neither key set, that provider's legs stay unconfigured
+
+  @unit
   Scenario: A pair names decision models only
     Given a route table pairing an LLM backend, or a pair member whose fallback is an LLM
     When the deployment boots
