@@ -1160,7 +1160,7 @@
               "name": "CostUsd",
               "type": "Nullable(Float64)",
               "description": "What the run cost, in US dollars. Null when it cost nothing billable or the run did not record it.",
-              "unit": null,
+              "unit": "USD",
               "gates": [
                 "costs",
                 "cost:view"

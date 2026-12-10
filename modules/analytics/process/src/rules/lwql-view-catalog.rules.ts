@@ -685,6 +685,7 @@ const EVALUATIONS: UngatedViewDefinition = {
       description:
         "Why the run happened: online (as traces arrive), backfill (over past traces) or audit (a stronger model re-judging a sample). Null when the run did not record it.",
       sourceColumns: ["Origin"],
+      nullIsValue: true,
     },
     {
       name: "Engine",
@@ -692,6 +693,7 @@ const EVALUATIONS: UngatedViewDefinition = {
       description:
         "Kind of evaluator that judged the run: llm_judge, decision, agent, code, query or specialised. Null when the run did not record it.",
       sourceColumns: ["Engine"],
+      nullIsValue: true,
     },
     {
       name: "JudgedOn",
@@ -699,12 +701,14 @@ const EVALUATIONS: UngatedViewDefinition = {
       description:
         "What the judge read: text, audio or image. Null when the run never reached its evaluator or did not record it.",
       sourceColumns: ["JudgedOn"],
+      nullIsValue: true,
     },
     {
       name: "Reason",
       type: "Nullable(String)",
       description: "Reason code the judge gave for a fail. Null when it gave none.",
       sourceColumns: ["Reason"],
+      nullIsValue: true,
     },
     {
       name: "ConversationId",
@@ -712,10 +716,12 @@ const EVALUATIONS: UngatedViewDefinition = {
       description:
         "Conversation (thread) the evaluated trace belongs to. Null when it has none or the run did not record it.",
       sourceColumns: ["ConversationId"],
+      nullIsValue: true,
     },
     {
       name: "CostUsd",
       type: "Nullable(Float64)",
+      unit: "USD",
       description:
         "What the run cost, in US dollars. Null when it cost nothing billable or the run did not record it.",
       sourceColumns: ["CostUsd"],
