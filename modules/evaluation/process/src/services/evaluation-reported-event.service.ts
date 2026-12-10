@@ -3,12 +3,14 @@ import {
   EVALUATION_REPORTED_EVENT_VERSION_LATEST,
   evaluationReportedEventDataSchema,
   type EvaluationProcessingEvent,
+  type EvaluationResultColumns,
   type EvaluationReportedEvent,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
 import { createTenantId, EventUtils } from "@langwatch/eventing";
 
 import type { EvaluationInputsOffload } from "../features/execution/services/evaluation-inputs-offload.service.ts";
+import type { EvaluationErasedTraceService } from "./evaluation-erased-trace.service.ts";
 
 export type EvaluationReportedResult = {
   status: "processed" | "error" | "skipped";
@@ -20,19 +22,34 @@ export type EvaluationReportedResult = {
   error?: string;
   errorDetails?: string | null;
   costId?: string | null;
+  /** The evaluator version that judged the run, when the run resolved one. */
+  evaluatorVersion?: number | null;
+  /** The result columns the run recorded; absent while the project does not record them. */
+  columns?: EvaluationResultColumns;
 };
 
 export class EvaluationReportedEventService {
-  static create(inputsOffload: EvaluationInputsOffload): EvaluationReportedEventService {
-    return new EvaluationReportedEventService(inputsOffload);
+  static create({
+    inputsOffload,
+    erasedTraces,
+  }: {
+    inputsOffload: EvaluationInputsOffload;
+    erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
+  }): EvaluationReportedEventService {
+    return new EvaluationReportedEventService(inputsOffload, erasedTraces);
   }
 
-  private constructor(private readonly inputsOffload: EvaluationInputsOffload) {}
+  private constructor(
+    private readonly inputsOffload: EvaluationInputsOffload,
+    private readonly erasedTraces: Pick<EvaluationErasedTraceService, "isErased">,
+  ) {}
 
   async emit(
     data: ExecuteEvaluationCommandData,
     result: EvaluationReportedResult,
   ): Promise<EvaluationProcessingEvent[]> {
+    // Asked before the inputs are offloaded: an object no run names is never erased (ADR-217 §9).
+    if (await this.erasedTraces.isErased(data)) return [];
     const inputs = result.inputs
       ? await this.inputsOffload.offload({
           tenantId: data.tenantId,
@@ -56,6 +73,8 @@ export class EvaluationReportedEventService {
       error: result.error ?? null,
       errorDetails: result.errorDetails ?? null,
       costId: result.costId ?? null,
+      evaluatorVersion: result.evaluatorVersion ?? null,
+      ...result.columns,
     });
     const event = EventUtils.createEvent<EvaluationReportedEvent>({
       aggregateType: "evaluation",

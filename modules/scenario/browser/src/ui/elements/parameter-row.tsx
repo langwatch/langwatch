@@ -1,4 +1,5 @@
-import { HStack, Text } from "@langwatch/design-system/primitives";
+import { Box, HStack, Text } from "@langwatch/design-system/primitives";
+import type { ReactNode } from "react";
 
 /**
  * What a secret parameter shows in place of a value. There is no value to
@@ -7,28 +8,43 @@ import { HStack, Text } from "@langwatch/design-system/primitives";
 const SECRET_VALUE_MASK = "••••••••";
 export { SECRET_VALUE_MASK };
 
-/** One name and what the run recorded for it. */
+/** Where a run's value came from, as far as the run records it. */
+export type ParameterSource = "value" | "fixture" | "secret";
+
+const SOURCE_LABEL: Record<ParameterSource, string> = {
+  value: "Value",
+  fixture: "Fixture",
+  secret: "Secret",
+};
+
+/** One name, what the run recorded for it, and where that came from. */
 export function ParameterRow({
   name,
-  value,
-  muted = false,
+  source,
+  children,
 }: {
   name: string;
-  value: string;
-  muted?: boolean;
+  source: ParameterSource;
+  children: ReactNode;
 }) {
   return (
-    <HStack gap={3} align="start">
-      <Text fontSize="xs" fontFamily="mono" color="fg.muted" width="180px" flexShrink={0}>
-        {name}
-      </Text>
+    <HStack gap={3} align="start" data-testid={`run-parameter-${name}`}>
       <Text
         fontSize="xs"
         fontFamily="mono"
-        wordBreak="break-word"
-        color={muted ? "fg.subtle" : undefined}
+        color="fg.muted"
+        width="160px"
+        flexShrink={0}
+        truncate
+        title={name}
       >
-        {value}
+        {name}
+      </Text>
+      <Box flex={1} minWidth={0}>
+        {children}
+      </Box>
+      <Text fontSize="xs" color="fg.subtle" flexShrink={0}>
+        {SOURCE_LABEL[source]}
       </Text>
     </HStack>
   );

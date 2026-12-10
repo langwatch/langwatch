@@ -5,6 +5,8 @@ export interface BillingCheckpoint {
   consecutiveFailures: number;
   /** The newest month_counted event id applied; ids are k-sortable, so compare as strings. */
   lastCountedEventId: string | null;
+  /** When the pending total was written, or null when none is pending or it predates the field. */
+  pendingSinceMs: number | null;
 }
 
 /**
@@ -25,6 +27,8 @@ export abstract class BillingCheckpointRepository {
     meter: string;
     lastReportedTotal: number;
     pendingReportedTotal: number;
+    /** When the intent is written, kept until the total is confirmed or cleared. */
+    pendingSinceMs: number;
     /** Recorded with the intent when the total came from a month_counted event. */
     countedEventId?: string;
   }): Promise<void>;
@@ -56,7 +60,8 @@ export abstract class BillingCheckpointRepository {
     billingMonth: string;
     meter: string;
     lastReportedTotal: number;
-    pendingReportedTotal: number;
+    /** Null when the failure came before any total was chosen, as a failed price read does. */
+    pendingReportedTotal: number | null;
     consecutiveFailures: number;
   }): Promise<void>;
 }

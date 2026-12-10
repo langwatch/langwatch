@@ -34,7 +34,12 @@ import {
 import type { AgentRepository, AgentPresenceInput } from "../repositories/agent.repository.ts";
 import { nextAgentId } from "../rules/agent-id.rules.ts";
 import { movesStoredSecrets } from "../rules/agent-secrets.rules.ts";
-import { workflowFieldsKeepingStored } from "../rules/agent-view.rules.ts";
+import {
+  declaredAgentFixtureTypes,
+  declaredAgentParameters,
+  runParametersKeepingStored,
+  workflowFieldsKeepingStored,
+} from "../rules/agent-view.rules.ts";
 
 export class AgentService {
   #repository: AgentRepository;
@@ -67,8 +72,13 @@ export class AgentService {
     return this.#repository.findProjectIdsWithHttpAgents();
   }
 
-  getReferenceStates(input: AgentIdsInput): Promise<AgentReferenceState[]> {
-    return this.#repository.findReferenceStates(input);
+  async getReferenceStates(input: AgentIdsInput): Promise<AgentReferenceState[]> {
+    const records = await this.#repository.findReferenceStates(input);
+    return records.map(({ config, ...state }) => ({
+      ...state,
+      parameters: declaredAgentParameters({ type: state.type, config }),
+      fixtureTypes: declaredAgentFixtureTypes({ type: state.type, config }),
+    }));
   }
 
   getNamesByIds(input: AgentIdsInput): Promise<AgentName[]> {
@@ -140,6 +150,9 @@ export class AgentService {
         stored: existing.config as WorkflowAgentConfig,
         incoming: checked.data.config,
       });
+    }
+    if (checked.data.type !== "voice") {
+      config = runParametersKeepingStored({ stored: existing.config, incoming: config });
     }
 
     return this.#repository.update({

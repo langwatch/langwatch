@@ -25,6 +25,11 @@ export interface FeatureFlagDefinition {
    */
   legacyEnvVar?: string;
   /**
+   * Stored key the flag had before a rename, read while no row exists under `key`. A percentage
+   * rule of that row draws its audience by `key`, so the rename picks other users or projects.
+   */
+  legacyStoredKey?: string;
+  /**
    * Set to `false` to opt the flag out of the auto-derived
    * UPPERCASE(key) env-var override, leaving the operator store as the
    * only runtime lever.
@@ -52,6 +57,9 @@ export interface FeatureFlagFamily {
   family: string;
 }
 
+/** The release flag for Scenario Connector steps (ADR-194), read by the scenario prefetch too. */
+export const SCENARIO_CONNECTOR_FLAG_KEY = "release_scenario_connector_steps" as const;
+
 export const FEATURE_FLAGS = [
   // ----- SYSTEM -----
   {
@@ -75,17 +83,17 @@ export const FEATURE_FLAGS = [
     family: "Event sourcing",
     legacyEnvVar: "LANGWATCH_DISABLE_CAUSALITY_LOOP_GUARD",
   },
-  // Strict-PII analysis-service kill switch. The native secrets + essential
-  // PII floor in the ingestion pipeline is light and always runs; this only
-  // sheds the heavy strict pass that calls the external analysis service
-  // (Presidio via langevals). Operators flip it from /ops/feature-flags.
+  // Strict PII kill switch. The native secrets and essential PII floor always
+  // runs; this only sheds the strict pass (the PII model, Presidio as fallback).
   {
-    key: "ops_pii_strict_presidio_redaction_disabled",
+    key: "ops_pii_strict_redaction_disabled",
     scope: "SYSTEM",
     defaultValue: false,
     description:
-      "Skips the strict PII redaction pass that calls the external analysis service (Presidio via langevals). The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed analysis-service load.",
+      "Skips the strict PII redaction pass that calls the PII model, or Presidio as its fallback. The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed that load.",
     family: "Collector",
+    legacyEnvVar: "OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED",
+    legacyStoredKey: "ops_pii_strict_presidio_redaction_disabled",
   },
   // Kill switch for the evaluator settings recovery (langwatch#6397): without
   // it, a prompt stored at the top level of `config` was silently dropped and
@@ -152,6 +160,13 @@ export const FEATURE_FLAGS = [
 
   // ----- PRODUCT -----
   {
+    key: "release_weekly_digest_enabled",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Sends an organization's members the weekly digest email, one per member each Monday (enterprise/modules/digest, ADR-006). Off by default; enable per organization through an operator rule { organizationId } in /ops/feature-flags, then for everyone. Read when the week is planned and again when each email is sent, so switching it off stops that organization's emails not yet sent. Turned on mid-week, the organization starts with the next Monday's email. Staff test sends ignore it. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_weekly_digest_enabled.",
+  },
+  {
     key: "release_pii_redaction_model_enabled",
     scope: "PRODUCT",
     defaultValue: false,
@@ -166,25 +181,47 @@ export const FEATURE_FLAGS = [
       "Records an organization's PII redaction model calls at a price of zero, our own cost still kept (ADR-201). Off by default; enable per organization through an operator rule for organizations that use the model for free. It does not let an organization use the model: release_pii_redaction_model_enabled does that. The Data Privacy page shows Strict as included for these organizations, with no price.",
   },
   {
-    key: "release_instant_evals",
+    key: "release_pii_redaction_model_split_enabled",
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "The operator's switch for Instant Evals and the LangWatchQL eval functions, the judged columns that classify a conversation, a trace or any text a query projects. Off by default; enable per project or organization via a targeting rule, which is how an enterprise organization that asked gets them. On the hosted service this releases an enterprise organization only: a self-serve one is released by switching them on itself from the search bar, whatever this says. A self-hosted install that judges through Connect is released by a license that names Instant Evals alone, and this never releases it; only a development checkout that judges with its own key still needs this. A deployment with no classifier configured keeps them unavailable either way.",
+      "Splits an organization's strict spans over 8,000 characters, whatever their length, across several PII redaction model calls instead of sending them to Presidio (ADR-207). Off by default; enable per organization through an operator rule, one organization until the Cloud load test passes. Takes effect only with release_pii_redaction_model_enabled on and the model reached as a Lambda function (PII_REDACTION_MODEL_ENDPOINT an ARN); an HTTP model never splits.",
+  },
+  {
+    key: "release_instant_evals",
+    scope: "PRODUCT",
+    defaultValue: false,
+    selfHostedDefaultValue: true,
+    description:
+      "The operator's switch for Instant Evals and the LangWatchQL eval functions, the judged columns that classify a conversation, a trace or any text a query projects. Off by default on LangWatch Cloud; enable per project or organization via a targeting rule, which is how an enterprise organization that asked gets them. On the hosted service this releases an enterprise organization only: a self-serve one is released by switching them on itself from the search bar, whatever this says. On by default on a self-hosted install, which needs nothing from this flag: one that judges through Connect is released by a license that names Instant Evals alone, and this never releases it; a project on its own decision model is released by that model alone; only an install that judges with its own classifier key, such as a development checkout, reads it, and an operator can still switch it off there. A deployment with no classifier configured keeps LangWatch's model unavailable either way.",
+  },
+  {
+    key: "release_instant_eval_results",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Keeps every trace-linked Instant Evals result in eval_results and recalls it before judging (ADR-189): a quick eval(), a run or a dashboard widget asking the same question of the same trace text with the same judge reuses the stored verdict instead of paying for a new judge call. Off by default; enable per project or organization via a targeting rule. Off, nothing reads or writes eval_results and every judgement is made as today. The usage report counts judged results only for organizations with it on.",
+  },
+  {
+    key: "release_online_evaluations_foundations",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Records the result columns on every online evaluation run of a project: why it ran (Origin), the kind of evaluator (Engine), what the judge read (JudgedOn), the reason code on a fail (Reason), the conversation (ConversationId) and the cost in US dollars (CostUsd), queryable on the LangWatchQL evaluations view (spec: modules/evaluation/specs/evaluation-result-columns.feature). Off by default; enable per project or organization via a targeting rule. Off, runs record none of them and the columns read as null; verdicts, alerts and pass rates are the same either way. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_online_evaluations_foundations.",
   },
   {
     key: "release_instant_evals_own_decision_model",
     scope: "PRODUCT",
     defaultValue: true,
     description:
-      "Lets an organization run Instant Evals on its own decision model and key, picked in the Instant Evals column of Default models (ADR-182). On by default; switch it off fleet-wide or per organization. A run on an own key is not metered by LangWatch and skips the free budget, but a gateway budget set to block still applies. Off, the column offers LangWatch Evals Preview only, new picks of any other model are refused, and a project that already picked one skips its Instant Evals as not configured; it is never moved onto the billed LangWatch model.",
+      "Lets an organization run Instant Evals on its own decision model and key, picked in the Instant Evals column of Default models (ADR-182). On by default; switch it off fleet-wide or per organization. A run on an own key is not metered by LangWatch and skips the free budget, but a gateway budget set to block still applies. Off, the column offers LangWatch Instant (preview) only, new picks of any other model are refused, and a project that already picked one skips its Instant Evals as not configured; it is never moved onto the billed LangWatch model.",
   },
   {
     key: "instant_evals_hosted_disabled",
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Switches LangWatch's hosted Instant Evals model (Evals Preview) off for an organization, whatever its plan. Off by default; turn it on for one organization with a targeting rule { organizationId }. On, the organization is never released onto the hosted model: not by release_instant_evals, its own Instant Evals switch, or a license. It is offered no switch, Default models does not list Evals Preview, and no run, judged query, search-bar route or LLM-judge evaluation calls the hosted classifier. Its own decision models, picked in the Instant Evals column of Default models, keep running.",
+      "Switches LangWatch's hosted Instant Evals model, LangWatch Instant (preview), off for an organization, whatever its plan. Off by default; turn it on for one organization with a targeting rule { organizationId }. On, the organization is never released onto the hosted model: not by release_instant_evals, its own Instant Evals switch, or a license. It is offered no switch, Default models does not list LangWatch Instant (preview), and no run, judged query, search-bar route or LLM-judge evaluation calls the hosted classifier. Its own decision models, picked in the Instant Evals column of Default models, keep running.",
   },
   {
     key: "release_instant_evals_judge_router",
@@ -192,14 +229,38 @@ export const FEATURE_FLAGS = [
     defaultValue: true,
     selfHostedDefaultValue: false,
     description:
-      "Routes an organization's Instant Evals judgements through the LangWatch Judge router: a decision model answers what it is sure of and an LLM answers the rest, priced by the summed cost of every call. On by default on LangWatch Cloud; turn it off per organization via a targeting rule. Off by default on a self-hosted install, whose judgements through Connect carry no route, so it never offers routing unless an operator switches it on. On, an LLM-judge evaluation on LangWatch Evals Preview sends the llm_judge route and the Instant Evals column says it routes; an own decision model is never routed. Off, no caller sends a route and every judgement is the single hosted classifier call it is today. The route table and prices are deploy-time configuration; with none set, as on a self-hosted install, every slot goes to the hosted classifier at its published rate, so the answer and the cost are today's.",
+      "Routes an organization's Instant Evals judgements through the LangWatch Judge router: a decision model answers what it is sure of and an LLM answers the rest, priced by the summed cost of every call. On by default on LangWatch Cloud; turn it off per organization via a targeting rule. Off by default on a self-hosted install, whose judgements through Connect carry no route, so it never offers routing unless an operator switches it on. On, the judge picker names LangWatch's hosted model LangWatch Evals (preview), and an LLM judge on it (saved as langwatch/instant-evals, or on langwatch/evals-preview) sends the llm_judge route where the project's Instant Evals column is LangWatch's; a judge on langwatch/instant-preview, and any judge answered by an own decision model, is never routed. Off, the picker names it LangWatch Instant (preview), no caller sends a route, and every judgement is the single hosted classifier call it is today. The route table and prices are deploy-time configuration; with none set, as on a self-hosted install, every slot goes to the hosted classifier at its published rate, so the answer and the cost are today's.",
+  },
+  {
+    key: "release_instant_evals_search_router",
+    scope: "PRODUCT",
+    defaultValue: false,
+    selfHostedDefaultValue: false,
+    description:
+      "Sends an organization's judged LangWatchQL queries through the LangWatch Judge router with the search route (ADR-190 decision 13): a decision model answers each question and an LLM answers the ones it is least sure of. Off by default everywhere; enable per organization with a targeting rule. A project on its own decision model, and an install judging through Connect, never send the route; a self-hosted install with its own classifier key routes once an operator switches the flag on. On, each query is held at its cost ceiling and charged at the summed cost of its calls plus the one markup, never past the ceiling. Off, a judged query is the single hosted classifier call at its published rate. Instant Eval runs are never routed by this flag. Separate from release_instant_evals_judge_router, which routes LLM-judge evaluations only.",
+  },
+  {
+    key: "release_langwatch_judge_preview",
+    scope: "PRODUCT",
+    defaultValue: false,
+    selfHostedDefaultValue: false,
+    description:
+      "Offers LangWatch Judge (preview), LangWatch's hosted model for the scenario judge, to an organization. Off by default; turn it on for one organization with a targeting rule { organizationId }. On, the Judge column of Default models and the scenario and suite judge pickers list LangWatch Judge (preview) as pickable, and a run whose judge is langwatch/judge-preview is judged by the LangWatch Judge router: every criterion is routed as its own question, and each billed turn decision and the final verdict is billed as its own Instant Evals spend row under the model langwatch-judge-preview (the verdict row counts the criteria, a turn decision row counts 1). Off, no judge picker lists it, saving it as the Judge default is refused, and a run that holds it (from a scenario, a suite, a run or Default models) is refused before it starts with a message naming the model and the fix. No column but Judge may hold it under either setting. Off by default on a self-hosted install. Turned on there, the pickers list it, but every run that holds it is refused before it starts: the model runs on LangWatch Cloud only. The route table and prices are deploy-time configuration (INSTANT_EVAL_JUDGE_ROUTES and INSTANT_EVAL_JUDGE_PRICING); until the table names a scenarioDecision backend, every run that holds it is refused before it starts, so turn the flag on only after that.",
   },
   {
     key: "release_lwql_workbench",
     scope: "PRODUCT",
     defaultValue: false,
+    selfHostedDefaultValue: true,
     description:
-      "Gates the whole LangWatchQL surface — the Custom query workbench UI and the analytics.lwql tRPC endpoints — while it is experimental. Off by default; enable per project or organization via a targeting rule, or globally via the operator store.",
+      "Gates the whole LangWatchQL surface: the Custom query workbench UI, the analytics.lwql tRPC endpoints and building widgets on a dashboard. Off by default on LangWatch Cloud, where targeting rules and the operator store roll it out. On by default on a self-hosted install; an operator switches it off per project or organization with a targeting rule. An install whose LangWatchQL backend is not provisioned refuses each query by name (lwql_not_provisioned) instead of running it.",
+  },
+  {
+    key: "release_langwatch_models_api",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "LangWatch models on the gateway: a LangWatch API key holding models:call lists LangWatch's own models with prices and calls System One and the PII endpoints. Off by default; enable per organization with a targeting rule.",
   },
   {
     key: "release_ui_ai_gateway_menu_enabled",
@@ -224,6 +285,13 @@ export const FEATURE_FLAGS = [
       "Runs a project's non-voice scenario runs on the Go scenario runner shipped in the worker image instead of the Node scenario child. Off by default; enable per project or organization via the operator store. Voice runs always stay on the Node child, and a worker without the binary keeps every run on Node.",
   },
   {
+    key: SCENARIO_CONNECTOR_FLAG_KEY,
+    scope: "PRODUCT",
+    defaultValue: true,
+    description:
+      "Runs a Scenario Connector agent's setup, call and teardown blocks in the code runner (ADR-194). On by default on cloud and self-hosted; it stays only as a kill switch, turned off per project (or organization) with a targeting rule, or for a whole install with RELEASE_SCENARIO_CONNECTOR_STEPS=0. On, the Scenario Connector card shows in the new-agent list. Off, the card is hidden and a run of a connector agent records that connector steps are not released for the project, ends as an error and is not scored, and no block reaches the code runner.",
+  },
+  {
     key: "release_voice_agents_enabled",
     scope: "PRODUCT",
     defaultValue: false,
@@ -239,14 +307,14 @@ export const FEATURE_FLAGS = [
     description:
       "Routes over-threshold OTLP spans through a transient S3 spool at the ingestion edge so oversized attribute values reach the trace intact (ADR-022). On by default; switch it off fleet-wide or per project to keep spans inline. Deployments with no reachable object storage keep ingesting either way: the edge falls back inline. Both routes keep attribute values up to 8 MiB whole.",
   },
-  // Externalizes inline media to stored-objects store at ingestion edge;
-  // currently opt-in (ADR pending).
+  // Externalizes inline media to the stored-objects store at the ingestion edge; ON by default
+  // for cloud and self-hosted alike (specs/trace-processing/trace-media-blob-extraction.feature).
   {
     key: "release_trace_media_extraction",
     scope: "PRODUCT",
-    defaultValue: false,
+    defaultValue: true,
     description:
-      "Externalizes inline media (audio, images, files) from span content into the content-addressed stored-objects store at the ingestion edge, replacing base64 payloads with /api/files references. Off = media stays inline through the pipeline as before. Note: stored media is not yet covered by retention deletion; enable knowingly.",
+      "Externalizes inline media (audio, images, files) from span content into the stored-objects store at the ingestion edge, replacing base64 payloads with stored-object references, so a recording past the 8 MiB attribute cap survives. Stored media expires with the project's trace retention. On by default; switch it off fleet-wide or per project to keep media inline. Projects with content-drop rules never store media; a store that refuses a write keeps that media inline.",
   },
   {
     key: "release_ui_ai_governance_enabled",
@@ -321,6 +389,15 @@ export const FEATURE_FLAGS = [
       "Lets the agent drive the open page through typed UI actions (spec: specs/langy/langy-ui-actions.feature): `langwatch ui call` dispatches a manifest-validated action over the turn's live stream, the attached page claims and executes it, and the result returns to the agent in the same call. Off = the dispatch surface 404s like it was never deployed and the panel ignores `ui` stream entries; the rollback position loses live page control and nothing else. Managed only from the internal flag store (/ops/feature-flags).",
   },
   {
+    key: "ops_agent_access_enabled",
+    scope: "SYSTEM",
+    defaultValue: false,
+    envOverridable: false,
+    family: "Ops",
+    description:
+      "Opens ops agent access (ADR-202): operators enrol coding agents on /ops/agents and approve each one-hour access request with a passkey. Takes effect only where cloud ops is on. Off = every staff access route and procedure answers not found, and keys already minted are refused at the gate.",
+  },
+  {
     key: "release_dashboards",
     scope: "PRODUCT",
     defaultValue: false,
@@ -330,16 +407,23 @@ export const FEATURE_FLAGS = [
   {
     key: "release_dashboards_in_every_product",
     scope: "PRODUCT",
+    defaultValue: true,
+    description:
+      'Shows the Dashboards section in the Gateway and Coding agents sidebars as well as in LLM Ops (spec: modules/navigation/specs/product-sidebars.feature). Those pages are about no project, so the section, titled "Dashboards", works in the project LLM Ops would open: it lists the boards pinned there, and its "+" and menus offer what the member\'s grants in that project allow. Needs release_dashboards and analytics:view in that project; with no project for LLM Ops to open there is no section. Governance shows no Dashboards section either way. Default on; while off only LLM Ops shows the Dashboards section. Turn it off from the operator store (/ops/feature-flags), or in dev with RELEASE_DASHBOARDS_IN_EVERY_PRODUCT=0.',
+  },
+  {
+    key: "release_dashboards_organization_area",
+    scope: "PRODUCT",
     defaultValue: false,
     description:
-      'Shows the Dashboards section in the Gateway and Coding agents sidebars as well as in LLM Ops (spec: modules/navigation/specs/product-sidebars.feature). Those pages are about no project, so the section is titled "Dashboards · <project>" and works in the project LLM Ops would open: it lists the boards pinned there, and its "+" and menus offer what the member\'s grants in that project allow. Needs release_dashboards and analytics:view in that project; with no project for LLM Ops to open there is no section. Governance shows no Dashboards section either way. Default off; while off only LLM Ops shows the Dashboards section. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_dashboards_in_every_product.',
+      "Opens the organization-wide Dashboards area (ADR-002 in modules/dashboard; spec: modules/dashboard/specs/dashboards-organization-area.feature): the /dashboards library of every board the member may see, boards opened by id at /dashboards/<id>, the org-level templates and From LangWatch pages, and Dashboards in the product switcher and rail opening the library. Still needs release_dashboards; both are evaluated for the organization, and the area exists only while at least one of its projects has Dashboards on. With release_dashboards_in_every_product also on, each of those products' sidebars lists its own boards. Default off; while off /dashboards forwards to the member's project as before. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_dashboards_organization_area.",
   },
   {
     key: "release_insights",
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Opens the Insights inbox (/[project]/insights): each person's own saved insights for the project, which only they read, in Inbox, Stale and Archived folders, the sidebar entry with its unread count, the topbar bell, and 'Save as insight' under a Langy answer (spec: modules/insight/specs/insight-inbox.feature). Default off; while off the page answers not-found, the chrome shows nothing and every insights procedure refuses with insights_not_enabled. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_insights.",
+      "Opens the Insights inbox (/[project]/insights): each person's own saved insights for the project, which only they read, in Inbox, Stale and Archived folders, the LLM Ops sidebar entry with its unread count, and the topbar bell (spec: modules/insight/specs/insight-inbox.feature). Default off; while off the page answers not-found, the chrome shows nothing and every insights procedure refuses with insights_not_enabled. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_insights.",
   },
   {
     key: "release_braids",

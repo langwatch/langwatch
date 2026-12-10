@@ -88,6 +88,9 @@
     },
     {
       "path": "../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/upgrade/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).
@@ -95,6 +98,7 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/clickhouse-migrations",
+        "@langwatch/data-privacy-contract",
         "@langwatch/group-queue",
         "@langwatch/metric-process",
         "@langwatch/module",

@@ -1,4 +1,4 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { type ClickHouseQueryClient, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import type { CodingAgentTraceSessionRecord } from "@langwatch/coding-agent-contract";
 import { EventUtils, SecurityError } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
@@ -12,12 +12,24 @@ import {
 } from "./clickhouse.mapper.ts";
 
 const TABLE_NAME = "coding_agent_trace_sessions" as const;
+/** Every coding-agent table that carries a trace's own rows, its id index included. */
+const ERASED_TABLES = [
+  TABLE_NAME,
+  "coding_agent_trace_sessions_id_index",
+  "coding_agent_session_events",
+] as const;
 
 /** The columns the by-trace read selects. */
 interface TraceSessionReadRow {
   TraceId: string;
   SessionId: string;
   OccurredAt: string;
+}
+
+/** The columns the by-session read selects. */
+interface RecentTraceSessionReadRow {
+  TraceId: string;
+  LastOccurredAt: string;
 }
 
 const logger = createLogger("langwatch:app-layer:coding-agent:trace-session-repository");
@@ -47,6 +59,47 @@ export class CodingAgentTraceSessionClickHouseRepository implements TraceSession
     private readonly clickhouse: ClickHouseQueryClient,
     private readonly defaultTraceRetentionDays: number,
   ) {}
+
+  async eraseTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<void> {
+    if (traceIds.length === 0) return;
+    for (const table of ERASED_TABLES) {
+      await this.clickhouse.command({
+        tenantId,
+        table,
+        kind: "write",
+        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+        params: { tenantId, traceIds: [...traceIds] },
+        settings: { mutations_sync: 2 },
+      });
+    }
+  }
+
+  async sessionIdsOfTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]> {
+    const sessionIds = new Set<string>();
+    for (const table of [TABLE_NAME, "coding_agent_session_events"]) {
+      const { rows } = await this.clickhouse.query<{ SessionId: string }>({
+        tenantId,
+        table,
+        kind: "read",
+        sql: `SELECT DISTINCT SessionId FROM ${table} WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+        params: { tenantId, traceIds: [...traceIds] },
+      });
+      for (const row of rows) sessionIds.add(row.SessionId);
+    }
+    return [...sessionIds];
+  }
 
   async ensure(records: CodingAgentTraceSessionRecord[], retentionDays?: number): Promise<void> {
     const [first] = records;
@@ -93,7 +146,7 @@ export class CodingAgentTraceSessionClickHouseRepository implements TraceSession
   }
 
   /**
-   * The mapping row for one trace. IN-tuple dedup (max(UpdatedAt) per key), never FINAL.
+   * The mapping row for one trace, null once the trace was removed. IN-tuple dedup, never FINAL.
    * The closing `ORDER BY` is not decoration (ADR-071 sequencing step 4). With the id index
    * on, both the scan and its dedup subquery read only the range the trace's rows span.
    */
@@ -118,6 +171,7 @@ export class CodingAgentTraceSessionClickHouseRepository implements TraceSession
         WHERE TenantId = {tenantId:String}
           AND TraceId = {traceId:String}
           {{idBound:coding_agent_trace_sessions.TraceId:traceId}}
+          AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
           AND (TenantId, TraceId, UpdatedAt) IN (
             SELECT TenantId, TraceId, max(UpdatedAt)
             FROM ${TABLE_NAME}
@@ -144,35 +198,38 @@ export class CodingAgentTraceSessionClickHouseRepository implements TraceSession
   }
 
   /**
-   * The session's newest mapping, counting only each trace's current version. The table is keyed
-   * by trace, so the read is a tenant range bounded by the session's window.
+   * The session's traces, newest first, counting only each trace's current version. The table is
+   * keyed by trace, so the read is a tenant range bounded by the session's window.
    */
-  async findLatestBySessionId({
+  async findRecentBySessionId({
     tenantId,
     sessionId,
     fromMs,
     toMs,
+    limit,
   }: {
     tenantId: string;
     sessionId: string;
     fromMs: number;
     toMs: number;
-  }): Promise<CodingAgentTraceSessionRecord | null> {
+    limit: number;
+  }): Promise<CodingAgentTraceSessionRecord[]> {
     EventUtils.validateTenantId(
       { tenantId },
-      "CodingAgentTraceSessionClickHouseRepository.findLatestBySessionId",
+      "CodingAgentTraceSessionClickHouseRepository.findRecentBySessionId",
     );
-    const { rows } = await this.clickhouse.query<TraceSessionReadRow>({
+    const { rows } = await this.clickhouse.query<RecentTraceSessionReadRow>({
       tenantId,
       table: TABLE_NAME,
       kind: "read",
       sql: `
-        SELECT TraceId, SessionId, OccurredAt
+        SELECT TraceId, max(OccurredAt) AS LastOccurredAt
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND SessionId = {sessionId:String}
           AND OccurredAt >= fromUnixTimestamp64Milli({fromMs:Int64})
           AND OccurredAt <= fromUnixTimestamp64Milli({toMs:Int64})
+          AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
           AND (TenantId, TraceId, UpdatedAt) IN (
             SELECT TenantId, TraceId, max(UpdatedAt)
             FROM ${TABLE_NAME}
@@ -187,19 +244,18 @@ export class CodingAgentTraceSessionClickHouseRepository implements TraceSession
               )
             GROUP BY TenantId, TraceId
           )
-        ORDER BY OccurredAt DESC, TraceId ASC
-        LIMIT 1
+        GROUP BY TraceId
+        ORDER BY LastOccurredAt DESC, TraceId ASC
+        LIMIT {limit:UInt32}
       `,
-      params: { tenantId, sessionId, fromMs, toMs },
+      params: { tenantId, sessionId, fromMs, toMs, limit },
     });
 
-    const first = rows[0];
-    if (!first) return null;
-    return {
+    return rows.map((row) => ({
       tenantId,
-      traceId: first.TraceId,
-      sessionId: first.SessionId,
-      occurredAtMs: parseClickHouseDateTimeMs(first.OccurredAt),
-    };
+      traceId: row.TraceId,
+      sessionId,
+      occurredAtMs: parseClickHouseDateTimeMs(row.LastOccurredAt),
+    }));
   }
 }

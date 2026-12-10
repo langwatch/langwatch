@@ -42,6 +42,13 @@ Feature: Model params preparation error feedback
     Then it returns failure with reason "missing_params"
     And the error message mentions missing API key or model
 
+  @unit
+  Scenario: A Vertex AI model with no service account still asks for a key
+    Given a Vertex AI model whose prepared params name a project and a location but no service account
+    When model params preparation runs
+    Then it returns failure with reason "missing_params"
+    And the same model with a service account succeeds
+
   @unit @unimplemented
   Scenario: Reject when resolved params are missing model
     Given a model string "openai/gpt-4" with valid format

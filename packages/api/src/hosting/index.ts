@@ -11,6 +11,7 @@ export {
   type RestAuditRow,
   type RestAuditSink,
   type RestCaller,
+  type RestDoorRefusal,
   type RestIdentity,
   type RestResolvedInternalCredential,
   type TrpcAuditSink,

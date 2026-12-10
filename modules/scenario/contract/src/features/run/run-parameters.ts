@@ -2,26 +2,39 @@
  * whole if any parameter invalid, not partially.
  */
 
+import {
+  type ConnectorFixtureType,
+  type FillFixtureResult,
+  fillFixture,
+} from "@langwatch/agent-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { renderScenarioContent } from "../../scenario-content-template.ts";
 import {
+  declaredScenarioParameters,
   findUnknownParameterKeys,
+  findUnresolvableFixtureReference,
+  type FixtureValue,
+  isFixtureValue,
+  MAX_RUN_PARAMETER_BYTES,
   mergeRunParameters,
-  parseScenarioParameterDefinitions,
   partitionParameterDefinitions,
+  runParameterBytes,
   type RunParameterValues,
   type ScenarioParameterDefinition,
   withoutParameterNames,
 } from "../../scenario.parameters.ts";
 import type { ScenarioRunConfig } from "../../scenario.ts";
 import {
+  ScenarioParameterFixtureInvalidError,
+  ScenarioParameterFixtureSchemaError,
   ScenarioParameterMissingError,
   ScenarioParameterOptionInvalidError,
   ScenarioParameterRequiredError,
   ScenarioParameterTemplateInvalidError,
   ScenarioParameterUnknownError,
+  ScenarioParameterValuesTooLargeError,
   ScenarioSecretParameterConflictError,
   ScenarioSecretParameterInTextError,
   ScenarioSecretParameterMissingError,
@@ -62,8 +75,8 @@ function assertEveryNameIsDeclared({
   });
 }
 
-/** Refuses run when supplied value violates closed option list; checks only
- * supplied values, not defaults.
+/** Refuses run when a value is outside any closed option list declared for its name: the
+ * value reaches every declaration, the scenarios' and the agent's alike.
  */
 function assertEveryValueIsAnOption({
   definitions,
@@ -73,16 +86,42 @@ function assertEveryValueIsAnOption({
   values?: RunParameterValues;
 }): void {
   if (!values) return;
-  const optionsByName = new Map<string, ScenarioParameterDefinition["options"]>();
-  for (const definition of definitions) {
-    if (definition.options && !optionsByName.has(definition.name)) {
-      optionsByName.set(definition.name, definition.options);
+  for (const [name, value] of Object.entries(values)) {
+    for (const { name: declared, options } of definitions) {
+      if (declared !== name || !options || options.some((option) => option === value)) continue;
+      throw new ScenarioParameterOptionInvalidError({ name, value, options });
     }
   }
-  for (const [name, value] of Object.entries(values)) {
-    const options = optionsByName.get(name);
-    if (!options || options.includes(value)) continue;
-    throw new ScenarioParameterOptionInvalidError({ name, value, options });
+}
+
+/**
+ * Refuses a default one source declares (the scenario or the agent) that is outside the options
+ * the other source lists for the name. A default outside its own source's options runs, as on main.
+ */
+function assertDefaultsFitTheOtherSource({
+  own,
+  target,
+  parameters,
+  supplied,
+}: {
+  own: readonly ScenarioParameterDefinition[];
+  target: readonly ScenarioParameterDefinition[];
+  parameters: RunParameterValues;
+  supplied?: RunParameterValues;
+}): void {
+  for (const [name, value] of Object.entries(parameters)) {
+    if (supplied?.[name] !== undefined) continue;
+    const scenarioDeclared = own.filter((definition) => definition.name === name);
+    const agentDeclared = target.filter((definition) => definition.name === name);
+    if (scenarioDeclared.length === 0 || agentDeclared.length === 0) continue;
+    // The scenario's default wins the merge, so the agent's default only reaches a run without one.
+    const scenarioDefaults = scenarioDeclared.some(
+      ({ defaultValue }) => defaultValue !== undefined,
+    );
+    assertEveryValueIsAnOption({
+      definitions: scenarioDefaults ? agentDeclared : scenarioDeclared,
+      values: { [name]: value },
+    });
   }
 }
 
@@ -145,22 +184,132 @@ function assertEverySecretHasAValue({
   throw new ScenarioSecretParameterMissingError({ names: missing });
 }
 
+/**
+ * Refuses the run when a fixture's `$ref` points at no entity before it. Read on merged values,
+ * so a supplied fixture may link to one the scenario's defaults declare earlier.
+ */
+function assertFixtureReferencesResolve(parameters: RunParameterValues): void {
+  const unresolvable = findUnresolvableFixtureReference(parameters);
+  if (unresolvable) throw new ScenarioParameterFixtureInvalidError(unresolvable);
+}
+
+/**
+ * Fills each fixture the target declares a type for from that type's schema defaults, in place,
+ * and refuses the run at the first path that breaks it. An absent fixture stays absent, and a
+ * name only the scenario declares passes untouched.
+ */
+function fillDeclaredFixtures({
+  parameters,
+  fixtureTypes,
+  targetLabel,
+}: {
+  parameters: RunParameterValues;
+  fixtureTypes: readonly ConnectorFixtureType[];
+  targetLabel?: string;
+}): void {
+  for (const type of fixtureTypes) {
+    const value = parameters[type.name];
+    if (value === undefined) continue;
+    const filled = fillFixture({ value, type });
+    if (!filled.ok) throw fillRefusal({ name: type.name, refused: filled, targetLabel });
+    // fillFixture only adds schema defaults to an entity object or a list of them.
+    parameters[type.name] = filled.value as FixtureValue;
+  }
+}
+
+/**
+ * Refuses a scenario whose fixture defaults no connector declaring the name accepts, when it is
+ * saved. A fixture passes if any connector declaring that name accepts it; one no connector
+ * declares meets only the checks every run applies.
+ */
+export function assertScenarioFixturesFitDeclaredTypes({
+  parameters,
+  connectors,
+}: {
+  parameters: readonly ScenarioParameterDefinition[];
+  connectors: readonly { label: string; fixtureTypes: readonly ConnectorFixtureType[] }[];
+}): void {
+  for (const { name, defaultValue } of parameters) {
+    if (defaultValue === undefined || !isFixtureValue(defaultValue)) continue;
+    const declaring = connectors.flatMap(({ label, fixtureTypes }) =>
+      fixtureTypes.filter((type) => type.name === name).map((type) => ({ label, type })),
+    );
+    const results = declaring.map(({ label, type }) => ({
+      label,
+      filled: fillFixture({ value: defaultValue, type }),
+    }));
+    if (results.length === 0 || results.some(({ filled }) => filled.ok)) continue;
+    const [first] = results;
+    if (first && !first.filled.ok) {
+      throw fillRefusal({ name, refused: first.filled, targetLabel: first.label });
+    }
+  }
+}
+
+/** The error a refused fill gives: too large past the byte budget, else the schema's refusal. */
+function fillRefusal({
+  name,
+  refused,
+  targetLabel,
+}: {
+  name: string;
+  refused: Exclude<FillFixtureResult, { ok: true }>;
+  targetLabel?: string | undefined;
+}): ScenarioParameterValuesTooLargeError | ScenarioParameterFixtureSchemaError {
+  if (refused.tooLarge) {
+    return new ScenarioParameterValuesTooLargeError({
+      bytes: refused.bytes,
+      limit: MAX_RUN_PARAMETER_BYTES,
+    });
+  }
+  const { path, reason } = refused;
+  return new ScenarioParameterFixtureSchemaError({
+    name,
+    path,
+    reason,
+    ...(targetLabel ? { targetLabel } : {}),
+  });
+}
+
+/**
+ * Refuses the run when the merged values pass the byte cap. The schema caps only what a caller
+ * sends; a scenario's own defaults count too, and the runner would refuse every run of them.
+ */
+function assertValuesFitTheCap(parameters: RunParameterValues): void {
+  const bytes = runParameterBytes(parameters);
+  if (bytes <= MAX_RUN_PARAMETER_BYTES) return;
+  throw new ScenarioParameterValuesTooLargeError({ bytes, limit: MAX_RUN_PARAMETER_BYTES });
+}
+
+/**
+ * Refuses a scenario whose own defaults pass the byte cap when it is saved, with the error a run
+ * of it would meet: every run that does not replace those defaults would be refused.
+ */
+export function assertScenarioDefaultsFitTheCap(
+  definitions: readonly ScenarioParameterDefinition[],
+): void {
+  assertValuesFitTheCap(mergeRunParameters({ definitions }));
+}
+
 /** Refuses run when scenario text cannot render against resolved values;
  * catches secrets referenced in text as dedicated error.
  */
 async function assertScenarioTextRenders({
   scenario,
+  situation,
   parameters,
   declaredNames,
   secretNames,
 }: {
   scenario: ScenarioRunConfig;
+  /** The situation with its inline declarations already read out. */
+  situation: string;
   parameters: RunParameterValues;
   declaredNames: string[];
   secretNames: Set<string>;
 }): Promise<void> {
   const rendered = await renderScenarioContent({
-    situation: scenario.situation,
+    situation,
     criteria: scenario.criteria,
     parameters,
     declaredNames,
@@ -204,6 +353,7 @@ function secretValuesFor({
 export async function resolveRunParameters({
   scenarios,
   targetDefinitions = [],
+  targetFixtureTypes = [],
   targetLabel,
   values,
 }: {
@@ -214,16 +364,29 @@ export async function resolveRunParameters({
    * so a scenario default wins. Never secret; secrets stay scenario-level.
    */
   targetDefinitions?: readonly ScenarioParameterDefinition[];
+  /**
+   * The fixture types a connector target declares. Their names count as declared and come
+   * first, in the order declared, which is the order setup creates them in.
+   */
+  targetFixtureTypes?: readonly ConnectorFixtureType[];
   /** What the target is called, for a refusal that names it. */
   targetLabel?: string;
   values?: RunParameterValues;
 }): Promise<Map<string, ResolvedScenarioParameters>> {
-  const targetPlain = targetDefinitions.filter((definition) => definition.secret !== true);
+  const fixtureDefinitions: ScenarioParameterDefinition[] = targetFixtureTypes.map(({ name }) => ({
+    name,
+  }));
+  const targetPlain = [
+    ...fixtureDefinitions,
+    ...targetDefinitions.filter((definition) => definition.secret !== true),
+  ];
   const definitionsByScenarioId = new Map(
     scenarios.map((scenario) => {
-      const own = partitionParameterDefinitions(
-        parseScenarioParameterDefinitions(scenario.parameters),
-      );
+      const declared = declaredScenarioParameters({
+        parameters: scenario.parameters,
+        situation: scenario.situation,
+      });
+      const own = partitionParameterDefinitions(declared.definitions);
       // The agent's definitions sit before the scenario's own, and a later
       // default overwrites an earlier one in the merge, so the scenario's
       // own default is the one the run reads.
@@ -233,6 +396,7 @@ export async function resolveRunParameters({
           plain: [...targetPlain, ...own.plain],
           secret: own.secret,
           own: [...own.plain, ...own.secret],
+          situation: declared.situation,
         },
       ];
     }),
@@ -263,19 +427,37 @@ export async function resolveRunParameters({
 
   const resolved = new Map<string, ResolvedScenarioParameters>();
   for (const scenario of scenarios) {
-    const { plain, secret } = definitionsByScenarioId.get(scenario.id) ?? {
+    const { plain, secret, own, situation } = definitionsByScenarioId.get(scenario.id) ?? {
       plain: [],
       secret: [],
+      own: [],
+      situation: scenario.situation,
     };
     const parameters = mergeRunParameters({
       definitions: plain,
       values: plainValues,
     });
 
+    assertDefaultsFitTheOtherSource({
+      own,
+      target: targetPlain,
+      parameters,
+      supplied: plainValues,
+    });
+
     assertEveryRequiredHasAValue({ definitions: plain, parameters });
+
+    fillDeclaredFixtures({
+      parameters,
+      fixtureTypes: targetFixtureTypes,
+      ...(targetLabel ? { targetLabel } : {}),
+    });
+    assertValuesFitTheCap(parameters);
+    assertFixtureReferencesResolve(parameters);
 
     await assertScenarioTextRenders({
       scenario,
+      situation,
       parameters,
       declaredNames: [...plain, ...secret].map((definition) => definition.name),
       secretNames,

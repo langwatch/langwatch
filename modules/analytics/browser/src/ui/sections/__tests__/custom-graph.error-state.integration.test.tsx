@@ -22,6 +22,8 @@ vi.mock("../../../behavior/analytics-api.ts", () => ({
       getTimeseries: { useQuery: () => queryState.timeseries },
       topUsedDocuments: { useQuery: () => queryState.documents },
     },
+    // No chart here groups by topic, so the topic names read stays idle.
+    topics: { getTopicCounts: { useQuery: () => ({ data: undefined }) } },
     useUtils: () => ({
       analytics: {
         getTimeseries: { refetch: refetchTimeseries },

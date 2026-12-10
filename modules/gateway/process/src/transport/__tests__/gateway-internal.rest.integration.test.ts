@@ -10,6 +10,7 @@ import type {
 } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-contract";
+import { gatewayInternalSignatureHeaders } from "@langwatch/process/gateway-internal-signature";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi, type Mock } from "vitest";
@@ -22,14 +23,11 @@ import {
   type GatewayGuardrailCheckRow,
 } from "../../repositories/gateway-guardrail.repository.ts";
 import type { GatewayInternalStoreRepository } from "../../repositories/gateway-internal-store.repository.ts";
-import {
-  buildGatewayCanonicalString,
-  computeGatewaySignature,
-} from "../../rules/gateway-internal-identity.rules.ts";
 import { GatewayGuardrailEvaluationService } from "../../services/gateway-guardrail-evaluation.service.ts";
 import type { GatewaySpendCommandSender } from "../../services/gateway-internal-protocol.service.ts";
 import { gatewayInternalRest } from "../gateway-internal.rest.ts";
 import {
+  memoryAuditTrail,
   mountGatewayInternalRest,
   signedGatewayRequest,
 } from "./support/gateway-internal-rest.harness.ts";
@@ -58,6 +56,8 @@ function testChangeEvents(): GatewayChangeEventsRepository & {
     since,
     append: vi.fn(async () => ({ revision: 42n })),
     currentRevision: vi.fn(async () => 42n),
+    latestRevision: vi.fn(async () => 42n),
+    headsAfter: vi.fn(async () => []),
   };
 }
 
@@ -263,6 +263,39 @@ describe("the gateway internal control plane", () => {
       expect(commands.admitSpend.send).not.toHaveBeenCalled();
       expect(commands.failSpend.send).not.toHaveBeenCalled();
     });
+
+    /** @scenario "a spend batch writes an audit row naming the gateway node" */
+    it("writes an audit row naming the gateway node", async () => {
+      const audit = memoryAuditTrail();
+      const app = mountGatewayInternalRest(
+        {
+          store: {} as GatewayInternalStoreRepository,
+          projects: createApiFixture<ProjectApi>({}, "ProjectApi"),
+          spend: {
+            commands: testSpendCommandSenders(),
+            rating: ModelCatalogGatewaySpendRatingService.create(),
+          },
+        },
+        { audit },
+      );
+
+      const response = await app.request(
+        signedGatewayRequest({
+          method: "POST",
+          path: "/api/internal/gateway/spend-commands",
+          body: drainedOutcome,
+          headers: { "X-LangWatch-Gateway-Node": "gw-node-1" },
+        }),
+      );
+
+      expect(response.status).toBe(200);
+      expect(audit.rows).toHaveLength(1);
+      expect(audit.rows[0]).toMatchObject({
+        action: "gatewayInternal.spendCommands",
+        actorId: null,
+        internal: { secretName: "gateway-internal", callerNode: "gw-node-1" },
+      });
+    });
   });
 
   describe("given a process that registered no spend pipeline", () => {
@@ -390,6 +423,42 @@ describe("the gateway internal control plane", () => {
         }),
       );
 
+    /** @scenario "a Codex refresh writes an audit row naming the gateway node" */
+    it("writes an audit row naming the gateway node", async () => {
+      const audit = memoryAuditTrail();
+      const response = await mountGatewayInternalRest(
+        {
+          modelProviders: {
+            refreshCodexForGateway: vi.fn(async () => ({
+              status: "refreshed" as const,
+              accessToken: "access-1",
+              accountId: "account-1",
+            })),
+          },
+        },
+        { audit },
+      ).request(
+        signedGatewayRequest({
+          method: "POST",
+          path: "/api/internal/gateway/codex/refresh",
+          body: { provider_row_id: "mp_codex" },
+          headers: { "X-LangWatch-Gateway-Node": "gw-node-1" },
+        }),
+      );
+
+      expect(response.status).toBe(200);
+      expect(audit.rows).toEqual([
+        expect.objectContaining({
+          action: "gatewayInternal.codexRefresh",
+          internal: {
+            type: "internalSecret",
+            secretName: "gateway-internal",
+            callerNode: "gw-node-1",
+          },
+        }),
+      ]);
+    });
+
     it("answers the refreshed session model provider holds for the row", async () => {
       const response = await refreshOf({
         status: "refreshed",
@@ -441,24 +510,16 @@ describe("the gateway internal control plane", () => {
     it("is refused 401 as a signature mismatch, reaching nothing", async () => {
       const changes = testChangeEvents();
       const app = mountGatewayInternalRest({ changes });
-      const timestamp = String(Math.floor(Date.now() / 1000));
-
       const response = await app.request(
         new Request(
           `http://api.test/api/internal/gateway/changes?organization_id=${ORGANIZATION_ID}`,
           {
-            headers: {
-              "X-LangWatch-Gateway-Signature": computeGatewaySignature(
-                "someone-else's-secret",
-                buildGatewayCanonicalString({
-                  method: "GET",
-                  path: "/api/internal/gateway/changes",
-                  timestamp,
-                  body: "",
-                }),
-              ),
-              "X-LangWatch-Gateway-Timestamp": timestamp,
-            },
+            headers: gatewayInternalSignatureHeaders({
+              secret: "someone-else's-secret",
+              method: "GET",
+              path: "/api/internal/gateway/changes",
+              nowMs: Date.now(),
+            }),
           },
         ),
       );

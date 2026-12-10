@@ -66,6 +66,8 @@ type SimulationJob struct {
 	Target               TargetConfig              `json:"target"`
 	TraceWaitTimeoutMs   *float64                  `json:"traceWaitTimeoutMs,omitempty"`
 	Script               *ScriptedRun              `json:"script,omitempty"`
+	// PrivateEndpointsHeaders are the signed bindings (ADR-203) for model calls to the engine.
+	PrivateEndpointsHeaders map[string]string `json:"privateEndpointsHeaders,omitempty"`
 }
 
 // AgentTestTurnJob is one "test agent" turn (AgentTestTurnJobSchema).
@@ -77,6 +79,8 @@ type AgentTestTurnJob struct {
 	Message          string                   `json:"message"`
 	TimeoutMs        float64                  `json:"timeoutMs"`
 	NLPTimeouts      targets.NLPTimeouts      `json:"nlpTimeouts"`
+	// PrivateEndpointsHeaders are the signed bindings (ADR-203); only a workflow's direct post sends them.
+	PrivateEndpointsHeaders map[string]string `json:"privateEndpointsHeaders,omitempty"`
 }
 
 // fieldSpec is a key a level of the job must carry.
@@ -228,8 +232,10 @@ func missingAt(top map[string]json.RawMessage, spec fieldSpec) []string {
 // Run parameter limits (scenario.parameters.ts).
 const (
 	maxRunParameterKeys     = 50
-	maxRunParameterBytes    = 16_384
+	maxRunParameterBytes    = 65_536
 	maxParameterValueLength = 4096
+	// maxFixtureDepth mirrors MAX_FIXTURE_DEPTH: a value's objects and lists, itself counted as one.
+	maxFixtureDepth = 32
 )
 
 var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -238,6 +244,10 @@ var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 func parseParameters(raw json.RawMessage) (*jsjson.Object, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return jsjson.NewObject(), nil
+	}
+	if nestsTooDeep(raw) {
+		return nil, errors.New("Validation error: parameters" +
+			fmt.Sprintf(": A fixture nests at most %d levels of objects and lists", maxFixtureDepth))
 	}
 	parsed, err := jsjson.Parse(raw)
 	if err != nil {
@@ -251,6 +261,33 @@ func parseParameters(raw json.RawMessage) (*jsjson.Object, error) {
 		return nil, errors.New("Validation error: parameters" + err.Error())
 	}
 	return obj, nil
+}
+
+// nestsTooDeep reports whether a value in the record nests past maxFixtureDepth. It counts
+// brackets in one pass, so jsjson's recursive parse never meets an unbounded depth.
+func nestsTooDeep(raw []byte) bool {
+	depth, inString, escaped := 0, false, false
+	for _, c := range raw {
+		switch {
+		case escaped:
+			escaped = false
+		case inString && c == '\\':
+			escaped = true
+		case inString:
+			inString = c != '"'
+		case c == '"':
+			inString = true
+		case c == '{' || c == '[':
+			depth++
+			// The record's own brace is depth 1, so its values start at depth 2.
+			if depth-1 > maxFixtureDepth {
+				return true
+			}
+		case c == '}' || c == ']':
+			depth--
+		}
+	}
+	return false
 }
 
 func validateParameters(obj *jsjson.Object) error {
@@ -269,6 +306,8 @@ func validateParameters(obj *jsjson.Object) error {
 	return nil
 }
 
+// validateParameter accepts a scalar or a fixture: one entity object or a list of them. The
+// server already checked each fixture's $ref links; the runner only passes fixtures on.
 func validateParameter(name string, value any) error {
 	if !parameterName.MatchString(name) || name == "constructor" || name == "prototype" {
 		return fmt.Errorf(".%s: invalid parameter name", name)
@@ -281,6 +320,15 @@ func validateParameter(name string, value any) error {
 			return fmt.Errorf(".%s: longer than %d characters", name, maxParameterValueLength)
 		}
 		return nil
+	case *jsjson.Object:
+		return nil
+	case []any:
+		for _, entity := range t {
+			if _, ok := entity.(*jsjson.Object); !ok {
+				return fmt.Errorf(".%s: a fixture list holds only entity objects", name)
+			}
+		}
+		return nil
 	}
-	return fmt.Errorf(".%s: expected a string, number or boolean", name)
+	return fmt.Errorf(".%s: expected a string, number, boolean or fixture", name)
 }

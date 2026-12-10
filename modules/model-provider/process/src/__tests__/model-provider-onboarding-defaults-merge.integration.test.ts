@@ -26,6 +26,7 @@ import {
   createTestPrismaClient,
   createTestAuthzApi,
   idService,
+  lineageCollaborators,
   noopConnectionRateLimiter,
   testNamespace,
   type TenancyFixture,
@@ -144,6 +145,7 @@ describe.skipIf(!DB_URL)(
           ModelProviderAuthorizationService.create(alwaysPermitAuthz),
         );
         const command = ModelProviderCommandService.create({
+          privateEndpoints: { bindingsForOrganization: async () => [] },
           repository,
           scopes,
           writeAuthorization,
@@ -153,6 +155,7 @@ describe.skipIf(!DB_URL)(
           onboardingDefaults,
           ids: idService,
           defaults: {} as never,
+          ...lineageCollaborators,
         } as never);
 
         const created = await command.upsert({

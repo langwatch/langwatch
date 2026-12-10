@@ -1,3 +1,8 @@
+import {
+  authzStandingSchema,
+  type AuthzStanding,
+  type AuthzStandingInput,
+} from "@langwatch/authz-contract";
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import { toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
@@ -11,6 +16,7 @@ type PrismaAuthzUserStandingDatabase = {
 };
 
 const userIdRowsSchema = z.array(z.object({ userId: z.string() }));
+const standingRowsSchema = z.array(authzStandingSchema);
 
 export class PrismaAuthzUserStandingRepository extends AuthzUserStandingRepository {
   static create(options: {
@@ -58,6 +64,63 @@ export class PrismaAuthzUserStandingRepository extends AuthzUserStandingReposito
     `;
 
     return userIdRowsSchema.parse(rows).map((row) => row.userId);
+  }
+
+  /**
+   * One statement over authz's standing table, memberships and grants (ADR-210). A person with a
+   * grant in the organisation but no membership row has left it; an organisation stands with no
+   * members only when it never had one, which a person's grant row, revoked or not, records.
+   */
+  async getStanding({ organizationId, userId }: AuthzStandingInput): Promise<AuthzStanding> {
+    const rows = await this.database.$queryRaw`
+      ${skipTenantCheck({
+        // One organisation's memberships and grants, and the platform-wide standing table.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT
+        NOT EXISTS (
+          SELECT 1 FROM "AuthzUserStanding" s
+           WHERE s."userId" = ${userId}
+             AND (s."deactivatedAt" IS NOT NULL OR s."erasedAt" IS NOT NULL)
+        ) AND NOT EXISTS (
+          SELECT 1 FROM "OrganizationUser" m
+           WHERE m."organizationId" = ${organizationId}
+             AND m."userId" = ${userId}
+             AND m."disabledAt" IS NOT NULL
+        ) AND (
+          EXISTS (
+            SELECT 1 FROM "OrganizationUser" m
+             WHERE m."organizationId" = ${organizationId} AND m."userId" = ${userId}
+          ) OR NOT EXISTS (
+            SELECT 1 FROM "Grant" g
+             WHERE g."organizationId" = ${organizationId}
+               AND g."principalType" = 'USER'
+               AND g."principalId" = ${userId}
+               AND g."scopeType" <> 'RESOURCE'
+          )
+        ) AS "person",
+        (
+          NOT EXISTS (
+            SELECT 1 FROM "OrganizationUser" m WHERE m."organizationId" = ${organizationId}
+          ) AND NOT EXISTS (
+            SELECT 1 FROM "Grant" g
+             WHERE g."organizationId" = ${organizationId}
+               AND g."principalType" = 'USER'
+               AND g."scopeType" <> 'RESOURCE'
+          )
+        ) OR EXISTS (
+          SELECT 1 FROM "OrganizationUser" m
+          LEFT JOIN "AuthzUserStanding" s ON s."userId" = m."userId"
+           WHERE m."organizationId" = ${organizationId}
+             AND m."disabledAt" IS NULL
+             AND s."deactivatedAt" IS NULL
+             AND s."erasedAt" IS NULL
+        ) AS "organization"
+    `;
+    const [standing] = standingRowsSchema.parse(rows);
+    if (!standing) throw new Error("The standing statement answered no row");
+
+    return standing;
   }
 
   /**

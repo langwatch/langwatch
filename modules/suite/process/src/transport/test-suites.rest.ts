@@ -186,6 +186,12 @@ async function runTestSuite(params: {
       ...(input.repeatCount !== undefined && { repeatCount: input.repeatCount }),
       ...(input.simulatorModel !== undefined && { simulatorModel: input.simulatorModel }),
       ...(input.judgeModel !== undefined && { judgeModel: input.judgeModel }),
+      ...(input.traceQuietPeriodMs !== undefined && {
+        traceQuietPeriodMs: input.traceQuietPeriodMs,
+      }),
+      ...(input.traceWaitTimeoutMs !== undefined && {
+        traceWaitTimeoutMs: input.traceWaitTimeoutMs,
+      }),
     },
     idempotencyKey: input.idempotencyKey ?? `api-${generate("suite").toString()}`,
     ...(input.parameters !== undefined && { parameters: input.parameters }),
@@ -385,6 +391,8 @@ export function createTestSuitesRest(): Readonly<{
     .handle(({ app, input, scope }) => archiveTestSuite({ app, id: input.id, projectId: scope.id }))
 
     .post("/:id/run", "runTestSuite")
+    .spends()
+    .runsCode()
     .keepsRecords()
     .withParams(testSuiteIdParamsSchema)
     .withInput(testSuiteRunInputSchema)

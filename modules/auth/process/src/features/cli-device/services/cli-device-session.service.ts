@@ -8,6 +8,7 @@ import type { CliKeySelection } from "@langwatch/api-key-contract";
 import {
   CliDeviceFlowRefusedError,
   CliSessionRecordNotFoundError,
+  type CliLoginReach,
   type CliTokenRecordEntry,
   cliAccessTokenKey,
   cliRefreshTokenKey,
@@ -37,16 +38,22 @@ import {
   type CliAccessTokenRecord,
   type CliClientInfo,
   type CliCredentialType,
+  type CliDeviceClient,
   type CliDeviceCodeRecord,
+  type CliDeviceRequester,
   type CliMintedSession,
   type CliRefreshTokenRecord,
 } from "../rules/cli-device-session.rules.ts";
+import type { CliLogin, CliLoginPlannedPart } from "../rules/cli-login.rules.ts";
 import {
   CliDeviceRotationReplayService,
   spentRefreshToken,
   type CliRotationAnswer,
 } from "./cli-device-rotation-replay.service.ts";
-import { CliDeviceTokenRecordsService } from "./cli-device-token-records.service.ts";
+import {
+  CliDeviceTokenRecordsService,
+  type CliFamilyToken,
+} from "./cli-device-token-records.service.ts";
 
 export {
   DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
@@ -106,6 +113,12 @@ export class CliDeviceSessionService {
     return this.tokenRecords.findTokenRecordsForUser(input);
   }
 
+  findFamilyTokens(
+    input: Parameters<CliDeviceTokenRecordsService["findFamilyTokens"]>[0],
+  ): Promise<CliFamilyToken[]> {
+    return this.tokenRecords.findFamilyTokens(input);
+  }
+
   /** Revokes a person's CLI tokens: the named ones inside their index, or all of it. */
   revokeTokens(input: {
     userId: string;
@@ -120,6 +133,9 @@ export class CliDeviceSessionService {
   async startDeviceCode(input: {
     credentialType: CliCredentialType;
     management?: boolean | undefined;
+    client?: CliDeviceClient | undefined;
+    multiOrganization?: boolean | undefined;
+    requester?: CliDeviceRequester | undefined;
   }): Promise<CliDeviceCodeRecord> {
     const now = nowInstant().epochMilliseconds;
     const record: CliDeviceCodeRecord = {
@@ -130,6 +146,10 @@ export class CliDeviceSessionService {
       expires_at: now + DEVICE_CODE_TTL_SECONDS * 1000,
       credential_type: input.credentialType,
       ...(input.management ? { management: true } : {}),
+      ...(input.client ? { client: input.client } : {}),
+      ...(input.multiOrganization ? { multi_organization: true } : {}),
+      ...(input.requester?.address ? { requester_address: input.requester.address } : {}),
+      ...(input.requester?.country ? { requester_country: input.requester.country } : {}),
     };
     await this.store.set({
       key: deviceCodeKey(record.device_code),
@@ -251,6 +271,8 @@ export class CliDeviceSessionService {
     organizationId: string;
     project?: CliDeviceCodeRecord["project"];
     keySelection?: CliKeySelection | undefined;
+    reach?: CliLoginReach | undefined;
+    loginPlan?: CliLoginPlannedPart[] | undefined;
   }): Promise<{ approved: boolean }> {
     const record = await this.#storedDeviceCode(input.deviceCode).catch((error: unknown) => {
       if (isRecordNotFound(error)) return undefined;
@@ -275,6 +297,8 @@ export class CliDeviceSessionService {
       organization_id: input.organizationId,
       project: input.project,
       key_selection: input.keySelection,
+      ...(input.reach ? { reach: input.reach } : {}),
+      ...(input.loginPlan ? { login_plan: input.loginPlan } : {}),
     };
     await this.rewriteDeviceCode(updated);
     await this.peers.settlements.publish({ deviceCode: input.deviceCode, status: "approved" });
@@ -333,6 +357,9 @@ export class CliDeviceSessionService {
     familyId?: string | undefined;
     /** Files the pair as a child of this family, so ending the family ends it. */
     parentFamilyId?: string | undefined;
+    parentApiKeyId?: string | undefined;
+    /** A login across organizations, carried across rotations (ADR-212). */
+    login?: CliLogin | undefined;
   }): Promise<CliMintedSession> {
     const accessToken = `lw_at_${randomBytes(32).toString("base64url")}`;
     const refreshToken = `lw_rt_${randomBytes(32).toString("base64url")}`;
@@ -347,6 +374,8 @@ export class CliDeviceSessionService {
       ...(input.projectLocked ? { project_locked: true } : {}),
       family_id: input.familyId ?? randomBytes(16).toString("base64url"),
       ...(input.parentFamilyId ? { parent_family_id: input.parentFamilyId } : {}),
+      ...(input.parentApiKeyId ? { parent_api_key_id: input.parentApiKeyId } : {}),
+      ...(input.login ? { login: input.login } : {}),
     };
     await this.store.set({
       key: cliAccessTokenKey(accessToken),
@@ -406,18 +435,8 @@ export class CliDeviceSessionService {
    * The family a session heads. A session minted before families existed is given one now,
    * written back onto its refresh record, so the child about to be forked is filed under it.
    */
-  async familyOf(input: { refreshToken: string; record: CliRefreshTokenRecord }): Promise<string> {
-    if (input.record.family_id) return input.record.family_id;
-
-    const familyId = randomBytes(16).toString("base64url");
-    const remainingMs = input.record.expires_at - nowInstant().epochMilliseconds;
-    await this.store.set({
-      key: cliRefreshTokenKey(input.refreshToken),
-      value: JSON.stringify({ ...input.record, family_id: familyId }),
-      ttlSeconds: Math.max(1, Math.ceil(remainingMs / 1000)),
-    });
-
-    return familyId;
+  familyOf(input: { refreshToken: string; record: CliRefreshTokenRecord }): Promise<string> {
+    return this.tokenRecords.familyOf(input);
   }
 
   /** Drops one refresh token, which is what makes a rejected rotation final. */

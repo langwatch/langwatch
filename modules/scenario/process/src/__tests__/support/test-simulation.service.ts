@@ -49,6 +49,10 @@ export class TestSimulationService extends SimulationService {
     return this.options.run ?? null;
   }
 
+  async hasRemovedTrace(): Promise<boolean> {
+    return false;
+  }
+
   async getBatchHistoryForScenarioSet(): Promise<SimulationBatchHistory> {
     return { batches: [], hasMore: false, lastUpdatedAt: 0, totalCount: 0 };
   }
@@ -114,10 +118,6 @@ export class TestSimulationService extends SimulationService {
     };
   }
 
-  async getDistinctExternalSetIds(): Promise<Set<string>> {
-    return new Set();
-  }
-
   async countRunsForExport(): Promise<number> {
     return 0;
   }
@@ -128,6 +128,10 @@ export class TestSimulationService extends SimulationService {
 
   async countOrganizationRuns(): Promise<number> {
     return 0;
+  }
+
+  async findRunCountsByProject(): Promise<[]> {
+    return [];
   }
 
   async listRunsForExport(): Promise<{

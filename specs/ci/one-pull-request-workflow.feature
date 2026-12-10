@@ -41,3 +41,10 @@ Feature: One workflow starts a pull request's product checks
     Given the job that decides which checks to start failed
     When ci-complete runs
     Then it posts each check main requires as failed, not as skipped and passed
+
+  @unit
+  Scenario: A required check of the app posts as soon as its own job ends
+    Given the app call's typecheck and build jobs, which decide the required typecheck and build checks
+    When one of those jobs ends, before the rest of the app call
+    Then it posts its check from its own result
+    And ci-complete posts the same result again, or the call's result when the job did not run

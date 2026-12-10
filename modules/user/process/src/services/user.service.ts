@@ -16,8 +16,6 @@ import {
   updateUserProfileInputSchema,
   userEmailInputSchema,
   userIdInputSchema,
-  userNotificationTopicInputSchema,
-  setUserNotificationPreferenceInputSchema,
   userLifecycleChangeInputSchema,
   userProfilesInputSchema,
   type AdoptUnconfirmedAccountOutcome,
@@ -44,8 +42,10 @@ import {
   type UserProfilesInput,
   type UserSsoStatus,
   type UserTourPreference,
+  setUserCodeAccessPreferenceInputSchema,
   type UserCodeAccessPreference,
   type UserNotificationPreference,
+  type UserNotificationPreferenceSaved,
   type UserNotificationTopicInput,
   type SetUserNotificationPreferenceInput,
   type UserUsageCount,
@@ -56,6 +56,7 @@ import type { CreatedCredentialUser, UserRepository } from "../repositories/user
 import type { UserAvatarStorage } from "./user-avatar-object.service.ts";
 import { UserAvatarCodecService } from "./user-avatar.service.ts";
 import type { UserLifecycleNoticeService } from "./user-lifecycle-notice.service.ts";
+import { UserNotificationPreferenceService } from "./user-notification-preference.service.ts";
 
 type PlatformOperatorList = Pick<AuthzApi, "listPlatformOperators">;
 
@@ -76,6 +77,7 @@ export class UserService {
   private readonly now: () => Instant;
   private readonly platformOperators: PlatformOperatorList;
   private readonly lifecycle: UserLifecycleNoticeService;
+  private readonly notificationPreferences: UserNotificationPreferenceService;
 
   private constructor({
     repository,
@@ -104,6 +106,7 @@ export class UserService {
     this.now = now;
     this.platformOperators = platformOperators;
     this.lifecycle = lifecycle;
+    this.notificationPreferences = UserNotificationPreferenceService.create({ repository });
   }
 
   static create(options: {
@@ -370,9 +373,8 @@ export class UserService {
   }
 
   async setLangyCodeAccessPreference(input: UserIdInput & UserCodeAccessPreference): Promise<void> {
-    const parsed = userIdInputSchema.parse(input);
-
-    await this.repository.setLangyCodeAccessPreference(parsed.id, input.preference);
+    const parsed = setUserCodeAccessPreferenceInputSchema.parse(input);
+    await this.repository.setLangyCodeAccessPreference(parsed.id, parsed.preference);
   }
 
   dismissTraceExplorerTour(input: UserIdInput): Promise<UserTourPreference> {
@@ -384,22 +386,16 @@ export class UserService {
     });
   }
 
-  async getNotificationPreference(
+  getNotificationPreference(
     input: UserNotificationTopicInput,
   ): Promise<UserNotificationPreference> {
-    const parsed = userNotificationTopicInputSchema.parse(input);
-    const stored = await this.repository.findNotificationPreferences(parsed.id);
-
-    return { topic: parsed.topic, choice: stored[parsed.topic] ?? null };
+    return this.notificationPreferences.getPreference(input);
   }
 
-  async setNotificationPreference(
+  setNotificationPreference(
     input: SetUserNotificationPreferenceInput,
-  ): Promise<UserNotificationPreference> {
-    const parsed = setUserNotificationPreferenceInputSchema.parse(input);
-    await this.repository.setNotificationPreference(parsed);
-
-    return { topic: parsed.topic, choice: parsed.choice };
+  ): Promise<UserNotificationPreferenceSaved> {
+    return this.notificationPreferences.setPreference(input);
   }
 
   async updateLastLogin(input: UserIdInput): Promise<void> {
@@ -444,7 +440,7 @@ export class UserService {
   async reactivate(input: UserLifecycleChangeInput): Promise<UserProfile> {
     const parsed = userLifecycleChangeInputSchema.parse(input);
     const at = await this.repository.readClock();
-    const user = await this.repository.setDeactivatedAt({ id: parsed.id, deactivatedAt: null });
+    const user = await this.repository.reactivateUnlessHeld({ id: parsed.id });
     await this.lifecycle.reactivated({ userId: parsed.id, actor: parsed.actor, at });
 
     return user;

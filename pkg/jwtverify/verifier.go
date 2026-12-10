@@ -3,6 +3,7 @@ package jwtverify
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -32,11 +33,16 @@ func WithAudience(aud string) Option {
 	}
 }
 
-// NewJWTVerifier creates a verifier. previousSecret may be empty (no rotation).
+// MinPreviousSecretLength is the shortest previous secret accepted; a shorter
+// one is a placeholder such as "unset", never a real key, so it is ignored.
+const MinPreviousSecretLength = 32
+
+// NewJWTVerifier creates a verifier. previousSecret may be empty (no rotation);
+// one shorter than MinPreviousSecretLength is ignored.
 func NewJWTVerifier(currentSecret, previousSecret string, opts ...Option) *JWTVerifier {
-	v := &JWTVerifier{
-		current:  []byte(currentSecret),
-		previous: []byte(previousSecret),
+	v := &JWTVerifier{current: []byte(currentSecret)}
+	if len(strings.TrimSpace(previousSecret)) >= MinPreviousSecretLength {
+		v.previous = []byte(previousSecret)
 	}
 	for _, opt := range opts {
 		opt(v)

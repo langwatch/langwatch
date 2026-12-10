@@ -49,7 +49,6 @@ const MOVED_LABELS = [
   "gen-acceptance/actions",
   "gen-acceptance/seen",
   "gen-dropoff/main",
-  "data-health/fields",
 ];
 
 // The `traces` form each moved query had on main before tasks#1117, as the catalogue stored it.
@@ -90,6 +89,7 @@ const PARAMETERS = {
   dashboard_context_period_start: at(PERIOD_START),
   dashboard_context_period_end: at(PERIOD_END),
   dashboard_context_granularity_seconds: 86_400,
+  dashboard_context_timezone: "UTC",
 };
 
 type Seed = {

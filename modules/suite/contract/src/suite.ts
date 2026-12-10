@@ -10,6 +10,9 @@ import {
   runActorSchema,
   runNoteSchema,
   runParameterValuesSchema,
+  scenarioParameterValueSchema,
+  traceQuietPeriodMsSchema,
+  traceWaitTimeoutMsSchema,
 } from "@langwatch/scenario-contract";
 import { z } from "zod";
 
@@ -53,6 +56,9 @@ export const suiteTargetTypeSchema = z.enum([
   // judge, so the target resolves to a call destination rather than an
   // endpoint.
   "voice",
+  // A Scenario Connector agent (ADR-194): the app runs its call, setup and
+  // teardown blocks. The scenario run itself refuses it while the release is off.
+  "connector",
 ]);
 export type SuiteTargetType = z.infer<typeof suiteTargetTypeSchema>;
 
@@ -129,6 +135,9 @@ const suiteSchemaDefinition = z
     labels: z.array(z.string()),
     simulatorModel: z.string().nullable(),
     judgeModel: z.string().nullable(),
+    // The plan-wide judge trace wait in ms; optional so pre-column rows still parse.
+    traceQuietPeriodMs: z.number().int().nullish(),
+    traceWaitTimeoutMs: z.number().int().nullish(),
     archivedAt: z.date().nullable(),
     createdAt: z.date(),
     updatedAt: z.date(),
@@ -143,7 +152,7 @@ export type Suite = z.infer<typeof suiteSchema>;
  * `z.string().min(1)` on the key.
  */
 const suiteRunParametersSchemaDefinition = z
-  .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+  .record(z.string(), scenarioParameterValueSchema)
   .superRefine((parameters, ctx) => {
     for (const name of Object.keys(parameters)) {
       if (name.length === 0) {
@@ -205,6 +214,8 @@ const runPlanConfigSchemaDefinition = z
     repeatCount: z.number().int().min(1).max(MAX_REPEAT_COUNT).optional(),
     simulatorModel: z.string().nullish(),
     judgeModel: z.string().nullish(),
+    traceQuietPeriodMs: traceQuietPeriodMsSchema.nullish(),
+    traceWaitTimeoutMs: traceWaitTimeoutMsSchema.nullish(),
     /** The scenarios a hand-picked scope covers; ignored by every other. */
     scenarioIds: z.array(z.string()).optional(),
     /** The plan's own evaluators, beside the suites'. Absent keeps what the plan holds. */

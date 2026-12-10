@@ -1,3 +1,4 @@
+import type { GatewayA2aTargetRepository } from "./gateway-a2a-target.repository.ts";
 import type { GatewayAgentCacheEntryRepository } from "./gateway-agent-cache.repository.ts";
 import type { GatewayAuditRepository } from "./gateway-audit.repository.ts";
 import type { GatewayBudgetChangeDedupeRepository } from "./gateway-budget-change-dedupe.repository.ts";
@@ -7,10 +8,12 @@ import type { GatewayCacheRuleRepository } from "./gateway-cache-rule.repository
 import type { GatewayChangeEventsRepository } from "./gateway-change-event.repository.ts";
 import type { GatewayConnectUpstreamRepository } from "./gateway-connect-upstream.repository.ts";
 import type { GatewayGuardrailRepository } from "./gateway-guardrail.repository.ts";
+import type { GatewayInternalNonceRepository } from "./gateway-internal-nonce.repository.ts";
 import type { GatewayInternalStoreRepository } from "./gateway-internal-store.repository.ts";
 import type { GatewayKeyBudgetRepository } from "./gateway-key-budget.repository.ts";
 import type { GatewayOpenAdmissionsRepository } from "./gateway-open-admissions.repository.ts";
 import type { GatewayOrganizationDirectoryRepository } from "./gateway-organization-directory.repository.ts";
+import type { GatewayPiiRedactionLedgerRepository } from "./gateway-pii-redaction-ledger.repository.ts";
 import type { GatewayPrincipalSpendRepository } from "./gateway-principal-spend.repository.ts";
 import type { GatewayProviderLabelRepository } from "./gateway-provider-label.repository.ts";
 import type { GatewayRealtimeSessionRepository } from "./gateway-realtime-session.repository.ts";
@@ -55,6 +58,8 @@ export interface GatewayRepositories {
   /** The key ids behind the external ids a spend filter names. */
   readonly spendScope: GatewaySpendScopeRepository;
   readonly connectUpstream: GatewayConnectUpstreamRepository;
+  /** A2A targets; the live tier seals upstream headers at rest. */
+  readonly a2aTargets: GatewayA2aTargetRepository;
   readonly realtimeSessions: GatewayRealtimeSessionRepository;
   readonly internalStore: GatewayInternalStoreRepository;
   readonly traceExportKeys: GatewayTraceExportKeyRepository;
@@ -67,9 +72,13 @@ export interface GatewayRepositories {
   readonly spendEvents: GatewaySpendEventsRepository;
   /** The settlement sweep's read of every server's open admissions. */
   readonly openAdmissions: GatewayOpenAdmissionsRepository;
+  /** The staff read of every server's PII redaction ledger rows. */
+  readonly piiRedactionLedger: GatewayPiiRedactionLedgerRepository;
   readonly agentCache: GatewayAgentCacheEntryRepository;
   /** gateway_spend's warm fold state. */
   readonly spendFoldCache: GatewaySpendFoldCacheRepository;
   /** The advisory window that keeps a busy project from a BUDGET_UPDATED per debit. */
   readonly budgetChangeDedupe: GatewayBudgetChangeDedupeRepository;
+  /** The one-time values signed internal calls carry (ADR-224 decision 8). */
+  readonly internalNonces: GatewayInternalNonceRepository;
 }

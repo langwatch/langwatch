@@ -5,6 +5,7 @@ import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { GovernanceRestApi } from "@langwatch/enterprise-governance-contract";
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import type { GithubApi } from "@langwatch/github-contract";
+import type { MetricApi } from "@langwatch/metric-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { createApp } from "@langwatch/process";
 import { memoryStores, resolvedSecrets } from "@langwatch/process-stores";
@@ -88,6 +89,7 @@ function installation() {
         findAllByBranches: async () => [],
       }),
       trace: createApiFixture<TraceApi>(),
+      metric: createApiFixture<MetricApi>(),
       "data-retention": createApiFixture<DataRetentionApi>({
         getResolvedForProject: async () => RETAINED,
       }),

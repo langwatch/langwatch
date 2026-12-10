@@ -43,6 +43,7 @@ import {
   replaceCredentialsWithPlaceholder,
   splitStoredRuleFromDelivery,
 } from "../rules/trigger-redaction.rules.ts";
+import { setsWebhookDelivery } from "../rules/webhook-delivery.rules.ts";
 
 const logger = createLogger("langwatch:api:triggers");
 
@@ -214,6 +215,7 @@ export function createAutomationRest(): Readonly<{
       .withAudit("automation.create")
       .withInput(automationRestCreateInputSchema)
       .withPermission("triggers:create")
+      .sendsToUrl({ when: (input) => input.action === "SEND_WEBHOOK" })
       .withOutput(automationRestResponseSchema)
       .withStatus(201)
       .withDocs({
@@ -240,6 +242,7 @@ export function createAutomationRest(): Readonly<{
       .withParams(automationRestIdParamsSchema)
       .withInput(automationRestUpdateInputSchema)
       .withPermission("triggers:update")
+      .sendsToUrl({ when: setsWebhookDelivery })
       // An update that pauses the automation is a disable, and the disable route's click covers it.
       .withConfirmation(
         automationConfirmation({ action: "disable", when: (input) => input.active === false }),

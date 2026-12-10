@@ -80,6 +80,9 @@ export const organizationTrpcTransport: TrpcRouterDeclaration<
 > = defineTrpcRouter(OrganizationApi, organizationTrpc)
   .procedure("createAndAssign")
   .withMiddlewareContext(organizationSessionPersonContext)
+  // A new tenant: onboarding founds the first one, another waits for a confirmed address (ADR-220).
+  // No review-hold mark: a company spends nothing; its spending doors carry their own (ADR-223).
+  .createsTenant()
   .noPermission(BEFORE_MEMBERSHIP)
   .handle(async ({ app, input, actor }, person) => {
     const caller = callerOf(actor, person);
@@ -264,6 +267,29 @@ export const organizationTrpcTransport: TrpcRouterDeclaration<
     return { success: true as const, teamsLeftWithoutAdmin };
   })
 
+  /** A role change that needs one more full seat: validated, charged, then written; needs both. */
+  .procedure("changeMemberRoleWithSeat")
+  .withMiddlewareContext(organizationSessionPersonContext)
+  .withPermission(["organization:manage", "subscription:manage"])
+  .handle(({ app, input, actor }, person) =>
+    app.changeMemberRoleWithSeat(input, callerOf(actor, person)),
+  )
+
+  .procedure("completeSeatRoleChange")
+  .withPermission(["organization:manage", "subscription:manage"])
+  .handle(({ app, input }) => app.completeSeatRoleChange(input))
+
+  .procedure("pendingSeatRoleChange")
+  .withPermission("organization:manage")
+  .handle(({ app, input }) => app.pendingSeatRoleChange(input))
+
+  .procedure("recordBlockedRoleChange")
+  .withMiddlewareContext(organizationSessionPersonContext)
+  .withPermission(["organization:manage", "subscription:manage"])
+  .handle(({ app, input, actor }, person) =>
+    app.recordBlockedRoleChange(input, callerOf(actor, person)),
+  )
+
   /** A security policy of the organization's, so an administrator's to read and to change. */
   .procedure("getDocsPlaygroundPolicy")
   .withPermission("organization:manage")
@@ -385,6 +411,7 @@ function memberRecordOnWire(
     updatedAt: toDate(member.updatedAt),
     departmentId: member.departmentId,
     disabledAt: member.disabledAt && toDate(member.disabledAt),
+    billingOnly: member.billingOnly ?? false,
     user: {
       id: member.user.id,
       name: member.user.name,
@@ -410,6 +437,7 @@ function memberDirectoryOnWire(
       updatedAt: toDate(member.updatedAt),
       departmentId: member.departmentId,
       disabledAt: member.disabledAt && toDate(member.disabledAt),
+      billingOnly: member.billingOnly ?? false,
       seatPendingSince: member.seatPendingSince ? toDate(member.seatPendingSince) : null,
       user: {
         id: member.user.id,

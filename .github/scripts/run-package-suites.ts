@@ -320,8 +320,8 @@ export interface SuiteJob {
 }
 
 /**
- * The serial lanes. Integration files share one datastore and a browser lane's apt install
- * holds a machine-wide lock; across lanes they share one `serial` key, because tasks#1178
+ * The serial lanes. Integration files share one datastore and browser lanes one Playwright
+ * browser cache; across lanes they share one `serial` key, because tasks#1178
  * saw a browser run fail while an integration run overlapped it. Others are `shared`.
  */
 const LANES: Record<string, "integration" | "browser"> = {
@@ -341,7 +341,7 @@ export const KEEPS_LAUNCHER_WORKERS: ReadonlySet<string> = new Set(["@langwatch/
 /**
  * What a job adds to its environment. A heavy unit suite runs alone, so it takes
  * every core rather than the launcher's two. Integration and browser lanes keep
- * their own counts: their files share a datastore or an apt lock.
+ * their own counts: their files share a datastore or a browser.
  */
 export const workerEnvFor = ({
   job,
@@ -857,9 +857,11 @@ if (isEntrypoint()) {
   const failed = outcomes.filter((o) => o.outcome === "failed");
   if (failed.length > 0) {
     console.error(`::error::${failed.length} package suite(s) failed and are not registered.`);
-    process.exit(1);
+    // Not process.exit: on a pipe it drops whatever of a suite's output is still past 64 KiB.
+    process.exitCode = 1;
+  } else {
+    console.log(
+      `All ${outcomes.filter((o) => o.outcome === "passed").length} package suites passed.`,
+    );
   }
-  console.log(
-    `All ${outcomes.filter((o) => o.outcome === "passed").length} package suites passed.`,
-  );
 }

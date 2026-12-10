@@ -140,6 +140,44 @@ Feature: A browser read is refetched when an event its contract names is committ
     And "project.getAll" is not
 
   @unit
+  Scenario: Hints that arrive while a read is in flight are answered by one read after it
+    Given a visible tab has a read mounted whose answer takes longer than the hints are apart
+    When five hints for it arrive while it is being read
+    Then the read in flight is kept and its answer is shown
+    And one more read is sent after it, and no more
+
+  @unit
+  Scenario: A read slower than its hints still shows new answers
+    Given a visible tab has a read mounted whose answer takes longer than the hints are apart
+    When hints for it keep arriving
+    Then each answer is shown as it lands
+
+  @unit
+  Scenario: A heavy read is refetched at most once per gap, and once more after its last hint
+    Given a visible tab has a read mounted that asked for a gap of 3 seconds between its refetches
+    When a hint for it arrives every half second for 10 seconds
+    Then it is refetched at once and then every 3 seconds
+    And the last refetch is sent after the last hint
+
+  @unit
+  Scenario: A read that starts during the gap does not answer a hint that lands after it
+    Given a visible tab has a read mounted that waits for its gap to refetch
+    When something else starts reading it, and a hint for it arrives before that read is answered
+    Then one more read is sent once that read is answered
+
+  @unit
+  Scenario: A read removed while it is in flight is not read again
+    Given a visible tab has a hinted read in flight and one more due after it
+    When the read is removed from the cache
+    Then nothing more is fetched
+
+  @unit
+  Scenario: A refetch that is due once its tab is hidden is left for when the tab is shown
+    Given a visible tab has a read mounted that waits for its gap to refetch
+    When the tab is hidden before the gap ends
+    Then nothing is fetched and the read is stale
+
+  @unit
   Scenario: A hint is passed to the other tabs, which mark the read stale without fetching
     Given a visible tab receives a hint for "organization.getScopeGraph"
     Then it posts the procedure path on the query sync channel, never data

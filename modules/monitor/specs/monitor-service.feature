@@ -19,6 +19,12 @@ Feature: Monitor service boundary
     Then MonitorEvaluatorRequiredError is thrown
 
   @unit
+  Scenario: A monitor can be created paused in one write
+    Given a create command with enabled set to false, and one that leaves enabled out
+    When the repository stores both
+    Then the first reads back disabled and the second reads back enabled
+
+  @unit
   Scenario: Monitor mappings are canonicalised
     Given a create or update command with empty mappings
     When the Monitor service persists it
@@ -30,6 +36,21 @@ Feature: Monitor service boundary
     When the door validates the body
     Then the mapping is accepted with no expansions
     And a mapping that is not an object of fields is refused as a validation error naming mappings
+
+  @unit
+  Scenario: A REST monitor mapping the evaluation runtime cannot read is refused
+    Given a REST create or update body mapping "input" to { "key": "input", "source": "trace" }
+    When the door validates the body
+    Then it is refused as a validation error naming mappings, mapping and input
+    And the message lists the trace and thread sources a mapping may use
+    And an expansion the runtime does not know is refused the same way
+    And no monitor is written, so no run can fail on the mapping and pause the monitor
+
+  @unit
+  Scenario: A REST monitor mapping in the runtime's shape is accepted
+    Given a REST create body mapping "input" to { "source": "input" } and "conversation" to { "source": "traces", "type": "thread" }
+    When the door validates the body
+    Then the monitor is created with those mappings
 
   @unit
   Scenario: Runtime reads are project scoped

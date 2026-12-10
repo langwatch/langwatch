@@ -10,6 +10,8 @@ import {
   createTestProjects,
   type TestProjects,
   TestSessions,
+  cumulativeMetricsFixture,
+  storedTracesFixture,
   TestTraceSessions,
   session,
 } from "../../../../__tests__/fixtures/coding-agent.fixture.ts";
@@ -29,6 +31,8 @@ function serviceWith(input: {
   return CodingAgentFeatureService.create({
     sessions: input.sessions,
     traceSessions: new TestTraceSessions(),
+    cumulativeMetrics: cumulativeMetricsFixture(),
+    storedTraces: storedTracesFixture(),
     metricSeries: new TestMetricSeries(),
     sessionEvents: new TestEvents(),
     github: input.github,
@@ -94,12 +98,14 @@ describe("Coding Agent installation backfill", () => {
         fromMs: TEST_NOW_MS - PULL_REQUEST_MAPPING_BACKFILL_WINDOW_MS,
         toMs: TEST_NOW_MS,
         limit: PULL_REQUEST_MAPPING_BACKFILL_SESSIONS_PER_PROJECT,
+        shouldIncludeRemoved: true,
       },
       {
         tenantId: "project-b",
         fromMs: TEST_NOW_MS - PULL_REQUEST_MAPPING_BACKFILL_WINDOW_MS,
         toMs: TEST_NOW_MS,
         limit: PULL_REQUEST_MAPPING_BACKFILL_SESSIONS_PER_PROJECT,
+        shouldIncludeRemoved: true,
       },
     ]);
     expect(github.mappingRequests).toEqual([
