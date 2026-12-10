@@ -755,6 +755,8 @@ export const APP_ERROR_CODES = [
   "plus_address_domain_mail_provider",
   "plus_address_domain_not_found",
   "private_dataplane_unavailable",
+  "private_model_endpoint_not_found",
+  "private_model_endpoints_unavailable",
   "project_cannot_archive_current",
   "project_creation_failed",
   "project_destination_team_not_found",

@@ -66,6 +66,8 @@ type SimulationJob struct {
 	Target               TargetConfig              `json:"target"`
 	TraceWaitTimeoutMs   *float64                  `json:"traceWaitTimeoutMs,omitempty"`
 	Script               *ScriptedRun              `json:"script,omitempty"`
+	// PrivateEndpointsHeaders are the signed bindings (ADR-203) for model calls to the engine.
+	PrivateEndpointsHeaders map[string]string `json:"privateEndpointsHeaders,omitempty"`
 }
 
 // AgentTestTurnJob is one "test agent" turn (AgentTestTurnJobSchema).
@@ -77,6 +79,8 @@ type AgentTestTurnJob struct {
 	Message          string                   `json:"message"`
 	TimeoutMs        float64                  `json:"timeoutMs"`
 	NLPTimeouts      targets.NLPTimeouts      `json:"nlpTimeouts"`
+	// PrivateEndpointsHeaders are the signed bindings (ADR-203); only a workflow's direct post sends them.
+	PrivateEndpointsHeaders map[string]string `json:"privateEndpointsHeaders,omitempty"`
 }
 
 // fieldSpec is a key a level of the job must carry.

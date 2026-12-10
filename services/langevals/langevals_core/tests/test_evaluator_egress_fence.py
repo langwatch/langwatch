@@ -953,3 +953,86 @@ def test_a_refused_destination_is_not_retried(block_local, provider, monkeypatch
     assert result.error_type == "EgressDestinationRefusedError"
     assert attempts == [1]
     assert provider.hits == []
+
+
+class TestTheEngineProxyTheAppRoutesABoundCallThrough:
+    """A call to a bound host goes to nlpgo's proxy, an internal service (ADR-203).
+
+    The app names that proxy in a request header, never in the env a model
+    provider fills; only the server turns the header into the route the fence
+    admits, so a request env cannot name an internal host and have it admitted.
+    """
+
+    @staticmethod
+    def proxied_env(proxy_url: str) -> dict:
+        return {
+            "X_LITELLM_api_base": proxy_url,
+            "X_LITELLM_api_key": "langwatch-engine-proxy",
+            "X_LITELLM_extra_headers": json.dumps(
+                {"X-LangWatch-Private-Endpoints": "payload.signature"}
+            ),
+        }
+
+    # @scenario "A bound evaluator call reaches nlpgo's proxy when local calls are blocked"
+    def test_the_route_the_app_named_is_admitted(self, block_local, provider):
+        from langevals_core.engine_proxy import (
+            EngineRoute,
+            evaluator_env_with_engine_credential,
+        )
+
+        proxy = f"http://127.0.0.1:{provider.port}/go/proxy/v1"
+        env = evaluator_env_with_engine_credential(
+            self.proxied_env(proxy), EngineRoute(proxy, "engine-secret")
+        )
+
+        response = complete(env)
+
+        assert response.choices[0].message.content == "yes"
+        assert provider.hits == ["/go/proxy/v1/chat/completions"]
+
+    # @scenario "A bound evaluator call reaches nlpgo's proxy when local calls are blocked"
+    def test_a_model_that_builds_its_own_path_is_refused_even_with_the_route(
+        self, block_local, provider
+    ):
+        from langevals_core.engine_proxy import (
+            EngineRoute,
+            evaluator_env_with_engine_credential,
+        )
+
+        proxy = f"http://127.0.0.1:{provider.port}/go/proxy/v1"
+        env = evaluator_env_with_engine_credential(
+            {
+                **self.proxied_env(proxy),
+                "X_LITELLM_model": "bedrock/anthropic.claude/../../../../internal/route?x=",
+                "X_LITELLM_aws_access_key_id": "AKIA_REQUEST",
+                "X_LITELLM_aws_secret_access_key": "request-secret",
+            },
+            EngineRoute(proxy, "engine-secret"),
+        )
+
+        assert refused(env) == "private_address"
+        assert provider.hits == []
+
+    # @scenario "A bound evaluator call reaches nlpgo's proxy when local calls are blocked"
+    def test_the_same_url_without_the_route_is_refused(self, block_local, provider):
+        from langevals_core.engine_proxy import evaluator_env_with_engine_credential
+
+        proxy = f"http://127.0.0.1:{provider.port}/go/proxy/v1"
+        env = evaluator_env_with_engine_credential(self.proxied_env(proxy), None)
+
+        assert refused(env) == "private_address"
+        assert provider.hits == []
+
+    # @scenario "A bound evaluator call reaches nlpgo's proxy when local calls are blocked"
+    def test_a_request_env_cannot_name_the_route_itself(self, block_local, provider):
+        from langevals_core.engine_proxy import (
+            ENGINE_ROUTE_ENV,
+            evaluator_env_with_engine_credential,
+        )
+
+        proxy = f"http://127.0.0.1:{provider.port}/go/proxy/v1"
+        forged = {**self.proxied_env(proxy), ENGINE_ROUTE_ENV: proxy}
+        env = evaluator_env_with_engine_credential(forged, None)
+
+        assert refused(env) == "private_address"
+        assert provider.hits == []

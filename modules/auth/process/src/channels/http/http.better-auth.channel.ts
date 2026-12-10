@@ -774,7 +774,7 @@ export const createAuthOptions = ({
           findGoverningConnections,
           request: signUpRequest,
         }),
-        after: async (user) => {
+        after: async (user, context) => {
           await afterUserCreate({
             user: {
               id: user.id,
@@ -788,6 +788,7 @@ export const createAuthOptions = ({
             policy: signUpPolicy,
             user,
             request: signUpRequest,
+            context,
           });
         },
       },

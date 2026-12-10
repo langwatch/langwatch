@@ -105,6 +105,7 @@ export class HttpWorkflowChannels {
         stagingThresholdBytesRawValue: config.stagingThresholdBytes,
         stagingTtlSecondsRawValue: config.stagingTtlSeconds,
         egress: studioLambdaEgress(config),
+        privateEndpointsVerifyKey: config.privateEndpointsVerifyKey,
       });
       const credentials = fleetClientCredentials(lambdaConfig.credentials);
       const lambda = new LambdaClient({

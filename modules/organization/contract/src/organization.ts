@@ -313,6 +313,8 @@ export const signUpRefusalReasonSchema = z.enum([
   "invite_only",
   "domain_not_allowed",
   "disposable_email",
+  /** A banned domain (ADR-218): the person sees the disposable refusal, staff "Banned domain". */
+  "banned_domain",
   "inbox_taken",
   "closed",
 ]);
@@ -324,8 +326,8 @@ export type SignUpVerdict =
       via: "open" | "instance_admin" | "invitation" | "first_account";
     }
   | { allowed: false; reason: Exclude<SignUpRefusalReason, "inbox_taken" | "closed"> }
-  /** `holderEmail` is the holding account's stored address, never put in an error. */
-  | { allowed: false; reason: "inbox_taken"; holderEmail: string };
+  /** The holding account's stored address and id, never put in an error; the id links its card. */
+  | { allowed: false; reason: "inbox_taken"; holderEmail: string; holderUserId: string };
 
 export type OrganizationCreationVerdict =
   | { allowed: true; via: "open" | "instance_admin" | "first_organization" }

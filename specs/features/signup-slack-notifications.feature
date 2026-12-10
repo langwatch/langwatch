@@ -8,37 +8,10 @@ Feature: Internal Slack notifications for new signups
     Given a user signs up with name "Jane Doe" and email "jane@example.com"
     And the new organization is named "Acme Corp"
 
-  # Bound in modules/organization/process/src/services/__tests__ (the announcement service and the onboarding ceremony).
+  # Bound in modules/organization/process/src/services/__tests__ (the onboarding ceremony).
 
-  Scenario: Slack notification sent after onboarding creates the organization
-    When the onboarding flow completes successfully
-    Then a Slack notification is sent with the user name
-    And the Slack notification includes the user email
-    And the Slack notification includes the organization name
-
-  Scenario: Slack notification includes optional campaign context when present
-    Given the organization signup includes phone number "+31 20 123 4567"
-    And the signup data includes utm campaign "launch-week"
-    When the onboarding flow completes successfully
-    Then a Slack notification is sent with the user name
-    And the Slack notification includes the user email
-    And the Slack notification includes the organization name
-    And the Slack notification includes the phone number
-    And the Slack notification includes the utm campaign
-
-  Scenario: Missing optional signup fields do not block the notification
-    Given the organization signup has no phone number
-    And the signup data has no utm campaign
-    When the onboarding flow completes successfully
-    Then a Slack notification is sent with the user name
-    And the Slack notification includes the user email
-    And the Slack notification includes the organization name
-
-  Scenario: Missing Slack webhook does not block onboarding completion
-    Given the signup Slack webhook is not configured
-    When the onboarding flow completes successfully
-    Then the organization is created successfully
-    And no Slack notification is sent
+  # A new organisation is a chip and a thread line on the founder's #new-signups card, not its
+  # own post (ADR-228): specs/internal-notices/sign-up-cards.feature.
 
   Scenario: Slack delivery failure does not block onboarding completion
     Given the signup Slack webhook is configured

@@ -243,3 +243,70 @@ func TestWorkflowEntryInputsCarryObjectAndListParametersAsJSON(t *testing.T) {
 		assert.Equal(t, want, got, name)
 	}
 }
+
+// bindingsServer answers every call a target makes and records the private
+// endpoint headers each one carried, "|" when none.
+func bindingsServer(t *testing.T, got *[]string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*got = append(*got, r.URL.Path+" "+r.Header.Get("X-LangWatch-Private-Endpoints")+"|"+r.Header.Get("X-LangWatch-Project-Id"))
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/go/proxy/v1/chat/completions":
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}]}`))
+		default:
+			_, _ = w.Write([]byte(`{"status":"success","result":{"output":"ok"},"text":"ok"}`))
+		}
+	}))
+}
+
+func TestBuildSendsTheBindingsOnlyToTheEnginesModelCalls(t *testing.T) {
+	bindings := map[string]string{"X-LangWatch-Private-Endpoints": "signed-envelope", "X-LangWatch-Project-Id": "project_1"}
+	cases := []struct {
+		name  string
+		data  func(url string) AdapterData
+		route func(url string) *ExecuteSyncRoute
+		want  string
+	}{
+		{"prompt model call", func(string) AdapterData {
+			return AdapterData{Type: "prompt", Prompt: &PromptConfigData{SystemPrompt: "be kind"}}
+		}, nil, "/go/proxy/v1/chat/completions signed-envelope|project_1"},
+		{"workflow direct post", func(string) AdapterData {
+			return AdapterData{Type: "workflow", Workflow: &WorkflowAgentData{Workflow: jsjson.NewObject().Set("name", "wf")}}
+		}, func(url string) *ExecuteSyncRoute { return &ExecuteSyncRoute{Mode: "direct", NLPServiceURL: url} },
+			"/go/studio/execute_sync signed-envelope|project_1"},
+		{"workflow relay post sends none; the control plane sets its own", func(string) AdapterData {
+			return AdapterData{Type: "workflow", Workflow: &WorkflowAgentData{Workflow: jsjson.NewObject().Set("name", "wf")}}
+		}, func(url string) *ExecuteSyncRoute { return &ExecuteSyncRoute{Mode: "relay", RelayBaseURL: url} },
+			"/api/scenario/execute-sync |"},
+		{"code target sends none", func(string) AdapterData {
+			return AdapterData{Type: "code", Code: &CodeAgentData{AgentID: "ag", Code: "def run(i): return i",
+				Outputs: []IO{{Identifier: "output", Type: "str"}}}}
+		}, func(url string) *ExecuteSyncRoute { return &ExecuteSyncRoute{Mode: "direct", NLPServiceURL: url} },
+			"/go/studio/execute_sync |"},
+		{"HTTP agent target sends none", func(url string) AdapterData {
+			return AdapterData{Type: "http", HTTP: &HTTPAgentData{URL: url + "/agent", Method: "POST", OutputPath: ptr("$.text")}}
+		}, nil, "/agent |"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			srv := bindingsServer(t, &got)
+			defer srv.Close()
+			var route *ExecuteSyncRoute
+			if tc.route != nil {
+				route = tc.route(srv.URL)
+			}
+			agent, err := Build(BuildInput{
+				Data: tc.data(srv.URL), ModelParams: LiteLLMParams{"model": "openai/gpt-5"}, NLPServiceURL: srv.URL,
+				ProjectAPIKey: "k", Route: route, Parameters: jsjson.NewObject(), HTTP: openHTTP(),
+				PrivateEndpointsHeaders: bindings,
+			})
+			require.NoError(t, err)
+
+			_, err = agent.Call(context.Background(), userTurn("t", "hi"))
+			require.NoError(t, err)
+			assert.Equal(t, []string{tc.want}, got)
+		})
+	}
+}
