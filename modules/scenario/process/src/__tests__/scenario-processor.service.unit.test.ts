@@ -20,6 +20,7 @@ import { buildOtelResourceAttributes } from "../channels/scenario-child.node.cha
 import { parseChildProcessResult } from "../channels/scenario-child.supervisor.channel.ts";
 import type { ScenarioChildChoiceService } from "../features/child/services/scenario-child-choice.service.ts";
 import { RedTeamBreakNotRecordedError } from "../features/red-team/services/red-team-report-writer.service.ts";
+import type { ScenarioBatchStopReader } from "../repositories/scenario-batch-stop.repository.ts";
 import {
   ScenarioExecutionPoolService,
   type ExecutionJobData,
@@ -76,7 +77,13 @@ class HoldingExecutionRunner implements ScenarioExecutionRunner {
   skipCancelled(): void {}
 }
 
-function processorFixture({ stoppedBatches = [] }: { stoppedBatches?: string[] } = {}) {
+function processorFixture({
+  stoppedBatches = [],
+  isStopped = async ({ batchRunId }) => stoppedBatches.includes(batchRunId),
+}: {
+  stoppedBatches?: string[];
+  isStopped?: ScenarioBatchStopReader["isStopped"];
+} = {}) {
   const pool = ScenarioExecutionPoolService.create({ concurrency: 1 });
   const execution = createApiFixture<ScenarioExecutionService>();
   const childProcesses = createApiFixture<ScenarioChildChoiceService>();
@@ -90,7 +97,7 @@ function processorFixture({ stoppedBatches = [] }: { stoppedBatches?: string[] }
     cancellations,
     childProcesses,
     metrics: new TestMetrics(),
-    batchStops: { isStopped: async ({ batchRunId }) => stoppedBatches.includes(batchRunId) },
+    batchStops: { isStopped },
   });
   pool.connect(processor);
   return {
@@ -128,6 +135,43 @@ function deferred<T>(): {
     reject(reason) {
       if (!rejectPromise) throw new Error("Deferred promise was not initialised");
       rejectPromise(reason);
+    },
+  };
+}
+
+/** A prefetch that resolved every input the run needs. */
+function successfulPrefetch(id: string): ScenarioExecutionPrefetchResult {
+  return {
+    success: true,
+    resolvedModels: null,
+    telemetry: { endpoint: "https://app.langwatch.ai", apiKey: "project-key" },
+    data: {
+      context: {
+        projectId: "project-1",
+        scenarioId: `scenario-${id}`,
+        setId: "set-1",
+        batchRunId: "batch-1",
+      },
+      scenario: {
+        id: `scenario-${id}`,
+        name: "Stopped",
+        situation: "Never runs",
+        criteria: [],
+        labels: [],
+      },
+      parameters: {},
+      adapterData: {
+        type: "http",
+        agentId: "agent-1",
+        url: "https://example.com",
+        method: "POST",
+        headers: [],
+        secrets: {},
+      },
+      simulatorModelParams: { model: "openai/simulator", api_key: "key" },
+      judgeModelParams: { model: "openai/judge", api_key: "key" },
+      nlpServiceUrl: "http://nlp",
+      target: { type: "http", referenceId: "agent-1" },
     },
   };
 }
@@ -475,6 +519,61 @@ describe("ScenarioProcessorService", () => {
         expect.objectContaining({
           scenarioRunId: "stopped",
           batchRunId: "batch-1",
+          cancelled: true,
+          error: BATCH_STOPPED_RUN_ERROR,
+        }),
+      );
+    });
+  });
+
+  describe("given a stop that lands while the run is preparing", () => {
+    function preparingRun(stopReads: boolean[]) {
+      const isStopped = vi.fn<ScenarioBatchStopReader["isStopped"]>().mockResolvedValue(true);
+      for (const read of stopReads) isStopped.mockResolvedValueOnce(read);
+      const fixture = processorFixture({ isStopped });
+      const session = new TestChildSession();
+      const start = vi.fn().mockReturnValue(session);
+      fixture.childProcesses.start = start;
+      fixture.execution.prepare = vi.fn().mockReturnValue({
+        childEnvironment: Promise.resolve({
+          labels: [],
+          telemetry: { endpoint: "https://app.langwatch.ai", apiKey: "project-key" },
+        }),
+        result: Promise.resolve(successfulPrefetch("stopped")),
+      });
+      return { fixture, session, start, isStopped };
+    }
+
+    /** @scenario "A run of a stopped batch that no cancel reached is never started" */
+    it("closes the run as cancelled and never starts its child", async () => {
+      const { fixture, session, start } = preparingRun([false]);
+
+      await fixture.processor.execute(job("stopped"));
+
+      expect(start).not.toHaveBeenCalled();
+      expect(session.execute).not.toHaveBeenCalled();
+      expect(fixture.finishUnsuccessfulRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scenarioRunId: "stopped",
+          cancelled: true,
+          error: BATCH_STOPPED_RUN_ERROR,
+        }),
+      );
+    });
+
+    /** @scenario "A run of a stopped batch that no cancel reached is never started" */
+    it("stops a child that started before the stop, and never runs it", async () => {
+      const { fixture, session, start, isStopped } = preparingRun([false, false]);
+
+      await fixture.processor.execute(job("stopped"));
+
+      expect(isStopped).toHaveBeenCalledTimes(3);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(session.abort).toHaveBeenCalledTimes(1);
+      expect(session.execute).not.toHaveBeenCalled();
+      expect(fixture.finishUnsuccessfulRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scenarioRunId: "stopped",
           cancelled: true,
           error: BATCH_STOPPED_RUN_ERROR,
         }),

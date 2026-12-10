@@ -4,7 +4,8 @@ import type { ScenarioBatchStopReader } from "../repositories/scenario-batch-sto
 import type { ExecutionJobData } from "./scenario-execution-pool.service.ts";
 
 /** What a run of a stopped batch closes with when the worker picks it up and never starts it. */
-export const BATCH_STOPPED_RUN_ERROR = "The suite run was stopped before this run started.";
+export const BATCH_STOPPED_RUN_ERROR =
+  "The suite run was stopped before this run started. Run the suite again to start it.";
 
 /**
  * Closes a worker's run as cancelled, and answers whether a stop reached its batch. The stop mark

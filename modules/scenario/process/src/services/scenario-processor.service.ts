@@ -312,7 +312,12 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     const childEnvironment = await preparation.childEnvironment;
     let childSession: ScenarioChildExecutionSession | null = null;
     let childStartedAt: number | null = null;
-    if (childEnvironment && !this.options.pool.wasCancelled(jobData.scenarioRunId)) {
+    // A stop that landed while the run was preparing must never get as far as a child.
+    if (
+      childEnvironment &&
+      !this.options.pool.wasCancelled(jobData.scenarioRunId) &&
+      !(await this.cancelled.wasBatchStopped(jobData))
+    ) {
       childStartedAt = nowInstant().epochMilliseconds;
       childSession = await this.options.childProcesses.start({
         jobData,

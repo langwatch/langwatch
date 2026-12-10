@@ -19,7 +19,7 @@ import {
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   scenarioExecutorPeers,
@@ -425,15 +425,31 @@ describe("ScenarioModule when a batch run is stopped", () => {
   });
 
   describe("given a stop that lands while the run is being queued", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
     /** @scenario "A run queued just as its suite run is stopped is cancelled once it is queued" */
     it("queues the run, then cancels it, without failing the queueing", async () => {
-      const { app, repositories } = await organizationAtTheScenarioCap();
-      const isStopped = vi
-        .spyOn(repositories.batchStops, "isStopped")
-        .mockResolvedValueOnce(false)
-        .mockResolvedValueOnce(true);
-      vi.spyOn(SimulationCommandDispatcherService.prototype, "queueRun").mockResolvedValue();
-      const cancelJob = vi.spyOn(app, "cancelJob").mockResolvedValue({ cancelled: true });
+      const { app } = await organizationAtTheScenarioCap();
+      // The simulation command port, faked: it records what reaches it, and Stop all lands while
+      // the run is in it, before any run fold shows the run to the stop's own sweep.
+      const sent: string[] = [];
+      vi.spyOn(SimulationCommandDispatcherService.prototype, "queueRun").mockImplementation(
+        async (command) => {
+          await app.cancelBatchRun({
+            projectId: "project-1",
+            scenarioSetId: "set-1",
+            batchRunId: "batch-2",
+          });
+          sent.push(`queueRun:${command.scenarioRunId}`);
+        },
+      );
+      vi.spyOn(SimulationCommandDispatcherService.prototype, "cancelRun").mockImplementation(
+        async (command) => {
+          sent.push(`cancelRun:${command.scenarioRunId}`);
+        },
+      );
 
       await expect(
         app.queueSimulationRun({
@@ -450,14 +466,7 @@ describe("ScenarioModule when a batch run is stopped", () => {
           scenarioVersion: undefined,
         }),
       ).resolves.toBeUndefined();
-      expect(isStopped).toHaveBeenCalledTimes(2);
-      expect(cancelJob).toHaveBeenCalledWith({
-        projectId: "project-1",
-        scenarioSetId: "set-1",
-        batchRunId: "batch-2",
-        scenarioRunId: "scenariorun-4",
-        scenarioId: "scenario-0",
-      });
+      expect(sent).toEqual(["queueRun:scenariorun-4", "cancelRun:scenariorun-4"]);
     });
   });
 });
