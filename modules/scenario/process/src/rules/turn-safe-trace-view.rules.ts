@@ -16,6 +16,12 @@ export function turnSafeTraceProtections(view: Protections): Protections {
     category.canSee ? { canSee: false, restrictVisibleTo } : category;
   return {
     ...hideConversation(view),
+    capturedInputVisibleTo: view.canSeeCapturedInput
+      ? restrictVisibleTo
+      : view.capturedInputVisibleTo,
+    capturedOutputVisibleTo: view.canSeeCapturedOutput
+      ? restrictVisibleTo
+      : view.capturedOutputVisibleTo,
     contentCategories: {
       ...categories,
       input: hide(categories.input),

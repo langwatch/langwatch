@@ -19,7 +19,7 @@ export type GradingReader =
   | { kind: "public"; reason: PublicReadReason };
 
 /** Why a run reads as the public: none of its reporters can lend it a view. */
-export type PublicReadReason = "no reporter recorded" | "mixed reporters";
+export type PublicReadReason = "no reporter recorded" | "partially reported" | "mixed reporters";
 
 export function gradingReaderOf(events: readonly SimulationProcessingEvent[]): GradingReader {
   const reported = events.flatMap((event) => {
@@ -34,10 +34,9 @@ export function gradingReaderOf(events: readonly SimulationProcessingEvent[]): G
   });
   const reporters = reported.flatMap(({ reporter }) => (reporter ? [reporter] : []));
   const [first] = reporters;
-  if (first === undefined || reporters.length < reported.length) {
-    return { kind: "public", reason: "no reporter recorded" };
-  }
-  if (!reporters.every((reporter) => isSameReporter(reporter, first))) {
+  if (first === undefined) return { kind: "public", reason: "no reporter recorded" };
+  if (reporters.length < reported.length) return { kind: "public", reason: "partially reported" };
+  if (!reporters.every((reporter) => isSameReporter({ a: reporter, b: first }))) {
     return { kind: "public", reason: "mixed reporters" };
   }
 
@@ -45,7 +44,7 @@ export function gradingReaderOf(events: readonly SimulationProcessingEvent[]): G
   return { kind: "reporter", reporter: first, traceIds };
 }
 
-function isSameReporter(a: RunReporter, b: RunReporter): boolean {
+function isSameReporter({ a, b }: { a: RunReporter; b: RunReporter }): boolean {
   if (a.type === "legacyProjectKey" || b.type === "legacyProjectKey") return a.type === b.type;
   return a.type === b.type && a.id === b.id;
 }

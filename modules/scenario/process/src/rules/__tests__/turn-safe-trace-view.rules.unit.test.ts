@@ -43,6 +43,8 @@ describe("turnSafeTraceProtections", () => {
         ...view,
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
+        capturedInputVisibleTo: "Admins",
+        capturedOutputVisibleTo: "Admins",
         contentCategories: {
           ...view.contentCategories,
           input: { canSee: false, restrictVisibleTo: "Admins" },
@@ -73,6 +75,8 @@ describe("turnSafeTraceProtections", () => {
         ...view,
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
+        capturedInputVisibleTo: null,
+        capturedOutputVisibleTo: null,
         contentCategories: {
           ...view.contentCategories,
           input: { canSee: false, restrictVisibleTo: null },

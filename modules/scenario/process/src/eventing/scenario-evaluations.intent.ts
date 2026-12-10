@@ -6,13 +6,18 @@ import {
   loadRunAttachments,
   runScenarioEvaluations,
   TraceDataPendingError,
+  type EvaluatorAttachment,
+  type RunEvaluatorDefinition,
+  type RunEvaluators,
   type RunScenarioEvaluationsDeps,
+  type ScenarioEvaluationResult,
   type SimulationProcessingEvent,
 } from "@langwatch/scenario-contract";
 import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
 import { gradingReaderOf, type GradingReader } from "../rules/grading-reader.rules.ts";
+import { GradingViewUnresolvedError } from "../services/scenario-grading-spans.service.ts";
 
 const logger = createLogger("langwatch:simulation-processing:scenario-evaluations");
 
@@ -32,7 +37,7 @@ export interface ScenarioGradingDeps {
     tenantId: string;
     scenarioRunId: string;
   }) => Promise<readonly SimulationProcessingEvent[]>;
-  /** The run's spans as its reader sees them: grading reads as the reporter sees. */
+  /** The run's spans as its reader sees them; asked only once an evaluator reads the trace. */
   spansFor: (params: {
     projectId: string;
     reader: GradingReader;
@@ -40,9 +45,9 @@ export interface ScenarioGradingDeps {
 }
 
 /**
- * The `grade` intent executor: grades the run against the evaluators its
- * finished event pinned, or those its suite and plan attach now when it
- * pinned none. A trace still arriving throws, so the outbox retries.
+ * The `grade` intent executor: grades the run against the evaluators its finished event pinned,
+ * or those its suite and plan attach now. A trace still arriving or an unresolved view throws so
+ * the outbox retries; on the last attempt each records a failed result instead.
  */
 export function createGradeRunHandler(deps: ScenarioGradingDeps): IntentExecutor<GradeRunIntent> {
   return async (intent, context) => {
@@ -68,7 +73,13 @@ export function createGradeRunHandler(deps: ScenarioGradingDeps): IntentExecutor
         "Scenario run graded as the public: its reporter could not be settled",
       );
     }
-    const spans = await deps.spansFor({ projectId: tenantId, reader });
+    let view: Promise<RunScenarioEvaluationsDeps["spans"]> | undefined;
+    const spans: RunScenarioEvaluationsDeps["spans"] = {
+      getSpansByTraceId: async (params) => {
+        view ??= deps.spansFor({ projectId: tenantId, reader });
+        return (await view).getSpansByTraceId(params);
+      },
+    };
 
     try {
       await runScenarioEvaluations({
@@ -89,13 +100,74 @@ export function createGradeRunHandler(deps: ScenarioGradingDeps): IntentExecutor
         isFinalAttempt: isFinalAttempt(context.attempt),
       });
     } catch (error) {
-      if (error instanceof TraceDataPendingError) {
-        logger.info(
-          { tenantId, scenarioRunId, attempt: context.attempt, details: error.message },
-          "Trace data not there yet, scenario evaluations retried",
-        );
-      }
-      throw error;
+      await settleFailedAttempt({
+        error,
+        recordEvaluations: deps.evaluations.recordEvaluations,
+        tenantId,
+        scenarioRunId,
+        attempt: context.attempt,
+        evaluators,
+      });
     }
+  };
+}
+
+/** Records failed results for a view still unresolved on the last attempt; otherwise rethrows. */
+async function settleFailedAttempt({
+  error,
+  recordEvaluations,
+  tenantId,
+  scenarioRunId,
+  attempt,
+  evaluators,
+}: {
+  error: unknown;
+  recordEvaluations: RunScenarioEvaluationsDeps["recordEvaluations"];
+  tenantId: string;
+  scenarioRunId: string;
+  attempt: number;
+  evaluators: Pick<RunEvaluators, "attachments" | "definitions">;
+}): Promise<void> {
+  if (error instanceof GradingViewUnresolvedError && isFinalAttempt(attempt)) {
+    logger.error(
+      { tenantId, scenarioRunId, attempt, details: error.message },
+      "Privacy policy still unresolved on the last attempt, scenario evaluations recorded as failed",
+    );
+    await recordEvaluations({
+      tenantId,
+      scenarioRunId,
+      evaluations: evaluators.attachments.map((attachment) =>
+        unresolvedViewResult({ attachment, definitions: evaluators.definitions }),
+      ),
+      occurredAt: nowInstant().epochMilliseconds,
+    });
+    return;
+  }
+  if (error instanceof TraceDataPendingError) {
+    logger.info(
+      { tenantId, scenarioRunId, attempt, details: error.message },
+      "Trace data not there yet, scenario evaluations retried",
+    );
+  }
+  throw error;
+}
+
+/** A failed result for an evaluator graded while the reader's privacy policy stayed unresolved. */
+function unresolvedViewResult({
+  attachment,
+  definitions,
+}: {
+  attachment: EvaluatorAttachment;
+  definitions: readonly RunEvaluatorDefinition[] | undefined;
+}): ScenarioEvaluationResult {
+  return {
+    evaluatorId: attachment.evaluatorId,
+    name:
+      definitions?.find((entry) => entry.id === attachment.evaluatorId)?.name ??
+      attachment.evaluatorId,
+    required: attachment.required,
+    status: "failed",
+    passed: false,
+    details: "The privacy policy behind the run's trace could not be loaded, so it was not graded",
   };
 }

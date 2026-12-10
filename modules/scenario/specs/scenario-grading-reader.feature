@@ -62,6 +62,7 @@ Feature: Grading a scenario run reads its traces as the run's reporter sees them
     Then its traces are read as the public sees them
     And Restricted content stays hidden
     And a warning names the run and why it reads as the public, with no content
+    And a run where only some messages named a reporter gives its reason as partially reported
 
   @unit
   Scenario: Messages from a second credential make the run grade as the public
@@ -91,6 +92,14 @@ Feature: Grading a scenario run reads its traces as the run's reporter sees them
     When the run is graded
     Then grading reads no spans and fails, so it is retried
     And it never grades through the fail-closed view
+    And on the last attempt it records a failed result for each evaluator, naming the privacy policy
+
+  @unit
+  Scenario: An evaluator that does not read the trace is graded while the privacy policy cannot be resolved
+    Given the privacy policy behind the reader's view cannot be resolved
+    And no evaluator of the run reads the trace
+    When the run is graded
+    Then the evaluators are graded without resolving the reader's view
 
   @unit
   Scenario: Grading never sees system or tool turns the reporter's view hides

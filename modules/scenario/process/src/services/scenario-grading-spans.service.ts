@@ -16,7 +16,7 @@ type GradingTraceReads = Pick<
 
 /** The privacy policy could not be resolved: grading waits for it rather than read a fallback. */
 export class GradingViewUnresolvedError extends Error {
-  constructor(projectId: string) {
+  constructor({ projectId }: { projectId: string }) {
     super(`The privacy policy of project ${projectId} could not be resolved; grading is retried.`);
     this.name = "GradingViewUnresolvedError";
   }
@@ -91,7 +91,7 @@ function gradingView({
   projectId: string;
   protections: Protections;
 }): Protections {
-  if (protections.policyUnresolved === true) throw new GradingViewUnresolvedError(projectId);
+  if (protections.policyUnresolved === true) throw new GradingViewUnresolvedError({ projectId });
   return {
     ...turnSafeTraceProtections(protections),
     visibilityCutoffMs: null,

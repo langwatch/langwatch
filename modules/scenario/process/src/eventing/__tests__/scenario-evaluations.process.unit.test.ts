@@ -12,6 +12,7 @@ import {
 } from "@langwatch/scenario-contract";
 import { getSuiteSetId } from "@langwatch/suite-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { Span } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 const logWarn = vi.hoisted(() => vi.fn());
@@ -21,6 +22,7 @@ vi.mock("@langwatch/observability", async (importOriginal) => ({
   createLogger: () => ({ info: vi.fn(), warn: logWarn, error: vi.fn(), debug: logDebug }),
 }));
 
+import { GradingViewUnresolvedError } from "../../services/scenario-grading-spans.service.ts";
 import { createGradeRunHandler, gradeRunIntentSchema } from "../scenario-evaluations.intent.ts";
 import {
   finishedRunViewOf,
@@ -54,6 +56,27 @@ const toolAttachment: EvaluatorAttachment = {
     output: { type: "source", sourceId: "trace", path: ["tool_calls", "run_sql", "input"] },
   },
 };
+
+const spansAttachment: EvaluatorAttachment = {
+  id: "att-spans",
+  evaluatorId: "eval-exact",
+  required: true,
+  mappings: { output: { type: "source", sourceId: "trace", path: ["spans"] } },
+};
+
+const readSpan = {
+  span_id: "span-1",
+  parent_id: null,
+  trace_id: "trace-1",
+  type: "span",
+  name: "agent",
+  input: null,
+  output: null,
+  error: null,
+  timestamps: { started_at: 1_000, finished_at: 2_000, first_token_at: null },
+  metrics: null,
+  params: null,
+} as Span;
 
 const savedEvaluator: EvaluatorWithFields = {
   id: "eval-exact",
@@ -283,7 +306,7 @@ describe("grading a finished run", () => {
       const pinned = {
         suiteId: "suite-1",
         planId: "plan-1",
-        attachments: [conversationAttachment],
+        attachments: [spansAttachment],
       };
       const reportedSnapshot: SimulationProcessingEvent = {
         id: "evt-0",
@@ -311,7 +334,7 @@ describe("grading a finished run", () => {
         ...deps,
         spansFor: async (params) => {
           readers.push(params);
-          return deps.evaluations.spans;
+          return { getSpansByTraceId: async () => [readSpan] };
         },
       })(intent, attempt(1));
 
@@ -336,7 +359,7 @@ describe("grading a finished run", () => {
       const pinned = {
         suiteId: "suite-1",
         planId: "plan-1",
-        attachments: [conversationAttachment],
+        attachments: [spansAttachment],
       };
       const { deps } = gradingDeps({
         attachments: [],
@@ -348,7 +371,7 @@ describe("grading a finished run", () => {
         ...deps,
         spansFor: async (params) => {
           readers.push(params);
-          return deps.evaluations.spans;
+          return { getSpansByTraceId: async () => [readSpan] };
         },
       })(intent, attempt(1));
 
@@ -434,6 +457,65 @@ describe("grading a finished run", () => {
       await createGradeRunHandler(deps)(intent, attempt(SCENARIO_EVALUATIONS_JOB.MAX_ATTEMPTS));
 
       expect(recorded[0]?.evaluations).toEqual([expect.objectContaining({ status: "failed" })]);
+    });
+  });
+
+  describe("when the reporter's privacy policy cannot be resolved", () => {
+    const unresolvedDeps = (attachments: EvaluatorAttachment[]) => {
+      const graded = gradingDeps({
+        attachments: [],
+        priorEvents: [
+          finishedEvent({ evaluators: { suiteId: "suite-1", planId: "plan-1", attachments } }),
+        ],
+      });
+      const viewReads: unknown[] = [];
+      const deps = {
+        ...graded.deps,
+        spansFor: async (params: unknown) => {
+          viewReads.push(params);
+          throw new GradingViewUnresolvedError({ projectId });
+        },
+      };
+      return { deps, recorded: graded.recorded, viewReads };
+    };
+
+    /** @scenario "Grading waits while the reporter's privacy policy cannot be resolved" */
+    it("throws for the outbox to retry and records nothing before the last attempt", async () => {
+      const { deps, recorded } = unresolvedDeps([toolAttachment]);
+
+      await expect(createGradeRunHandler(deps)(intent, attempt(1))).rejects.toBeInstanceOf(
+        GradingViewUnresolvedError,
+      );
+      expect(recorded).toEqual([]);
+    });
+
+    /** @scenario "Grading waits while the reporter's privacy policy cannot be resolved" */
+    it("records a failed result for each evaluator on the last attempt", async () => {
+      const { deps, recorded } = unresolvedDeps([toolAttachment, spansAttachment]);
+
+      await createGradeRunHandler(deps)(intent, attempt(SCENARIO_EVALUATIONS_JOB.MAX_ATTEMPTS));
+
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]?.evaluations).toEqual([
+        expect.objectContaining({
+          evaluatorId: "eval-exact",
+          status: "failed",
+          details: expect.stringContaining("privacy policy"),
+        }),
+        expect.objectContaining({ evaluatorId: "eval-exact", status: "failed" }),
+      ]);
+    });
+
+    /** @scenario "An evaluator that does not read the trace is graded while the privacy policy cannot be resolved" */
+    it("grades an evaluator that does not read the trace without resolving the view", async () => {
+      const { deps, recorded, viewReads } = unresolvedDeps([conversationAttachment]);
+
+      await createGradeRunHandler(deps)(intent, attempt(1));
+
+      expect(viewReads).toEqual([]);
+      expect(recorded[0]?.evaluations).toEqual([
+        expect.objectContaining({ evaluatorId: "eval-exact", status: "passed" }),
+      ]);
     });
   });
 });

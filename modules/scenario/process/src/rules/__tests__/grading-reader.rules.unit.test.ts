@@ -114,14 +114,14 @@ describe("gradingReaderOf", () => {
     });
 
     /** @scenario "Grading a run whose reporter is not known reads its traces as the public" */
-    it("reads as the public when one message event of the run names none", () => {
+    it("reads as the public, partially reported, when one message event of the run names none", () => {
       expect(gradingReaderOf([snapshot(key), messageEnd()])).toEqual({
         kind: "public",
-        reason: "no reporter recorded",
+        reason: "partially reported",
       });
       expect(gradingReaderOf([snapshot(), messageEnd(key)])).toEqual({
         kind: "public",
-        reason: "no reporter recorded",
+        reason: "partially reported",
       });
     });
 
