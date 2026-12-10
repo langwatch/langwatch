@@ -137249,7 +137249,7 @@
                     "type": "string"
                   },
                   "parameters": {
-                    "description": "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
+                    "description": "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -138158,7 +138158,7 @@
                     "type": "string"
                   },
                   "parameters": {
-                    "description": "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
+                    "description": "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -140453,7 +140453,7 @@
                     "type": "string"
                   },
                   "parameters": {
-                    "description": "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
+                    "description": "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -143172,7 +143172,7 @@
                     ]
                   },
                   "parameters": {
-                    "description": "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name.",
+                    "description": "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"

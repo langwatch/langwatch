@@ -14768,7 +14768,7 @@ export interface operations {
                     };
                     /** @description Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call. */
                     idempotencyKey?: string;
-                    /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
+                    /** @description Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
                     parameters?: {
                         [key: string]: (string | number | boolean) | ({
                             [key: string]: components["schemas"]["JsonValue"];
@@ -15039,7 +15039,7 @@ export interface operations {
                 "application/json": {
                     /** @description Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call. */
                     idempotencyKey?: string;
-                    /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
+                    /** @description Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
                     parameters?: {
                         [key: string]: (string | number | boolean) | ({
                             [key: string]: components["schemas"]["JsonValue"];
@@ -15749,7 +15749,7 @@ export interface operations {
                     traceWaitTimeoutMs?: number | null;
                     /** @description Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call. */
                     idempotencyKey?: string;
-                    /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
+                    /** @description Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
                     parameters?: {
                         [key: string]: (string | number | boolean) | ({
                             [key: string]: components["schemas"]["JsonValue"];
@@ -16458,7 +16458,7 @@ export interface operations {
                     traceQuietPeriodMs?: number | null;
                     /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict, for every scenario in the run. Used only when the id names a test suite. */
                     traceWaitTimeoutMs?: number | null;
-                    /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name. */
+                    /** @description Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name. */
                     parameters?: {
                         [key: string]: (string | number | boolean) | ({
                             [key: string]: components["schemas"]["JsonValue"];

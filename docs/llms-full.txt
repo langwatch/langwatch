@@ -39,7 +39,7 @@ Auth fields typed in directly still work exactly as typed. A value with no `{{ s
 
 Code agents and workflow targets read the same `secrets.NAME` namespace.
 
-A value that is not a credential, for example a tenant or a fixture id, goes in a [run parameter](/agent-testing/run-parameters). A run parameter is read as `{{ params.NAME }}`. You can change it when the run starts, and it is recorded on the run.
+A value that is not a credential, for example a tenant or a customer id, goes in a [run parameter](/agent-testing/run-parameters). A run parameter is read as `{{ params.NAME }}`. You can change it when the run starts, and it is recorded on the run.
 
 Also check: [Secret parameters](/agent-testing/run-parameters#secret-parameters), for a credential that changes per run. You supply the value when the run starts, the target reads it as `{{ secrets.NAME }}`, and the run records the name without the value. A run value takes the place of a project secret of the same name, for that run only.
 
@@ -3773,7 +3773,7 @@ Running a test suite opens a confirmation dialog with one field per parameter, p
 
 <img
   src="/images/agent-testing/scenario-parameters-run-dialog.png"
-  alt="The test suite run confirmation dialog with a Parameters block, the fixture field prefilled from the scenario's default value"
+  alt="The test suite run confirmation dialog with a Parameters block, each field prefilled from the scenario's default value"
   width="100%"
 />
 
@@ -47701,7 +47701,7 @@ Both targets run with `account_tier=platinum`, and each one with its own `model`
 
 ### Pass values into a run
 
-Every run command accepts a repeatable `--param key=value`. A parameter is a constant value that the whole run shares: a fixture id, a tenant, a plan, a region.
+Every run command accepts a repeatable `--param key=value`. A parameter is a constant value that the whole run shares: a customer id, a tenant, a plan, a region.
 
 ```bash
 langwatch test-suite run <test-suite-id> --target http:<agent-id> --param account_tier=platinum --param region=eu-central
@@ -89159,7 +89159,7 @@ Give every property a default, or the run must supply a value for it. Keep the s
 
 valibot and arktype work the same way, and so does any other Standard Schema object that has a JSON Schema converter. `parameters` also takes a definition map for a project with no schema library (`{ model: { options: ["gpt-6-sol", "gpt-6-luna"], default: "gpt-6-luna" } }`), or a plain JSON Schema object.
 
-Declare a parameter for a value the tests must vary: a model, a plan, a tenant, a fixture id. `Literal` and `Enum` in Python, and `z.enum` in TypeScript, become a closed list that the run dialog offers as choices and the platform refuses a value outside of.
+Declare a parameter for a value the tests must vary: a model, a plan, a tenant, a customer id. `Literal` and `Enum` in Python, and `z.enum` in TypeScript, become a closed list that the run dialog offers as choices and the platform refuses a value outside of.
 
 ### Session, when the agent mints its own conversation id
 

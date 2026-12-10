@@ -61237,7 +61237,7 @@ type RunRunPlanJSONBody struct {
 	// Note One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
 	Note *string `json:"note,omitempty"`
 
-	// Parameters Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
+	// Parameters Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
 	Parameters *map[string]RunRunPlanJSONBody_Parameters_AdditionalProperties `json:"parameters,omitempty"`
 }
 
@@ -61633,7 +61633,7 @@ type RerunRunPlanJSONBody struct {
 	// Note One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
 	Note *string `json:"note,omitempty"`
 
-	// Parameters Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
+	// Parameters Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
 	Parameters *map[string]RerunRunPlanJSONBody_Parameters_AdditionalProperties `json:"parameters,omitempty"`
 }
 
@@ -64741,7 +64741,7 @@ type PostApiSuitesByIdRunJSONBody struct {
 	// Note One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
 	Note *string `json:"note,omitempty"`
 
-	// Parameters Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name.
+	// Parameters Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name.
 	Parameters *map[string]PostApiSuitesByIdRunJSONBody_Parameters_AdditionalProperties `json:"parameters,omitempty"`
 
 	// RepeatCount How many times each scenario and target pairing runs, between 1 and 5. Used only when the id names a test suite.
@@ -65233,7 +65233,7 @@ type RunTestSuiteJSONBody struct {
 	// Note One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
 	Note *string `json:"note,omitempty"`
 
-	// Parameters Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
+	// Parameters Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
 	Parameters *map[string]RunTestSuiteJSONBody_Parameters_AdditionalProperties `json:"parameters,omitempty"`
 
 	// RepeatCount How many times each scenario and target pairing runs. Between 1 and 5; defaults to 1.
