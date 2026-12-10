@@ -1,0 +1,497 @@
+/**
+ * The tools category hides a tool call's arguments and result on the tool-call span and wherever
+ * a copy of them rides along. @see modules/trace/specs/trace-viewer-protection.feature
+ */
+import type { CategoryVisibility, Protections, Span, Trace } from "@langwatch/trace-contract";
+import { describe, expect, it } from "vitest";
+
+import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
+import { protectSpans } from "../../../../rules/trace-read-mappers.rules.ts";
+import { applyTraceProtections } from "../trace-read-redaction.rules.ts";
+
+const TOOL_ARGUMENTS = { account: "savings account 4471" };
+const TOOL_RESULT = "The balance is 9120 euros.";
+const PLACEHOLDER = "[REDACTED] (visible to Admins)";
+
+function toolCallSpan(type: Span["type"] = "tool"): Span {
+  return {
+    span_id: "tool-span",
+    trace_id: "trace-1",
+    type,
+    name: "lookup_balance",
+    input: { type: "json", value: TOOL_ARGUMENTS },
+    output: { type: "text", value: TOOL_RESULT },
+    timestamps: { started_at: 1_000, finished_at: 2_000 },
+    error: { has_error: true, message: "upstream timeout", stacktrace: [] },
+    params: {
+      gen_ai: {
+        request: { model: "gpt-5" },
+        tool: {
+          name: "lookup_balance",
+          call: { arguments: JSON.stringify(TOOL_ARGUMENTS), result: TOOL_RESULT },
+        },
+      },
+    },
+  } as Span;
+}
+
+/** The model call after the tool ran, whose conversation quotes the tool's result. */
+function llmSpan(): Span {
+  return {
+    span_id: "llm-span",
+    trace_id: "trace-1",
+    type: "llm",
+    input: {
+      type: "chat_messages",
+      value: [
+        { role: "user", content: "What is my balance?" },
+        { role: "tool", content: TOOL_RESULT },
+      ],
+    },
+    output: { type: "chat_messages", value: [{ role: "assistant", content: "Here it is." }] },
+    timestamps: { started_at: 2_000, finished_at: 3_000 },
+  } as Span;
+}
+
+function trace(spans: Span[]): Trace {
+  return {
+    trace_id: "trace-1",
+    project_id: "project-1",
+    metadata: {},
+    input: { value: "What is my balance?" },
+    output: { value: TOOL_RESULT },
+    timestamps: { started_at: 1_000, inserted_at: 3_000, updated_at: 3_000 },
+    spans,
+  };
+}
+
+const visible: CategoryVisibility = { canSee: true, restrictVisibleTo: null };
+const hiddenFromDave: CategoryVisibility = { canSee: false, restrictVisibleTo: "Admins" };
+
+function protectionsFor({
+  input = visible,
+  output = visible,
+  tools = visible,
+}: Partial<Record<"input" | "output" | "tools", CategoryVisibility>>): Protections {
+  return {
+    canSeeCapturedInput: input.canSee,
+    canSeeCapturedOutput: output.canSee,
+    capturedInputVisibleTo: input.restrictVisibleTo,
+    capturedOutputVisibleTo: output.restrictVisibleTo,
+    contentCategories: { input, output, system: visible, tools },
+  };
+}
+
+function spanById(result: Trace, spanId: string): Span | undefined {
+  return result.spans?.find((span) => span.span_id === spanId);
+}
+
+describe("given dave can see input and output but not tool calls", () => {
+  const toolsHidden = protectionsFor({ tools: hiddenFromDave });
+
+  describe("when dave opens a trace with a tool span", () => {
+    /** @scenario "Hidden tool calls are redacted on the tool-call span" */
+    it("replaces the tool span's input and output with the audience placeholder", () => {
+      const tool = spanById(
+        applyTraceProtections(trace([toolCallSpan()]), toolsHidden),
+        "tool-span",
+      );
+
+      expect(tool?.input).toEqual({ type: "text", value: PLACEHOLDER });
+      expect(tool?.output).toEqual({ type: "text", value: PLACEHOLDER });
+    });
+
+    /** @scenario "Hidden tool calls are redacted on the tool-call span" */
+    it("replaces the argument and result attributes with the same placeholder", () => {
+      const tool = spanById(
+        applyTraceProtections(trace([toolCallSpan()]), toolsHidden),
+        "tool-span",
+      );
+      const call = (tool!.params as { gen_ai: { tool: { call: unknown } } }).gen_ai.tool.call;
+
+      expect(call).toEqual({ arguments: PLACEHOLDER, result: PLACEHOLDER });
+    });
+  });
+
+  describe("when the tool call is recorded on a span of another type", () => {
+    /** @scenario "Hidden tool calls are redacted on the tool-call span" */
+    it("still redacts the span's input and output", () => {
+      const tool = spanById(
+        applyTraceProtections(trace([toolCallSpan("span")]), toolsHidden),
+        "tool-span",
+      );
+
+      expect(tool?.input).toEqual({ type: "text", value: PLACEHOLDER });
+      expect(tool?.output).toEqual({ type: "text", value: PLACEHOLDER });
+    });
+  });
+
+  describe("when the trace output and a later model call quote the tool's result", () => {
+    /** @scenario "Hidden tool calls copied into another field are still scrubbed" */
+    it("scrubs the copies", () => {
+      const childToolSpan = { ...toolCallSpan(), parent_id: "llm-span" } as Span;
+      const result = applyTraceProtections(trace([childToolSpan, llmSpan()]), toolsHidden);
+
+      expect(result.output).toEqual({ value: "[REDACTED]" });
+      expect(spanById(result, "llm-span")?.input?.value).toEqual([
+        { role: "user", content: "What is my balance?" },
+        { role: "tool", content: PLACEHOLDER },
+      ]);
+    });
+  });
+
+  describe("when the spans are read through the span detail mappers", () => {
+    /** @scenario "Hidden tool calls copied into another field are still scrubbed" */
+    it("redacts the tool span and scrubs the copy on the model call", () => {
+      const [tool, llm] = protectSpans({
+        spans: [toolCallSpan(), llmSpan()],
+        protections: toolsHidden,
+        spanProtection: traceReadMapperPorts.spanProtection,
+      });
+
+      expect(tool?.input).toEqual({ type: "text", value: PLACEHOLDER });
+      expect(llm?.input?.value).toEqual([
+        { role: "user", content: "What is my balance?" },
+        { role: "tool", content: PLACEHOLDER },
+      ]);
+    });
+  });
+});
+
+describe("given dave can see input, output and tool calls", () => {
+  describe("when dave opens a trace with a tool span", () => {
+    /** @scenario "Visible tool calls are left as captured" */
+    it("leaves the tool span's input, output and the trace output as captured", () => {
+      const result = applyTraceProtections(trace([toolCallSpan()]), protectionsFor({}));
+      const tool = spanById(result, "tool-span");
+
+      expect(tool?.input).toEqual({ type: "json", value: TOOL_ARGUMENTS });
+      expect(tool?.output).toEqual({ type: "text", value: TOOL_RESULT });
+      expect(result.output).toEqual({ value: TOOL_RESULT });
+    });
+  });
+});
+
+describe("given dave can see tool calls but not one side of a span", () => {
+  describe("when only the input is hidden", () => {
+    /** @scenario "Input or output stays hidden on its own while tool calls are visible" */
+    it("redacts the tool span's input and keeps its output", () => {
+      const result = applyTraceProtections(
+        trace([toolCallSpan()]),
+        protectionsFor({ input: hiddenFromDave }),
+      );
+      const tool = spanById(result, "tool-span");
+
+      expect(tool?.input).toEqual({ type: "text", value: "[REDACTED]" });
+      expect(tool?.output).toEqual({ type: "text", value: TOOL_RESULT });
+    });
+  });
+
+  describe("when only the output is hidden", () => {
+    /** @scenario "Input or output stays hidden on its own while tool calls are visible" */
+    it("redacts the tool span's output and keeps its input", () => {
+      const result = applyTraceProtections(
+        trace([toolCallSpan()]),
+        protectionsFor({ output: hiddenFromDave }),
+      );
+      const tool = spanById(result, "tool-span");
+
+      expect(tool?.input).toEqual({ type: "json", value: TOOL_ARGUMENTS });
+      expect(tool?.output).toEqual({ type: "text", value: "[REDACTED]" });
+    });
+  });
+});
+
+describe("given dave cannot see tool calls on a tool span", () => {
+  describe("when dave opens the span", () => {
+    /** @scenario "Hidden tool calls are redacted on the tool-call span" */
+    it("keeps the span's name, timings, status and model visible", () => {
+      const tool = spanById(
+        applyTraceProtections(trace([toolCallSpan()]), protectionsFor({ tools: hiddenFromDave })),
+        "tool-span",
+      );
+      const genAi = (tool!.params as { gen_ai: { request: unknown; tool: { name: unknown } } })
+        .gen_ai;
+
+      expect(tool?.name).toBe("lookup_balance");
+      expect(tool?.timestamps).toEqual({ started_at: 1_000, finished_at: 2_000 });
+      expect(tool?.error).toEqual({ has_error: true, message: "upstream timeout", stacktrace: [] });
+      expect(genAi.request).toEqual({ model: "gpt-5" });
+      expect(genAi.tool.name).toBe("lookup_balance");
+    });
+  });
+});
+
+const ASSISTANT_TOOL_CALL = {
+  role: "assistant",
+  content: "Let me check that.",
+  tool_calls: [
+    {
+      id: "call_1",
+      type: "function",
+      function: { name: "lookup_balance", arguments: JSON.stringify({ account: 4471 }) },
+    },
+  ],
+};
+const TOOL_REPLY = { role: "tool", tool_call_id: "call_1", content: "9120" };
+const USER_QUESTION = { role: "user", content: "What is my balance?" };
+
+/** A model call with no tool span beside it: the tool turns live only in its conversation. */
+function llmSpanWithToolTurns(): Span {
+  const input = [USER_QUESTION, ASSISTANT_TOOL_CALL, TOOL_REPLY];
+  const output = [
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: "Checking." },
+        { type: "tool-call", toolName: "lookup_balance", toolCallId: "call_2", input: { id: 7 } },
+      ],
+    },
+  ];
+
+  return {
+    span_id: "llm-span",
+    trace_id: "trace-1",
+    type: "llm",
+    input: { type: "chat_messages", value: input },
+    output: { type: "chat_messages", value: output },
+    timestamps: { started_at: 2_000, finished_at: 3_000 },
+    params: { langwatch: { input: JSON.stringify(input) } },
+  } as Span;
+}
+
+const HIDDEN_ASSISTANT_TOOL_CALL = {
+  ...ASSISTANT_TOOL_CALL,
+  tool_calls: [
+    {
+      id: "call_1",
+      type: "function",
+      function: { name: "lookup_balance", arguments: PLACEHOLDER },
+    },
+  ],
+};
+const HIDDEN_TOOL_REPLY = { ...TOOL_REPLY, content: PLACEHOLDER };
+
+describe("given dave cannot see tool calls inside a model call's conversation", () => {
+  const toolsHidden = protectionsFor({ tools: hiddenFromDave });
+
+  describe("when dave opens the trace", () => {
+    /** @scenario "Hidden tool calls inside model messages are redacted" */
+    it("hides tool-call arguments and tool results, keeping the rest of each message", () => {
+      const llm = spanById(
+        applyTraceProtections(trace([llmSpanWithToolTurns()]), toolsHidden),
+        "llm-span",
+      );
+
+      expect(llm?.input?.value).toEqual([
+        USER_QUESTION,
+        HIDDEN_ASSISTANT_TOOL_CALL,
+        HIDDEN_TOOL_REPLY,
+      ]);
+    });
+
+    /** @scenario "Hidden tool calls inside model messages are redacted" */
+    it("hides the input of a tool-call content part", () => {
+      const llm = spanById(
+        applyTraceProtections(trace([llmSpanWithToolTurns()]), toolsHidden),
+        "llm-span",
+      );
+
+      expect(llm?.output?.value).toEqual([
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "Checking." },
+            {
+              type: "tool-call",
+              toolName: "lookup_balance",
+              toolCallId: "call_2",
+              input: PLACEHOLDER,
+            },
+          ],
+        },
+      ]);
+    });
+
+    /** @scenario "Hidden tool calls inside model messages are redacted" */
+    it("hides the tool turns in the attribute that carries the conversation", () => {
+      const llm = spanById(
+        applyTraceProtections(trace([llmSpanWithToolTurns()]), toolsHidden),
+        "llm-span",
+      );
+      const carried = (llm!.params as { langwatch: { input: string } }).langwatch.input;
+
+      expect(JSON.parse(carried)).toEqual([
+        USER_QUESTION,
+        HIDDEN_ASSISTANT_TOOL_CALL,
+        HIDDEN_TOOL_REPLY,
+      ]);
+    });
+  });
+
+  describe("when the spans are read through the span detail mappers", () => {
+    /** @scenario "Hidden tool calls inside model messages are redacted" */
+    it("hides the same tool turns", () => {
+      const [llm] = protectSpans({
+        spans: [llmSpanWithToolTurns()],
+        protections: toolsHidden,
+        spanProtection: traceReadMapperPorts.spanProtection,
+      });
+
+      expect(llm?.input?.value).toEqual([
+        USER_QUESTION,
+        HIDDEN_ASSISTANT_TOOL_CALL,
+        HIDDEN_TOOL_REPLY,
+      ]);
+    });
+  });
+});
+
+describe("given dave can see tool calls inside a model call's conversation", () => {
+  describe("when dave opens the trace", () => {
+    /** @scenario "Visible tool calls are left as captured" */
+    it("leaves the conversation as captured", () => {
+      const llm = spanById(
+        applyTraceProtections(trace([llmSpanWithToolTurns()]), protectionsFor({})),
+        "llm-span",
+      );
+
+      expect(llm?.input?.value).toEqual([USER_QUESTION, ASSISTANT_TOOL_CALL, TOOL_REPLY]);
+    });
+  });
+});
+
+/** A model call whose conversation carries tool turns in other providers' shapes. */
+function llmSpanWithProviderToolTurns(): Span {
+  return {
+    span_id: "llm-span",
+    trace_id: "trace-1",
+    type: "llm",
+    input: {
+      type: "chat_messages",
+      value: [
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "Checking." },
+            { type: "tool_use", id: "tu_1", name: "lookup_balance", input: { account: 4471 } },
+          ],
+        },
+        {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: "tu_1", content: "9120" }],
+        },
+        {
+          role: "model",
+          parts: [
+            { functionCall: { name: "lookup_balance", args: { account: 4471 } } },
+            { functionResponse: { name: "lookup_balance", response: { balance: 9120 } } },
+          ],
+        },
+        {
+          role: "assistant",
+          tool_calls: [{ id: "call_9", custom: { input: "4471" }, raw: "4471" }],
+        },
+      ],
+    },
+    timestamps: { started_at: 2_000, finished_at: 3_000 },
+  } as Span;
+}
+
+describe("given dave cannot see tool calls recorded in other providers' shapes", () => {
+  describe("when dave opens the trace", () => {
+    /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+    it("hides every argument and result field, keeping only names and ids", () => {
+      const llm = spanById(
+        applyTraceProtections(
+          trace([llmSpanWithProviderToolTurns()]),
+          protectionsFor({ tools: hiddenFromDave }),
+        ),
+        "llm-span",
+      );
+
+      expect(llm?.input?.value).toEqual([
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "Checking." },
+            { type: "tool_use", id: "tu_1", name: "lookup_balance", input: PLACEHOLDER },
+          ],
+        },
+        {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: "tu_1", content: PLACEHOLDER }],
+        },
+        {
+          role: "model",
+          parts: [
+            { functionCall: { name: "lookup_balance", args: PLACEHOLDER } },
+            { functionResponse: { name: "lookup_balance", response: PLACEHOLDER } },
+          ],
+        },
+        {
+          role: "assistant",
+          tool_calls: [{ id: "call_9", custom: PLACEHOLDER, raw: PLACEHOLDER }],
+        },
+      ]);
+    });
+  });
+});
+
+describe("given dave cannot see tool calls and a tool argument is a common word", () => {
+  describe("when a user message elsewhere mentions the same word", () => {
+    /** @scenario "Hidden tool calls copied into another field are still scrubbed" */
+    it("keeps the user message and still hides the tool span", () => {
+      const tool = { ...toolCallSpan(), input: { type: "json", value: { city: "Paris" } } } as Span;
+      const llm = {
+        ...llmSpan(),
+        input: {
+          type: "chat_messages",
+          value: [{ role: "user", content: "What is the weather in Paris?" }],
+        },
+      } as Span;
+      const result = applyTraceProtections(
+        trace([tool, llm]),
+        protectionsFor({ tools: hiddenFromDave }),
+      );
+
+      expect(spanById(result, "llm-span")?.input?.value).toEqual([
+        { role: "user", content: "What is the weather in Paris?" },
+      ]);
+      expect(spanById(result, "tool-span")?.input).toEqual({ type: "text", value: PLACEHOLDER });
+    });
+  });
+});
+
+describe("given dave cannot see tool calls on a trace whose root span is a tool call", () => {
+  describe("when dave opens the trace", () => {
+    /** @scenario "A trace whose root is a tool call hides its input and output" */
+    it("hides the trace input and output with the audience placeholder", () => {
+      const result = applyTraceProtections(
+        { ...trace([toolCallSpan()]), input: { value: "lookup 4471" }, output: { value: "9120" } },
+        protectionsFor({ tools: hiddenFromDave }),
+      );
+
+      expect(result.input).toEqual({ value: PLACEHOLDER });
+      expect(result.output).toEqual({ value: PLACEHOLDER });
+    });
+  });
+});
+
+describe("given dave cannot see tool calls and a tool turn's role is capitalised", () => {
+  describe("when dave opens the trace", () => {
+    /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+    it("still hides the tool result", () => {
+      // wrong-typed input: a capitalised role the message schema does not list
+      const llm = {
+        ...llmSpan(),
+        input: { type: "chat_messages", value: [{ role: "Tool", content: "9120 left" }] },
+      } as unknown as Span;
+      const result = applyTraceProtections(trace([llm]), protectionsFor({ tools: hiddenFromDave }));
+
+      expect(spanById(result, "llm-span")?.input?.value).toEqual([
+        { role: "Tool", content: PLACEHOLDER },
+      ]);
+    });
+  });
+});

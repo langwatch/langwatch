@@ -135,7 +135,7 @@ export type LangWatchQLQueryResult = z.infer<typeof langWatchQLQueryResultSchema
  * published beside `cost:view` so a reader of main's schema keeps its meaning.
  */
 const langWatchQLGateSchemaDefinition = z.union([
-  z.enum(["input", "output", "costs"]),
+  z.enum(["input", "output", "tools", "costs"]),
   authzPermissionSchema,
 ]);
 export interface LangWatchQLGateSchema extends Named<typeof langWatchQLGateSchemaDefinition> {}
@@ -276,7 +276,14 @@ export type LangWatchQLProtections = Readonly<{
   canSeeCosts?: boolean | null;
   canSeeCapturedInput?: boolean | null;
   canSeeCapturedOutput?: boolean | null;
+  /** Per data-privacy category beyond input and output; an absent category reads as hidden. */
+  contentCategories?: LangWatchQLContentCategories | null;
   catalogue: LangWatchQLCatalogueAccess;
+}>;
+
+/** Whether the caller may see the tool calls (arguments and results) a project captured. */
+export type LangWatchQLContentCategories = Readonly<{
+  tools?: Readonly<{ canSee: boolean }> | null;
 }>;
 
 /**

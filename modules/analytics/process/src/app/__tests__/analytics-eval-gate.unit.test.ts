@@ -108,6 +108,7 @@ describe("AnalyticsModule.describeLangWatchQLSchema", () => {
           catalogue: EVERY_CATALOGUE_PERMISSION,
           canSeeCapturedInput: true,
           canSeeCapturedOutput: true,
+          contentCategories: { tools: { canSee: true } },
         },
       });
 

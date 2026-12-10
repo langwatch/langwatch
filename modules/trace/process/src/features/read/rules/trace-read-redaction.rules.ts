@@ -18,8 +18,11 @@ import { z } from "zod";
 
 import {
   createAttributeRedactor,
+  hiddenCategoryAudience,
   hiddenContentCategoryRules,
+  redactedPlaceholder,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
+import { hideToolTurns } from "./trace-tool-turn-redaction.rules.ts";
 import { redactSpanContent, redactTraceContent } from "./trace-visibility-teaser.rules.ts";
 
 // Stable display order for the content categories a drop policy can strip, so
@@ -27,20 +30,28 @@ import { redactSpanContent, redactTraceContent } from "./trace-visibility-teaser
 const DROP_CATEGORY_ORDER = ["input", "output", "system", "tools"];
 
 /**
- * Reads the drop marker `stripOtlpSpanContent` stamps on a span under a `drop` privacy policy,
- * listing the content categories it removed. The span mapper unflattens dotted keys, so
- * `langwatch.privacy.dropped` arrives at the matching nested path inside `span.params`.
+ * The value at a dotted attribute key inside `span.params`: the span mapper unflattens dotted
+ * keys, so `a.b.c` arrives at the matching nested path.
  */
-function readSpanDropMarker(span: Span): string[] {
+function readParam(span: Span, dottedKey: string): unknown {
   let node: unknown = span.params;
-  for (const key of PRIVACY_DROPPED_MARKER_ATTR.split(".")) {
+  for (const key of dottedKey.split(".")) {
     if (typeof node !== "object" || node === null) {
-      return [];
+      return undefined;
     }
 
     node = (node as Record<string, unknown>)[key];
   }
 
+  return node;
+}
+
+/**
+ * Reads the drop marker `stripOtlpSpanContent` stamps on a span under a `drop` privacy policy,
+ * listing the content categories it removed.
+ */
+function readSpanDropMarker(span: Span): string[] {
+  const node = readParam(span, PRIVACY_DROPPED_MARKER_ATTR);
   if (typeof node !== "string") {
     return [];
   }
@@ -304,43 +315,147 @@ export const extractRedactionsFromAllSpanOutputs = (spans: Span[]): string[] => 
   return spans.flatMap((span) => extractRedactionsForObject(span.output?.value));
 };
 
+/**
+ * A span whose input and output are a tool call's arguments and result: a `tool` span, or one
+ * carrying a tool-call attribute its input or output is read from.
+ */
+export function isToolCallSpan(span: Span): boolean {
+  return (
+    span.type === "tool" ||
+    CONTENT_KEY_CATALOG.tools.some((key) => readParam(span, key) !== undefined)
+  );
+}
+
+/**
+ * Extracts redaction strings from the arguments and results of every tool-call span.
+ * @param spans - Array of spans to extract tool-call redactions from
+ * @returns Array of strings that should be redacted
+ */
+export const extractRedactionsFromAllToolCalls = (spans: Span[]): string[] =>
+  spans
+    .filter(isToolCallSpan)
+    .flatMap((span) => [
+      ...extractRedactionsForObject(span.input?.value),
+      ...extractRedactionsForObject(span.output?.value),
+    ])
+    .filter((value) => value.length >= MIN_TOOL_CALL_SCRUB_LENGTH);
+
+/**
+ * Tool arguments are often single words (`{ city: "Paris" }`); scrubbing those everywhere would
+ * blank unrelated prose, so only distinctive strings are scrubbed. Tool turns themselves are
+ * hidden structurally by {@link hideToolTurns}.
+ */
+const MIN_TOOL_CALL_SCRUB_LENGTH = 8;
+
+type CategoryAudience = ReturnType<typeof hiddenCategoryAudience>;
+
+const HIDDEN_FROM_NO_ONE: CategoryAudience = { hidden: false };
+
+/** A value with its conversations' tool turns hidden, when the tools category is hidden. */
+function withToolTurnsHidden<T>(value: T, toolsAudience: CategoryAudience): T {
+  if (!toolsAudience.hidden) {
+    return value;
+  }
+
+  return hideToolTurns(value, redactedPlaceholder(toolsAudience.visibleTo)) as T;
+}
+
+/**
+ * One side of a span's captured content as the viewer may read it: hidden by its own category,
+ * hidden whole on a tool-call span or turn by turn elsewhere while the tools category is hidden,
+ * and scrubbed of content hidden elsewhere.
+ */
+function protectSpanIo({
+  io,
+  canSee,
+  toolSpanAudience,
+  toolsAudience,
+  redactions,
+}: {
+  io: LegacySpanInputOutput;
+  canSee: boolean | null | undefined;
+  toolSpanAudience: CategoryAudience;
+  toolsAudience: CategoryAudience;
+  redactions: Set<string>;
+}): LegacySpanInputOutput {
+  if (canSee !== true) {
+    return { type: "text", value: "[REDACTED]" };
+  }
+  if (toolSpanAudience.hidden) {
+    return { type: "text", value: redactedPlaceholder(toolSpanAudience.visibleTo) };
+  }
+  const value = withToolTurnsHidden(redactObject(io.value, redactions), toolsAudience);
+
+  return { ...io, value } as LegacySpanInputOutput;
+}
+
+/**
+ * On a tool-call span hidden by the tools category, the input and output content keys too: there
+ * they carry the call's arguments and result. Name, timings, status and model keys stay visible.
+ */
+function toolCallSpanContentRules(
+  toolSpanAudience: CategoryAudience,
+): { pattern: string; visibleTo: string }[] {
+  if (!toolSpanAudience.hidden) {
+    return [];
+  }
+
+  return [...CONTENT_KEY_CATALOG.input, ...CONTENT_KEY_CATALOG.output].map((pattern) => ({
+    pattern,
+    visibleTo: toolSpanAudience.visibleTo,
+  }));
+}
+
+/** A trace whose root span is a tool call shows that call's arguments and result as its own. */
+function isRootToolCall(trace: Pick<Trace, "spans">): boolean {
+  return (trace.spans ?? []).some((span) => !span.parent_id && isToolCallSpan(span));
+}
+
+/**
+ * Which of a trace's spans are tool calls, for redacting a correction to them; unknown when the
+ * trace was read without its spans, so the caller fails closed.
+ */
+export function traceToolCallFacts(
+  trace: Pick<Trace, "spans">,
+):
+  | { kind: "unknown" }
+  | { kind: "known"; toolSpanIds: ReadonlySet<string>; rootIsToolCall: boolean } {
+  if (!trace.spans?.length) return { kind: "unknown" };
+
+  return {
+    kind: "known",
+    toolSpanIds: new Set(trace.spans.filter(isToolCallSpan).map((span) => span.span_id)),
+    rootIsToolCall: isRootToolCall(trace),
+  };
+}
+
 // Static arrow property — see redactObject above for why.
 export const applySpanProtections = (
   span: Span,
   protections: Protections,
   redactions: Set<string>,
 ): Span => {
-  let transformedInput: LegacySpanInputOutput | null | undefined = span.input;
-  let transformedOutput: LegacySpanInputOutput | null | undefined = span.output;
+  const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
+  const toolSpanAudience = isToolCallSpan(span) ? toolsAudience : HIDDEN_FROM_NO_ONE;
+  const transformedInput = !span.input
+    ? span.input
+    : protectSpanIo({
+        io: span.input,
+        canSee: protections.canSeeCapturedInput,
+        toolSpanAudience,
+        toolsAudience,
+        redactions,
+      });
+  const transformedOutput = !span.output
+    ? span.output
+    : protectSpanIo({
+        io: span.output,
+        canSee: protections.canSeeCapturedOutput,
+        toolSpanAudience,
+        toolsAudience,
+        redactions,
+      });
   let transformedMetrics: SpanMetrics | null | undefined = span.metrics;
-
-  // Redact input if not allowed to see
-  if (span.input) {
-    if (protections.canSeeCapturedInput !== true) {
-      transformedInput = { type: "text", value: "[REDACTED]" };
-    } else {
-      // Create a new object with redacted value
-      const redactedValue = redactObject(span.input.value, redactions);
-      transformedInput = {
-        ...span.input,
-        value: redactedValue,
-      } as LegacySpanInputOutput;
-    }
-  }
-
-  // Redact output if not allowed to see
-  if (span.output) {
-    if (protections.canSeeCapturedOutput !== true) {
-      transformedOutput = { type: "text", value: "[REDACTED]" };
-    } else {
-      // Create a new object with redacted value
-      const redactedValue = redactObject(span.output.value, redactions);
-      transformedOutput = {
-        ...span.output,
-        value: redactedValue,
-      } as LegacySpanInputOutput;
-    }
-  }
 
   // Redact cost if not allowed to see
   if (span.metrics) {
@@ -359,8 +474,14 @@ export const applySpanProtections = (
     hidden: [
       ...(protections.hiddenAttributes ?? []),
       ...hiddenContentCategoryRules({ protections, contentKeyCatalog: CONTENT_KEY_CATALOG }),
+      ...toolCallSpanContentRules(toolSpanAudience),
     ],
-  })(redactObject(span.params as Record<string, unknown> | null | undefined, redactions));
+  })(
+    withToolTurnsHidden(
+      redactObject(span.params as Record<string, unknown> | null | undefined, redactions),
+      toolsAudience,
+    ),
+  );
 
   const transformed = {
     ...span,
@@ -504,6 +625,12 @@ function collectTraceRedactions(trace: Trace, protections: Protections): Set<str
     }
   }
 
+  if (hiddenCategoryAudience({ protections, category: "tools" }).hidden) {
+    for (const value of extractRedactionsFromAllToolCalls(trace.spans)) {
+      redactions.add(value);
+    }
+  }
+
   return redactions;
 }
 
@@ -513,13 +640,22 @@ function protectedContent(
   protections: Protections,
   redactions: Set<string>,
 ): Pick<Trace, "input" | "output"> {
+  const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
+  if (toolsAudience.hidden && isRootToolCall(trace)) {
+    const value = redactedPlaceholder(toolsAudience.visibleTo);
+    return {
+      input: trace.input && (protections.canSeeCapturedInput === true ? { value } : void 0),
+      output: trace.output && (protections.canSeeCapturedOutput === true ? { value } : void 0),
+    };
+  }
+  const visible = <T>(value: T): T =>
+    withToolTurnsHidden(redactObject(value, redactions), toolsAudience);
+
   return {
     input:
-      trace.input &&
-      (protections.canSeeCapturedInput === true ? redactObject(trace.input, redactions) : void 0),
+      trace.input && (protections.canSeeCapturedInput === true ? visible(trace.input) : void 0),
     output:
-      trace.output &&
-      (protections.canSeeCapturedOutput === true ? redactObject(trace.output, redactions) : void 0),
+      trace.output && (protections.canSeeCapturedOutput === true ? visible(trace.output) : void 0),
   };
 }
 

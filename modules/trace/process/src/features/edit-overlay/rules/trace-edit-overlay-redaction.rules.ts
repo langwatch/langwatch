@@ -11,7 +11,25 @@ import {
   traceAttributeKeyForMetadata,
 } from "@langwatch/trace-contract";
 
-import { createAttributeRedactor } from "../../../rules/trace-attribute-redaction.rules.ts";
+import {
+  createAttributeRedactor,
+  hiddenCategoryAudience,
+  redactedPlaceholder,
+} from "../../../rules/trace-attribute-redaction.rules.ts";
+import { hideToolTurns } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
+
+/**
+ * Which spans of the trace are tool calls, when the caller has the trace's spans. Without them a
+ * hidden tools category treats every corrected span and the trace itself as a tool call.
+ */
+export type TraceToolCallFacts =
+  | Readonly<{ kind: "unknown" }>
+  | Readonly<{ kind: "known"; toolSpanIds: ReadonlySet<string>; rootIsToolCall: boolean }>;
+
+/** How a hidden tools category narrows one span's or the trace's corrected content. */
+type ToolTurnView = Readonly<{ isToolCall: boolean; hide: <T>(value: T) => T }>;
+
+const TOOLS_VISIBLE: ToolTurnView = { isToolCall: false, hide: (value) => value };
 
 /**
  * The content category each editable span field belongs to. `params` rides
@@ -56,11 +74,13 @@ function readableFieldValue({
   spanPatch,
   isDeniedByCategory,
   hiddenAttributes,
+  tools,
 }: {
   field: TraceEditSpanField;
   spanPatch: TraceEditSpanPatch;
   isDeniedByCategory: IsDeniedByCategory;
   hiddenAttributes: Protections["hiddenAttributes"];
+  tools: ToolTurnView;
 }): unknown {
   const value = spanPatch[field];
   if (value === undefined) {
@@ -68,15 +88,15 @@ function readableFieldValue({
   }
 
   const category = SPAN_FIELD_CONTENT_CATEGORY[field];
-  if (category !== null && isDeniedByCategory[category]) {
+  if (category !== null && (isDeniedByCategory[category] || tools.isToolCall)) {
     return void 0;
   }
 
   if (field === "params") {
-    return createAttributeRedactor({ hidden: hiddenAttributes })(spanPatch.params);
+    return tools.hide(createAttributeRedactor({ hidden: hiddenAttributes })(spanPatch.params));
   }
 
-  return value;
+  return category === null ? value : tools.hide(value);
 }
 
 /** The span edits this viewer may read, or null when none of them survive. */
@@ -84,10 +104,12 @@ function deriveRedactedSpanPatch({
   spanPatch,
   isDeniedByCategory,
   hiddenAttributes,
+  tools,
 }: {
   spanPatch: TraceEditSpanPatch;
   isDeniedByCategory: IsDeniedByCategory;
   hiddenAttributes: Protections["hiddenAttributes"];
+  tools: ToolTurnView;
 }): TraceEditSpanPatch | null {
   const draft: Record<string, unknown> = { spanId: spanPatch.spanId };
   let carriesEdit = false;
@@ -99,8 +121,9 @@ function deriveRedactedSpanPatch({
       spanPatch,
       isDeniedByCategory,
       hiddenAttributes,
+      tools,
     });
-    changed ||= value !== spanPatch[field];
+    changed ||= !isSameValue(value, spanPatch[field]);
     if (value === undefined) {
       continue;
     }
@@ -179,11 +202,13 @@ function readableTraceFieldValue({
   traceEdits,
   isDeniedByCategory,
   hiddenAttributes,
+  tools,
 }: {
   field: TraceEditTraceField;
   traceEdits: NonNullable<TraceEditOverlayPatch["trace"]>;
   isDeniedByCategory: IsDeniedByCategory;
   hiddenAttributes: Protections["hiddenAttributes"];
+  tools: ToolTurnView;
 }): unknown {
   const value = traceEdits[field];
   if (value === undefined) {
@@ -191,6 +216,9 @@ function readableTraceFieldValue({
   }
 
   if (isDeniedByCategory[TRACE_FIELD_CONTENT_CATEGORY[field]]) {
+    return void 0;
+  }
+  if (field !== "metadata" && tools.isToolCall) {
     return void 0;
   }
 
@@ -201,7 +229,12 @@ function readableTraceFieldValue({
     });
   }
 
-  return value;
+  return tools.hide(value);
+}
+
+/** A redacted field equals the captured one when nothing in it was hidden. */
+function isSameValue(next: unknown, previous: unknown): boolean {
+  return next === previous || JSON.stringify(next) === JSON.stringify(previous);
 }
 
 /**
@@ -211,10 +244,12 @@ function redactTraceEdits({
   traceEdits,
   isDeniedByCategory,
   hiddenAttributes,
+  tools,
 }: {
   traceEdits: TraceEditOverlayPatch["trace"];
   isDeniedByCategory: IsDeniedByCategory;
   hiddenAttributes: Protections["hiddenAttributes"];
+  tools: ToolTurnView;
 }): { value: TraceEditOverlayPatch["trace"]; isChanged: boolean } {
   if (!traceEdits) {
     return { value: traceEdits, isChanged: false };
@@ -230,8 +265,9 @@ function redactTraceEdits({
       traceEdits,
       isDeniedByCategory,
       hiddenAttributes,
+      tools,
     });
-    isChanged ||= value !== traceEdits[field];
+    isChanged ||= !isSameValue(value, traceEdits[field]);
     if (value === undefined) {
       continue;
     }
@@ -260,21 +296,25 @@ export function redactPatchForViewer({
   patch,
   protections,
   isWindowRedacted,
+  toolCalls,
 }: {
   patch: TraceEditOverlayPatch;
   protections: Protections;
   isWindowRedacted?: boolean;
+  toolCalls?: TraceToolCallFacts;
 }): TraceEditOverlayPatch {
   const isDeniedByCategory = deniedCategoriesFor({
     protections,
     isWindowRedacted,
   });
   const hiddenAttributes = isDeniedByCategory.input ? void 0 : protections.hiddenAttributes;
+  const toolsFor = toolTurnViewFor({ protections, toolCalls });
 
   const traceEdits = redactTraceEdits({
     traceEdits: patch.trace,
     isDeniedByCategory,
     hiddenAttributes,
+    tools: toolsFor({ isToolCall: toolCalls?.kind === "known" && toolCalls.rootIsToolCall }),
   });
   let isChanged = traceEdits.isChanged;
 
@@ -284,6 +324,11 @@ export function redactPatchForViewer({
       spanPatch,
       isDeniedByCategory,
       hiddenAttributes,
+      tools: toolsFor({
+        isToolCall:
+          spanPatch.type === "tool" ||
+          (toolCalls?.kind === "known" && toolCalls.toolSpanIds.has(spanPatch.spanId)),
+      }),
     });
     if (redacted !== spanPatch) {
       isChanged = true;
@@ -308,4 +353,28 @@ export function redactPatchForViewer({
   }
 
   return next;
+}
+
+/**
+ * The tools view for one span or the trace: hidden whole when it is a tool call, or when the
+ * caller could not say (fail-closed); otherwise its conversations' tool turns hidden.
+ */
+function toolTurnViewFor({
+  protections,
+  toolCalls,
+}: {
+  protections: Protections;
+  toolCalls: TraceToolCallFacts | undefined;
+}): (fact: { isToolCall: boolean }) => ToolTurnView {
+  const audience = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!audience.hidden) return () => TOOLS_VISIBLE;
+  const placeholder = redactedPlaceholder(audience.visibleTo);
+  const hide = <T>(value: T): T => {
+    const hidden = hideToolTurns(value, placeholder) as T;
+    return isSameValue(hidden, value) ? value : hidden;
+  };
+
+  const spansKnown = toolCalls?.kind === "known";
+
+  return ({ isToolCall }) => ({ isToolCall: !spansKnown || isToolCall === true, hide });
 }

@@ -397,6 +397,7 @@ import { TraceQueryEvaluationService } from "../features/query/services/trace-qu
 import { TraceQueryFieldsService } from "../features/query/services/trace-query-fields.service.ts";
 import { TraceQueryTranslationService } from "../features/query/services/trace-query-translation.service.ts";
 import { TraceSearchRouterService } from "../features/query/services/trace-search-router.service.ts";
+import { traceToolCallFacts } from "../features/read/rules/trace-read-redaction.rules.ts";
 import {
   TraceBraidDetailService,
   type TraceBraidDirectory,
@@ -466,6 +467,7 @@ import {
 import type { TraceUsageCountRepository } from "../repositories/trace-usage-count.repository.ts";
 import type { TraceRepositories } from "../repositories/trace.repositories.ts";
 import { gateEvaluationContent } from "../rules/evaluation-content-gate.rules.ts";
+import { hiddenCategoryAudience } from "../rules/trace-attribute-redaction.rules.ts";
 import { mapTraceEvaluationsToLegacyEvaluations } from "../rules/trace-evaluation-mapping.rules.ts";
 import {
   andFilterConditions,
@@ -2608,7 +2610,17 @@ export class TraceModule implements TraceApi, CollectorApp {
       traceId: input.traceId,
       visibilityCutoffMs: protections.visibilityCutoffMs,
     });
-    return { protections, isWindowRedacted };
+    // Which spans are tool calls matters only while tool calls are hidden from this viewer.
+    const toolCalls = hiddenCategoryAudience({ protections, category: "tools" }).hidden
+      ? traceToolCallFacts({
+          spans: await this.readOrderedSpansForTrace({
+            projectId: input.projectId,
+            traceId: input.traceId,
+            protections,
+          }),
+        })
+      : void 0;
+    return { protections, isWindowRedacted, toolCalls };
   }
 
   async readTraceEditOverlayForViewer(input: {

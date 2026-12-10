@@ -244,10 +244,10 @@ Rule: A Grok turn reads back in the Trace Explorer
     Then it holds a tool entry "read_file" with that input and output
 
   @unit
-  Scenario: A Grok tool run's output is withheld behind the output gate
+  Scenario: A Grok tool run's input and output are withheld behind the tools gate
     Given a Grok tool_result record carrying tool_input and tool_output
     When the project withholds tool content
-    Then tool_output is withheld as output and tool_input as input
+    Then tool_input and tool_output are both withheld as tool-call content
 
   @unit
   Scenario: An allowed Grok tool call is not shown as rejected

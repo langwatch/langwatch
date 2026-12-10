@@ -96,6 +96,17 @@ function inputRestrictedToProjectOwner(): dataPrivacyContractModule.ResolvedData
   };
 }
 
+/** Only tool calls restricted, to admins; input and output as the platform default. */
+function toolsRestrictedToAdmins(): dataPrivacyContractModule.ResolvedDataPrivacy {
+  return {
+    ...PLATFORM_DEFAULT_DATA_PRIVACY,
+    categories: {
+      ...PLATFORM_DEFAULT_DATA_PRIVACY.categories,
+      tools: { disposition: "restrict", audience: { ...EMPTY_AUDIENCE, admins: true } },
+    },
+  };
+}
+
 /** Grants every check and records who and where each membership question named. */
 function tokenPermissionChecks() {
   const permissionChecks: { userId: string; permission: string; projectId: string | undefined }[] =
@@ -201,6 +212,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedInput: true,
         canSeeCapturedOutput: true,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        contentCategories: { tools: { canSee: true } },
       });
     });
   });
@@ -256,6 +268,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: NO_CATALOGUE_PERMISSION,
+        contentCategories: { tools: { canSee: false } },
       });
     });
 
@@ -533,6 +546,43 @@ describe("given a content audience that names a group", () => {
   });
 });
 
+describe("given a policy that restricts only the tools content category", () => {
+  /** @scenario "Tool-call content is gated by the tools category, not by input" */
+  it("hides tool calls from a member outside the audience while showing input and output", async () => {
+    const { dataPrivacy } = dataPrivacyResolving(async () => toolsRestrictedToAdmins());
+    const { authz } = authzGranting({
+      grants: ({ permission }) => builtinRoleGrants({ role: "member", permission }),
+    });
+
+    const resolved = await serviceOver({ authz, dataPrivacy }).resolveMemberProtections({
+      userId: "user-1",
+      projectId: "project-1",
+    });
+
+    expect(resolved).toMatchObject({
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      contentCategories: { tools: { canSee: false } },
+    });
+  });
+
+  /** @scenario "Tool-call content is gated by the tools category, not by input" */
+  it("hides tool calls from a job reading the project's own rows", async () => {
+    const { dataPrivacy } = dataPrivacyResolving(async () => toolsRestrictedToAdmins());
+    const { authz } = authzAnswering(false);
+
+    const resolved = await serviceOver({ authz, dataPrivacy }).resolveProjectProtections({
+      projectId: "project-1",
+    });
+
+    expect(resolved).toMatchObject({
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      contentCategories: { tools: { canSee: false } },
+    });
+  });
+});
+
 describe("resolveRunCaller", () => {
   describe("given a project that no longer exists", () => {
     /** @scenario "A run-caller resolution for a missing project refuses rather than running as no one" */
@@ -569,6 +619,7 @@ describe("resolveRunCaller", () => {
           canSeeCapturedInput: true,
           canSeeCapturedOutput: true,
           catalogue: EVERY_CATALOGUE_PERMISSION,
+          contentCategories: { tools: { canSee: true } },
         },
       });
     });
@@ -836,6 +887,7 @@ describe("given a job judging a project's own rows", () => {
         canSeeCapturedInput: true,
         canSeeCapturedOutput: true,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        contentCategories: { tools: { canSee: true } },
       });
       expect(checks).toEqual([]);
     });

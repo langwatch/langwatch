@@ -35,6 +35,7 @@ const EVERYTHING_VISIBLE = {
   canSeeCosts: true,
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
+  contentCategories: { tools: { canSee: true } },
 };
 
 function trace({ id, threadId }: { id: string; threadId: string }): Trace {

@@ -1052,7 +1052,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -1324,7 +1325,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -3825,7 +3827,8 @@
               "description": "What the tool call printed back to the agent. Empty when no request body was captured for this trace.",
               "unit": null,
               "gates": [
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -7152,7 +7155,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -7163,7 +7167,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -7174,7 +7179,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -7185,7 +7191,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -7280,7 +7287,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -7810,7 +7818,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -10165,7 +10174,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -14591,7 +14601,8 @@
               "description": "The turn's tool calls, as stored JSON.",
               "unit": null,
               "gates": [
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -19284,7 +19295,8 @@
           "cap": 200,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT ConversationId, conversation(ConversationId) AS transcript\nFROM trace_metrics\nWHERE OccurredAt >= subtractDays(now(), 7) AND ConversationId != ''\nGROUP BY ConversationId\nORDER BY ConversationId\nLIMIT 20"
@@ -19300,7 +19312,8 @@
           "cap": 200,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT ConversationId, conversation_bounded(ConversationId, 8000, '') AS transcript\nFROM trace_metrics\nWHERE OccurredAt >= subtractDays(now(), 7) AND ConversationId != ''\nGROUP BY ConversationId\nORDER BY ConversationId\nLIMIT 20"
@@ -19316,7 +19329,8 @@
           "cap": 200,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT ConversationId, llm_readable_thread(ConversationId, 8000) AS text\nFROM trace_metrics\nWHERE OccurredAt >= subtractDays(now(), 7) AND ConversationId != ''\nGROUP BY ConversationId\nORDER BY ConversationId\nLIMIT 20"
@@ -19345,7 +19359,8 @@
           "cap": 1000,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, llm_readable_trace(TraceId, 8000) AS text\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
@@ -19361,7 +19376,8 @@
           "cap": 1000,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, llm_messages(TraceId) AS messages\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
@@ -19376,7 +19392,8 @@
           "keyKind": "trace",
           "cap": 1000,
           "gates": [
-            "input"
+            "input",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, llm_input_messages(TraceId) AS messages\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
@@ -19392,7 +19409,8 @@
           "cap": 1000,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, llm_output_messages(TraceId) AS messages\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
@@ -19408,7 +19426,8 @@
           "cap": 1000,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, SpanId, llm_messages_span(TraceId, SpanId) AS messages\nFROM spans\nWHERE StartTime >= subtractDays(now(), 1)\nORDER BY StartTime DESC\nLIMIT 20"
@@ -19424,7 +19443,8 @@
           "cap": 1000,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, trace_json(TraceId) AS trace\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"

@@ -159,7 +159,7 @@ describe("given the built ClickHouse catalog over the committed manifest", () =>
     // A body column carries a request on one row and a response on the
     // next (EventName says which, not the column) — see
     // ../overrides/observability.ts's REQUEST_OR_RESPONSE_CONTENT.
-    ["log_records", "BodyText", ["input", "output"]],
+    ["log_records", "BodyText", ["input", "output", "tools"]],
     ["experiment_run_items", "TargetCost", ["cost:view"]],
     ["metric_series", "SeriesId", []],
   ] as const)("classifies %s.%s as %j", (sourceTable, columnName, expectedGates) => {

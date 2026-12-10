@@ -41,10 +41,16 @@ import {
 } from "@langwatch/trace-contract";
 
 import { protectByOwner } from "../features/braid/rules/braided-span-owner.rules.ts";
+import {
+  hideToolTurns,
+  hideToolTurnWhole,
+} from "../features/read/rules/trace-tool-turn-redaction.rules.ts";
 import { readTruncatedAttributes } from "./trace-attribute-cap.rules.ts";
 import {
   createAttributeRedactor,
+  hiddenCategoryAudience,
   hiddenContentCategoryRules,
+  redactedPlaceholder,
 } from "./trace-attribute-redaction.rules.ts";
 
 // ---------------------------------------------------------------------------
@@ -66,6 +72,7 @@ type TraceSpanProtection = Readonly<{
   applySpanProtections(span: Span, protections: Protections, redactions: Set<string>): Span;
   extractRedactionsFromAllSpanInputs(spans: Span[]): string[];
   extractRedactionsFromAllSpanOutputs(spans: Span[]): string[];
+  extractRedactionsFromAllToolCalls(spans: Span[]): string[];
   redactObject<T>(object: T, redactions: Set<string>): T;
   applyDerivedTraceEventProtections(
     events: DerivedTraceEvent[],
@@ -278,15 +285,15 @@ export function mapSpanToDetail(
 }
 
 /**
- * The string values of hidden span content, so the legacy span protections can
- * scrub them wherever they ride along (raw message attributes inside params).
+ * The string values of hidden span content (input, output, tool-call arguments and results), so
+ * the legacy span protections can scrub them wherever they ride along.
  */
 export function buildSpanContentRedactions(
   spans: Span[],
-  protections: {
-    canSeeCapturedInput?: boolean | null;
-    canSeeCapturedOutput?: boolean | null;
-  },
+  protections: Pick<
+    Protections,
+    "canSeeCapturedInput" | "canSeeCapturedOutput" | "contentCategories"
+  >,
   spanProtection: TraceSpanProtection,
 ): Set<string> {
   return new Set<string>([
@@ -295,6 +302,9 @@ export function buildSpanContentRedactions(
       : []),
     ...(protections.canSeeCapturedOutput !== true
       ? spanProtection.extractRedactionsFromAllSpanOutputs(spans)
+      : []),
+    ...(hiddenCategoryAudience({ protections, category: "tools" }).hidden
+      ? spanProtection.extractRedactionsFromAllToolCalls(spans)
       : []),
   ]);
 }
@@ -693,8 +703,87 @@ export function redactV2Content<T extends RedactableV2Dto>(
   dropRedactedMediaRefs(redacted, { inputRedacted, outputRedacted });
   redactHiddenAttributes({ redacted, dto, protections, contentPrivacy });
   stripHiddenTurnsFromCarriers({ redacted, roles, stripToolCalls, contentPrivacy });
+  hideToolTurnsForViewer({ redacted, protections });
 
   return redacted;
+}
+
+/** The fields of a V2 read a tool turn can ride in, beyond input, output, params, attributes. */
+type ToolTurnCarriers = {
+  type?: string | null;
+  rootSpanType?: string | null;
+  events?: { name?: string; attributes?: Record<string, unknown> }[];
+};
+
+/**
+ * Under a hidden tools category, every tool-call argument and result left after the role strip:
+ * provider content parts, flattened keys and event attributes. A trace whose root is a tool span
+ * shows that call's arguments and result as its input and output, so those are hidden whole.
+ */
+function hideToolTurnsForViewer<T extends RedactableV2Dto>({
+  redacted,
+  protections,
+}: {
+  redacted: T & V2RedactionFlags;
+  protections: V2Protections;
+}): void {
+  const audience = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!audience.hidden) return;
+  const placeholder = redactedPlaceholder(audience.visibleTo);
+  const hide = <V>(value: V): V => hideToolTurns(value, placeholder) as V;
+  const carriers = redacted as T & V2RedactionFlags & ToolTurnCarriers;
+
+  if (carriers.rootSpanType === "tool")
+    hideRootToolCall({ redacted, visibleTo: audience.visibleTo });
+  redacted.input = redacted.input == null ? redacted.input : hide(redacted.input);
+  redacted.output = redacted.output == null ? redacted.output : hide(redacted.output);
+  if (redacted.params) redacted.params = hide(redacted.params);
+  if (redacted.attributes) redacted.attributes = hide(redacted.attributes);
+  if (carriers.events) {
+    const wholeEvents = carriers.type === "tool";
+    carriers.events = carriers.events.map((event) =>
+      hideEventToolTurns({ event, placeholder, whole: wholeEvents }),
+    );
+  }
+}
+
+/** A trace whose root is a tool span: its input and output are that call's arguments and result. */
+function hideRootToolCall({
+  redacted,
+  visibleTo,
+}: {
+  redacted: RedactableV2Dto & V2RedactionFlags;
+  visibleTo: string;
+}): void {
+  for (const side of ["input", "output"] as const) {
+    if (redacted[side] == null && !redacted[`${side}Redacted`]) continue;
+    redacted[side] = null;
+    redacted[`${side}Redacted`] = true;
+    redacted[`${side}VisibleTo`] = visibleTo;
+  }
+  dropRedactedMediaRefs(redacted, {
+    inputRedacted: redacted.inputRedacted,
+    outputRedacted: redacted.outputRedacted,
+  });
+}
+
+/** One span event with its tool turns hidden; a `gen_ai.tool.*` event is a tool turn whole. */
+function hideEventToolTurns<E extends { name?: string; attributes?: Record<string, unknown> }>({
+  event,
+  placeholder,
+  whole,
+}: {
+  event: E;
+  placeholder: string;
+  whole: boolean;
+}): E {
+  if (!event.attributes) return event;
+  const attributes =
+    whole || event.name?.startsWith("gen_ai.tool.")
+      ? hideToolTurnWhole(event.attributes, placeholder)
+      : (hideToolTurns(event.attributes, placeholder) as Record<string, unknown>);
+
+  return { ...event, attributes };
 }
 
 /**
@@ -867,16 +956,52 @@ type LogVisibility = Readonly<{
   canSeeCapturedOutput?: boolean | null;
   capturedInputVisibleTo?: string | null;
   capturedOutputVisibleTo?: string | null;
+  contentCategories?: Readonly<Partial<Record<ContentCategory, CategoryVisibility>>>;
 }>;
 
-/** Whether one content category is visible. An unknown category fails closed and needs both. */
+/** Fails closed: protections without a tools entry hide tool calls. */
+function canSeeToolCalls(protections: LogVisibility): boolean {
+  return protections.contentCategories?.tools?.canSee === true;
+}
+
+/**
+ * Whether one content category is visible. Tool calls also need both sides, as
+ * a tool-call span does; `both` is the catch-all and needs every category.
+ */
 function canSeeCategory(category: LogContentCategory, protections: LogVisibility): boolean {
   const canSeeInput = protections.canSeeCapturedInput === true;
   const canSeeOutput = protections.canSeeCapturedOutput === true;
-  if (category === "input") return canSeeInput;
-  if (category === "output") return canSeeOutput;
+  switch (category) {
+    case "input":
+      return canSeeInput;
+    case "output":
+      return canSeeOutput;
+    case "tools":
+    case "both":
+      return canSeeInput && canSeeOutput && canSeeToolCalls(protections);
+    default: {
+      const unknownCategory: never = category;
+      return unknownCategory;
+    }
+  }
+}
 
-  return canSeeInput && canSeeOutput;
+/**
+ * The category a derived attribute was computed from, empty for one that is not derived
+ * content; the derived tool calls are tool content.
+ */
+function findDerivedKeyCategories({
+  key,
+  derivedAttrPrefixes,
+}: {
+  key: string;
+  derivedAttrPrefixes: TraceDerivedAttrPrefixes;
+}): LogContentCategory[] {
+  if (key === `${derivedAttrPrefixes.output}tool_calls`) return ["tools"];
+  if (key.startsWith(derivedAttrPrefixes.input)) return ["input"];
+  if (key.startsWith(derivedAttrPrefixes.output)) return ["output"];
+
+  return [];
 }
 
 /** Ingest-stamped derived content, stripped behind the category it was computed from. */
@@ -885,14 +1010,11 @@ function findHiddenDerivedKeys(
   protections: LogVisibility,
   derivedAttrPrefixes: TraceDerivedAttrPrefixes,
 ): string[] {
-  return Object.keys(attributes).filter((key) => {
-    if (key.startsWith(derivedAttrPrefixes.input)) return protections.canSeeCapturedInput !== true;
-    if (key.startsWith(derivedAttrPrefixes.output)) {
-      return protections.canSeeCapturedOutput !== true;
-    }
-
-    return false;
-  });
+  return Object.keys(attributes).filter((key) =>
+    findDerivedKeyCategories({ key, derivedAttrPrefixes }).some(
+      (category) => !canSeeCategory(category, protections),
+    ),
+  );
 }
 
 /**
@@ -909,28 +1031,27 @@ function pickOnlyHiddenCategory(
   }>,
 ): LogContentCategory | null {
   const { hiddenDerivedKeys, derivedAttrPrefixes } = input;
-  const hidesDerivedInput = hiddenDerivedKeys.some((key) =>
-    key.startsWith(derivedAttrPrefixes.input),
-  );
-  const hidesDerivedOutput = hiddenDerivedKeys.some((key) =>
-    key.startsWith(derivedAttrPrefixes.output),
-  );
   const hiddenCategories = new Set<LogContentCategory>([
     ...input.hiddenKeys.map((entry) => entry.category),
     ...(input.shouldHideBody ? [input.bodyCategory] : []),
-    ...(hidesDerivedInput ? (["input"] as const) : []),
-    ...(hidesDerivedOutput ? (["output"] as const) : []),
+    ...hiddenDerivedKeys.flatMap((key) => findDerivedKeyCategories({ key, derivedAttrPrefixes })),
   ]);
 
   return hiddenCategories.size === 1 ? ([...hiddenCategories][0] ?? null) : null;
 }
 
+/** Tool calls name their audience only when the tools restriction alone withheld them. */
 function formatVisibleToLabel(
   onlyHidden: LogContentCategory | null,
   protections: LogVisibility,
 ): string | null {
   if (onlyHidden === "input") return protections.capturedInputVisibleTo ?? null;
   if (onlyHidden === "output") return protections.capturedOutputVisibleTo ?? null;
+  const onlyToolsRestricted =
+    protections.canSeeCapturedInput === true && protections.canSeeCapturedOutput === true;
+  if (onlyHidden === "tools" && onlyToolsRestricted) {
+    return protections.contentCategories?.tools?.restrictVisibleTo ?? null;
+  }
 
   return null;
 }
@@ -940,7 +1061,7 @@ function formatVisibleToLabel(
  * matches span endpoints. Metadata (event name, cost) passes through untouched.
  */
 export function redactTraceLogContent({
-  row,
+  row: capturedRow,
   protections,
   derivedAttrPrefixes,
 }: {
@@ -948,6 +1069,7 @@ export function redactTraceLogContent({
   protections: LogVisibility;
   derivedAttrPrefixes: TraceDerivedAttrPrefixes;
 }): TraceLogRecordDto {
+  const row = withLogToolTurnsHidden({ row: capturedRow, protections });
   const eventName = row.attributes[LOG_EVENT_NAME_ATTR] ?? "";
 
   const contentKeys = logContentKeys(eventName);
@@ -993,6 +1115,29 @@ export function redactTraceLogContent({
 }
 
 /**
+ * A log record with the tool turns inside its surviving content (a raw request or response
+ * body's `tool_use` blocks) hidden, when the viewer may not see tool calls.
+ */
+function withLogToolTurnsHidden({
+  row,
+  protections,
+}: {
+  row: TraceLogRecordDto;
+  protections: LogVisibility;
+}): TraceLogRecordDto {
+  if (canSeeToolCalls(protections)) return row;
+  const placeholder = redactedPlaceholder(
+    protections.contentCategories?.tools?.restrictVisibleTo ?? "members of this project",
+  );
+  const body = hideToolTurns(row.body, placeholder) as string;
+  const attributes = hideToolTurns(row.attributes, placeholder) as typeof row.attributes;
+  const unchanged =
+    body === row.body && JSON.stringify(attributes) === JSON.stringify(row.attributes);
+
+  return unchanged ? row : { ...row, body, attributes };
+}
+
+/**
  * Apply both visibility gates: plan teaser window and viewer permission. Pre-cutoff
  * records are gated as if no captured content were visible.
  */
@@ -1003,12 +1148,7 @@ export function gateTraceLogVisibility({
   derivedAttrPrefixes,
 }: {
   row: TraceLogRecordDto;
-  protections: {
-    canSeeCapturedInput?: boolean | null;
-    canSeeCapturedOutput?: boolean | null;
-    capturedInputVisibleTo?: string | null;
-    capturedOutputVisibleTo?: string | null;
-  };
+  protections: LogVisibility;
   visibilityCutoffMs: number | null;
   derivedAttrPrefixes: TraceDerivedAttrPrefixes;
 }): TraceLogRecordDto {

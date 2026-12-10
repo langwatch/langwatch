@@ -16,6 +16,7 @@ import {
   applySpanProtections,
   extractRedactionsFromAllSpanInputs,
   extractRedactionsFromAllSpanOutputs,
+  extractRedactionsFromAllToolCalls,
   redactObject,
 } from "../features/read/rules/trace-read-redaction.rules.ts";
 import {
@@ -40,6 +41,7 @@ export const traceReadMapperPorts: TraceReadMapperMembers = {
     applySpanProtections: applySpanProtections,
     extractRedactionsFromAllSpanInputs: extractRedactionsFromAllSpanInputs,
     extractRedactionsFromAllSpanOutputs: extractRedactionsFromAllSpanOutputs,
+    extractRedactionsFromAllToolCalls: extractRedactionsFromAllToolCalls,
     redactObject: redactObject,
     applyDerivedTraceEventProtections: applyDerivedTraceEventProtections,
   },

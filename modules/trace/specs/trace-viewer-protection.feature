@@ -167,3 +167,87 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a custom attribute rule hides another attribute from "dave"
     When "dave" opens the trace
     Then the reserved input media-reference attribute is still absent
+
+  # The tools category covers a tool call's arguments and result wherever the trace read shows
+  # them: the tool-call span's own input and output, and any copy of them in another field.
+
+  @unit
+  Scenario: Hidden tool calls are redacted on the tool-call span
+    Given "dave" can see input and output but not tool calls, which are restricted to "Admins"
+    When "dave" opens a trace with a tool-call span
+    Then the tool-call span's input and output read "[REDACTED] (visible to Admins)"
+    And the tool-call span's argument and result attributes read the same placeholder
+    And its name, timings, status and model are still visible to "dave"
+
+  @unit
+  Scenario: Hidden tool calls copied into another field are still scrubbed
+    Given "dave" cannot see tool calls
+    And the trace output carries a copy of a tool call's result
+    When "dave" opens the trace
+    Then that copy is redacted for "dave"
+
+  @unit
+  Scenario: Hidden tool calls inside model messages are redacted
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a trace whose model call carries tool calls and tool results
+    Then each tool-call argument and tool result reads "[REDACTED] (visible to Admins)"
+    And the rest of each message is still visible to "dave"
+    And the attribute carrying that conversation hides the same tool turns
+
+  @unit
+  Scenario: Visible tool calls are left as captured
+    Given "dave" can see input, output and tool calls
+    When "dave" opens a trace with a tool-call span
+    Then the tool-call span's input and output are still visible to "dave"
+
+  @unit
+  Scenario: Input or output stays hidden on its own while tool calls are visible
+    Given "dave" can see tool calls but not one side, input or output, of a span
+    When "dave" opens a trace with a tool-call span
+    Then the tool-call span's hidden side is redacted and the other is still visible to "dave"
+
+  @unit
+  Scenario: A tool turn of an unrecognised shape is hidden except its name and id
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a trace whose model call carries tool turns in any provider's shape
+    Then every field of each tool turn other than its type, name and id reads "[REDACTED] (visible to Admins)"
+
+  @unit
+  Scenario: Hidden tool calls on coding-agent log records are redacted
+    Given "dave" can see input, output and system instructions but not tool calls, which are restricted to "Admins"
+    When "dave" opens a coding-agent trace whose log records carry tool runs and a prompt
+    Then each tool run's arguments and result are withheld, naming "Admins" as the audience
+    And the tool's name is still visible to "dave"
+    And the user's prompt is still visible to "dave"
+
+  @unit
+  Scenario: Hidden tool calls are redacted on every V2 read
+    Given "dave" can see input and output but not tool calls, which are restricted to "Admins"
+    When "dave" reads a span whose conversation and attributes carry tool calls and tool results
+    Then each tool-call argument and tool result reads "[REDACTED] (visible to Admins)"
+    And the message text, tool names and ids are still visible to "dave"
+
+  @unit
+  Scenario: Hidden tool calls in span events are redacted
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a span whose events carry tool messages and tool calls
+    Then each tool message's content and each tool call's arguments read "[REDACTED] (visible to Admins)"
+
+  @unit
+  Scenario: A trace whose root is a tool call hides its input and output
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a trace whose root span is a tool call
+    Then the trace input and output are hidden and visible to "Admins"
+
+  @unit
+  Scenario: A corrected tool call is withheld like a captured one
+    Given "dave" cannot see tool calls
+    When "dave" reads a correction to a tool span and to a model call's conversation
+    Then the tool span's corrected content is withheld and the conversation's tool turns are hidden
+    And when the read cannot tell which spans are tool calls, every corrected span content is withheld
+
+  @unit
+  Scenario: Content joined from coding-agent logs passes the same protections
+    Given "dave" cannot see captured input or tool calls
+    When "dave" reads a coding-agent trace whose span content is joined from its log records
+    Then the joined content is redacted exactly as captured content would be

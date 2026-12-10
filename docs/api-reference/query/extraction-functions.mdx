@@ -56,7 +56,7 @@ For one trace rather than a whole thread, use `llm_readable_trace`.
 
 ## Permissions
 
-Every function that returns captured content requires the same permissions as the columns holding that content. Your key needs the captured input permission, the captured output permission, or both, depending on the function. A key missing one gets `APP_FUNCTION_GATED`, naming the permission to ask for.
+Every function that returns captured content requires the same permissions as the columns holding that content. Your key needs the captured input permission, the captured output permission, or both, depending on the function. A function whose result can include tool calls or their results also needs the tool calls permission. A key missing one gets `APP_FUNCTION_GATED`, naming the permission to ask for.
 
 `thread_traces` carries no captured content and needs no content permission.
 

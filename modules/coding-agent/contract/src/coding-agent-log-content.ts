@@ -5,8 +5,12 @@ import { normalizeEventName } from "./telemetry/coding-agent-normalization.ts";
 // event names (normalized) and per-key because different fields have different
 // privacy categories.
 
-/** The category a content key is gated behind. */
-export type LogContentCategory = "input" | "output" | "both";
+/**
+ * The category a content key is gated behind. `tools` is a tool call's arguments
+ * and result; `both` is the fail-closed catch-all, readable only by a viewer
+ * allowed every category.
+ */
+export type LogContentCategory = "input" | "output" | "tools" | "both";
 
 /** One content-bearing attribute and the visibility it follows. */
 export interface LogContentKey {
@@ -23,7 +27,7 @@ const BODY_ATTR = "body";
 /**
  * Free text an agent writes ABOUT the session (an error, a sub-agent's task,
  * a commit message). It routinely quotes prompt and reply together, so it
- * survives only for a viewer allowed BOTH, like evaluator `details`.
+ * survives only for a viewer allowed every category, like evaluator `details`.
  */
 const SESSION_FREE_TEXT: LogContentCategory = "both";
 
@@ -57,18 +61,20 @@ const CONTENT_KEYS_BY_EVENT: Readonly<Record<string, readonly LogContentKey[]>> 
   // the arguments `tool_input` / `tool_parameters`, codex `arguments`,
   // gemini `function_args`; codex carries the result as `output`, grok as `tool_output`.
   tool_result: [
-    { key: "tool_input", category: "input" },
-    { key: "tool_parameters", category: "input" },
-    { key: "arguments", category: "input" },
-    { key: "function_args", category: "input" },
-    { key: "output", category: "output" },
-    { key: "tool_output", category: "output" },
+    { key: "tool_input", category: "tools" },
+    { key: "tool_parameters", category: "tools" },
+    { key: "arguments", category: "tools" },
+    { key: "function_args", category: "tools" },
+    { key: "output", category: "tools" },
+    { key: "tool_output", category: "tools" },
+    // A failed run's `error` carries the tool's own stderr or message: its result.
+    { key: "error", category: "tools" },
     { key: BODY_ATTR, category: SESSION_FREE_TEXT },
   ],
   // A tool the human was asked to approve: the arguments are the whole point.
   tool_decision: [
-    { key: "tool_parameters", category: "input" },
-    { key: "function_args", category: "input" },
+    { key: "tool_parameters", category: "tools" },
+    { key: "function_args", category: "tools" },
     { key: BODY_ATTR, category: SESSION_FREE_TEXT },
   ],
   session_error: [
@@ -108,7 +114,7 @@ const ALL_CONTENT_KEYS: readonly string[] = [
 /**
  * The gate's fallback for an event in neither table: it withholds EVERY key,
  * not just `body`, since a new adapter could otherwise leak `prompt` or
- * `response_text` straight through untouched. Unknown side, so BOTH gate.
+ * `response_text` straight through untouched. Unknown side, so every category gates.
  */
 const UNKNOWN_EVENT_CONTENT_KEYS: readonly LogContentKey[] = ALL_CONTENT_KEYS.map((key) => ({
   key,

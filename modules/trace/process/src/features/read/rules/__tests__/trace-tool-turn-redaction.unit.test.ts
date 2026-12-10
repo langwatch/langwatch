@@ -1,0 +1,83 @@
+/**
+ * The one shared tool-turn hider every trace read uses, across providers' shapes.
+ * @see modules/trace/specs/trace-viewer-protection.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import { hideToolTurns } from "../trace-tool-turn-redaction.rules.ts";
+
+const P = "[REDACTED] (visible to Admins)";
+const SECRET = "SECRET-4471";
+const hide = (value: unknown): unknown => hideToolTurns(value, P);
+
+describe("given tool turns in shapes beyond the common chat formats", () => {
+  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  it.each([
+    [
+      "Bedrock converse toolUse",
+      [
+        {
+          role: "assistant",
+          content: [{ toolUse: { toolUseId: "t1", name: "get", input: { city: SECRET } } }],
+        },
+      ],
+    ],
+    [
+      "OpenAI Responses mcp_call",
+      [{ type: "mcp_call", name: "n", arguments: SECRET, output: SECRET }],
+    ],
+    ["OpenAI code_interpreter_call", [{ type: "code_interpreter_call", code: SECRET }]],
+    ["double-encoded JSON", JSON.stringify(JSON.stringify([{ role: "tool", content: SECRET }]))],
+    [
+      "LangChain ToolMessage repr",
+      `ToolMessage(content='${SECRET}', name='x', tool_call_id='abc')`,
+    ],
+    ["a dict answering a tool call", [{ content: SECRET, tool_call_id: "1" }]],
+    [
+      "a tool-response role",
+      [{ role: "tool-response", content: [{ type: "text", text: SECRET }] }],
+    ],
+    ["an observation role", [{ role: "observation", content: SECRET }]],
+    [
+      "OpenInference legacy flattened keys",
+      { "llm.output_messages.0.message.function_call_arguments_json": SECRET },
+    ],
+    [
+      "an Anthropic streaming delta",
+      [{ type: "content_block_delta", delta: { type: "input_json_delta", partial_json: SECRET } }],
+    ],
+    ["a Python list repr", `[{'role': 'tool', 'content': '${SECRET}'}]`],
+  ])("hides the arguments or result in %s", (_shape, value) => {
+    expect(JSON.stringify(hide(value))).not.toContain(SECRET);
+  });
+
+  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  it("keeps the tool's name and call id", () => {
+    expect(hide([{ toolUse: { toolUseId: "t1", name: "get", input: { city: SECRET } } }])).toEqual([
+      { toolUse: { toolUseId: "t1", name: "get", input: P } },
+    ]);
+  });
+});
+
+describe("given content that only looks like a tool turn", () => {
+  /** @scenario "Visible tool calls are left as captured" */
+  it("leaves a toolbar part, prose about tool calls and a plain word untouched", () => {
+    const value = [
+      { type: "toolbar", text: "keep" },
+      { role: "user", content: "What does the tool_calls field mean?" },
+      "Paris",
+    ];
+
+    expect(hide(value)).toEqual(value);
+  });
+});
+
+describe("given a deeply nested captured value", () => {
+  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  it("hides the depths instead of overflowing the stack", () => {
+    const deep = `${'{"a":'.repeat(4000)}1${"}".repeat(4000)}`;
+
+    expect(() => hide(deep)).not.toThrow();
+    expect(hide(deep)).toContain(P);
+  });
+});

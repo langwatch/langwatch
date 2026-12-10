@@ -22,12 +22,16 @@ describe("logContentKeys", () => {
     it("withholds tool_input and tool_parameters for tool_result", () => {
       expect(contentAttrKeys("tool_result")).toContain("tool_input");
       expect(contentAttrKeys("tool_result")).toContain("tool_parameters");
-      expect(categoryOf("tool_result", "tool_input")).toBe("input");
+      expect(categoryOf("tool_result", "tool_input")).toBe("tools");
+    });
+
+    it("withholds a failed tool run's error behind the tools gate", () => {
+      expect(categoryOf("tool_result", "error")).toBe("tools");
     });
 
     it("withholds tool_parameters for tool_decision", () => {
       expect(contentAttrKeys("tool_decision")).toContain("tool_parameters");
-      expect(categoryOf("tool_decision", "tool_parameters")).toBe("input");
+      expect(categoryOf("tool_decision", "tool_parameters")).toBe("tools");
     });
 
     it("keeps the raw request payload on input, its un-aliased name and all", () => {
@@ -37,24 +41,24 @@ describe("logContentKeys", () => {
   });
 
   describe("given grok's tool_result", () => {
-    /** @scenario A Grok tool run's output is withheld behind the output gate */
-    it("withholds tool_output on output and tool_input on input", () => {
-      expect(categoryOf("grok_code.tool_result", "tool_output")).toBe("output");
-      expect(categoryOf("grok_code.tool_result", "tool_input")).toBe("input");
+    /** @scenario "A Grok tool run's input and output are withheld behind the tools gate" */
+    it("withholds tool_output and tool_input behind the tools gate", () => {
+      expect(categoryOf("grok_code.tool_result", "tool_output")).toBe("tools");
+      expect(categoryOf("grok_code.tool_result", "tool_input")).toBe("tools");
     });
   });
 
   describe("given a namespaced wire spelling", () => {
     it("resolves codex events through the canonical vocabulary", () => {
       expect(categoryOf("codex.user_prompt", "prompt")).toBe("input");
-      expect(categoryOf("codex.tool_result", "arguments")).toBe("input");
-      expect(categoryOf("codex.tool_result", "output")).toBe("output");
+      expect(categoryOf("codex.tool_result", "arguments")).toBe("tools");
+      expect(categoryOf("codex.tool_result", "output")).toBe("tools");
     });
 
     it("resolves gemini events, whose reply rides response_text", () => {
       expect(categoryOf("gemini_cli.user_prompt", "prompt")).toBe("input");
       expect(categoryOf("gemini_cli.api_response", "response_text")).toBe("output");
-      expect(categoryOf("gemini_cli.tool_call", "function_args")).toBe("input");
+      expect(categoryOf("gemini_cli.tool_call", "function_args")).toBe("tools");
     });
   });
 

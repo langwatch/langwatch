@@ -25,6 +25,9 @@ export function strictestLangWatchQLProtections(
   type Category = "canSeeCosts" | "canSeeCapturedInput" | "canSeeCapturedOutput";
   const everyProjectGrants = (category: Category): boolean =>
     perProject.length > 0 && perProject.every((protections) => protections[category] === true);
+  const everyProjectShowsTools =
+    perProject.length > 0 &&
+    perProject.every((protections) => protections.contentCategories?.tools?.canSee === true);
   const [first, ...rest] = perProject;
   const permissions = (first?.catalogue.permissions ?? []).filter((permission) =>
     rest.every((protections) => protections.catalogue.permissions.includes(permission)),
@@ -34,6 +37,7 @@ export function strictestLangWatchQLProtections(
     canSeeCosts: everyProjectGrants("canSeeCosts"),
     canSeeCapturedInput: everyProjectGrants("canSeeCapturedInput"),
     canSeeCapturedOutput: everyProjectGrants("canSeeCapturedOutput"),
+    contentCategories: { tools: { canSee: everyProjectShowsTools } },
     catalogue: { permissions },
   };
 }

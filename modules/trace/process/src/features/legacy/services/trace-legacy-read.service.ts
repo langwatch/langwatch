@@ -205,7 +205,11 @@ export class TraceLegacyReadService {
           occurredAt,
           opts: { resolveBlobs: opts?.full },
         });
-        const enriched = await this.enrichment.enrichCodingAgentTraces(projectId, traces);
+        const enriched = await this.enrichment.enrichCodingAgentTraces({
+          projectId,
+          traces,
+          protections,
+        });
         if (!opts?.withEditOverlay) {
           return enriched;
         }
@@ -240,7 +244,7 @@ export class TraceLegacyReadService {
           opts: { resolveBlobs: opts?.full },
         });
 
-        return this.enrichment.enrichCodingAgentTraces(projectId, traces);
+        return this.enrichment.enrichCodingAgentTraces({ projectId, traces, protections });
       },
     );
   }
@@ -268,7 +272,11 @@ export class TraceLegacyReadService {
         // Enrichment runs over the flattened page so the helper's bounded fan-out caps concurrent
         // log reads for the whole page; a page with no coding-agent trace pays nothing.
         const flat = result.groups.flat();
-        const enriched = await this.enrichment.enrichCodingAgentTraces(input.projectId, flat);
+        const enriched = await this.enrichment.enrichCodingAgentTraces({
+          projectId: input.projectId,
+          traces: flat,
+          protections,
+        });
         if (enriched === flat) {
           return result;
         }
@@ -366,7 +374,11 @@ export class TraceLegacyReadService {
             ...(opts?.maxTraces === undefined ? {} : { maxTraces: opts.maxTraces }),
           },
         });
-        const enriched = await this.enrichment.enrichCodingAgentTraces(projectId, traces);
+        const enriched = await this.enrichment.enrichCodingAgentTraces({
+          projectId,
+          traces,
+          protections,
+        });
         if (!opts?.withEditOverlay) {
           return enriched;
         }

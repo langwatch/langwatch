@@ -7,7 +7,7 @@
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
 
 import { isAccessHeld, type LwqlCatalogue } from "../rules/lwql-catalogue.rules.ts";
-import { heldLwqlGates, type LwqlGate } from "../rules/lwql-gate.rules.ts";
+import { heldLwqlGates, LWQL_CONTENT_GATES, type LwqlGate } from "../rules/lwql-gate.rules.ts";
 import type { LangWatchQLViewDedup } from "../rules/lwql-view-dedup-shape.rules.ts";
 
 /**
@@ -241,7 +241,7 @@ export class LangWatchQLCatalogShapesService {
    * property (not a prototype method) since tests extract this unbound.
    */
   isContentGated = (column: LangWatchQLViewColumn): boolean => {
-    return column.gates.includes("input") || column.gates.includes("output");
+    return LWQL_CONTENT_GATES.some((gate) => column.gates.includes(gate));
   };
 
   /**
