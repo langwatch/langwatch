@@ -105,7 +105,7 @@ export function llmsimRowModels({
 }
 
 /**
- * Gemini, Vertex, Bedrock and TypeSafe rows at llmsim when haven routes there
+ * Gemini, Vertex, Bedrock, TypeSafe and OpenRouter rows at llmsim when haven routes there
  * (HAVEN_SEED_LLMSIM_BASE_URL). `base_url` is the key the gateway wire reads for any provider; a
  * real key in the environment wins, so a developer's own account is never redirected.
  */
@@ -131,6 +131,9 @@ export function llmsimProviderKeys({
   }
   if (provider === "typesafe" && !environment.TYPESAFE_API_KEY) {
     return { TYPESAFE_API_KEY: "llmsim", base_url: base };
+  }
+  if (provider === "openrouter" && !environment.OPENROUTER_API_KEY) {
+    return { OPENROUTER_API_KEY: "llmsim", base_url: base };
   }
   if (provider === "bedrock" && !environment.AWS_ACCESS_KEY_ID) {
     return {

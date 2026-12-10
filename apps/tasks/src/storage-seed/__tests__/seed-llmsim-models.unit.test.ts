@@ -61,6 +61,20 @@ describe("given haven routes models at llmsim", () => {
     ).toBeUndefined();
   });
 
+  /** @scenario "haven seeds an OpenRouter provider at llmsim" */
+  it("seeds an OpenRouter row at llmsim unless a real OpenRouter key is named", () => {
+    expect(llmsimProviderKeys({ provider: "openrouter", environment })).toMatchObject({
+      base_url: "http://127.0.0.1:21651",
+      OPENROUTER_API_KEY: expect.any(String),
+    });
+    expect(
+      llmsimProviderKeys({
+        provider: "openrouter",
+        environment: { ...environment, OPENROUTER_API_KEY: "real" },
+      }),
+    ).toBeUndefined();
+  });
+
   /** @scenario "haven seeds a TypeSafe provider at llmsim for the sign-up AI judge" */
   it("seeds a TypeSafe row at llmsim offering the sign-up screening model", () => {
     expect(llmsimProviderKeys({ provider: "typesafe", environment })).toMatchObject({

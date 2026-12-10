@@ -310,3 +310,29 @@ func TestParseCredentialFromHeaders_Doubleword(t *testing.T) {
 		t.Errorf("BareModel = %q, want the vendor slash kept", got)
 	}
 }
+
+// The app's playground and Vercel AI calls reach the engine's proxy as
+// x-litellm-* headers naming "openrouter/<vendor>/<model>".
+//
+// @scenario "Playground calls through the engine's proxy route to OpenRouter"
+func TestParseCredentialFromHeaders_OpenRouter(t *testing.T) {
+	cred, err := gatewayproxy.ParseCredentialFromHeaders(mkHeader(
+		"x-litellm-model", "openrouter/anthropic/claude-haiku-4.5",
+		"x-litellm-api_key", "sk-or",
+	))
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if cred.ProviderID != domain.ProviderOpenAI {
+		t.Errorf("ProviderID = %q, want openai (OpenAI-compatible)", cred.ProviderID)
+	}
+	if cred.APIKey != "sk-or" {
+		t.Errorf("APIKey = %q", cred.APIKey)
+	}
+	if cred.Extra["api_base"] != "https://openrouter.ai/api/v1" {
+		t.Errorf("api_base = %q, want OpenRouter's endpoint", cred.Extra["api_base"])
+	}
+	if got := gatewayproxy.BareModel("openrouter/anthropic/claude-haiku-4.5"); got != "anthropic/claude-haiku-4.5" {
+		t.Errorf("BareModel = %q, want the vendor slash kept", got)
+	}
+}

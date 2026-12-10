@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
+	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
 )
 
 // Header names — case-insensitive on the wire (Go canonicalizes via
@@ -67,6 +68,9 @@ const (
 func ParseCredentialFromHeaders(h http.Header) (domain.Credential, error) {
 	model := h.Get(headerModel)
 	customProvider := strings.ToLower(strings.TrimSpace(h.Get(headerCustomLLMProvider)))
+	if namesOpenRouter(model, customProvider) {
+		return openRouterCredential(h), nil
+	}
 
 	provider, ok := inferProvider(model, customProvider)
 	if !ok {
@@ -167,6 +171,31 @@ func ParseCredentialFromHeaders(h http.Header) (domain.Credential, error) {
 	cred = domain.WithDeploymentSelfMap(cred, BareModel(model))
 
 	return cred, nil
+}
+
+// namesOpenRouter reports whether the request is for an OpenRouter model,
+// with the same precedence inferProvider gives the two headers.
+func namesOpenRouter(model, customProvider string) bool {
+	if _, ok := providerForPrefix(customProvider); ok {
+		return false
+	}
+	if customProvider == "openrouter" {
+		return true
+	}
+	i := strings.IndexByte(model, '/')
+	return i > 0 && strings.EqualFold(model[:i], "openrouter")
+}
+
+// openRouterCredential is OpenRouter as an OpenAI-compatible endpoint, the
+// way the engine's workflow path sends it (litellm.OpenRouterCredential).
+func openRouterCredential(h http.Header) domain.Credential {
+	fields := litellm.OpenRouterCredential(h.Get(headerAPIKey), h.Get(headerAPIBase))
+	return domain.Credential{
+		ID:         "playground-inline-openrouter",
+		ProviderID: domain.ProviderOpenAI,
+		APIKey:     fields["api_key"],
+		Extra:      map[string]string{"api_base": fields["api_base"]},
+	}
 }
 
 // ErrMissingProvider is returned when ParseCredentialFromHeaders can't
