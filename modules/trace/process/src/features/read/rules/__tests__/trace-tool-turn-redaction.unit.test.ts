@@ -47,6 +47,32 @@ describe("given tool turns in shapes beyond the common chat formats", () => {
       [{ type: "content_block_delta", delta: { type: "input_json_delta", partial_json: SECRET } }],
     ],
     ["a Python list repr", `[{'role': 'tool', 'content': '${SECRET}'}]`],
+    [
+      "truncated Anthropic JSON",
+      `{"type":"tool_use","id":"t1","name":"search","input":{"q":"${SECRET}`,
+    ],
+    [
+      "truncated Vercel JSON",
+      `{"type":"tool-call","toolCallId":"c1","toolName":"search","args":{"q":"${SECRET}`,
+    ],
+    [
+      "truncated OpenAI Responses JSON",
+      `{"type":"function_call","call_id":"c1","name":"search","arguments":"{\\"q\\":\\"${SECRET}`,
+    ],
+    [
+      "an SSE body",
+      `event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"${SECRET}"}}\n\n`,
+    ],
+    [
+      "invalid_tool_calls without a type",
+      [
+        {
+          role: "assistant",
+          content: "ok",
+          invalid_tool_calls: [{ name: "x", args: SECRET, error: "bad" }],
+        },
+      ],
+    ],
   ])("hides the arguments or result in %s", (_shape, value) => {
     expect(JSON.stringify(hide(value))).not.toContain(SECRET);
   });

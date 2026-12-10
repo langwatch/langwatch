@@ -27,15 +27,24 @@ const TOOL_TURN_LINK_KEYS: readonly string[] = [
  * Message keys holding tool calls or results in any provider's shape (`tool_calls`, `toolUse`,
  * `function_call_arguments_json`, `functionResponse`, ...).
  */
-const TOOL_TURN_KEY = /^(tool|function)_?(calls?|results?|responses?|invocations?|uses?)(_\w+)?$/i;
+const TOOL_TURN_KEY =
+  /^(invalid_)?(tool|function)_?(calls?|results?|responses?|invocations?|uses?)(_\w+)?$/i;
 
 /** A content part `type` naming a tool call or result: `tool_use`, `mcp_call`, `input_json`. */
 const TOOL_PART_TYPE = /(^|[_-])(tools?|function|mcp)([_-]|$)|_call(_output)?$|input_json/i;
 const CAMEL_TOOL_PART_TYPE = /^(tool|function)(Call|Result|Use|Response)/;
 
 /** Text that names a tool turn in a serialisation we cannot parse (a Python repr, ...). */
-const TOOL_TURN_MARKER =
-  /['"]role['"]\s*:\s*['"]([\w-]*tool[\w-]*|function|ipython|observation)['"]|['"](tool_?calls?|tool_?results?|tool_?uses?|tool-call|tool-result|tool_?invocations?|function_?calls?|function_?responses?|tool_call_id|tool_use_id)['"]\s*:|\b(ToolMessage|ToolMessageChunk|FunctionMessage)\(|\btool_call_id\s*=/i;
+const TOOL_TURN_MARKER = new RegExp(
+  [
+    String.raw`['"]role['"]\s*:\s*['"]([\w-]*tool[\w-]*|function|ipython|observation)['"]`,
+    String.raw`['"](tool_?calls?|tool_?results?|tool_?uses?|tool-call|tool-result|tool_?invocations?)['"]\s*:`,
+    String.raw`['"](function_?calls?|function_?responses?|tool_call_id|tool_use_id|toolCallId|call_id)['"]\s*:`,
+    String.raw`['"](tool_use|server_tool_use|tool_result|tool-call|tool-result|function_call|function_call_output|mcp_call|input_json_delta)['"]`,
+    String.raw`\b(ToolMessage|ToolMessageChunk|FunctionMessage)\(|\btool_call_id\s*=`,
+  ].join("|"),
+  "i",
+);
 
 /** Beyond this nesting a value is hidden whole: fail-closed, and no stack overflow. */
 const MAX_DEPTH = 64;

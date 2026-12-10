@@ -72,7 +72,6 @@ type TraceSpanProtection = Readonly<{
   applySpanProtections(span: Span, protections: Protections, redactions: Set<string>): Span;
   extractRedactionsFromAllSpanInputs(spans: Span[]): string[];
   extractRedactionsFromAllSpanOutputs(spans: Span[]): string[];
-  extractRedactionsFromAllToolCalls(spans: Span[]): string[];
   redactObject<T>(object: T, redactions: Set<string>): T;
   applyDerivedTraceEventProtections(
     events: DerivedTraceEvent[],
@@ -285,15 +284,15 @@ export function mapSpanToDetail(
 }
 
 /**
- * The string values of hidden span content (input, output, tool-call arguments and results), so
- * the legacy span protections can scrub them wherever they ride along.
+ * The string values of hidden span content, so the legacy span protections can
+ * scrub them wherever they ride along (raw message attributes inside params).
  */
 export function buildSpanContentRedactions(
   spans: Span[],
-  protections: Pick<
-    Protections,
-    "canSeeCapturedInput" | "canSeeCapturedOutput" | "contentCategories"
-  >,
+  protections: {
+    canSeeCapturedInput?: boolean | null;
+    canSeeCapturedOutput?: boolean | null;
+  },
   spanProtection: TraceSpanProtection,
 ): Set<string> {
   return new Set<string>([
@@ -302,9 +301,6 @@ export function buildSpanContentRedactions(
       : []),
     ...(protections.canSeeCapturedOutput !== true
       ? spanProtection.extractRedactionsFromAllSpanOutputs(spans)
-      : []),
-    ...(hiddenCategoryAudience({ protections, category: "tools" }).hidden
-      ? spanProtection.extractRedactionsFromAllToolCalls(spans)
       : []),
   ]);
 }
@@ -959,14 +955,14 @@ type LogVisibility = Readonly<{
   contentCategories?: Readonly<Partial<Record<ContentCategory, CategoryVisibility>>>;
 }>;
 
-/** Fails closed: protections without a tools entry hide tool calls. */
+/** Protections without a tools entry show tool calls, as the span reads' category rules do. */
 function canSeeToolCalls(protections: LogVisibility): boolean {
-  return protections.contentCategories?.tools?.canSee === true;
+  return protections.contentCategories?.tools?.canSee ?? true;
 }
 
 /**
- * Whether one content category is visible. Tool calls also need both sides, as
- * a tool-call span does; `both` is the catch-all and needs every category.
+ * Whether one content category is visible. A tool call's arguments need input and its result
+ * output, each with tool calls, as on a tool-call span; `all` needs every category.
  */
 function canSeeCategory(category: LogContentCategory, protections: LogVisibility): boolean {
   const canSeeInput = protections.canSeeCapturedInput === true;
@@ -976,8 +972,13 @@ function canSeeCategory(category: LogContentCategory, protections: LogVisibility
       return canSeeInput;
     case "output":
       return canSeeOutput;
-    case "tools":
+    case "tool_input":
+      return canSeeInput && canSeeToolCalls(protections);
+    case "tool_output":
+      return canSeeOutput && canSeeToolCalls(protections);
     case "both":
+      return canSeeInput && canSeeOutput;
+    case "all":
       return canSeeInput && canSeeOutput && canSeeToolCalls(protections);
     default: {
       const unknownCategory: never = category;
@@ -997,7 +998,7 @@ function findDerivedKeyCategories({
   key: string;
   derivedAttrPrefixes: TraceDerivedAttrPrefixes;
 }): LogContentCategory[] {
-  if (key === `${derivedAttrPrefixes.output}tool_calls`) return ["tools"];
+  if (key === `${derivedAttrPrefixes.output}tool_calls`) return ["tool_output"];
   if (key.startsWith(derivedAttrPrefixes.input)) return ["input"];
   if (key.startsWith(derivedAttrPrefixes.output)) return ["output"];
 
@@ -1017,11 +1018,8 @@ function findHiddenDerivedKeys(
   );
 }
 
-/**
- * The audience label only means something when ONE category was withheld: a record that shed
- * both sides has no single audience to name.
- */
-function pickOnlyHiddenCategory(
+/** Every category a record withheld, across its keys, its body and its derived keys. */
+function collectHiddenCategories(
   input: Readonly<{
     hiddenKeys: readonly { category: LogContentCategory }[];
     hiddenDerivedKeys: readonly string[];
@@ -1029,31 +1027,56 @@ function pickOnlyHiddenCategory(
     bodyCategory: LogContentCategory;
     derivedAttrPrefixes: TraceDerivedAttrPrefixes;
   }>,
-): LogContentCategory | null {
+): ReadonlySet<LogContentCategory> {
   const { hiddenDerivedKeys, derivedAttrPrefixes } = input;
-  const hiddenCategories = new Set<LogContentCategory>([
+  return new Set<LogContentCategory>([
     ...input.hiddenKeys.map((entry) => entry.category),
     ...(input.shouldHideBody ? [input.bodyCategory] : []),
     ...hiddenDerivedKeys.flatMap((key) => findDerivedKeyCategories({ key, derivedAttrPrefixes })),
   ]);
-
-  return hiddenCategories.size === 1 ? ([...hiddenCategories][0] ?? null) : null;
 }
 
-/** Tool calls name their audience only when the tools restriction alone withheld them. */
+const CATEGORY_GATES: Readonly<Record<LogContentCategory, readonly ContentCategory[]>> = {
+  input: ["input"],
+  output: ["output"],
+  tool_input: ["input", "tools"],
+  tool_output: ["output", "tools"],
+  both: ["input", "output"],
+  all: ["input", "output", "tools"],
+};
+
+/** Whether one content gate is open for this viewer. */
+function isGateOpen(gate: ContentCategory, protections: LogVisibility): boolean {
+  if (gate === "input") return protections.canSeeCapturedInput === true;
+  if (gate === "output") return protections.canSeeCapturedOutput === true;
+  return canSeeToolCalls(protections);
+}
+
+/** The gates that withheld a category from this viewer. */
+function findClosedGates(
+  category: LogContentCategory,
+  protections: LogVisibility,
+): ContentCategory[] {
+  return CATEGORY_GATES[category].filter((gate) => !isGateOpen(gate, protections));
+}
+
+/**
+ * The audience label only means something when ONE restriction withheld everything the record
+ * shed: a record that shed content for two reasons has no single audience to name.
+ */
 function formatVisibleToLabel(
-  onlyHidden: LogContentCategory | null,
+  hidden: ReadonlySet<LogContentCategory>,
   protections: LogVisibility,
 ): string | null {
-  if (onlyHidden === "input") return protections.capturedInputVisibleTo ?? null;
-  if (onlyHidden === "output") return protections.capturedOutputVisibleTo ?? null;
-  const onlyToolsRestricted =
-    protections.canSeeCapturedInput === true && protections.canSeeCapturedOutput === true;
-  if (onlyHidden === "tools" && onlyToolsRestricted) {
-    return protections.contentCategories?.tools?.restrictVisibleTo ?? null;
-  }
+  const closed = [...hidden].map((category) => findClosedGates(category, protections));
+  if (closed.some((gates) => gates.length !== 1)) return null;
+  const reasons = new Set(closed.flat());
+  const [reason] = [...reasons];
+  if (reasons.size !== 1 || !reason) return null;
+  if (reason === "input") return protections.capturedInputVisibleTo ?? null;
+  if (reason === "output") return protections.capturedOutputVisibleTo ?? null;
 
-  return null;
+  return protections.contentCategories?.[reason]?.restrictVisibleTo ?? null;
 }
 
 /**
@@ -1085,7 +1108,7 @@ export function redactTraceLogContent({
   // content-of-record emitter puts the record's content there). It follows the
   // event's own `body` category, or fails closed when the event is unknown.
   const bodyCategory: LogContentCategory =
-    contentKeys.find((entry) => entry.key === "body")?.category ?? "both";
+    contentKeys.find((entry) => entry.key === "body")?.category ?? "all";
   const shouldHideBody =
     row.body.length > 0 && row.body !== eventName && !canSeeCategory(bodyCategory, protections);
 
@@ -1097,7 +1120,7 @@ export function redactTraceLogContent({
   for (const entry of hiddenKeys) delete attributes[entry.key];
   for (const key of hiddenDerivedKeys) delete attributes[key];
 
-  const onlyHidden = pickOnlyHiddenCategory({
+  const hiddenCategories = collectHiddenCategories({
     hiddenKeys,
     hiddenDerivedKeys,
     shouldHideBody,
@@ -1110,7 +1133,7 @@ export function redactTraceLogContent({
     body: shouldHideBody ? "" : row.body,
     attributes,
     bodyRedacted: true,
-    bodyVisibleTo: formatVisibleToLabel(onlyHidden, protections),
+    bodyVisibleTo: formatVisibleToLabel(hiddenCategories, protections),
   };
 }
 

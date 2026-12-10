@@ -22,16 +22,21 @@ describe("logContentKeys", () => {
     it("withholds tool_input and tool_parameters for tool_result", () => {
       expect(contentAttrKeys("tool_result")).toContain("tool_input");
       expect(contentAttrKeys("tool_result")).toContain("tool_parameters");
-      expect(categoryOf("tool_result", "tool_input")).toBe("tools");
+      expect(categoryOf("tool_result", "tool_input")).toBe("tool_input");
     });
 
-    it("withholds a failed tool run's error behind the tools gate", () => {
-      expect(categoryOf("tool_result", "error")).toBe("tools");
+    it("withholds a failed tool run's error as a tool result", () => {
+      expect(categoryOf("tool_result", "error")).toBe("tool_output");
+    });
+
+    it("gates session errors on input and output, not on tool calls", () => {
+      expect(categoryOf("session_error", "error")).toBe("both");
+      expect(categoryOf("internal_error", "error")).toBe("both");
     });
 
     it("withholds tool_parameters for tool_decision", () => {
       expect(contentAttrKeys("tool_decision")).toContain("tool_parameters");
-      expect(categoryOf("tool_decision", "tool_parameters")).toBe("tools");
+      expect(categoryOf("tool_decision", "tool_parameters")).toBe("tool_input");
     });
 
     it("keeps the raw request payload on input, its un-aliased name and all", () => {
@@ -41,30 +46,30 @@ describe("logContentKeys", () => {
   });
 
   describe("given grok's tool_result", () => {
-    /** @scenario "A Grok tool run's input and output are withheld behind the tools gate" */
-    it("withholds tool_output and tool_input behind the tools gate", () => {
-      expect(categoryOf("grok_code.tool_result", "tool_output")).toBe("tools");
-      expect(categoryOf("grok_code.tool_result", "tool_input")).toBe("tools");
+    /** @scenario A Grok tool run's output is withheld behind the output gate */
+    it("withholds tool_output on output and tool_input on input, each also as a tool call", () => {
+      expect(categoryOf("grok_code.tool_result", "tool_output")).toBe("tool_output");
+      expect(categoryOf("grok_code.tool_result", "tool_input")).toBe("tool_input");
     });
   });
 
   describe("given a namespaced wire spelling", () => {
     it("resolves codex events through the canonical vocabulary", () => {
       expect(categoryOf("codex.user_prompt", "prompt")).toBe("input");
-      expect(categoryOf("codex.tool_result", "arguments")).toBe("tools");
-      expect(categoryOf("codex.tool_result", "output")).toBe("tools");
+      expect(categoryOf("codex.tool_result", "arguments")).toBe("tool_input");
+      expect(categoryOf("codex.tool_result", "output")).toBe("tool_output");
     });
 
     it("resolves gemini events, whose reply rides response_text", () => {
       expect(categoryOf("gemini_cli.user_prompt", "prompt")).toBe("input");
       expect(categoryOf("gemini_cli.api_response", "response_text")).toBe("output");
-      expect(categoryOf("gemini_cli.tool_call", "function_args")).toBe("tools");
+      expect(categoryOf("gemini_cli.tool_call", "function_args")).toBe("tool_input");
     });
   });
 
   describe("given an event the table does not know", () => {
-    it("fails closed: its body needs both categories", () => {
-      expect(categoryOf("something_new", "body")).toBe("both");
+    it("fails closed: its body needs every category, tool calls included", () => {
+      expect(categoryOf("something_new", "body")).toBe("all");
     });
 
     /**
@@ -77,7 +82,7 @@ describe("logContentKeys", () => {
 
       for (const key of ["prompt", "response", "response_text", "output"]) {
         expect(keys.map((entry) => entry.key)).toContain(key);
-        expect(categoryOf("brand_new_agent.some_event", key)).toBe("both");
+        expect(categoryOf("brand_new_agent.some_event", key)).toBe("all");
       }
     });
 
@@ -115,10 +120,10 @@ describe("logContentKeys", () => {
   });
 
   describe("given free text the agent wrote about the session", () => {
-    it("needs both categories, since it quotes either side", () => {
+    it("needs both sides, and tool calls where it can quote a tool run", () => {
       expect(categoryOf("session_error", "error")).toBe("both");
-      expect(categoryOf("subtask_invoked", "description")).toBe("both");
-      expect(categoryOf("commit", "message")).toBe("both");
+      expect(categoryOf("subtask_invoked", "description")).toBe("all");
+      expect(categoryOf("commit", "message")).toBe("all");
     });
   });
 });

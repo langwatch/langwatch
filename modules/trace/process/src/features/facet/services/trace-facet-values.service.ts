@@ -6,6 +6,7 @@
 
 import { RequestValidationError } from "@langwatch/api/rest";
 import type { Authorization } from "@langwatch/authorization";
+import { CONTENT_KEY_CATALOG } from "@langwatch/data-privacy-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import type {
@@ -19,7 +20,11 @@ import { TraceAttributeValuesWithheldError } from "@langwatch/trace-contract";
 
 import type { FacetCatalog, FacetTable } from "#features/facet/rules/trace-facet-registry.rules";
 
-import { createAttributeRedactor } from "../../../rules/trace-attribute-redaction.rules.ts";
+import {
+  createAttributeRedactor,
+  hiddenCategoryAudience,
+  hiddenContentCategoryRules,
+} from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   facetValuesCacheKey,
   type FacetValuesParams,
@@ -48,6 +53,20 @@ function canReadCapturedContent(protections: Protections): boolean {
   return protections.canSeeCapturedInput === true && protections.canSeeCapturedOutput === true;
 }
 
+/**
+ * The content keys a hidden tools category withholds from facet values: its own keys, and the
+ * input and output keys, which on a tool-call span hold the call's arguments and result.
+ */
+function toolSpanContentRules(protections: Protections): { pattern: string; visibleTo: string }[] {
+  const tools = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!tools.hidden) return [];
+
+  return [...CONTENT_KEY_CATALOG.input, ...CONTENT_KEY_CATALOG.output].map((pattern) => ({
+    pattern,
+    visibleTo: tools.visibleTo,
+  }));
+}
+
 /** Whether the redactor leaves one probe key untouched for this viewer. */
 function mayReadAttributeValues({
   key,
@@ -58,7 +77,12 @@ function mayReadAttributeValues({
 }): boolean {
   if (!canReadCapturedContent(protections)) return false;
   const probe = { [key]: "" };
-  return createAttributeRedactor({ hidden: protections.hiddenAttributes })(probe) === probe;
+  const hidden = [
+    ...(protections.hiddenAttributes ?? []),
+    ...hiddenContentCategoryRules({ protections, contentKeyCatalog: CONTENT_KEY_CATALOG }),
+    ...toolSpanContentRules(protections),
+  ];
+  return createAttributeRedactor({ hidden })(probe) === probe;
 }
 
 function unknownFacetError(

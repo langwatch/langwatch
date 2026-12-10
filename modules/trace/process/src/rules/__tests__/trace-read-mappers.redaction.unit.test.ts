@@ -732,27 +732,18 @@ describe("redactTraceLogContent", () => {
      * Tool arguments and results follow the tools category, and like a tool-call
      * span they also need the captured input and output visible.
      */
-    it("withholds a codex tool run unless input, output and tool calls are all visible", () => {
-      const toolsVisible = { contentCategories: cats() };
-      const hidOutput = redactTraceLogContent(codexToolResult, { ...inputOnly, ...toolsVisible });
-      expect(hidOutput.attributes.arguments).toBeUndefined();
+    it("gates a codex tool run's arguments and output independently", () => {
+      const hidOutput = redactTraceLogContent(codexToolResult, inputOnly);
+      expect(hidOutput.attributes.arguments).toBe('{"command":"cat /etc/private"}');
       expect(hidOutput.attributes.output).toBeUndefined();
       // The flag is what makes the UI say "content withheld" rather than
       // render an empty record as "nothing happened here".
       expect(hidOutput.bodyRedacted).toBe(true);
 
-      const hidInput = redactTraceLogContent(codexToolResult, { ...outputOnly, ...toolsVisible });
+      const hidInput = redactTraceLogContent(codexToolResult, outputOnly);
       expect(hidInput.attributes.arguments).toBeUndefined();
-      expect(hidInput.attributes.output).toBeUndefined();
+      expect(hidInput.attributes.output).toBe("the secret file contents");
       expect(hidInput.bodyRedacted).toBe(true);
-
-      const shown = redactTraceLogContent(codexToolResult, {
-        canSeeCapturedInput: true,
-        canSeeCapturedOutput: true,
-        ...toolsVisible,
-      });
-      expect(shown.attributes.arguments).toBe('{"command":"cat /etc/private"}');
-      expect(shown.attributes.output).toBe("the secret file contents");
 
       const hidBoth = redactTraceLogContent(codexToolResult, blind);
       expect(hidBoth.attributes.arguments).toBeUndefined();
@@ -861,15 +852,41 @@ describe("redactTraceLogContent with the tools category", () => {
   });
 
   describe("given protections that carry no content categories", () => {
-    it("fails closed and withholds tool arguments and results", () => {
+    /** @scenario "Hidden tool calls on coding-agent log records are redacted" */
+    it("reads tool calls as visible, as span reads do", () => {
       const out = redactTraceLogContent(codexToolResult, {
         canSeeCapturedInput: true,
         canSeeCapturedOutput: true,
       });
 
+      expect(out.attributes.arguments).toBe('{"command":"cat /etc/private"}');
+      expect(out.attributes.output).toBe("the secret file contents");
+    });
+  });
+
+  describe("given a viewer who sees tool calls and output but not input", () => {
+    /** @scenario "Hidden tool calls on coding-agent log records are redacted" */
+    it("withholds the arguments and keeps the result, as main does", () => {
+      const out = redactTraceLogContent(codexToolResult, {
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: true,
+        contentCategories: cats({ input: restricted("Admins") }),
+      });
+
       expect(out.attributes.arguments).toBeUndefined();
-      expect(out.attributes.output).toBeUndefined();
-      expect(out.bodyRedacted).toBe(true);
+      expect(out.attributes.output).toBe("the secret file contents");
+    });
+  });
+
+  describe("given a viewer who sees input and output but not tool calls", () => {
+    /** @scenario "Hidden tool calls on coding-agent log records are redacted" */
+    it("keeps a session error's text", () => {
+      const out = redactTraceLogContent(
+        logRow({ "event.name": "session_error", error: "rate limited by upstream" }),
+        toolsOnlyRestricted,
+      );
+
+      expect(out.attributes.error).toBe("rate limited by upstream");
     });
   });
 });

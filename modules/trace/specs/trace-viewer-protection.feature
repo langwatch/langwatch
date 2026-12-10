@@ -168,8 +168,9 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" opens the trace
     Then the reserved input media-reference attribute is still absent
 
-  # The tools category covers a tool call's arguments and result wherever the trace read shows
-  # them: the tool-call span's own input and output, and any copy of them in another field.
+  # The tools category covers a tool call's arguments and result, and the tool definitions sent
+  # with a model request, wherever the trace read shows them: the tool-call span's own input and
+  # output, tool turns inside conversations, and the trace input and output of a tool-rooted trace.
 
   @unit
   Scenario: Hidden tool calls are redacted on the tool-call span
@@ -251,3 +252,22 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see captured input or tool calls
     When "dave" reads a coding-agent trace whose span content is joined from its log records
     Then the joined content is redacted exactly as captured content would be
+
+  @unit
+  Scenario: A trace search without spans hides a tool-rooted trace's input and output
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" searches traces without asking for spans and a result's root span is a tool call
+    Then that result's input and output read "[REDACTED] (visible to Admins)"
+
+  @unit
+  Scenario: Facet values of tool-call content are withheld
+    Given "dave" cannot see tool calls
+    When "dave" asks for the values of a tool-call attribute or a captured input or output attribute
+    Then the values are withheld
+    And the values of other attributes are still offered
+
+  @unit
+  Scenario: A user's own words are not hidden because a tool was asked the same thing
+    Given "dave" cannot see tool calls
+    When "dave" opens a trace whose search tool was called with the question the user typed
+    Then the user's input and the trace output are still visible to "dave"

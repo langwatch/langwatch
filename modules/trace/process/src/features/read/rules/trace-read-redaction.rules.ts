@@ -326,27 +326,6 @@ export function isToolCallSpan(span: Span): boolean {
   );
 }
 
-/**
- * Extracts redaction strings from the arguments and results of every tool-call span.
- * @param spans - Array of spans to extract tool-call redactions from
- * @returns Array of strings that should be redacted
- */
-export const extractRedactionsFromAllToolCalls = (spans: Span[]): string[] =>
-  spans
-    .filter(isToolCallSpan)
-    .flatMap((span) => [
-      ...extractRedactionsForObject(span.input?.value),
-      ...extractRedactionsForObject(span.output?.value),
-    ])
-    .filter((value) => value.length >= MIN_TOOL_CALL_SCRUB_LENGTH);
-
-/**
- * Tool arguments are often single words (`{ city: "Paris" }`); scrubbing those everywhere would
- * blank unrelated prose, so only distinctive strings are scrubbed. Tool turns themselves are
- * hidden structurally by {@link hideToolTurns}.
- */
-const MIN_TOOL_CALL_SCRUB_LENGTH = 8;
-
 type CategoryAudience = ReturnType<typeof hiddenCategoryAudience>;
 
 const HIDDEN_FROM_NO_ONE: CategoryAudience = { hidden: false };
@@ -559,13 +538,18 @@ export const applyDerivedTraceEventProtections = (
 
 /**
  * Applies redaction protections to a trace and its spans, returning the trace as this viewer may
- * read it.
+ * read it. `rootSpanType` comes from the trace's summary, so a read without spans still knows a
+ * tool-rooted trace.
  */
-export function applyTraceProtections(trace: Trace, protections: Protections): Trace {
+export function applyTraceProtections(
+  trace: Trace,
+  protections: Protections,
+  facts: { rootSpanType?: string | null } = {},
+): Trace {
   const redactions = collectTraceRedactions(trace, protections);
   const transformed = {
     ...trace,
-    ...protectedContent(trace, protections, redactions),
+    ...protectedContent({ trace, protections, redactions, rootSpanType: facts.rootSpanType }),
     metrics: protectedMetrics(trace, protections),
     spans: trace.spans?.map((span) => applySpanProtections(span, protections, redactions)),
     events: trace.events?.map((event) => applyEventProtections(event, protections, redactions)),
@@ -625,23 +609,23 @@ function collectTraceRedactions(trace: Trace, protections: Protections): Set<str
     }
   }
 
-  if (hiddenCategoryAudience({ protections, category: "tools" }).hidden) {
-    for (const value of extractRedactionsFromAllToolCalls(trace.spans)) {
-      redactions.add(value);
-    }
-  }
-
   return redactions;
 }
 
 /** The content fields: each dropped when its category is hidden, redacted when it is not. */
-function protectedContent(
-  trace: Trace,
-  protections: Protections,
-  redactions: Set<string>,
-): Pick<Trace, "input" | "output"> {
+function protectedContent({
+  trace,
+  protections,
+  redactions,
+  rootSpanType,
+}: {
+  trace: Trace;
+  protections: Protections;
+  redactions: Set<string>;
+  rootSpanType: string | null | undefined;
+}): Pick<Trace, "input" | "output"> {
   const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
-  if (toolsAudience.hidden && isRootToolCall(trace)) {
+  if (toolsAudience.hidden && (rootSpanType === "tool" || isRootToolCall(trace))) {
     const value = redactedPlaceholder(toolsAudience.visibleTo);
     return {
       input: trace.input && (protections.canSeeCapturedInput === true ? { value } : void 0),

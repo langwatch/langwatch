@@ -17,7 +17,6 @@ import {
   applySpanProtections,
   extractRedactionsFromAllSpanInputs,
   extractRedactionsFromAllSpanOutputs,
-  extractRedactionsFromAllToolCalls,
   redactObject,
 } from "../../../features/read/rules/trace-read-redaction.rules.ts";
 import type { TracesReadMembers } from "../../../features/read/services/trace-transcript-read.service.ts";
@@ -63,7 +62,6 @@ export function createTranscriptReadPorts(): TracesReadMembers {
         applySpanProtections: applySpanProtections,
         extractRedactionsFromAllSpanInputs: extractRedactionsFromAllSpanInputs,
         extractRedactionsFromAllSpanOutputs: extractRedactionsFromAllSpanOutputs,
-        extractRedactionsFromAllToolCalls: extractRedactionsFromAllToolCalls,
         redactObject: redactObject,
         applyDerivedTraceEventProtections: applyDerivedTraceEventProtections,
       },

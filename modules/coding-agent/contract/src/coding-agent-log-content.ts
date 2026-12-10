@@ -6,11 +6,11 @@ import { normalizeEventName } from "./telemetry/coding-agent-normalization.ts";
 // privacy categories.
 
 /**
- * The category a content key is gated behind. `tools` is a tool call's arguments
- * and result; `both` is the fail-closed catch-all, readable only by a viewer
- * allowed every category.
+ * The category a content key is gated behind. `tool_input`/`tool_output` are a tool
+ * call's arguments and result: their own side plus tool calls, as on spans. `both`
+ * needs input and output; `all` needs tool calls too and is the fail-closed catch-all.
  */
-export type LogContentCategory = "input" | "output" | "tools" | "both";
+export type LogContentCategory = "input" | "output" | "tool_input" | "tool_output" | "both" | "all";
 
 /** One content-bearing attribute and the visibility it follows. */
 export interface LogContentKey {
@@ -25,11 +25,14 @@ export interface LogContentKey {
 const BODY_ATTR = "body";
 
 /**
- * Free text an agent writes ABOUT the session (an error, a sub-agent's task,
- * a commit message). It routinely quotes prompt and reply together, so it
- * survives only for a viewer allowed every category, like evaluator `details`.
+ * Free text an agent writes ABOUT the session (an error). It routinely quotes
+ * prompt and reply together, so it survives only for a viewer allowed BOTH,
+ * like evaluator `details`.
  */
 const SESSION_FREE_TEXT: LogContentCategory = "both";
+
+/** Free text that can also quote a tool run (a tool's body, a sub-agent's task, a commit). */
+const TOOL_FREE_TEXT: LogContentCategory = "all";
 
 /**
  * Content keys per canonical event, in the order a reader probes them (`body`
@@ -61,21 +64,21 @@ const CONTENT_KEYS_BY_EVENT: Readonly<Record<string, readonly LogContentKey[]>> 
   // the arguments `tool_input` / `tool_parameters`, codex `arguments`,
   // gemini `function_args`; codex carries the result as `output`, grok as `tool_output`.
   tool_result: [
-    { key: "tool_input", category: "tools" },
-    { key: "tool_parameters", category: "tools" },
-    { key: "arguments", category: "tools" },
-    { key: "function_args", category: "tools" },
-    { key: "output", category: "tools" },
-    { key: "tool_output", category: "tools" },
+    { key: "tool_input", category: "tool_input" },
+    { key: "tool_parameters", category: "tool_input" },
+    { key: "arguments", category: "tool_input" },
+    { key: "function_args", category: "tool_input" },
+    { key: "output", category: "tool_output" },
+    { key: "tool_output", category: "tool_output" },
     // A failed run's `error` carries the tool's own stderr or message: its result.
-    { key: "error", category: "tools" },
-    { key: BODY_ATTR, category: SESSION_FREE_TEXT },
+    { key: "error", category: "tool_output" },
+    { key: BODY_ATTR, category: TOOL_FREE_TEXT },
   ],
   // A tool the human was asked to approve: the arguments are the whole point.
   tool_decision: [
-    { key: "tool_parameters", category: "tools" },
-    { key: "function_args", category: "tools" },
-    { key: BODY_ATTR, category: SESSION_FREE_TEXT },
+    { key: "tool_parameters", category: "tool_input" },
+    { key: "function_args", category: "tool_input" },
+    { key: BODY_ATTR, category: TOOL_FREE_TEXT },
   ],
   session_error: [
     { key: "error", category: SESSION_FREE_TEXT },
@@ -86,12 +89,12 @@ const CONTENT_KEYS_BY_EVENT: Readonly<Record<string, readonly LogContentKey[]>> 
     { key: BODY_ATTR, category: SESSION_FREE_TEXT },
   ],
   subtask_invoked: [
-    { key: "description", category: SESSION_FREE_TEXT },
-    { key: BODY_ATTR, category: SESSION_FREE_TEXT },
+    { key: "description", category: TOOL_FREE_TEXT },
+    { key: BODY_ATTR, category: TOOL_FREE_TEXT },
   ],
   commit: [
-    { key: "message", category: SESSION_FREE_TEXT },
-    { key: BODY_ATTR, category: SESSION_FREE_TEXT },
+    { key: "message", category: TOOL_FREE_TEXT },
+    { key: BODY_ATTR, category: TOOL_FREE_TEXT },
   ],
 };
 
@@ -118,7 +121,7 @@ const ALL_CONTENT_KEYS: readonly string[] = [
  */
 const UNKNOWN_EVENT_CONTENT_KEYS: readonly LogContentKey[] = ALL_CONTENT_KEYS.map((key) => ({
   key,
-  category: SESSION_FREE_TEXT,
+  category: TOOL_FREE_TEXT,
 }));
 
 /** The table entry for an event, or undefined when neither table places it. */

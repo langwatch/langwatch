@@ -128,11 +128,10 @@ describe("given dave can see input and output but not tool calls", () => {
 
   describe("when the trace output and a later model call quote the tool's result", () => {
     /** @scenario "Hidden tool calls copied into another field are still scrubbed" */
-    it("scrubs the copies", () => {
+    it("hides the tool turn quoted in a later model call", () => {
       const childToolSpan = { ...toolCallSpan(), parent_id: "llm-span" } as Span;
       const result = applyTraceProtections(trace([childToolSpan, llmSpan()]), toolsHidden);
 
-      expect(result.output).toEqual({ value: "[REDACTED]" });
       expect(spanById(result, "llm-span")?.input?.value).toEqual([
         { role: "user", content: "What is my balance?" },
         { role: "tool", content: PLACEHOLDER },
@@ -491,6 +490,41 @@ describe("given dave cannot see tool calls and a tool turn's role is capitalised
 
       expect(spanById(result, "llm-span")?.input?.value).toEqual([
         { role: "Tool", content: PLACEHOLDER },
+      ]);
+    });
+  });
+});
+
+describe("given dave cannot see tool calls and the user typed what the tool was asked", () => {
+  describe.each([
+    ["a search tool", { query: "What is our refund policy?" }, "What is our refund policy?"],
+    ["a weather tool", { city: "San Francisco" }, "What is the weather in San Francisco?"],
+  ])("when %s was called with the user's words", (_tool, args, userText) => {
+    /** @scenario "A user's own words are not hidden because a tool was asked the same thing" */
+    it("keeps the user's input and the trace output visible", () => {
+      const childTool = {
+        ...toolCallSpan(),
+        parent_id: "llm-span",
+        input: { type: "json", value: args },
+        output: { type: "text", value: "Refunds are accepted within 30 days." },
+      } as Span;
+      const llm = {
+        ...llmSpan(),
+        input: { type: "chat_messages", value: [{ role: "user", content: userText }] },
+      } as Span;
+      const result = applyTraceProtections(
+        {
+          ...trace([childTool, llm]),
+          input: { value: userText },
+          output: { value: "Refunds are accepted within 30 days." },
+        },
+        protectionsFor({ tools: hiddenFromDave }),
+      );
+
+      expect(result.input).toEqual({ value: userText });
+      expect(result.output).toEqual({ value: "Refunds are accepted within 30 days." });
+      expect(spanById(result, "llm-span")?.input?.value).toEqual([
+        { role: "user", content: userText },
       ]);
     });
   });
