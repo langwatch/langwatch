@@ -291,10 +291,12 @@ describe("given a project sends evaluations over OTLP", live, () => {
   });
 });
 
-/** What differs between two runs of the same result on two traces. */
+/** What differs between two runs of the same result on two traces: their ids and clocks. */
 const ignoredFields = {
   evaluationId: "",
   traceId: "",
+  LastEventOccurredAt: 0,
+  scheduledAt: 0,
   startedAt: 0,
   completedAt: 0,
   createdAt: 0,
