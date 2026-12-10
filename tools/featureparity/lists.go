@@ -71,6 +71,7 @@ var (
 		"tools/ecrtag",
 		"tools/docsdeploy",
 		"tools/chartheap",
+		"tools/lambdaboot",
 		"tools/charts3region",
 		"tools/chartdeps",
 		"tools/newestimage",
