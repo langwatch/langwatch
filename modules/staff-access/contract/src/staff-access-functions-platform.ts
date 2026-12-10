@@ -15,6 +15,48 @@ import {
   type StaffAccessFunctionEntry,
 } from "./staff-access-function-shapes.ts";
 
+/**
+ * The PII redaction model's confirmed ledger rows: one per batch it answered or held, every use.
+ * Failed calls write none, so their Lambda time is missing from `estimatedCostUsd`.
+ */
+const piiLedgerFigures = z
+  .object({
+    batches: z.number().int(),
+    /** How many strings the batches carried; never the strings themselves. */
+    strings: z.number().int(),
+    characters: z.number().int(),
+    /** Characters recorded at price zero: the free list, a free-listed plan or self-hosted. */
+    freeCharacters: z.number().int(),
+    /** What the customer is priced: 0.00005 USD per 100 characters (PII Redaction 1). */
+    priceUsd: z.number(),
+    /** Our model cost: each call's Lambda duration at 7 GB plus the request fee, list prices. */
+    estimatedCostUsd: z.number(),
+  })
+  .strict();
+
+/** Batches routed to the model as data-privacy tallies them, of one use. */
+const piiTalliedFigures = z
+  .object({
+    batches: z.number().int(),
+    /** How many strings the batches carried; never the strings themselves. */
+    strings: z.number().int(),
+    characters: z.number().int(),
+    /** Planned model calls: 1 per batch sent whole, one per piece call of a split one. */
+    calls: z.number().int(),
+    /** Strings answered from an earlier answer and not sent. */
+    heldStrings: z.number().int(),
+    /** Split piece calls answered from earlier answers and not sent. */
+    heldCalls: z.number().int(),
+    /** Batches whose texts held more than 8,000 characters together. */
+    oversizedBatches: z.number().int(),
+    /** Batches per outcome: ok, held, or the fallback or failure reason. */
+    batchesByOutcome: countsByCode,
+    /** Strict batches that went to Presidio instead; an evaluator check never does. */
+    presidioBatches: z.number().int(),
+    presidioCharacters: z.number().int(),
+  })
+  .strict();
+
 export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
   "releases.state": entry({
     title: "The release each service runs, the upgrade steps not finished and allowlisted settings",
@@ -211,6 +253,63 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               fallbacks: z.number().int(),
               fallbacksByReason: countsByCode,
               modelBatches: z.number().int(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  }),
+  "pii.usage_by_org": entry({
+    title: "PII redaction model use and spend per organization and UTC day, beside Presidio",
+    scope: "platform",
+    answers:
+      "Which organizations sent what to the PII redaction model and what it cost, per UTC day: " +
+      "the model's billed batches with their price and our estimated model cost (ledger, every " +
+      "release), and the tallied batches per use with characters, model calls, held repeats, " +
+      "spans over 8,000 characters, outcomes and Strict fallbacks to Presidio (tallied from " +
+      "release 2026-12-09 on). Organizations page most estimated cost first.",
+    input: z.object({ ...rangeInput, ...pageInput }).strict(),
+    output: z
+      .object({
+        /** ClickHouse servers whose ledger could not be read; their organizations are missing. */
+        ledgerServersUnread: z.number().int(),
+        ledger: piiLedgerFigures,
+        traceMasking: piiTalliedFigures,
+        evaluator: piiTalliedFigures,
+        days: staffAccessPageSchema(
+          z
+            .object({
+              day: isoTime,
+              /** Organizations with any ledger row or tallied batch that day. */
+              organizations: z.number().int(),
+              ledger: piiLedgerFigures,
+              traceMasking: piiTalliedFigures,
+              evaluator: piiTalliedFigures,
+            })
+            .strict(),
+        ),
+        organizations: staffAccessPageSchema(
+          z
+            .object({
+              organizationId: z.string(),
+              /** Null when the organization no longer exists. */
+              slug: z.string().nullable(),
+              plan: z.string().nullable(),
+              paid: z.boolean().nullable(),
+              ledger: piiLedgerFigures,
+              traceMasking: piiTalliedFigures,
+              evaluator: piiTalliedFigures,
+              /** At most one per UTC day of the range, so one page holds them all. */
+              days: staffAccessPageSchema(
+                z
+                  .object({
+                    day: isoTime,
+                    ledger: piiLedgerFigures,
+                    traceMasking: piiTalliedFigures,
+                    evaluator: piiTalliedFigures,
+                  })
+                  .strict(),
+              ),
             })
             .strict(),
         ),

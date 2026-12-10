@@ -23,6 +23,7 @@ import {
   GatewayInternalProtocolService,
   type GatewayInternalProtocolMembers,
 } from "../../../services/gateway-internal-protocol.service.ts";
+import { ClickHouseGatewayPiiRedactionLedgerRepository } from "../clickhouse.gateway-pii-redaction-ledger.repository.ts";
 import { ClickHouseGatewaySpendEventsRepository } from "../clickhouse.gateway-spend-events.repository.ts";
 import { gatewayClickHouseOver } from "./support/clickhouse-endpoint.support.ts";
 import { startMigratedGatewayClickHouse } from "./support/migrated-clickhouse.harness.ts";
@@ -77,19 +78,23 @@ function suppliedMembers(
 function fact({
   requestId,
   priceNanoUsd,
+  occurredAt = OCCURRED_AT,
+  characters = priceNanoUsd / 500,
 }: {
   requestId: string;
   priceNanoUsd: number;
+  occurredAt?: number;
+  characters?: number;
 }): PiiRedactionSpendPricedEventData {
   return {
     tenantId: ORGANIZATION,
-    occurredAt: OCCURRED_AT,
+    occurredAt,
     organizationId: ORGANIZATION,
     projectId: PROJECT,
     requestId,
     model: "pii-redaction-model",
     rateVersion: "pii_redaction@500nano_per_char",
-    characters: priceNanoUsd / 500,
+    characters,
     texts: 3,
     priceNanoUsd,
     costNanoUsd: 93_534,
@@ -190,6 +195,65 @@ describe.skipIf(!enabled)(
         toMs: Date.UTC(2026, 11, 1),
       });
       expect(total).toBe(1_123_400_000);
+    });
+
+    /** @scenario "pii.usage_by_org reads the model's ledger per organization and day" */
+    it("sums one organization's confirmed rows per UTC day, free characters apart, on every server", async () => {
+      const spend = GatewayPiiRedactionSpendService.create({
+        projects: {
+          findWithTeam: async (projectId) =>
+            projectId === PROJECT
+              ? ({
+                  id: projectId,
+                  team: { id: `team-${run}`, organizationId: ORGANIZATION },
+                } as ProjectWithTeam)
+              : null,
+        },
+        recordPricedSpend: (input) => protocol.recordPricedSpend(input),
+      });
+      const day = Date.UTC(2026, 10, 20);
+      await spend.recordPiiRedactionSpend({
+        fact: fact({
+          requestId: `piiredaction_c${run}`,
+          priceNanoUsd: 5_000_000,
+          occurredAt: day + 1,
+        }),
+      });
+      await spend.recordPiiRedactionSpend({
+        fact: fact({
+          requestId: `piiredaction_d${run}`,
+          priceNanoUsd: 0,
+          characters: 2_000,
+          occurredAt: day + 2,
+        }),
+      });
+      const shared = await gatewayClickHouseOver(client)("");
+      const unreachable: typeof shared = {
+        ...shared,
+        query: async () => {
+          throw new Error("private server unreachable");
+        },
+      };
+      const repository = ClickHouseGatewayPiiRedactionLedgerRepository.create(async () => [
+        { target: "shared", client: shared },
+        { target: "private", client: unreachable },
+      ]);
+
+      const read = await repository.findDays({ fromMs: day, toMs: day + 24 * 60 * 60 * 1000 });
+
+      expect(read.unreadServers).toBe(1);
+      expect(read.days.filter((row) => row.organizationId === ORGANIZATION)).toEqual([
+        {
+          day,
+          organizationId: ORGANIZATION,
+          batches: 2,
+          texts: 6,
+          characters: 12_000,
+          freeCharacters: 2_000,
+          priceNanoUsd: 5_000_000,
+          costNanoUsd: 2 * 93_534,
+        },
+      ]);
     });
   },
 );

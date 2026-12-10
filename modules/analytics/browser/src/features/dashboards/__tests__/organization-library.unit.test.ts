@@ -33,7 +33,6 @@ const board = (overrides: Partial<LibraryBoard> = {}): LibraryBoard => ({
 
 const handlers: BoardMenuHandlers = {
   rename: () => void 0,
-  move: () => void 0,
   duplicate: () => void 0,
   delete: () => void 0,
 };
@@ -76,11 +75,11 @@ describe("libraryBoardPath", () => {
 
 describe("boardMenuActions", () => {
   describe("given an ordinary board the member may edit and delete in its project", () => {
-    it("offers Rename, Move, Duplicate and an enabled Delete", () => {
+    it("offers Rename, Duplicate and an enabled Delete, and no Move to product", () => {
       const menu = menuOf(board());
 
       expect(menu.onRename).toBe(handlers.rename);
-      expect(menu.move).toEqual({ onMove: handlers.move });
+      expect(menu).not.toHaveProperty("move");
       expect(menu.onDuplicate).toBe(handlers.duplicate);
       expect(menu.duplicateLabel).toBe("Duplicate");
       expect(menu.remove).toEqual({ onDelete: handlers.delete });
@@ -95,7 +94,6 @@ describe("boardMenuActions", () => {
       );
 
       expect(menu.onRename).toBe(handlers.rename);
-      expect(menu.move).toEqual({ onMove: handlers.move });
       expect(menu.remove).toEqual({});
     });
 

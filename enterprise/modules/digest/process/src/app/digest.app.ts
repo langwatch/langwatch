@@ -11,6 +11,7 @@ import {
 } from "@langwatch/enterprise-digest-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EventingCommands } from "@langwatch/eventing";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
 import { OpsApi } from "@langwatch/ops-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
@@ -47,9 +48,9 @@ type DigestSetup = FeatureSetup<
 >;
 
 /**
- * The weekly digest, on for every organization. Operators arm the send through Cloud admin; the
- * week's folds pick each member's template per organization, which is rendered and sent through
- * our own mailer, and each person's opt-out is honoured here (ADR-001, ADR-002).
+ * The weekly digest, sent to each organization its release flag is on for (ADR-006); the week's
+ * folds pick each member's template per organization, which is rendered and sent through our own
+ * mailer, and each person's opt-out is honoured here (ADR-001, ADR-002).
  */
 export class DigestModule implements DigestApiContract {
   static readonly contract = DigestApi;
@@ -71,6 +72,8 @@ export class DigestModule implements DigestApiContract {
     users: UserApi,
     /** The month's usage against the plan, read once per organization's send. */
     entitlement: EntitlementApi,
+    /** `release_weekly_digest_enabled`, read per organization when planning and sending (ADR-006). */
+    featureFlags: FeatureFlagApi,
   };
   static readonly config = digestConfig;
   /** Unsubscribe links are signed with auth's session key, as automation's are (ADR-031). */
@@ -151,6 +154,7 @@ export class DigestModule implements DigestApiContract {
       projects: dependencies.projects,
       access: dependencies.authz,
       users: dependencies.users,
+      featureFlags: dependencies.featureFlags,
       mail: channels.mail,
       renderer: ReactEmailMailRenderer.create(),
       unsubscribes,
@@ -217,11 +221,6 @@ export class DigestModule implements DigestApiContract {
   connectSendCommands(commands: EventingCommands<DigestSendPipeline>): void {
     this.#commands.connectSend(commands);
   }
-
-  setArmed: DigestApiContract["setArmed"] = async ({ operator, armed }) => {
-    await this.#operators.admitManager(operator);
-    return this.#settings.setArmed({ armed });
-  };
 
   sendTest: DigestApiContract["sendTest"] = async ({ operator, organizationId, userId }) => {
     await this.#sends.sendTest({

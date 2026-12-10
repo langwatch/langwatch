@@ -1,10 +1,11 @@
 from .base_evaluator import EvaluatorEntry
 from typing import Optional
-import litellm
 
 
 # @param model: litellm model string
 def calculate_total_tokens(model: str, entry: EvaluatorEntry):
+    import litellm
+
     input: Optional[str] = entry.input if hasattr(entry, "input") else None  # type: ignore
     output: Optional[str] = entry.output if hasattr(entry, "output") else None  # type: ignore
     contexts: Optional[list[str]] = entry.contexts if hasattr(entry, "contexts") else None  # type: ignore

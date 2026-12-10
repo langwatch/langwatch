@@ -65,6 +65,8 @@ export interface CreateFrameBridgeOptions {
   readonly executeQuery: ChartFrameExecuteQuery;
   /** Read when the frame loads, so a theme switched since the bridge began sends its colours. */
   readonly readDashboardContext: () => ChartFrameDashboardContext;
+  /** Read when the frame loads, so a frame mounted in a stacked grid starts stacked; else false. */
+  readonly readStacked?: () => boolean;
   /** Author-declared parameter defaults, delivered once on `lw:init`. */
   readonly params?: ChartFrameParamsSnapshot;
   /**
@@ -104,6 +106,8 @@ export interface CreateFrameBridgeOptions {
 export interface FrameBridge {
   /** Pushes new dashboard context into the frame (`lw:dashboard-context-change`). */
   postDashboardContextChange(dashboardContext: ChartFrameDashboardContext): void;
+  /** Tells the frame its grid stacked or unstacked (`lw:stacked-change`); it re-runs no query. */
+  postStackedChange(stacked: boolean): void;
   /** Detaches everything. Safe to call twice. */
   dispose(): void;
 }
@@ -136,6 +140,11 @@ export class FrameBridgeSession implements FrameBridge {
   postDashboardContextChange(dashboardContext: ChartFrameDashboardContext): void {
     if (this.#disposed || !this.#port) return;
     this.#port.postMessage({ type: "lw:dashboard-context-change", dashboardContext });
+  }
+
+  postStackedChange(stacked: boolean): void {
+    if (this.#disposed || !this.#port) return;
+    this.#port.postMessage({ type: "lw:stacked-change", stacked });
   }
 
   /** Detaches everything. Safe to call twice. */
@@ -182,6 +191,7 @@ export class FrameBridgeSession implements FrameBridge {
         dashboardContext: this.#options.readDashboardContext(),
         params: this.#options.params ?? {},
         source: this.#options.source,
+        stacked: this.#options.readStacked?.() ?? false,
       },
       "*",
       [channel.port2],
