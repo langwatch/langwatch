@@ -15986,6 +15986,9 @@ importers:
       '@langwatch/authz-contract':
         specifier: workspace:*
         version: link:../../authz/contract
+      '@langwatch/automation-contract':
+        specifier: workspace:*
+        version: link:../../automation/contract
       '@langwatch/coding-agent-contract':
         specifier: workspace:*
         version: link:../../coding-agent/contract
@@ -16095,9 +16098,6 @@ importers:
       '@langwatch/authz-process':
         specifier: workspace:*
         version: link:../../authz/process
-      '@langwatch/automation-contract':
-        specifier: workspace:*
-        version: link:../../automation/contract
       '@langwatch/organization-process':
         specifier: workspace:*
         version: link:../../organization/process

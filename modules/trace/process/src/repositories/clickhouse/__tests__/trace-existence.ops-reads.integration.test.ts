@@ -254,4 +254,44 @@ describe.skipIf(!testClickHouseConfigured())("trace ops reads (real ClickHouse)"
       });
     });
   });
+
+  describe("given summaries of traces inside and outside a window", () => {
+    describe("when their start times are asked", () => {
+      /** @scenario A trace's start time is its latest summary's start inside the asked window */
+      it("answers each known trace's start once, and leaves out the rest", async () => {
+        const inside = `trace-${nanoid()}`;
+        const before = `trace-${nanoid()}`;
+        await storeSummary({
+          tenantId: project,
+          traceId: inside,
+          occurredAtMs: rangeStart + HOUR_MS,
+        });
+        await storeSummary({
+          tenantId: project,
+          traceId: inside,
+          occurredAtMs: rangeStart + HOUR_MS,
+        });
+        await storeSummary({
+          tenantId: project,
+          traceId: before,
+          occurredAtMs: rangeStart - HOUR_MS,
+        });
+
+        const starts = await repo.findTraceStartTimes({
+          projectId: project,
+          traceIds: [inside, before, `trace-${nanoid()}`],
+          occurredAt: { from: rangeStart, to: rangeEnd },
+        });
+
+        expect(starts).toEqual([{ traceId: inside, startedAt: rangeStart + HOUR_MS }]);
+        await expect(
+          repo.findTraceStartTimes({
+            projectId: otherProject,
+            traceIds: [inside],
+            occurredAt: { from: rangeStart, to: rangeEnd },
+          }),
+        ).resolves.toEqual([]);
+      });
+    });
+  });
 });

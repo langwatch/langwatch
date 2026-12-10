@@ -14,6 +14,7 @@ import {
   PasskeyAssertionRefusedError,
 } from "@langwatch/auth-contract";
 import { namesOrganization, type StaffAccessScope } from "@langwatch/authz-contract";
+import type { AutomationApi } from "@langwatch/automation-contract";
 import type { CodingAgentApi } from "@langwatch/coding-agent-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
@@ -537,6 +538,7 @@ export function staffAccessWorld({
                 },
               ]
             : [],
+        ...platformPeers.traceStarts(state.platform),
       }),
       entitlements: createApiFixture<EntitlementApi>({
         getActivePlan: async ({ organizationId }) => peoplePlan({ organizationId }) as never,
@@ -562,7 +564,9 @@ export function staffAccessWorld({
           })),
         ...platformPeers.evaluatorUsage(state.platform),
         ...platformPeers.typeRuns(state.platform),
+        ...platformPeers.versionCoverage(state.platform),
       }),
+      automations: createApiFixture<AutomationApi>(platformPeers.automations(state.platform)),
       dataPrivacy: createApiFixture<DataPrivacyApi>(platformPeers.piiOutcomes(state.platform)),
       instantEvals: activityPeers.instantEvals(state.activityAsks),
       scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),

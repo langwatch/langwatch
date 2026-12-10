@@ -28,6 +28,7 @@
     "@langwatch/auth-contract": "workspace:*",
     "@langwatch/authorization": "workspace:*",
     "@langwatch/authz-contract": "workspace:*",
+    "@langwatch/automation-contract": "workspace:*",
     "@langwatch/coding-agent-contract": "workspace:*",
     "@langwatch/data-privacy-contract": "workspace:*",
     "@langwatch/data-retention-contract": "workspace:*",
@@ -66,7 +67,6 @@
   "devDependencies": {
     "@langwatch/account-suspension-process": "workspace:*",
     "@langwatch/authz-process": "workspace:*",
-    "@langwatch/automation-contract": "workspace:*",
     "@langwatch/organization-process": "workspace:*",
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/secrets": "workspace:*",

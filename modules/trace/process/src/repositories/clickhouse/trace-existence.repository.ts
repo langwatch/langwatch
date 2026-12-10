@@ -7,7 +7,12 @@ import {
   withoutRemovedTraces,
 } from "@langwatch/clickhouse-client";
 import { createLogger, type Logger } from "@langwatch/observability";
-import type { TraceCost, TracePresence, TraceUsageCount } from "@langwatch/trace-contract";
+import type {
+  TraceCost,
+  TracePresence,
+  TraceStartTime,
+  TraceUsageCount,
+} from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { TraceExistenceRepository, type TraceProjectCount } from "../trace-existence.repository.ts";
@@ -25,6 +30,7 @@ const PROJECT_COUNT_CHUNK = 1_000;
 const presenceRowsSchema = z.array(
   z.looseObject({ FirstSeenMs: chNumber, LastSeenMs: chNumber, SpanCount: chNumber }),
 );
+const traceStartRowsSchema = z.array(z.looseObject({ TraceId: chString, StartedAtMs: chNumber }));
 const traceCostRowsSchema = z.array(
   z.looseObject({ TraceId: chString, TotalCost: chNumber.nullable() }),
 );
@@ -189,6 +195,41 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
     return traceCostRowsSchema
       .parse(await result.json())
       .map((row) => ({ traceId: row.TraceId, totalCost: row.TotalCost }));
+  }
+
+  async findTraceStartTimes({
+    projectId,
+    traceIds,
+    occurredAt,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]> {
+    if (traceIds.length === 0) return [];
+    const client = await this.resolveClient(projectId);
+    const result = await client.query({
+      // ID_BOUND_SKIP: bounded by the caller's own occurred-time range, not by id.
+      query: `
+          SELECT TraceId, toUnixTimestamp64Milli(argMax(OccurredAt, UpdatedAt)) AS StartedAtMs
+          FROM trace_summaries
+          WHERE TenantId = {tenantId:String}
+            AND TraceId IN ({traceIds:Array(String)})
+            AND OccurredAt >= fromUnixTimestamp64Milli({from:Int64})
+            AND OccurredAt <= fromUnixTimestamp64Milli({to:Int64})
+          GROUP BY TraceId
+        `,
+      query_params: {
+        tenantId: projectId,
+        traceIds: [...traceIds],
+        from: occurredAt.from,
+        to: occurredAt.to,
+      },
+      format: "JSONEachRow",
+    });
+    return traceStartRowsSchema
+      .parse(await result.json())
+      .map((row) => ({ traceId: row.TraceId, startedAt: row.StartedAtMs }));
   }
 
   async countUsage({

@@ -12,6 +12,7 @@ import {
   type EvaluatorProjectUsageQuery,
   type EvaluatorTypeUsage,
   type EvaluatorTypeUsageQuery,
+  type EvaluatorVersionCoverageCount,
 } from "@langwatch/evaluation-contract";
 
 import {
@@ -114,6 +115,27 @@ export class EvaluatorOutcomeService {
         .map(([code, count]) => ({ code, count }))
         .toSorted((left, right) => right.count - left.count || left.code.localeCompare(right.code)),
     }));
+  }
+
+  /** One read over every tenant: each type's runs with and without a version, busiest first. */
+  async countEvaluatorVersionCoverage(
+    input: EvaluatorTypeUsageQuery,
+  ): Promise<EvaluatorVersionCoverageCount> {
+    const query = evaluatorTypeUsageQuerySchema.parse(input);
+    if (query.until <= query.since) return { types: [], unreadServers: 0 };
+    const read = await this.repository.findTypeVersionRows({
+      since: query.since,
+      until: query.until,
+      limit: EVALUATOR_TYPE_USAGE_MAX_TYPES,
+    });
+    return {
+      types: read.rows.map(({ versionedRuns, ...row }) => ({
+        ...row,
+        versionedRuns,
+        unversionedRuns: row.runs - versionedRuns,
+      })),
+      unreadServers: read.unreadServers,
+    };
   }
 
   /** One read over every tenant for one evaluator type, busiest project first, up to the cap. */

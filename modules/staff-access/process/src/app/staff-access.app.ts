@@ -11,6 +11,7 @@ import {
   type PasskeyAssertionOptions,
   type PasskeyAssertionResponse,
 } from "@langwatch/auth-contract";
+import { AutomationApi } from "@langwatch/automation-contract";
 import { CodingAgentApi } from "@langwatch/coding-agent-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -153,6 +154,8 @@ export class StaffAccessModule implements StaffAccessApiContract {
     entitlements: EntitlementApi,
     /** Online evaluator runs and failures by error code. */
     evaluations: EvaluationApi,
+    /** The TriggerSent prune's state and the sent alerts of triggers that read evaluations. */
+    automations: AutomationApi,
     /** Who created an online evaluator, and whether it paused itself or was turned off. */
     monitors: MonitorApi,
     /** Each project's retention days and its pending retention rewrites. */
@@ -320,6 +323,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
           dataRetention: dependencies.dataRetention,
           traces: dependencies.traces,
           evaluations: dependencies.evaluations,
+          automations: dependencies.automations,
           dataPrivacy: dependencies.dataPrivacy,
           gateway: dependencies.gateway,
           lease,

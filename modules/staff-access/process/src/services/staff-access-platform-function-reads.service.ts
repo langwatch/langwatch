@@ -1,4 +1,5 @@
 import type { AuthApi } from "@langwatch/auth-contract";
+import type { AutomationApi } from "@langwatch/automation-contract";
 import {
   type DataPrivacyApi,
   PII_REDACTION_MODEL_ANSWERED_OUTCOMES,
@@ -43,6 +44,7 @@ import { isoText } from "../rules/staff-access.rules.ts";
 import { StaffAccessBugReportReadsService } from "./staff-access-bug-report-reads.service.ts";
 import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
 import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
+import { StaffAccessOnlineEvaluationReadsService } from "./staff-access-online-evaluation-reads.service.ts";
 import { StaffAccessPiiUsageReadsService } from "./staff-access-pii-usage-reads.service.ts";
 
 type PlatformReadsDeps = Readonly<{
@@ -67,8 +69,12 @@ type PlatformReadsDeps = Readonly<{
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auth: Pick<AuthApi, "findSessionUsersSince">;
   dataRetention: Pick<DataRetentionApi, "getResolvedForProject" | "getRetroactiveMutationProgress">;
-  traces: Pick<TraceApi, "countIngestionByProject">;
-  evaluations: Pick<EvaluationApi, "countEvaluatorUsageByType" | "countEvaluatorRunsByProject">;
+  traces: Pick<TraceApi, "countIngestionByProject" | "findTraceStartTimes">;
+  evaluations: Pick<
+    EvaluationApi,
+    "countEvaluatorUsageByType" | "countEvaluatorRunsByProject" | "countEvaluatorVersionCoverage"
+  >;
+  automations: Pick<AutomationApi, "getTriggerSentRetention" | "findEvaluationAlertFires">;
   dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes" | "findPiiRedactionUsage">;
   gateway: Pick<GatewayApi, "findPiiRedactionSpendDays">;
   /** `signups.recent` answers with the lease's own guard (ADR-219, decision 9). */
@@ -91,11 +97,15 @@ export class StaffAccessPlatformFunctionReadsService {
     private readonly bugReportReads: StaffAccessBugReportReadsService,
   ) {
     const piiUsageReads = StaffAccessPiiUsageReadsService.create(deps);
+    const onlineEvaluationReads = StaffAccessOnlineEvaluationReadsService.create(deps);
     this.reads = {
       "releases.state": (call) => this.releasesState(call),
       "upgrade.step_failures": (call) => this.stepFailures(call),
       "org.retention": (call) => this.retention(call),
       "evaluators.platform_usage": (call) => this.evaluatorUsage(call),
+      "evaluators.version_coverage": (call) => onlineEvaluationReads.versionCoverage(call),
+      "automation.trigger_sent_retention": () => onlineEvaluationReads.triggerSentRetention(),
+      "automation.alert_fire_lag": (call) => onlineEvaluationReads.alertFireLag(call),
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
       "pii.usage_by_org": (call) => piiUsageReads.usageByOrg(call),

@@ -1151,6 +1151,15 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   }): Promise<TraceIngestionCount[]>;
   /** Whether a trace id is stored in the project, with counts and arrival times only (ADR-202). */
   findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]>;
+  /**
+   * A staff investigation's trace start times (ADR-202): each named trace's latest summary
+   * `OccurredAt` (epoch ms) when it falls inside `occurredAt`; unknown ids are absent.
+   */
+  findTraceStartTimes(input: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]>;
   /** Whether any trace carrying `attribute` landed for the project at or after `sinceMs`. */
   hasTraceWithAttribute(input: {
     projectId: string;
@@ -1179,6 +1188,9 @@ export type TracePreconditionSampleInput = {
   preconditions: CheckPreconditions;
   expectedResults: number;
 };
+
+/** One trace's start: its summary's `OccurredAt`, epoch milliseconds. */
+export type TraceStartTime = { traceId: string; startedAt: number };
 
 export const TraceApi = moduleApi<TraceApi>()("trace");
 

@@ -1,8 +1,9 @@
 Feature: Platform ops functions
   Platform functions answer facts that span organizations or the deployment itself: which
   release each service runs, which upgrade steps fail and on which tenants, and which evaluators
-  run across the platform and in which projects, how often Strict PII redaction fell back to
-  Presidio, and how public bug reports were screened. The org function org.retention reads one
+  run across the platform and in which projects, whether their runs record the evaluator version,
+  how old traces were when evaluation alerts fired, whether the TriggerSent prune keeps up, how
+  often Strict PII redaction fell back to Presidio, and how public bug reports were screened. The org function org.retention reads one
   approved organization.
   Outputs carry ids, counts, states, codes and times only. ADR-202, amendment 2026-11-25.
 
@@ -253,6 +254,109 @@ Feature: Platform ops functions
     When they are folded
     Then each use sums its sizes and outcomes, and only Strict fallbacks count as Presidio batches
     And a use the read does not know is left out
+
+  @integration
+  Scenario: evaluators.version_coverage answers the versioned share of runs per evaluator type
+    Given a redeemed "ops:read" session naming "evaluators.version_coverage"
+    And evaluation counted a mostly versioned LLM judge type, a never versioned type and two custom checks
+    When the agent calls "evaluators.version_coverage" over the last 7 days
+    Then it answers the runs with and without a version and the versioned share, overall and per type
+    And each type carries its evaluators, those with a versioned run and those with both kinds
+    And the custom checks sum under "workflow", types busiest first, with no evaluator name
+
+  @integration
+  Scenario: evaluators.version_coverage refuses a range over 31 days
+    Given a redeemed "ops:read" session naming "evaluators.version_coverage"
+    When the agent calls it with a range of 40 days
+    Then it is refused 422 with "staff_function_bad_input"
+    And no run is read
+
+  @integration
+  Scenario: evaluators.version_coverage counts runs with and without a version per evaluator type
+    Given runs of two evaluators of one type, one with and one without the evaluator version, and a run of another type
+    When the version coverage is counted over the range
+    Then the type answers its runs, its versioned runs, its evaluators and those with a versioned run
+
+  @integration
+  Scenario: evaluators.version_coverage reads each run's latest revision across every project
+    Given two projects' runs in ClickHouse, one run revised to carry its version
+    When the version coverage is read over the range
+    Then each run counts once by its latest revision, versioned or not
+    And an evaluator with both kinds of run counts as mixed
+
+  @unit
+  Scenario: evaluators.version_coverage says how many ClickHouse servers it could not read
+    Given one private ClickHouse server cannot be read
+    When the version coverage is read
+    Then it answers the runs of the servers it could read and counts one unread server
+
+  @integration
+  Scenario: automation.trigger_sent_retention answers the prune's state and the rows past retention
+    Given a redeemed "ops:read" session naming "automation.trigger_sent_retention"
+    When the agent calls "automation.trigger_sent_retention"
+    Then it answers the prune's last and next wake, its runs of the last week by state and the last finished run
+    And every sent-alert row, those past 90 days and those the prune would delete now, with the oldest row's time
+    And a prune that never woke or an empty table answers nulls
+
+  @unit
+  Scenario: automation.trigger_sent_retention answers the prune's last runs and the rows it has left
+    Given the prune process woke and its runs are kept in the outbox in several delivery states
+    When automation answers its retention state
+    Then it answers the wakes, the runs per state, the newest finished run and the row counts
+
+  @integration
+  Scenario: automation.trigger_sent_retention counts rows past ninety days by the prune's own rule
+    Given sent-alert rows inside and past 90 days, one past it held by an open incident
+    When the rows are counted
+    Then the expired rows count both and the prunable rows only the one the prune would delete
+
+  @integration
+  Scenario: automation.alert_fire_lag buckets evaluation alerts by trace age at send time
+    Given a redeemed "ops:read" session naming "automation.alert_fire_lag"
+    And ACME's evaluation alerts were sent on traces 2 minutes, 30 minutes and 3 hours old
+    And Globex's on a trace a week old and on a trace with no summary
+    When the agent calls "automation.alert_fire_lag" since the start of yesterday
+    Then it answers the fires under 5 minutes, from 5 to 60 minutes, over 1 hour, from 1 to 24 hours, over 24 hours and with no trace found
+    And the same per UTC day of sending and per project with its triggers, projects most over 1 hour first
+    And no trace id
+
+  @integration
+  Scenario: automation.alert_fire_lag looks a fired trace's start up from 30 days before the range
+    Given a redeemed "ops:read" session naming "automation.alert_fire_lag"
+    When the agent calls "automation.alert_fire_lag" since the start of yesterday
+    Then it reads at most 20,001 alerts in the range, newest first
+    And each project's fired traces' starts once, from 30 days before the range to its end
+
+  @integration
+  Scenario: automation.alert_fire_lag refuses a range over 31 days
+    Given a redeemed "ops:read" session naming "automation.alert_fire_lag"
+    When the agent calls it with a range of 40 days
+    Then it is refused 422 with "staff_function_bad_input"
+    And no alert is read
+
+  @unit
+  Scenario: automation.alert_fire_lag counts each trace age at its bucket's lower edge
+    Given alerts sent exactly 0 minutes, 5 minutes, 1 hour and 24 hours after their traces started
+    When their ages are bucketed
+    Then each lands in the bucket that starts at its age, and over 1 hour sums the two buckets above it
+
+  @unit
+  Scenario: automation.alert_fire_lag says when the range held more alerts than one read takes
+    Given 20,005 evaluation alerts sent in the range
+    When the agent calls "automation.alert_fire_lag"
+    Then it answers truncated, counts the newest 20,000 and reads their traces a thousand at a time
+
+  @unit
+  Scenario: automation.alert_fire_lag keeps only triggers that read evaluations
+    Given triggers with sent alerts, some filtering on evaluations and some on other fields
+    When automation reads the evaluation alert fires
+    Then only the fires of triggers that read evaluations are answered
+
+  @integration
+  Scenario: automation.alert_fire_lag reads the sent alerts of triggers that read evaluations
+    Given sent alerts on traces in and out of the range across projects
+    When automation reads the fires of the triggers that read evaluations
+    Then it answers each fire's project, trigger, trace and send time, newest first and at most the limit
 
   @integration
   Scenario: platform.bug_reports answers screening counts, busiest callers and repeated titles

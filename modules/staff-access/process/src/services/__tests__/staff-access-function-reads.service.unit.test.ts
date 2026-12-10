@@ -109,6 +109,7 @@ function evaluatorErrorsOver({
       auth: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
       gateway: createApiFixture({}),
+      automations: createApiFixture({}),
       lease: createApiFixture({}),
     }),
     billing: StaffAccessBillingFunctionReadsService.create({ billing: createApiFixture({}) }),
