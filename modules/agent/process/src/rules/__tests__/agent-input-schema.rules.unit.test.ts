@@ -15,7 +15,6 @@ const USERS_SCHEMA = {
   type: "object",
   properties: { role: { type: "string", default: "MEMBER" } },
 };
-const ACCOUNT_SCHEMA = { type: "object", properties: { plan: { type: "string" } } };
 
 describe("readAgentInputSchema", () => {
   describe("given a connected agent registered with a required region and a tier with options", () => {
@@ -42,32 +41,21 @@ describe("readAgentInputSchema", () => {
     });
   });
 
-  describe("given a connector with a list fixture type, a single one and a run parameter", () => {
-    /** @scenario "A Scenario Connector's fixture types and run parameters read as one input schema" */
-    it("refers to each entity in $defs, fixture types first", () => {
+  describe("given a connector stored with a fixture type and a run parameter", () => {
+    /** @scenario "A Scenario Connector's run parameters read as one input schema, its stored fixture types left out" */
+    it("reads only the run parameter, with no $defs", () => {
       const schema = readAgentInputSchema({
         type: "connector",
         config: {
           call: CALL_BLOCK,
           runParameters: [WORLD],
-          fixtureTypes: [
-            { name: "users", list: true, schema: USERS_SCHEMA },
-            { name: "account", list: false, description: "The merchant", schema: ACCOUNT_SCHEMA },
-          ],
+          fixtureTypes: [{ name: "users", list: true, schema: USERS_SCHEMA }],
         },
       });
 
-      expect(Object.keys(schema.properties)).toEqual(["users", "account", "world"]);
-      expect(schema.properties.users).toEqual({
-        type: "array",
-        items: { $ref: "#/$defs/users" },
-      });
-      expect(schema.properties.account).toEqual({
-        $ref: "#/$defs/account",
-        description: "The merchant",
-      });
+      expect(Object.keys(schema.properties)).toEqual(["world"]);
       expect(schema.properties.world).toEqual({ default: "busy", enum: ["busy", "quiet"] });
-      expect(schema.$defs).toEqual({ users: USERS_SCHEMA, account: ACCOUNT_SCHEMA });
+      expect(schema).not.toHaveProperty("$defs");
     });
   });
 

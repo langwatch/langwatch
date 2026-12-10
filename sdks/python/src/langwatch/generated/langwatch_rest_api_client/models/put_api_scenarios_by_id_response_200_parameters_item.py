@@ -14,9 +14,6 @@ if TYPE_CHECKING:
     from ..models.put_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_0 import (
         PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0,
     )
-    from ..models.put_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_1_item import (
-        PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item,
-    )
 
 
 T = TypeVar("T", bound="PutApiScenariosByIdResponse200ParametersItem")
@@ -28,8 +25,8 @@ class PutApiScenariosByIdResponse200ParametersItem:
     Attributes:
         name (str):
         description (str | Unset):
-        default_value (bool | float | list[PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item] |
-            PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0 | str | Unset):
+        default_value (bool | float | list[Any] | PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0 |
+            str | Unset):
         secret (bool | Unset):
         type_ (PutApiScenariosByIdResponse200ParametersItemType | Unset):
         options (list[bool | float | str] | Unset):
@@ -39,12 +36,7 @@ class PutApiScenariosByIdResponse200ParametersItem:
     name: str
     description: str | Unset = UNSET
     default_value: (
-        bool
-        | float
-        | list[PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item]
-        | PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0
-        | str
-        | Unset
+        bool | float | list[Any] | PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0 | str | Unset
     ) = UNSET
     secret: bool | Unset = UNSET
     type_: PutApiScenariosByIdResponse200ParametersItemType | Unset = UNSET
@@ -60,16 +52,13 @@ class PutApiScenariosByIdResponse200ParametersItem:
 
         description = self.description
 
-        default_value: bool | dict[str, Any] | float | list[dict[str, Any]] | str | Unset
+        default_value: bool | dict[str, Any] | float | list[Any] | str | Unset
         if isinstance(self.default_value, Unset):
             default_value = UNSET
         elif isinstance(self.default_value, PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0):
             default_value = self.default_value.to_dict()
         elif isinstance(self.default_value, list):
-            default_value = []
-            for default_value_type_1_type_1_item_data in self.default_value:
-                default_value_type_1_type_1_item = default_value_type_1_type_1_item_data.to_dict()
-                default_value.append(default_value_type_1_type_1_item)
+            default_value = self.default_value
 
         else:
             default_value = self.default_value
@@ -117,9 +106,6 @@ class PutApiScenariosByIdResponse200ParametersItem:
         from ..models.put_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_0 import (
             PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0,
         )
-        from ..models.put_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_1_item import (
-            PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item,
-        )
 
         d = dict(src_dict)
         name = d.pop("name")
@@ -129,12 +115,7 @@ class PutApiScenariosByIdResponse200ParametersItem:
         def _parse_default_value(
             data: object,
         ) -> (
-            bool
-            | float
-            | list[PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item]
-            | PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0
-            | str
-            | Unset
+            bool | float | list[Any] | PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0 | str | Unset
         ):
             if isinstance(data, Unset):
                 return data
@@ -151,16 +132,7 @@ class PutApiScenariosByIdResponse200ParametersItem:
             try:
                 if not isinstance(data, list):
                     raise TypeError()
-                default_value_type_1_type_1 = []
-                _default_value_type_1_type_1 = data
-                for default_value_type_1_type_1_item_data in _default_value_type_1_type_1:
-                    default_value_type_1_type_1_item = (
-                        PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item.from_dict(
-                            default_value_type_1_type_1_item_data
-                        )
-                    )
-
-                    default_value_type_1_type_1.append(default_value_type_1_type_1_item)
+                default_value_type_1_type_1 = cast(list[Any], data)
 
                 return default_value_type_1_type_1
             except (TypeError, ValueError, AttributeError, KeyError):
@@ -168,7 +140,7 @@ class PutApiScenariosByIdResponse200ParametersItem:
             return cast(
                 bool
                 | float
-                | list[PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type1Item]
+                | list[Any]
                 | PutApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0
                 | str
                 | Unset,

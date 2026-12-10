@@ -2793,6 +2793,12 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.protections.resolveForApiKey(input);
   }
 
+  resolveAdminProtections(input: { projectId: string }): Promise<Protections> {
+    if (!this.#dependencies.protections)
+      throw new Error("Trace protections service is unavailable");
+    return this.#dependencies.protections.resolveAsAdmins(input);
+  }
+
   /** A credential's read of another project: an access token is capped at its own project. */
   #publicProtectionsElsewhere(input: {
     projectId: string;
