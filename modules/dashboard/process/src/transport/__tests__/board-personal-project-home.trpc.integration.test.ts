@@ -264,6 +264,22 @@ describe("a board stored in my personal project", () => {
 
       expect([shared.scope, shared.homeProduct]).toEqual(["ORGANIZATION", "me"]);
     });
+
+    /** @scenario "Boards already in my personal project read as Coding agents boards" */
+    it("answers a new Data from as a Coding agents board, with no rewrite", async () => {
+      const { me, storedBefore, stored } = world();
+      const legacy = await storedBefore({ name: "Legacy", homeProduct: "llm-ops" });
+      const dataFrom = { kind: "coding-agents", userId: ME } as const;
+
+      const picked = await me.setDataFrom({
+        projectId: PERSONAL,
+        dashboardId: legacy.id,
+        dataFrom,
+      });
+
+      expect([picked.dataFrom, picked.homeProduct]).toEqual([dataFrom, "me"]);
+      expect((await stored(legacy.id))?.homeProduct).toBe("llm-ops");
+    });
   });
 
   describe("when Project scope is asked of it", () => {

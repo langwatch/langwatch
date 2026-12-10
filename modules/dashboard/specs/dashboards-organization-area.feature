@@ -159,7 +159,7 @@ Feature: Organization-wide Dashboards area
   @integration
   Scenario: Boards already in my personal project read as Coding agents boards
     Given boards stored in my personal project before this rule, homed in LLM Ops, in Gateway, or with no home
-    When they are listed in the library or the project, opened, renamed or rescoped
+    When they are listed in the library or the project, opened, renamed, rescoped or given a new Data from
     Then each reads as homed in Coding agents, with no backfill, and keeps its scope
     And a board of "Shop" homed in LLM Ops still reads as LLM Ops
     # Evidence: the quoted tRPC answers over a board stored before the rule
