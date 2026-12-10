@@ -12,7 +12,7 @@ import type {
   ScenarioExecutionPrefetchInput,
   ScenarioExecutionPrefetchResult,
 } from "./features/execution/scenario-execution.service.ts";
-import type { RunActor } from "./features/run/run-actor.ts";
+import type { RunActor, RunReporter } from "./features/run/run-actor.ts";
 import type { ResolvedRunModels } from "./features/run/run-models.ts";
 import type { RunSecretCiphertext } from "./features/run/run-parameters.ts";
 import type { ScenarioEvent } from "./features/run/scenario-run-data.ts";
@@ -169,6 +169,8 @@ export type ScenarioEventProject = {
 
 export type ScenarioEventReportInput = ScenarioEventProject & {
   event: ScenarioEvent;
+  /** The credential the door resolved, never the payload: grading reads as it sees. */
+  reporter: RunReporter;
 };
 
 export type ScenarioEventReportResult = {

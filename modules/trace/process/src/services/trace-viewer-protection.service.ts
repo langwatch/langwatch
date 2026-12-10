@@ -160,7 +160,7 @@ export class TraceViewerProtectionService {
       projectIds: policyProjectIds,
       projectId: input.projectId,
     });
-    if (!policy) return { ...closedProtections(canSeeCosts), ...window };
+    if (!policy) return { ...closedProtections(canSeeCosts), policyUnresolved: true, ...window };
 
     const restrictions = CONTENT_CATEGORIES.map((category) => policy.categories[category]);
     const [heldElsewhere, isProjectOwner] = await Promise.all([

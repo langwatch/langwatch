@@ -459,6 +459,7 @@
     "GovernanceAwsConnectionNotFoundError",
     "GovernanceProjectProtectedError",
     "GovernanceValidationError",
+    "GradingViewUnresolvedError",
     "GrantExceedsCallerPermissionsError",
     "GrantExpiryInPastError",
     "GrantLimitReachedError",
