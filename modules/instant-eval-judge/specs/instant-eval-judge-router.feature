@@ -237,6 +237,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And a caller's stop carries every part's paid spend
 
   @unit
+  Scenario: A routed job merged from several parts carries the sum of their output tokens
+    Given a routed call whose parts reported 4 and 3 output tokens
+    When the parts are merged into one judgement
+    Then the judgement reports 7 output tokens
+    And a judgement whose parts reported none carries no output tokens
+
+  @unit
   Scenario: A backend that is down falls back to its configured fallback
     Given a primary whose backend is unavailable and a fallback configured for it
     When the call is judged
