@@ -1,6 +1,7 @@
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { HttpMux } from "@langwatch/api/hosting";
 import { createTestLogger } from "@langwatch/test-harness";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -80,6 +81,41 @@ async function serverWithHeldRequest(events: string[]) {
     },
   });
   return { server, release, handlerEntered };
+}
+
+/** A server whose application is the API's HTTP mux, so request signals come from its adapter. */
+async function serverWithMuxedRequests(events: string[]) {
+  const server = Server.create({ name: "test-server", logger, ownsProcess: false });
+  activeServers.push(server);
+  server.with({
+    name: "stores",
+    stopping: () => events.push("stores stopping"),
+    stop: () => {
+      events.push("stores stopped");
+    },
+  });
+  const entered = new Set<string>();
+  const mux = HttpMux.create().route("/", async (request) => {
+    const path = new URL(request.url).pathname;
+    entered.add(path);
+    await new Promise((resolve) => request.signal.addEventListener("abort", resolve));
+    events.push(`${path} aborted`);
+
+    return new Response("stopped", { status: 499 });
+  });
+  await server.serve({
+    name: "app",
+    start: () => undefined,
+    stop: () => {
+      events.push("runtime stopped");
+    },
+    handler: mux.handler,
+  });
+  const handlersEntered = async (count: number) => {
+    while (entered.size < count) await new Promise((resolve) => setTimeout(resolve, 10));
+  };
+
+  return { server, handlersEntered };
 }
 
 describe("Server", () => {
@@ -202,6 +238,30 @@ describe("Server", () => {
         expect(
           lines.findLine("warn", "handlers still running after their requests were cut"),
         ).toBeDefined();
+      }, 15_000);
+    });
+  });
+
+  describe("given two muxed requests are still running at the drain grace (#10190)", () => {
+    describe("when one client has gone away and the server cuts the other", () => {
+      /** @scenario "The stores close only once every application handler has settled or been aborted" */
+      it("aborts both handlers' request signals before any component stops", async () => {
+        const events: string[] = [];
+        const { server, handlersEntered } = await serverWithMuxedRequests(events);
+        const port = portOf(server);
+        const leaving = new AbortController();
+
+        const cut = fetch(`http://localhost:${port}/cut`).catch(() => undefined);
+        const left = fetch(`http://localhost:${port}/left`, { signal: leaving.signal }).catch(
+          () => undefined,
+        );
+        await handlersEntered(2);
+        leaving.abort();
+        await server.close();
+        await Promise.all([cut, left]);
+
+        expect(events.slice(0, 2).toSorted()).toEqual(["/cut aborted", "/left aborted"]);
+        expect(events.slice(2)).toEqual(["stores stopping", "runtime stopped", "stores stopped"]);
       }, 15_000);
     });
   });
