@@ -145,6 +145,7 @@ async function runProxy(): Promise<void> {
     });
   });
 
+  process.on("disconnect", () => process.exit(0));
   process.on("message", (next: ProxyMode | "stats") => {
     if (next !== "stats") mode = next;
     if (next === "forget" || next === "blackhole") for (const flow of flows) flow.dropped = true;
@@ -277,13 +278,30 @@ function summary({ outcomes, elapsedMs }: { outcomes: readonly Outcome[]; elapse
   };
 }
 
+/** The private server's URL as the routed client reaches it: the proxy's address, the rest kept. */
+function throughProxy({ port }: { port: number }): string {
+  const url = new URL(PRIVATE_URL);
+  url.protocol = USE_TLS ? "https:" : "http:";
+  url.hostname = "localhost";
+  url.port = String(port);
+  return url.toString();
+}
+
 async function main(): Promise<void> {
   const certificate = USE_TLS ? selfSignedCertificate() : undefined;
   if (certificate !== undefined) {
     tls.setDefaultCACertificates([...tls.getCACertificates("default"), certificate.cert]);
   }
   const proxy = await Proxy.start({ target: PRIVATE_URL, halfRttMs: RTT_MS / 2, ...certificate });
-  const routedPrivateUrl = `${USE_TLS ? "https" : "http"}://localhost:${proxy.port}`;
+  try {
+    await measure({ proxy });
+  } finally {
+    proxy.stop();
+  }
+}
+
+async function measure({ proxy }: { proxy: Proxy }): Promise<void> {
+  const routedPrivateUrl = throughProxy({ port: proxy.port });
 
   for (const url of [SHARED_URL, PRIVATE_URL]) {
     const admin = createClient({ url });
@@ -467,7 +485,6 @@ async function main(): Promise<void> {
 
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   await clickhouse.close?.();
-  proxy.stop();
 }
 
 await (process.argv[2] === "proxy" ? runProxy() : main());
