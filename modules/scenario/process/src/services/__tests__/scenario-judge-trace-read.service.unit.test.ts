@@ -229,7 +229,7 @@ describe("ScenarioJudgeTraceReadService", () => {
 
   describe("given a project whose Admins may not see system or tool turns", () => {
     /** @scenario "Hidden system or tool turns hide the judge's whole conversation" */
-    it("reads the trace with input and output hidden as well", async () => {
+    it("reads the trace with input and output hidden as well, labelled as grading labels them", async () => {
       const traces = new FakeTraceReads([]);
       traces.adminView = {
         ...ADMIN_VIEW,
@@ -247,6 +247,8 @@ describe("ScenarioJudgeTraceReadService", () => {
       expect(traces.reads[0]?.protections).toMatchObject({
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
+        capturedInputVisibleTo: "no one",
+        capturedOutputVisibleTo: "no one",
         contentCategories: {
           input: { canSee: false, restrictVisibleTo: "no one" },
           output: { canSee: false, restrictVisibleTo: "no one" },

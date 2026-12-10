@@ -1,5 +1,6 @@
 /**
  * @see modules/scenario/specs/scenario-grading-reader.feature
+ * @see specs/scenarios/judge-reads-own-run-trace.feature (the judge reads through the same rule)
  */
 
 import type { Protections } from "@langwatch/trace-contract";
@@ -98,6 +99,52 @@ describe("turnSafeTraceProtections", () => {
         ...view,
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
+      });
+    });
+  });
+
+  describe("given the Admin view the scenario judge reads with", () => {
+    const seen = { canSee: true, restrictVisibleTo: "Admins" };
+    const adminView = (turns: { system: boolean; tools: boolean }): Protections => {
+      const turn = (canSee: boolean) =>
+        canSee ? seen : { canSee: false, restrictVisibleTo: "g-1" };
+      return {
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: {
+          input: seen,
+          output: seen,
+          system: turn(turns.system),
+          tools: turn(turns.tools),
+        },
+      };
+    };
+
+    /** @scenario "The judge of an http run reads its own trace with restricted content visible" */
+    it("passes it through unchanged while Admins may see system and tool turns", () => {
+      const admin = adminView({ system: true, tools: true });
+
+      expect(turnSafeTraceProtections(admin)).toBe(admin);
+    });
+
+    describe.each([
+      { hidden: "system", turns: { system: false, tools: true } },
+      { hidden: "tools", turns: { system: true, tools: false } },
+    ])("when Admins may not see $hidden turns", ({ turns }) => {
+      /** @scenario "Hidden system or tool turns hide the judge's whole conversation" */
+      it("hides input and output whole, naming who may see them", () => {
+        const view = turnSafeTraceProtections(adminView(turns));
+
+        expect(view).toMatchObject({
+          canSeeCapturedInput: false,
+          canSeeCapturedOutput: false,
+          capturedInputVisibleTo: "g-1",
+          capturedOutputVisibleTo: "g-1",
+          contentCategories: {
+            input: { canSee: false, restrictVisibleTo: "g-1" },
+            output: { canSee: false, restrictVisibleTo: "g-1" },
+          },
+        });
       });
     });
   });

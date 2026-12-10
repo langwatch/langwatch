@@ -52,7 +52,7 @@ in PR 10476 and not merged.
    category where Admins or all members are its audience. Content restricted to no one, or to
    another role or group only, and custom attribute rules stay hidden. System instructions and
    tool calls ride inside the conversation in many formats, so while either is hidden from the
-   judge, its view hides input and output too (`judgeTraceProtections`), failing closed: the
+   judge, its view hides input and output too (`turnSafeTraceProtections`, the rule grading uses), failing closed: the
    trace read answers its redacted placeholder for every span's input, output and conversation
    attributes. Other readers of the trace are unchanged.
 

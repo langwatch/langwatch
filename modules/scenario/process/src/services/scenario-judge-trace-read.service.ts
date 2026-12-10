@@ -19,7 +19,7 @@ import {
   settleJudgeTraceClaim,
   type JudgeTracePin,
 } from "../rules/judge-trace-pin.rules.ts";
-import { judgeTraceProtections } from "../rules/judge-trace-view.rules.ts";
+import { turnSafeTraceProtections } from "../rules/turn-safe-trace-view.rules.ts";
 
 /** The trace reads the judge's answers need: one trace by id, never a thread or a linked trace. */
 export type ScenarioJudgeTraceReads = Pick<
@@ -106,7 +106,7 @@ export class ScenarioJudgeTraceReadService implements ScenarioChildJudgeTraceRun
   #judgeProtections(): Promise<Protections> {
     this.#protections ??= this.input.traces
       .resolveAdminProtections({ projectId: this.input.projectId })
-      .then(judgeTraceProtections)
+      .then(turnSafeTraceProtections)
       .catch((error: unknown) => {
         this.#protections = undefined;
         throw error;
