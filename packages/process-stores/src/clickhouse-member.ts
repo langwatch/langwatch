@@ -16,6 +16,7 @@ import {
   ClickHouseShutdownService,
   ClickHouseStatementAdmission,
   ClickHouseUnavailableErrorFactory,
+  DEFAULT_CLICKHOUSE_IDLE_SOCKET_TTL_MS,
   detectColdScan,
   RetryPolicy,
   routingDriver,
@@ -83,6 +84,16 @@ class VendorClickHouseClientFactory extends ClickHouseClientFactory<ClickHouseCl
 }
 
 /**
+ * A private route crosses the customer's network, whose gateway may forget an idle connection
+ * without closing it: one is reused only while fresh, checked again at each statement (ADR-114).
+ */
+const PRIVATE_ROUTE_KEEP_ALIVE = {
+  enabled: true,
+  idle_socket_ttl: DEFAULT_CLICKHOUSE_IDLE_SOCKET_TTL_MS,
+  eagerly_destroy_stale_sockets: true,
+};
+
+/**
  * The driver logs through the process's logger, whose policy drops the driver's own error: the
  * retry wrapper warns per attempt, and only the final failure reaches the caller.
  */
@@ -98,9 +109,9 @@ export function vendorClickHouseClientOptions({
   return {
     url: input.url,
     max_open_connections: input.maxOpenConnections,
-    // A private route crosses the customer's network, whose gateway may forget an idle
-    // connection without closing it: a fresh one per statement is never such a socket (ADR-114).
-    ...(input.instance === SHARED_CLICKHOUSE_TARGET ? {} : { keep_alive: { enabled: false } }),
+    ...(input.instance === SHARED_CLICKHOUSE_TARGET
+      ? {}
+      : { keep_alive: PRIVATE_ROUTE_KEEP_ALIVE }),
     ...(config.requestTimeoutMs === undefined ? {} : { request_timeout: config.requestTimeoutMs }),
     clickhouse_settings: vendorClickHouseSettings(config.settings),
     log: { LoggerClass: vendorLoggerClassFor(logSink) },

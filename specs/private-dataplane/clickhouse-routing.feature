@@ -334,11 +334,12 @@ Feature: Private ClickHouse Routing
     And the caller sees the driver's own error, so a batch that timed out can be halved
 
   @unit
-  Scenario: A private ClickHouse is reached on a fresh connection for every statement
+  Scenario: A private ClickHouse reuses a connection only while it is fresh
     Given the private ClickHouse for "org123" sits behind a gateway that may forget an idle connection
     When the process builds the driver for that route
-    Then the driver keeps no idle connection to reuse
-    But the shared ClickHouse's driver keeps its connections alive
+    Then the driver keeps a connection alive between statements
+    And it drops a connection that sat idle for 1.5 seconds, checking again at every statement
+    But the shared ClickHouse's driver keeps the vendor's own idle time
 
   @unit
   Scenario: A private route that names the shared server is warned about at boot

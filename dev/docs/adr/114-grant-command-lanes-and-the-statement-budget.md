@@ -173,17 +173,59 @@ Three rules now hold:
   `max_concurrent_queries` refuses the excess, and the routes are a short, fixed list from the
   environment. Revisit if that list grows long. A private route that names the shared server
   would add its bound to the shared one, so boot logs a warning for it.
-- **A private route opens a fresh connection per statement** (`keep_alive.enabled: false`), so
-  a socket its gateway forgot is never reused. That costs one handshake per statement on
-  private routes only, reads and inserts alike: one round trip to the private server (two more
-  for TLS without session resumption) and a client-side TIME_WAIT socket per statement, both
-  growing with that organisation's ingest. Measured locally the read path went from a 30 s
-  hang on a forgotten socket to about 0.07 s; the added handshake on a healthy loopback route
-  was within noise, and over a tunnel it is one round trip. Chosen over a shorter idle TTL or
-  `eagerly_destroy_stale_sockets` because the reported failure lasted hours with the vendor's
-  2.5 s idle TTL already in place, so idle expiry alone did not protect the route. If ingest
-  cost shows up, keep-alive can return for inserts only; reads are where a hang hurts. The
-  shared ClickHouse keeps its keep-alive pool.
+- **A private route reuses a connection only while it is fresh**: keep-alive on, an idle
+  connection dropped after 1.5 s (`idle_socket_ttl: 1500`, the value the other clients here
+  use), and `eagerly_destroy_stale_sockets` so the age is checked again at each statement
+  rather than left to a timer a busy event loop may run late. The shared ClickHouse keeps the
+  vendor's keep-alive.
+
+  With keep-alive off on a private route every statement, inserts included, pays a handshake;
+  with it on, only a statement that follows more than 1.5 s of quiet does. Measured with
+  `packages/process-stores/src/__tests__/private-clickhouse-keep-alive.bench.ts` (the routed
+  client, a local ClickHouse behind a proxy adding a 30 ms round trip with TLS, 500
+  statements):
+
+  | Healthy route                       | Keep-alive off | On, 1.5 s idle |
+  | ----------------------------------- | -------------- | -------------- |
+  | Read, p50 / p95                     | 100 / 107 ms   | 35 / 43 ms     |
+  | Insert of 100 rows, p50 / p95       | 99 / 110 ms    | 34 / 47 ms     |
+  | Sequential reads per second         | 9.9            | 27.5           |
+  | Reads per second, 20 at a time      | 163            | 477            |
+  | Inserts per second, 20 at a time    | 170            | 480            |
+  | Connections opened, 2000 statements | 2000           | 19             |
+  | TIME_WAIT sockets at peak           | 1386           | 0              |
+
+  Both columns start from 20 warmed connections, not counted. In this setup the TIME_WAIT
+  sockets sit almost all on the far side of the link (1347 of 1386): the server closes a
+  connection it was told not to keep. Without TLS the handshake is one round trip instead of
+  two, and a read went from 66 ms to 35 ms.
+
+  | Broken route (20 reads at once)              | Keep-alive off  | On, 1.5 s idle  |
+  | -------------------------------------------- | --------------- | --------------- |
+  | Connections forgotten after 3 s idle         | 0 fail          | 0 fail          |
+  | Connections forgotten 200 ms after use       | 0 fail          | 20 fail at 30 s |
+  | The 20 reads right after those               | 0 fail          | 0 fail          |
+  | Connection dropped under a running read      | fails at 30 s   | fails at 30 s   |
+  | Every packet dropped, new connections too    | 20 fail at 60 s | 20 fail at 30 s |
+  | Shared ClickHouse reads meanwhile, p50 / p95 | 2.8 / 4.1 ms    | 2.8 / 3.9 ms    |
+
+  Every failure is one attempt: a read answers the 503 `clickhouse_unavailable`, an insert the
+  driver's own timeout, and no read on the shared ClickHouse failed. A connection the gateway
+  forgot after it sat idle is never reused. In the last row the difference is the connection,
+  not the setting: a statement on a connection already open fails after one request timeout,
+  and one that has to open a connection under TLS after two, because the driver waits twice on
+  a handshake that never completes. The insert in that run opened one and took 60 s either way.
+
+  What keep-alive adds is one window: a connection forgotten within 1.5 s of its last use costs
+  the next statement on it one request timeout, once per pooled connection, and the statement
+  after that opens a new one. That is the cost of this choice, and it is a judgement, not a
+  measurement, that it is rare: a gateway forgets idle connections after minutes, so the window
+  needs it to lose its state under live traffic, which with keep-alive off still drops the
+  statements in flight. The long hang this amendment answers is bounded by the two rules above
+  (no in-place retry, a bound per target) whichever way this one is set. If a private route
+  shows connections lost under live traffic, set `PRIVATE_ROUTE_KEEP_ALIVE` in
+  `packages/process-stores/src/clickhouse-member.ts` back to `enabled: false`; it applies to
+  every private route.
 
 Spec: `specs/private-dataplane/clickhouse-routing.feature`.
 
