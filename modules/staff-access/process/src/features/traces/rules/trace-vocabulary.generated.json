@@ -6216,6 +6216,7 @@
     "subscription.seatOffer",
     "subscription.setDeveloperSeats",
     "suites.archive",
+    "suites.cancelRun",
     "suites.create",
     "suites.duplicate",
     "suites.getAll",
