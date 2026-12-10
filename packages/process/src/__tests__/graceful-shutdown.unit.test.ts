@@ -204,6 +204,50 @@ describe("GracefulShutdown", () => {
     });
   });
 
+  describe("given a drain phase that starts after a long phase", () => {
+    describe("when its own ceiling would run past the deadline", () => {
+      /** @scenario "A drain that starts late gets only the time left before the deadline" */
+      it("gives it up before the teardown's share of the deadline, never via the watchdog", async () => {
+        vi.useFakeTimers();
+        try {
+          const exit = vi.fn<(code: number) => never>();
+          let settled = false;
+          const done = GracefulShutdown.create({
+            logger: silentLogger(),
+            exit,
+            deadlineMs: 45_000,
+            terminating: true,
+          })
+            .phase({
+              name: "application requests",
+              timeoutMs: 27_000,
+              run: () => new Promise<void>((resolve) => setTimeout(resolve, 27_000)),
+            })
+            .phase({
+              name: "process stores",
+              drainPhase: true,
+              timeoutMs: 30_000,
+              run: () => new Promise<void>(() => {}),
+            })
+            .run({ signal: "SIGTERM" })
+            .then(() => {
+              settled = true;
+            });
+
+          await vi.advanceTimersByTimeAsync(29_900);
+          expect(settled).toBe(false);
+          await vi.advanceTimersByTimeAsync(200);
+          expect(settled).toBe(true);
+          await vi.advanceTimersByTimeAsync(20_000);
+          expect(exit).not.toHaveBeenCalled();
+          await done;
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
+  });
+
   describe("given a drain phase that never finishes", () => {
     describe("when the process is terminating", () => {
       /** @scenario "A hung drain cannot hold the process open forever" */
