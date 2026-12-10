@@ -84,7 +84,7 @@
     "@opentelemetry/resources": "catalog:",
     "@opentelemetry/sdk-metrics": "catalog:",
     "@opentelemetry/sdk-trace": "catalog:",
-    "@pyroscope/nodejs": "0.6.2",
+    "@pyroscope/nodejs": "0.7.1",
     "langwatch": "workspace:*",
     "pino": "catalog:",
     "pino-opentelemetry-transport": "catalog:",
