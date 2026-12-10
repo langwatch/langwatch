@@ -90,36 +90,74 @@ function canonicaliseMetrics(ctx: ExtractorContext): void {
   }
 }
 
-/** The three semconv evaluation attributes one custom-evaluation payload carries. */
-function applyEvaluationPayload(ctx: ExtractorContext, parsed: Record<string, unknown>): void {
-  if (typeof parsed.name === "string") {
-    ctx.setAttrIfAbsent(ATTR_KEYS.GEN_AI_EVALUATION_NAME, parsed.name);
-  }
-  if (typeof parsed.label === "string") {
-    ctx.setAttrIfAbsent(ATTR_KEYS.GEN_AI_EVALUATION_SCORE_LABEL, parsed.label);
-  }
-  if (typeof parsed.score === "number") {
-    ctx.setAttrIfAbsent(ATTR_KEYS.GEN_AI_EVALUATION_SCORE_VALUE, parsed.score);
-  }
-  ctx.recordRule(`${LANGWATCH_RULE_PREFIX}:evaluation.custom`);
+interface EvaluationFields {
+  name: unknown;
+  label: unknown;
+  score: unknown;
+  rule: string;
 }
 
-function canonicaliseEvaluation(ctx: ExtractorContext): void {
-  for (const event of ctx.bag.events.events) {
-    if (event.name !== "langwatch.evaluation.custom") continue;
-
-    const jsonPayload = event.attributes.json_encoded_event;
-    if (jsonPayload === void 0 || jsonPayload === null) continue;
-
-    try {
-      const parsed = typeof jsonPayload === "string" ? JSON.parse(jsonPayload) : jsonPayload;
-      if (!isRecord(parsed)) continue;
-
-      applyEvaluationPayload(ctx, parsed);
-      break; // Only first evaluation maps to semconv
-    } catch {
-      // A payload that does not parse carries no evaluation to map.
-      continue;
-    }
+/** The three semconv evaluation attributes one evaluation event carries. */
+function applyEvaluationPayload(ctx: ExtractorContext, evaluation: EvaluationFields): void {
+  if (typeof evaluation.name === "string") {
+    ctx.setAttrIfAbsent(ATTR_KEYS.GEN_AI_EVALUATION_NAME, evaluation.name);
   }
+  if (typeof evaluation.label === "string") {
+    ctx.setAttrIfAbsent(ATTR_KEYS.GEN_AI_EVALUATION_SCORE_LABEL, evaluation.label);
+  }
+  if (typeof evaluation.score === "number") {
+    ctx.setAttrIfAbsent(ATTR_KEYS.GEN_AI_EVALUATION_SCORE_VALUE, evaluation.score);
+  }
+  ctx.recordRule(`${LANGWATCH_RULE_PREFIX}:${evaluation.rule}`);
+}
+
+/** A score value as a finite number, or null for anything else (a blank text included). */
+function scoreOf(raw: unknown): number | null {
+  const blank = typeof raw !== "number" && (typeof raw !== "string" || raw.trim() === "");
+  const score = blank ? Number.NaN : Number(raw);
+  return Number.isFinite(score) ? score : null;
+}
+
+/** The standard event's fields: one set, or none when it names no evaluation. */
+function standardEvaluationFields(attributes: Record<string, unknown>): EvaluationFields[] {
+  if (typeof attributes["gen_ai.evaluation.name"] !== "string") return [];
+  return [
+    {
+      name: attributes["gen_ai.evaluation.name"],
+      label: attributes["gen_ai.evaluation.score.label"],
+      score: scoreOf(attributes["gen_ai.evaluation.score.value"]),
+      rule: "evaluation.result",
+    },
+  ];
+}
+
+/** The older SDK event's fields: one set, or none when its payload does not parse. */
+function customEvaluationFields(jsonPayload: unknown): EvaluationFields[] {
+  if (jsonPayload === void 0 || jsonPayload === null) return [];
+  try {
+    const parsed: unknown = typeof jsonPayload === "string" ? JSON.parse(jsonPayload) : jsonPayload;
+    if (!isRecord(parsed)) return [];
+    return [
+      { name: parsed.name, label: parsed.label, score: parsed.score, rule: "evaluation.custom" },
+    ];
+  } catch {
+    return [];
+  }
+}
+
+function evaluationFieldsOf(event: {
+  name: string;
+  attributes: Record<string, unknown>;
+}): EvaluationFields[] {
+  if (event.name === "gen_ai.evaluation.result") return standardEvaluationFields(event.attributes);
+  if (event.name === "langwatch.evaluation.custom") {
+    return customEvaluationFields(event.attributes.json_encoded_event);
+  }
+  return [];
+}
+
+/** The first evaluation event on the span, the standard one or our older SDKs', maps to semconv. */
+function canonicaliseEvaluation(ctx: ExtractorContext): void {
+  const [first] = ctx.bag.events.events.flatMap(evaluationFieldsOf);
+  if (first) applyEvaluationPayload(ctx, first);
 }
