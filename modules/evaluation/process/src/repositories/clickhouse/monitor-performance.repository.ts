@@ -39,12 +39,12 @@ const ANALYTICS_CLICKHOUSE_SETTINGS = {
 
 /**
  * A staff report over every tenant: the per-run dedup groups by the sort key, so it streams in
- * order instead of spilling to disk, and one bounded attempt stays inside Cloudflare's 120 s.
+ * order instead of spilling to disk. One attempt, capped under the client's 30 s request deadline.
  */
 const STAFF_REPORT_CLICKHOUSE_SETTINGS = {
   max_bytes_before_external_group_by: "500000000",
   optimize_aggregation_in_order: 1,
-  max_execution_time: 45,
+  max_execution_time: 25,
 } as const;
 
 function validateTimeZone(value: string): string {

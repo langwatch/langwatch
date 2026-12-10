@@ -39,7 +39,7 @@ function statusOf(error: object): number | undefined {
  */
 const DRIVER_TIMEOUT_MESSAGE = /^timeout error\.?$/i;
 
-function isDriverTimeout(error: Error): boolean {
+export function isDriverTimeout(error: Error): boolean {
   return error.name === "TimeoutError" || DRIVER_TIMEOUT_MESSAGE.test(error.message.trim());
 }
 

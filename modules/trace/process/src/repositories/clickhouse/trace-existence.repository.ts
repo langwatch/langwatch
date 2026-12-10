@@ -248,10 +248,13 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
       format: "JSONEachRow",
     });
     // OccurredAt is the frozen storage anchor (ADR-087); the span baseline is the start, except
-    // on a row written before the split, where the one column held both.
+    // on a row written before the split, or a trace with no span yet (baseline 0).
     return traceStartRowsSchema.parse(await result.json()).map((row) => ({
       traceId: row.TraceId,
-      startedAt: isStorageAnchoredVersion(row.Version) ? row.EarliestSpanStartMs : row.OccurredAtMs,
+      startedAt:
+        isStorageAnchoredVersion(row.Version) && row.EarliestSpanStartMs > 0
+          ? row.EarliestSpanStartMs
+          : row.OccurredAtMs,
     }));
   }
 

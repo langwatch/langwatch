@@ -274,6 +274,7 @@ describe.skipIf(!testClickHouseConfigured())("trace ops reads (real ClickHouse)"
         const inside = `trace-${nanoid()}`;
         const before = `trace-${nanoid()}`;
         const lateSpan = `trace-${nanoid()}`;
+        const logsOnly = `trace-${nanoid()}`;
         const legacy = TRACE_SUMMARY_PROJECTION_VERSION_PRE_STORAGE_ANCHOR;
         for (const _ of [1, 2]) {
           await storeSummary({
@@ -304,18 +305,27 @@ describe.skipIf(!testClickHouseConfigured())("trace ops reads (real ClickHouse)"
           traceId: before,
           occurredAtMs: rangeStart - HOUR_MS,
         });
+        // No span folded yet: the span baseline is 0, so the anchor is the start.
+        await storeSummary({
+          tenantId: project,
+          traceId: logsOnly,
+          occurredAtMs: rangeStart + 2 * HOUR_MS,
+          version: TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
+          earliestSpanStartMs: 0,
+        });
 
         const starts = await repo.findTraceStartTimes({
           projectId: project,
-          traceIds: [inside, before, lateSpan, `trace-${nanoid()}`],
+          traceIds: [inside, before, lateSpan, logsOnly, `trace-${nanoid()}`],
           occurredAt: { from: rangeStart, to: rangeEnd },
         });
 
-        expect(starts).toHaveLength(2);
+        expect(starts).toHaveLength(3);
         expect(starts).toEqual(
           expect.arrayContaining([
             { traceId: inside, startedAt: rangeStart + HOUR_MS },
             { traceId: lateSpan, startedAt: rangeStart + HOUR_MS },
+            { traceId: logsOnly, startedAt: rangeStart + 2 * HOUR_MS },
           ]),
         );
         await expect(
