@@ -65,3 +65,23 @@ Feature: A trace summary lookup is anchored on the event's own time
     Then the lookup is anchored on the span's own time and may widen
     And a late span of a long trace is still evaluated
 
+  @unit @integration
+  Scenario: A fold read-back of a trace the id index has never seen asks only the index
+    Given trace's id index is ready and holds no row for a brand-new trace
+    When the trace summary fold reads the trace back inside its read window
+    Then it finds nothing without reading trace_summaries
+    And the read is recorded as an index miss
+
+  @unit
+  Scenario: A fold read-back of a stored trace reads trace_summaries inside the index range
+    Given trace's id index is ready and names the range of a stored trace
+    When the trace summary fold reads the trace back inside its read window
+    Then the summary is found with one read of trace_summaries
+    And that read is bounded to the index range, widened a day each side
+
+  @unit
+  Scenario: An anchored lookup of a trace the id index has never seen reads no trace_summaries rows
+    Given trace's id index is ready and holds no row for the trace
+    When a module looks up the summary anchored on now
+    Then no summary is found
+    And every step asks only the id index

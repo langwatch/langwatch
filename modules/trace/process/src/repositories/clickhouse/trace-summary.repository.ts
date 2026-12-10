@@ -336,9 +336,9 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
   }
 
   /**
-   * A fold read-back's explicit window applies first and never widens: the fold executor owns
-   * the miss retry (ADR-066). Otherwise the hint, then the id index once ready; before that, the
-   * OccurredAt a sort-key seek resolves bounds the read instead of every weekly partition.
+   * A windowed read never widens, and an id the ready index has never seen reads nothing: the
+   * index fills inside the same insert, and the fold trusts an absent read (ADR-066). Otherwise
+   * the hint, then the id index once ready; before that, the OccurredAt a sort-key seek resolves.
    */
   private summaryBound({
     authorization,
@@ -355,6 +355,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
         occurredAtHint: (window.fromMs + window.toMs) / 2,
         windowMs: (window.toMs - window.fromMs) / 2,
         fallback: "none",
+        onMiss: "none",
       };
     }
     return {

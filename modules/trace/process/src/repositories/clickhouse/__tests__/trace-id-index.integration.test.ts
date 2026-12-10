@@ -284,6 +284,46 @@ describe.skipIf(!clickHouseConfigured)("trace id indexes", () => {
     });
   });
 
+  describe("given a brand-new trace the index has never seen", () => {
+    /** @scenario "A fold read-back of a trace the id index has never seen asks only the index" */
+    it("answers a windowed read-back after the index read alone and counts a miss", async () => {
+      const traceId = `trace-${nanoid()}`;
+      const now = Date.now();
+
+      const summary = await summaries.findByTraceId({
+        authorization: ownProof({ projectId: tenantId }),
+        traceId,
+        window: { fromMs: now - 7 * DAY_MS, toMs: now + 7 * DAY_MS },
+      });
+
+      expect(summary).toBeNull();
+      expect(
+        statements.some((statement) => statement.sql.includes("trace_summaries_id_index")),
+      ).toBe(true);
+      expect(
+        statements.some(
+          ({ sql }) => sql.includes("FROM trace_summaries") && !sql.includes("_id_index"),
+        ),
+      ).toBe(false);
+      expect(outcomes).toEqual([{ table: "trace_summaries", outcome: "index_miss" }]);
+    });
+
+    it("still finds the trace in the same window once its summary is stored", async () => {
+      const traceId = `trace-${nanoid()}`;
+      const now = Date.now();
+      await insertSummary({ traceId, occurredAtMs: now - 60_000 });
+
+      const summary = await summaries.findByTraceId({
+        authorization: ownProof({ projectId: tenantId }),
+        traceId,
+        window: { fromMs: now - 7 * DAY_MS, toMs: now + 7 * DAY_MS },
+      });
+
+      expect(summary?.traceId).toBe(traceId);
+      expect(outcomes).toEqual([{ table: "trace_summaries", outcome: "index_hit" }]);
+    });
+  });
+
   describe("given a trace whose spans arrive over several days", () => {
     /** @scenario "a trace's spans arriving over time widen its index range" */
     it("covers the first span to the late one, and the lookup returns both", async () => {
