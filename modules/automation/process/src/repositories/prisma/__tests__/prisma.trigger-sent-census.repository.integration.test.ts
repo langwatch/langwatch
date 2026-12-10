@@ -186,7 +186,9 @@ describe.skipIf(!databaseUrl)(
 
     /** @scenario "automation.trigger_sent_retention counts rows past ninety days by the prune's own rule" */
     it("counts one more prunable graph incident: the older resolved one, not the newest or the open one", async () => {
-      const countBefore = await repository().countRetention({ before: instant(now - TRIGGER_SENT_RETENTION_MS) });
+      const countBefore = await repository().countRetention({
+        before: instant(now - TRIGGER_SENT_RETENTION_MS),
+      });
       await seedGraphIncident("graph-older-resolved", {
         createdAt: daysAgo(120),
         resolvedAt: daysAgo(119),
@@ -196,7 +198,9 @@ describe.skipIf(!databaseUrl)(
         resolvedAt: daysAgo(99),
       });
       await seedGraphIncident("graph-unresolved", { createdAt: daysAgo(110), resolvedAt: null });
-      const countAfter = await repository().countRetention({ before: instant(now - TRIGGER_SENT_RETENTION_MS) });
+      const countAfter = await repository().countRetention({
+        before: instant(now - TRIGGER_SENT_RETENTION_MS),
+      });
 
       expect(countAfter.rows - countBefore.rows).toBe(3);
       expect(countAfter.prunableRows - countBefore.prunableRows).toBe(1);

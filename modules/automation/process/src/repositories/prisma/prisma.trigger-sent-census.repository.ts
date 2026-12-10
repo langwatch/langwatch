@@ -8,7 +8,7 @@ import {
   type TriggerSentFiredTrigger,
   type TriggerSentRetentionCount,
 } from "../trigger-sent-census.repository.ts";
-import { prunableTriggerSentCondition } from "./prisma.trigger-sent-retention.repository.ts";
+import { PrismaTriggerSentRetentionRepository } from "./prisma.trigger-sent-retention.repository.ts";
 import { normaliseJsonObject } from "./prisma.trigger.mapper.ts";
 
 type TriggerSentCensusDatabase = Pick<PrismaClient, "$queryRaw">;
@@ -38,7 +38,10 @@ export class PrismaTriggerSentCensusRepository extends TriggerSentCensusReposito
     return new PrismaTriggerSentCensusRepository(database);
   }
 
-  /** `prunableRows` counts the same condition the prune deletes by (prunableTriggerSentCondition). */
+  /**
+   * `prunableRows` counts the same condition the prune deletes by
+   * (PrismaTriggerSentRetentionRepository.prunableCondition).
+   */
   async countRetention({ before }: { before: Instant }): Promise<TriggerSentRetentionCount> {
     const cutoff = toDate(before);
     const [row] = await this.database.$queryRaw<RetentionRow[]>`
@@ -50,7 +53,7 @@ export class PrismaTriggerSentCensusRepository extends TriggerSentCensusReposito
         count(*) AS "rows",
         count(*) FILTER (WHERE "expired"."createdAt" < ${cutoff}) AS "expiredRows",
         count(*) FILTER (
-          WHERE ${prunableTriggerSentCondition({ cutoff })}
+          WHERE ${PrismaTriggerSentRetentionRepository.prunableCondition({ cutoff })}
         ) AS "prunableRows",
         min("expired"."createdAt") AS "oldestCreatedAt"
       FROM "TriggerSent" AS "expired"

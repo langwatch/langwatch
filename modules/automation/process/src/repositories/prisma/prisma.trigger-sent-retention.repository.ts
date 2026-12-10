@@ -6,12 +6,21 @@ import { TriggerSentRetentionRepository } from "../trigger-sent-retention.reposi
 
 type TriggerSentRetentionDatabase = Pick<PrismaClient, "$executeRaw">;
 
-/**
- * The prune condition on `"TriggerSent" AS "expired"`, shared with the census count so the
- * count cannot drift from the delete. Callers alias the table as `"expired"`.
- */
-export function prunableTriggerSentCondition({ cutoff }: { cutoff: Date }): Prisma.Sql {
-  return Prisma.sql`
+export class PrismaTriggerSentRetentionRepository extends TriggerSentRetentionRepository {
+  private constructor(private readonly database: TriggerSentRetentionDatabase) {
+    super();
+  }
+
+  static create(database: TriggerSentRetentionDatabase): PrismaTriggerSentRetentionRepository {
+    return new PrismaTriggerSentRetentionRepository(database);
+  }
+
+  /**
+   * The prune condition on `"TriggerSent" AS "expired"`, shared with the census count so the
+   * count cannot drift from the delete. Callers alias the table as `"expired"`.
+   */
+  static prunableCondition({ cutoff }: { cutoff: Date }): Prisma.Sql {
+    return Prisma.sql`
     "expired"."createdAt" < ${cutoff}
     AND "expired"."openIncidentKey" IS NULL
     AND (
@@ -29,15 +38,6 @@ export function prunableTriggerSentCondition({ cutoff }: { cutoff: Date }): Pris
       )
     )
   `;
-}
-
-export class PrismaTriggerSentRetentionRepository extends TriggerSentRetentionRepository {
-  private constructor(private readonly database: TriggerSentRetentionDatabase) {
-    super();
-  }
-
-  static create(database: TriggerSentRetentionDatabase): PrismaTriggerSentRetentionRepository {
-    return new PrismaTriggerSentRetentionRepository(database);
   }
 
   /**
@@ -51,7 +51,7 @@ export class PrismaTriggerSentRetentionRepository extends TriggerSentRetentionRe
       DELETE FROM "TriggerSent"
       WHERE "id" IN (
         SELECT "id" FROM "TriggerSent" AS "expired"
-        WHERE ${prunableTriggerSentCondition({ cutoff })}
+        WHERE ${PrismaTriggerSentRetentionRepository.prunableCondition({ cutoff })}
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
       )
