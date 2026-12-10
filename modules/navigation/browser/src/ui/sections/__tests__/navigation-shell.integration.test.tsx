@@ -1333,7 +1333,7 @@ describe("the organization's Dashboards library at /dashboards", () => {
     });
 
     /** @scenario "Building a widget myself on a new board from Dashboards keeps me in Dashboards" */
-    it("keeps the Dashboards chrome and the page, until the board is opened again", () => {
+    it("keeps the Dashboards chrome and the page", () => {
       const { rerender } = renderWithDesignSystem(tree("/dashboards/new"));
       const page = screen.getByTestId("page-body");
 
@@ -1343,11 +1343,6 @@ describe("the organization's Dashboards library at /dashboards", () => {
       expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
         "Dashboards",
       );
-
-      rerender(tree("/dashboards"));
-      rerender(tree("/dashboards/board_1"));
-
-      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent("Gateway");
     });
 
     /** @scenario "A Project board stored from Dashboards puts its project in view" */
@@ -1376,23 +1371,28 @@ describe("the organization's Dashboards library at /dashboards", () => {
       );
     });
 
-    /** @scenario "Back from a new board's draft opens an older board in its own product" */
-    it("still opens a board in its own product when Back leaves the draft for it", () => {
+    // The chrome is in the address now (ADR-003, Revisions R4), so Back draws Dashboards here.
+    /** @scenario 'A board opened at "/dashboards/<id>" draws the Dashboards chrome' */
+    it("opens an older board in the Dashboards chrome when Back leaves the draft for it", () => {
       const { rerender } = renderWithDesignSystem(tree("/dashboards/board_1"));
       rerender(tree("/dashboards/new"));
 
       rerender(tree("/dashboards/board_1", "pop"));
 
-      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent("Gateway");
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Dashboards",
+      );
     });
 
-    /** @scenario "Back from a new board's draft opens an older board in its own product" */
-    it("still opens it in its own product when the draft was reloaded before Back", () => {
+    /** @scenario 'A board opened at "/dashboards/<id>" draws the Dashboards chrome' */
+    it("opens it in the Dashboards chrome when the draft was reloaded before Back", () => {
       const { rerender } = renderWithDesignSystem(tree("/dashboards/new"));
 
       rerender(tree("/dashboards/board_1", "pop"));
 
-      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent("Gateway");
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Dashboards",
+      );
     });
   });
 
@@ -1511,21 +1511,21 @@ describe("a board with the organization's library released", () => {
   }
 
   describe("when a Gateway or Governance board opens at the organization's address", () => {
-    /** @scenario "An org-level board draws its home product's chrome, with no project chip" */
-    it.each([
-      { homeProduct: "gateway", label: "Gateway" },
-      { homeProduct: "governance", label: "Governance" },
-    ])("draws the $label chrome with no project chip", ({ homeProduct, label }) => {
-      releaseLibrary();
-      resolvedBoards = { board_1: { homeProduct, scope: "ORGANIZATION" } };
-      renderShell({ readings: { ...releasedReadings, pathname: "/dashboards/board_1" } });
+    /** @scenario 'A board opened at "/dashboards/<id>" draws the Dashboards chrome' */
+    it.each([{ homeProduct: "gateway" }, { homeProduct: "governance" }])(
+      "draws the Dashboards chrome for a $homeProduct board, with no project chip",
+      ({ homeProduct }) => {
+        releaseLibrary();
+        resolvedBoards = { board_1: { homeProduct, scope: "ORGANIZATION" } };
+        renderShell({ readings: { ...releasedReadings, pathname: "/dashboards/board_1" } });
 
-      expect(productLabel()).toHaveTextContent(label);
-      expect(screen.queryByRole("button", { name: "Switch project" })).not.toBeInTheDocument();
-      expect(screen.getByTestId("page-body")).toBeInTheDocument();
-    });
+        expect(productLabel()).toHaveTextContent("Dashboards");
+        expect(screen.queryByRole("button", { name: "Switch project" })).not.toBeInTheDocument();
+        expect(screen.getByTestId("page-body")).toBeInTheDocument();
+      },
+    );
 
-    /** @scenario "An org-level board draws its home product's chrome, with no project chip" */
+    /** @scenario 'A board opened at "/dashboards/<id>" draws the Dashboards chrome' */
     it("draws the Dashboards chrome for a seat Gateway is closed to", () => {
       releaseLibrary();
       resolvedBoards = { board_1: { homeProduct: "gateway", scope: "ORGANIZATION" } };
@@ -1539,6 +1539,7 @@ describe("a board with the organization's library released", () => {
 
       expect(productLabel()).toHaveTextContent("Dashboards");
       expect(screen.queryByRole("button", { name: "Switch project" })).not.toBeInTheDocument();
+      expect(replaceMock).not.toHaveBeenCalled();
     });
   });
 
@@ -1549,13 +1550,12 @@ describe("a board with the organization's library released", () => {
       renderShell({ readings: { ...releasedReadings, pathname: "/dashboards/board_1" } });
     });
 
-    /** @scenario "An org-level board draws its home product's chrome, with no project chip" */
-    it("draws LLM Ops with its project switcher", () => {
-      expect(productLabel()).toHaveTextContent("LLM Ops");
+    /** @scenario 'A board opened at "/dashboards/<id>" draws the Dashboards chrome' */
+    it("draws Dashboards, with the project switcher on the project the board reads", () => {
+      expect(productLabel()).toHaveTextContent("Dashboards");
       expect(screen.getByRole("button", { name: "Switch project" })).toHaveTextContent("Demo");
     });
 
-    /** @scenario "An org-level board draws its home product's chrome, with no project chip" */
     it("keeps the board open and changes only the project in view on a pick", async () => {
       await pickSupportBot();
 
@@ -1606,10 +1606,21 @@ describe("a board with the organization's library released", () => {
 
     /** @scenario "A Coding agents board stored in my personal project opens in Coding agents" */
     it("draws Coding agents and leaves the project in view for a board in my personal project", async () => {
-      open({
-        homeProduct: "me",
-        scope: "PRIVATE",
-        project: { id: "project_personal", slug: "personal-ada-abc123" },
+      releaseLibrary();
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "me",
+          scope: "PRIVATE",
+          project: { id: "project_personal", slug: "personal-ada-abc123" },
+        },
+      };
+      renderShell({
+        readings: {
+          ...releasedReadings,
+          pathname: "/personal-ada-abc123/dashboards/board_1",
+          project: personalTeam.projects[0],
+          team: personalTeam,
+        },
       });
 
       expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
@@ -1642,6 +1653,28 @@ describe("a board with the organization's library released", () => {
       expect(rememberScopeMock).not.toHaveBeenCalled();
     });
 
+    /** @scenario 'A board made from the Coding agents "+" opens in Coding agents' */
+    it("keeps a board in my personal project at the Coding agents address", async () => {
+      releaseLibrary();
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "me",
+          scope: "PRIVATE",
+          project: { id: "project_personal", slug: "personal-ada-abc123" },
+        },
+      };
+      renderShell({
+        readings: { ...releasedReadings, pathname: "/coding-agents/dashboards/board_1" },
+      });
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Coding agents",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(replaceMock).not.toHaveBeenCalled();
+      expect(rememberScopeMock).not.toHaveBeenCalled();
+    });
+
     /** @scenario "A board in my personal project opens at my personal project's address" */
     it("leaves a board in my personal project where it is once the address names the project", async () => {
       releaseLibrary();
@@ -1661,8 +1694,12 @@ describe("a board with the organization's library released", () => {
     });
 
     /** @scenario "A Coding agents board stored in my personal project opens in Coding agents" */
-    it("draws Coding agents for a board moved there from a project", () => {
-      open({ homeProduct: "me", scope: "PRIVATE", project: supportBot });
+    it("draws Coding agents for a board of a project at its Coding agents address", () => {
+      releaseLibrary();
+      resolvedBoards = { board_1: { homeProduct: "me", scope: "PRIVATE", project: supportBot } };
+      renderShell({
+        readings: { ...releasedReadings, pathname: "/coding-agents/dashboards/board_1" },
+      });
 
       expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
         "Coding agents",
@@ -1743,6 +1780,275 @@ describe("a board with the organization's library released", () => {
       await waitFor(() => {
         expect(navigateMock).toHaveBeenCalledWith("/dashboards");
       });
+    });
+  });
+});
+
+describe("a board's chrome is in its address (dashboards v4, item 5)", () => {
+  const releasedReadings: Partial<StubNavigationReadings> = {
+    permissions: [...(BASE_READINGS.permissions ?? []), "analytics:view"],
+    flags: {
+      ...BASE_READINGS.flags,
+      release_dashboards: { enabled: true, isLoading: false },
+    },
+  };
+  const tree = (
+    pathname: string,
+    {
+      historyAction = "push",
+      readings = {},
+    }: { historyAction?: NavigationHistoryAction; readings?: Partial<StubNavigationReadings> } = {},
+  ) => (
+    <WithStubNavigationHost
+      readings={{ ...BASE_READINGS, ...releasedReadings, ...readings, pathname, historyAction }}
+      actions={{ replace: replaceMock, rememberScope: rememberScopeMock }}
+    >
+      <NavigationShell>
+        <div data-testid="page-body" />
+      </NavigationShell>
+    </WithStubNavigationHost>
+  );
+  const product = () => screen.getByRole("button", { name: "Switch product" });
+  const allDashboards = () => screen.queryByRole("link", { name: "All dashboards" });
+  const projectChip = () => screen.queryByRole("button", { name: "Switch project" });
+
+  beforeEach(() => {
+    orgFlags = {
+      ...orgFlags,
+      release_dashboards: { org_1: true },
+    };
+    replaceMock.mockReset();
+    resolvedBoards = {
+      team_spend: { homeProduct: "llm-ops", scope: "ORGANIZATION" },
+      agent_health: { homeProduct: "me", scope: "ORGANIZATION" },
+      gateway_spend: { homeProduct: "gateway", scope: "ORGANIZATION" },
+      policy_spend: { homeProduct: "governance", scope: "ORGANIZATION" },
+    };
+  });
+
+  describe("when Team spend, homed in LLM Ops, is clicked in each sidebar", () => {
+    /** @scenario "A board opens in the chrome of the sidebar I opened it from" */
+    it("draws Coding agents at its Coding agents address and Dashboards at its own", () => {
+      const { rerender } = renderWithDesignSystem(tree("/coding-agents"));
+
+      rerender(tree("/coding-agents/dashboards/team_spend"));
+      expect(product()).toHaveTextContent("Coding agents");
+      expect(allDashboards()).not.toBeInTheDocument();
+      expect(screen.getByTestId("page-body")).toBeInTheDocument();
+
+      rerender(tree("/dashboards"));
+      rerender(tree("/dashboards/team_spend"));
+      expect(product()).toHaveTextContent("Dashboards");
+      expect(allDashboards()).toBeInTheDocument();
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A board opens in the chrome of the sidebar I opened it from" */
+    it("draws Dashboards at its own address, wherever the move came from", () => {
+      const { rerender } = renderWithDesignSystem(tree("/coding-agents"));
+
+      rerender(tree("/dashboards/agent_health"));
+
+      expect(product()).toHaveTextContent("Dashboards");
+      expect(allDashboards()).toBeInTheDocument();
+    });
+  });
+
+  describe("when an area's address is opened afresh", () => {
+    const areas = [
+      { pathname: "/coding-agents/dashboards/team_spend", label: "Coding agents", hasChip: false },
+      { pathname: "/gateway/dashboards/team_spend", label: "Gateway", hasChip: false },
+      { pathname: "/governance/dashboards/team_spend", label: "Governance", hasChip: false },
+      { pathname: "/demo/dashboards/gateway_spend", label: "LLM Ops", hasChip: true },
+    ];
+
+    /** @scenario "An area's address keeps its chrome through reload, a new tab and a shared link" */
+    it.each(areas)("draws $label at $pathname in a new tab", ({ pathname, label, hasChip }) => {
+      renderWithDesignSystem(tree(pathname));
+
+      expect(product()).toHaveTextContent(label);
+      expect(projectChip() !== null).toBe(hasChip);
+      expect(screen.getByTestId("page-body")).toBeInTheDocument();
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "An area's address keeps its chrome through reload, a new tab and a shared link" */
+    it.each(areas)("draws $label again at $pathname on a reload", ({ pathname, label }) => {
+      const first = renderWithDesignSystem(tree("/dashboards"));
+      first.rerender(tree(pathname));
+      first.unmount();
+
+      renderWithDesignSystem(tree(pathname, { historyAction: "pop" }));
+
+      expect(product()).toHaveTextContent(label);
+    });
+
+    /** @scenario "An area's address keeps its chrome through reload, a new tab and a shared link" */
+    it.each(areas)("draws $label at $pathname for a colleague's link", ({ pathname, label }) => {
+      const colleague = { id: "user_2", name: "Bo", email: "bo@acme.test", image: null };
+
+      renderWithDesignSystem(tree(pathname, { readings: { currentUser: colleague } }));
+
+      expect(product()).toHaveTextContent(label);
+    });
+  });
+
+  describe('when a board is opened at "/dashboards/<id>"', () => {
+    /** @scenario 'A board opened at "/dashboards/<id>" draws the Dashboards chrome' */
+    it.each(["agent_health", "gateway_spend", "policy_spend", "team_spend"])(
+      "draws the Dashboards chrome for %s, whatever its home",
+      (dashboardId) => {
+        renderWithDesignSystem(tree(`/dashboards/${dashboardId}`));
+
+        expect(product()).toHaveTextContent("Dashboards");
+        expect(allDashboards()).toBeInTheDocument();
+        expect(screen.getByTestId("page-body")).toBeInTheDocument();
+        expect(replaceMock).not.toHaveBeenCalled();
+      },
+    );
+
+    /** @scenario 'A board opened at "/dashboards/<id>" draws the Dashboards chrome' */
+    it("draws the Dashboards chrome for a Gateway board when Back reaches it", () => {
+      const { rerender } = renderWithDesignSystem(tree("/gateway/dashboards/gateway_spend"));
+
+      rerender(tree("/dashboards/gateway_spend", { historyAction: "pop" }));
+
+      expect(product()).toHaveTextContent("Dashboards");
+    });
+  });
+
+  describe("when a board is clicked in the Dashboards sidebar", () => {
+    /** @scenario "A board in the Dashboards sidebar opens in Dashboards" */
+    it("opens a board homed in LLM Ops at its own address in the Dashboards chrome", () => {
+      const { rerender } = renderWithDesignSystem(tree("/dashboards"));
+      const page = screen.getByTestId("page-body");
+
+      rerender(tree("/dashboards/team_spend"));
+
+      expect(product()).toHaveTextContent("Dashboards");
+      expect(allDashboards()).toBeInTheDocument();
+      expect(screen.getByTestId("page-body")).toBe(page);
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a board is made with the library's New dashboard", () => {
+    /** @scenario "A board made in Dashboards is starred at once" */
+    it("opens the stored board in the Dashboards chrome, whatever product it is homed in", () => {
+      const { rerender } = renderWithDesignSystem(tree("/dashboards"));
+
+      rerender(tree("/dashboards/gateway_spend"));
+
+      expect(product()).toHaveTextContent("Dashboards");
+      expect(allDashboards()).toBeInTheDocument();
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when a board is made from the Coding agents "+"', () => {
+    /** @scenario 'A board made from the Coding agents "+" opens in Coding agents' */
+    it("opens the stored board at its Coding agents address in the Coding agents chrome", () => {
+      resolvedBoards = { board_new: { homeProduct: "me", scope: "PRIVATE" } };
+      const { rerender } = renderWithDesignSystem(tree("/coding-agents"));
+
+      rerender(tree("/coding-agents/dashboards/board_new"));
+
+      expect(product()).toHaveTextContent("Coding agents");
+      expect(allDashboards()).not.toBeInTheDocument();
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+
+    /**
+     * @scenario 'A board made from the Coding agents "+" opens in Coding agents'
+     * @scenario "A Coding agents board stored in my personal project opens in Coding agents"
+     */
+    it("opens one stored in my personal project at that project's address, in Coding agents", () => {
+      resolvedBoards = {
+        board_new: {
+          homeProduct: "me",
+          scope: "PRIVATE",
+          project: { id: "project_personal", slug: "personal-ada-abc123" },
+        },
+      };
+      const { rerender } = renderWithDesignSystem(tree("/coding-agents"));
+
+      rerender(
+        tree("/personal-ada-abc123/dashboards/board_new", {
+          readings: { project: personalTeam.projects[0], team: personalTeam },
+        }),
+      );
+
+      expect(product()).toHaveTextContent("Coding agents");
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the member may not open the area an address names", () => {
+    /** @scenario "An area address for an area I may not open falls back to the board's own address" */
+    it("sends a Gateway address to the board's own address, query kept, drawing no Gateway", () => {
+      const noGateway = ["governance:view", "organization:view", "analytics:view"];
+
+      renderWithDesignSystem(
+        tree("/gateway/dashboards/gateway_spend", {
+          readings: { permissions: noGateway, search: "?range=7d" },
+        }),
+      );
+
+      expect(replaceMock).toHaveBeenCalledWith("/dashboards/gateway_spend?range=7d");
+      expect(screen.queryByRole("button", { name: "Switch product" })).not.toBeInTheDocument();
+      expect(screen.queryByTestId("page-body")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "An area address for an area I may not open falls back to the board's own address" */
+    it("then draws the board at its own address in the Dashboards chrome", () => {
+      const noGateway = ["governance:view", "organization:view", "analytics:view"];
+      const { rerender } = renderWithDesignSystem(
+        tree("/gateway/dashboards/gateway_spend", { readings: { permissions: noGateway } }),
+      );
+
+      rerender(
+        tree("/dashboards/gateway_spend", {
+          historyAction: "replace",
+          readings: { permissions: noGateway },
+        }),
+      );
+
+      expect(product()).toHaveTextContent("Dashboards");
+      expect(screen.getByTestId("page-body")).toBeInTheDocument();
+    });
+
+    /** @scenario "An area address for an area I may not open falls back to the board's own address" */
+    it.each([
+      {
+        why: "a Developer seat",
+        pathname: "/governance/dashboards/policy_spend",
+        readings: { organizationRole: "DEVELOPER" },
+        to: "/dashboards/policy_spend",
+      },
+      {
+        why: "Coding agents switched off",
+        pathname: "/coding-agents/dashboards/agent_health",
+        readings: {
+          flags: {
+            ...releasedReadings.flags,
+            release_ui_ai_governance_enabled: { enabled: false, isLoading: false },
+          },
+        },
+        to: "/dashboards/agent_health",
+      },
+    ])("falls back for $why", ({ pathname, readings, to }) => {
+      renderWithDesignSystem(tree(pathname, { readings }));
+
+      expect(replaceMock).toHaveBeenCalledWith(to);
+    });
+
+    /** @scenario "An area address for an area I may not open falls back to the board's own address" */
+    it("leaves a board the member may not see to the board screen's not-found answer", () => {
+      renderWithDesignSystem(tree("/gateway/dashboards/board_unseen"));
+
+      expect(product()).toHaveTextContent("Gateway");
+      expect(screen.getByTestId("page-body")).toBeInTheDocument();
+      expect(replaceMock).not.toHaveBeenCalled();
     });
   });
 });

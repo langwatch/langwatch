@@ -157,6 +157,8 @@ func dialectOf(path string) string {
 		return dialectGemini
 	case isBedrockPath(path):
 		return dialectBedrock
+	case strings.Contains(path, "/contentsafety/"):
+		return dialectAzure
 	}
 	return dialectOpenAI
 }
@@ -281,6 +283,12 @@ func (s *Server) routeProvider(pc *providerCall, r *http.Request, body map[strin
 		req.altSSE = r.URL.Query().Get("alt") == "sse"
 	case isBedrockPath(path):
 		req = parseBedrock(body, pc.rec.Model, strings.HasSuffix(path, "/converse-stream"))
+	case isSafetyPath(path):
+		routeSafety(pc, body)
+		return
+	case strings.HasSuffix(path, "/systemone"):
+		s.writeSystemOne(pc, body)
+		return
 	default:
 		pc.fail(http.StatusNotFound, "llmsim does not serve "+r.URL.Path)
 		return

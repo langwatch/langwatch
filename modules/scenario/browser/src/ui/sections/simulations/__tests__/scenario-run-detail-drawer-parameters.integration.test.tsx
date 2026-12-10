@@ -2,11 +2,13 @@
  * @vitest-environment jsdom
  * @see specs/scenarios/scenario-run-parameters.feature
  * @see specs/scenarios/secret-run-parameters.feature
+ * @see modules/scenario/specs/run-drawer-parameters.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { ScenarioRunStatus } from "@langwatch/scenario-contract";
 import type { ScenarioRunData } from "@langwatch/scenario-contract";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -175,7 +177,18 @@ describe("<ScenarioRunDetailDrawer/> parameters", () => {
 
         renderDrawer();
 
-        expect(screen.getByTestId("run-parameters").textContent).toBe("api_token••••••••");
+        expect(screen.getByTestId("run-parameters").textContent).toBe("api_token••••••••Secret");
+      });
+
+      /** @scenario "A secret reads as its name and a mask marked as a secret" */
+      it("marks the secret row as a secret", () => {
+        mocks.runState = buildRunState({ secretParameterNames: ["api_token"] });
+
+        renderDrawer();
+
+        const row = screen.getByTestId("run-parameter-api_token");
+        expect(row).toHaveTextContent("••••••••");
+        expect(row).toHaveTextContent("Secret");
       });
 
       it("shows the section for a run whose only parameters are secret", () => {
@@ -198,8 +211,64 @@ describe("<ScenarioRunDetailDrawer/> parameters", () => {
     });
   });
 
+  describe("given a run that resolved a plain value", () => {
+    describe("when the drawer opens", () => {
+      /** @scenario "A plain value reads as text marked as a value" */
+      it("shows the value marked as a value", () => {
+        mocks.runState = buildRunState({ parameters: { seats: 12 } });
+
+        renderDrawer();
+
+        const row = screen.getByTestId("run-parameter-seats");
+        expect(row).toHaveTextContent("12");
+        expect(row).toHaveTextContent("Value");
+      });
+    });
+  });
+
+  describe("given a run whose users fixture is one user", () => {
+    const arrange = () => {
+      mocks.runState = buildRunState({
+        parameters: { users: [{ email: "ada@example.com", role: "ADMIN" }] },
+      });
+      renderDrawer();
+    };
+
+    describe("when the drawer opens", () => {
+      /** @scenario "A fixture reads as one line of JSON that opens into the whole value" */
+      it("marks the row as a fixture and shows its JSON on one closed line", () => {
+        arrange();
+
+        const row = screen.getByTestId("run-parameter-users");
+        expect(row).toHaveTextContent("Fixture");
+        expect(row).toHaveTextContent('[{"email":"ada@example.com","role":"ADMIN"}]');
+        expect(screen.getByRole("button", { name: "users as JSON" })).toHaveAttribute(
+          "aria-expanded",
+          "false",
+        );
+        expect(screen.queryByTestId("run-parameter-json-users")).toBeNull();
+      });
+    });
+
+    describe("when the reader opens the row", () => {
+      /** @scenario "A fixture reads as one line of JSON that opens into the whole value" */
+      it("shows the whole value as JSON with a button to copy it", async () => {
+        const user = userEvent.setup();
+        arrange();
+
+        await user.click(screen.getByRole("button", { name: "users as JSON" }));
+
+        const json = await screen.findByTestId("run-parameter-json-users");
+        expect(json).toHaveTextContent('"email": "ada@example.com"');
+        expect(json).toHaveTextContent('"role": "ADMIN"');
+        expect(within(json).getByRole("button", { name: "Copy users" })).toBeInTheDocument();
+      });
+    });
+  });
+
   describe("given a run that resolved none", () => {
     describe("when the drawer opens", () => {
+      /** @scenario "A run that recorded no parameters shows no parameters" */
       it("shows no parameters section at all", () => {
         for (const metadata of [
           null,
@@ -212,6 +281,42 @@ describe("<ScenarioRunDetailDrawer/> parameters", () => {
           expect(screen.queryByTestId("run-parameters")).toBeNull();
           cleanup();
         }
+      });
+    });
+  });
+
+  describe("given a run with parameters and a setup band", () => {
+    const arrange = () => {
+      mocks.runState = buildRunState({
+        parameters: { account_tier: "platinum" },
+        langwatch: {
+          targetReferenceId: "agent_1",
+          hooks: { setup: { status: "ok", durationMs: 400, state: { a: "1" } } },
+        },
+      });
+      renderDrawer();
+    };
+
+    describe("when the drawer opens", () => {
+      /** @scenario "The run detail drawer lists the parameters before anything else" */
+      it("makes the parameters the first section", () => {
+        arrange();
+
+        expect(document.querySelector("[data-section]")).toHaveAttribute(
+          "data-section",
+          "parameters",
+        );
+      });
+
+      /** @scenario "The run detail drawer lists the parameters before anything else" */
+      it("reads the parameters before the setup band", () => {
+        arrange();
+
+        const parameters = screen.getByTestId("run-parameters");
+        const setup = screen.getByTestId("hook-band-setup");
+        expect(
+          parameters.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
       });
     });
   });

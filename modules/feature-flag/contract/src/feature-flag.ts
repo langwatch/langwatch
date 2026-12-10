@@ -25,6 +25,11 @@ export interface FeatureFlagDefinition {
    */
   legacyEnvVar?: string;
   /**
+   * Stored key the flag had before a rename, read while no row exists under `key`. A percentage
+   * rule of that row draws its audience by `key`, so the rename picks other users or projects.
+   */
+  legacyStoredKey?: string;
+  /**
    * Set to `false` to opt the flag out of the auto-derived
    * UPPERCASE(key) env-var override, leaving the operator store as the
    * only runtime lever.
@@ -78,17 +83,17 @@ export const FEATURE_FLAGS = [
     family: "Event sourcing",
     legacyEnvVar: "LANGWATCH_DISABLE_CAUSALITY_LOOP_GUARD",
   },
-  // Strict-PII analysis-service kill switch. The native secrets + essential
-  // PII floor in the ingestion pipeline is light and always runs; this only
-  // sheds the heavy strict pass that calls the external analysis service
-  // (Presidio via langevals). Operators flip it from /ops/feature-flags.
+  // Strict PII kill switch. The native secrets and essential PII floor always
+  // runs; this only sheds the strict pass (the PII model, Presidio as fallback).
   {
-    key: "ops_pii_strict_presidio_redaction_disabled",
+    key: "ops_pii_strict_redaction_disabled",
     scope: "SYSTEM",
     defaultValue: false,
     description:
-      "Skips the strict PII redaction pass that calls the external analysis service (Presidio via langevals). The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed analysis-service load.",
+      "Skips the strict PII redaction pass that calls the PII model, or Presidio as its fallback. The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed that load.",
     family: "Collector",
+    legacyEnvVar: "OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED",
+    legacyStoredKey: "ops_pii_strict_presidio_redaction_disabled",
   },
   // Kill switch for the evaluator settings recovery (langwatch#6397): without
   // it, a prompt stored at the top level of `config` was silently dropped and
@@ -155,6 +160,13 @@ export const FEATURE_FLAGS = [
 
   // ----- PRODUCT -----
   {
+    key: "release_weekly_digest_enabled",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Sends an organization's members the weekly digest email, one per member each Monday (enterprise/modules/digest, ADR-006). Off by default; enable per organization through an operator rule { organizationId } in /ops/feature-flags, then for everyone. Read when the week is planned and again when each email is sent, so switching it off stops that organization's emails not yet sent. Turned on mid-week, the organization starts with the next Monday's email. Staff test sends ignore it. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_weekly_digest_enabled.",
+  },
+  {
     key: "release_pii_redaction_model_enabled",
     scope: "PRODUCT",
     defaultValue: false,
@@ -173,7 +185,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Splits an organization's strict spans of 8,001 to 32,000 characters across several PII redaction model calls instead of sending them to Presidio (ADR-207). Off by default; enable per organization through an operator rule, one organization until the Cloud load test passes. Takes effect only with release_pii_redaction_model_enabled on and the model reached as a Lambda function (PII_REDACTION_MODEL_ENDPOINT an ARN); an HTTP model never splits.",
+      "Splits an organization's strict spans over 8,000 characters, whatever their length, across several PII redaction model calls instead of sending them to Presidio (ADR-207). Off by default; enable per organization through an operator rule, one organization until the Cloud load test passes. Takes effect only with release_pii_redaction_model_enabled on and the model reached as a Lambda function (PII_REDACTION_MODEL_ENDPOINT an ARN); an HTTP model never splits.",
   },
   {
     key: "release_instant_evals",
@@ -189,6 +201,13 @@ export const FEATURE_FLAGS = [
     defaultValue: false,
     description:
       "Keeps every trace-linked Instant Evals result in eval_results and recalls it before judging (ADR-189): a quick eval(), a run or a dashboard widget asking the same question of the same trace text with the same judge reuses the stored verdict instead of paying for a new judge call. Off by default; enable per project or organization via a targeting rule. Off, nothing reads or writes eval_results and every judgement is made as today. The usage report counts judged results only for organizations with it on.",
+  },
+  {
+    key: "release_online_evaluations_foundations",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Records the result columns on every online evaluation run of a project: why it ran (Origin), the kind of evaluator (Engine), what the judge read (JudgedOn), the reason code on a fail (Reason), the conversation (ConversationId) and the cost in US dollars (CostUsd), queryable on the LangWatchQL evaluations view (spec: modules/evaluation/specs/evaluation-result-columns.feature). Off by default; enable per project or organization via a targeting rule. Off, runs record none of them and the columns read as null; verdicts, alerts and pass rates are the same either way. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_online_evaluations_foundations.",
   },
   {
     key: "release_instant_evals_own_decision_model",

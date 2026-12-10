@@ -3995,7 +3995,7 @@ The platform runs these checks before it schedules any jobs. A rejected run sche
 ---
 title: Run Plans
 sidebarTitle: Run plans
-keywords: langwatch, agent testing, run plan, run dialog, run name, targets, repeat count, simulator model, judge model, run note, stop run
+keywords: langwatch, agent testing, run plan, run dialog, run name, targets, repeat count, simulator model, judge model, run note, stop run, max parallel runs, one at a time, shared test data
 description: A run plan is a name and a configuration, and the name is its identity. Every run under the same name joins one history on the Results tab.
 ---
 
@@ -4042,6 +4042,7 @@ The chips, in the order the dialog shows them:
 | **Run against a prompt**     | Replaces the agent with a prompt from the project as the target. See [Targets](/agent-testing/targets).                                                                                                                                                    |
 | **Custom simulation models** | Opens **Simulation models**: the **User simulator** and the **Judge** for this run. Without them, the project default model plays both. A scenario's own **Override models** wins over both.                                                               |
 | **Run multiple times**       | The repeat count, `times per scenario and target`, 1 to 5. Every scenario runs that many times, and the result of each repetition is its own row.                                                                                                          |
+| **Max parallel runs**        | Runs at most this many scenarios at once, each next one once a run in flight finished. See [Max parallel runs](#max-parallel-runs).                                                                                                                        |
 | **Add evaluators**           | Opens **Evaluators**: the evaluators inherited from the test suites in scope, each under `Inherited from <suite> · edit in the suite`, and **Add evaluator** under **On this run** for one on the plan itself. A plan evaluator reads the conversation and the trace only, since a plan has no scenario field to map to. The block is already open when a test suite in scope attaches any. See [Evaluators](/agent-testing/evaluators#evaluators-on-a-run-plan). |
 
 <Frame>
@@ -4096,6 +4097,26 @@ The run opens as soon as it starts. Each row shows `Running` until the judge is 
 **Edit run plan** on the run plan detail changes the name, the scope, the targets, the repeat count and the models for the next run. Past runs keep the configuration they ran with, which **Show run settings** on each run shows.
 
 **Archive run plan?** removes the plan from the list. Its runs are kept.
+
+## Max parallel runs
+
+By default every run of a plan starts at once.
+
+When your scenarios share test data in your own environment, such as a seeded account that one scenario changes and another reads, runs side by side can interfere.
+
+Choose **Max parallel runs** under **Customize your run** in the run dialog, or set it when you edit the plan. The plan then starts that many runs only, and each next run once a run in flight finished.
+
+Set it to 1 to run the scenarios one at a time. Leave it empty for no limit.
+
+The plan keeps the setting for its next runs until you remove the block or clear the field.
+
+- The order is the plan's: each scenario against each target, each repeat in turn.
+- A run against an agent with a teardown hook holds its place until its teardown finished, or for twice the hook timeout at most when the teardown never reports.
+- A run that fails, errors or cannot be queued does not hold up the rest; the next run starts.
+- Cancelling a run stops the plan, unlike a failure: the runs not yet started are recorded as cancelled. A run already being queued when the cancellation arrives can still start.
+- During a rolling deploy, a worker still on the previous version may ignore the setting and queue every run at once. Do not rely on isolation while an upgrade is in progress.
+
+From the CLI, `--max-parallel <n>` runs one batch this way without changing the plan, and `--one-at-a-time` is the same as `--max-parallel 1`. In the API it is `maxParallel` on the run request, which overrides the plan's own setting for that batch.
 
 ## From the CLI and the API
 
@@ -11474,7 +11495,21 @@ A virtual key attaches guardrails per direction. The gateway evaluates them on e
 
 **Stream chunk.** Runs on each streamed chunk as it passes through. On a fail verdict the gateway closes the stream at that chunk. The caller sees the stream end with the usual `data: [DONE]` frame and no error frame. Chunks already sent stay with the caller.
 
-The gateway waits up to 5 seconds for a request or response evaluation and 50 milliseconds for a stream chunk evaluation.
+An evaluation has a time limit, after which the failure mode decides:
+
+| Direction    | Time limit       | Time limit of PII Detection |
+| ------------ | ---------------- | --------------------------- |
+| Request      | 800 milliseconds | 15 seconds                  |
+| Response     | 5 seconds        | 15 seconds                  |
+| Stream chunk | 50 milliseconds  | 50 milliseconds             |
+
+On a request or a response, the limit includes loading the guardrail's settings. Loading them has the limit in the first column, also for PII Detection. When it takes longer, the request is refused with the retryable `503` below.
+
+On LangWatch Cloud, [PII Detection](/evaluations/evaluators/built-in-evaluators#pii-detection) takes about 2 seconds for prose or chat messages of up to 8,000 characters. JSON with tool definitions is slower: 5 to 7 seconds for 8,000 characters and 9 to 11 seconds for 16,000. A check can take several seconds more when many run at the same time.
+
+Very long texts can reach the limit, for example about 32,000 characters of tool definitions. So can texts of a few thousand characters on a self-hosted model behind a URL, which reads up to 8,000 characters in one call.
+
+A request is checked with all its messages and tool definitions, so a long conversation counts in full. PII Detection does not finish within the limit of a stream chunk, so use it on the request or the response.
 
 ## Failure modes
 
@@ -11485,7 +11520,7 @@ An evaluation that cannot complete (a timeout, an evaluator error, an evaluator 
 
 Stream chunk guardrails always fail open, so a slow evaluator never stalls a stream. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause.
 
-Several guardrails on the same direction run in parallel. One fail verdict blocks; the block reason joins the reasons of every guardrail that failed.
+Several guardrails on the same direction run in parallel, and the answer comes when the last one has finished or a first one blocks. One fail verdict blocks; the block reason joins the reasons of every guardrail that failed.
 
 ## What a blocked caller gets
 
@@ -37219,6 +37254,17 @@ The evaluators are grouped in the same five categories the platform shows:
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
+### PII Detection
+
+`presidio/pii_detection` finds personal data such as names, emails, phone numbers and addresses in the input and output. It runs on the LangWatch PII Redaction Model, the same model as the Strict level of [PII redaction](/platform/data-privacy#pii-redaction), and works as a guardrail.
+
+- **LangWatch Cloud:** needs a paid plan. Each check is billed by the characters it reads, at the Strict PII price. Organizations with PII redaction included are not charged for checks, on any plan.
+- **Self-hosted:** needs an Enterprise license and the PII model endpoint, `PII_REDACTION_MODEL_ENDPOINT`, see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
+- **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, and is not billed.
+- **Speed:** on LangWatch Cloud, about 2 seconds for prose or chat messages of up to 8,000 characters, and 5 to 7 seconds for that much JSON with tool definitions. There, a check is read in parts of up to 1,000 characters, up to 10 at the same time, so longer texts take longer. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
+- **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
+- **Guardrail calls to the evaluate API:** with `as_guardrail`, a result with `status: "error"` also has `passed: true`. To block the request when the check could not run, read `status` as well as `passed`.
+
 ### API Keys & Secrets Detection
 
 `langwatch/api_keys_and_secrets_detection` flags leaked credentials in trace content: provider and cloud API keys, tokens, private keys, and database connection strings. It uses the same detection rules as secrets redaction and works as a guardrail.
@@ -37521,9 +37567,11 @@ Your Code → Your Evaluation Logic → Score/Pass/Fail → LangWatch
 
 ## Sending Custom Scores
 
+LangWatch reads every evaluation as OpenTelemetry's standard evaluation event, `gen_ai.evaluation.result`, sent on the span it evaluates. Our SDKs send that event for you; any other OpenTelemetry SDK can send it directly, as shown [below](#from-any-opentelemetry-sdk).
+
 ### On a Trace/Span
 
-Attach evaluation results to the current trace or span:
+Attach evaluation results to the current trace or span. The SDK records them as a `gen_ai.evaluation.result` event on the span:
 
 
 ### Python
@@ -37606,7 +37654,7 @@ EOF
 
 ### From Any OpenTelemetry SDK
 
-OpenTelemetry defines a standard event for evaluation results, `gen_ai.evaluation.result` ([semantic conventions v1.38.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/gen-ai/gen-ai-events.md#event-gen_aievaluationresult)). LangWatch shows it as an evaluation on the trace, with no LangWatch SDK and no LangWatch attribute.
+OpenTelemetry defines a standard event for evaluation results, `gen_ai.evaluation.result` ([semantic conventions v1.38.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/gen-ai/gen-ai-events.md#event-gen_aievaluationresult)). LangWatch shows it as an evaluation on the trace, with no LangWatch SDK needed. The convention's attributes are enough; add the `langwatch.evaluation.*` attributes from the second table for a pass or fail, a cost, a status or your own evaluation id.
 
 Send it as a log record on `/api/otel/v1/logs`, or as an event on a span you send to `/api/otel/v1/traces`.
 
@@ -37687,6 +37735,7 @@ with tracer.start_as_current_span("chat gpt-5-mini") as span:
             "gen_ai.evaluation.score.value": 0.85,
             "gen_ai.evaluation.score.label": "relevant",
             "gen_ai.evaluation.explanation": "The answer covers every part of the question.",
+            "langwatch.evaluation.passed": True,
         },
     )
 
@@ -37699,10 +37748,25 @@ tracer_provider.shutdown()
 | `gen_ai.evaluation.score.value` | No | `score` |
 | `gen_ai.evaluation.score.label` | No | `label` |
 | `gen_ai.evaluation.explanation` | No | `details` |
-| `error.type` | No | Marks the evaluation as errored, with this value as the error. Its score and label are ignored |
+| `error.type` | No | Marks the evaluation as errored. Its score, label and pass are ignored |
+| `exception.message` | No | The error message (`error.message` is read too) |
+| `exception.stacktrace` | No | The error's stack trace |
 | `gen_ai.response.id` | No | Kept in the evaluation's inputs |
 
-The convention has no pass or fail, and what a label means depends on the evaluator, so these evaluations have no `passed` value, even when the label is `pass` or `fail`.
+LangWatch's extension carries what the convention has no attribute for:
+
+| LangWatch attribute | Type | In LangWatch |
+|---------------------|------|--------------|
+| `langwatch.evaluation.passed` | boolean | `passed` |
+| `langwatch.evaluation.status` | `processed`, `skipped` or `error` | The status. It wins over `error.type`. Only a processed evaluation keeps its score, label and pass |
+| `langwatch.evaluation.id` | string | The evaluation's id. A result sent again with the same id is stored once; later copies are ignored |
+| `langwatch.evaluation.evaluator_id` | string | The evaluator's id. Without it, the id comes from the name |
+| `langwatch.evaluation.is_guardrail` | boolean | Marks the evaluation as a guardrail |
+| `langwatch.evaluation.cost.amount` | number | The evaluation's cost, recorded when the currency is USD |
+| `langwatch.evaluation.cost.currency` | string | The cost's currency, USD when absent |
+| `langwatch.evaluation.type` | string | Your own category for the evaluation, kept on the event |
+
+A label is never read as a pass or fail, even when it is `pass` or `fail`: send `langwatch.evaluation.passed` for that.
 
 <Note>
 The log record must carry the trace id of the trace it evaluates. A record without one is stored as a plain log. The log record itself stays on the trace as well.
@@ -38437,7 +38501,7 @@ From code you can:
 - **Create it**: `POST /api/evaluators` with `type: "code"` and a `config` carrying `code` (the program) and `inputs` (each an `identifier` and a `type`, for example `str`). The CLI does the same with `langwatch evaluator create "Contains answer" --code ./evaluator.py --input output --input expected_output`.
 - **Run it** like any saved evaluator: `POST /api/evaluations/evaluators/{slug}/evaluate`, with `data` holding one value per declared input.
 - **Find it**: `GET /api/evaluators` lists it with `type: "code"`, and `GET /api/evaluators/{idOrSlug}` returns its code and inputs in `config`.
-- **Monitor with it**: run it on incoming traces with `POST /api/monitors`, sending the evaluator's id as `evaluatorId` and `code/<evaluatorId>` as `checkType`, plus `mappings` from trace fields to its inputs.
+- **Monitor with it**: run it on incoming traces with `POST /api/monitors`, sending the evaluator's id as `evaluatorId` and `code/<evaluatorId>` as `checkType`, plus `mappings` from trace fields to its inputs, such as `{"mapping": {"output": {"source": "output"}}}`. Each input names a trace `source` (`input`, `output`, `metadata` with a `key`, and so on); the request is refused with the valid sources listed when one is unknown.
 
 Creating one from code looks like this:
 
@@ -42181,7 +42245,7 @@ Guardrails add latency. For time-sensitive applications:
 | ------------------------- | ---------------------------- | --------- |
 | Azure Jailbreak Detection | Blocking prompt injection    | Fast      |
 | Azure Prompt Shield       | Blocking prompt attacks      | Fast      |
-| Presidio PII Detection    | Blocking PII exposure        | Fast      |
+| Presidio PII Detection    | Blocking PII exposure        | Seconds   |
 | OpenAI Moderation         | Content policy enforcement   | Fast      |
 | Competitor Blocklist      | Blocking competitor mentions | Very Fast |
 | Valid Format              | Ensuring structured output   | Very Fast |
@@ -47914,6 +47978,8 @@ langwatch run-plan archive <id>
 | `--all`, `--test-suite`, `--label`, `--scenario` | The scope. Exactly one kind per run; `--test-suite`, `--label` and `--scenario` repeat.                                                                                                                                                          |
 | `--name <text>`                                  | The plan to run under. Left out, the platform names the plan itself.                                                                                                                                                                             |
 | `--repeat <n>`                                   | How many times to run each scenario, 1 to 5.                                                                                                                                                                                                     |
+| `--max-parallel <n>`                             | Run at most this many scenarios at once, from 1 to 100, each next one once a run in flight finished, for this run only. Use `1` when scenarios share test data.                                                                                  |
+| `--one-at-a-time`                                | The same as `--max-parallel 1`.                                                                                                                                                                                                                  |
 | `--simulator-model`, `--judge-model`             | The model that plays the user, and the model that judges.                                                                                                                                                                                        |
 | `--param key=value`                              | A value for a parameter the scenarios declare, repeatable.                                                                                                                                                                                       |
 | `--note <text>`                                  | One line about this run, up to 200 characters. It belongs to the run, not to the plan.                                                                                                                                                           |
@@ -48280,7 +48346,7 @@ langwatch roles permissions
 
 langwatch roles create \
   --name "Release reviewer" \
-  --description "Reads traces and runs evaluations, changes nothing" \
+  --description "Reads traces and runs evaluations, without changing any data" \
   --permission project:view \
   --permission traces:view \
   --permission evaluations:create
@@ -50964,7 +51030,7 @@ Handy when instrumenting manually. These map directly to OpenTelemetry GenAI sem
 #### Evaluations & events
 
 <ParamField path="RecordEvaluation(eval Evaluation)" type="function">
-  Records an evaluation result against the span's trace (e.g. an LLM judge or guardrail score). The same `langwatch.Evaluation` value can be submitted later by trace id via the [API client](#api-client).
+  Records an evaluation result against the span's trace (e.g. an LLM judge or guardrail score) as OpenTelemetry's `gen_ai.evaluation.result` span event on the span. The same `langwatch.Evaluation` value can be submitted later by trace id via the [API client](#api-client).
 </ParamField>
 
 <ParamField path="RecordEvent(event Event), RecordThumbsUp(feedback ...string), RecordThumbsDown(feedback ...string)" type="function">
@@ -54065,7 +54131,7 @@ LangWatch reads OpenTelemetry's standard evaluation event, `gen_ai.evaluation.re
 https://app.langwatch.ai/api/otel/v1/logs
 ```
 
-See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and the attributes it reads.
+Add `langwatch.evaluation.*` attributes for what the convention has no attribute for, such as `langwatch.evaluation.passed` for a pass or fail. See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and every attribute it reads.
 
 ## Environment Variables
 
@@ -58844,7 +58910,7 @@ with langwatch.trace(name="Initial Trace") as current_trace:
 </ParamField>
 
 <ParamField path="add_evaluation" type="Callable">
-  Adds an `Evaluation` object directly to the trace (or a specified span within it).
+  Adds an `Evaluation` object directly to the trace (or a specified span within it), sent as OpenTelemetry's `gen_ai.evaluation.result` span event.
 
   ```python
   from langwatch.domain import Evaluation, EvaluationTimestamps
@@ -69338,7 +69404,7 @@ LangWatch provides a comprehensive set of custom attributes for LLM-specific obs
 | `langwatch.params`            | object        | Parameter data for operations                   | `{ temperature: 0.7 }`         |
 | `langwatch.metrics`           | object        | Custom metrics data                             | `{ response_time: 1250 }`      |
 | `langwatch.timestamps`        | object        | Timing information for events                   | `{ start: 1234567890 }`        |
-| `langwatch.evaluation.custom` | object        | Custom evaluation data                          | `{ score: 0.95 }`              |
+| `langwatch.evaluation.*`      | various       | Evaluation fields the `gen_ai.evaluation.result` event has no attribute for, see [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) | `langwatch.evaluation.passed: true` |
 
 On Claude Code traces, `langwatch.thread.id` does not set the conversation: they are grouped by the Claude Code session, or by `langwatch.session.id` when you set one, and the thread stays on the spans as an attribute you can filter by. See [Headless and CI](/coding-agents/headless-and-ci#keep-a-long-lived-agent-on-one-session).
 
@@ -69418,7 +69484,10 @@ span.set_attribute(AttributeKey.LangWatchPromptHandle, "customer-support-greetin
 | `ATTR_LANGWATCH_SDK_NAME`              | `langwatch.sdk.name`              |
 | `ATTR_LANGWATCH_SDK_LANGUAGE`          | `langwatch.sdk.language`          |
 | `ATTR_LANGWATCH_TIMESTAMPS`            | `langwatch.timestamps`            |
-| `ATTR_LANGWATCH_EVALUATION_CUSTOM`     | `langwatch.evaluation.custom`     |
+| `EVENT_GEN_AI_EVALUATION_RESULT`       | `gen_ai.evaluation.result`        |
+| `ATTR_LANGWATCH_EVALUATION_PASSED`     | `langwatch.evaluation.passed`     |
+| `ATTR_LANGWATCH_EVALUATION_STATUS`     | `langwatch.evaluation.status`     |
+| `ATTR_LANGWATCH_EVALUATION_ID`         | `langwatch.evaluation.id`         |
 | `ATTR_LANGWATCH_PARAMS`                | `langwatch.params`                |
 | `ATTR_LANGWATCH_CUSTOMER_ID`           | `langwatch.customer.id`           |
 | `ATTR_LANGWATCH_THREAD_ID`             | `langwatch.thread.id`             |
@@ -69445,7 +69514,10 @@ span.set_attribute(AttributeKey.LangWatchPromptHandle, "customer-support-greetin
 | `AttributeKey.LangWatchSDKName`               | `langwatch.sdk.name`              |
 | `AttributeKey.LangWatchSDKLanguage`           | `langwatch.sdk.language`          |
 | `AttributeKey.LangWatchTimestamps`            | `langwatch.timestamps`            |
-| `AttributeKey.LangWatchEventEvaluationCustom` | `langwatch.evaluation.custom`     |
+| `AttributeKey.GenAIEvaluationResult`          | `gen_ai.evaluation.result`        |
+| `AttributeKey.LangWatchEvaluationPassed`      | `langwatch.evaluation.passed`     |
+| `AttributeKey.LangWatchEvaluationStatus`      | `langwatch.evaluation.status`     |
+| `AttributeKey.LangWatchEvaluationId`          | `langwatch.evaluation.id`         |
 | `AttributeKey.LangWatchParams`                | `langwatch.params`                |
 | `AttributeKey.LangWatchCustomerId`            | `langwatch.customer.id`           |
 | `AttributeKey.LangWatchThreadId`              | `langwatch.thread.id`             |
@@ -72430,7 +72502,9 @@ PII redaction masks personal data in stored content and replaces each value with
 | **Strict** | Essential plus names, locations and more, through deeper detection that can add latency |
 | **Custom** | Exactly the entities you tick, from both lists |
 
-Card numbers and Brazilian CPF are checksum-validated before redaction. Attribute values over 250,000 characters are skipped. When the deep detection service cannot be reached, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
+Card numbers and Brazilian CPF are checksum-validated before redaction. Strict checks the first 1,000,000 characters of each span, log record or metric point. The value that crosses that limit keeps its start followed by `[TRUNCATED]`, and each value after it is stored as `[TRUNCATED]`. When the Strict check does not run, values keep their full length, and only the Essential and secrets redaction applies.
+
+When the deep detection service cannot be reached, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
 
 ### Strict with the LangWatch PII Redaction Model
 
@@ -72440,8 +72514,8 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 - **What is billed:** each span, log record or metric point the model answers, by all its characters, even when it finds no personal data. Essential detection runs first, so a phone number is already masked and counted as its marker. A metric's attributes are sent again with every export, and each export is billed.
 - **Repeated text:** a long text sent again within a few minutes, such as a system prompt, is answered from the model's earlier result. It is still billed with its span, as if sent again.
 - **No free amount and no minimum:** billing starts at the first character of the month, and a short span costs only its characters: 50 characters cost $0.000025.
-- **Long spans:** where long-span splitting is on for your organization, a span of 8,001 to 32,000 characters is sent to the model in several overlapping parts. It is billed once, on its own characters; the overlap between parts is free.
-- **Fallbacks are free:** a span with over 32,000 characters left after Essential detection (over 8,000 where splitting is not on), one with a cut piece that holds a backslash and would read as JSON on its own (it cannot be split safely) or with no free slot, or one sent while the model is unavailable, goes to the rule-based detector (Presidio) and can then go to Google Cloud DLP. It is not charged.
+- **Long spans:** where long-span splitting is on for your organization, a span over 8,000 characters is sent to the model in several overlapping parts, however long it is. It is billed once, on its own characters; the overlap between parts is free.
+- **Fallbacks are free:** where splitting is not on, a span with over 8,000 characters left after Essential detection; one with a cut piece that holds a backslash and would read as JSON on its own (it cannot be split safely); or one the model does not answer in time goes to the rule-based detector (Presidio) and can then go to Google Cloud DLP. It is not charged.
 - **How it is billed:** monthly, as its own line on a Growth plan, in the plan's currency. Each answered record is one `pii_redaction` row on the [billing events](/ai-gateway/billing-events) ledger. A [gateway budget](/ai-gateway/budgets) does not cap it, so a spent budget never turns redaction off.
 - **Choosing it:** the model is not billed until an organization admin accepts the price. The page asks an admin to confirm it before it turns Strict on; cancel and the organization keeps its current level. Essential never calls the model and is never charged. An organization that has Strict included sees it as "Included for your organization", with no price.
 - **Already on Strict:** an organization on Strict without a recorded acceptance, including one that confirmed the price before this change, keeps rule-based detection (Presidio) at no charge until an organization admin accepts again. This holds however Strict was set: on the organization, a team or a project, through the API or by a member who is not an organization admin.
@@ -72837,6 +72911,293 @@ LangWatch Judge (preview) is billed with Instant Evals: each turn decision that 
 Set vendor keys as environment variables to get **System** configurations available to every project. See [self-hosting](/self-hosting/overview) for the variable names. Configurations added in the settings page work alongside them.
 
 **Also check:** [Access Control (RBAC)](/platform/rbac) for the permissions above, [Custom Models](/integration/custom-models) for OpenAI-compatible endpoints, and [LangWatch AI Gateway providers](/ai-gateway/providers/overview) for routing traffic through a saved configuration.
+
+---
+
+# FILE: ./platform/private-endpoints.mdx
+
+---
+title: "Private endpoints"
+description: "Connect LangWatch Cloud to a model gateway in your own AWS network over PrivateLink, with no public endpoint, and use it as a custom model provider."
+sidebarTitle: Private endpoints
+keywords: private endpoints, privatelink, aws, vpc endpoint service, litellm, model gateway, openai-compatible, custom provider, private network, langwatch
+---
+
+<Note>
+  Private endpoints are for LangWatch Cloud. A self-hosted LangWatch runs in
+  your own network and reaches a private model gateway directly, so this page
+  does not apply to it.
+</Note>
+
+## What it is
+
+Some teams run their own model gateway, such as a LiteLLM proxy or another
+OpenAI-compatible service, inside a private network with no public endpoint. A
+private endpoint lets LangWatch Cloud call that gateway over AWS PrivateLink.
+The traffic stays on the AWS network and never crosses the public internet.
+
+The work is split in two:
+
+- **LangWatch staff** create the PrivateLink connection to your gateway and
+  register it as a private endpoint for your organization.
+- **You** choose the hostname LangWatch uses for it, in **Settings > Private
+  endpoints**, and add a custom model provider that points at that hostname.
+
+You can change hostnames yourself at any time. You need LangWatch again only
+when the PrivateLink connection itself changes.
+
+## When to use it
+
+Use a private endpoint when all of these are true:
+
+- You use LangWatch Cloud.
+- Your model gateway runs in AWS and has no public endpoint.
+- The gateway speaks the OpenAI API, for example LiteLLM or vLLM.
+
+If your gateway already has a public HTTPS endpoint, add it as a [custom model
+provider](/platform/model-providers) instead. You do not need a private
+endpoint.
+
+## How it works
+
+1. Your gateway sits behind an internal Application Load Balancer (ALB) that
+   holds a TLS certificate for a hostname such as `llm.internal.example.com`.
+2. A Network Load Balancer (NLB) in front of that ALB is shared as a VPC
+   endpoint service.
+3. LangWatch connects an interface endpoint in its own AWS account to your
+   endpoint service, and registers it for your organization.
+4. You bind `llm.internal.example.com` to that private endpoint in LangWatch.
+5. A model provider with the base URL `https://llm.internal.example.com/v1`
+   now reaches your gateway over PrivateLink. LangWatch uses the hostname for
+   TLS, so your certificate is checked as usual.
+
+## Before you start
+
+- Ask your LangWatch contact for two values: the AWS account to allow, and
+  the AWS region LangWatch connects from. This page does not list them.
+- Your gateway must serve HTTPS on port 443 behind an internal ALB.
+- The ALB's certificate must be issued by a public certificate authority, for
+  example a public certificate from AWS Certificate Manager. The hostname does
+  not need a public DNS record. LangWatch checks the certificate against the
+  public trust store and cannot trust a private certificate authority.
+- To bind a hostname in LangWatch, you need the `organization:manage`
+  permission. Organization administrators have it.
+
+## 1. Set up the endpoint service in AWS
+
+Do these steps in the AWS account and region where your gateway runs.
+
+<Steps>
+  <Step title="Put a Network Load Balancer in front of the ALB">
+    Create an internal NLB in the same VPC as the ALB. Create a target group
+    of the **Application Load Balancer** type, on protocol TCP and port 443,
+    and register your internal ALB as its target. Add a TCP listener on port
+    443 that forwards to this target group.
+
+    Set the target group's health check to protocol **HTTPS** on port **443**,
+    the port of the ALB's listener; an HTTP check on 443 always fails. Point
+    its path at a route that answers without authentication through the ALB's
+    default rule. The health check sends the ALB's IP address as the `Host`
+    header, so a listener that routes only by hostname answers it with an
+    error and the target stays unhealthy.
+
+    The NLB passes TLS through untouched. The ALB keeps terminating TLS with
+    your certificate.
+  </Step>
+  <Step title="Allow the traffic through your security groups">
+    The ALB's security group must accept TCP 443 from the NLB. If the NLB has
+    a security group, it must accept TCP 443 for PrivateLink traffic, or you
+    can turn off inbound rule checks for PrivateLink traffic on the NLB.
+  </Step>
+  <Step title="Create a VPC endpoint service on the NLB">
+    In the VPC console, open **Endpoint services** and create a service for
+    the NLB. Keep **Acceptance required** turned on, so that you approve each
+    connection.
+
+    If LangWatch connects from a different region than yours, add that region
+    under **Supported Regions**. This turns on cross-region PrivateLink for the
+    service.
+  </Step>
+  <Step title="Allow LangWatch's AWS account">
+    On the endpoint service, open **Allow principals** and add the AWS account
+    your LangWatch contact gave you, as
+    `arn:aws:iam::<account-id>:root`. Only that account can request a
+    connection.
+  </Step>
+  <Step title="Send LangWatch two values">
+    Send your LangWatch contact:
+
+    - the **service name** of the endpoint service, which starts with
+      `com.amazonaws.vpce.`;
+    - the **hostname** your certificate covers, for example
+      `llm.internal.example.com`.
+  </Step>
+  <Step title="Accept the connection request">
+    When LangWatch creates its side of the connection, a request appears under
+    **Endpoint connections** on your endpoint service. Accept it. Until you do,
+    the connection stays pending and calls cannot reach your gateway.
+  </Step>
+</Steps>
+
+## 2. What LangWatch does
+
+LangWatch staff create the interface endpoint for your service and register it
+as a private endpoint for your organization. A private endpoint has a name
+and a region, for example "Model gateway" in `eu-west-1`.
+
+The network addresses of the endpoint and the port it accepts are set by
+LangWatch staff only. You never enter an address, and LangWatch never shows
+you one.
+
+When this is done, your LangWatch contact tells you, and the endpoint appears
+in **Settings > Private endpoints**.
+
+## 3. Bind your hostname
+
+Open **Settings > Private endpoints**. The page lists the private endpoints
+LangWatch registered for your organization, with their name, region, status
+and bound hostnames. Before LangWatch registers one, the page is empty.
+
+<Frame>
+  <img src="/images/platform/private-endpoints-empty-light.png" alt="The Private endpoints page with no endpoints yet. It says LangWatch staff set private endpoints up on request." className="block dark:hidden" />
+  <img src="/images/platform/private-endpoints-empty-dark.png" alt="The Private endpoints page with no endpoints yet. It says LangWatch staff set private endpoints up on request." className="hidden dark:block" />
+</Frame>
+
+Only members with the `organization:manage` permission see this page and can
+change it. Other members do not see it in the settings menu.
+
+<Steps>
+  <Step title="Open the dialog">
+    On the endpoint's row, click **Add hostname**.
+  </Step>
+  <Step title="Enter the hostname">
+    Pick the private endpoint and enter the hostname your certificate covers,
+    for example `llm.internal.example.com`. Click **Add**.
+  </Step>
+</Steps>
+
+<Frame>
+  <img src="/images/platform/private-endpoints-bind-light.png" alt="The Add hostname dialog with the Model gateway (eu-west-1) private endpoint selected and llm.internal.example.com as the hostname." className="block dark:hidden" />
+  <img src="/images/platform/private-endpoints-bind-dark.png" alt="The Add hostname dialog with the Model gateway (eu-west-1) private endpoint selected and llm.internal.example.com as the hostname." className="hidden dark:block" />
+</Frame>
+
+The hostname appears on the endpoint's row, and the status changes from
+**Unbound** to **In use**. Use **Change** to move a hostname to another name
+or endpoint, and **Remove** to delete it. Every change is written to the
+[Audit log](/platform/audit-log).
+
+<Frame>
+  <img src="/images/platform/private-endpoints-bound-light.png" alt="The Private endpoints page with the Model gateway endpoint in eu-west-1, status In use, and the hostname llm.internal.example.com." className="block dark:hidden" />
+  <img src="/images/platform/private-endpoints-bound-dark.png" alt="The Private endpoints page with the Model gateway endpoint in eu-west-1, status In use, and the hostname llm.internal.example.com." className="hidden dark:block" />
+</Frame>
+
+A hostname must be a full name, such as `llm.internal.example.com`. These are
+refused:
+
+| You enter | LangWatch says |
+|-----------|----------------|
+| An IP address, such as `10.0.0.5` | Enter a hostname, not an IP address. |
+| A wildcard, such as `*.example.com` | Wildcards are not supported; bind each hostname. |
+| A single word, such as `gateway` | Enter a fully qualified hostname, such as llm.example.com. |
+| `localhost` | localhost cannot be bound. |
+| A hostname you already bound | llm.internal.example.com is already bound in this organization. |
+
+You can bind more than one hostname to the same endpoint, for example one per
+certificate name.
+
+## 4. Add the model provider
+
+<Steps>
+  <Step title="Open Model providers">
+    Open **Settings > Model providers** and click **Add model provider**.
+  </Step>
+  <Step title="Choose the custom provider">
+    Choose **Custom (OpenAI-compatible)**.
+  </Step>
+  <Step title="Enter the base URL and key">
+    Set **CUSTOM_BASE_URL** to `https://llm.internal.example.com/v1`, with
+    your own hostname. Enter the key your gateway expects in
+    **CUSTOM_API_KEY**, for example a LiteLLM virtual key. Add the models your
+    gateway serves under **Custom models**.
+  </Step>
+  <Step title="Save and test">
+    Save, then use **Test Connection** in the row menu. The test runs through
+    the private endpoint.
+  </Step>
+</Steps>
+
+<Frame>
+  <img src="/images/platform/private-endpoints-provider-light.png" alt="The Custom (OpenAI-compatible) provider form named Model gateway, with the base URL https://llm.internal.example.com/v1." className="block dark:hidden" />
+  <img src="/images/platform/private-endpoints-provider-dark.png" alt="The Custom (OpenAI-compatible) provider form named Model gateway, with the base URL https://llm.internal.example.com/v1." className="hidden dark:block" />
+</Frame>
+
+See [Model Providers](/platform/model-providers) for scopes, custom models and
+default models.
+
+## Security model
+
+- **Only your organization can use your private endpoint.** A binding belongs
+  to one organization. If another organization enters the same hostname, its
+  calls do not reach your endpoint. They are resolved through public DNS like
+  any other address.
+- **LangWatch never looks your hostname up in DNS.** A call to a bound
+  hostname goes straight to the private endpoint LangWatch registered for you.
+  The hostname is used only for TLS and the `Host` header. Changing a public
+  DNS record cannot redirect your calls.
+- **Calls use HTTPS on the registered port only.** A call to a bound hostname
+  over `http`, or on any other port, is refused before a connection opens.
+- **IP addresses are never accepted.** You bind names, not addresses, and a
+  base URL that is an IP address is never treated as bound. You cannot point
+  a call at anything in LangWatch's network other than your own endpoint.
+- **The certificate is always checked.** LangWatch verifies your gateway's
+  certificate against the hostname, as for any public provider.
+- **Bindings cover model calls only.** Workflow HTTP blocks, webhooks and HTTP
+  agent targets in Agent Testing ignore bindings. They cannot reach your
+  private endpoint.
+
+## Limits
+
+Private endpoints are new. These parts of LangWatch use a bound hostname
+today:
+
+- saving a provider and **Test Connection**;
+- listing the models a provider serves;
+- the prompt playground and prompts;
+- LLM and evaluator blocks in Workflows;
+- evaluators from the built-in evaluator library, such as LLM-as-a-judge and
+  RAGAS evaluators;
+- topic clustering;
+- Agent Testing: the simulator, the judge, prompt and workflow targets, and
+  agent test runs;
+- the LangWatch AI Gateway, through virtual keys.
+
+Only the **Custom (OpenAI-compatible)** provider, and providers that take a
+custom base URL such as OpenAI or Anthropic, can use a private endpoint.
+Azure OpenAI, Bedrock, Voyage AI and Codex cannot. A call from one of those to
+a bound hostname is refused with a message that the credentials cannot use a
+private endpoint yet. Realtime (voice) sessions cannot use a private endpoint
+either.
+
+Vertex AI cannot use a private endpoint. It has no base URL setting, so its
+calls always go to Google's own endpoint.
+
+If you run LangWatch yourself, the evaluators service must be able to reach
+the NLP service. The Helm chart sets this up for you.
+
+## Troubleshooting
+
+| What you see | What it means | What to do |
+|--------------|---------------|------------|
+| `is bound to a private endpoint that accepts port 443 only` | The base URL names another port, such as `:8443`. | Remove the port from the base URL. |
+| `is bound to a private endpoint and must be reached over https` | The base URL starts with `http://`. | Use `https://`. |
+| `could not connect to the private endpoint` | LangWatch reached its side of the connection, but your gateway did not answer. | Check that you accepted the connection request, that the NLB target group shows the ALB as healthy, and that the security groups allow TCP 443. |
+| A TLS or certificate error that names your hostname | The certificate on the ALB does not cover the hostname, or a private certificate authority issued it. | Bind the exact name the certificate covers, or use a public certificate. |
+| The call is refused as a private address | The hostname is not bound in this organization, so LangWatch resolved it through DNS and found a private address. | Check the spelling on **Settings > Private endpoints**, and check that the provider belongs to a project in the same organization. |
+| The endpoint is missing from **Settings > Private endpoints** | LangWatch has not registered it yet, or you are in another organization. | Ask your LangWatch contact. |
+
+Error messages never include the private endpoint's addresses. Send your
+LangWatch contact the hostname, the time of the call and the full error text
+if you need help.
 
 ---
 
@@ -79190,7 +79551,7 @@ The AI Gateway uses three more secrets, `LW_GATEWAY_INTERNAL_SECRET`, `LW_GATEWA
 | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS` | How many hours back the company-name check looks for other people's company names that differ from a new or renamed company's name only by its number. A person's own earlier names, and the same name from other people, never count. Lower it if long-lived numbered company names are flagged; raise it to catch slower series. Read only while `SIGN_UP_SCREENING` is `watch` or `enforce`. | `48` |
 | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES` | How many such company names inside that window make a series. A series leaves the account unsure: `watch` records it, `enforce` holds the account until staff accept it in Ops. Raise it if real companies are flagged. | `2` |
 | `SIGN_UP_RESTRICT_EMAIL_ALIASES` | `true` turns on one account per inbox (see below). It needs an enterprise licence; without one the rule stays off. Existing accounts are not affected. | `false` |
-| `TURNSTILE_SITE_KEY` | The site key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. With `TURNSTILE_SECRET_KEY` also set, the sign-up page shows a challenge and a confirmation link is sent only after the person passes it. See [A human check on sign-up](#a-human-check-on-sign-up). | - |
+| `TURNSTILE_SITE_KEY` | The site key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. With `TURNSTILE_SECRET_KEY` also set, the sign-up page shows a challenge and a confirmation link is sent only after the person passes it, and password and social sign-in pass the same check. See [A human check on sign-up](#a-human-check-on-sign-up). | - |
 | `TURNSTILE_SECRET_KEY` | The Turnstile widget's secret key, which the server checks each challenge with. It never reaches the browser. With either Turnstile key unset there is no challenge, and with only one set the server logs a warning when it starts. | - |
 
 A single sign-on connection is set up per organization in **Settings > Authentication**, with no environment variables. See [SSO Configuration](/self-hosting/configuration/sso). Installs that configure a deployment-wide provider with `AUTH_PROVIDER` and its provider variables keep working; see [Upgrading SSO](/platform/sso-update).
@@ -79236,7 +79597,11 @@ Every request for a link needs a passed challenge, including one for an address 
 
 If Cloudflare cannot be reached, sign-up is refused rather than let through: the page says sign-up checking is briefly unavailable, and the server logs `sign-up challenge unavailable: Turnstile siteverify did not answer` at error level. Alert on that line to hear about an outage.
 
-Signing in to an existing account, sign-in through Google, another social provider or single sign-on, accepting an invitation by one of those, CLI sign-in and adding a passkey while signed in never show it.
+With both keys set, the same check also runs before a password sign-in, before a sign-in through Google, another social provider or a generic OAuth provider starts, before an invitation is accepted, and before the invite form sends new invitations. Resends, invitations sent after a paid checkout and invitations created through the management API carry no check. There it stays invisible unless Cloudflare asks the person to interact.
+
+A script that posts passwords straight to `/api/auth/sign-in/email` without a passed check is refused with `auth_human_check_failed` before any password is tried, so a sign-in script that cannot pass the check must run against an install without the keys; one that sends a token the check issued is accepted.
+
+Single sign-on, CLI sign-in, the second sign-in step, password reset and adding a passkey while signed in never ask for it.
 
 ## Network and Access
 
@@ -81063,7 +81428,7 @@ spec:
   source:
     repoURL: https://langwatch.github.io/langwatch
     chart: langwatch
-    targetRevision: 3.33.0 # x-release-please-version
+    targetRevision: 3.35.0 # x-release-please-version
     helm:
       releaseName: langwatch
       values: |
@@ -81118,7 +81483,7 @@ spec:
   sources:
     - repoURL: https://langwatch.github.io/langwatch
       chart: langwatch
-      targetRevision: 3.33.0 # x-release-please-version
+      targetRevision: 3.35.0 # x-release-please-version
       helm:
         releaseName: langwatch
         valueFiles:
@@ -81533,7 +81898,7 @@ For air-gapped or private environments, mirror the images to your own registry:
 ```bash
 # The release you are mirroring. Every tag below follows it, so set it once.
 # Pick the version from https://github.com/langwatch/langwatch/releases
-VERSION=3.33.0 # x-release-please-version
+VERSION=3.35.0 # x-release-please-version
 REGISTRY=registry.example.com
 
 for image in langwatch langwatch_nlp langevals; do
@@ -81549,13 +81914,13 @@ Then configure the Helm chart, giving every tag the version you mirrored:
 images:
   app:
     repository: registry.example.com/langwatch/langwatch
-    tag: "3.33.0" # x-release-please-version
+    tag: "3.35.0" # x-release-please-version
   langwatch_nlp:
     repository: registry.example.com/langwatch/langwatch_nlp
-    tag: "3.33.0" # x-release-please-version
+    tag: "3.35.0" # x-release-please-version
   langevals:
     repository: registry.example.com/langwatch/langevals
-    tag: "3.33.0" # x-release-please-version
+    tag: "3.35.0" # x-release-please-version
 ```
 
 Mirror and override the bundled services the same way: `gateway.image.repository`, `langyagent.image.repository`, `clickhouse.image.repository`, `postgresql.image.repository`, `redis.image.repository`, `prometheus.server.image.repository`, `cronjobs.image.repository` and `app.storedObjects.localFilesystem.serializeUpgradesImage` (the image the stored-objects upgrade hooks run).
@@ -86587,7 +86952,7 @@ helm search repo langwatch/langwatch --versions
 # x-release-please-start-version
 helm upgrade langwatch langwatch/langwatch \
   --namespace langwatch \
-  --version 3.33.0 \
+  --version 3.35.0 \
   -f values-production.yaml
 # x-release-please-end
 ```

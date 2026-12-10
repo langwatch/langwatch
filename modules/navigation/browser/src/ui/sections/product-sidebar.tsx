@@ -8,7 +8,10 @@ import { ScrollEdgeFade, useScrollEdges } from "@langwatch/design-system/scroll-
 import { ArrowLeft, ArrowUpRight, LayoutDashboard, Search } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { ProductDashboards } from "../../behavior/lent-saved-dashboards.tsx";
+import {
+  DashboardsSidebarStars,
+  ProductDashboards,
+} from "../../behavior/lent-saved-dashboards.tsx";
 import { useSidebarWidthStore } from "../../behavior/sidebar-width.store.ts";
 import { useAdminMenu } from "../../behavior/use-admin-menu.ts";
 import { useLlmOpsProjectSlug } from "../../behavior/use-llm-ops-project-slug.ts";
@@ -330,31 +333,37 @@ function SectionItemsNav({
   );
 }
 
-/** The Dashboards sidebar body: the boards the area lists, with the open one marked. */
+/**
+ * The Dashboards sidebar body: the organization's library and stars, as at `/dashboards/<id>`
+ * (ADR-003, Revisions R4), once the organization's Dashboards area is open.
+ */
 function DashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
   const host = useNavigationHost();
   const hasOrganizationArea = useOrganizationLibrary();
-  if (isOrganizationDashboardsPath(host.pathname())) {
+  if (isOrganizationDashboardsPath(host.pathname()) || hasOrganizationArea === true) {
     return <OrganizationDashboardsSidebarBody showExpanded={showExpanded} />;
   }
-  if (!showExpanded || !hasOrganizationArea) return null;
-  return <ProductDashboards product="llm-ops" />;
+  return null;
 }
 
 /**
- * The Dashboards sidebar in the organization's area: the library alone. Templates read LLM Ops
- * data, so they are offered only in LLM Ops (owner, 2026-11-23).
+ * The Dashboards sidebar in the organization's area: the library, then the boards the member
+ * starred (ADR-003). Templates read LLM Ops data, so they are offered only in LLM Ops (owner,
+ * 2026-11-23).
  */
 function OrganizationDashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
   const host = useNavigationHost();
   return (
-    <SideMenuLink
-      icon={LayoutDashboard}
-      label="All dashboards"
-      href={ORGANIZATION_DASHBOARDS_PATH}
-      isActive={isOrganizationLibraryPath(host.pathname())}
-      showLabel={showExpanded}
-    />
+    <>
+      <SideMenuLink
+        icon={LayoutDashboard}
+        label="All dashboards"
+        href={ORGANIZATION_DASHBOARDS_PATH}
+        isActive={isOrganizationLibraryPath(host.pathname())}
+        showLabel={showExpanded}
+      />
+      {showExpanded && <DashboardsSidebarStars />}
+    </>
   );
 }
 

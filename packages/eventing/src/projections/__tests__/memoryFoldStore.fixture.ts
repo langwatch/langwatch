@@ -4,6 +4,8 @@ import type { ProjectionStoreContext } from "../projectionStoreContext.ts";
 interface FoldRowVersion<State> {
   state: State;
   appliedEventIds: string[];
+  /** Present when the writer said whether a replay wrote this version. */
+  isReplay?: boolean;
 }
 
 type RowAddress = Pick<ProjectionStoreContext, "tenantId" | "aggregateId">;
@@ -21,7 +23,11 @@ export class UndeletableMemoryFoldStore<State> implements FoldProjectionStore<St
   }
 
   async store(state: State, context: ProjectionStoreContext): Promise<void> {
-    const version = { state, appliedEventIds: [...(context.appliedEventIds ?? [])] };
+    const version: FoldRowVersion<State> = {
+      state,
+      appliedEventIds: [...(context.appliedEventIds ?? [])],
+      ...(context.isReplay === undefined ? {} : { isReplay: context.isReplay }),
+    };
     this.rows.set(rowKeyOf(context), [...this.versionsOf(context), version]);
   }
 
@@ -35,7 +41,8 @@ export class UndeletableMemoryFoldStore<State> implements FoldProjectionStore<St
     context: ProjectionStoreContext,
   ): Promise<{ state: State | null; appliedEventIds: string[]; miss?: "absent" }> {
     const newest = this.versionsOf({ ...context, aggregateId }).at(-1);
-    return newest ?? { state: null, appliedEventIds: [], miss: "absent" };
+    if (!newest) return { state: null, appliedEventIds: [], miss: "absent" };
+    return { state: newest.state, appliedEventIds: newest.appliedEventIds };
   }
 }
 

@@ -3000,7 +3000,7 @@ wheels = [
 
 [[package]]
 name = "langwatch"
-version = "2.1.0"
+version = "2.2.0"
 source = { editable = "sdks/python" }
 dependencies = [
     { name = "attrs" },
@@ -3174,7 +3174,7 @@ tests = [
 
 [[package]]
 name = "langwatch-ksuid"
-version = "1.1.0"
+version = "1.1.1"
 source = { editable = "packages/ksuid-python" }
 
 [package.optional-dependencies]

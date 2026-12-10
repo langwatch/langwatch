@@ -2,6 +2,7 @@ import {
   Drawer as BaseDrawer,
   type DrawerContentProps as BaseDrawerContentProps,
 } from "@langwatch/design-system/drawer";
+import { useFloatingLangyAtOpen } from "@langwatch/langy-client";
 export type { AppDrawerSize, DrawerRootProps } from "@langwatch/design-system/drawer";
 import * as React from "react";
 
@@ -60,8 +61,7 @@ export const DrawerContent = React.forwardRef<HTMLDivElement, DrawerContentProps
     const langyYieldMarginEnd = isLangyDockedCompanion ? `${LANGY_DRAWER_YIELD_PX}px` : undefined;
 
     // Floating Langy dodges to the left when a drawer opens.
-    const isLangyOpenFloating = useLangyStore((s) => s.isOpen && s.panelMode === "floating");
-    const [staggerBehindFloatingLangy] = React.useState(() => isLangyOpenFloating);
+    const staggerBehindFloatingLangy = useFloatingLangyAtOpen();
     const langyStaggerEnter = staggerBehindFloatingLangy
       ? {
           animationDelay: `${LANGY_DODGE_STAGGER_MS}ms`,

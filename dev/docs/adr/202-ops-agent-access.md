@@ -163,6 +163,11 @@ an agent that asked twice left two cards with no way to close one.
 - `GET /api/staff-access/functions` lists the registry to a requester key or an ops token, so the
   server, not the CLI build, decides what exists (`langwatch ops functions`).
 - The `ops:read` usage answer names API keys by id and kind, never by their names.
+- `org.evaluator_errors` answers an evaluator type only as one of the product's own words (a
+  built-in type, `custom`, `workflow`, `code`) or `other`, and an evaluator id only when it is one
+  of the project's monitors; any other id answers `other:` and a digest. A monitor's check type and
+  an SDK evaluation's id can hold customer text. Trade-off: the digest is unsalted, so a caller who
+  already holds the session and guesses a slug can confirm it; no text leaves.
 - **Asks.** A request waits 2 hours for a decision. Its requester can withdraw it while it is
   undecided. The owner is emailed when a request arrives, through the same notice path as the
   other staff access emails. An owner who turned it on is also pushed in their browsers (ADR-167):
@@ -333,3 +338,31 @@ browser session.
 
 - A counter or label added to the list is a code change and a deploy.
 - The alert rule list is as fresh as the last grafana-sync run on main, at most a day old.
+
+## Amendment 2026-12-09: allowlisted histograms in metric_rate
+
+**Status:** Accepted
+
+### Context
+
+The PII model rollout needs to know how long model calls wait for a slot, typical and longest,
+and how long a PII check takes. Both are histograms, which `platform.metric_rate` could not read.
+
+### Decision
+
+- **The allowlist names a kind per series.** Counters keep their one label and query shape.
+  Histograms: `pii_redaction_model_slot_wait_milliseconds` by `context` and `outcome`, and
+  `evaluation_duration_milliseconds` by `evaluator_type`, kept to `pii_redaction_model` and
+  `presidio/pii_detection` by a fixed matcher.
+- **A histogram answers four fixed queries**, each grouped by its labels: the count,
+  `sum by (<labels>) (increase(<m>_count[<range>]))`, and `histogram_quantile` at 0.5, 0.99
+  and 1 over `sum by (le, <labels>) (rate(<m>_bucket[<range>]))`. The quantile at 1 is the upper
+  bound of the bucket the slowest observation fell in; a histogram holds no true maximum.
+- **The answer says its kind.** A histogram series carries `count`, `p50Ms`, `p99Ms` and
+  `maxBucketMs`, one per time, null where a step saw no observation. Label values are joined by
+  `/`; the matcher's own values are kept as they are, anything else not a plain word reads `other`.
+
+### Consequences
+
+- Counter answers gain `kind: "counter"` and are otherwise unchanged.
+- A histogram read is four Prometheus queries.

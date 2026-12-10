@@ -4,6 +4,7 @@
  * confirmation and Undo, the marks and the organization's group, the read-only "Data from"
  * label, the page for a board that is not available, and view-only with "Duplicate to edit".
  * @see modules/dashboard/specs/dashboards-v2.feature
+ * @see modules/dashboard/specs/dashboards-organization-area.feature
  */
 
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
@@ -13,6 +14,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { ANALYTICS_MEMBER_PERMISSIONS, StubAnalyticsHost } from "../../../testing.tsx";
 import type { SandboxedChartFrameProps } from "../../dashboard-widget/ui/sections/sandboxed-chart-frame.tsx";
 import { BOARD_UNAVAILABLE } from "../model/board-scope.ts";
@@ -105,10 +107,13 @@ function scopeServer({
   widgets = [],
   otherStars = 0,
   organizationArea = false,
+  scopeGraph,
 }: {
   boards: Board[];
   /** Dashboards on for the organization; off unless a scenario turns it on. */
   organizationArea?: boolean;
+  /** Whose personal workspace is whose; unanswered unless a scenario reads it. */
+  scopeGraph?: unknown;
   widgets?: ReturnType<typeof widget>[];
   otherStars?: number;
 }) {
@@ -136,6 +141,12 @@ function scopeServer({
         return Promise.resolve({ ...find(input.dashboardId) });
       case "boards.scopeImpact":
         return Promise.resolve({ otherStars });
+      case "boards.listInOrganization":
+        return Promise.resolve([]);
+      case "boards.dataFromSources":
+        return Promise.resolve({ projects: [HERE, CHECKOUT], gateway: true, governance: true });
+      case "organization.getScopeGraph":
+        return scopeGraph === undefined ? NO_PROCEDURES(call) : Promise.resolve(scopeGraph);
       case "boards.create": {
         const created = own({
           id: `board-new-${state.boards.length + 1}`,
@@ -182,12 +193,15 @@ function open({
   server,
   dashboardId = "board-1",
   withSidebar = false,
+  withAreaSidebar = false,
   userId = "user-1",
   permissions = [...ANALYTICS_MEMBER_PERMISSIONS],
 }: {
   server: Server;
   dashboardId?: string;
   withSidebar?: boolean;
+  /** Reads the organization's list, as every area sidebar does for its rows and their locks. */
+  withAreaSidebar?: boolean;
   userId?: string;
   permissions?: string[];
 }) {
@@ -201,6 +215,7 @@ function open({
     element: (
       <>
         {withSidebar && <SavedDashboardsSection openPath={dashboardId} />}
+        {withAreaSidebar && <AreaSidebarRead />}
         <DashboardBoardScreen />
         <Toaster />
       </>
@@ -209,6 +224,12 @@ function open({
     answer: server.answer,
   });
   return { host, user: userEvent.setup({ pointerEventsCheck: 0 }) };
+}
+
+/** What an area sidebar reads for its rows, scope icons included. */
+function AreaSidebarRead() {
+  analyticsApi.boards.listInOrganization.useQuery({ organizationId: "org-1" });
+  return null;
 }
 
 const inputsTo = (server: Server, path: string) =>
@@ -430,6 +451,20 @@ describe("a board's scope in the browser", () => {
       expect(await screen.findByRole("button", { name: "Scope: Only me" })).toBeInTheDocument();
     });
 
+    /** @scenario "Each product's sidebar lists its own boards" */
+    it("reads the area sidebars' list again, so a row's lock follows the new scope", async () => {
+      const server = scopeServer({ boards: [WEEKLY] });
+      const { user } = open({ server, withAreaSidebar: true });
+      await waitFor(() => expect(inputsTo(server, "boards.listInOrganization")).not.toEqual([]));
+      const readsBefore = inputsTo(server, "boards.listInOrganization").length;
+
+      await pick(user, "Project", "Organization");
+
+      await waitFor(() =>
+        expect(inputsTo(server, "boards.listInOrganization").length).toBeGreaterThan(readsBefore),
+      );
+    });
+
     /** @scenario "AC180 Scope change: any other change is made at once and offers Undo" */
     it("widens a board at once, with no confirmation and no count of stars read", async () => {
       const server = scopeServer({ boards: [WEEKLY], otherStars: 5 });
@@ -567,11 +602,19 @@ describe("a board's scope in the browser", () => {
       organizationId: "org-1",
       homeProduct: "gateway",
     });
+    // I am user-1; as an organization admin the graph also shows a colleague's personal project.
+    const personal = (userId: string) => ({
+      isPersonal: true,
+      personalOf: userId,
+      projects: [{ id: `personal-${userId}` }],
+    });
+    const scopeGraph = [{ id: "org-1", teams: [personal("user-1"), personal("user-colleague")] }];
     const withWidget = () =>
       scopeServer({
         boards: [gateway],
         widgets: [widget({ id: "w-1", dashboardId: "board-1", name: "Spend" })],
         organizationArea: true,
+        scopeGraph,
       });
     /** Runs each widget's query as its frame would, then returns what the runs sent. */
     const widgetRuns = async (server: Server) => {
@@ -590,13 +633,18 @@ describe("a board's scope in the browser", () => {
     };
 
     /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
-    it("names no project and reads every project (ADR-002, D2)", async () => {
+    it("names no project and reads my projects one by one", async () => {
       const server = withWidget();
       open({ server });
       await screen.findByRole("button", { name: "Scope: Organization" });
 
-      expect(screen.queryByLabelText(/^Data from /)).toBeNull();
-      expect(await widgetRuns(server)).toContainEqual(expect.objectContaining({ projects: "all" }));
+      // Its Data from was never picked: the header names no project (dashboards-v4.feature).
+      expect(screen.queryByLabelText("Data from Test Project")).toBeNull();
+      const runs = (await widgetRuns(server)) as { projects?: unknown }[];
+      const sent = runs.map(({ projects }) => projects);
+      expect(sent).toContainEqual([HERE.id, CHECKOUT.id, "personal-user-1"]);
+      expect(sent).not.toContain("all");
+      expect(JSON.stringify(sent)).not.toContain("personal-user-colleague");
     });
   });
 

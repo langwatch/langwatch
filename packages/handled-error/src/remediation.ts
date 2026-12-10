@@ -88,6 +88,12 @@ const registry = {
       "Sign with a passkey registered to your own account and unlock it with a fingerprint, face or PIN; a fresh request gets a fresh challenge",
     ],
   },
+  email_confirmation_required: {
+    tips: [
+      "Open the confirmation link sent to your email address, or send a new one from Settings > Security (/settings/security), then retry",
+      "Reading stays open; models, evaluators, keys and outbound URLs wait for a confirmed address",
+    ],
+  },
   identity_password_reset_required: {
     tips: [
       "This password may no longer be used; request a reset link from the forgot-password screen and choose a new password",
@@ -543,6 +549,19 @@ const registry = {
   },
 
   // ---- management API (organization, members, roles, role bindings) ----
+  pii_model_plan_required: {
+    tips: [
+      "The PII evaluator and guardrail run on the LangWatch PII model, billed per character on a paid plan",
+      "Upgrade the organization's plan, or on a self-hosted deployment add an Enterprise licence",
+    ],
+    docsPath: "/pricing",
+  },
+  pii_text_too_long: {
+    tips: [
+      "PII detection takes at most 1,000,000 characters per text",
+      "Split the text into shorter parts and check each one",
+    ],
+  },
   enterprise_plan_required: {
     tips: [
       "This part of the API is available on the Enterprise plan; meta.feature names which capability was refused",

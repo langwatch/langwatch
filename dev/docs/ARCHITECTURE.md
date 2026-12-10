@@ -999,8 +999,9 @@ Online policy execution (guardrails) is a synchronous capability with an end-to-
 cancellation, distinct from monitors and run history. The evaluation runtime it calls is a dependency
 leaf, depending on none of gateway, monitor or run orchestration. Reporting follows the decision, and
 removing a cycle may not make a synchronous precondition eventual (Alex, 2026-10-01).
-A request guardrail answers within 800 ms through `EvaluationApi.checkGuardrail`, the gateway's only
-evaluation dependency; a fail-closed deadline answers the retryable 503 (Alex, 2026-10-01).
+A request guardrail answers within 800 ms and a response guardrail within 5 s, or 15 s when it runs PII
+detection (ADR-213), through
+`EvaluationApi.checkGuardrail`, the gateway's only evaluation dependency; a fail-closed deadline answers the retryable 503 (Alex, 2026-10-01).
 
 `gateway -> evaluation` (guardrail checks) and `instant-eval -> licensing` (Connect judge) were listed
 temporarily (Alex, 2026-09-30): hosted judging moves to instant-eval, and the guardrail check's owner is
@@ -1899,6 +1900,11 @@ office deactivates only through user, so it keeps no picked date (Alex, 2026-10-
   access and api-door types.
 - The exception is a hidden family, whose 404 comes before the credential or the body: `instance_admin` with no key
   set or on SaaS, and `/api/admin/*` for a caller who is not an admin (as main, 2026-09-30).
+- **The raw request target is checked before any door** (ADR-225): a path with a `.` or `..` segment, in any
+  spelling, is refused 400 on every host, and a request naming the connect host (`LANGWATCH_CONNECT_PUBLIC_URL`)
+  reaches only `/api/connect/v1/*`, else 404 with an empty body; the health probes (`/healthz`, `/readyz`,
+  `/api/health`) are answered ahead of it. `RequestTargetScope` runs ahead of the raw HTTP
+  doors, the mux and every socket upgrade (spec: `specs/security/connect-host-route-scope.feature`).
 - REST runs in three steps: the credential and identity checks that read no body (the door, and a public route's
   middleware context read off the credential), then the body is parsed and validated, then any authorisation that
   reads the parsed input. Context that reads the input is declared `source: "input"` and resolves after the

@@ -1,12 +1,13 @@
 /**
- * The body of the run drawer: the conversation, the judge results and the parameters, beside
+ * The body of the run drawer: the parameters and the conversation, then the judge results, beside
  * each other when the window gives enough room and stacked under each other when it does not.
  * @see specs/features/agent-testing/side-by-side-run-drawer.feature
+ * @see modules/scenario/specs/run-drawer-parameters.feature
  */
 
 import { ConversationExpandContext } from "@langwatch/design-system/conversation-expand-context";
 import {
-  Accordion,
+  Badge,
   Box,
   Grid,
   HStack,
@@ -14,11 +15,7 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import {
-  isTerminalStatus,
-  parameterValueText,
-  ScenarioRunStatus,
-} from "@langwatch/scenario-contract";
+import { isTerminalStatus, ScenarioRunStatus } from "@langwatch/scenario-contract";
 
 import { redTeamReportOf } from "../../../../model/red-team-report.ts";
 import { runHooksViewOf, type RunHooksView } from "../../../../model/run-hooks.ts";
@@ -26,9 +23,8 @@ import { RedTeamReportPanel } from "../../../blocks/red-team-report-panel.tsx";
 import { RunStartingSteps } from "../../../elements/agent-testing/drawers/run-starting-steps.tsx";
 import { RunVerdictPanel } from "../../../elements/agent-testing/drawers/run-verdict-panel.tsx";
 import { nextSpeakerOf } from "../../../elements/next-speaker.ts";
-import { ParameterRow, SECRET_VALUE_MASK } from "../../../elements/parameter-row.tsx";
-import { RunDetailSection } from "../../../elements/run-detail-section.tsx";
 import { NoHooksBand, SetupBand, TeardownBand } from "../../../elements/run-hook-bands.tsx";
+import { RunParameterList } from "../../../elements/run-parameter-list.tsx";
 import { ScenarioMessageRenderer } from "../../simulations/scenario-message-renderer.tsx";
 import { isHumanCallerRun } from "../results/caller-display.ts";
 import { hasVerdict, type RunDetail, type RunScenarioState } from "./use-run-drawer-state.ts";
@@ -120,8 +116,11 @@ function ConversationSection({ detail }: { detail: RunDetail }) {
   const hooks = runHooksViewOf({ metadata: scenarioState.metadata, status: scenarioState.status });
   const openHookTrace = (traceId: string) => detail.openDrawer("traceV2Details", { traceId });
 
+  const hasBandBelow = hooks.setup !== null || hooks.noHooks;
+
   return (
     <>
+      <ParametersBand detail={detail} hasBandBelow={hasBandBelow} />
       {hooks.setup && <SetupBand result={hooks.setup} onOpenTrace={openHookTrace} />}
       {hooks.noHooks && <NoHooksBand />}
       <ConversationBody detail={detail} hooks={hooks} />
@@ -280,21 +279,35 @@ function ResultsSection({ detail, isFirst }: { detail: RunDetail; isFirst: boole
   );
 }
 
-function ParametersSection({ detail }: { detail: RunDetail }) {
+/**
+ * What the run was given, above the conversation, so the inputs read before the outcome.
+ * A hook band below draws its own top rule, so this one draws none then.
+ */
+function ParametersBand({ detail, hasBandBelow }: { detail: RunDetail; hasBandBelow: boolean }) {
   const total = detail.parameters.length + detail.secretParameterNames.length;
   if (total === 0) return null;
 
   return (
-    <RunDetailSection value="parameters" title="Parameters" count={total}>
-      <VStack align="stretch" gap={1.5} data-testid="run-parameters">
-        {detail.parameters.map(([name, value]) => (
-          <ParameterRow key={name} name={name} value={parameterValueText(value)} />
-        ))}
-        {detail.secretParameterNames.map((name) => (
-          <ParameterRow key={name} name={name} value={SECRET_VALUE_MASK} muted />
-        ))}
-      </VStack>
-    </RunDetailSection>
+    <Box
+      paddingX={4}
+      paddingY={2.5}
+      borderBottomWidth={hasBandBelow ? "0" : "1px"}
+      borderColor="border.muted"
+      data-testid="run-drawer-parameters"
+    >
+      <HStack gap={2} marginBottom={1.5}>
+        <Text fontSize="xs" fontWeight="semibold" color="fg">
+          Parameters
+        </Text>
+        <Badge size="xs" variant="subtle" colorPalette="gray">
+          {total}
+        </Badge>
+      </HStack>
+      <RunParameterList
+        parameters={detail.parameters}
+        secretParameterNames={detail.secretParameterNames}
+      />
+    </Box>
   );
 }
 
@@ -322,14 +335,6 @@ function SideBySideContent({ detail }: { detail: RunDetail }) {
         data-testid="wide-drawer-results"
       >
         <ResultsSection detail={detail} isFirst />
-        {/* The parameters read what the run was given, not what it decided,
-            so they sit at the foot of the column, under whatever room the
-            verdict takes. */}
-        <Box marginTop="auto" data-testid="wide-drawer-results-footer">
-          <Accordion.Root multiple defaultValue={["parameters"]}>
-            <ParametersSection detail={detail} />
-          </Accordion.Root>
-        </Box>
       </Box>
     </Grid>
   );
@@ -344,9 +349,6 @@ function StackedContent({ detail }: { detail: RunDetail }) {
         detail={detail}
         isFirst={!detail.hasConversation && !detail.shouldShowNoResponse}
       />
-      <Accordion.Root multiple defaultValue={["parameters"]}>
-        <ParametersSection detail={detail} />
-      </Accordion.Root>
     </Box>
   );
 }

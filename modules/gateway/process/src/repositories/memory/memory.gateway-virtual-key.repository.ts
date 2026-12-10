@@ -379,7 +379,19 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       revokedById: input.revokedById,
       previousHashedSecret: null,
       previousSecretValidUntil: null,
+      providerCredential: this.#writeCredential(input.id, null),
+      hasProviderCredential: false,
       revision: key.revision + 1n,
+    }));
+  }
+
+  async clearProviderCredential(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<GatewayVirtualKeyRecord> {
+    return this.#replace(input, () => ({
+      providerCredential: this.#writeCredential(input.id, null),
+      hasProviderCredential: false,
     }));
   }
 

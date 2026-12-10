@@ -28,6 +28,7 @@ import {
 import {
   ClientAddress,
   InternalNetworkGate,
+  RequestTargetScope,
   SecurityHeaders,
   servesPlainHttp,
 } from "@langwatch/api/policy";
@@ -78,6 +79,8 @@ export type ApiSurfaceComposition = Readonly<{
   /** Whether `/api/internal/*` refuses proxied or public peers (ADR-224). */
   internalRoutesPrivateNetworkOnly: boolean;
   internalRoutesExtraNetworks: readonly string[];
+  /** LangWatch Cloud's connect host, served only its connect routes; undefined scopes no host. */
+  connectHost: string | undefined;
   executionProxyBaseUrl: string | undefined;
   /** The deployment's public address, which a proxy in front of the API may hide from it. */
   publicBaseUrl: string | undefined;
@@ -106,7 +109,12 @@ class ApiSurface {
     const { members, stores } = composition;
     // auth binds the one door; a process without it refuses here, by name (record §8).
     const door = openApiDoor(peers);
-    composition.sockets.withDoor(door);
+    // One scope for every door that reads a raw target: the HTTP listener and socket upgrades.
+    const targetScope = RequestTargetScope.create({
+      connectHost: composition.connectHost,
+      logger: createLogger("langwatch:request-target-scope"),
+    });
+    composition.sockets.withDoor(door).withTargetScope(targetScope);
     const sessions = SessionReader.create({ verify: door.sessions });
     const idempotency = stores.database
       ? IdempotencyLedger.create({
@@ -124,6 +132,7 @@ class ApiSurface {
     return new ApiSurface({
       composition,
       door,
+      targetScope,
       sessions,
       idempotency,
       rateLimiter,
@@ -137,11 +146,13 @@ class ApiSurface {
 
   private readonly composition: ApiSurfaceComposition;
   private readonly door: ApiDoor;
+  private readonly targetScope: RequestTargetScope;
   private readonly sessions: SessionReader;
 
   private constructor({
     composition,
     door,
+    targetScope,
     sessions,
     idempotency,
     rateLimiter,
@@ -150,6 +161,7 @@ class ApiSurface {
   }: {
     composition: ApiSurfaceComposition;
     door: ApiDoor;
+    targetScope: RequestTargetScope;
     sessions: SessionReader;
     idempotency: IdempotentRunner | undefined;
     rateLimiter: RateLimiter | undefined;
@@ -158,6 +170,7 @@ class ApiSurface {
   }) {
     this.composition = composition;
     this.door = door;
+    this.targetScope = targetScope;
     this.sessions = sessions;
     if (composition.selection.selected.rest) {
       this.#rest = this.#restHost({ idempotency, rateLimiter, confirmations, staffAccess });
@@ -270,8 +283,11 @@ class ApiSurface {
         EmbeddedDocument.create({ selection, embedders: composition.docsOrigins }),
       );
     const listener = composition.doors.ahead(mux.route("/", page).handler);
+    const { targetScope } = this;
     // A raw door (hosted MCP) answers ahead of the mux, so it reads the same resolved address.
+    // The target scope reads the raw target, before any parser folds its dot segments (ADR-225).
     return (request, response) => {
+      if (targetScope.refuses({ request, response })) return;
       clientAddress.handleIncoming(request);
       return listener(request, response);
     };
