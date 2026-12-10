@@ -21,6 +21,9 @@ describe("ClickHouse migration versions", () => {
 
     const clashes = [...filesByVersion.values()].filter((files) => files.length > 1);
 
-    expect(clashes, `Duplicate migration versions: ${clashes.map((f) => f.join(" vs ")).join("; ")}`).toEqual([]);
+    expect(
+      clashes,
+      `Duplicate migration versions: ${clashes.map((f) => f.join(" vs ")).join("; ")}`,
+    ).toEqual([]);
   });
 });
