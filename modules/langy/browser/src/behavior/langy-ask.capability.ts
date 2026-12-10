@@ -93,6 +93,7 @@ export function createLangyAsk(): LangyAsk {
         seeded = { ...seeded, chipIds: [...(before?.chipIds ?? []), ...chipIds] };
       }
     },
+    startChat: (start) => useLangyStore.getState().startChatAbout(start),
     onScreen: (about) => {
       screen = about;
       const followed = followScreen({

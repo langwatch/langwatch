@@ -108,24 +108,24 @@ describe("PiiRedactionRepeatsService", () => {
   });
 
   /** @scenario "A held text is reused only in the same scope and for ten minutes" */
-  it("never holds a short text, a text cut only because its batch was long, or a short answer", () => {
+  it("never holds a short text or a short answer, and holds every long text of a split batch", () => {
     const repeats = PiiRedactionRepeatsService.create({ now: () => 0 });
     const short = "c".repeat(PII_REDACTION_REPEAT_MIN_CHARACTERS - 1);
-    const cutBesideAnother = "d".repeat(5_000);
-    const wholeBesideIt = "e".repeat(4_000);
+    const wholeBesideAnother = "d".repeat(5_000);
+    const besideIt = "e".repeat(4_000);
     repeats.remember({ scope: SCOPE, texts: [short], cleared: ["x"] });
     repeats.remember({
       scope: { ...SCOPE, spareNamesAndPlaces: undefined },
-      texts: [cutBesideAnother, wholeBesideIt],
+      texts: [wholeBesideAnother, besideIt],
       cleared: ["x", "y"],
     });
     repeats.remember({ scope: SCOPE, texts: [TEXT, short], cleared: ["x"] });
 
     const scope = { ...SCOPE, spareNamesAndPlaces: undefined };
-    expect(repeats.recall({ scope, texts: [short, TEXT, cutBesideAnother] }).pending).toEqual([
-      0, 1, 2,
+    expect(repeats.recall({ scope, texts: [short, TEXT, wholeBesideAnother] }).pending).toEqual([
+      0, 1,
     ]);
-    expect(repeats.recall({ scope, texts: [wholeBesideIt] }).pending).toEqual([]);
+    expect(repeats.recall({ scope, texts: [besideIt] }).pending).toEqual([]);
   });
 
   /** @scenario "A held text is reused only in the same scope and for ten minutes" */

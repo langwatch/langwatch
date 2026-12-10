@@ -20,6 +20,7 @@ import { Box, Text } from "@langwatch/design-system/primitives";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { browserTimeZone } from "../../../../behavior/browser-time-zone.ts";
+import { useChartGridStacked } from "../../../../behavior/chart-grid-stacked.ts";
 import { useAnalyticsPeriod } from "../../../../behavior/use-analytics-period.ts";
 import { useFrameDiagnostic } from "../../../../behavior/use-frame-diagnostic.ts";
 import { useManagedPromptVersionFloor } from "../../../../behavior/use-managed-prompt-version-floor.ts";
@@ -317,6 +318,7 @@ function WidgetFrameOverWindow({
   // context change the frame's useChartQuery re-runs on.
   const canAskLangy = onAskLangyAbout !== undefined;
   const isTimezoneBound = useMemo(() => declaresTimeZone(definition.queries), [definition.queries]);
+  const stacked = useChartGridStacked();
   const dashboardContext: ChartFrameDashboardContext = useMemo(
     () => ({
       timeWindow: hostParams.timeWindow,
@@ -400,6 +402,7 @@ function WidgetFrameOverWindow({
           maxHeight={maxHeight}
           cover={loading && !cover ? <WidgetLoadingFace slow={slow} /> : undefined}
           onIdleChange={setFrameIdle}
+          stacked={stacked}
         />
       </Box>
       {cover && (
