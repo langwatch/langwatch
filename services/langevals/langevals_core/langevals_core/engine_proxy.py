@@ -8,9 +8,11 @@ addresses. langevals never reads the bindings and never chooses an address.
 
 The proxy wants the engine's credential. The app sends it to langevals in a
 request header, never in the body (a body can be staged in a customer's own
-bucket), together with the proxy's URL. This module adds the credential to a
-call's extra headers only when the call goes to exactly that proxy, so it can
-never reach a model provider.
+bucket). The proxy itself comes from this server's own configuration,
+`LANGWATCH_NLP_SERVICE` plus the proxy path, the same value the app derives;
+the app's header must name exactly that proxy, or the request has no route.
+This module adds the credential to a call's extra headers only when the call
+goes to exactly that proxy, so it can never reach a model provider.
 
 A call that carries the credential never follows a redirect either: the OpenAI
 SDK follows one by default, and httpx drops only `Authorization` when it leaves
@@ -19,6 +21,7 @@ the origin, so the credential header would go wherever a `Location` points.
 
 import asyncio
 import json
+import os
 import weakref
 from typing import Any, Mapping, Optional
 from urllib.parse import urlsplit
@@ -28,6 +31,10 @@ from openai import AsyncOpenAI, OpenAI
 
 ENGINE_PROXY_HEADER = "X-LangWatch-Engine-Proxy"
 ENGINE_SECRET_HEADER = "X-LangWatch-NLP-Secret"
+
+# Where the engine is, from this server's configuration; never from a request.
+ENGINE_SERVICE_ENV = "LANGWATCH_NLP_SERVICE"
+ENGINE_PROXY_PATH = "/go/proxy/v1"
 
 # The api key a proxied call sends; nlpgo reads the credential header, not this.
 ENGINE_PROXY_API_KEY = "langwatch-engine-proxy"
@@ -68,14 +75,28 @@ class EngineRoute:
         return call.path.rstrip("/") == proxy.path.rstrip("/")
 
 
-def engine_route(headers: Mapping[str, str]) -> Optional[EngineRoute]:
-    """The engine route a request's headers name, or None unless both are present."""
+def configured_engine_proxy(environ: Optional[Mapping[str, str]] = None) -> Optional[str]:
+    """The engine proxy this server is configured with, or None when it names no engine."""
+    service = ((os.environ if environ is None else environ).get(ENGINE_SERVICE_ENV) or "").strip()
+    return f"{service.rstrip('/')}{ENGINE_PROXY_PATH}" if service else None
+
+
+def engine_route(
+    headers: Mapping[str, str], environ: Optional[Mapping[str, str]] = None
+) -> Optional[EngineRoute]:
+    """The configured engine route, when the request's headers name exactly it and carry the credential.
+
+    The proxy URL is always the configured one: a header naming any other proxy,
+    or a server with no engine configured, gives no route."""
+    configured = configured_engine_proxy(environ)
     lowered = {key.lower(): value for key, value in headers.items()}
     proxy_url = (lowered.get(ENGINE_PROXY_HEADER.lower()) or "").strip()
     secret = (lowered.get(ENGINE_SECRET_HEADER.lower()) or "").strip()
-    if not proxy_url or not secret:
+    if configured is None or not proxy_url or not secret:
         return None
-    return EngineRoute(proxy_url, secret)
+    if not EngineRoute(configured, "").serves(proxy_url):
+        return None
+    return EngineRoute(configured, secret)
 
 
 def _with_secret(extra_headers: Any, secret: str) -> Optional[str]:

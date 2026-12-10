@@ -17,7 +17,9 @@ import {
 import {
   evaluatorAttachmentsWireSchema,
   MAX_PLAN_NAME_LENGTH,
+  MAX_PARALLEL_RUNS,
   MAX_REPEAT_COUNT,
+  maxParallelSchema,
   parseSuiteScope,
   runPlanScopeSchema,
   suiteTargetSchema,
@@ -122,6 +124,11 @@ const runValuesShape = {
   note: runNoteSchema.describe(
     "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
   ),
+  maxParallel: maxParallelSchema
+    .optional()
+    .describe(
+      `The most runs of this batch in flight at once, from 1 to ${MAX_PARALLEL_RUNS}, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.`,
+    ),
 };
 
 /** Starting a run of a configuration, under a name. */
@@ -337,6 +344,7 @@ export function toRunPlanWire({
     judgeModel: suite.judgeModel,
     traceQuietPeriodMs: suite.traceQuietPeriodMs ?? null,
     traceWaitTimeoutMs: suite.traceWaitTimeoutMs ?? null,
+    maxParallel: suite.maxParallel ?? null,
     labels: suite.labels,
     evaluators,
     archivedAt: suite.archivedAt?.toISOString() ?? null,

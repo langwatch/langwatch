@@ -1036,3 +1036,64 @@ class TestTheEngineProxyTheAppRoutesABoundCallThrough:
 
         assert refused(env) == "private_address"
         assert provider.hits == []
+
+    @staticmethod
+    def engine_headers(proxy_url: str) -> dict:
+        return {
+            "X-LangWatch-Engine-Proxy": proxy_url,
+            "X-LangWatch-NLP-Secret": "engine-secret",
+        }
+
+    # @scenario "A bound evaluator call reaches nlpgo's proxy when local calls are blocked"
+    def test_the_proxy_this_server_is_configured_with_is_admitted(
+        self, block_local, provider, monkeypatch
+    ):
+        from langevals_core.engine_proxy import (
+            engine_route,
+            evaluator_env_with_engine_credential,
+        )
+
+        monkeypatch.setenv("LANGWATCH_NLP_SERVICE", f"http://127.0.0.1:{provider.port}")
+        proxy = f"http://127.0.0.1:{provider.port}/go/proxy/v1"
+        env = evaluator_env_with_engine_credential(
+            self.proxied_env(proxy), engine_route(self.engine_headers(proxy))
+        )
+
+        assert complete(env).choices[0].message.content == "yes"
+        assert provider.hits == ["/go/proxy/v1/chat/completions"]
+
+    # @scenario "A bound evaluator call reaches nlpgo's proxy when local calls are blocked"
+    def test_a_proxy_named_only_by_the_request_headers_is_refused(
+        self, block_local, provider, monkeypatch
+    ):
+        from langevals_core.engine_proxy import (
+            engine_route,
+            evaluator_env_with_engine_credential,
+        )
+
+        monkeypatch.delenv("LANGWATCH_NLP_SERVICE", raising=False)
+        proxy = f"http://127.0.0.1:{provider.port}/go/proxy/v1"
+        env = evaluator_env_with_engine_credential(
+            self.proxied_env(proxy), engine_route(self.engine_headers(proxy))
+        )
+
+        assert refused(env) == "private_address"
+        assert provider.hits == []
+
+    # @scenario "A bound evaluator call reaches nlpgo's proxy when local calls are blocked"
+    def test_headers_naming_another_proxy_than_the_configured_one_are_refused(
+        self, block_local, provider, monkeypatch
+    ):
+        from langevals_core.engine_proxy import (
+            engine_route,
+            evaluator_env_with_engine_credential,
+        )
+
+        monkeypatch.setenv("LANGWATCH_NLP_SERVICE", "http://langwatch-nlp-svc")
+        proxy = f"http://127.0.0.1:{provider.port}/go/proxy/v1"
+        env = evaluator_env_with_engine_credential(
+            self.proxied_env(proxy), engine_route(self.engine_headers(proxy))
+        )
+
+        assert refused(env) == "private_address"
+        assert provider.hits == []

@@ -136654,6 +136654,19 @@
                           }
                         ]
                       },
+                      "maxParallel": {
+                        "description": "The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.",
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "labels": {
                         "type": "array",
                         "items": {
@@ -137536,6 +137549,12 @@
                     "description": "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "maxParallel": {
+                    "description": "The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
                   }
                 },
                 "required": [
@@ -137819,6 +137838,19 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
                         },
                         {
                           "type": "null"
@@ -138445,6 +138477,12 @@
                     "description": "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "maxParallel": {
+                    "description": "The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
                   }
                 }
               }
@@ -140740,6 +140778,12 @@
                     "description": "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "maxParallel": {
+                    "description": "The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
                   }
                 },
                 "required": [
@@ -141005,6 +141049,19 @@
                       },
                       "repeatCount": {
                         "type": "number"
+                      },
+                      "maxParallel": {
+                        "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "labels": {
                         "type": "array",
@@ -141326,6 +141383,19 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "labels": {
                       "type": "array",
@@ -141885,6 +141955,19 @@
                     "repeatCount": {
                       "type": "number"
                     },
+                    "maxParallel": {
+                      "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "labels": {
                       "type": "array",
                       "items": {
@@ -142222,6 +142305,19 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "labels": {
                       "type": "array",
@@ -142879,6 +142975,19 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "labels": {
                       "type": "array",

@@ -27,13 +27,15 @@ from langevals_core.engine_proxy import (
 )
 
 PROXY = "http://langwatch-nlp-svc/go/proxy/v1"
+CONFIGURED = {"LANGWATCH_NLP_SERVICE": "http://langwatch-nlp-svc"}
 SIGNED = {
     "X-LangWatch-Private-Endpoints": "payload.signature",
     "X-LangWatch-Project-Id": "acme-prod",
     "x-litellm-api_base": "https://llm.internal.acme.test/v1",
 }
 ROUTE = engine_route(
-    {"x-langwatch-engine-proxy": PROXY, "X-LangWatch-NLP-Secret": "engine-secret"}
+    {"x-langwatch-engine-proxy": PROXY, "X-LangWatch-NLP-Secret": "engine-secret"},
+    CONFIGURED,
 )
 
 
@@ -105,8 +107,33 @@ def test_the_proxy_with_a_trailing_slash_counts_as_the_proxy():
     ],
 )
 def test_a_request_without_both_headers_names_no_route(headers):
-    assert engine_route(headers) is None
-    assert with_engine_credential(proxied(), engine_route(headers)) == proxied()
+    assert engine_route(headers, CONFIGURED) is None
+    assert with_engine_credential(proxied(), engine_route(headers, CONFIGURED)) == proxied()
+
+
+# @scenario "langevals sends the engine credential only to the engine proxy"
+def test_the_route_is_the_configured_proxy_whatever_the_header_spelling():
+    route = engine_route(
+        {"X-LangWatch-Engine-Proxy": PROXY + "/", "X-LangWatch-NLP-Secret": "s"}, CONFIGURED
+    )
+
+    assert route is not None and route.proxy_url == PROXY
+
+
+# @scenario "langevals sends the engine credential only to the engine proxy"
+@pytest.mark.parametrize(
+    "environ, proxy_url",
+    [
+        ({}, PROXY),
+        ({"LANGWATCH_NLP_SERVICE": " "}, PROXY),
+        (CONFIGURED, "http://127.0.0.1:9/go/proxy/v1"),
+        (CONFIGURED, "http://langwatch-nlp-svc/go/proxy/v1/other"),
+    ],
+)
+def test_a_proxy_the_server_is_not_configured_with_names_no_route(environ, proxy_url):
+    headers = {"X-LangWatch-Engine-Proxy": proxy_url, "X-LangWatch-NLP-Secret": "s"}
+
+    assert engine_route(headers, environ) is None
 
 
 def test_extra_headers_given_as_a_dict_are_kept():
@@ -242,7 +269,10 @@ def test_a_redirect_from_the_proxy_never_carries_the_credential_onward(serve):
     target = f"http://127.0.0.1:{elsewhere.server_port}/v1/chat/completions"
     proxy = serve((307, {"Location": target}, b""))
     proxy_url = f"http://127.0.0.1:{proxy.server_port}/go/proxy/v1"
-    route = engine_route({"X-LangWatch-Engine-Proxy": proxy_url, ENGINE_SECRET_HEADER: "s3"})
+    route = engine_route(
+        {"X-LangWatch-Engine-Proxy": proxy_url, ENGINE_SECRET_HEADER: "s3"},
+        {"LANGWATCH_NLP_SERVICE": f"http://127.0.0.1:{proxy.server_port}"},
+    )
     params = with_engine_credential(proxied(api_base=proxy_url), route)
 
     kwargs = without_redirects_for_engine_credential(params, is_async=False)

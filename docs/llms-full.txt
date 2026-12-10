@@ -3965,7 +3965,7 @@ The platform runs these checks before it schedules any jobs. A rejected run sche
 ---
 title: Run Plans
 sidebarTitle: Run plans
-keywords: langwatch, agent testing, run plan, run dialog, run name, targets, repeat count, simulator model, judge model, run note, stop run
+keywords: langwatch, agent testing, run plan, run dialog, run name, targets, repeat count, simulator model, judge model, run note, stop run, max parallel runs, one at a time, shared test data
 description: A run plan is a name and a configuration, and the name is its identity. Every run under the same name joins one history on the Results tab.
 ---
 
@@ -4012,6 +4012,7 @@ The chips, in the order the dialog shows them:
 | **Run against a prompt**     | Replaces the agent with a prompt from the project as the target. See [Targets](/agent-testing/targets).                                                                                                                                                    |
 | **Custom simulation models** | Opens **Simulation models**: the **User simulator** and the **Judge** for this run. Without them, the project default model plays both. A scenario's own **Override models** wins over both.                                                               |
 | **Run multiple times**       | The repeat count, `times per scenario and target`, 1 to 5. Every scenario runs that many times, and the result of each repetition is its own row.                                                                                                          |
+| **Max parallel runs**        | Runs at most this many scenarios at once, each next one once a run in flight finished. See [Max parallel runs](#max-parallel-runs).                                                                                                                        |
 | **Add evaluators**           | Opens **Evaluators**: the evaluators inherited from the test suites in scope, each under `Inherited from <suite> · edit in the suite`, and **Add evaluator** under **On this run** for one on the plan itself. A plan evaluator reads the conversation and the trace only, since a plan has no scenario field to map to. The block is already open when a test suite in scope attaches any. See [Evaluators](/agent-testing/evaluators#evaluators-on-a-run-plan). |
 
 <Frame>
@@ -4066,6 +4067,26 @@ The run opens as soon as it starts. Each row shows `Running` until the judge is 
 **Edit run plan** on the run plan detail changes the name, the scope, the targets, the repeat count and the models for the next run. Past runs keep the configuration they ran with, which **Show run settings** on each run shows.
 
 **Archive run plan?** removes the plan from the list. Its runs are kept.
+
+## Max parallel runs
+
+By default every run of a plan starts at once.
+
+When your scenarios share test data in your own environment, such as a seeded account that one scenario changes and another reads, runs side by side can interfere.
+
+Choose **Max parallel runs** under **Customize your run** in the run dialog, or set it when you edit the plan. The plan then starts that many runs only, and each next run once a run in flight finished.
+
+Set it to 1 to run the scenarios one at a time. Leave it empty for no limit.
+
+The plan keeps the setting for its next runs until you remove the block or clear the field.
+
+- The order is the plan's: each scenario against each target, each repeat in turn.
+- A run against an agent with a teardown hook holds its place until its teardown finished, or for twice the hook timeout at most when the teardown never reports.
+- A run that fails, errors or cannot be queued does not hold up the rest; the next run starts.
+- Cancelling a run stops the plan, unlike a failure: the runs not yet started are recorded as cancelled. A run already being queued when the cancellation arrives can still start.
+- During a rolling deploy, a worker still on the previous version may ignore the setting and queue every run at once. Do not rely on isolation while an upgrade is in progress.
+
+From the CLI, `--max-parallel <n>` runs one batch this way without changing the plan, and `--one-at-a-time` is the same as `--max-parallel 1`. In the API it is `maxParallel` on the run request, which overrides the plan's own setting for that batch.
 
 ## From the CLI and the API
 
@@ -38175,7 +38196,7 @@ From code you can:
 - **Create it**: `POST /api/evaluators` with `type: "code"` and a `config` carrying `code` (the program) and `inputs` (each an `identifier` and a `type`, for example `str`). The CLI does the same with `langwatch evaluator create "Contains answer" --code ./evaluator.py --input output --input expected_output`.
 - **Run it** like any saved evaluator: `POST /api/evaluations/evaluators/{slug}/evaluate`, with `data` holding one value per declared input.
 - **Find it**: `GET /api/evaluators` lists it with `type: "code"`, and `GET /api/evaluators/{idOrSlug}` returns its code and inputs in `config`.
-- **Monitor with it**: run it on incoming traces with `POST /api/monitors`, sending the evaluator's id as `evaluatorId` and `code/<evaluatorId>` as `checkType`, plus `mappings` from trace fields to its inputs.
+- **Monitor with it**: run it on incoming traces with `POST /api/monitors`, sending the evaluator's id as `evaluatorId` and `code/<evaluatorId>` as `checkType`, plus `mappings` from trace fields to its inputs, such as `{"mapping": {"output": {"source": "output"}}}`. Each input names a trace `source` (`input`, `output`, `metadata` with a `key`, and so on); the request is refused with the valid sources listed when one is unknown.
 
 Creating one from code looks like this:
 
@@ -47652,6 +47673,8 @@ langwatch run-plan archive <id>
 | `--all`, `--test-suite`, `--label`, `--scenario` | The scope. Exactly one kind per run; `--test-suite`, `--label` and `--scenario` repeat.                                                                                                                                                          |
 | `--name <text>`                                  | The plan to run under. Left out, the platform names the plan itself.                                                                                                                                                                             |
 | `--repeat <n>`                                   | How many times to run each scenario, 1 to 5.                                                                                                                                                                                                     |
+| `--max-parallel <n>`                             | Run at most this many scenarios at once, from 1 to 100, each next one once a run in flight finished, for this run only. Use `1` when scenarios share test data.                                                                                  |
+| `--one-at-a-time`                                | The same as `--max-parallel 1`.                                                                                                                                                                                                                  |
 | `--simulator-model`, `--judge-model`             | The model that plays the user, and the model that judges.                                                                                                                                                                                        |
 | `--param key=value`                              | A value for a parameter the scenarios declare, repeatable.                                                                                                                                                                                       |
 | `--note <text>`                                  | One line about this run, up to 200 characters. It belongs to the run, not to the plan.                                                                                                                                                           |
@@ -48018,7 +48041,7 @@ langwatch roles permissions
 
 langwatch roles create \
   --name "Release reviewer" \
-  --description "Reads traces and runs evaluations, changes nothing" \
+  --description "Reads traces and runs evaluations, without changing any data" \
   --permission project:view \
   --permission traces:view \
   --permission evaluations:create

@@ -49,7 +49,7 @@ func Check(manifest string) error {
 }
 
 // signerProblems names every container outside the app and the workers holding the signing key,
-// and the app or workers when they lack it.
+// and the app or workers container when none holds it; the workers may run in the app's pod.
 func signerProblems(containers []charts3region.Container) []string {
 	var problems []string
 	signers := map[string]bool{}
@@ -57,12 +57,13 @@ func signerProblems(containers []charts3region.Container) []string {
 		if !holds(container, SigningKey) {
 			continue
 		}
-		signers[container.Source] = true
 		if !signs(container) {
 			problems = append(problems, fmt.Sprintf("%s %s holds %s", container.Source, container.Name, SigningKey))
+			continue
 		}
+		signers[container.Name] = true
 	}
-	for _, required := range []string{App, Workers} {
+	for _, required := range []string{Release + "-app", Release + "-workers"} {
 		if !signers[required] {
 			problems = append(problems, required+" carries no "+SigningKey)
 		}

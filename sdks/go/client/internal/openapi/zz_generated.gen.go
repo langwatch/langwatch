@@ -61201,6 +61201,14 @@ type ListRunPlans200JSONResponseBody_Evaluators_Mappings_AdditionalProperties st
 	union json.RawMessage
 }
 
+// ListRunPlans200JSONResponseBodyMaxParallel0 defines parameters for ListRunPlans.
+type ListRunPlans200JSONResponseBodyMaxParallel0 = int
+
+// ListRunPlans200JSONResponseBody_MaxParallel defines parameters for ListRunPlans.
+type ListRunPlans200JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
+
 // ListRunPlans200JSONResponseBodyScope0 defines parameters for ListRunPlans.
 type ListRunPlans200JSONResponseBodyScope0 struct {
 	Mode ListRunPlans200JSONResponseBodyScope0Mode `json:"mode"`
@@ -61365,6 +61373,9 @@ type RunRunPlanJSONBody struct {
 
 	// IdempotencyKey Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call.
 	IdempotencyKey *string `json:"idempotencyKey,omitempty"`
+
+	// MaxParallel The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.
+	MaxParallel *int `json:"maxParallel,omitempty"`
 
 	// Name The run plan this run joins or creates. A run plan is identified by its name, so sending the same name again replaces that plan's configuration with this one. Leave it out and the name is derived from what the run covers and what it runs against. Up to 200 characters.
 	Name *string `json:"name,omitempty"`
@@ -61648,6 +61659,14 @@ type GetRunPlan200JSONResponseBody_Evaluators_Mappings_AdditionalProperties stru
 	union json.RawMessage
 }
 
+// GetRunPlan200JSONResponseBodyMaxParallel0 defines parameters for GetRunPlan.
+type GetRunPlan200JSONResponseBodyMaxParallel0 = int
+
+// GetRunPlan200JSONResponseBody_MaxParallel defines parameters for GetRunPlan.
+type GetRunPlan200JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
+
 // GetRunPlan200JSONResponseBodyScope0 defines parameters for GetRunPlan.
 type GetRunPlan200JSONResponseBodyScope0 struct {
 	Mode GetRunPlan200JSONResponseBodyScope0Mode `json:"mode"`
@@ -61764,6 +61783,9 @@ type GetRunPlan200JSONResponseBody_TraceWaitTimeoutMs struct {
 type RerunRunPlanJSONBody struct {
 	// IdempotencyKey Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call.
 	IdempotencyKey *string `json:"idempotencyKey,omitempty"`
+
+	// MaxParallel The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.
+	MaxParallel *int `json:"maxParallel,omitempty"`
 
 	// Note One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
 	Note *string `json:"note,omitempty"`
@@ -64135,6 +64157,14 @@ type GetApiSuitesParamsKind string
 // GetApiSuites200JSONResponseBodyKind defines parameters for GetApiSuites.
 type GetApiSuites200JSONResponseBodyKind string
 
+// GetApiSuites200JSONResponseBodyMaxParallel0 defines parameters for GetApiSuites.
+type GetApiSuites200JSONResponseBodyMaxParallel0 = int
+
+// GetApiSuites200JSONResponseBody_MaxParallel defines parameters for GetApiSuites.
+type GetApiSuites200JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
+
 // GetApiSuites200JSONResponseBodyScope0 defines parameters for GetApiSuites.
 type GetApiSuites200JSONResponseBodyScope0 struct {
 	Mode GetApiSuites200JSONResponseBodyScope0Mode `json:"mode"`
@@ -64355,6 +64385,14 @@ type PostApiSuitesJSONBodyTargetsType string
 // PostApiSuites201JSONResponseBodyKind defines parameters for PostApiSuites.
 type PostApiSuites201JSONResponseBodyKind string
 
+// PostApiSuites201JSONResponseBodyMaxParallel0 defines parameters for PostApiSuites.
+type PostApiSuites201JSONResponseBodyMaxParallel0 = int
+
+// PostApiSuites201JSONResponseBody_MaxParallel defines parameters for PostApiSuites.
+type PostApiSuites201JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
+
 // PostApiSuites201JSONResponseBodyScope0 defines parameters for PostApiSuites.
 type PostApiSuites201JSONResponseBodyScope0 struct {
 	Mode PostApiSuites201JSONResponseBodyScope0Mode `json:"mode"`
@@ -64453,6 +64491,14 @@ type PostApiSuites201JSONResponseBodyTargetsType string
 
 // GetApiSuitesById200JSONResponseBodyKind defines parameters for GetApiSuitesById.
 type GetApiSuitesById200JSONResponseBodyKind string
+
+// GetApiSuitesById200JSONResponseBodyMaxParallel0 defines parameters for GetApiSuitesById.
+type GetApiSuitesById200JSONResponseBodyMaxParallel0 = int
+
+// GetApiSuitesById200JSONResponseBody_MaxParallel defines parameters for GetApiSuitesById.
+type GetApiSuitesById200JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
 
 // GetApiSuitesById200JSONResponseBodyScope0 defines parameters for GetApiSuitesById.
 type GetApiSuitesById200JSONResponseBodyScope0 struct {
@@ -64668,6 +64714,14 @@ type PatchApiSuitesByIdJSONBodyTargetsType string
 // PatchApiSuitesById200JSONResponseBodyKind defines parameters for PatchApiSuitesById.
 type PatchApiSuitesById200JSONResponseBodyKind string
 
+// PatchApiSuitesById200JSONResponseBodyMaxParallel0 defines parameters for PatchApiSuitesById.
+type PatchApiSuitesById200JSONResponseBodyMaxParallel0 = int
+
+// PatchApiSuitesById200JSONResponseBody_MaxParallel defines parameters for PatchApiSuitesById.
+type PatchApiSuitesById200JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
+
 // PatchApiSuitesById200JSONResponseBodyScope0 defines parameters for PatchApiSuitesById.
 type PatchApiSuitesById200JSONResponseBodyScope0 struct {
 	Mode PatchApiSuitesById200JSONResponseBodyScope0Mode `json:"mode"`
@@ -64766,6 +64820,14 @@ type PatchApiSuitesById200JSONResponseBodyTargetsType string
 
 // PostApiSuitesByIdDuplicate201JSONResponseBodyKind defines parameters for PostApiSuitesByIdDuplicate.
 type PostApiSuitesByIdDuplicate201JSONResponseBodyKind string
+
+// PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0 defines parameters for PostApiSuitesByIdDuplicate.
+type PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0 = int
+
+// PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel defines parameters for PostApiSuitesByIdDuplicate.
+type PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
 
 // PostApiSuitesByIdDuplicate201JSONResponseBodyScope0 defines parameters for PostApiSuitesByIdDuplicate.
 type PostApiSuitesByIdDuplicate201JSONResponseBodyScope0 struct {
@@ -65361,6 +65423,9 @@ type RunTestSuiteJSONBody struct {
 
 	// JudgeModel The model that judges every scenario in this run. Leave it out for the scenario or project default.
 	JudgeModel *RunTestSuiteJSONBody_JudgeModel `json:"judgeModel,omitempty"`
+
+	// MaxParallel The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.
+	MaxParallel *int `json:"maxParallel,omitempty"`
 
 	// Name The run plan this run joins or creates. Leave it out and the name is derived from the suite name and the targets.
 	Name *string `json:"name,omitempty"`
@@ -123489,6 +123554,42 @@ func (t *ListRunPlans200JSONResponseBody_Evaluators_Mappings_AdditionalPropertie
 	return err
 }
 
+// AsListRunPlans200JSONResponseBodyMaxParallel0 returns the union data inside the ListRunPlans200JSONResponseBody_MaxParallel as a ListRunPlans200JSONResponseBodyMaxParallel0
+func (t ListRunPlans200JSONResponseBody_MaxParallel) AsListRunPlans200JSONResponseBodyMaxParallel0() (ListRunPlans200JSONResponseBodyMaxParallel0, error) {
+	var body ListRunPlans200JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromListRunPlans200JSONResponseBodyMaxParallel0 overwrites any union data inside the ListRunPlans200JSONResponseBody_MaxParallel as the provided ListRunPlans200JSONResponseBodyMaxParallel0
+func (t *ListRunPlans200JSONResponseBody_MaxParallel) FromListRunPlans200JSONResponseBodyMaxParallel0(v ListRunPlans200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeListRunPlans200JSONResponseBodyMaxParallel0 performs a merge with any union data inside the ListRunPlans200JSONResponseBody_MaxParallel, using the provided ListRunPlans200JSONResponseBodyMaxParallel0
+func (t *ListRunPlans200JSONResponseBody_MaxParallel) MergeListRunPlans200JSONResponseBodyMaxParallel0(v ListRunPlans200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ListRunPlans200JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ListRunPlans200JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsListRunPlans200JSONResponseBodyScope0 returns the union data inside the ListRunPlans200JSONResponseBody_Scope as a ListRunPlans200JSONResponseBodyScope0
 func (t ListRunPlans200JSONResponseBody_Scope) AsListRunPlans200JSONResponseBodyScope0() (ListRunPlans200JSONResponseBodyScope0, error) {
 	var body ListRunPlans200JSONResponseBodyScope0
@@ -125087,6 +125188,42 @@ func (t GetRunPlan200JSONResponseBody_Evaluators_Mappings_AdditionalProperties) 
 }
 
 func (t *GetRunPlan200JSONResponseBody_Evaluators_Mappings_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetRunPlan200JSONResponseBodyMaxParallel0 returns the union data inside the GetRunPlan200JSONResponseBody_MaxParallel as a GetRunPlan200JSONResponseBodyMaxParallel0
+func (t GetRunPlan200JSONResponseBody_MaxParallel) AsGetRunPlan200JSONResponseBodyMaxParallel0() (GetRunPlan200JSONResponseBodyMaxParallel0, error) {
+	var body GetRunPlan200JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetRunPlan200JSONResponseBodyMaxParallel0 overwrites any union data inside the GetRunPlan200JSONResponseBody_MaxParallel as the provided GetRunPlan200JSONResponseBodyMaxParallel0
+func (t *GetRunPlan200JSONResponseBody_MaxParallel) FromGetRunPlan200JSONResponseBodyMaxParallel0(v GetRunPlan200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetRunPlan200JSONResponseBodyMaxParallel0 performs a merge with any union data inside the GetRunPlan200JSONResponseBody_MaxParallel, using the provided GetRunPlan200JSONResponseBodyMaxParallel0
+func (t *GetRunPlan200JSONResponseBody_MaxParallel) MergeGetRunPlan200JSONResponseBodyMaxParallel0(v GetRunPlan200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetRunPlan200JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetRunPlan200JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -133249,6 +133386,42 @@ func (t *SuspendStaffAccessAccount200JSONResponseBody_Outcomes_Item) UnmarshalJS
 	return err
 }
 
+// AsGetApiSuites200JSONResponseBodyMaxParallel0 returns the union data inside the GetApiSuites200JSONResponseBody_MaxParallel as a GetApiSuites200JSONResponseBodyMaxParallel0
+func (t GetApiSuites200JSONResponseBody_MaxParallel) AsGetApiSuites200JSONResponseBodyMaxParallel0() (GetApiSuites200JSONResponseBodyMaxParallel0, error) {
+	var body GetApiSuites200JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiSuites200JSONResponseBodyMaxParallel0 overwrites any union data inside the GetApiSuites200JSONResponseBody_MaxParallel as the provided GetApiSuites200JSONResponseBodyMaxParallel0
+func (t *GetApiSuites200JSONResponseBody_MaxParallel) FromGetApiSuites200JSONResponseBodyMaxParallel0(v GetApiSuites200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiSuites200JSONResponseBodyMaxParallel0 performs a merge with any union data inside the GetApiSuites200JSONResponseBody_MaxParallel, using the provided GetApiSuites200JSONResponseBodyMaxParallel0
+func (t *GetApiSuites200JSONResponseBody_MaxParallel) MergeGetApiSuites200JSONResponseBodyMaxParallel0(v GetApiSuites200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiSuites200JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiSuites200JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiSuites200JSONResponseBodyScope0 returns the union data inside the GetApiSuites200JSONResponseBody_Scope as a GetApiSuites200JSONResponseBodyScope0
 func (t GetApiSuites200JSONResponseBody_Scope) AsGetApiSuites200JSONResponseBodyScope0() (GetApiSuites200JSONResponseBodyScope0, error) {
 	var body GetApiSuites200JSONResponseBodyScope0
@@ -134025,6 +134198,42 @@ func (t *PostApiSuitesJSONBody_Targets_ScenarioMappings_AdditionalProperties) Un
 	return err
 }
 
+// AsPostApiSuites201JSONResponseBodyMaxParallel0 returns the union data inside the PostApiSuites201JSONResponseBody_MaxParallel as a PostApiSuites201JSONResponseBodyMaxParallel0
+func (t PostApiSuites201JSONResponseBody_MaxParallel) AsPostApiSuites201JSONResponseBodyMaxParallel0() (PostApiSuites201JSONResponseBodyMaxParallel0, error) {
+	var body PostApiSuites201JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiSuites201JSONResponseBodyMaxParallel0 overwrites any union data inside the PostApiSuites201JSONResponseBody_MaxParallel as the provided PostApiSuites201JSONResponseBodyMaxParallel0
+func (t *PostApiSuites201JSONResponseBody_MaxParallel) FromPostApiSuites201JSONResponseBodyMaxParallel0(v PostApiSuites201JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiSuites201JSONResponseBodyMaxParallel0 performs a merge with any union data inside the PostApiSuites201JSONResponseBody_MaxParallel, using the provided PostApiSuites201JSONResponseBodyMaxParallel0
+func (t *PostApiSuites201JSONResponseBody_MaxParallel) MergePostApiSuites201JSONResponseBodyMaxParallel0(v PostApiSuites201JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiSuites201JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiSuites201JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPostApiSuites201JSONResponseBodyScope0 returns the union data inside the PostApiSuites201JSONResponseBody_Scope as a PostApiSuites201JSONResponseBodyScope0
 func (t PostApiSuites201JSONResponseBody_Scope) AsPostApiSuites201JSONResponseBodyScope0() (PostApiSuites201JSONResponseBodyScope0, error) {
 	var body PostApiSuites201JSONResponseBodyScope0
@@ -134409,6 +134618,42 @@ func (t PostApiSuites201JSONResponseBody_Targets_ScenarioMappings_AdditionalProp
 }
 
 func (t *PostApiSuites201JSONResponseBody_Targets_ScenarioMappings_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiSuitesById200JSONResponseBodyMaxParallel0 returns the union data inside the GetApiSuitesById200JSONResponseBody_MaxParallel as a GetApiSuitesById200JSONResponseBodyMaxParallel0
+func (t GetApiSuitesById200JSONResponseBody_MaxParallel) AsGetApiSuitesById200JSONResponseBodyMaxParallel0() (GetApiSuitesById200JSONResponseBodyMaxParallel0, error) {
+	var body GetApiSuitesById200JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiSuitesById200JSONResponseBodyMaxParallel0 overwrites any union data inside the GetApiSuitesById200JSONResponseBody_MaxParallel as the provided GetApiSuitesById200JSONResponseBodyMaxParallel0
+func (t *GetApiSuitesById200JSONResponseBody_MaxParallel) FromGetApiSuitesById200JSONResponseBodyMaxParallel0(v GetApiSuitesById200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiSuitesById200JSONResponseBodyMaxParallel0 performs a merge with any union data inside the GetApiSuitesById200JSONResponseBody_MaxParallel, using the provided GetApiSuitesById200JSONResponseBodyMaxParallel0
+func (t *GetApiSuitesById200JSONResponseBody_MaxParallel) MergeGetApiSuitesById200JSONResponseBodyMaxParallel0(v GetApiSuitesById200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiSuitesById200JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiSuitesById200JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -135189,6 +135434,42 @@ func (t *PatchApiSuitesByIdJSONBody_Targets_ScenarioMappings_AdditionalPropertie
 	return err
 }
 
+// AsPatchApiSuitesById200JSONResponseBodyMaxParallel0 returns the union data inside the PatchApiSuitesById200JSONResponseBody_MaxParallel as a PatchApiSuitesById200JSONResponseBodyMaxParallel0
+func (t PatchApiSuitesById200JSONResponseBody_MaxParallel) AsPatchApiSuitesById200JSONResponseBodyMaxParallel0() (PatchApiSuitesById200JSONResponseBodyMaxParallel0, error) {
+	var body PatchApiSuitesById200JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiSuitesById200JSONResponseBodyMaxParallel0 overwrites any union data inside the PatchApiSuitesById200JSONResponseBody_MaxParallel as the provided PatchApiSuitesById200JSONResponseBodyMaxParallel0
+func (t *PatchApiSuitesById200JSONResponseBody_MaxParallel) FromPatchApiSuitesById200JSONResponseBodyMaxParallel0(v PatchApiSuitesById200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiSuitesById200JSONResponseBodyMaxParallel0 performs a merge with any union data inside the PatchApiSuitesById200JSONResponseBody_MaxParallel, using the provided PatchApiSuitesById200JSONResponseBodyMaxParallel0
+func (t *PatchApiSuitesById200JSONResponseBody_MaxParallel) MergePatchApiSuitesById200JSONResponseBodyMaxParallel0(v PatchApiSuitesById200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PatchApiSuitesById200JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PatchApiSuitesById200JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPatchApiSuitesById200JSONResponseBodyScope0 returns the union data inside the PatchApiSuitesById200JSONResponseBody_Scope as a PatchApiSuitesById200JSONResponseBodyScope0
 func (t PatchApiSuitesById200JSONResponseBody_Scope) AsPatchApiSuitesById200JSONResponseBodyScope0() (PatchApiSuitesById200JSONResponseBodyScope0, error) {
 	var body PatchApiSuitesById200JSONResponseBodyScope0
@@ -135573,6 +135854,42 @@ func (t PatchApiSuitesById200JSONResponseBody_Targets_ScenarioMappings_Additiona
 }
 
 func (t *PatchApiSuitesById200JSONResponseBody_Targets_ScenarioMappings_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0 returns the union data inside the PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel as a PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0
+func (t PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel) AsPostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0() (PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0, error) {
+	var body PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0 overwrites any union data inside the PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel as the provided PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0
+func (t *PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel) FromPostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0(v PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0 performs a merge with any union data inside the PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel, using the provided PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0
+func (t *PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel) MergePostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0(v PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -207286,6 +207603,9 @@ type ListRunPlansResponse struct {
 		// Labels The labels the plan carries.
 		Labels []string `json:"labels"`
 
+		// MaxParallel The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.
+		MaxParallel *ListRunPlans200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+
 		// Name The run plan name. This is the plan's identity: a run started under this name joins this plan.
 		Name string `json:"name"`
 
@@ -207508,6 +207828,9 @@ type GetRunPlanResponse struct {
 
 		// Labels The labels the plan carries.
 		Labels []string `json:"labels"`
+
+		// MaxParallel The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.
+		MaxParallel *GetRunPlan200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 
 		// Name The run plan name. This is the plan's identity: a run started under this name joins this plan.
 		Name string `json:"name"`
@@ -209822,12 +210145,15 @@ type GetApiSuitesResponse struct {
 		Id          string  `json:"id"`
 
 		// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-		Kind        *GetApiSuites200JSONResponseBodyKind `json:"kind,omitempty"`
-		Labels      []string                             `json:"labels"`
-		Name        string                               `json:"name"`
-		PlatformUrl string                               `json:"platformUrl"`
-		RepeatCount float32                              `json:"repeatCount"`
-		ScenarioIds []string                             `json:"scenarioIds"`
+		Kind   *GetApiSuites200JSONResponseBodyKind `json:"kind,omitempty"`
+		Labels []string                             `json:"labels"`
+
+		// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+		MaxParallel *GetApiSuites200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+		Name        string                                       `json:"name"`
+		PlatformUrl string                                       `json:"platformUrl"`
+		RepeatCount float32                                      `json:"repeatCount"`
+		ScenarioIds []string                                     `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *GetApiSuites200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -209876,12 +210202,15 @@ type PostApiSuitesResponse struct {
 		Id          string  `json:"id"`
 
 		// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-		Kind        *PostApiSuites201JSONResponseBodyKind `json:"kind,omitempty"`
-		Labels      []string                              `json:"labels"`
-		Name        string                                `json:"name"`
-		PlatformUrl string                                `json:"platformUrl"`
-		RepeatCount float32                               `json:"repeatCount"`
-		ScenarioIds []string                              `json:"scenarioIds"`
+		Kind   *PostApiSuites201JSONResponseBodyKind `json:"kind,omitempty"`
+		Labels []string                              `json:"labels"`
+
+		// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+		MaxParallel *PostApiSuites201JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+		Name        string                                        `json:"name"`
+		PlatformUrl string                                        `json:"platformUrl"`
+		RepeatCount float32                                       `json:"repeatCount"`
+		ScenarioIds []string                                      `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *PostApiSuites201JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -209967,12 +210296,15 @@ type GetApiSuitesByIdResponse struct {
 		Id          string  `json:"id"`
 
 		// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-		Kind        *GetApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
-		Labels      []string                                 `json:"labels"`
-		Name        string                                   `json:"name"`
-		PlatformUrl string                                   `json:"platformUrl"`
-		RepeatCount float32                                  `json:"repeatCount"`
-		ScenarioIds []string                                 `json:"scenarioIds"`
+		Kind   *GetApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
+		Labels []string                                 `json:"labels"`
+
+		// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+		MaxParallel *GetApiSuitesById200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+		Name        string                                           `json:"name"`
+		PlatformUrl string                                           `json:"platformUrl"`
+		RepeatCount float32                                          `json:"repeatCount"`
+		ScenarioIds []string                                         `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *GetApiSuitesById200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -210025,12 +210357,15 @@ type PatchApiSuitesByIdResponse struct {
 		Id          string  `json:"id"`
 
 		// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-		Kind        *PatchApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
-		Labels      []string                                   `json:"labels"`
-		Name        string                                     `json:"name"`
-		PlatformUrl string                                     `json:"platformUrl"`
-		RepeatCount float32                                    `json:"repeatCount"`
-		ScenarioIds []string                                   `json:"scenarioIds"`
+		Kind   *PatchApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
+		Labels []string                                   `json:"labels"`
+
+		// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+		MaxParallel *PatchApiSuitesById200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+		Name        string                                             `json:"name"`
+		PlatformUrl string                                             `json:"platformUrl"`
+		RepeatCount float32                                            `json:"repeatCount"`
+		ScenarioIds []string                                           `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *PatchApiSuitesById200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -210083,12 +210418,15 @@ type PostApiSuitesByIdDuplicateResponse struct {
 		Id          string  `json:"id"`
 
 		// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-		Kind        *PostApiSuitesByIdDuplicate201JSONResponseBodyKind `json:"kind,omitempty"`
-		Labels      []string                                           `json:"labels"`
-		Name        string                                             `json:"name"`
-		PlatformUrl string                                             `json:"platformUrl"`
-		RepeatCount float32                                            `json:"repeatCount"`
-		ScenarioIds []string                                           `json:"scenarioIds"`
+		Kind   *PostApiSuitesByIdDuplicate201JSONResponseBodyKind `json:"kind,omitempty"`
+		Labels []string                                           `json:"labels"`
+
+		// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+		MaxParallel *PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+		Name        string                                                     `json:"name"`
+		PlatformUrl string                                                     `json:"platformUrl"`
+		RepeatCount float32                                                    `json:"repeatCount"`
+		ScenarioIds []string                                                   `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *PostApiSuitesByIdDuplicate201JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -248014,6 +248352,9 @@ func ParseListRunPlansResponse(rsp *http.Response) (*ListRunPlansResponse, error
 			// Labels The labels the plan carries.
 			Labels []string `json:"labels"`
 
+			// MaxParallel The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.
+			MaxParallel *ListRunPlans200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+
 			// Name The run plan name. This is the plan's identity: a run started under this name joins this plan.
 			Name string `json:"name"`
 
@@ -248230,6 +248571,9 @@ func ParseGetRunPlanResponse(rsp *http.Response) (*GetRunPlanResponse, error) {
 
 			// Labels The labels the plan carries.
 			Labels []string `json:"labels"`
+
+			// MaxParallel The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.
+			MaxParallel *GetRunPlan200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 
 			// Name The run plan name. This is the plan's identity: a run started under this name joins this plan.
 			Name string `json:"name"`
@@ -250498,12 +250842,15 @@ func ParseGetApiSuitesResponse(rsp *http.Response) (*GetApiSuitesResponse, error
 			Id          string  `json:"id"`
 
 			// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-			Kind        *GetApiSuites200JSONResponseBodyKind `json:"kind,omitempty"`
-			Labels      []string                             `json:"labels"`
-			Name        string                               `json:"name"`
-			PlatformUrl string                               `json:"platformUrl"`
-			RepeatCount float32                              `json:"repeatCount"`
-			ScenarioIds []string                             `json:"scenarioIds"`
+			Kind   *GetApiSuites200JSONResponseBodyKind `json:"kind,omitempty"`
+			Labels []string                             `json:"labels"`
+
+			// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+			MaxParallel *GetApiSuites200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+			Name        string                                       `json:"name"`
+			PlatformUrl string                                       `json:"platformUrl"`
+			RepeatCount float32                                      `json:"repeatCount"`
+			ScenarioIds []string                                     `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *GetApiSuites200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -250548,12 +250895,15 @@ func ParsePostApiSuitesResponse(rsp *http.Response) (*PostApiSuitesResponse, err
 			Id          string  `json:"id"`
 
 			// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-			Kind        *PostApiSuites201JSONResponseBodyKind `json:"kind,omitempty"`
-			Labels      []string                              `json:"labels"`
-			Name        string                                `json:"name"`
-			PlatformUrl string                                `json:"platformUrl"`
-			RepeatCount float32                               `json:"repeatCount"`
-			ScenarioIds []string                              `json:"scenarioIds"`
+			Kind   *PostApiSuites201JSONResponseBodyKind `json:"kind,omitempty"`
+			Labels []string                              `json:"labels"`
+
+			// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+			MaxParallel *PostApiSuites201JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+			Name        string                                        `json:"name"`
+			PlatformUrl string                                        `json:"platformUrl"`
+			RepeatCount float32                                       `json:"repeatCount"`
+			ScenarioIds []string                                      `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *PostApiSuites201JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -250637,12 +250987,15 @@ func ParseGetApiSuitesByIdResponse(rsp *http.Response) (*GetApiSuitesByIdRespons
 			Id          string  `json:"id"`
 
 			// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-			Kind        *GetApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
-			Labels      []string                                 `json:"labels"`
-			Name        string                                   `json:"name"`
-			PlatformUrl string                                   `json:"platformUrl"`
-			RepeatCount float32                                  `json:"repeatCount"`
-			ScenarioIds []string                                 `json:"scenarioIds"`
+			Kind   *GetApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
+			Labels []string                                 `json:"labels"`
+
+			// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+			MaxParallel *GetApiSuitesById200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+			Name        string                                           `json:"name"`
+			PlatformUrl string                                           `json:"platformUrl"`
+			RepeatCount float32                                          `json:"repeatCount"`
+			ScenarioIds []string                                         `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *GetApiSuitesById200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -250697,12 +251050,15 @@ func ParsePatchApiSuitesByIdResponse(rsp *http.Response) (*PatchApiSuitesByIdRes
 			Id          string  `json:"id"`
 
 			// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-			Kind        *PatchApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
-			Labels      []string                                   `json:"labels"`
-			Name        string                                     `json:"name"`
-			PlatformUrl string                                     `json:"platformUrl"`
-			RepeatCount float32                                    `json:"repeatCount"`
-			ScenarioIds []string                                   `json:"scenarioIds"`
+			Kind   *PatchApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
+			Labels []string                                   `json:"labels"`
+
+			// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+			MaxParallel *PatchApiSuitesById200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+			Name        string                                             `json:"name"`
+			PlatformUrl string                                             `json:"platformUrl"`
+			RepeatCount float32                                            `json:"repeatCount"`
+			ScenarioIds []string                                           `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *PatchApiSuitesById200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -250757,12 +251113,15 @@ func ParsePostApiSuitesByIdDuplicateResponse(rsp *http.Response) (*PostApiSuites
 			Id          string  `json:"id"`
 
 			// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-			Kind        *PostApiSuitesByIdDuplicate201JSONResponseBodyKind `json:"kind,omitempty"`
-			Labels      []string                                           `json:"labels"`
-			Name        string                                             `json:"name"`
-			PlatformUrl string                                             `json:"platformUrl"`
-			RepeatCount float32                                            `json:"repeatCount"`
-			ScenarioIds []string                                           `json:"scenarioIds"`
+			Kind   *PostApiSuitesByIdDuplicate201JSONResponseBodyKind `json:"kind,omitempty"`
+			Labels []string                                           `json:"labels"`
+
+			// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+			MaxParallel *PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+			Name        string                                                     `json:"name"`
+			PlatformUrl string                                                     `json:"platformUrl"`
+			RepeatCount float32                                                    `json:"repeatCount"`
+			ScenarioIds []string                                                   `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *PostApiSuitesByIdDuplicate201JSONResponseBody_Scope `json:"scope,omitempty"`
