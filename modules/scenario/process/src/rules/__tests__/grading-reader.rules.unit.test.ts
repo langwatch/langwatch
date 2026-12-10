@@ -107,18 +107,27 @@ describe("gradingReaderOf", () => {
   describe("when the reporter is not known", () => {
     /** @scenario "Grading a run whose reporter is not known reads its traces as the public" */
     it("reads as the public when no message event names a reporter", () => {
-      expect(gradingReaderOf([snapshot(), messageEnd()])).toEqual({ kind: "public" });
+      expect(gradingReaderOf([snapshot(), messageEnd()])).toEqual({
+        kind: "public",
+        reason: "no reporter recorded",
+      });
     });
 
     /** @scenario "Grading a run whose reporter is not known reads its traces as the public" */
     it("reads as the public when one message event of the run names none", () => {
-      expect(gradingReaderOf([snapshot(key), messageEnd()])).toEqual({ kind: "public" });
-      expect(gradingReaderOf([snapshot(), messageEnd(key)])).toEqual({ kind: "public" });
+      expect(gradingReaderOf([snapshot(key), messageEnd()])).toEqual({
+        kind: "public",
+        reason: "no reporter recorded",
+      });
+      expect(gradingReaderOf([snapshot(), messageEnd(key)])).toEqual({
+        kind: "public",
+        reason: "no reporter recorded",
+      });
     });
 
     /** @scenario "Grading a run whose reporter is not known reads its traces as the public" */
     it("reads as the public when the run has no message events", () => {
-      expect(gradingReaderOf([])).toEqual({ kind: "public" });
+      expect(gradingReaderOf([])).toEqual({ kind: "public", reason: "no reporter recorded" });
     });
   });
 
@@ -127,9 +136,11 @@ describe("gradingReaderOf", () => {
     it("reads as the public, whichever credential reported first", () => {
       expect(gradingReaderOf([snapshot(key), snapshot(otherKey, ["trace-x"])])).toEqual({
         kind: "public",
+        reason: "mixed reporters",
       });
       expect(gradingReaderOf([snapshot(otherKey, ["trace-x"]), snapshot(key)])).toEqual({
         kind: "public",
+        reason: "mixed reporters",
       });
     });
 
@@ -139,6 +150,7 @@ describe("gradingReaderOf", () => {
 
       expect(gradingReaderOf([snapshot(key), messageEnd(sameIdMember)])).toEqual({
         kind: "public",
+        reason: "mixed reporters",
       });
     });
 
@@ -146,6 +158,7 @@ describe("gradingReaderOf", () => {
     it("reads as the public when a legacy key joins a keyed run", () => {
       expect(gradingReaderOf([snapshot(key), messageEnd({ type: "legacyProjectKey" })])).toEqual({
         kind: "public",
+        reason: "mixed reporters",
       });
     });
   });

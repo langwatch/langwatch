@@ -61,6 +61,7 @@ Feature: Grading a scenario run reads its traces as the run's reporter sees them
     When the run is graded
     Then its traces are read as the public sees them
     And Restricted content stays hidden
+    And a warning names the run and why it reads as the public, with no content
 
   @unit
   Scenario: Messages from a second credential make the run grade as the public

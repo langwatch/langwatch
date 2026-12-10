@@ -188,7 +188,7 @@ describe("ScenarioGradingSpansService", () => {
       const { traces, keyReads, viewerReads, spanReads } = fakeTraces();
       const spans = await ScenarioGradingSpansService.create({ traces }).forReader({
         projectId: PROJECT_ID,
-        reader: { kind: "public" },
+        reader: { kind: "public", reason: "no reporter recorded" },
       });
 
       await spans.getSpansByTraceId({ tenantId: PROJECT_ID, traceId: "trace-1" });
@@ -240,7 +240,10 @@ describe("ScenarioGradingSpansService", () => {
       const service = ScenarioGradingSpansService.create({ traces });
 
       await expect(
-        service.forReader({ projectId: PROJECT_ID, reader: { kind: "public" } }),
+        service.forReader({
+          projectId: PROJECT_ID,
+          reader: { kind: "public", reason: "no reporter recorded" },
+        }),
       ).rejects.toBeInstanceOf(GradingViewUnresolvedError);
 
       const spans = await service.forReader({

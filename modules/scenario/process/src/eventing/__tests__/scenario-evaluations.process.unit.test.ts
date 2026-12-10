@@ -1,4 +1,5 @@
 import { buildIntentAccessor, createTenantId, type IntentContext } from "@langwatch/eventing";
+import type * as observability from "@langwatch/observability";
 import {
   SCENARIO_EVALUATIONS_JOB,
   SIMULATION_EVENT_VERSIONS,
@@ -11,7 +12,13 @@ import {
 } from "@langwatch/scenario-contract";
 import { getSuiteSetId } from "@langwatch/suite-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const logWarn = vi.hoisted(() => vi.fn());
+vi.mock("@langwatch/observability", async (importOriginal) => ({
+  ...(await importOriginal<typeof observability>()),
+  createLogger: () => ({ info: vi.fn(), warn: logWarn, error: vi.fn(), debug: vi.fn() }),
+}));
 
 import { createGradeRunHandler, gradeRunIntentSchema } from "../scenario-evaluations.intent.ts";
 import {
@@ -271,6 +278,7 @@ describe("grading a finished run", () => {
   describe("when the run's messages were reported with an API key", () => {
     /** @scenario "Grading a run reported with an API key reads its traces as that key sees them" */
     it("reads the run's spans through that key's view", async () => {
+      logWarn.mockClear();
       const pinned = {
         suiteId: "suite-1",
         planId: "plan-1",
@@ -316,6 +324,41 @@ describe("grading a finished run", () => {
           },
         },
       ]);
+      expect(logWarn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the run's reporter is not known", () => {
+    /** @scenario "Grading a run whose reporter is not known reads its traces as the public" */
+    it("warns once with the run and the reason, and reads as the public", async () => {
+      logWarn.mockClear();
+      const pinned = {
+        suiteId: "suite-1",
+        planId: "plan-1",
+        attachments: [conversationAttachment],
+      };
+      const { deps } = gradingDeps({
+        attachments: [],
+        priorEvents: [finishedEvent({ evaluators: pinned })],
+      });
+      const readers: unknown[] = [];
+
+      await createGradeRunHandler({
+        ...deps,
+        spansFor: async (params) => {
+          readers.push(params);
+          return deps.evaluations.spans;
+        },
+      })(intent, attempt(1));
+
+      expect(readers).toEqual([
+        { projectId, reader: { kind: "public", reason: "no reporter recorded" } },
+      ]);
+      expect(logWarn).toHaveBeenCalledOnce();
+      expect(logWarn).toHaveBeenCalledWith(
+        { tenantId: projectId, scenarioRunId: "run-1", reason: "no reporter recorded" },
+        expect.any(String),
+      );
     });
   });
 

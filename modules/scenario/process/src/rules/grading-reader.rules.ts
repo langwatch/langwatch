@@ -16,15 +16,11 @@ import {
  */
 export type GradingReader =
   | { kind: "reporter"; reporter: RunReporter; traceIds: readonly string[] }
-  | { kind: "public" };
+  | { kind: "public"; reason: PublicReadReason };
 
-const PUBLIC_READER: GradingReader = { kind: "public" };
+/** Why a run reads as the public: none of its reporters can lend it a view. */
+export type PublicReadReason = "no reporter recorded" | "mixed reporters";
 
-/**
- * Every event that brings messages or trace ids into the run must name one and the same reporter.
- * An event naming none (recorded before reporters were) or a second reporter makes the run read
- * as the public, so no event lends its traces another reporter's view.
- */
 export function gradingReaderOf(events: readonly SimulationProcessingEvent[]): GradingReader {
   const reported = events.flatMap((event) => {
     if (isSimulationMessageSnapshotEvent(event)) {
@@ -36,12 +32,14 @@ export function gradingReaderOf(events: readonly SimulationProcessingEvent[]): G
     }
     return [];
   });
-  const first = reported[0]?.reporter;
-  if (first === undefined) return PUBLIC_READER;
-  const isOneReporter = reported.every(
-    ({ reporter }) => reporter !== undefined && isSameReporter(reporter, first),
-  );
-  if (!isOneReporter) return PUBLIC_READER;
+  const reporters = reported.flatMap(({ reporter }) => (reporter ? [reporter] : []));
+  const [first] = reporters;
+  if (first === undefined || reporters.length < reported.length) {
+    return { kind: "public", reason: "no reporter recorded" };
+  }
+  if (!reporters.every((reporter) => isSameReporter(reporter, first))) {
+    return { kind: "public", reason: "mixed reporters" };
+  }
 
   const traceIds = [...new Set(reported.flatMap((entry) => entry.traceIds))];
   return { kind: "reporter", reporter: first, traceIds };

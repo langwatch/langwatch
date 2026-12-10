@@ -58,7 +58,14 @@ export function createGradeRunHandler(deps: ScenarioGradingDeps): IntentExecutor
         planId,
       }));
     if (evaluators.attachments.length === 0) return;
-    const spans = await deps.spansFor({ projectId: tenantId, reader: gradingReaderOf(events) });
+    const reader = gradingReaderOf(events);
+    if (reader.kind === "public") {
+      logger.warn(
+        { tenantId, scenarioRunId, reason: reader.reason },
+        "Scenario run graded as the public: its reporter could not be settled",
+      );
+    }
+    const spans = await deps.spansFor({ projectId: tenantId, reader });
 
     try {
       await runScenarioEvaluations({
