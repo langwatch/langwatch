@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The scenario application: what every scenario door calls, and what peer features such as Suite reach it by.
 
-Peers call these through the token, declared at `../contract/src/scenario.api.ts:270`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/scenario.api.ts:269`; nothing else in this package is public.
 
 #### `generateScenario`
 

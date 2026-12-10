@@ -13,10 +13,9 @@ import type {
   ScenarioExecutionPrefetchInput,
   ScenarioExecutionPrefetchResult,
 } from "./features/execution/scenario-execution.service.ts";
-import type { RunActor } from "./features/run/run-actor.ts";
+import type { RunActor, RunReporter } from "./features/run/run-actor.ts";
 import type { ResolvedRunModels } from "./features/run/run-models.ts";
 import type { RunSecretCiphertext } from "./features/run/run-parameters.ts";
-import type { RunReporter } from "./features/run/run-reporter.ts";
 import type { ScenarioEvent } from "./features/run/scenario-run-data.ts";
 import type { RunEvaluators } from "./features/run/scenario-run-evaluators.ts";
 import type {

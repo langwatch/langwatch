@@ -5,7 +5,7 @@ import { z } from "zod";
 import { redTeamRunReportSchema } from "../../scenario.ts";
 import { scenarioEvaluationResultSchema } from "../../schemas/event-schemas.ts";
 import { scenarioRunHooksSchema } from "../execution/scenario-hooks.ts";
-import { runReporterSchema } from "../run/run-reporter.ts";
+import { runReporterSchema } from "../run/run-actor.ts";
 import { runEvaluatorsSchema } from "../run/scenario-run-evaluators.ts";
 import {
   SIMULATION_EVENT_VERSIONS,
