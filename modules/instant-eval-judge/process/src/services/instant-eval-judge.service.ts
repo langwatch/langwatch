@@ -206,8 +206,13 @@ export class InstantEvalJudgeService {
     if (!isInstantEvalSpendBillable(judgement))
       return { outcome: "judged", judgement, priceUsd: 0 };
 
-    const { inputTokens, costNanoUsd } = judgement;
-    const priceUsd = await this.priceAndRecord({ ...spend, inputTokens, costNanoUsd });
+    const { inputTokens, outputTokens, costNanoUsd } = judgement;
+    const priceUsd = await this.priceAndRecord({
+      ...spend,
+      inputTokens,
+      outputTokens,
+      costNanoUsd,
+    });
     return { outcome: "judged", judgement, priceUsd };
   }
 
@@ -302,6 +307,7 @@ export class InstantEvalJudgeService {
     projectId,
     requestKey,
     inputTokens,
+    outputTokens,
     costNanoUsd,
     model,
     requests,
@@ -310,6 +316,7 @@ export class InstantEvalJudgeService {
     projectId: string;
     requestKey?: string | undefined;
     inputTokens: number;
+    outputTokens?: number | undefined;
     costNanoUsd: number | undefined;
     model?: string | undefined;
     requests?: number | undefined;
@@ -323,6 +330,7 @@ export class InstantEvalJudgeService {
         mint: this.deps.mintRequestId,
       }),
       inputTokens,
+      outputTokens,
       occurredAt: this.deps.now().epochMilliseconds,
       requests,
       ...this.pricing(),
