@@ -17652,6 +17652,14 @@
               "available": true
             },
             {
+              "name": "MaxParallel",
+              "type": "Nullable(Int32)",
+              "description": "MaxParallel",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
               "name": "Kind",
               "type": "String",
               "description": "Kind",
