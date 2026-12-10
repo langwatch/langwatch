@@ -1,12 +1,15 @@
 /**
- * How a batch routed to the PII redaction model is accounted for when it goes to Presidio: the
- * fallback counter and the usage line, from one place. Spec: specs/span-pii-redaction.feature
+ * How a batch routed to the PII redaction model is accounted for, answered, held or sent to
+ * Presidio: the tally or fallback counter and the usage line, from one place.
+ * Spec: specs/span-pii-redaction.feature
  */
 import {
   batchCharactersOf,
   failureName,
+  usageCallOf,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
 } from "../rules/pii-redaction-model.rules.ts";
+import { usageSizesOf } from "../rules/pii-redaction-outcome.rules.ts";
 import type {
   PiiModelMetrics,
   PiiRedactionModelFallbackDetail,
@@ -45,8 +48,12 @@ export type PiiRedactionModelUsage = Readonly<{
   held?: number;
   /** A split span only (ADR-207): how many calls it was planned into, sent or not. */
   calls?: number;
+  /** Of those, calls answered from earlier piece answers and not sent (ADR-213 v3). */
+  heldCalls?: number;
   /** On an error only: the failure's class name. */
   errorName?: string;
+  /** The batch's texts held more than 8,000 characters together, held texts included. */
+  oversized?: true;
   /** On an `error` or `unplaceable` only: which one it was. */
   detail?: PiiRedactionModelFallbackDetail;
   /** The model was tried again after a failure; a fallback's `outcome` is the first try's. */
@@ -87,6 +94,32 @@ export class PiiRedactionModelUsageService {
     this.routing = input.routing;
   }
 
+  /** A batch the model answered: its usage line, then the tally with its sizes. */
+  answered({
+    line,
+    findings,
+    durationMs,
+  }: {
+    line: UsageCall;
+    findings: number;
+    durationMs: number;
+  }): void {
+    const ok = { ...line, findings, outcome: "ok" as const, durationMs };
+    this.log.info(ok, PII_REDACTION_MODEL_USAGE_MESSAGE);
+    const sizes = usageSizesOf({ line, outcome: "ok" });
+    this.metrics.modelCleared({ organizationId: line.organizationId, outcome: "ok", sizes });
+  }
+
+  /** A batch that made no call of ours (only whitespace, or every text held): tally, then line. */
+  unsent({ line, outcome }: { line: UsageCall; outcome: "ok" | "held" }): void {
+    const sizes = usageSizesOf({ line, outcome });
+    this.metrics.modelCleared({ organizationId: line.organizationId, outcome, sizes });
+    this.log.info(
+      { ...line, findings: 0, outcome, durationMs: 0 },
+      PII_REDACTION_MODEL_USAGE_MESSAGE,
+    );
+  }
+
   /**
    * The one place a routed batch that went to Presidio is counted and logged: its reason, detail
    * and size on the counter, the same on its usage line, and only a failure's class name.
@@ -107,7 +140,7 @@ export class PiiRedactionModelUsageService {
     error?: unknown;
   }): void {
     const { organizationId, characters } = call;
-    this.#count({ outcome, organizationId, detail, characters });
+    this.#count({ outcome, organizationId, detail, characters, call });
     const line = {
       ...call,
       findings: 0,
@@ -137,7 +170,7 @@ export class PiiRedactionModelUsageService {
       this.fellBack({ call: { ...call, organizationId }, outcome });
       return;
     }
-    this.#count({ outcome, organizationId, characters });
+    this.#count({ outcome, organizationId, characters, call });
   }
 
   /** The fallback counter, and through it the per-day tally when the organization is known. */
@@ -146,13 +179,17 @@ export class PiiRedactionModelUsageService {
     organizationId,
     detail,
     characters,
+    call,
   }: {
     outcome: FallbackOutcome;
     organizationId: string | undefined;
     detail?: PiiRedactionModelFallbackDetail | undefined;
     characters: number;
+    /** The batch as its usage line has it, for the tally's sizes. */
+    call: Omit<RoutingCall, "organizationId" | "projectId">;
   }): void {
-    this.metrics.modelFellBack(outcome, { organizationId, detail, characters });
+    const sizes = usageSizesOf({ line: call, outcome });
+    this.metrics.modelFellBack(outcome, { organizationId, detail, characters, sizes });
   }
 
   /**
@@ -171,7 +208,8 @@ export class PiiRedactionModelUsageService {
       if (flag.kind === "off") return;
       const characters = batchCharactersOf(texts);
       const { organizationId } = flag;
-      this.#count({ outcome: "level_unresolved", organizationId, characters });
+      const call = usageCallOf({ texts: texts.length, characters });
+      this.#count({ outcome: "level_unresolved", organizationId, characters, call });
     } catch {
       // The policy read already failed and was logged; a second warning would add nothing.
     }

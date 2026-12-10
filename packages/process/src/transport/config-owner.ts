@@ -75,6 +75,19 @@ export const apiOwner = {
           });
         }),
     ),
+    // LangWatch Cloud's connect host: requests naming it reach only `/api/connect/v1/*` (ADR-225).
+    connectHost: c.env(
+      "LANGWATCH_CONNECT_PUBLIC_URL",
+      z.preprocess(
+        (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+        z
+          .string()
+          .url()
+          .refine((value) => /^https?:\/\//i.test(value), { message: "must be an http(s) URL" })
+          .transform((value) => new URL(value).hostname.toLowerCase().replace(/\.+$/, ""))
+          .optional(),
+      ),
+    ),
     bundleDirectory: c.env(
       "LANGWATCH_UI_DIST_DIR",
       z

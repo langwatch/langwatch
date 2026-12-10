@@ -34,6 +34,10 @@ type ClientOptions struct {
 	UserAgent string
 }
 
+// The control plane stops each guardrail itself, the longest at 15 s; waiting a
+// second more lets its limit and the guardrail's failure mode decide (ADR-213).
+const guardrailCheckTimeout = 16 * time.Second
+
 // GuardrailTimeouts configures per-direction budgets for guardrail evaluation.
 type GuardrailTimeouts struct {
 	Pre         time.Duration
@@ -72,10 +76,10 @@ func NewClient(opts ClientOptions) *Client {
 		opts.Logger = zap.NewNop()
 	}
 	if opts.GuardrailTimeouts.Pre == 0 {
-		opts.GuardrailTimeouts.Pre = 5 * time.Second
+		opts.GuardrailTimeouts.Pre = guardrailCheckTimeout
 	}
 	if opts.GuardrailTimeouts.Post == 0 {
-		opts.GuardrailTimeouts.Post = 5 * time.Second
+		opts.GuardrailTimeouts.Post = guardrailCheckTimeout
 	}
 	if opts.GuardrailTimeouts.StreamChunk == 0 {
 		opts.GuardrailTimeouts.StreamChunk = 50 * time.Millisecond
@@ -409,10 +413,17 @@ func (c *Client) FetchConfig(ctx context.Context, vkID, ifNoneMatch string) (dom
 	if err != nil {
 		return domain.ConfigFetchResult{}, fmt.Errorf("config fetch expires_at: %w", err)
 	}
+	// Malformed private endpoint bindings fail the whole fetch for the same
+	// reason: the caller keeps the bundle it holds rather than one whose
+	// bound hostnames would silently fall back to DNS.
+	privateEndpoints, err := wire.privateEndpoints()
+	if err != nil {
+		return domain.ConfigFetchResult{}, fmt.Errorf("config fetch private_endpoints: %w", err)
+	}
 	// A response with no ETag header stores none, so the next fetch goes out
 	// unconditional and gets the config outright.
 	return domain.ConfigFetchResult{
-		Config:                wire.toDomain(),
+		Config:                withPrivateEndpoints(wire.toDomain(), privateEndpoints),
 		ETag:                  resp.Header.Get("ETag"),
 		VirtualKeyExpiresAt:   keyExpiry,
 		VirtualKeyExpiryKnown: keyExpiryKnown,

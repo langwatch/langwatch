@@ -641,6 +641,29 @@ export type UsageReportOpsHealth = z.infer<typeof usageReportOpsHealthSchema>;
 /** A rung of the onboarding ladder: the day first reached, or null on one never reached. */
 const ladderDate = z.string().max(40).nullable().optional();
 
+/** One value's own text checked; the values inside it pushed onto `pending` for the caller. */
+function ownTextIsWellFormed(value: unknown, pending: unknown[]): boolean {
+  if (typeof value === "string") return value.isWellFormed();
+  if (Array.isArray(value)) pending.push(...value);
+  else if (typeof value === "object" && value !== null) {
+    for (const [key, entry] of Object.entries(value)) {
+      if (!key.isWellFormed()) return false;
+      pending.push(entry);
+    }
+  }
+  return true;
+}
+
+/** Whether every string in a value, record keys included, is well-formed UTF-16, at any depth. */
+function isWellFormedText(value: unknown): boolean {
+  // A work list, not recursion: an unknown field nested thousands deep must not overflow the stack.
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    if (!ownTextIsWellFormed(pending.pop(), pending)) return false;
+  }
+  return true;
+}
+
 // Every stat field is optional and an unknown one is stripped, not refused: a
 // sender at any version, older or newer than this receiver, has to land.
 const usageReportBodySchemaDefinition = z.object({
@@ -775,7 +798,11 @@ const usageReportBodySchemaDefinition = z.object({
   ops_health: usageReportOpsHealthSchema.optional(),
 });
 export interface UsageReportBodySchema extends Named<typeof usageReportBodySchemaDefinition> {}
-export const usageReportBodySchema: UsageReportBodySchema = usageReportBodySchemaDefinition;
+// The report becomes an event: a lone surrogate anywhere in it would fail every write of it.
+export const usageReportBodySchema: UsageReportBodySchema = usageReportBodySchemaDefinition.refine(
+  isWellFormedText,
+  { message: "The report carries text that is not well-formed: half of a surrogate pair." },
+);
 
 export type UsageReportBody = z.infer<typeof usageReportBodySchema>;
 

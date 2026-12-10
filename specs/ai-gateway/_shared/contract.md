@@ -635,6 +635,8 @@ bundle): a request can never dispatch to a provider outside
 
 Inline guardrail call. Gateway pipelines multiple guardrails in parallel and aggregates.
 
+The control plane stops each guardrail at 800 ms on a request and 5 s on a response, or 15 s when it runs PII detection. The gateway waits 16 s for a request or a response and 50 ms for a stream chunk.
+
 Request:
 
 ```json

@@ -12,6 +12,7 @@ import { privateDataplaneRecorderEventing } from "./eventing/organization-privat
 import { seatHoldCheckEventing } from "./eventing/seat-hold-check.pipeline.ts";
 import { seatLimitEventing } from "./eventing/seat-limit.pipeline.ts";
 import { seatPeakEventing } from "./eventing/seat-peak.pipeline.ts";
+import { signUpCardEventing } from "./eventing/sign-up-card.pipeline.ts";
 import { signUpScreeningEventing } from "./eventing/sign-up-screening.pipeline.ts";
 import { organizationRepositories } from "./repositories/organization-repositories.registry.ts";
 import { OrganizationPageBackfillService } from "./services/organization-page-backfill.service.ts";
@@ -70,6 +71,7 @@ export const organizationProcessModule: PublishedProcessModule<
   .withEventing(privateDataplaneRecorderEventing)
   .withEventing(seatHoldCheckEventing)
   .withEventing(signUpScreeningEventing)
+  .withEventing(signUpCardEventing)
   .withEventing(inboxClaimEventing)
   // Old images record no presence fact: run once none serves (ADR-173 §3).
   .withMigrations(({ app }) => [

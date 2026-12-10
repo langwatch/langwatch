@@ -352,11 +352,11 @@ Feature: One ClickHouse client, reached one way, bounded where it can be seen
       And the same read sent without the read-only settings keeps running
 
     @integration
-    Scenario: A timed-out read that is retried never runs twice on the server at once
-      Given a routed read that outlasts the request timeout on every attempt
-      When the retry policy tries it three times
-      Then the server runs three queries, one at a time
-      And none is still running after the last attempt fails
+    Scenario: A timed-out read is not retried in place and leaves nothing running on the server
+      Given a routed read that outlasts the request timeout
+      When it times out under a retry policy that allows three attempts
+      Then the server runs that query once
+      And it is not still running after the read fails
 
     # A readonly=1 user refuses every setting change, so no routed client may connect as one; the
     # vendor client's own defaults already fail there. ADR-197.

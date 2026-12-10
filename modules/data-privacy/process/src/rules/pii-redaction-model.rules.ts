@@ -16,18 +16,20 @@ export const PII_REDACTION_MODEL_SPLIT_FLAG = "release_pii_redaction_model_split
  */
 export const PII_REDACTION_MODEL_TIMEOUT_MS = 50_000;
 
-/** Which call to the one model endpoint this is: a whole batch, or a piece of a split span. */
-export type ModelCallContext = "single" | "split";
+/** A call that carries a piece of a cut text: a redaction span's, or an evaluator check's. */
+export type PieceCallContext = "split" | "check";
 
-/**
- * What differs by context. A split call counts as failed by a timeout or a throttle, a single call
- * by a timeout only.
- */
+/** Which call to the one model endpoint this is: a whole batch or text, or a piece of a cut one. */
+export type ModelCallContext = "single" | PieceCallContext;
+
+/** What differs by context. */
 type ModelCallRules = Readonly<{
   /** The calls a process runs at once; `null`: no limit. */
   slots: number | null;
   /** How many must fail in a row to open the context's breaker. */
   failuresToOpen: number;
+  /** Whether a throttle is such a failure, as a timeout always is. */
+  throttleCounts: boolean;
   /**
    * How long the open breaker keeps calls off the model; then one tries it alone. Longer than that
    * try's time cap, or a second one would start beside it.
@@ -36,19 +38,20 @@ type ModelCallRules = Readonly<{
 }>;
 
 /**
- * Every per-context rule (ADR-207 decisions 9 and 11). A short batch skips an open breaker and goes
- * to Presidio; a long span waits for it, so its stop is shorter, but long enough that short batches
- * get the places of a full model meanwhile.
+ * Every per-context rule (ADR-207 decisions 9 and 11, ADR-213 decision 4). A short batch skips an
+ * open breaker; a span waits for it, so it opens for throttles too and leaves a full model's places
+ * to short batches. A check's pieces share neither, so a guardrail never queues behind a span.
  */
 export const MODEL_CALL_RULES: Readonly<Record<ModelCallContext, ModelCallRules>> = {
-  single: { slots: null, failuresToOpen: 1, coolDownMs: 2 * 60_000 },
-  split: { slots: 8, failuresToOpen: 8, coolDownMs: 60_000 },
+  single: { slots: null, failuresToOpen: 1, throttleCounts: false, coolDownMs: 2 * 60_000 },
+  split: { slots: 8, failuresToOpen: 8, throttleCounts: true, coolDownMs: 60_000 },
+  check: { slots: 40, failuresToOpen: 8, throttleCounts: false, coolDownMs: 60_000 },
 };
 
 /** How long a redaction span may wait for slots and run its split calls (ADR-207 decision 9). */
 export const PII_REDACTION_MODEL_SPAN_DEADLINE_MS = 15 * 60_000;
 
-/** How a redaction call waits before it is sent again to a full model (ADR-207 decision 15). */
+/** How a call waits before it is sent again to a full model (ADR-207 decision 15). */
 export type ThrottleWaits = Readonly<{
   /** The first wait, doubling each time; a jitter of up to once more. */
   firstMs: number;
@@ -59,37 +62,72 @@ export type ThrottleWaits = Readonly<{
 /** The same waits for a short batch and for a piece of a long span. */
 const REDACTION_THROTTLE_WAITS: ThrottleWaits = { firstMs: 1_000, longestMs: 15_000 };
 
-/** How one caller's split calls meet a failure (ADR-207 decisions 11 and 15). */
+/** A check has a caller waiting, often for 15 s at most, so its waits are shorter. */
+const EVALUATION_THROTTLE_WAITS: ThrottleWaits = { firstMs: 250, longestMs: 4_000 };
+
+/**
+ * A call our own abort rejects holds its slot this long from its start: the model's 55 s + 5 s.
+ */
+export const PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS = 60_000;
+
+/** How one caller's pieces are sent and meet a failure (ADR-207 decisions 9, 11 and 15). */
 export type SplitRunRules = Readonly<{
+  /** Whose slots and breaker its calls use. */
+  context: PieceCallContext;
+  /** The most calls of one text at once; `null`: as many as there are slots. */
+  callsAtOnce: number | null;
+  /**
+   * How long after its caller's deadline cut a call, that call holds its slot; `null`: as long as
+   * one our own cap cut, `PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS` from its start.
+   */
+  cutSlotHoldMs: number | null;
+  /** How often a piece may be sent; a throttle uses up none of it. */
   triesPerPiece: number;
-  /** A throttled piece waits and has used no try; `null`: it has used one and is sent at once. */
-  throttleWaits: ThrottleWaits | null;
+  /** How a throttled piece waits, until the run is over. */
+  throttleWaits: ThrottleWaits;
   /** Whether a piece waits for an open breaker's next probe, or ends its run as `breaker_open`. */
   waitsForBreaker: boolean;
 }>;
 
 /**
- * A redaction span has minutes, so it waits out a full model until its deadline; an evaluator
- * check has a caller waiting, so it gets the one retry a short check gets and no waits of ours.
+ * Both wait out a full model until their deadline; an evaluator check does not wait for an open
+ * breaker, as its caller is waiting. Callers with short deadlines cut many of its calls, so those
+ * hold a slot for 5 s after the cut, what the slowest pieces take, and not for a minute.
  */
 export const SPLIT_RUN_RULES: Readonly<Record<"redaction" | "evaluation", SplitRunRules>> = {
-  redaction: { triesPerPiece: 3, throttleWaits: REDACTION_THROTTLE_WAITS, waitsForBreaker: true },
-  evaluation: { triesPerPiece: 2, throttleWaits: null, waitsForBreaker: false },
+  redaction: {
+    context: "split",
+    callsAtOnce: null,
+    cutSlotHoldMs: null,
+    triesPerPiece: 3,
+    throttleWaits: REDACTION_THROTTLE_WAITS,
+    waitsForBreaker: true,
+  },
+  evaluation: {
+    context: "check",
+    callsAtOnce: 10,
+    cutSlotHoldMs: 5_000,
+    triesPerPiece: 2,
+    throttleWaits: EVALUATION_THROTTLE_WAITS,
+    waitsForBreaker: false,
+  },
 };
 
-/** A short batch has no deadline of its own, so `totalMs` bounds all of its waits together. */
+/** `totalMs` bounds all of a call's waits together. */
 export type SingleThrottleWaits = ThrottleWaits & Readonly<{ totalMs: number }>;
 
-/** How one caller's single call meets a throttle; `null`: as any failure, by its one retry. */
-export type SingleCallRules = Readonly<{ throttleWaits: SingleThrottleWaits | null }>;
+/** How one caller's single call waits when throttled, which uses up none of its tries. */
+export type SingleCallRules = Readonly<{ throttleWaits: SingleThrottleWaits }>;
 
 /**
- * A short redaction batch has minutes, so it waits until the model has room (ADR-207 decision 15);
- * an evaluator check has a caller waiting, so it gets its one retry at once.
+ * Both wait until the model has room (ADR-207 decision 15). A short redaction batch has no deadline
+ * of its own, so its waits have a total; an evaluator check's end at its caller's deadline.
  */
 export const SINGLE_CALL_RULES: Readonly<Record<"redaction" | "evaluation", SingleCallRules>> = {
   redaction: { throttleWaits: { ...REDACTION_THROTTLE_WAITS, totalMs: 2 * 60_000 } },
-  evaluation: { throttleWaits: null },
+  evaluation: {
+    throttleWaits: { ...EVALUATION_THROTTLE_WAITS, totalMs: Number.POSITIVE_INFINITY },
+  },
 };
 
 /**
@@ -144,6 +182,18 @@ export function piiRedactionModelTargetOf(setting: string | undefined): PiiRedac
 /** All the characters one batch would send. */
 export function batchCharactersOf(texts: readonly string[]): number {
   return texts.reduce((total, text) => total + text.length, 0);
+}
+
+/** `oversized` on a usage line whose batch held more than one call's 8,000 characters. */
+export function oversizedOf(characters: number): { oversized?: true } {
+  return characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS ? { oversized: true } : {};
+}
+
+/** A routed batch's usage line fields before its outcome is known. */
+export function usageCallOf<Batch extends { characters: number }>(
+  batch: Batch,
+): Batch & { oversized?: true } {
+  return { ...batch, ...oversizedOf(batch.characters) };
 }
 
 /** The failure's class name only: a refusal's message may quote the analysed text. */
@@ -299,13 +349,15 @@ export function retryFieldsOf<Reason extends string>(tried: {
   return { retried: true, retryOutcome: result.reason };
 }
 
-/** The same fields for a split run, whose pieces are tried again one by one. */
+/** The same fields for a split run, whose pieces are tried again one by one, and its held calls. */
 export function splitRetryFieldsOf<Reason extends string>(run: {
   retried: boolean;
   retryOutcome?: Reason;
-}): { retried?: true; retryOutcome?: Reason } {
-  if (!run.retried) return {};
+  held?: number;
+}): { retried?: true; retryOutcome?: Reason; heldCalls?: number } {
+  const held = run.held ? { heldCalls: run.held } : {};
+  if (!run.retried) return held;
   return run.retryOutcome === undefined
-    ? { retried: true }
-    : { retried: true, retryOutcome: run.retryOutcome };
+    ? { retried: true, ...held }
+    : { retried: true, retryOutcome: run.retryOutcome, ...held };
 }

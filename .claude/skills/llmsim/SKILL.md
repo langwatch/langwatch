@@ -46,6 +46,9 @@ gets the same answer, at no cost. Code: `services/sims/llmsim`, console `apps/si
   `/tool A` `/next` `/tool B` `/next` text runs A, then B, then answers, in one turn (githubsim: LANGY-09).
 - A `/json <object>` line in the last user message is the exact answer to a JSON request;
   settings `nextJson` queues one exact answer for the next JSON request (PUT replaces all settings).
+- `POST /v1/systemone` answers TypeSafe's System One classify call (the sign-up AI judge, through the
+  gateway): each choice question gets settings `systemOneRefuse` (default 0.1) as its refuse
+  probability. The seed adds a TypeSafe row at llmsim offering `sign-up-screening`.
 - Agentic runs: `tools` in the model name (`markov-tools`) or `X-Llmsim-Tools: auto` makes
   an auto tool choice always call a tool (the one the last user message names, else a
   seeded pick, schema-valid args); after a tool result it answers text. Chat, responses
@@ -57,7 +60,7 @@ gets the same answer, at no cost. Code: `services/sims/llmsim`, console `apps/si
 GET    /_sim/api/calls          newest first (model, mode, tokens, status)
 GET    /_sim/api/calls/{id}     request and reply
 DELETE /_sim/api/calls          reset
-GET|PUT /_sim/api/settings      {"forcedError": 0|4xx|5xx, "seed": ""|"random"|"<v>", "nextJson": {...}, "retiredModels": [...]}
+GET|PUT /_sim/api/settings      {"forcedError": 0|4xx|5xx, "seed": ""|"random"|"<v>", "nextJson": {...}, "retiredModels": [...], "systemOneRefuse": 0.93}
 ```
 
 ## Seed, tests and load

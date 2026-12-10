@@ -6,13 +6,13 @@
 
 import { useInPlaceDrawer } from "@langwatch/browser-host/drawer";
 import { Box, Text, VStack } from "@langwatch/design-system/primitives";
+import { useFloatingLangyAtOpen } from "@langwatch/langy-client";
 import { useState } from "react";
 
 import type { DashboardWidgetDraft } from "../../../../model/dashboard-widget-draft.ts";
 import { DashboardWidgetEditDrawer } from "../../../dashboard-widget/ui/sections/dashboard-widget-edit-drawer.tsx";
 import { SandboxedChartFrame } from "../../../dashboard-widget/ui/sections/sandboxed-chart-frame.tsx";
 import { useBoardWidgetEditor } from "../../behavior/use-board-widget-editor.ts";
-import { useFloatingLangyAtOpen } from "../../langy/behavior/use-floating-langy-at-open.ts";
 import type { WidgetAsk } from "../../langy/model/board-langy.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
 import type { BoardWidget } from "../../model/board-widgets.ts";

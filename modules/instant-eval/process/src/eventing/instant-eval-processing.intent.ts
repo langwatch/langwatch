@@ -180,7 +180,7 @@ export interface InstantEvalDispatchDeps {
   commands: () => InstantEvalOutcomeCommands;
   maxAttempts?: number;
   clock?: () => number;
-  /** Where a late page's billing failures are logged; the module's own logger when absent. */
+  /** Where final-attempt failures are logged; the module's own logger when absent. */
   logger?: Pick<Logger, "error">;
 }
 
@@ -231,7 +231,8 @@ async function recordInstantEvalFailure({
     });
   } catch (error) {
     // Rethrowing would hand the message back to the outbox, which redelivers
-    // the whole intent. The stall wake recovers a run whose failure was lost.
+    // the whole intent. The stall wake covers a run still planning or running;
+    // a terminal run has no wake.
     logger.error(
       { ...context, error: instantEvalErrorText(error) },
       "Instant Eval run failure could not be recorded",
@@ -271,17 +272,22 @@ async function recordInstantEvalPageFailure({
   }
 }
 
-/** Rethrows while the outbox will retry; on the last chance, logs and returns. */
+/**
+ * Rethrows while the outbox will retry; on the last chance, logs `finalAttemptMessage` and
+ * returns. A caller that records nothing afterwards passes its own message.
+ */
 function rethrowWhileRetried({
   deps,
   error,
   intentContext,
   context,
+  finalAttemptMessage = "Instant Eval step failed on its final attempt; recording the failure",
 }: {
   deps: InstantEvalDispatchDeps;
   error: unknown;
   intentContext: IntentContext;
   context: Record<string, unknown>;
+  finalAttemptMessage?: string;
 }): void {
   const maxAttempts = deps.maxAttempts ?? INSTANT_EVAL_MAX_ATTEMPTS;
   // An error the outbox will not retry retires the message now: the last chance to record it.
@@ -298,9 +304,9 @@ function rethrowWhileRetried({
     );
     throw error;
   }
-  logger.error(
+  (deps.logger ?? logger).error(
     { ...context, error: instantEvalErrorText(error) },
-    "Instant Eval step failed on its final attempt; recording the failure",
+    finalAttemptMessage,
   );
 }
 
@@ -481,10 +487,15 @@ export function createInstantEvalFinishHandler(
         priceUsd: spend.priceUsd,
       });
     } catch (error) {
-      logger.error(
-        { ...context, error: instantEvalErrorText(error) },
-        "Instant Eval run outcome could not be recorded",
-      );
+      // Retrying is safe: the spend row and the FINISHED event are keyed per run.
+      rethrowWhileRetried({
+        deps,
+        error,
+        intentContext,
+        context,
+        finalAttemptMessage:
+          "Instant Eval run outcome was not recorded on its final attempt; the run may stay RUNNING",
+      });
     }
   };
 }

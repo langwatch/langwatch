@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import type { AuthApi } from "@langwatch/auth-contract";
 import {
   type DataPrivacyApi,
@@ -9,6 +7,7 @@ import type { DataRetentionApi, ResolvedRetention } from "@langwatch/data-retent
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { pMapLimited } from "@langwatch/eventing";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { OpsApi, OpsServingProcess, OpsUpgradeStep } from "@langwatch/ops-contract";
@@ -23,6 +22,7 @@ import { type Instant, Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
+  otherKeyOf,
   pageOf,
   PROJECT_READS_IN_FLIGHT,
   rangeOf,
@@ -43,6 +43,7 @@ import { isoText } from "../rules/staff-access.rules.ts";
 import { StaffAccessBugReportReadsService } from "./staff-access-bug-report-reads.service.ts";
 import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
 import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
+import { StaffAccessPiiUsageReadsService } from "./staff-access-pii-usage-reads.service.ts";
 
 type PlatformReadsDeps = Readonly<{
   ops: Pick<
@@ -57,7 +58,10 @@ type PlatformReadsDeps = Readonly<{
   projects: Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">;
   organizations: Pick<
     OrganizationApi,
-    "findBannedEmailDomains" | "findPlusAddressDomains" | "getAllMembers"
+    | "findBannedEmailDomains"
+    | "findPlusAddressDomains"
+    | "getAllMembers"
+    | "findProvisioningSummary"
   >;
   monitors: Pick<MonitorApi, "list">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
@@ -65,7 +69,8 @@ type PlatformReadsDeps = Readonly<{
   dataRetention: Pick<DataRetentionApi, "getResolvedForProject" | "getRetroactiveMutationProgress">;
   traces: Pick<TraceApi, "countIngestionByProject">;
   evaluations: Pick<EvaluationApi, "countEvaluatorUsageByType" | "countEvaluatorRunsByProject">;
-  dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes">;
+  dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes" | "findPiiRedactionUsage">;
+  gateway: Pick<GatewayApi, "findPiiRedactionSpendDays">;
   /** `signups.recent` answers with the lease's own guard (ADR-219, decision 9). */
   lease: Pick<StaffAccessLeaseService, "recentSignups">;
 }>;
@@ -85,6 +90,7 @@ export class StaffAccessPlatformFunctionReadsService {
     private readonly evaluatorProjects: StaffAccessEvaluatorProjectReadsService,
     private readonly bugReportReads: StaffAccessBugReportReadsService,
   ) {
+    const piiUsageReads = StaffAccessPiiUsageReadsService.create(deps);
     this.reads = {
       "releases.state": (call) => this.releasesState(call),
       "upgrade.step_failures": (call) => this.stepFailures(call),
@@ -92,6 +98,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "evaluators.platform_usage": (call) => this.evaluatorUsage(call),
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
+      "pii.usage_by_org": (call) => piiUsageReads.usageByOrg(call),
       "platform.bug_reports": (call) => this.bugReportReads.bugReports(call),
       "signup.banned_domains": (call) => this.bannedDomains(call),
       "signup.plus_address_domains": (call) => this.plusAddressDomains(call),
@@ -420,7 +427,7 @@ function evaluatorTypeOf(value: string): string {
 function evaluatorUsageKeyOf(value: string): string {
   const type = evaluatorTypeOf(value);
   if (type !== "other") return type;
-  return `other:${createHash("sha256").update(value).digest("hex").slice(0, 16)}`;
+  return otherKeyOf(value);
 }
 
 function commitOf(value: string): string {

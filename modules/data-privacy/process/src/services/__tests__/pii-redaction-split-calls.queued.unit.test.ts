@@ -1,12 +1,12 @@
 /**
  * @vitest-environment node
- * A long evaluator text's calls over the split slots (ADR-213): a busy process delays the check
+ * A cut evaluator text's calls over the checks' slots (ADR-213): a busy process delays the check
  * until the caller's deadline, and an open breaker fails it at once.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { ConcurrencyLimiter } from "@langwatch/limiter";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
 import { MODEL_CALL_RULES } from "../../rules/pii-redaction-model.rules.ts";
@@ -29,7 +29,7 @@ const CHECK = {
 /** Lets every pending promise and zero-delay timer run. */
 const flush = () => new Promise<void>((done) => setTimeout(done, 0));
 
-/** Checks over one split slot another task holds (unless `held` is false) until `free`. */
+/** Checks over one slot another task holds (unless `held` is false) until `free`. */
 function busyProcess({
   maxQueued = 100,
   held = true,
@@ -69,11 +69,11 @@ function busyProcess({
     splitCalls: PiiRedactionSplitCallsService.create({
       model,
       breakers,
-      metrics: { modelPressure: () => undefined },
-      slots,
+      metrics: { modelPressure: () => undefined, slotWaitStarted: () => () => undefined },
+      checkSlots: slots,
     }),
   });
-  const plan = planEvaluationText({ text: TEXT });
+  const plan = planEvaluationText({ text: TEXT, splitting: true });
   if (plan.kind !== "split") throw new Error("expected a split plan");
   const { calls } = plan;
   const free = async () => {
@@ -84,7 +84,7 @@ function busyProcess({
   return { check, breakers, calls, sent, free };
 }
 
-describe("given a long evaluator text waiting for split slots", () => {
+describe("given a long evaluator text waiting for a slot", () => {
   let process: ReturnType<typeof busyProcess>;
   let deadline: AbortController;
 
@@ -93,7 +93,7 @@ describe("given a long evaluator text waiting for split slots", () => {
     deadline = new AbortController();
   });
 
-  /** @scenario "A long check waits for a split slot while the process is busy" */
+  /** @scenario "A long check waits for a slot while the process is busy" */
   it("waits while every slot is taken and answers once a slot is freed", async () => {
     const running = process.check(deadline.signal);
     await flush();
@@ -117,12 +117,12 @@ describe("given a long evaluator text waiting for split slots", () => {
 
     expect(outcome).toEqual({ kind: "failed", reason: "timeout", retried: false });
     expect(process.sent).toEqual([]);
-    expect(process.breakers.admit("split")).toEqual({ kind: "call" });
+    expect(process.breakers.admit("check")).toEqual({ kind: "call" });
   });
 
-  /** @scenario "A long check never waits for an open split breaker" */
+  /** @scenario "A cut check never waits for an open breaker" */
   it("fails as breaker_open without waiting for a slot when the breaker is already open", async () => {
-    process.breakers.open("split");
+    process.breakers.open("check");
 
     const outcome = await process.check(deadline.signal);
 
@@ -132,12 +132,12 @@ describe("given a long evaluator text waiting for split slots", () => {
     expect(process.sent).toEqual([]);
   });
 
-  /** @scenario "A long check never waits for an open split breaker" */
+  /** @scenario "A cut check never waits for an open breaker" */
   it("fails as breaker_open while every slot is still taken when the breaker opens", async () => {
     const running = process.check(deadline.signal);
     await flush();
 
-    process.breakers.open("split");
+    process.breakers.open("check");
 
     expect(await running).toEqual({ kind: "failed", reason: "breaker_open", retried: false });
     await process.free();
@@ -145,11 +145,11 @@ describe("given a long evaluator text waiting for split slots", () => {
     expect(process.sent).toEqual([]);
   });
 
-  /** @scenario "A long check never waits for an open split breaker" */
+  /** @scenario "A cut check never waits for an open breaker" */
   it("stops as breaker_open after its first call when other calls open the breaker", async () => {
     process = busyProcess({
       held: false,
-      onSend: (sent) => sent === 1 && process.breakers.open("split"),
+      onSend: (sent) => sent === 1 && process.breakers.open("check"),
     });
     expect(process.calls.length).toBeGreaterThan(1);
 
@@ -165,7 +165,7 @@ describe("given a long evaluator text waiting for split slots", () => {
     process = busyProcess({
       held: false,
       onSend: () => {
-        process.breakers.open("split");
+        process.breakers.open("check");
         throw new DOMException("Request aborted", "AbortError");
       },
     });
@@ -176,33 +176,27 @@ describe("given a long evaluator text waiting for split slots", () => {
     expect(process.sent).toHaveLength(1);
   });
 
-  /** @scenario "A throttled piece of a long check is tried once more at once" */
-  it("sends a throttled piece twice with no wait, then fails as throttled", async () => {
+  /** @scenario "Throttles never open the breakers of checks" */
+  it("gives the probe back when it is throttled, so its next try closes the breaker", async () => {
+    let clock = 0;
     process = busyProcess({
       held: false,
-      onSend: () => {
+      now: () => clock,
+      onSend: (sent) => {
+        if (sent > 1) return;
         const throttled = new Error("Rate exceeded");
         throttled.name = "TooManyRequestsException";
         throw throttled;
       },
     });
-    const timers = vi.spyOn(globalThis, "setTimeout");
+    process.breakers.open("check");
+    clock += MODEL_CALL_RULES.check.coolDownMs;
 
     const outcome = await process.check(deadline.signal);
-    // Only each call's own 60 s cap: no wait of ours.
-    const waits = timers.mock.calls.map(([, ms]) => ms).filter((ms) => ms !== 60_000);
-    timers.mockRestore();
 
-    expect(outcome).toMatchObject({
-      kind: "failed",
-      reason: "throttled",
-      retryOutcome: "throttled",
-    });
-    expect(process.sent.map(({ texts }) => texts)).toEqual([
-      process.sent[0]?.texts,
-      process.sent[0]?.texts,
-    ]);
-    expect(waits).toEqual([]);
+    expect(outcome).toMatchObject({ kind: "answered", retried: true });
+    expect(process.sent[1]?.texts).toEqual(process.sent[0]?.texts);
+    expect(process.breakers.admit("check")).toEqual({ kind: "call" });
   });
 
   /** @scenario "A probe its caller's deadline ends lets the next call try the model at once" */
@@ -214,19 +208,19 @@ describe("given a long evaluator text waiting for split slots", () => {
         request.signal.addEventListener("abort", () => reject(aborted), { once: true });
       });
     process = busyProcess({ held: false, now: () => clock, onSend: cutByDeadline });
-    process.breakers.open("split");
-    clock += MODEL_CALL_RULES.split.coolDownMs;
+    process.breakers.open("check");
+    clock += MODEL_CALL_RULES.check.coolDownMs;
     const running = process.check(deadline.signal);
     await flush();
     expect(process.sent).toHaveLength(1);
-    expect(process.breakers.admit("split")).toBe("refused");
+    expect(process.breakers.admit("check")).toBe("refused");
 
     deadline.abort();
     const outcome = await running;
     await flush();
 
     expect(outcome).toEqual({ kind: "failed", reason: "timeout", retried: false });
-    expect(process.breakers.admit("split")).toMatchObject({ kind: "probe" });
+    expect(process.breakers.admit("check")).toMatchObject({ kind: "probe" });
   });
 
   /** @scenario "A long check refused by a full slot queue fails as busy" */
@@ -239,6 +233,6 @@ describe("given a long evaluator text waiting for split slots", () => {
 
     expect(outcome).toEqual({ kind: "failed", reason: "busy", retried: false });
     expect(process.sent).toEqual([]);
-    expect(process.breakers.admit("split")).toEqual({ kind: "call" });
+    expect(process.breakers.admit("check")).toEqual({ kind: "call" });
   });
 });

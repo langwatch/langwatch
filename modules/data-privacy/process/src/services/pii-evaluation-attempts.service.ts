@@ -6,6 +6,7 @@ import type {
 
 import {
   assertPiiModelFindings,
+  evaluationScopeOf,
   isPiiModelFindings,
 } from "../rules/pii-evaluation-on-model.rules.ts";
 import {
@@ -18,11 +19,10 @@ import {
   singleEvaluationOf,
   type SplitCall,
   splitEvaluationOf,
+  type SplitOutcome,
 } from "../rules/pii-redaction-split.rules.ts";
-import type {
-  PiiRedactionSplitCallsService,
-  SplitOutcome,
-} from "./pii-redaction-split-calls.service.ts";
+import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
+import type { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
 /** One try of a short check: its findings, or why it failed and what that says of the model. */
@@ -40,10 +40,10 @@ type EvaluationAttempt =
       error?: unknown;
     }>;
 
-/** A long check: its findings, or why its calls ended, and whether a piece was sent again. */
+/** A cut check: its findings, or why its calls ended, and whether a piece was sent again. */
 export type SplitEvaluation = Readonly<{ retried: boolean }> &
   (
-    | Extract<EvaluationAttempt, { kind: "answered" }>
+    | (Extract<EvaluationAttempt, { kind: "answered" }> & Readonly<{ held?: number }>)
     | Readonly<{
         kind: "failed";
         reason: PiiEvaluationFailure;
@@ -54,19 +54,21 @@ export type SplitEvaluation = Readonly<{ retried: boolean }> &
 
 /**
  * An evaluator or guardrail check's calls on the PII model (ADR-213): one try of a short text,
- * or every call of a long one.
+ * or every call of a cut one.
  */
 export class PiiEvaluationAttemptsService {
   static create(input: {
     model: PresidioRedactionService;
     splitCalls: PiiRedactionSplitCallsService;
+    pieceAnswers?: PiiPieceAnswersService | undefined;
   }): PiiEvaluationAttemptsService {
-    return new PiiEvaluationAttemptsService(input.model, input.splitCalls);
+    return new PiiEvaluationAttemptsService(input.model, input.splitCalls, input.pieceAnswers);
   }
 
   private constructor(
     private readonly model: PresidioRedactionService,
     private readonly splitCalls: PiiRedactionSplitCallsService,
+    private readonly pieceAnswers: PiiPieceAnswersService | undefined,
   ) {}
 
   /** One try of a single-call check; a call the caller's deadline cuts blames nothing. */
@@ -89,6 +91,10 @@ export class PiiEvaluationAttemptsService {
       // An answer the caller no longer waits for is not billed, but it shows the model is up.
       if (deadline.aborted) return { kind: "failed", reason: "timeout", verdict: "late" };
       assertPiiModelFindings(answer.findings);
+      void this.pieceAnswers?.remember({
+        scope: evaluationScopeOf(input),
+        answered: [{ text: input.text, answer }],
+      });
       return {
         kind: "answered",
         ...singleEvaluationOf({ text: input.text, answer }),
@@ -103,8 +109,9 @@ export class PiiEvaluationAttemptsService {
   }
 
   /**
-   * A long check's calls, each waiting for a split slot until the caller's deadline and retried
-   * once by itself. It never waits for an open breaker: the caller is waiting (ADR-207).
+   * A cut check's calls, each waiting for a check slot and for room on the model until the caller's
+   * deadline, and retried once by itself. It never waits for an open breaker: the caller is waiting
+   * (ADR-207).
    */
   async split({
     input,
@@ -134,12 +141,19 @@ export class PiiEvaluationAttemptsService {
       text: input.text,
       answers: outcome.answers,
     });
-    const { callDurationsMs, retried } = outcome;
-    return { kind: "answered", findings, anonymized, callDurationsMs, retried };
+    const { callDurationsMs, retried, held } = outcome;
+    return {
+      kind: "answered",
+      findings,
+      anonymized,
+      callDurationsMs,
+      retried,
+      ...(held ? { held } : {}),
+    };
   }
 }
 
-/** A failed long check; its caller's deadline is a timeout, whatever the check was waiting for. */
+/** A failed cut check; its caller's deadline is a timeout, whatever the check was waiting for. */
 function failedSplitEvaluation(
   outcome: Extract<SplitOutcome, { kind: "failed" }>,
 ): SplitEvaluation {
