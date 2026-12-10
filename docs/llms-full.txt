@@ -37546,9 +37546,11 @@ Your Code → Your Evaluation Logic → Score/Pass/Fail → LangWatch
 
 ## Sending Custom Scores
 
+LangWatch reads every evaluation as OpenTelemetry's standard evaluation event, `gen_ai.evaluation.result`, sent on the span it evaluates. Our SDKs send that event for you; any other OpenTelemetry SDK can send it directly, as shown [below](#from-any-opentelemetry-sdk).
+
 ### On a Trace/Span
 
-Attach evaluation results to the current trace or span:
+Attach evaluation results to the current trace or span. The SDK records them as a `gen_ai.evaluation.result` event on the span:
 
 
 ### Python
@@ -37631,7 +37633,7 @@ EOF
 
 ### From Any OpenTelemetry SDK
 
-OpenTelemetry defines a standard event for evaluation results, `gen_ai.evaluation.result` ([semantic conventions v1.38.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/gen-ai/gen-ai-events.md#event-gen_aievaluationresult)). LangWatch shows it as an evaluation on the trace, with no LangWatch SDK and no LangWatch attribute.
+OpenTelemetry defines a standard event for evaluation results, `gen_ai.evaluation.result` ([semantic conventions v1.38.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/gen-ai/gen-ai-events.md#event-gen_aievaluationresult)). LangWatch shows it as an evaluation on the trace, with no LangWatch SDK needed. The convention's attributes are enough; add the `langwatch.evaluation.*` attributes from the second table for a pass or fail, a cost, a status or your own evaluation id.
 
 Send it as a log record on `/api/otel/v1/logs`, or as an event on a span you send to `/api/otel/v1/traces`.
 
@@ -37712,6 +37714,7 @@ with tracer.start_as_current_span("chat gpt-5-mini") as span:
             "gen_ai.evaluation.score.value": 0.85,
             "gen_ai.evaluation.score.label": "relevant",
             "gen_ai.evaluation.explanation": "The answer covers every part of the question.",
+            "langwatch.evaluation.passed": True,
         },
     )
 
@@ -37724,10 +37727,25 @@ tracer_provider.shutdown()
 | `gen_ai.evaluation.score.value` | No | `score` |
 | `gen_ai.evaluation.score.label` | No | `label` |
 | `gen_ai.evaluation.explanation` | No | `details` |
-| `error.type` | No | Marks the evaluation as errored, with this value as the error. Its score and label are ignored |
+| `error.type` | No | Marks the evaluation as errored. Its score, label and pass are ignored |
+| `exception.message` | No | The error message (`error.message` is read too) |
+| `exception.stacktrace` | No | The error's stack trace |
 | `gen_ai.response.id` | No | Kept in the evaluation's inputs |
 
-The convention has no pass or fail, and what a label means depends on the evaluator, so these evaluations have no `passed` value, even when the label is `pass` or `fail`.
+LangWatch's extension carries what the convention has no attribute for:
+
+| LangWatch attribute | Type | In LangWatch |
+|---------------------|------|--------------|
+| `langwatch.evaluation.passed` | boolean | `passed` |
+| `langwatch.evaluation.status` | `processed`, `skipped` or `error` | The status. It wins over `error.type`. Only a processed evaluation keeps its score, label and pass |
+| `langwatch.evaluation.id` | string | The evaluation's id. Sending the same id again updates that evaluation instead of adding one |
+| `langwatch.evaluation.evaluator_id` | string | The evaluator's id. Without it, the id comes from the name |
+| `langwatch.evaluation.is_guardrail` | boolean | Marks the evaluation as a guardrail |
+| `langwatch.evaluation.cost.amount` | number | The evaluation's cost, recorded when the currency is USD |
+| `langwatch.evaluation.cost.currency` | string | The cost's currency, USD when absent |
+| `langwatch.evaluation.type` | string | Your own category for the evaluation, kept on the event |
+
+A label is never read as a pass or fail, even when it is `pass` or `fail`: send `langwatch.evaluation.passed` for that.
 
 <Note>
 The log record must carry the trace id of the trace it evaluates. A record without one is stored as a plain log. The log record itself stays on the trace as well.
@@ -50989,7 +51007,7 @@ Handy when instrumenting manually. These map directly to OpenTelemetry GenAI sem
 #### Evaluations & events
 
 <ParamField path="RecordEvaluation(eval Evaluation)" type="function">
-  Records an evaluation result against the span's trace (e.g. an LLM judge or guardrail score). The same `langwatch.Evaluation` value can be submitted later by trace id via the [API client](#api-client).
+  Records an evaluation result against the span's trace (e.g. an LLM judge or guardrail score) as OpenTelemetry's `gen_ai.evaluation.result` span event on the span. The same `langwatch.Evaluation` value can be submitted later by trace id via the [API client](#api-client).
 </ParamField>
 
 <ParamField path="RecordEvent(event Event), RecordThumbsUp(feedback ...string), RecordThumbsDown(feedback ...string)" type="function">
@@ -54090,7 +54108,7 @@ LangWatch reads OpenTelemetry's standard evaluation event, `gen_ai.evaluation.re
 https://app.langwatch.ai/api/otel/v1/logs
 ```
 
-See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and the attributes it reads.
+Add `langwatch.evaluation.*` attributes for what the convention has no attribute for, such as `langwatch.evaluation.passed` for a pass or fail. See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and every attribute it reads.
 
 ## Environment Variables
 
@@ -58869,7 +58887,7 @@ with langwatch.trace(name="Initial Trace") as current_trace:
 </ParamField>
 
 <ParamField path="add_evaluation" type="Callable">
-  Adds an `Evaluation` object directly to the trace (or a specified span within it).
+  Adds an `Evaluation` object directly to the trace (or a specified span within it), sent as OpenTelemetry's `gen_ai.evaluation.result` span event.
 
   ```python
   from langwatch.domain import Evaluation, EvaluationTimestamps
@@ -69363,7 +69381,7 @@ LangWatch provides a comprehensive set of custom attributes for LLM-specific obs
 | `langwatch.params`            | object        | Parameter data for operations                   | `{ temperature: 0.7 }`         |
 | `langwatch.metrics`           | object        | Custom metrics data                             | `{ response_time: 1250 }`      |
 | `langwatch.timestamps`        | object        | Timing information for events                   | `{ start: 1234567890 }`        |
-| `langwatch.evaluation.custom` | object        | Custom evaluation data                          | `{ score: 0.95 }`              |
+| `langwatch.evaluation.*`      | various       | Evaluation fields the `gen_ai.evaluation.result` event has no attribute for, see [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) | `langwatch.evaluation.passed: true` |
 
 On Claude Code traces, `langwatch.thread.id` does not set the conversation: they are grouped by the Claude Code session, or by `langwatch.session.id` when you set one, and the thread stays on the spans as an attribute you can filter by. See [Headless and CI](/coding-agents/headless-and-ci#keep-a-long-lived-agent-on-one-session).
 
@@ -69443,7 +69461,10 @@ span.set_attribute(AttributeKey.LangWatchPromptHandle, "customer-support-greetin
 | `ATTR_LANGWATCH_SDK_NAME`              | `langwatch.sdk.name`              |
 | `ATTR_LANGWATCH_SDK_LANGUAGE`          | `langwatch.sdk.language`          |
 | `ATTR_LANGWATCH_TIMESTAMPS`            | `langwatch.timestamps`            |
-| `ATTR_LANGWATCH_EVALUATION_CUSTOM`     | `langwatch.evaluation.custom`     |
+| `EVENT_GEN_AI_EVALUATION_RESULT`       | `gen_ai.evaluation.result`        |
+| `ATTR_LANGWATCH_EVALUATION_PASSED`     | `langwatch.evaluation.passed`     |
+| `ATTR_LANGWATCH_EVALUATION_STATUS`     | `langwatch.evaluation.status`     |
+| `ATTR_LANGWATCH_EVALUATION_ID`         | `langwatch.evaluation.id`         |
 | `ATTR_LANGWATCH_PARAMS`                | `langwatch.params`                |
 | `ATTR_LANGWATCH_CUSTOMER_ID`           | `langwatch.customer.id`           |
 | `ATTR_LANGWATCH_THREAD_ID`             | `langwatch.thread.id`             |
@@ -69470,7 +69491,10 @@ span.set_attribute(AttributeKey.LangWatchPromptHandle, "customer-support-greetin
 | `AttributeKey.LangWatchSDKName`               | `langwatch.sdk.name`              |
 | `AttributeKey.LangWatchSDKLanguage`           | `langwatch.sdk.language`          |
 | `AttributeKey.LangWatchTimestamps`            | `langwatch.timestamps`            |
-| `AttributeKey.LangWatchEventEvaluationCustom` | `langwatch.evaluation.custom`     |
+| `AttributeKey.GenAIEvaluationResult`          | `gen_ai.evaluation.result`        |
+| `AttributeKey.LangWatchEvaluationPassed`      | `langwatch.evaluation.passed`     |
+| `AttributeKey.LangWatchEvaluationStatus`      | `langwatch.evaluation.status`     |
+| `AttributeKey.LangWatchEvaluationId`          | `langwatch.evaluation.id`         |
 | `AttributeKey.LangWatchParams`                | `langwatch.params`                |
 | `AttributeKey.LangWatchCustomerId`            | `langwatch.customer.id`           |
 | `AttributeKey.LangWatchThreadId`              | `langwatch.thread.id`             |
