@@ -1267,8 +1267,10 @@ langwatch_nlp:
   # unauthenticated requests, and the install keeps working.
   ## @extra langwatch_nlp.secrets Where the app <-> NLP service credential comes from.
   ## @param langwatch_nlp.secrets.internalSecretKey [string, default: LANGWATCH_NLP_INTERNAL_SECRET] Key of the app Secret holding the shared value the app, the workers and the NLP service authenticate with. Rename it only when you supply the app Secret yourself and it stores the value under another key.
+  ## @param langwatch_nlp.secrets.internalSecretPreviousKey [string, default: ""] Key of the app Secret holding the previous value while the secret rotates. The NLP service accepts both. Empty accepts only the current value.
   secrets:
     internalSecretKey: LANGWATCH_NLP_INTERNAL_SECRET
+    internalSecretPreviousKey: ""
 
   # Ceiling on how long a workflow code block may run inside the sandboxed
   # Python subprocess before nlpgo kills it. Held at or below 710 on purpose:

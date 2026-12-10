@@ -2,6 +2,7 @@ package nlpgo
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -238,6 +239,42 @@ func TestLoadConfig_SurroundingWhitespaceIsTrimmedFromTheSecret(t *testing.T) {
 	}
 	if cfg.InternalSecret != "shared-with-the-app" {
 		t.Errorf("InternalSecret = %q; want the trimmed value", cfg.InternalSecret)
+	}
+}
+
+// @scenario "the engine accepts the current and the previous secret during a rotation"
+func TestNewRouterDeps_CarriesThePreviousSecret(t *testing.T) {
+	previous := strings.Repeat("p", httpapi.MinPreviousSecretLength)
+	t.Setenv("LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS", "  "+previous+"\n")
+
+	cfg, err := LoadConfig(context.Background())
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	got := newRouterDeps(routerDepsInput{App: app.New(), Deps: newTestDeps(t), Cfg: cfg, Version: "test"})
+	if got.InternalSecretPrev != previous {
+		t.Errorf("InternalSecretPrev = %q; want the trimmed value", got.InternalSecretPrev)
+	}
+}
+
+// @scenario "the engine refuses to boot with a previous secret shorter than the minimum length"
+func TestLoadConfig_RefusesShortPreviousSecret(t *testing.T) {
+	const env = "LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS"
+
+	t.Setenv(env, "unset")
+	if _, err := LoadConfig(context.Background()); err == nil || !strings.Contains(err.Error(), env) {
+		t.Fatalf("LoadConfig error = %v, want a refusal naming %s", err, env)
+	}
+
+	for _, blank := range []string{"", "  \n"} {
+		t.Setenv(env, blank)
+		cfg, err := LoadConfig(context.Background())
+		if err != nil {
+			t.Fatalf("LoadConfig(%q): %v", blank, err)
+		}
+		if cfg.InternalSecretPrev != "" {
+			t.Errorf("InternalSecretPrev = %q for input %q; want empty", cfg.InternalSecretPrev, blank)
+		}
 	}
 }
 

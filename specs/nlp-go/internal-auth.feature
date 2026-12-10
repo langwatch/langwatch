@@ -54,6 +54,39 @@ Feature: nlpgo internal authentication — only the LangWatch app may call the e
       When a caller posts to /go/proxy/v1/chat/completions with no secret header
       Then the response status is 401
 
+  Rule: While the secret rotates, the engine also accepts the previous one
+
+    # LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS is read by the engine alone. The app
+    # always sends LANGWATCH_NLP_INTERNAL_SECRET.
+
+    @unit
+    Scenario: the engine accepts the current and the previous secret during a rotation
+      Given the engine is configured with an internal secret and a previous one
+      When a caller posts to /go/studio/execute_sync with either secret
+      Then the request reaches the engine and is executed
+      And a request with any other secret is refused with status 401
+
+    @unit
+    Scenario: an empty previous secret matches nothing
+      Given the engine is configured with an internal secret and no previous one
+      When a caller posts to /go/studio/execute_sync with an empty secret header, or with the retired secret
+      Then the response status is 401
+      And the workflow is not executed
+
+    @unit
+    Scenario: the engine refuses to boot with a previous secret shorter than the minimum length
+      Given the previous secret is set to a placeholder such as "unset"
+      When the engine reads its configuration
+      Then it refuses to start and names LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS
+      And a blank previous secret counts as none
+
+    @unit
+    Scenario: the chart gives the previous secret to the engine only while it is set
+      Given the chart's langwatch_nlp.secrets.internalSecretPreviousKey
+      When it is empty
+      Then no Deployment carries LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS
+      And when it names a key, the NLP Deployment reads the variable from that key of the app Secret
+
   Rule: Health endpoints are never guarded
 
     @unit

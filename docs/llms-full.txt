@@ -79297,6 +79297,7 @@ If your outbound calls leave through a proxy, have the proxy refuse private, loo
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `LANGWATCH_NLP_SERVICE`         | URL of the NLP service. Required                                                                                                                                                                                                                | - (Docker Compose: `http://langwatch_nlp:5561`, Helm: `http://<release>-langwatch-nlp:5561`) |
 | `LANGWATCH_NLP_INTERNAL_SECRET` | Shared credential for the app to NLP service hop. The app sends it on every NLP request and the NLP service refuses requests that do not carry it, so set the same value on both. Unset on the NLP service, it accepts unauthenticated requests | -                                                                                            |
+| `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS` | Read by the NLP service only. A second value it accepts while `LANGWATCH_NLP_INTERNAL_SECRET` rotates, at least 32 characters. Leave it unset outside a rotation | - |
 | `LANGEVALS_ENDPOINT`            | URL of the LangEvals service                                                                                                                                                                                                                    | - (Docker Compose: `http://langevals:5562`, Helm: `http://<release>-langevals:5562`)         |
 | `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | How long an evaluation keeps retrying while LangEvals is unreachable or starting before it is recorded as an error, in minutes (at most 120) | `120` |
 | `OTLP_TRACES_MAX_BODY_BYTES` | Largest OTLP trace export accepted at `/api/otel/v1/traces`, in bytes, checked on the wire and again after decompression. The default fits about an hour of compressed call audio sent inline. Each request is held in memory while it is read, so size the app's memory for a few of these at once. A proxy in front of the app needs a body limit at least this large; the Helm chart sets 64m on an nginx Ingress | `67108864` (64 MiB) |
@@ -79305,6 +79306,23 @@ If your outbound calls leave through a proxy, have the proxy refuse private, loo
 
 - **Docker Compose**: the app, the workers and `langwatch_nlp` all read `.env`, so one line covers every container. Generate a value with `openssl rand -hex 32`. The NLP service is not published on a host port, so only the compose network reaches it.
 - **Helm chart**: the chart generates the value into the app Secret and points the app, the workers and the NLP Deployment at the same key, so a default install needs no change. If you supply the app Secret yourself, add a `LANGWATCH_NLP_INTERNAL_SECRET` key to it (or rename the key with `langwatch_nlp.secrets.internalSecretKey`) and roll the three Deployments.
+
+### Rotate the NLP secret
+
+Before you start, every NLP service container must run a version that reads `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS`. An older version ignores it and refuses the new value in step 2. The old and the new value must each have at least 32 characters, because the NLP service does not start with a shorter previous value.
+
+Then do these steps. Wait for the rollouts to end after each one.
+
+1. Set `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS` to the new value and roll the NLP service. It now accepts both values.
+2. Swap the two values in one change: `LANGWATCH_NLP_INTERNAL_SECRET` gets the new value and `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS` the old one. Roll the app, the workers and the NLP service.
+3. Remove `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS` and roll the NLP service. It now refuses the old value.
+
+How to roll depends on the deployment:
+
+- **Docker Compose**: change `.env` and run `docker compose up -d`. It recreates the containers with the new values. `docker compose restart` keeps the old ones.
+- **Helm chart**: for step 1, add the second value to the app Secret under its own key, set `langwatch_nlp.secrets.internalSecretPreviousKey` to that key and run `helm upgrade`. For step 2, change both keys in one Secret update and run `kubectl rollout restart` on the three Deployments, because pods read a Secret only at start. For step 3, clear `internalSecretPreviousKey` and run `helm upgrade`, then delete the key from the Secret. A pod that still names a deleted key does not start.
+
+If the current value has fewer than 32 characters, you cannot use it as the previous value. Skip these steps: set the new value as `LANGWATCH_NLP_INTERNAL_SECRET` and roll the app, the workers and the NLP service together. The NLP service refuses some requests until the rollouts end, so do it at a quiet time.
 
 ## Object Storage (S3)
 
@@ -79626,6 +79644,7 @@ When using the Helm chart, configuration is set in `values.yaml` rather than env
 | `redis.external.connectionString.value` | `REDIS_URL` |
 | `workers.enabled` | Not an environment variable. It toggles whether the separate workers Deployment is created at all. There is no in-process worker mode to fall back to. |
 | `langwatch_nlp.secrets.internalSecretKey` | Key of the app Secret the app, the workers and the NLP service read `LANGWATCH_NLP_INTERNAL_SECRET` from |
+| `langwatch_nlp.secrets.internalSecretPreviousKey` | Key of the app Secret the NLP service reads `LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS` from. Empty (the default) sets no variable |
 
 <Tip>
 For production, use `secretKeyRef` instead of inline values. This references a Kubernetes Secret:

@@ -20,6 +20,10 @@ import (
 // caller's own SDK.
 const InternalSecretHeader = "X-LangWatch-NLP-Secret"
 
+// MinPreviousSecretLength is the shortest previous secret accepted; a shorter
+// one is a placeholder such as "unset", never a real secret.
+const MinPreviousSecretLength = 32
+
 // RequireInternalSecret guards the /go/* surface behind the secret shared with
 // the LangWatch app.
 //
@@ -33,15 +37,22 @@ const InternalSecretHeader = "X-LangWatch-NLP-Secret"
 // value its operator was never asked for. Serve logs that state once at
 // startup, and the Helm chart and docker compose provision the secret so new
 // and upgraded installs are guarded without the operator doing anything.
-func RequireInternalSecret(secret string) func(http.Handler) http.Handler {
+//
+// previous (LANGWATCH_NLP_INTERNAL_SECRET_PREVIOUS) is accepted beside secret
+// during a rotation, so app pods on either value keep working. Empty, or
+// shorter than MinPreviousSecretLength, accepts secret alone.
+func RequireInternalSecret(secret, previous string) func(http.Handler) http.Handler {
 	if secret == "" {
 		return func(next http.Handler) http.Handler { return next }
 	}
-	expected := []byte(secret)
+	accepted := [][]byte{[]byte(secret)}
+	if len(previous) >= MinPreviousSecretLength {
+		accepted = append(accepted, []byte(previous))
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			presented := []byte(r.Header.Get(InternalSecretHeader))
-			if subtle.ConstantTimeCompare(presented, expected) != 1 {
+			if !matchesAny(presented, accepted) {
 				// The telemetry middleware already stamps method and path
 				// on every line, so this one only adds what it knows:
 				// whether the caller sent the header at all. That is the
@@ -61,4 +72,14 @@ func RequireInternalSecret(secret string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// matchesAny compares against every accepted secret, so the timing does not
+// tell which one matched.
+func matchesAny(presented []byte, accepted [][]byte) bool {
+	matched := 0
+	for _, secret := range accepted {
+		matched |= subtle.ConstantTimeCompare(presented, secret)
+	}
+	return matched == 1
 }

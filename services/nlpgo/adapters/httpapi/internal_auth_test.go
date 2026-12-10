@@ -39,12 +39,17 @@ func (c *countingExecutor) ExecuteStream(context.Context, app.WorkflowRequest, a
 }
 
 func newGuardedRouter(secret string) (http.Handler, *countingExecutor) {
+	return newRotatingRouter(secret, "")
+}
+
+func newRotatingRouter(secret, previous string) (http.Handler, *countingExecutor) {
 	exec := &countingExecutor{}
 	return NewRouter(RouterDeps{
-		App:            app.New(app.WithWorkflowExecutor(exec)),
-		Health:         health.New("test"),
-		Version:        "test",
-		InternalSecret: secret,
+		App:                app.New(app.WithWorkflowExecutor(exec)),
+		Health:             health.New("test"),
+		Version:            "test",
+		InternalSecret:     secret,
+		InternalSecretPrev: previous,
 	}), exec
 }
 
@@ -104,6 +109,51 @@ func TestRequireInternalSecret_ServesRequestCarryingTheSecret(t *testing.T) {
 	}
 	if exec.calls != 1 {
 		t.Errorf("the workflow executed %d time(s); want exactly 1", exec.calls)
+	}
+}
+
+var (
+	currentSecret  = strings.Repeat("c", MinPreviousSecretLength)
+	previousSecret = strings.Repeat("p", MinPreviousSecretLength)
+)
+
+// @scenario "the engine accepts the current and the previous secret during a rotation"
+func TestRequireInternalSecret_AcceptsCurrentAndPreviousDuringRotation(t *testing.T) {
+	router, exec := newRotatingRouter(currentSecret, previousSecret)
+
+	for i, secret := range []string{currentSecret, previousSecret} {
+		if rec := postExecuteSync(t, router, InternalSecretHeader, secret); rec.Code != http.StatusOK {
+			t.Errorf("secret %d: status = %d; want 200, body: %q", i, rec.Code, rec.Body.String())
+		}
+		if exec.calls != i+1 {
+			t.Errorf("secret %d: the workflow executed %d time(s); want %d", i, exec.calls, i+1)
+		}
+	}
+
+	for _, other := range []string{"", strings.Repeat("o", MinPreviousSecretLength), currentSecret + previousSecret} {
+		if rec := postExecuteSync(t, router, InternalSecretHeader, other); rec.Code != http.StatusUnauthorized {
+			t.Errorf("secret %q: status = %d; want 401", other, rec.Code)
+		}
+	}
+	if exec.calls != 2 {
+		t.Errorf("the workflow executed %d time(s); a refused request must not reach the engine", exec.calls)
+	}
+}
+
+// @scenario "an empty previous secret matches nothing"
+func TestRequireInternalSecret_EmptyPreviousMatchesNothing(t *testing.T) {
+	// "unset" is what a deployment stores where it cannot store an empty value.
+	for _, previous := range []string{"", "unset"} {
+		router, exec := newRotatingRouter(currentSecret, previous)
+
+		for _, presented := range []string{"", previous, previousSecret} {
+			if rec := postExecuteSync(t, router, InternalSecretHeader, presented); rec.Code != http.StatusUnauthorized {
+				t.Errorf("previous %q, presented %q: status = %d; want 401", previous, presented, rec.Code)
+			}
+		}
+		if exec.calls != 0 {
+			t.Errorf("previous %q: the workflow executed %d time(s); want none", previous, exec.calls)
+		}
 	}
 }
 

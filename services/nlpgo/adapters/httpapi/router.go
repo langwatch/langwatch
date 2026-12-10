@@ -53,6 +53,9 @@ type RouterDeps struct {
 	// open, which is what lets an install configured before this variable
 	// existed keep serving; see RequireInternalSecret.
 	InternalSecret string
+	// InternalSecretPrev is also accepted while InternalSecret rotates. Empty
+	// accepts InternalSecret alone.
+	InternalSecretPrev string
 	// OTel is the OpenTelemetry provider whose `ForceFlush` is called
 	// after each /go/studio/* request, so spans for the just-finished
 	// workflow ship to the collector before the Lambda runtime freezes
@@ -87,7 +90,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// healthcheck call them, and they report liveness only. Everything the
 	// app actually drives lives under /go and is guarded.
 	r.Route("/go", func(g chi.Router) {
-		g.Use(RequireInternalSecret(deps.InternalSecret))
+		g.Use(RequireInternalSecret(deps.InternalSecret, deps.InternalSecretPrev))
 		g.Get("/version", versionHandler(deps.Version))
 		g.Route("/studio", func(s chi.Router) {
 			if deps.OTel != nil {

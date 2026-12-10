@@ -115,6 +115,7 @@ func newRouterDeps(in routerDepsInput) httpapi.RouterDeps {
 		Version:             in.Version,
 		MaxRequestBodyBytes: in.Cfg.Server.MaxRequestBodyBytes,
 		InternalSecret:      in.Cfg.InternalSecret,
+		InternalSecretPrev:  in.Cfg.InternalSecretPrev,
 		PlaygroundProxy:     in.Playground.Proxy,
 		ModelCatalog:        in.Playground.ModelCatalog,
 		OTel:                in.Deps.OTel,
