@@ -98,6 +98,13 @@ Feature: A suite run that caps how many runs are in flight at once
     And it closes as cancelled, so the suite run counts it and its slot frees
 
   @unit
+  Scenario: A run delivered just as its suite run is stopped is refused, not started
+    Given a suite run with a max parallel runs that was stopped
+    When one of its runs is delivered after the stop, before the suite run's state shows it
+    Then the scenario owner refuses to queue it, from the stop it recorded first
+    And the suite run closes it as cancelled, so it counts and its slot frees
+
+  @unit
   Scenario: A capped suite run lists the runs it has not queued yet
     Given a suite run with a max of 1 over 4 runs
     When it starts

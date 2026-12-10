@@ -1,7 +1,11 @@
 import { LimitExceededError } from "@langwatch/enterprise-licensing-contract";
 import { type IntentContext, isOutboxRetryRefused } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
-import { type ScenarioApi, ScenarioRunStatus } from "@langwatch/scenario-contract";
+import {
+  type ScenarioApi,
+  ScenarioBatchStoppedError,
+  ScenarioRunStatus,
+} from "@langwatch/scenario-contract";
 import type { SuiteRunHeldBackRun, SuiteRunQueuedRun } from "@langwatch/suite-contract";
 import { nowInstant } from "@langwatch/time";
 
@@ -71,6 +75,16 @@ export class SuiteRunMaxParallelService {
         scenarioVersion: run.scenarioVersion,
       });
     } catch (error) {
+      // The stop reached the scenario owner first: the run never queued, so it closes cancelled.
+      if (error instanceof ScenarioBatchStoppedError) {
+        await this.closeRun({
+          tenantId: run.projectId,
+          batchRunId: run.batchRunId,
+          scenarioRunId: run.scenarioRunId,
+          scenarioId: run.scenarioId,
+        });
+        return;
+      }
       const refusedByCap = error instanceof LimitExceededError;
       const final = context.attempt >= SUITE_RUN_QUEUE_ATTEMPTS || isOutboxRetryRefused(error);
       if (!refusedByCap && !final) throw error;

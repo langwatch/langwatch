@@ -23,6 +23,23 @@ export class ScenarioGenerateRateLimitedError extends HandledError {
   }
 }
 
+/**
+ * A run of a batch already stopped: refused at queueing, so a run sent just as the batch was
+ * stopped never starts. The sender closes it as cancelled.
+ */
+export class ScenarioBatchStoppedError extends HandledError {
+  declare readonly code: "scenario_batch_stopped";
+
+  constructor(input: { batchRunId: string; scenarioRunId: string }) {
+    super("scenario_batch_stopped", "The batch run was stopped before this run was queued.", {
+      httpStatus: 409,
+      fault: "customer",
+      meta: { batchRunId: input.batchRunId, scenarioRunId: input.scenarioRunId },
+    });
+    this.name = "ScenarioBatchStoppedError";
+  }
+}
+
 export class ScenarioNotFoundError extends HandledError {
   declare readonly code: "scenario_not_found";
 

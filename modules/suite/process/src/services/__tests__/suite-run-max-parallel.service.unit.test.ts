@@ -3,7 +3,11 @@
  * next one goes. Spec: modules/suite/specs/suite-run-max-parallel.feature
  */
 import { LimitExceededError } from "@langwatch/enterprise-licensing-contract";
-import type { QueueSimulationRunInput, ScenarioApi } from "@langwatch/scenario-contract";
+import {
+  type QueueSimulationRunInput,
+  type ScenarioApi,
+  ScenarioBatchStoppedError,
+} from "@langwatch/scenario-contract";
 import type {
   CompleteSuiteRunItemCommandData,
   SuiteRunHeldBackRun,
@@ -106,6 +110,26 @@ describe("SuiteRunMaxParallelService", () => {
         }),
       ]);
       expect(closed).toEqual([]);
+    });
+  });
+
+  describe("when the scenario owner refuses a run because its batch was stopped", () => {
+    /** @scenario "A run delivered just as its suite run is stopped is refused, not started" */
+    it("closes it as cancelled at once, not as an error and with no retry", async () => {
+      const { service, queued, closed } = harness(async (input) => {
+        throw new ScenarioBatchStoppedError(input);
+      });
+
+      await service.queueRun(RUN, { attempt: 1 });
+
+      expect(queued).toEqual([]);
+      expect(closed).toEqual([
+        expect.objectContaining({
+          scenarioRunId: "run_a",
+          status: "CANCELLED",
+          notQueued: true,
+        }),
+      ]);
     });
   });
 

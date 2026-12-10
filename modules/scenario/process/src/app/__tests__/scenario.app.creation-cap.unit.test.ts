@@ -11,7 +11,11 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ResourceOwnership } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
-import { scenarioCreateInputSchema, scenarioRestCreateSchema } from "@langwatch/scenario-contract";
+import {
+  ScenarioBatchStoppedError,
+  scenarioCreateInputSchema,
+  scenarioRestCreateSchema,
+} from "@langwatch/scenario-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
@@ -382,6 +386,39 @@ describe("ScenarioModule on the cloud Free scenario run cap", () => {
           scenarioVersion: undefined,
         }),
       ).rejects.toMatchObject({ code: "agent_not_found" });
+      expect(runCap).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("ScenarioModule when a batch run is stopped", () => {
+  describe("given a run delivered after the stop, before any run fold shows it", () => {
+    /** @scenario "A run delivered just as its suite run is stopped is refused, not started" */
+    it("refuses to queue it, taking nothing from the run cap", async () => {
+      const runCap = vi.fn(async () => {});
+      const { app } = await organizationAtTheScenarioCap({ runCap });
+
+      await app.cancelBatchRun({
+        projectId: "project-1",
+        scenarioSetId: "set-1",
+        batchRunId: "batch-1",
+      });
+
+      await expect(
+        app.queueSimulationRun({
+          projectId: "project-1",
+          scenarioId: "scenario-0",
+          scenarioRunId: "scenariorun-3",
+          batchRunId: "batch-1",
+          setId: "set-1",
+          name: "Scenario 0",
+          target: { type: "http", referenceId: "agent-1" },
+          parameters: {},
+          secretParameters: {},
+          note: undefined,
+          scenarioVersion: undefined,
+        }),
+      ).rejects.toBeInstanceOf(ScenarioBatchStoppedError);
       expect(runCap).not.toHaveBeenCalled();
     });
   });
