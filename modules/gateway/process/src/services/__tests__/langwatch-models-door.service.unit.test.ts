@@ -378,12 +378,11 @@ describe("the LangWatch models door", () => {
     });
   });
 
-  describe("when the same System One call arrives twice with one idempotency key", () => {
-    /** @scenario "Every System One call runs and is charged once, whatever its Idempotency-Key" */
+  describe("when the same System One call arrives twice", () => {
+    /** @scenario "The same System One call sent twice without an Idempotency-Key runs and is charged twice" */
     it("asks the judge both times with a fresh request key each, so two priced facts are recorded", async () => {
       const { judge, call } = doorOver();
       const raw = envelope({
-        idempotencyKey: "idem-1",
         payload: systemOne("langwatch/instant-preview"),
       });
 
@@ -396,7 +395,6 @@ describe("the LangWatch models door", () => {
       expect(secondKey).not.toBe(firstKey);
       expect(judge.facts).toHaveLength(2);
       expect(firstKey).toMatch(/^langwatch-models:systemone:project-1:/);
-      expect(firstKey).not.toContain("idem-1");
     });
   });
 
@@ -505,12 +503,11 @@ describe("the LangWatch models door", () => {
     });
   });
 
-  describe("when the same PII redact call arrives twice with one idempotency key", () => {
-    /** @scenario "Every PII call runs and is charged once, whatever its Idempotency-Key" */
+  describe("when the same PII redact call arrives twice", () => {
+    /** @scenario "The same PII call sent twice without an Idempotency-Key runs and is charged twice" */
     it("redacts both times with a fresh request key each, so two priced facts are recorded", async () => {
       const { pii, call } = doorOver();
       const raw = envelope({
-        idempotencyKey: "idem-redact",
         payload: { text: "Mail jane@example.com" },
       });
 
@@ -526,7 +523,6 @@ describe("the LangWatch models door", () => {
         expect.objectContaining({ projectId: "project-1", organizationId: "org-1" }),
       ]);
       expect(firstKey).toMatch(/^langwatch-models:pii-redact:project-1:/);
-      expect(firstKey).not.toContain("idem-redact");
     });
   });
 
@@ -544,12 +540,11 @@ describe("the LangWatch models door", () => {
     });
   });
 
-  describe("when the same PII detect call arrives twice with one idempotency key", () => {
-    // supports: "Every PII call runs and is charged once, whatever its Idempotency-Key"
+  describe("when the same PII detect call arrives twice", () => {
+    // supports: "The same PII call sent twice without an Idempotency-Key runs and is charged twice"
     it("detects both times with a fresh request key each, so two priced facts are recorded", async () => {
       const { pii, call } = doorOver();
       const raw = envelope({
-        idempotencyKey: "idem-detect",
         payload: { text: "Call Jane on +31 6 1234 5678" },
       });
 

@@ -66,12 +66,21 @@ func errOperationUnsupported(ctx context.Context, model string) error {
 
 // refuseHostedModelsCall answers what the gateway itself knows about a
 // LangWatch models call before it reaches the door: only a LangWatch key may
-// make one, System One does not stream, and it names a model the key holds.
+// make one, it carries no Idempotency-Key (replay has no stored answer yet, so
+// a retry would run and charge again), System One does not stream, and it
+// names a model the key holds.
 func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call HostedCall) error {
 	if !bundle.LangWatchModelsOnly {
 		return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
 			"message": "LangWatch models are called with a LangWatch API key, not a virtual key",
 			"fault":   "customer",
+		})
+	}
+	if call.IdempotencyKey != "" {
+		return herr.New(ctx, domain.ErrOperationUnsupported, herr.M{
+			"message": "Idempotency-Key is not supported on LangWatch models yet: every call runs and is " +
+				"charged on its own; send the call without it",
+			"fault": "customer",
 		})
 	}
 	if call.Operation != domain.HostedModelsSystemOne {
