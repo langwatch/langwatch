@@ -31,7 +31,7 @@ import type {
 import type { VoicePublicUrl } from "../features/voice/services/voice-public-url.service.ts";
 import { resolveChildTlsEnv } from "../rules/child-tls-env.rules.ts";
 import type { ExecutionJobData } from "../services/scenario-execution-pool.service.ts";
-import { getJudgeTraceReply } from "./judge-trace-handoff.channels.ts";
+import { getJudgeTraceReply, JudgeTraceReadBudget } from "./judge-trace-handoff.channels.ts";
 import type {
   ScenarioChildChannel,
   ScenarioChildJudgeTraceRun,
@@ -227,8 +227,9 @@ function answerJudgeTraceRequests({
 }): void {
   const onError = (error: unknown) =>
     log("warn", "Judge trace request failed", { error: String(error) });
+  const budget = JudgeTraceReadBudget.create();
   child.on("message", (message: unknown) => {
-    void getJudgeTraceReply({ message, run, onError }).then((result) => {
+    void getJudgeTraceReply({ message, run, budget, onError }).then((result) => {
       if (result.kind === "ignored") return;
       child.send?.(result.reply, (error) => {
         if (error) onError(error);

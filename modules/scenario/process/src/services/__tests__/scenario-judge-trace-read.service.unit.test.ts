@@ -48,6 +48,10 @@ class FakeTraceReads implements ScenarioJudgeTraceReads {
   readonly reads: { projectId: string; traceId: string; protections: unknown }[] = [];
   readonly protectionsAsked: string[] = [];
   readonly calls: string[] = [];
+  /** Trace ids with a summary row but no stored spans yet. */
+  readonly summaryOnly = new Set<string>();
+  /** Trace ids whose stored spans have no summary row yet. */
+  readonly summaryMissing = new Set<string>();
   adminView: Protections = ADMIN_VIEW;
 
   constructor(
@@ -62,8 +66,11 @@ class FakeTraceReads implements ScenarioJudgeTraceReads {
     projectId,
     traceIds,
   }) =>
-    traceIds.filter((traceId) =>
-      this.stored.some((row) => row.projectId === projectId && row.span.trace_id === traceId),
+    traceIds.filter(
+      (traceId) =>
+        this.summaryOnly.has(traceId) ||
+        (!this.summaryMissing.has(traceId) &&
+          this.stored.some((row) => row.projectId === projectId && row.span.trace_id === traceId)),
     );
 
   resolveAdminProtections: ScenarioJudgeTraceReads["resolveAdminProtections"] = async ({
@@ -198,6 +205,8 @@ describe("ScenarioJudgeTraceReadService", () => {
       const stored: { projectId: string; span: Span }[] = [];
       const traces = new FakeTraceReads(stored, [], 3);
       const run = await pinnedRun(traces);
+      // The pin's freshness check counts too; only the read's own calls matter here.
+      traces.calls.length = 0;
       stored.push(...spansOfRunTrace(5));
 
       await expect(run.read(RUN_TRACE)).resolves.toEqual({ status: 413 });
@@ -258,6 +267,33 @@ describe("ScenarioJudgeTraceReadService", () => {
       await expect(run.read(OTHER_TRACE)).resolves.toEqual({ status: 403 });
       await expect(run.pin(RUN_TRACE)).resolves.toMatchObject({ ok: false });
       expect(traces.reads).toEqual([]);
+    });
+  });
+
+  describe("given a trace id known to only one of the summary and span stores", () => {
+    /** @scenario "A pin is refused when either a summary or stored spans exist for the id" */
+    it.each([
+      {
+        name: "only a summary row",
+        traces: () => {
+          const traces = new FakeTraceReads([]);
+          traces.summaryOnly.add(RUN_TRACE);
+          return traces;
+        },
+      },
+      {
+        name: "only stored spans",
+        traces: () => {
+          const traces = new FakeTraceReads(spansOfRunTrace(1));
+          traces.summaryMissing.add(RUN_TRACE);
+          return traces;
+        },
+      },
+    ])("refuses the pin when $name exists", async ({ traces }) => {
+      const run = ScenarioJudgeTraceReadService.create({ traces: traces(), projectId: PROJECT });
+
+      await expect(run.pin(RUN_TRACE)).resolves.toMatchObject({ ok: false });
+      await expect(run.read(RUN_TRACE)).resolves.toEqual({ status: 403 });
     });
   });
 

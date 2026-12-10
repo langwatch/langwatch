@@ -70,6 +70,15 @@ export const judgeTraceReadMessageSchema: JudgeTraceReadMessageSchema =
   judgeTraceReadMessageSchemaDefinition;
 export type JudgeTraceReadMessage = z.infer<typeof judgeTraceReadMessageSchema>;
 
+/** Reads one run child may have waiting on the worker; the judge polls one at a time. */
+export const JUDGE_TRACE_MAX_READS_IN_FLIGHT = 2;
+
+/**
+ * Reads one run child may make in all. The judge polls about once a second for up to a minute
+ * per verdict, so this leaves room for several full waits and no more.
+ */
+export const JUDGE_TRACE_MAX_READS_PER_RUN = 300;
+
 /** The most spans one read answers: the trace store's per-trace cap, past which it truncates. */
 export const JUDGE_TRACE_MAX_SPANS = 10_000;
 

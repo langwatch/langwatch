@@ -39,8 +39,8 @@ export function routeJudgeTraceRequest({
   method: string;
   langwatchEndpoint: string;
 }): JudgeTraceRoute {
-  if (!url.startsWith(`${JUDGE_TRACE_ORIGIN}/`)) return { kind: "untouched" };
-  const parsed = new URL(url);
+  const parsed = URL.canParse(url) ? new URL(url) : undefined;
+  if (parsed?.origin !== JUDGE_TRACE_ORIGIN) return { kind: "untouched" };
   const traceId = TRACE_PATH.exec(parsed.pathname)?.[1];
   if (traceId !== undefined) {
     return method === "GET" && isJudgeTraceId(traceId)

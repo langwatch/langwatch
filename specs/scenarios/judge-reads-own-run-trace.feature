@@ -69,6 +69,24 @@ Feature: The scenario judge reads its own run's trace through the worker
     Then the worker counts the trace's spans before the read and answers 413 with no spans
 
   @unit
+  Scenario: A child past its read budget is answered 429
+    Given the run's child already has the most reads in flight, or has spent its reads
+    When the judge reads the run's trace again
+    Then the worker answers 429 without reading the trace
+
+  @unit
+  Scenario: A pin is refused when either a summary or stored spans exist for the id
+    Given the project holds a summary, or stored spans, under the run's trace id
+    When the child pins that trace id
+    Then the worker refuses the pin
+
+  @unit
+  Scenario: Only the exact placeholder origin is rerouted
+    Given a request to a URL that differs from the placeholder origin by port, scheme or host
+    When the judge's fetch handles it
+    Then it is left untouched
+
+  @unit
   Scenario: A read the store cut short of the trace is refused
     Given the store returns fewer of the run's spans than it holds
     When the judge reads the run's trace

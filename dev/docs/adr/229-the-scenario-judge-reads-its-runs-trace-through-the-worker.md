@@ -28,14 +28,16 @@ in PR 10476 and not merged.
    runs on a customer's machine and the Go runner.
 2. **A placeholder endpoint in the child.** The run config's LangWatch endpoint becomes
    `http://judge-trace.invalid`. The child replaces the global `fetch`: `GET /api/trace/{id}` at
-   that origin is sent to the worker, the SDK's three evaluator calls (`GET /api/evaluations/list`,
-   `GET /api/evaluators/{id}`, `POST /api/evaluations/{ref}/evaluate`) go to the real endpoint,
-   and anything else at that origin, `/api/traces/settle-settings` included (the run already
-   carries its wait settings), is answered 404. Every other request is untouched.
+   exactly that parsed origin is sent to the worker, the SDK's three evaluator calls
+   (`GET /api/evaluations/list`, `GET /api/evaluators/{id}` and
+   `POST /api/evaluations/{ref}/evaluate`) go to the real endpoint, and anything else at that
+   origin, `/api/traces/settle-settings` included (the run already carries its wait settings), is
+   answered 404. Every other request is untouched.
 3. **One pinned trace per run.** Before the first call of any agent in the run, the child sends
    the trace id of the active span (the SDK's run root). The worker accepts the first pin only,
    and only while the project holds no trace with that id; a later pin, a pin of an existing id,
-   and a read of any other id are refused. The scenario contract holds the messages.
+   and a read of any other id are refused. A child may have at most 2 reads in flight and 300
+   in all; past either it is answered 429. The scenario contract holds the messages and limits.
 4. **The worker's read.** `ScenarioJudgeTraceReadService` calls
    `TraceApi.readOrderedSpansForTrace` for the pinned id in the run's project, which reads by
    tenant and that one trace id and never follows a link, parent or thread. It answers
@@ -59,9 +61,14 @@ id, and forcing one would need a parent span that does not exist or a replaced i
 provider the SDK builds. So the child pins once, and the worker makes the pin safe on its own
 terms. The id comes from the SDK's in-process span context, before any agent has answered and
 before any span of the trace has ended and been exported. The worker accepts the pin only when
-no trace summary exists yet for that id. Summaries are a projection that lags ingest, so this is
-defence in depth rather than a proof of freshness: only the trusted SDK code in the child pins,
-and the worker answers reads for that one id alone. Nothing reads restricted content by key.
+neither a trace summary nor any stored span exists yet for that id. Both lag ingest, so this is
+defence in depth rather than a proof of freshness. The trust assumption is that only platform
+SDK code runs in the child: it alone pins, and the worker answers reads for that one id alone.
+Nothing reads restricted content by key.
+
+The judge sees with Admin visibility, so its verdict text can quote Admin-only content to
+whoever started the run. That is by design: the run's author already chose what the judge
+weighs, and the verdict is the judge's own reading of the evidence.
 
 The cost is a fail-closed edge: if the existence check fails, or a span of the run lands before
 the pin, the judge reads nothing remote, as it did before platform judging read traces at all.
@@ -71,6 +78,9 @@ the pin, the judge reads nothing remote, as it did before platform judging read 
 - Judges on projects that restrict trace content see the content they judge, with no setting.
 - The run key's `traces:view` stays: the Go runner and SDK runs elsewhere still read with it.
 - A new remote-read path in the child must go through the placeholder, or it reads by key.
+- Follow-up: the child still holds `LANGWATCH_API_KEY` (`apps/scenario-child/src/config.ts`),
+  as it did before this decision, for telemetry and the evaluator calls; narrowing it is separate
+  work.
 
 ## References
 

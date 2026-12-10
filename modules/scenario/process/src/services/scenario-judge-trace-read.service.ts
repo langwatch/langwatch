@@ -83,14 +83,20 @@ export class ScenarioJudgeTraceReadService implements ScenarioChildJudgeTraceRun
     return presence.reduce((total, row) => total + row.spanCount, 0);
   }
 
-  /** A trace id nobody has written under yet: one that already exists is never the run's own. */
+  /**
+   * A trace id nobody has written under yet: one that already exists is never the run's own.
+   * Spans are checked as well as summaries, since a summary can lag its spans.
+   */
   async #isFresh(traceId: string): Promise<boolean> {
     try {
-      const existing = await this.input.traces.findExistingTraceIds({
-        projectId: this.input.projectId,
-        traceIds: [traceId],
-      });
-      return existing.length === 0;
+      const [existing, spanCount] = await Promise.all([
+        this.input.traces.findExistingTraceIds({
+          projectId: this.input.projectId,
+          traceIds: [traceId],
+        }),
+        this.#spanCount(traceId),
+      ]);
+      return existing.length === 0 && spanCount === 0;
     } catch {
       return false;
     }
