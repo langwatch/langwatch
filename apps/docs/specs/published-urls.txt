@@ -953,6 +953,7 @@
 /prompts/template-syntax
 /self-hosting
 /self-hosting/checkup
+/self-hosting/cloud-marketplaces
 /self-hosting/compliance
 /self-hosting/configuration
 /self-hosting/configuration/backups
