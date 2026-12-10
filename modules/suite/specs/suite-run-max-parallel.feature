@@ -188,3 +188,16 @@ Feature: A suite run that caps how many runs are in flight at once
     Then the field says "Enter a whole number from 1 to 100, or leave it empty"
     And the plan is not saved
     But an empty field saves the plan with no limit
+
+  @unit
+  Scenario: A run stopped before anything was judged reads as stopped, not 0%
+    Given a suite run whose every run was cancelled by Stop all
+    When the run's summary and its entry in the runs list are shown
+    Then both read "Stopped" in a neutral colour, with no pass rate
+
+  @unit
+  Scenario: A partly stopped run rates its judged runs only and names the cancelled ones
+    Given a suite run with 1 passed, 1 failed and 2 cancelled runs
+    When the run's summary is shown
+    Then the pass rate is 50%, over the judged runs only
+    And it says 2 were cancelled
