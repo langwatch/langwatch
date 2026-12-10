@@ -166,8 +166,12 @@ The proxy wants the internal secret. The app sends it to langevals as a request
 header, with the proxy's URL in `X-LangWatch-Engine-Proxy`, and only on a
 request that has a proxied call. It never goes in the body: a large body is
 staged in the project's object storage, which can be a customer's bucket.
+The proxy langevals routes through comes from its own configuration:
+`LANGWATCH_NLP_SERVICE` plus `/go/proxy/v1`, the URL the app derives from the
+same setting. A request whose header names any other proxy, or a langevals with
+no NLP service configured, gets no route, so its call is judged like any other.
 langevals adds the secret to a call's extra headers only when that call goes to
-exactly the named proxy (scheme, host, port and path). langevals runs no tenant
+exactly that proxy (scheme, host, port and path). langevals runs no tenant
 code, reads no bindings and chooses no address. A deployment where langevals
 cannot reach the app's NLP service URL fails closed: the call errors, and
 nothing is resolved through DNS.
@@ -282,6 +286,13 @@ app's NLP service URL. The Helm chart runs langevals in the same namespace as
 nlpgo with no network policy between them, so it has one. A deployment that
 runs langevals where it cannot reach nlpgo (a Lambda outside the cluster, for
 example) fails closed for bound calls.
+
+## Rolling back
+
+An application rollback keeps the `PrivateModelEndpoint` and
+`PrivateModelEndpointBinding` tables. Dropping them, the manual rollback the
+migration names, permanently deletes every registered endpoint and hostname
+binding; run it only after Ops confirms the cleanup, as with any table drop.
 
 ## Infra follow-ups
 
