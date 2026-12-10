@@ -11,6 +11,7 @@ import {
 export const RUN_PARAMETER_TYPES = ["string", "number", "boolean"] as const;
 export type RunParameterType = (typeof RUN_PARAMETER_TYPES)[number];
 type RunParameterValue = NonNullable<AgentRunParameterDefinition["options"]>[number];
+type StoredDefault = NonNullable<AgentRunParameterDefinition["defaultValue"]>;
 
 /** One declaration as the user types it: options are comma-separated, values are text. */
 export type RunParameterRow = {
@@ -22,6 +23,8 @@ export type RunParameterRow = {
   description: string;
   /** The options as stored, kept while `options` is unedited so a comma inside one survives. */
   loadedOptions?: { text: string; type: RunParameterType; values: RunParameterValue[] };
+  /** An object or list default as stored, kept while `defaultValue` still shows it unedited. */
+  loadedDefault?: { text: string; value: StoredDefault };
 };
 
 /** The rows, and whether the user edited them: an untouched list is left out of a save. */
@@ -103,15 +106,23 @@ function rowFromEntry(entry: Record<string, unknown>): RunParameterRow {
   const options = Array.isArray(entry.options) ? entry.options.filter(isRunParameterValue) : [];
   const type = typeOf({ declared: entry.type, values: [entry.defaultValue, ...options] });
   const text = options.map(textOf).join(", ");
+  const loadedDefault = objectDefaultOf(entry.defaultValue);
   return {
     name: typeof entry.name === "string" ? entry.name : "",
     type,
     options: text,
     loadedOptions: { text, type, values: options },
-    defaultValue: textOf(entry.defaultValue),
+    ...(loadedDefault ? { loadedDefault } : {}),
+    defaultValue: loadedDefault?.text ?? textOf(entry.defaultValue),
     required: entry.required === true,
     description: typeof entry.description === "string" ? entry.description : "",
   };
+}
+
+/** A stored object or list default with the compact JSON its row shows. */
+function objectDefaultOf(value: unknown): { text: string; value: StoredDefault } | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  return { text: JSON.stringify(value), value: value as StoredDefault };
 }
 
 function isRunParameterValue(value: unknown): value is RunParameterValue {
@@ -130,8 +141,7 @@ function typeOf({ declared, values }: { declared: unknown; values: unknown[] }):
 function definitionFromRow(row: RunParameterRow): AgentRunParameterDefinition {
   const description = row.description.trim();
   const options = optionsFromRow(row);
-  const defaultText = row.defaultValue.trim();
-  const defaultValue = defaultText === "" ? void 0 : valueOf({ text: defaultText, type: row.type });
+  const defaultValue = defaultFromRow(row);
 
   return {
     name: row.name.trim(),
@@ -141,6 +151,14 @@ function definitionFromRow(row: RunParameterRow): AgentRunParameterDefinition {
     ...(defaultValue === void 0 ? {} : { defaultValue }),
     ...(row.required ? { required: true } : {}),
   };
+}
+
+/** The stored object or list while its text is unedited, else the text read as the row's type. */
+function defaultFromRow(row: RunParameterRow): StoredDefault | undefined {
+  if (row.loadedDefault?.text === row.defaultValue) return row.loadedDefault.value;
+  const text = row.defaultValue.trim();
+  if (text === "") return void 0;
+  return valueOf({ text, type: row.type });
 }
 
 function optionsFromRow(row: RunParameterRow): RunParameterValue[] {
@@ -177,7 +195,7 @@ function ownRowError(row: RunParameterRow): string | undefined {
   return void 0;
 }
 
-/** A stored value as the row's text; anything but a scalar reads as empty. */
+/** A stored scalar as the row's text; anything else reads as empty. */
 function textOf(value: unknown): string {
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);

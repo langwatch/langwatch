@@ -12,7 +12,6 @@ import {
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
 import {
-  isJsonParameterValue,
   MAX_SCENARIO_PARAMETER_DEFINITIONS,
   scenarioParameterDefinitionSchema,
 } from "@langwatch/scenario-contract";
@@ -35,8 +34,8 @@ export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterD
 
 /**
  * The run parameters as stored: a connected agent's from its code, as stored, an authored agent's
- * from `runParameters` in its config, read per entry: one this version cannot read (its config
- * holds only scalar defaults), a repeated name or a secret is dropped. Voice declares none.
+ * from `runParameters` in its config, read per entry: one this version cannot read, a repeated
+ * name or a secret is dropped. An object or list default is kept. Voice declares none.
  */
 function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
   if (agent.type === "voice" || !isRecord(agent.config)) return [];
@@ -50,10 +49,8 @@ function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition
   const readable = declared.flatMap((entry: unknown): ConnectedParameterDefinition[] => {
     const parsed = scenarioParameterDefinitionSchema.safeParse(entry);
     if (!parsed.success || parsed.data.secret === true || names.has(parsed.data.name)) return [];
-    const { defaultValue, ...definition } = parsed.data;
-    if (defaultValue !== undefined && isJsonParameterValue(defaultValue)) return [];
-    names.add(definition.name);
-    return [defaultValue === undefined ? definition : { ...definition, defaultValue }];
+    names.add(parsed.data.name);
+    return [parsed.data];
   });
   return readable.slice(0, MAX_SCENARIO_PARAMETER_DEFINITIONS);
 }

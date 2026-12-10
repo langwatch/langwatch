@@ -242,6 +242,33 @@ function pathText(name: string, rest: readonly PropertyKey[]): string {
 }
 
 /**
+ * The stored object or list default when its row still shows it unchanged. A declaration typed
+ * as a scalar may hold one; reading its text back by that type would turn it into a string.
+ */
+function unchangedStoredObject({
+  row,
+  known,
+}: {
+  row: ScenarioParameterRow;
+  known: ScenarioParameterDefinition | undefined;
+}): ScenarioParameterValue | undefined {
+  const stored = known?.defaultValue;
+  if (typeof stored !== "object" || stored === null) return undefined;
+  return row.raw === rowText({ value: stored, type: known?.type }) ? stored : undefined;
+}
+
+function readRowDefault({
+  row,
+  type,
+}: {
+  row: ScenarioParameterRow;
+  type: ScenarioParameterType | undefined;
+}): ScenarioParameterValue | undefined {
+  const read = readRowValue({ raw: row.raw, type });
+  return read.ok ? read.value : undefined;
+}
+
+/**
  * One declaration read off a row. A row carries the name and the default alone; what else the
  * case already said about the name, its description, type and options, stays.
  */
@@ -254,8 +281,7 @@ function declarationOf({
 }): ScenarioParameterDefinition {
   const name = row.name.trim();
   const { description, type, options } = known ?? {};
-  const read = readRowValue({ raw: row.raw, type });
-  const defaultValue = read.ok ? read.value : undefined;
+  const defaultValue = unchangedStoredObject({ row, known }) ?? readRowDefault({ row, type });
   return {
     name,
     ...(description ? { description } : {}),

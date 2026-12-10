@@ -263,7 +263,7 @@ def setup_test_data(case):
     customer = support_app.create_customer(**{**CUSTOMER_DEFAULTS, **case["customer"]})
     try:
         order = support_app.create_order(
-            **{**ORDER_DEFAULTS, "customer_id": customer["id"], **case["order"]}
+            **{**ORDER_DEFAULTS, **case["order"], "customer_id": customer["id"]}
         )
     except Exception:
         support_app.delete_customer(customer["id"])
@@ -295,34 +295,35 @@ def refund_case():
 
 A runnable copy is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and links the order, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
 
-In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same, except that it reads the customer id as `refundCase.customer!.id as string`.
+In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same, except that it reads the customer id as `refundCase.customer!.id`.
 
 ```typescript refund.test.ts
-type Entity = Record<string, unknown>;
+type NewCustomer = Omit<supportApp.Customer, "id">;
+type NewOrder = Omit<supportApp.Order, "id" | "customerId">;
 
 // Anna's world: only the fields this scenario cares about.
-const REFUND_CASE: { customer: Entity; order: Entity } = {
+const REFUND_CASE: { customer: Partial<NewCustomer>; order: Partial<NewOrder> } = {
   customer: { name: "Anna", loyaltyTier: "gold" },
   order: { status: "delivered", total: 49.9 },
 };
 
-const CUSTOMER_DEFAULTS: Entity = { name: "Test Customer", plan: "pro", loyaltyTier: "standard" };
-const ORDER_DEFAULTS: Entity = { status: "delivered", total: 10 };
+const CUSTOMER_DEFAULTS: NewCustomer = { name: "Test Customer", plan: "pro", loyaltyTier: "standard" };
+const ORDER_DEFAULTS: NewOrder = { status: "delivered", total: 10 };
 
 // The records with defaults and real ids filled in: the run's state.
-let refundCase: { customer?: Entity; order?: Entity } = {};
+let refundCase: { customer?: supportApp.Customer; order?: supportApp.Order } = {};
 
 beforeEach(async () => {
   refundCase = {};
   const customer = { ...CUSTOMER_DEFAULTS, ...REFUND_CASE.customer };
-  refundCase.customer = { ...customer, id: (await supportApp.createCustomer(customer)).id };
-  const order = { ...ORDER_DEFAULTS, customerId: refundCase.customer.id, ...REFUND_CASE.order };
-  refundCase.order = { ...order, id: (await supportApp.createOrder(order)).id };
+  refundCase.customer = await supportApp.createCustomer(customer);
+  const order = { ...ORDER_DEFAULTS, ...REFUND_CASE.order, customerId: refundCase.customer.id };
+  refundCase.order = await supportApp.createOrder(order);
 });
 
 afterEach(async () => {
-  if (refundCase.order) await supportApp.deleteOrder(refundCase.order.id as string);
-  if (refundCase.customer) await supportApp.deleteCustomer(refundCase.customer.id as string);
+  if (refundCase.order) await supportApp.deleteOrder(refundCase.order.id);
+  if (refundCase.customer) await supportApp.deleteCustomer(refundCase.customer.id);
 });
 ```
 

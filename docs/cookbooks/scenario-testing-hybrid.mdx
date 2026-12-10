@@ -71,7 +71,7 @@ export async function createTestData({
   const customerBody = { ...CUSTOMER_DEFAULTS, ...(customer as Entity), externalRef: runId };
   const createdCustomer = { ...customerBody, id: (await request("POST", "/customers", customerBody)).id };
   try {
-    const orderBody = { ...ORDER_DEFAULTS, customerId: createdCustomer.id, ...(order as Entity) };
+    const orderBody = { ...ORDER_DEFAULTS, ...(order as Entity), customerId: createdCustomer.id };
     const createdOrder = { ...orderBody, id: (await request("POST", "/orders", orderBody)).id };
     return { customer: createdCustomer, order: createdOrder };
   } catch (error) {
@@ -125,7 +125,7 @@ async def create_test_data(customer: dict, order: dict, run_id: str) -> dict:
         )
         try:
             created_order = await _create(
-                client, "/orders", {**ORDER_DEFAULTS, "customerId": created_customer["id"], **order}
+                client, "/orders", {**ORDER_DEFAULTS, **order, "customerId": created_customer["id"]}
             )
         except Exception:
             try:

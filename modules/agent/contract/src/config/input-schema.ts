@@ -11,7 +11,7 @@ type InputScalar = string | number | boolean;
 export type AgentInputProperty = {
   type?: "string" | "number" | "boolean";
   description?: string;
-  default?: InputScalar;
+  default?: ConnectedParameterDefinition["defaultValue"];
   enum?: InputScalar[];
 };
 

@@ -230,3 +230,16 @@ func TestPromptTemplateReadsTheConversationOnlyInAnExpression(t *testing.T) {
 	assert.False(t, referencesConversation("Read the messages carefully"))
 	assert.False(t, referencesConversation(`{{ "messages" }}`))
 }
+
+func TestWorkflowEntryInputsCarryObjectAndListParametersAsJSON(t *testing.T) {
+	parameters := jsjson.NewObject().Set("ids", []any{1.0, 2.0}).
+		Set("account", jsjson.NewObject().Set("id", "a1")).Set("tier", "gold").Set("seats", 3.0)
+	agent := NewWorkflowAgent(WorkflowAgentData{}, EngineAgentOptions{Parameters: parameters})
+
+	inputs := agent.inputValues(userTurn("t", "hi"))
+
+	for name, want := range map[string]string{"ids": "[1,2]", "account": `{"id":"a1"}`, "tier": "gold", "seats": "3"} {
+		got, _ := inputs.Get(name)
+		assert.Equal(t, want, got, name)
+	}
+}

@@ -119,11 +119,11 @@ describe("declaredAgentParameters", () => {
   });
 
   describe("given a stored entry whose default is an object or a list", () => {
-    /** @scenario "An authored agent's stored object default hides only that entry" */
+    /** @scenario "An authored agent's stored object default is declared with it" */
     it.each([
       { shape: "a list", defaultValue: [{ name: "Anna" }] },
       { shape: "an object", defaultValue: { name: "Acme" } },
-    ])("drops the entry holding $shape and keeps the rest", ({ defaultValue }) => {
+    ])("declares the entry holding $shape with its default", ({ defaultValue }) => {
       expect(
         declaredAgentParameters({
           type: "connector",
@@ -132,7 +132,7 @@ describe("declaredAgentParameters", () => {
             runParameters: [{ name: "customers", defaultValue }, WORLD],
           },
         }),
-      ).toEqual([WORLD]);
+      ).toEqual([{ name: "customers", defaultValue }, WORLD]);
     });
   });
 

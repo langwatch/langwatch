@@ -94,7 +94,7 @@ parameters: z.object({
 | `.describe(text)` | Shown beside the field in the run dialog |
 | `z.string()`, `z.number()`, `z.boolean()` | The parameter's type |
 
-Give every property a default, or the run must supply a value for it. A `z.object()` or `z.array()` property is an untyped parameter: the run takes JSON for it, and `params` holds the value as sent.
+Give every property a default, or the run must supply a value for it. A `z.object()` or `z.array()` property is an untyped parameter: the run takes JSON for it. The SDK still parses the value with your schema, so `z.object()` drops fields it does not declare; use `z.looseObject({})` to keep them all.
 
 Pass the schema object itself, never `schema["~standard"].jsonSchema` and never a validator instance. The SDK reads the JSON Schema converter the object carries under `"~standard"`, so valibot, arktype and any other Standard Schema library work the same way, and the SDK imports none of them.
 

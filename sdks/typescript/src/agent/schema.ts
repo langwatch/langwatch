@@ -132,7 +132,9 @@ const definitionMapToSchema = (definitions: ParameterDefinitions): JsonSchemaObj
   const required: string[] = [];
   for (const [name, definition] of Object.entries(definitions)) {
     const type = definitionType(definition);
-    const property: Record<string, unknown> = type === undefined ? {} : { type };
+    // A JSON default declares its own shape, which the platform and this reader read as untyped.
+    const shape = Array.isArray(definition.default) ? "array" : "object";
+    const property: Record<string, unknown> = { type: type ?? shape };
     if (definition.options) property.enum = [...definition.options];
     if (definition.default !== undefined) property.default = definition.default;
     else required.push(name);
@@ -277,7 +279,8 @@ export function resolveParameterValues({
     const value = values[spec.name];
     if (value === undefined) {
       if (spec.default !== undefined) {
-        values[spec.name] = spec.default;
+        // A copy, so a handler that mutates an object default cannot change the next call's.
+        values[spec.name] = structuredClone(spec.default);
         continue;
       }
       if (!spec.required) continue;

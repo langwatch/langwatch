@@ -164,6 +164,37 @@ describe("resolveParameterValues()", () => {
     });
   });
 
+  describe("when a definition has a JSON default", () => {
+    const jsonSpecs = parameterSpecsFromSchema(
+      toParameterSchema({ project: { default: { region: "eu" } }, customers: { default: [] } }),
+    );
+
+    it("declares it as an object or array and keeps the default as JSON", () => {
+      const schema = toParameterSchema({
+        project: { default: { region: "eu" } },
+        ids: { default: [] },
+      });
+      expect(schema.properties).toEqual({
+        project: { type: "object", default: { region: "eu" } },
+        ids: { type: "array", default: [] },
+      });
+      expect(resolveParameterValues({ specs: jsonSpecs, supplied: {} })).toEqual({
+        project: { region: "eu" },
+        customers: [],
+      });
+      expect(
+        resolveParameterValues({ specs: jsonSpecs, supplied: { project: { region: "us" } } }),
+      ).toMatchObject({ project: { region: "us" } });
+    });
+
+    it("hands each call its own copy of the default", () => {
+      const first = resolveParameterValues({ specs: jsonSpecs, supplied: {} });
+      (first.customers as unknown[]).push({ name: "Anna" });
+
+      expect(resolveParameterValues({ specs: jsonSpecs, supplied: {} }).customers).toEqual([]);
+    });
+  });
+
   describe("when a value is outside the options", () => {
     /** @scenario "A value outside the options is refused before the call" */
     it("refuses it with agent_parameter_invalid", () => {

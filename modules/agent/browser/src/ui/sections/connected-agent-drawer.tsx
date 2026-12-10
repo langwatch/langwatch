@@ -5,6 +5,7 @@
  */
 
 import { Drawer } from "@langwatch/design-system/drawer";
+import { displayValue } from "@langwatch/design-system/json-value-text";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { formatDistanceToNow, toEpochMs } from "@langwatch/time";
@@ -131,7 +132,9 @@ function ParametersTable({ agent }: { agent: ConnectedAgentBrowser }) {
                     : "any value"}
                 </ListTable.Cell>
                 <ListTable.Cell>
-                  {parameter.defaultValue === undefined ? "none" : String(parameter.defaultValue)}
+                  {parameter.defaultValue === undefined
+                    ? "none"
+                    : displayValue(parameter.defaultValue)}
                 </ListTable.Cell>
               </ListTable.Row>
             ))}

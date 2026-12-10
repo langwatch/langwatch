@@ -73,3 +73,23 @@ describe("given a row typed as text", () => {
     expect(draftProblems({ draft: [{ name: "note", raw: "{ broken" }], existing })).toEqual([]);
   });
 });
+
+describe("given a declaration typed as text that stores an object default", () => {
+  const existing: ScenarioParameterDefinition[] = [
+    { name: "account", type: "string", defaultValue: { id: 12 } },
+  ];
+
+  it("saves the object back unchanged when its row is untouched", () => {
+    const draft = draftFromDefinitions(existing);
+
+    expect(definitionsFromDraft({ draft, existing })).toEqual(existing);
+  });
+
+  it("reads an edited row as text", () => {
+    const [declared] = definitionsFromDraft({
+      draft: [{ name: "account", raw: '{"id":13}' }],
+      existing,
+    });
+    expect(declared?.defaultValue).toBe('{"id":13}');
+  });
+});

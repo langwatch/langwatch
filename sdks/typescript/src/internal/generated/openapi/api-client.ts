@@ -1738,7 +1738,9 @@ export interface operations {
                             parameters: {
                                 name: string;
                                 description?: string;
-                                defaultValue?: string | number | boolean;
+                                defaultValue?: string | number | boolean | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | components["schemas"]["JsonValue"][]);
                                 secret?: boolean;
                                 /** @enum {string} */
                                 type?: "string" | "number" | "boolean";
@@ -1879,7 +1881,9 @@ export interface operations {
                         runParameters?: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
@@ -1989,7 +1993,9 @@ export interface operations {
                         runParameters?: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
@@ -2069,7 +2075,9 @@ export interface operations {
                         runParameters?: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
@@ -2184,7 +2192,9 @@ export interface operations {
                         runParameters?: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
@@ -2332,7 +2342,9 @@ export interface operations {
                         runParameters?: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
@@ -2394,7 +2406,9 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: string | number | boolean | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -2506,7 +2520,9 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: string | number | boolean | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -2627,7 +2643,9 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: string | number | boolean | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -2777,7 +2795,9 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: string | number | boolean | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";

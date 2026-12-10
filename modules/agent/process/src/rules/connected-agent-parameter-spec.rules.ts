@@ -62,14 +62,17 @@ function scalarTypeOf(property: Record<string, unknown>): {
 }
 
 /**
- * Whether a property takes a JSON object or list: an object or array type, or a `$ref` such as
- * pydantic and zod emit for a model. It declares an untyped parameter, which takes any JSON.
+ * Whether a property takes a JSON object or list: an object or array type, or, with no type,
+ * a `$ref` such as pydantic and zod emit for a model or an object or list default. It declares
+ * an untyped parameter, which takes any JSON.
  */
 function isJsonProperty(property: Record<string, unknown>): boolean {
   const declared = Array.isArray(property.type) ? property.type : [property.type];
   const concrete = declared.filter((name) => name !== "null");
   if (concrete.length === 1 && (concrete[0] === "object" || concrete[0] === "array")) return true;
-  return concrete.every((name) => name === undefined) && typeof property.$ref === "string";
+  if (!concrete.every((name) => name === undefined)) return false;
+  const hasJsonDefault = typeof property.default === "object" && property.default !== null;
+  return typeof property.$ref === "string" || hasJsonDefault;
 }
 
 /** A string the text type accepts, cut to the cap, or nothing. */

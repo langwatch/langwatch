@@ -5466,10 +5466,35 @@
                                   "type": "string"
                                 },
                                 "defaultValue": {
-                                  "type": [
-                                    "string",
-                                    "number",
-                                    "boolean"
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
+                                    }
                                   ]
                                 },
                                 "secret": {
@@ -5924,10 +5949,35 @@
                             "type": "string"
                           },
                           "defaultValue": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                ]
+                              }
                             ]
                           },
                           "secret": {
@@ -6472,14 +6522,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -6916,14 +6989,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -7268,14 +7364,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -7761,14 +7880,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -8351,14 +8493,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -8588,10 +8753,35 @@
                             "type": "string"
                           },
                           "defaultValue": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                ]
+                              }
                             ]
                           },
                           "secret": {
@@ -9017,10 +9207,35 @@
                             "type": "string"
                           },
                           "defaultValue": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                ]
+                              }
                             ]
                           },
                           "secret": {
@@ -9472,10 +9687,35 @@
                             "type": "string"
                           },
                           "defaultValue": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                ]
+                              }
                             ]
                           },
                           "secret": {

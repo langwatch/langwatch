@@ -68,6 +68,35 @@ describe("runParameterRowsFrom", () => {
     });
   });
 
+  describe("given a stored object or list default", () => {
+    const stored = [
+      { name: "account", type: "string", defaultValue: { id: 12 } },
+      { name: "ids", type: "string", defaultValue: [1, 2] },
+    ];
+
+    it("shows it as JSON and saves it back unchanged when another row is edited", () => {
+      const { rows } = runParameterRowsFrom({ stored });
+      expect(rows.map((entry) => entry.defaultValue)).toEqual(['{"id":12}', "[1,2]"]);
+
+      const save = saveOf([...rows, row({ name: "extra" })]);
+
+      expect(save).toMatchObject({
+        ok: true,
+        patch: { runParameters: [...stored, { name: "extra" }] },
+      });
+    });
+
+    it("reads an edited default as the row's type", () => {
+      const [account] = runParameterRowsFrom({ stored }).rows;
+      const save = saveOf([{ ...account!, defaultValue: '{"id":13}' }]);
+
+      expect(save).toMatchObject({
+        ok: true,
+        patch: { runParameters: [{ name: "account", defaultValue: '{"id":13}' }] },
+      });
+    });
+  });
+
   describe("given stored options that mix valid values with an object and null", () => {
     /** @scenario "Run parameter rows seeded from a stored list it cannot read are left as stored" */
     it("keeps only the string, number and boolean options, in order", () => {

@@ -236,6 +236,10 @@ const (
 
 var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// reservedNames is the scenario contract's set, refused as a parameter name and as a field
+// name inside a value, so the runner accepts exactly what the platform does.
+var reservedNames = map[string]bool{"__proto__": true, "constructor": true, "prototype": true}
+
 // parseParameters reads the run's resolved values, keeping their order.
 func parseParameters(raw json.RawMessage) (*jsjson.Object, error) {
 	if len(raw) == 0 || string(raw) == "null" {
@@ -304,7 +308,7 @@ func validateParameters(obj *jsjson.Object) error {
 
 // validateParameter accepts a scalar, or any JSON object or list, which the runner passes on.
 func validateParameter(name string, value any) error {
-	if !parameterName.MatchString(name) || name == "constructor" || name == "prototype" {
+	if !parameterName.MatchString(name) || reservedNames[name] {
 		return fmt.Errorf(".%s: invalid parameter name", name)
 	}
 	switch t := value.(type) {
@@ -316,7 +320,32 @@ func validateParameter(name string, value any) error {
 		}
 		return nil
 	case *jsjson.Object, []any:
+		if field := reservedFieldIn(t); field != "" {
+			return fmt.Errorf(".%s: A field inside a parameter value cannot be named %s", name, field)
+		}
 		return nil
 	}
 	return fmt.Errorf(".%s: expected a string, number, boolean, object or list", name)
+}
+
+// reservedFieldIn returns the first reserved field name at any depth of a value, or "".
+func reservedFieldIn(value any) string {
+	pending := []any{value}
+	for len(pending) > 0 {
+		node := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		switch t := node.(type) {
+		case *jsjson.Object:
+			for _, k := range t.Keys() {
+				if reservedNames[k] {
+					return k
+				}
+				v, _ := t.Get(k)
+				pending = append(pending, v)
+			}
+		case []any:
+			pending = append(pending, t...)
+		}
+	}
+	return ""
 }

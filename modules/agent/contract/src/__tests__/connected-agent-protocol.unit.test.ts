@@ -140,6 +140,19 @@ describe("the call envelope", () => {
       expect(callEnvelopeSchema.validate(withProject(nested(33)))).toBe(false);
       expect(callEnvelopeSchema.validate(withProject(nested(100_000)))).toBe(false);
     });
+
+    it("refuses a reserved field name at any depth and keeps ordinary ones", () => {
+      const withCustomers = (customer: unknown) => ({
+        ...envelope,
+        params: { customers: [customer] },
+      });
+
+      expect(callEnvelopeSchema.validate(withCustomers({ name: "Anna" }))).toBe(true);
+      for (const reserved of ["constructor", "prototype", "__proto__"]) {
+        const customer = JSON.parse(`{"profile": {"${reserved}": 1}}`) as unknown;
+        expect(callEnvelopeSchema.validate(withCustomers(customer))).toBe(false);
+      }
+    });
   });
 });
 

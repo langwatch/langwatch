@@ -36,7 +36,7 @@ def setup_test_data(case):
     customer = support_app.create_customer(**{**CUSTOMER_DEFAULTS, **case["customer"]})
     try:
         order = support_app.create_order(
-            **{**ORDER_DEFAULTS, "customer_id": customer["id"], **case["order"]}
+            **{**ORDER_DEFAULTS, **case["order"], "customer_id": customer["id"]}
         )
     except Exception:
         support_app.delete_customer(customer["id"])

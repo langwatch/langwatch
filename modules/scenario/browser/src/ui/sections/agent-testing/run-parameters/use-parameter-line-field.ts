@@ -81,7 +81,8 @@ function handleListKey({
   onClose: () => void;
   onNavigate: (index: number) => void;
 }) {
-  if (!isListOpen) return;
+  // An IME's Enter or arrow confirms the composition; it is not meant for the list.
+  if (!isListOpen || event.nativeEvent.isComposing) return;
   const action = KEY_ACTIONS[event.key];
   if (!action) return;
   if (action === "accept") {

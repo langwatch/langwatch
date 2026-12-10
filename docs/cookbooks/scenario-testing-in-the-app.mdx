@@ -46,7 +46,7 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 
 **Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer, and returns both with their real ids as the run's state.
 
-If the order fails, it deletes the customer and raises the original error. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
+If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
 
 ```python
 import json
@@ -84,7 +84,7 @@ class Code:
         customer.setdefault("email", f"test-{run_id}-customer@example.com")
         customer["id"] = api("POST", "/customers", customer, key + ":customer")["id"]
         try:
-            order = {**ORDER_DEFAULTS, "customerId": customer["id"], **params.get("order", {})}
+            order = {**ORDER_DEFAULTS, **params.get("order", {}), "customerId": customer["id"]}
             order["id"] = api("POST", "/orders", order, key + ":order")["id"]
         except Exception:
             try:

@@ -3541,7 +3541,7 @@ Open the scenario and click **Parameters**, next to **Labels** at the bottom of 
 
 <img
   src="/images/agent-testing/scenario-parameters-form.png"
-  alt="The scenario editor with the parameters dialog open over it, declaring a fixture parameter with a description and a default value, referenced as params.fixture in the situation and criteria"
+  alt="The scenario editor with the parameters dialog open over it, declaring a parameter with a description and a default value, referenced as params.NAME in the situation and criteria"
   width="100%"
 />
 
@@ -3714,7 +3714,7 @@ https://api.your-company.internal/{{ params.region }}/chat
 
 <img
   src="/images/agent-testing/scenario-parameters-body-template.png"
-  alt="The HTTP agent body template editor referencing params.fixture, with the available variables hint listing params.NAME"
+  alt="The HTTP agent body template editor referencing a run parameter, with the available variables hint listing params.NAME"
   width="100%"
 />
 
@@ -3907,7 +3907,7 @@ Also check: [Testing agents behind authentication](/agent-testing/authenticated-
 | Names one run supplies values for   | 50              |
 | All of a run's values together      | 64 KiB          |
 | One string value                    | 4096 characters |
-| One object or list value            | Any JSON object or list |
+| One object or list value            | Any JSON object or list; no field inside it may be named `__proto__`, `constructor` or `prototype` |
 | How deep one value nests            | 32 levels of objects and lists, checked on save and when the run starts |
 | Parameter name                      | 64 characters   |
 | Parameter description               | 500 characters  |
@@ -33759,7 +33759,7 @@ export async function createTestData({
   const customerBody = { ...CUSTOMER_DEFAULTS, ...(customer as Entity), externalRef: runId };
   const createdCustomer = { ...customerBody, id: (await request("POST", "/customers", customerBody)).id };
   try {
-    const orderBody = { ...ORDER_DEFAULTS, customerId: createdCustomer.id, ...(order as Entity) };
+    const orderBody = { ...ORDER_DEFAULTS, ...(order as Entity), customerId: createdCustomer.id };
     const createdOrder = { ...orderBody, id: (await request("POST", "/orders", orderBody)).id };
     return { customer: createdCustomer, order: createdOrder };
   } catch (error) {
@@ -33813,7 +33813,7 @@ async def create_test_data(customer: dict, order: dict, run_id: str) -> dict:
         )
         try:
             created_order = await _create(
-                client, "/orders", {**ORDER_DEFAULTS, "customerId": created_customer["id"], **order}
+                client, "/orders", {**ORDER_DEFAULTS, **order, "customerId": created_customer["id"]}
             )
         except Exception:
             try:
@@ -34269,7 +34269,7 @@ def setup_test_data(case):
     customer = support_app.create_customer(**{**CUSTOMER_DEFAULTS, **case["customer"]})
     try:
         order = support_app.create_order(
-            **{**ORDER_DEFAULTS, "customer_id": customer["id"], **case["order"]}
+            **{**ORDER_DEFAULTS, **case["order"], "customer_id": customer["id"]}
         )
     except Exception:
         support_app.delete_customer(customer["id"])
@@ -34301,34 +34301,35 @@ def refund_case():
 
 A runnable copy is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and links the order, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
 
-In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same, except that it reads the customer id as `refundCase.customer!.id as string`.
+In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same, except that it reads the customer id as `refundCase.customer!.id`.
 
 ```typescript refund.test.ts
-type Entity = Record<string, unknown>;
+type NewCustomer = Omit<supportApp.Customer, "id">;
+type NewOrder = Omit<supportApp.Order, "id" | "customerId">;
 
 // Anna's world: only the fields this scenario cares about.
-const REFUND_CASE: { customer: Entity; order: Entity } = {
+const REFUND_CASE: { customer: Partial<NewCustomer>; order: Partial<NewOrder> } = {
   customer: { name: "Anna", loyaltyTier: "gold" },
   order: { status: "delivered", total: 49.9 },
 };
 
-const CUSTOMER_DEFAULTS: Entity = { name: "Test Customer", plan: "pro", loyaltyTier: "standard" };
-const ORDER_DEFAULTS: Entity = { status: "delivered", total: 10 };
+const CUSTOMER_DEFAULTS: NewCustomer = { name: "Test Customer", plan: "pro", loyaltyTier: "standard" };
+const ORDER_DEFAULTS: NewOrder = { status: "delivered", total: 10 };
 
 // The records with defaults and real ids filled in: the run's state.
-let refundCase: { customer?: Entity; order?: Entity } = {};
+let refundCase: { customer?: supportApp.Customer; order?: supportApp.Order } = {};
 
 beforeEach(async () => {
   refundCase = {};
   const customer = { ...CUSTOMER_DEFAULTS, ...REFUND_CASE.customer };
-  refundCase.customer = { ...customer, id: (await supportApp.createCustomer(customer)).id };
-  const order = { ...ORDER_DEFAULTS, customerId: refundCase.customer.id, ...REFUND_CASE.order };
-  refundCase.order = { ...order, id: (await supportApp.createOrder(order)).id };
+  refundCase.customer = await supportApp.createCustomer(customer);
+  const order = { ...ORDER_DEFAULTS, ...REFUND_CASE.order, customerId: refundCase.customer.id };
+  refundCase.order = await supportApp.createOrder(order);
 });
 
 afterEach(async () => {
-  if (refundCase.order) await supportApp.deleteOrder(refundCase.order.id as string);
-  if (refundCase.customer) await supportApp.deleteCustomer(refundCase.customer.id as string);
+  if (refundCase.order) await supportApp.deleteOrder(refundCase.order.id);
+  if (refundCase.customer) await supportApp.deleteCustomer(refundCase.customer.id);
 });
 ```
 
@@ -34388,7 +34389,7 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 
 **Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer, and returns both with their real ids as the run's state.
 
-If the order fails, it deletes the customer and raises the original error. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
+If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
 
 ```python
 import json
@@ -34426,7 +34427,7 @@ class Code:
         customer.setdefault("email", f"test-{run_id}-customer@example.com")
         customer["id"] = api("POST", "/customers", customer, key + ":customer")["id"]
         try:
-            order = {**ORDER_DEFAULTS, "customerId": customer["id"], **params.get("order", {})}
+            order = {**ORDER_DEFAULTS, **params.get("order", {}), "customerId": customer["id"]}
             order["id"] = api("POST", "/orders", order, key + ":order")["id"]
         except Exception:
             try:
@@ -63658,7 +63659,7 @@ parameters: z.object({
 | `.describe(text)` | Shown beside the field in the run dialog |
 | `z.string()`, `z.number()`, `z.boolean()` | The parameter's type |
 
-Give every property a default, or the run must supply a value for it. A `z.object()` or `z.array()` property is an untyped parameter: the run takes JSON for it, and `params` holds the value as sent.
+Give every property a default, or the run must supply a value for it. A `z.object()` or `z.array()` property is an untyped parameter: the run takes JSON for it. The SDK still parses the value with your schema, so `z.object()` drops fields it does not declare; use `z.looseObject({})` to keep them all.
 
 Pass the schema object itself, never `schema["~standard"].jsonSchema` and never a validator instance. The SDK reads the JSON Schema converter the object carries under `"~standard"`, so valibot, arktype and any other Standard Schema library work the same way, and the SDK imports none of them.
 

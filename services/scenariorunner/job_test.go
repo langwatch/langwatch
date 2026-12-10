@@ -74,6 +74,12 @@ func TestParseJobRefusals(t *testing.T) {
 		{"a reserved parameter name", `{"kind":"agent-test-turn","adapterData":{"type":"connected","agentId":"a","endpoint":"e","timeoutMs":1},
 			"executeSyncRoute":{"mode":"direct"},"message":"m","timeoutMs":5,"nlpTimeouts":{},"parameters":{"constructor":"x"}}`,
 			"parameters.constructor"},
+		{"a parameter named __proto__", `{"kind":"agent-test-turn","adapterData":{"type":"connected","agentId":"a","endpoint":"e","timeoutMs":1},
+			"executeSyncRoute":{"mode":"direct"},"message":"m","timeoutMs":5,"nlpTimeouts":{},"parameters":{"__proto__":"x"}}`,
+			"parameters.__proto__"},
+		{"a reserved field inside a value", `{"kind":"agent-test-turn","adapterData":{"type":"connected","agentId":"a","endpoint":"e","timeoutMs":1},
+			"executeSyncRoute":{"mode":"direct"},"message":"m","timeoutMs":5,"nlpTimeouts":{},"parameters":{"customers":[{"prototype":1}]}}`,
+			"A field inside a parameter value cannot be named prototype"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

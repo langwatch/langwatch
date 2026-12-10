@@ -45,7 +45,7 @@ Open the scenario and click **Parameters**, next to **Labels** at the bottom of 
 
 <img
   src="/images/agent-testing/scenario-parameters-form.png"
-  alt="The scenario editor with the parameters dialog open over it, declaring a fixture parameter with a description and a default value, referenced as params.fixture in the situation and criteria"
+  alt="The scenario editor with the parameters dialog open over it, declaring a parameter with a description and a default value, referenced as params.NAME in the situation and criteria"
   width="100%"
 />
 
@@ -216,7 +216,7 @@ https://api.your-company.internal/{{ params.region }}/chat
 
 <img
   src="/images/agent-testing/scenario-parameters-body-template.png"
-  alt="The HTTP agent body template editor referencing params.fixture, with the available variables hint listing params.NAME"
+  alt="The HTTP agent body template editor referencing a run parameter, with the available variables hint listing params.NAME"
   width="100%"
 />
 
@@ -407,7 +407,7 @@ Also check: [Testing agents behind authentication](/agent-testing/authenticated-
 | Names one run supplies values for   | 50              |
 | All of a run's values together      | 64 KiB          |
 | One string value                    | 4096 characters |
-| One object or list value            | Any JSON object or list |
+| One object or list value            | Any JSON object or list; no field inside it may be named `__proto__`, `constructor` or `prototype` |
 | How deep one value nests            | 32 levels of objects and lists, checked on save and when the run starts |
 | Parameter name                      | 64 characters   |
 | Parameter description               | 500 characters  |

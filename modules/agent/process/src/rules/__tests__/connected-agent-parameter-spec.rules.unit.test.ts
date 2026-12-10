@@ -74,6 +74,7 @@ describe("normalizeParameterSchema", () => {
           customers: { type: "array", items: { $ref: "#/$defs/Customer" } },
           project: { type: ["object", "null"], default: {}, description: "The project" },
           order: { $ref: "#/$defs/Order" },
+          account: { default: { id: "x" } },
         },
         required: ["customers"],
         $defs: { Customer: { type: "object" }, Order: { type: "object" } },
@@ -84,6 +85,7 @@ describe("normalizeParameterSchema", () => {
         { name: "customers", required: true },
         { name: "project", description: "The project" },
         { name: "order" },
+        { name: "account" },
       ]);
     });
   });

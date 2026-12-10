@@ -48,8 +48,11 @@
 
 ## Rationale / Trade-offs
 
-Keeping JSON values while dropping the machinery around them keeps every saved scenario working
-and every test that used fixture data runnable, with nothing to migrate. What is given up is the
+Keeping JSON values while dropping the machinery around them leaves stored data with nothing to
+migrate: saved values load and save as they are. It does not keep every run working unchanged.
+Setup that relied on the platform filling schema defaults into a value must now supply them
+itself, and a run that supplies a value for a name only a connector's `fixtureTypes` declared is
+refused as unknown until the scenario declares that name. What is given up is the
 platform's own help: a scenario's test data is no longer checked against a schema, and a missing
 field is no longer filled from a default. Setup code, which already had to create the records and
 learn their real ids, now also applies its own defaults and links. That is one place for the logic

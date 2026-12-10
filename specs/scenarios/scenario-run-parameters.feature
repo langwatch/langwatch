@@ -448,10 +448,10 @@ Feature: Scenario run parameters
     Then it declares only "world", and its runs go on without the unreadable one
 
   @unit
-  Scenario: An authored agent's stored object default hides only that entry
+  Scenario: An authored agent's stored object default is declared with it
     Given an authored agent whose stored "runParameters" hold "customers" with an object default and "world"
     When the agent's declared parameters are read
-    Then it declares only "world"
+    Then it declares "customers" with its object default, and "world"
 
   @unit
   Scenario: An agent's config cannot declare a secret parameter

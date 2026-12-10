@@ -108,6 +108,9 @@ from .create_agent_body_type_0_config_parameters_item_json_schema import (
 )
 from .create_agent_body_type_0_config_parameters_item_type import CreateAgentBodyType0ConfigParametersItemType
 from .create_agent_body_type_0_config_run_parameters_item import CreateAgentBodyType0ConfigRunParametersItem
+from .create_agent_body_type_0_config_run_parameters_item_default_value_type_1_type_0 import (
+    CreateAgentBodyType0ConfigRunParametersItemDefaultValueType1Type0,
+)
 from .create_agent_body_type_0_config_run_parameters_item_type import CreateAgentBodyType0ConfigRunParametersItemType
 from .create_agent_body_type_0_config_version_metadata import CreateAgentBodyType0ConfigVersionMetadata
 from .create_agent_body_type_1 import CreateAgentBodyType1
@@ -127,6 +130,9 @@ from .create_agent_body_type_1_config_parameters_item_type_1_type import (
     CreateAgentBodyType1ConfigParametersItemType1Type,
 )
 from .create_agent_body_type_1_config_run_parameters_item import CreateAgentBodyType1ConfigRunParametersItem
+from .create_agent_body_type_1_config_run_parameters_item_default_value_type_1_type_0 import (
+    CreateAgentBodyType1ConfigRunParametersItemDefaultValueType1Type0,
+)
 from .create_agent_body_type_1_config_run_parameters_item_type import CreateAgentBodyType1ConfigRunParametersItemType
 from .create_agent_body_type_1_config_scenario_mappings import CreateAgentBodyType1ConfigScenarioMappings
 from .create_agent_body_type_1_config_scenario_mappings_additional_property_type_0 import (
@@ -149,6 +155,9 @@ from .create_agent_body_type_2_config_parameters_item_json_schema import (
 )
 from .create_agent_body_type_2_config_parameters_item_type import CreateAgentBodyType2ConfigParametersItemType
 from .create_agent_body_type_2_config_run_parameters_item import CreateAgentBodyType2ConfigRunParametersItem
+from .create_agent_body_type_2_config_run_parameters_item_default_value_type_1_type_0 import (
+    CreateAgentBodyType2ConfigRunParametersItemDefaultValueType1Type0,
+)
 from .create_agent_body_type_2_config_run_parameters_item_type import CreateAgentBodyType2ConfigRunParametersItemType
 from .create_agent_body_type_2_config_scenario_mappings import CreateAgentBodyType2ConfigScenarioMappings
 from .create_agent_body_type_2_config_scenario_mappings_additional_property_type_0 import (
@@ -198,6 +207,9 @@ from .create_agent_body_type_3_config_parameters_item_json_schema import (
 )
 from .create_agent_body_type_3_config_parameters_item_type import CreateAgentBodyType3ConfigParametersItemType
 from .create_agent_body_type_3_config_run_parameters_item import CreateAgentBodyType3ConfigRunParametersItem
+from .create_agent_body_type_3_config_run_parameters_item_default_value_type_1_type_0 import (
+    CreateAgentBodyType3ConfigRunParametersItemDefaultValueType1Type0,
+)
 from .create_agent_body_type_3_config_run_parameters_item_type import CreateAgentBodyType3ConfigRunParametersItemType
 from .create_agent_body_type_3_config_scenario_mappings import CreateAgentBodyType3ConfigScenarioMappings
 from .create_agent_body_type_3_config_scenario_mappings_additional_property_type_0 import (
@@ -228,6 +240,9 @@ from .create_agent_body_type_6_config_parameters_item_json_schema import (
 )
 from .create_agent_body_type_6_config_parameters_item_type import CreateAgentBodyType6ConfigParametersItemType
 from .create_agent_body_type_6_config_run_parameters_item import CreateAgentBodyType6ConfigRunParametersItem
+from .create_agent_body_type_6_config_run_parameters_item_default_value_type_1_type_0 import (
+    CreateAgentBodyType6ConfigRunParametersItemDefaultValueType1Type0,
+)
 from .create_agent_body_type_6_config_run_parameters_item_type import CreateAgentBodyType6ConfigRunParametersItemType
 from .create_agent_body_type_6_config_setup import CreateAgentBodyType6ConfigSetup
 from .create_agent_body_type_6_config_setup_language import CreateAgentBodyType6ConfigSetupLanguage
@@ -242,6 +257,9 @@ from .create_agent_response_201_labels_item import CreateAgentResponse201LabelsI
 from .create_agent_response_201_not_selectable_reason_type_0 import CreateAgentResponse201NotSelectableReasonType0
 from .create_agent_response_201_owner_type_0 import CreateAgentResponse201OwnerType0
 from .create_agent_response_201_parameters_item import CreateAgentResponse201ParametersItem
+from .create_agent_response_201_parameters_item_default_value_type_3_type_0 import (
+    CreateAgentResponse201ParametersItemDefaultValueType3Type0,
+)
 from .create_agent_response_201_parameters_item_type import CreateAgentResponse201ParametersItemType
 from .create_agent_response_201_status import CreateAgentResponse201Status
 from .create_agent_response_201_type import CreateAgentResponse201Type
@@ -825,6 +843,9 @@ from .get_agent_response_200_labels_item import GetAgentResponse200LabelsItem
 from .get_agent_response_200_not_selectable_reason_type_0 import GetAgentResponse200NotSelectableReasonType0
 from .get_agent_response_200_owner_type_0 import GetAgentResponse200OwnerType0
 from .get_agent_response_200_parameters_item import GetAgentResponse200ParametersItem
+from .get_agent_response_200_parameters_item_default_value_type_3_type_0 import (
+    GetAgentResponse200ParametersItemDefaultValueType3Type0,
+)
 from .get_agent_response_200_parameters_item_type import GetAgentResponse200ParametersItemType
 from .get_agent_response_200_status import GetAgentResponse200Status
 from .get_agent_response_200_type import GetAgentResponse200Type
@@ -4411,6 +4432,9 @@ from .list_agents_response_200_data_item_not_selectable_reason_type_0 import (
 )
 from .list_agents_response_200_data_item_owner_type_0 import ListAgentsResponse200DataItemOwnerType0
 from .list_agents_response_200_data_item_parameters_item import ListAgentsResponse200DataItemParametersItem
+from .list_agents_response_200_data_item_parameters_item_default_value_type_3_type_0 import (
+    ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0,
+)
 from .list_agents_response_200_data_item_parameters_item_type import ListAgentsResponse200DataItemParametersItemType
 from .list_agents_response_200_data_item_status import ListAgentsResponse200DataItemStatus
 from .list_agents_response_200_data_item_type import ListAgentsResponse200DataItemType
@@ -10982,6 +11006,9 @@ from .replace_agent_response_200_labels_item import ReplaceAgentResponse200Label
 from .replace_agent_response_200_not_selectable_reason_type_0 import ReplaceAgentResponse200NotSelectableReasonType0
 from .replace_agent_response_200_owner_type_0 import ReplaceAgentResponse200OwnerType0
 from .replace_agent_response_200_parameters_item import ReplaceAgentResponse200ParametersItem
+from .replace_agent_response_200_parameters_item_default_value_type_3_type_0 import (
+    ReplaceAgentResponse200ParametersItemDefaultValueType3Type0,
+)
 from .replace_agent_response_200_parameters_item_type import ReplaceAgentResponse200ParametersItemType
 from .replace_agent_response_200_status import ReplaceAgentResponse200Status
 from .replace_agent_response_200_type import ReplaceAgentResponse200Type
@@ -11637,6 +11664,9 @@ from .update_agent_response_200_labels_item import UpdateAgentResponse200LabelsI
 from .update_agent_response_200_not_selectable_reason_type_0 import UpdateAgentResponse200NotSelectableReasonType0
 from .update_agent_response_200_owner_type_0 import UpdateAgentResponse200OwnerType0
 from .update_agent_response_200_parameters_item import UpdateAgentResponse200ParametersItem
+from .update_agent_response_200_parameters_item_default_value_type_3_type_0 import (
+    UpdateAgentResponse200ParametersItemDefaultValueType3Type0,
+)
 from .update_agent_response_200_parameters_item_type import UpdateAgentResponse200ParametersItemType
 from .update_agent_response_200_status import UpdateAgentResponse200Status
 from .update_agent_response_200_type import UpdateAgentResponse200Type
@@ -11812,6 +11842,7 @@ __all__ = (
     "CreateAgentBodyType0ConfigParametersItemJsonSchema",
     "CreateAgentBodyType0ConfigParametersItemType",
     "CreateAgentBodyType0ConfigRunParametersItem",
+    "CreateAgentBodyType0ConfigRunParametersItemDefaultValueType1Type0",
     "CreateAgentBodyType0ConfigRunParametersItemType",
     "CreateAgentBodyType0ConfigVersionMetadata",
     "CreateAgentBodyType1",
@@ -11827,6 +11858,7 @@ __all__ = (
     "CreateAgentBodyType1ConfigParametersItemType1JsonSchema",
     "CreateAgentBodyType1ConfigParametersItemType1Type",
     "CreateAgentBodyType1ConfigRunParametersItem",
+    "CreateAgentBodyType1ConfigRunParametersItemDefaultValueType1Type0",
     "CreateAgentBodyType1ConfigRunParametersItemType",
     "CreateAgentBodyType1ConfigScenarioMappings",
     "CreateAgentBodyType1ConfigScenarioMappingsAdditionalPropertyType0",
@@ -11843,6 +11875,7 @@ __all__ = (
     "CreateAgentBodyType2ConfigParametersItemJsonSchema",
     "CreateAgentBodyType2ConfigParametersItemType",
     "CreateAgentBodyType2ConfigRunParametersItem",
+    "CreateAgentBodyType2ConfigRunParametersItemDefaultValueType1Type0",
     "CreateAgentBodyType2ConfigRunParametersItemType",
     "CreateAgentBodyType2ConfigScenarioMappings",
     "CreateAgentBodyType2ConfigScenarioMappingsAdditionalPropertyType0",
@@ -11874,6 +11907,7 @@ __all__ = (
     "CreateAgentBodyType3ConfigParametersItemJsonSchema",
     "CreateAgentBodyType3ConfigParametersItemType",
     "CreateAgentBodyType3ConfigRunParametersItem",
+    "CreateAgentBodyType3ConfigRunParametersItemDefaultValueType1Type0",
     "CreateAgentBodyType3ConfigRunParametersItemType",
     "CreateAgentBodyType3ConfigScenarioMappings",
     "CreateAgentBodyType3ConfigScenarioMappingsAdditionalPropertyType0",
@@ -11898,6 +11932,7 @@ __all__ = (
     "CreateAgentBodyType6ConfigParametersItemJsonSchema",
     "CreateAgentBodyType6ConfigParametersItemType",
     "CreateAgentBodyType6ConfigRunParametersItem",
+    "CreateAgentBodyType6ConfigRunParametersItemDefaultValueType1Type0",
     "CreateAgentBodyType6ConfigRunParametersItemType",
     "CreateAgentBodyType6ConfigSetup",
     "CreateAgentBodyType6ConfigSetupLanguage",
@@ -11912,6 +11947,7 @@ __all__ = (
     "CreateAgentResponse201NotSelectableReasonType0",
     "CreateAgentResponse201OwnerType0",
     "CreateAgentResponse201ParametersItem",
+    "CreateAgentResponse201ParametersItemDefaultValueType3Type0",
     "CreateAgentResponse201ParametersItemType",
     "CreateAgentResponse201Status",
     "CreateAgentResponse201Type",
@@ -12283,6 +12319,7 @@ __all__ = (
     "GetAgentResponse200NotSelectableReasonType0",
     "GetAgentResponse200OwnerType0",
     "GetAgentResponse200ParametersItem",
+    "GetAgentResponse200ParametersItemDefaultValueType3Type0",
     "GetAgentResponse200ParametersItemType",
     "GetAgentResponse200Status",
     "GetAgentResponse200Type",
@@ -14126,6 +14163,7 @@ __all__ = (
     "ListAgentsResponse200DataItemNotSelectableReasonType0",
     "ListAgentsResponse200DataItemOwnerType0",
     "ListAgentsResponse200DataItemParametersItem",
+    "ListAgentsResponse200DataItemParametersItemDefaultValueType3Type0",
     "ListAgentsResponse200DataItemParametersItemType",
     "ListAgentsResponse200DataItemStatus",
     "ListAgentsResponse200DataItemType",
@@ -17330,6 +17368,7 @@ __all__ = (
     "ReplaceAgentResponse200NotSelectableReasonType0",
     "ReplaceAgentResponse200OwnerType0",
     "ReplaceAgentResponse200ParametersItem",
+    "ReplaceAgentResponse200ParametersItemDefaultValueType3Type0",
     "ReplaceAgentResponse200ParametersItemType",
     "ReplaceAgentResponse200Status",
     "ReplaceAgentResponse200Type",
@@ -17753,6 +17792,7 @@ __all__ = (
     "UpdateAgentResponse200NotSelectableReasonType0",
     "UpdateAgentResponse200OwnerType0",
     "UpdateAgentResponse200ParametersItem",
+    "UpdateAgentResponse200ParametersItemDefaultValueType3Type0",
     "UpdateAgentResponse200ParametersItemType",
     "UpdateAgentResponse200Status",
     "UpdateAgentResponse200Type",
