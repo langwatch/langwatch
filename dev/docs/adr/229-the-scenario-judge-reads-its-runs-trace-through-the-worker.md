@@ -64,7 +64,6 @@ before any span of the trace has ended and been exported. The worker accepts the
 neither a trace summary nor any stored span exists yet for that id. Both lag ingest, so this is
 defence in depth rather than a proof of freshness. The trust assumption is that only platform
 SDK code runs in the child: it alone pins, and the worker answers reads for that one id alone.
-Nothing reads restricted content by key.
 
 The judge sees with Admin visibility, so its verdict text can quote Admin-only content to
 whoever started the run. That is by design: the run's author already chose what the judge
