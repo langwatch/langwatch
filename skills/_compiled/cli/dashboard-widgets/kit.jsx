@@ -1,5 +1,13 @@
 /* oxlint-disable no-unused-vars -- a prelude pasted above each widget, which uses what it needs */
-import { ResponsiveContainer, LineChart, Line, ReferenceLine, YAxis, Tooltip } from "recharts";
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  ReferenceLine,
+  XAxis,
+  YAxis,
+  Tooltip,
+} from "recharts";
 // Widget kit: paste it whole at the top of each widget file until widgets can share code.
 // Grey by default, one accent; amber (watch) and red (act) only for status, always with a word.
 const C = (n) => `var(--chakra-colors-${n})`;
@@ -49,7 +57,7 @@ const boardWindow = () => ({
 const go = (target, params) => () => LW.navigate(target, params || {});
 const toTraces = (filters) => go("traces", { ...boardWindow(), ...filters });
 
-const Root = ({ children }) => (
+const Root = ({ children, style }) => (
   <div
     style={{
       height: "100%",
@@ -59,6 +67,7 @@ const Root = ({ children }) => (
       color: INK,
       fontSize: 12,
       fontVariantNumeric: "tabular-nums",
+      ...style,
     }}
   >
     {children}
@@ -128,7 +137,7 @@ function StatusTile({
   const s = STATUS[status];
   LW.signal?.({ problem: status !== "ok" });
   return (
-    <Root>
+    <Root style={spark ? undefined : { justifyContent: "center" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
         <Open
           onOpen={onOpen}
@@ -154,13 +163,21 @@ function StatusTile({
 }
 
 /** Thin grey trend lines on a bare axis; a dashed line marks the baseline, target or limit. */
-function Spark({ data, series, refY, refLabel, domain }) {
+function Spark({ data, series, refY, refLabel, domain, xKey = "label" }) {
   const label = refLabel
     ? { value: refLabel, position: "insideTopLeft", fontSize: 9, fill: GREY }
     : undefined;
   return (
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={data} margin={{ top: 8, right: 4, bottom: 2, left: 4 }}>
+        <XAxis
+          dataKey={xKey}
+          tick={{ fontSize: 10, fill: GREY }}
+          tickLine={false}
+          axisLine={false}
+          minTickGap={24}
+          interval="preserveStartEnd"
+        />
         <YAxis hide domain={domain || [0, "auto"]} />
         <Tooltip
           contentStyle={{
@@ -179,7 +196,7 @@ function Spark({ data, series, refY, refLabel, domain }) {
             key={s.key}
             name={s.name || s.key}
             dataKey={s.key}
-            type="monotone"
+            type="linear"
             stroke={s.color || GREY}
             strokeWidth={1.5}
             dot={false}
