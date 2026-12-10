@@ -151,7 +151,11 @@ describe("memory gateway twins", () => {
       const rest = await keys.findPageInOrganization({
         organizationId: ORG,
         limit: 5,
-        cursor: { createdAt: first!.createdAt, id: first!.id },
+        // Mirror the REST cursor: it round-trips through epoch milliseconds.
+        cursor: {
+          createdAt: Temporal.Instant.fromEpochMilliseconds(first!.createdAt.epochMilliseconds),
+          id: first!.id,
+        },
       });
 
       expect([first!.id, ...rest.map((key) => key.id)]).toEqual([
@@ -584,6 +588,39 @@ describe("memory gateway twins", () => {
         (await repositories.budgets.findAll({ organizationId: ORG, tenantIds: [PROJECT] }))[0]
           ?.spentNanoUsd,
       ).toBe(850_000_000);
+
+      // Paging with an epoch-millisecond cursor (as the REST transport mints
+      // it) must not repeat the first page's row.
+      const second = await repositories.budgets.create({
+        organizationId: ORG,
+        scope: { kind: "PROJECT", projectId: PROJECT },
+        name: "Second cap",
+        window: "MONTH",
+        limitUsd: "2",
+        actorUserId: "usr_1",
+      });
+      const firstPage = await repositories.budgets.findPageWithHealth({
+        organizationId: ORG,
+        tenantIds: [PROJECT],
+        limit: 1,
+        cursor: null,
+      });
+      const firstBudget = firstPage.budgets[0]!;
+      const restPage = await repositories.budgets.findPageWithHealth({
+        organizationId: ORG,
+        tenantIds: [PROJECT],
+        limit: 5,
+        cursor: {
+          createdAt: Temporal.Instant.fromEpochMilliseconds(
+            firstBudget.createdAt.epochMilliseconds,
+          ),
+          id: firstBudget.id,
+        },
+      });
+      expect(restPage.budgets.map((b) => b.id)).not.toContain(firstBudget.id);
+      expect(new Set([firstBudget.id, ...restPage.budgets.map((b) => b.id)])).toEqual(
+        new Set([budget.id, second.id]),
+      );
     });
   });
 

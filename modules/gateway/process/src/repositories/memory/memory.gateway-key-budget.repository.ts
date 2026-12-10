@@ -36,7 +36,9 @@ export class MemoryGatewayKeyBudgetRepository extends GatewayKeyBudgetRepository
     resetsAt: Instant;
     fields: GatewayKeyBudgetFields;
   }): Promise<GatewayBudget> {
-    const now = nowInstant();
+    // Truncate to milliseconds to match the real TIMESTAMP(3) columns; paging
+    // cursors round-trip through epoch milliseconds (see cache-rule twin).
+    const now = nowInstant().round({ smallestUnit: "millisecond", roundingMode: "trunc" });
     const budget: GatewayBudget = {
       id: this.store.newId("gatewaybudget"),
       organizationId: input.organizationId,
