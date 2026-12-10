@@ -406,7 +406,7 @@ const BROKEN: ChartQueryError = {
 const OUT_OF_MEMORY: ChartQueryError = {
   ...BROKEN,
   code: "query_memory_exceeded",
-  message: "Narrow the time range, add a filter, or select fewer fields.",
+  message: "Read fewer columns, add a filter, or aggregate instead of reading raw rows.",
 };
 const TIMED_OUT: ChartQueryError = { ...OUT_OF_MEMORY, code: "query_timeout" };
 const READ_TOO_MUCH: ChartQueryError = { ...OUT_OF_MEMORY, code: "query_scan_limit_exceeded" };

@@ -21,14 +21,14 @@ describe("editorLimitError", () => {
     const error: ChartQueryError = {
       code: "query_memory_exceeded",
       title: "This search was too large",
-      message: "Narrow the time range, add a filter, or select fewer fields.",
+      message: "Read fewer columns, add a filter, or aggregate instead of reading raw rows.",
     };
     expect(editorLimitError(error)).toEqual({
       code: "query_memory_exceeded",
       title: "Couldn't load",
       message:
         "This widget needed more memory than LangWatch allows. " +
-        "Narrow the time range, add a filter, or select fewer fields.",
+        "Read fewer columns, add a filter, or aggregate instead of reading raw rows.",
     });
   });
 
@@ -125,7 +125,7 @@ describe("widgetLimitWords", () => {
     const OVER_MEMORY = "Nothing is broken. This widget needed more memory than LangWatch allows.";
 
     /** @scenario "An editable widget that fails on memory says its query used too much" */
-    it("says nothing is broken and offers fewer fields to an editor", () => {
+    it("tells an editor to read fewer columns or aggregate", () => {
       expect(words("query_memory_exceeded", CAN_EDIT)).toEqual({
         message: `${OVER_MEMORY} Read fewer columns, add a filter, or aggregate instead of reading raw rows.`,
         shortMessage: "Hit the memory limit.",

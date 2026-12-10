@@ -74,8 +74,8 @@ const searchTooLarge = {
       fault: "customer",
       traceId: TRACE_ID,
       tips: [
-        "Add filters to reduce the amount of data scanned",
-        "Request fewer attribute or metadata fields",
+        "Leave out wide columns such as attributes, input, output or log bodies",
+        "Aggregate in the query rather than reading raw rows",
       ],
     },
   },
@@ -123,11 +123,15 @@ describe("<CustomGraph /> when its query fails", () => {
       const alert = screen.getByRole("alert");
       expect(within(alert).getByText("This search was too large")).toBeInTheDocument();
       expect(
-        within(alert).getByText("Narrow the time range, add a filter, or select fewer fields."),
+        within(alert).getByText(
+          "Read fewer columns, add a filter, or aggregate instead of reading raw rows.",
+        ),
       ).toBeInTheDocument();
       expect(within(alert).getByRole("button", { name: /retry/i })).toBeInTheDocument();
       expect(
-        screen.queryByText("Add filters to reduce the amount of data scanned"),
+        screen.queryByText(
+          "Leave out wide columns such as attributes, input, output or log bodies",
+        ),
       ).not.toBeInTheDocument();
       expect(screen.queryByRole("list")).not.toBeInTheDocument();
       expect(screen.queryByText("query_memory_exceeded")).not.toBeInTheDocument();
