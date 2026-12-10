@@ -11,7 +11,7 @@ import {
   type JudgeTraceWaitInput,
   judgeTraceWaitErrorsOf,
 } from "../../../../model/judge-trace-wait.ts";
-import { maxParallelError } from "../../../../model/max-parallel.ts";
+import { MAX_PARALLEL_HELP, maxParallelError } from "../../../../model/max-parallel.ts";
 import {
   DIALOG_FIELD_STYLE,
   FieldLabel,
@@ -159,11 +159,12 @@ export function RunMaxParallelSection({
           value={maxParallel}
           onChange={(event) => onChange(event.target.value)}
         />
-        <Text color="fg.muted" flexShrink={0}>
-          (max {MAX_PARALLEL_RUNS})
-        </Text>
-        <Text id="run-dialog-max-parallel-help" color={error ? "red.fg" : "fg.muted"}>
-          {error ?? "Leave empty to run every scenario at once. 1 runs them one at a time."}
+        <Text
+          id="run-dialog-max-parallel-help"
+          color={error ? "red.fg" : "fg.muted"}
+          whiteSpace={error ? undefined : "nowrap"}
+        >
+          {error ?? MAX_PARALLEL_HELP}
         </Text>
       </HStack>
     </VStack>

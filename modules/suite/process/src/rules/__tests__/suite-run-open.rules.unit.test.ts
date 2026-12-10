@@ -20,18 +20,54 @@ function heldBack(scenarioRunId: string, batchRunId = "batch_1"): SuiteRunHeldBa
 
 describe("heldBackRunsOfSet()", () => {
   /** @scenario "A capped suite run lists the runs it has not queued yet" */
-  it("answers the held-back runs of the set's open suite runs only", () => {
+  it("answers the waiting runs of the set's open suite runs only", () => {
     const runs = heldBackRunsOfSet({
       scenarioSetId: PLAN_SET,
       runs: [
-        { Status: "IN_PROGRESS", ScenarioSetId: PLAN_SET, HeldBackRuns: [heldBack("run_2")] },
-        { Status: "PENDING", ScenarioSetId: PLAN_SET, HeldBackRuns: [heldBack("run_9", "b_2")] },
-        { Status: "IN_PROGRESS", ScenarioSetId: "other_set", HeldBackRuns: [heldBack("run_x")] },
-        { Status: "SUCCESS", ScenarioSetId: PLAN_SET, HeldBackRuns: [heldBack("run_old")] },
-        { Status: "IN_PROGRESS", ScenarioSetId: PLAN_SET },
+        {
+          Status: "IN_PROGRESS",
+          ScenarioSetId: PLAN_SET,
+          BatchRunId: "batch_1",
+          HeldBackRuns: [heldBack("run_2")],
+        },
+        {
+          Status: "PENDING",
+          ScenarioSetId: PLAN_SET,
+          BatchRunId: "b_2",
+          HeldBackRuns: [heldBack("run_9", "b_2")],
+        },
+        {
+          Status: "IN_PROGRESS",
+          ScenarioSetId: "other_set",
+          BatchRunId: "b_x",
+          HeldBackRuns: [heldBack("run_x")],
+        },
+        {
+          Status: "SUCCESS",
+          ScenarioSetId: PLAN_SET,
+          BatchRunId: "b_old",
+          HeldBackRuns: [heldBack("run_old")],
+        },
+        { Status: "IN_PROGRESS", ScenarioSetId: PLAN_SET, BatchRunId: "b_3" },
       ],
     });
 
     expect(runs.map((run: SuiteRunHeldBackRun) => run.scenarioRunId)).toEqual(["run_2", "run_9"]);
+  });
+
+  /** @scenario "A stopped capped suite run keeps listing the runs it never queued" */
+  it("answers the runs a finished suite run closed before queueing, once per suite run", () => {
+    const stopped = {
+      Status: "FAILURE",
+      ScenarioSetId: PLAN_SET,
+      BatchRunId: "batch_1",
+      HeldBackRuns: [{ ...heldBack("run_2"), closedStatus: "CANCELLED" }],
+    };
+
+    const runs = heldBackRunsOfSet({ scenarioSetId: PLAN_SET, runs: [stopped, stopped] });
+
+    expect(runs).toEqual([
+      expect.objectContaining({ scenarioRunId: "run_2", closedStatus: "CANCELLED" }),
+    ]);
   });
 });

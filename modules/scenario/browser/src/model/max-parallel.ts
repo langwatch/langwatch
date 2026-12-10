@@ -6,6 +6,9 @@ import { MAX_PARALLEL_RUNS } from "@langwatch/suite-contract";
 
 export const MAX_PARALLEL_ERROR = `Enter a whole number from 1 to ${MAX_PARALLEL_RUNS}, or leave it empty`;
 
+/** The run dialog's one-line help, the one place it names the limit. */
+export const MAX_PARALLEL_HELP = `Up to ${MAX_PARALLEL_RUNS}; empty runs all at once.`;
+
 /** The one input a stored limit reads as; no limit is an empty field. */
 export function maxParallelInputOf(stored: number | null | undefined): string {
   return stored == null ? "" : String(stored);

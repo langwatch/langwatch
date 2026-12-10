@@ -993,9 +993,43 @@ describe("<RunPlanDetail/>", () => {
       const row = screen.getByTestId(`run-result-row-${scenarioRunId}`);
       expect(within(row).getByText("Queued")).toBeInTheDocument();
       expect(within(row).getByText("Waiting for a free slot")).toBeInTheDocument();
+      expect(within(row).getByTestId("run-status-queued-icon")).toBeInTheDocument();
+      expect(within(row).queryByTestId("run-status-spinner")).not.toBeInTheDocument();
       expect(within(row).queryByTestId("cancel-run-button")).not.toBeInTheDocument();
     }
     expect(screen.getAllByTestId("cancel-run-button")).toHaveLength(1);
+    expect(screen.getByTestId("runs-sidebar-item-batch_3-result")).toHaveTextContent("0/4 judged");
+  });
+
+  /** @scenario "A stopped run keeps its runs never queued as Cancelled rows" */
+  it("keeps the scenarios a stop closed unqueued as Cancelled rows, the plan still 4", () => {
+    setRuns([
+      makeRun({
+        scenarioRunId: "run_running",
+        status: ScenarioRunStatus.IN_PROGRESS,
+        results: null,
+        metadata: { langwatch: { targetReferenceId: "agent_1", targetType: "http" } },
+      }),
+    ]);
+    mockHeldBackRuns.mockReturnValue({
+      data: ["run_2", "run_3", "run_4"].map((scenarioRunId, index) => ({
+        batchRunId: "batch_3",
+        scenarioRunId,
+        scenarioId: `scen_${index + 2}`,
+        name: `Stopped scenario ${index + 2}`,
+        targetType: "http",
+        targetReferenceId: "agent_1",
+        closedStatus: ScenarioRunStatus.CANCELLED,
+      })),
+    });
+    renderDetail();
+
+    for (const scenarioRunId of ["run_2", "run_3", "run_4"]) {
+      const row = screen.getByTestId(`run-result-row-${scenarioRunId}`);
+      expect(within(row).getByText("Cancelled")).toBeInTheDocument();
+      expect(within(row).queryByText("Waiting for a free slot")).not.toBeInTheDocument();
+      expect(within(row).queryByTestId("cancel-run-button")).not.toBeInTheDocument();
+    }
     expect(screen.getByTestId("runs-sidebar-item-batch_3-result")).toHaveTextContent("0/4 judged");
   });
 

@@ -95,8 +95,15 @@ Feature: A suite run that caps how many runs are in flight at once
     Given a suite run with a max of 1 over 4 runs
     When it starts
     Then it lists all 4 runs as held back
-    And a run leaves the list once it starts, or once it closes without starting
-    And a finished suite run holds no run back
+    And a run leaves the list once it starts
+    And a finished suite run has no run left waiting
+
+  @unit
+  Scenario: A stopped capped suite run keeps listing the runs it never queued
+    Given a suite run with a max of 1 over 4 runs, its first run running
+    When it is stopped
+    Then its 3 runs never queued stay listed, each with the status it closed with
+    And the run view reads them for the runs it shows, even once the suite run finished
 
   @unit
   Scenario: A waiting run's Queued row gives way to the run once it reports
@@ -110,8 +117,16 @@ Feature: A suite run that caps how many runs are in flight at once
     Given a run plan of 4 scenarios run with a max of 1, its first run running
     When its run is opened
     Then the 3 waiting scenarios show as Queued rows saying "Waiting for a free slot"
+    And a Queued row shows a still clock, not the spinner a running row shows
     And the run counts 0 of 4 judged
     And a waiting row offers no Stop of its own, since Stop all stops it
+
+  @integration
+  Scenario: A stopped run keeps its runs never queued as Cancelled rows
+    Given a run plan of 4 scenarios run with a max of 1, stopped while its first run ran
+    When its run is opened
+    Then the 3 scenarios never queued show as Cancelled rows
+    And the run still counts 0 of 4 judged
 
   @unit
   Scenario: A run request's max overrides the plan's

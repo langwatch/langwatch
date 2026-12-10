@@ -2439,9 +2439,8 @@ describe("the chips that add a run option", () => {
     const block = screen.getByTestId("run-dialog-max-parallel");
     const field = within(block).getByRole("spinbutton", { name: "Max parallel runs" });
     expect(field).toHaveValue(1);
-    expect(field).toHaveAccessibleDescription(
-      "Leave empty to run every scenario at once. 1 runs them one at a time.",
-    );
+    expect(field).toHaveAccessibleDescription("Up to 100; empty runs all at once.");
+    expect(within(block).queryByText(/\(max 100\)/)).not.toBeInTheDocument();
     expect(screen.queryByTestId("customize-chip-max-parallel")).not.toBeInTheDocument();
     await user.click(screen.getByTestId("run-dialog-run"));
 

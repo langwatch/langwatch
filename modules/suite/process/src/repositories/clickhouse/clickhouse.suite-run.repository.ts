@@ -80,11 +80,38 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
   async findOpenRuns({ tenantId }: { tenantId: string }): Promise<SuiteRunStateData[]> {
     const { rows } = await this.options.clickhouse.query<Record<string, unknown>>({
       tenantId,
-      sql: ClickHouseSuiteRunRepository.openRunsQuery(),
+      sql: ClickHouseSuiteRunRepository.latestRunsQuery({
+        rowFilter: "t.Status IN {statuses:Array(String)}",
+        batchFilter: "",
+      }),
       params: { tenantId, statuses: [...OPEN_SUITE_RUN_STATUSES] },
       table: TABLE_NAME,
       kind: "read",
       // A run started in any week can still be open, so the sweep has no lower time bound.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return rows.map((row) => ClickHouseSuiteRunRepository.mapRowToState(row));
+  }
+
+  async findRunsOfBatches({
+    tenantId,
+    batchRunIds,
+  }: {
+    tenantId: string;
+    batchRunIds: readonly string[];
+  }): Promise<SuiteRunStateData[]> {
+    if (batchRunIds.length === 0) return [];
+    const batchFilter = "BatchRunId IN {batchRunIds:Array(String)}";
+    const { rows } = await this.options.clickhouse.query<Record<string, unknown>>({
+      tenantId,
+      sql: ClickHouseSuiteRunRepository.latestRunsQuery({
+        rowFilter: `t.${batchFilter}`,
+        batchFilter: `AND ${batchFilter}`,
+      }),
+      params: { tenantId, batchRunIds: [...batchRunIds] },
+      table: TABLE_NAME,
+      kind: "read",
+      // Bounded by the batch ids asked after, which may have started in any week.
       SKIP_COLD_SCAN_CHECK: true,
     });
     return rows.map((row) => ClickHouseSuiteRunRepository.mapRowToState(row));
@@ -264,7 +291,14 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
     `;
   }
 
-  private static openRunsQuery(): string {
+  /** Each matching suite run's latest row; `batchFilter` narrows the dedup scan too. */
+  private static latestRunsQuery({
+    rowFilter,
+    batchFilter,
+  }: {
+    rowFilter: string;
+    batchFilter: string;
+  }): string {
     return `
       SELECT
         t.SuiteRunId AS SuiteRunId, t.BatchRunId AS BatchRunId,
@@ -284,10 +318,10 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
         AND (t.TenantId, t.BatchRunId, t.UpdatedAt) IN (
           SELECT TenantId, BatchRunId, max(UpdatedAt)
           FROM suite_runs
-          WHERE TenantId = {tenantId:String}
+          WHERE TenantId = {tenantId:String} ${batchFilter}
           GROUP BY TenantId, BatchRunId
         )
-        AND t.Status IN {statuses:Array(String)}
+        AND ${rowFilter}
       ORDER BY t.BatchRunId
       LIMIT 1 BY t.BatchRunId
     `;

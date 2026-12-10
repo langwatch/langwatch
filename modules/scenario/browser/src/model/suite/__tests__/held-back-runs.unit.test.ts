@@ -5,7 +5,7 @@ import { ScenarioRunStatus, type ScenarioRunData } from "@langwatch/scenario-con
 import type { SuiteRunHeldBackRun } from "@langwatch/suite-contract";
 import { describe, expect, it } from "vitest";
 
-import { isHeldBackRun, withHeldBackRuns } from "../held-back-runs.ts";
+import { isHeldBackRun, isWaitingHeldBackRun, withHeldBackRuns } from "../held-back-runs.ts";
 
 function reported(scenarioRunId: string, timestamp: number): ScenarioRunData {
   return {
@@ -46,7 +46,7 @@ describe("withHeldBackRuns()", () => {
 
       expect(merged.map((run) => run.scenarioRunId)).toEqual(["run_1", "run_2", "run_3"]);
       const waiting = merged[1]!;
-      expect(isHeldBackRun(waiting)).toBe(true);
+      expect(isWaitingHeldBackRun(waiting)).toBe(true);
       expect(waiting).toMatchObject({
         batchRunId: "batch_1",
         scenarioId: "scenario_run_2",
@@ -73,6 +73,22 @@ describe("withHeldBackRuns()", () => {
       const merged = withHeldBackRuns({ runs: [run], heldBack: [heldBack("run_1")], now: 9_000 });
 
       expect(merged).toEqual([run]);
+    });
+  });
+
+  describe("given a held-back run closed before it was queued", () => {
+    /** @scenario "A stopped capped suite run keeps listing the runs it never queued" */
+    it("keeps its row, with the status it closed with and no longer waiting", () => {
+      const merged = withHeldBackRuns({
+        runs: [reported("run_1", 500)],
+        heldBack: [{ ...heldBack("run_2"), closedStatus: ScenarioRunStatus.CANCELLED }],
+        now: 9_000,
+      });
+
+      const closed = merged[1]!;
+      expect(closed.status).toBe(ScenarioRunStatus.CANCELLED);
+      expect(isHeldBackRun(closed)).toBe(true);
+      expect(isWaitingHeldBackRun(closed)).toBe(false);
     });
   });
 

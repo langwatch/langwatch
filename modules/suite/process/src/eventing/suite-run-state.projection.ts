@@ -75,6 +75,19 @@ function withoutHeldBack(state: SuiteRunStateData, scenarioRunId: string): Suite
 }
 
 /**
+ * A run closed before it was queued never reaches the scenario store, so it stays listed with
+ * the status it closed with; the run view would lose it otherwise.
+ */
+function closedHeldBack(
+  state: SuiteRunStateData,
+  { scenarioRunId, status }: { scenarioRunId: string; status: string },
+): SuiteRunHeldBackRun[] {
+  return (state.HeldBackRuns ?? []).map((run) =>
+    run.scenarioRunId === scenarioRunId ? { ...run, closedStatus: status } : run,
+  );
+}
+
+/**
  * Type-safe fold projection for suite run state.
  */
 export class SuiteRunStateFoldProjection
@@ -185,8 +198,9 @@ export class SuiteRunStateFoldProjection
 
     return {
       ...state,
-      // A run closed before it started (the suite run stopped) is no longer held back either.
-      HeldBackRuns: withoutHeldBack(state, event.data.scenarioRunId),
+      HeldBackRuns: event.data.notQueued
+        ? closedHeldBack(state, event.data)
+        : withoutHeldBack(state, event.data.scenarioRunId),
       CompletedCount: completedCount,
       FailedCount: failedCount,
       Progress: progress,

@@ -317,13 +317,18 @@ export interface CancelSuiteRunTrpcInputSchema extends Named<
 export const cancelSuiteRunTrpcInputSchema: CancelSuiteRunTrpcInputSchema =
   cancelSuiteRunTrpcInputSchemaDefinition;
 
+/** The most runs of a plan one held-back read asks after, the run view's window. */
+export const MAX_HELD_BACK_BATCH_RUNS = 200;
+
 /**
- * One run plan's runs held back by its open suite runs, by the plan's scenario set.
+ * One run plan's runs its suite runs held back: those its open suite runs still hold, and those
+ * the given runs closed before queueing, which no other read holds.
  * @see modules/suite/specs/suite-run-max-parallel.feature
  */
 const heldBackRunsTrpcInputSchemaDefinition = z.object({
   ...projectShape,
   scenarioSetId: z.string().refine(isSuiteSetId, "Only a suite run holds runs back"),
+  batchRunIds: z.array(z.string()).max(MAX_HELD_BACK_BATCH_RUNS).default([]),
 });
 export interface HeldBackRunsTrpcInputSchema extends Named<
   typeof heldBackRunsTrpcInputSchemaDefinition

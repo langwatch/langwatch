@@ -18,7 +18,11 @@ import {
   evaluationsOf,
   isAwaitingEvaluations,
 } from "../../../../model/agent-testing/results/evaluation-summaries.ts";
-import { HELD_BACK_RUN_LABEL, isHeldBackRun } from "../../../../model/suite/held-back-runs.ts";
+import {
+  HELD_BACK_RUN_LABEL,
+  isHeldBackRun,
+  isWaitingHeldBackRun,
+} from "../../../../model/suite/held-back-runs.ts";
 import { buildDisplayTitle } from "../../../../model/suite/run-history-transforms.ts";
 import {
   EvaluatorPill,
@@ -188,15 +192,12 @@ function RowEvaluators({ scenarioRun }: { scenarioRun: ScenarioRunData }) {
   );
 }
 
-/** The time and the cost, which only a settled run carries. */
+/** The height of the row's action controls, kept by a row without any so every row matches. */
+const ACTION_ROW_HEIGHT = "24px";
+
+/** The time and the cost, which only a settled run carries; a held-back run never ran. */
 function RowMetrics({ scenarioRun }: { scenarioRun: ScenarioRunData }) {
-  if (isHeldBackRun(scenarioRun)) {
-    return (
-      <Text textStyle="caption" color="fg.muted">
-        {HELD_BACK_RUN_LABEL}
-      </Text>
-    );
-  }
+  if (isHeldBackRun(scenarioRun)) return null;
   // A run that is still going has no duration and no cost to read: the
   // numbers it carries so far are the ones it started with.
   if (!isTerminalStatus(scenarioRun.status)) return null;
@@ -267,6 +268,11 @@ export function RunResultRow({
               {displayName}
             </Text>
           </chakra.button>
+          {isWaitingHeldBackRun(scenarioRun) ? (
+            <Text textStyle="caption" color="fg.muted" whiteSpace="nowrap">
+              {HELD_BACK_RUN_LABEL}
+            </Text>
+          ) : null}
         </HStack>
       </ListTable.Cell>
 
@@ -291,8 +297,10 @@ export function RunResultRow({
       </ListTable.Cell>
 
       <ListTable.ActionCell>
-        {heldBack ? null : (
-          <HStack gap={1} justify="flex-end">
+        {heldBack ? (
+          <Box height={ACTION_ROW_HEIGHT} />
+        ) : (
+          <HStack gap={1} justify="flex-end" minHeight={ACTION_ROW_HEIGHT}>
             {canCancel ? (
               <StopRunButton
                 displayName={displayName}

@@ -309,19 +309,34 @@ describe("suiteRunState fold projection", () => {
     });
 
     /** @scenario "A capped suite run lists the runs it has not queued yet" */
-    it("drops a run once it starts, and one that closes without starting", () => {
+    it("drops a run once it starts", () => {
       let state = projection.apply(projection.init(), startedCapped());
       state = projection.apply(state, createItemStartedEvent({ scenarioRunId: "run-1" }));
+
+      expect(state.HeldBackRuns?.map((run) => run.scenarioRunId)).toEqual([
+        "run-2",
+        "run-3",
+        "run-4",
+      ]);
+    });
+
+    /** @scenario "A stopped capped suite run keeps listing the runs it never queued" */
+    it("keeps a run closed before queueing, with the status it closed with", () => {
+      let state = projection.apply(projection.init(), startedCapped());
       state = projection.apply(
         state,
         createItemCompletedEvent({
           scenarioRunId: "run-3",
           status: "CANCELLED",
           verdict: undefined,
+          notQueued: true,
         }),
       );
 
-      expect(state.HeldBackRuns?.map((run) => run.scenarioRunId)).toEqual(["run-2", "run-4"]);
+      expect(state.HeldBackRuns?.find((run) => run.scenarioRunId === "run-3")).toEqual(
+        expect.objectContaining({ closedStatus: "CANCELLED" }),
+      );
+      expect(state.HeldBackRuns?.filter((run) => !run.closedStatus)).toHaveLength(3);
     });
   });
 

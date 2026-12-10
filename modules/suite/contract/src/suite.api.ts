@@ -105,7 +105,7 @@ export interface SuiteApi {
    * capped suite run between two runs stops too.
    */
   cancelRun(input: CancelScenarioBatchInput): Promise<ScenarioCancelBatchRunResult>;
-  /** The runs this plan's open capped suite runs hold back until a slot frees. */
+  /** The runs this plan's capped suite runs hold back, and those they closed before queueing. */
   getHeldBackRuns(input: HeldBackRunsTrpcInput): Promise<SuiteRunHeldBackRun[]>;
   getOrganizationId(projectId: string): Promise<string>;
   /** A scenario run of a suite set started: sent on `suite_run_processing`. */

@@ -313,6 +313,11 @@ const suiteRunHeldBackRunSchemaDefinition = z.object({
   name: z.string().optional(),
   targetType: z.string(),
   targetReferenceId: z.string(),
+  /**
+   * The status the run closed with before it was ever queued (a stop, or a queue that failed);
+   * absent while it still waits for a free slot.
+   */
+  closedStatus: z.string().optional(),
 });
 export interface SuiteRunHeldBackRunSchema extends Named<
   typeof suiteRunHeldBackRunSchemaDefinition

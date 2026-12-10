@@ -8,4 +8,9 @@ export interface SuiteRunProcessingRepository {
   }): FoldProjectionStore<SuiteRunStateData>;
   /** One tenant's suite runs not yet finished (PENDING or IN_PROGRESS), latest state each. */
   findOpenRuns(input: { tenantId: string }): Promise<SuiteRunStateData[]>;
+  /** One tenant's suite runs of these batch runs, whatever their status, latest state each. */
+  findRunsOfBatches(input: {
+    tenantId: string;
+    batchRunIds: readonly string[];
+  }): Promise<SuiteRunStateData[]>;
 }

@@ -6,12 +6,12 @@
 
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
 import { scenarioClient } from "@langwatch/scenario-client";
-import { isSuiteSetId } from "@langwatch/suite-contract";
+import { isSuiteSetId, MAX_HELD_BACK_BATCH_RUNS } from "@langwatch/suite-contract";
 import { nowInstant } from "@langwatch/time";
 import { useMemo } from "react";
 
 import type { Period } from "../../../model/analytics/period.ts";
-import { withHeldBackRuns } from "../../../model/suite/held-back-runs.ts";
+import { anyHeldBackWaiting, withHeldBackRuns } from "../../../model/suite/held-back-runs.ts";
 import {
   type BatchRun,
   computeBatchRunSummary,
@@ -62,12 +62,22 @@ export function useRunPlanBatches({
     { enabled: !!project },
   );
 
-  // A capped suite run's runs not queued yet have no run of their own: the suite run lists them.
+  // A capped suite run's runs not queued yet have no run of their own: the suite run lists them,
+  // and keeps those a stop closed unqueued, asked after by the runs the window shows.
+  const batchRunIds = useMemo(
+    () =>
+      [...new Set(pagination.allRuns.map((run) => run.batchRunId))].slice(
+        0,
+        MAX_HELD_BACK_BATCH_RUNS,
+      ),
+    [pagination.allRuns],
+  );
   const { data: heldBack } = api.suites.getHeldBackRuns.useQuery(
-    { projectId: project?.id ?? "", scenarioSetId: plan.scenarioSetId },
+    { projectId: project?.id ?? "", scenarioSetId: plan.scenarioSetId, batchRunIds },
     {
       enabled: !!project && isSuiteSetId(plan.scenarioSetId),
-      refetchInterval: (query) => (query.state.data?.length ? HELD_BACK_POLL_MS : false),
+      refetchInterval: (query) =>
+        anyHeldBackWaiting(query.state.data ?? []) ? HELD_BACK_POLL_MS : false,
     },
   );
 

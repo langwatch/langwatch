@@ -1,11 +1,13 @@
 /**
  * The runs a capped suite run holds back, shown in the run view as Queued rows beside the runs
- * that started, so the run reads as the whole plan.
+ * that started, so the run reads as the whole plan. A run closed before it was queued (a stop)
+ * stays as a row with the status it closed with, so the plan keeps its size.
  * @see modules/suite/specs/suite-run-max-parallel.feature
  */
 import {
   ScenarioRunStatus,
   simulationRunMetadataSchema,
+  simulationRunStatusSchema,
   type ScenarioRunData,
 } from "@langwatch/scenario-contract";
 import type { SuiteRunHeldBackRun } from "@langwatch/suite-contract";
@@ -13,9 +15,24 @@ import type { SuiteRunHeldBackRun } from "@langwatch/suite-contract";
 /** What a held-back row says in place of a time and a cost. */
 export const HELD_BACK_RUN_LABEL = "Waiting for a free slot";
 
-/** Whether this row stands for a run the suite run has not queued yet. */
+/** Whether this row stands for a run the suite run held back, so it has no conversation. */
 export function isHeldBackRun(run: ScenarioRunData): boolean {
   return run.metadata?.heldBack === true;
+}
+
+/** Whether this held-back row still waits for a free slot, rather than closed unqueued. */
+export function isWaitingHeldBackRun(run: ScenarioRunData): boolean {
+  return isHeldBackRun(run) && run.status === ScenarioRunStatus.QUEUED;
+}
+
+/** Whether any of these held-back runs still waits, so the list can still change. */
+export function anyHeldBackWaiting(heldBack: readonly SuiteRunHeldBackRun[]): boolean {
+  return heldBack.some((run) => !run.closedStatus);
+}
+
+function statusOf(run: SuiteRunHeldBackRun): ScenarioRunStatus {
+  const closed = simulationRunStatusSchema.safeParse(run.closedStatus);
+  return closed.success ? closed.data : ScenarioRunStatus.QUEUED;
 }
 
 /**
@@ -56,7 +73,7 @@ export function withHeldBackRuns({
         heldBack: true,
         langwatch: { targetReferenceId: run.targetReferenceId, targetType: run.targetType },
       }),
-      status: ScenarioRunStatus.QUEUED,
+      status: statusOf(run),
       results: null,
       messages: [],
       timestamp: latestOfBatch.get(run.batchRunId) ?? now,

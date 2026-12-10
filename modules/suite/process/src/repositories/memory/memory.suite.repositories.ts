@@ -27,6 +27,19 @@ export class MemorySuiteRunProcessingRepository implements SuiteRunProcessingRep
     const held = await this.runs.findForTenant(tenantId);
     return held.map((projection) => projection.data).filter((run) => isOpenSuiteRun(run));
   }
+
+  async findRunsOfBatches({
+    tenantId,
+    batchRunIds,
+  }: {
+    tenantId: string;
+    batchRunIds: readonly string[];
+  }): Promise<SuiteRunStateData[]> {
+    const held = await this.runs.findForTenant(tenantId);
+    return held
+      .map((projection) => projection.data)
+      .filter((run) => batchRunIds.includes(run.BatchRunId));
+  }
 }
 
 export class MemorySuiteRepositories {

@@ -142,6 +142,9 @@ interface SuiteAppInfrastructure {
   publicBaseUrl: string | undefined;
 }
 
+/** The suite-run reads the module answers held-back runs from. */
+type SuiteRunReads = Pick<SuiteRepositories["runProcessing"], "findOpenRuns" | "findRunsOfBatches">;
+
 export class SuiteModule implements SuiteApi {
   static readonly contract = SuiteApi;
   static readonly dependencies = {
@@ -329,7 +332,7 @@ export class SuiteModule implements SuiteApi {
   readonly #connectedTargets: ConnectedTargetService;
   readonly #templates: SuiteTemplateService;
   readonly #cancellation: SuiteRunCancellationService;
-  readonly #suiteRuns: Pick<SuiteRepositories["runProcessing"], "findOpenRuns">;
+  readonly #suiteRuns: SuiteRunReads;
 
   private constructor(
     dependencies: SuiteAppDependencies & {
@@ -337,7 +340,7 @@ export class SuiteModule implements SuiteApi {
       runItems: SuiteRunItemCommandsService;
       runPlans: RunPlanReadService;
       publicBaseUrl: string | undefined;
-      suiteRuns: Pick<SuiteRepositories["runProcessing"], "findOpenRuns">;
+      suiteRuns: SuiteRunReads;
       pipeline?: SuiteRunProcessingPipeline;
     },
   ) {
@@ -394,10 +397,15 @@ export class SuiteModule implements SuiteApi {
     return this.#cancellation.cancel(input);
   }
 
-  /** The runs this plan's open capped suite runs hold back until a slot frees. */
+  /** The runs this plan's capped suite runs hold back, and those they closed before queueing. */
   async getHeldBackRuns(input: HeldBackRunsTrpcInput): Promise<SuiteRunHeldBackRun[]> {
+    const tenantId = input.projectId;
+    const [open, ofBatches] = await Promise.all([
+      this.#suiteRuns.findOpenRuns({ tenantId }),
+      this.#suiteRuns.findRunsOfBatches({ tenantId, batchRunIds: input.batchRunIds }),
+    ]);
     return heldBackRunsOfSet({
-      runs: await this.#suiteRuns.findOpenRuns({ tenantId: input.projectId }),
+      runs: [...open, ...ofBatches],
       scenarioSetId: input.scenarioSetId,
     });
   }
