@@ -70,7 +70,7 @@ Feature: The scenario judge reads its own run's trace through the worker
 
   @unit
   Scenario: A child past its read budget is answered 429
-    Given the run's child already has the most reads in flight, or has spent its reads
+    Given the run's child already has the most reads in flight, or has spent this window's reads
     When the judge reads the run's trace again
     Then the worker answers 429 without reading the trace
 

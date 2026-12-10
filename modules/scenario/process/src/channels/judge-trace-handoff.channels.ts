@@ -5,12 +5,14 @@ import {
   isJudgeTracePinMessage,
   isJudgeTraceReadMessage,
   JUDGE_TRACE_MAX_READS_IN_FLIGHT,
-  JUDGE_TRACE_MAX_READS_PER_RUN,
+  JUDGE_TRACE_MAX_READS_PER_WINDOW,
+  JUDGE_TRACE_READ_WINDOW_MS,
   JUDGE_TRACE_PIN_ACK_MESSAGE,
   JUDGE_TRACE_READ_RESULT_MESSAGE,
   type JudgeTracePinAckMessage,
   type JudgeTraceReadResultMessage,
 } from "@langwatch/scenario-contract/judge-trace-child-messages";
+import { nowInstant } from "@langwatch/time";
 
 import type { ScenarioChildJudgeTraceRun } from "./scenario-child.channel.ts";
 
@@ -19,25 +21,50 @@ export type JudgeTraceReplyResult =
   | { kind: "reply"; reply: JudgeTracePinAckMessage | JudgeTraceReadResultMessage }
   | { kind: "ignored" };
 
-/** One child's reads of its run's trace: past either limit, a read is answered 429. */
+/** How many reads one child may have: at once, and per window of `windowMs`. */
+export interface JudgeTraceReadLimits {
+  inFlight: number;
+  perWindow: number;
+  windowMs: number;
+}
+
+const DEFAULT_LIMITS: JudgeTraceReadLimits = {
+  inFlight: JUDGE_TRACE_MAX_READS_IN_FLIGHT,
+  perWindow: JUDGE_TRACE_MAX_READS_PER_WINDOW,
+  windowMs: JUDGE_TRACE_READ_WINDOW_MS,
+};
+
+/**
+ * One child's reads of its run's trace: past either limit, a read is answered 429. Counted per
+ * window rather than per run, since a run may hold any number of verdicts.
+ */
 export class JudgeTraceReadBudget {
   static create(
-    limits: { inFlight: number; total: number } = {
-      inFlight: JUDGE_TRACE_MAX_READS_IN_FLIGHT,
-      total: JUDGE_TRACE_MAX_READS_PER_RUN,
-    },
+    limits: JudgeTraceReadLimits = DEFAULT_LIMITS,
+    now: () => number = () => nowInstant().epochMilliseconds,
   ): JudgeTraceReadBudget {
-    return new JudgeTraceReadBudget(limits);
+    return new JudgeTraceReadBudget(limits, now);
   }
 
   #inFlight = 0;
   #started = 0;
+  #windowStart: number;
 
-  private constructor(private readonly limits: { inFlight: number; total: number }) {}
+  private constructor(
+    private readonly limits: JudgeTraceReadLimits,
+    private readonly now: () => number,
+  ) {
+    this.#windowStart = now();
+  }
 
   /** A slot for one read when both limits allow it; each claimed slot must be released. */
   claimReadSlot(): { ok: true } | { ok: false; status: 429 } {
-    if (this.#inFlight >= this.limits.inFlight || this.#started >= this.limits.total) {
+    const now = this.now();
+    if (now - this.#windowStart >= this.limits.windowMs) {
+      this.#windowStart = now;
+      this.#started = 0;
+    }
+    if (this.#inFlight >= this.limits.inFlight || this.#started >= this.limits.perWindow) {
       return { ok: false, status: 429 };
     }
     this.#inFlight += 1;

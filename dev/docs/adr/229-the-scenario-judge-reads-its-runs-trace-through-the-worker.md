@@ -36,8 +36,10 @@ in PR 10476 and not merged.
 3. **One pinned trace per run.** Before the first call of any agent in the run, the child sends
    the trace id of the active span (the SDK's run root). The worker accepts the first pin only,
    and only while the project holds no trace with that id; a later pin, a pin of an existing id,
-   and a read of any other id are refused. A child may have at most 2 reads in flight and 300
-   in all; past either it is answered 429. The scenario contract holds the messages and limits.
+   and a read of any other id are refused. A child may have at most 2 reads in flight, and one
+   read a second (plus a margin) in each window of the longest verdict wait, 330s; past either it
+   is answered 429. The window, not the run, bounds the count, since a run may hold many
+   verdicts. The scenario contract holds the messages and limits.
 4. **The worker's read.** `ScenarioJudgeTraceReadService` calls
    `TraceApi.readOrderedSpansForTrace` for the pinned id in the run's project, which reads by
    tenant and that one trace id and never follows a link, parent or thread. It answers

@@ -7,6 +7,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { TRACE_WAIT_EXTENSION_MS, TRACE_WAIT_TIMEOUT_MAX_MS } from "../run/run-trace-wait.ts";
 import type { TargetConfig } from "./scenario-execution-data.ts";
 
 /** Discriminates the child's one pin of its run's trace id from other IPC messages. */
@@ -73,11 +74,15 @@ export type JudgeTraceReadMessage = z.infer<typeof judgeTraceReadMessageSchema>;
 /** Reads one run child may have waiting on the worker; the judge polls one at a time. */
 export const JUDGE_TRACE_MAX_READS_IN_FLIGHT = 2;
 
+/** The longest one verdict's wait for the trace can run: the window reads are counted over. */
+export const JUDGE_TRACE_READ_WINDOW_MS = TRACE_WAIT_TIMEOUT_MAX_MS + TRACE_WAIT_EXTENSION_MS;
+
 /**
- * Reads one run child may make in all. The judge polls about once a second for up to a minute
- * per verdict, so this leaves room for several full waits and no more.
+ * Reads one run child may make in a window. The SDK's judge polls at most once a second, one
+ * verdict at a time, so a run with any number of verdicts stays under this; the margin covers
+ * the window boundary and retries.
  */
-export const JUDGE_TRACE_MAX_READS_PER_RUN = 300;
+export const JUDGE_TRACE_MAX_READS_PER_WINDOW = JUDGE_TRACE_READ_WINDOW_MS / 1_000 + 60;
 
 /** The most spans one read answers: the trace store's per-trace cap, past which it truncates. */
 export const JUDGE_TRACE_MAX_SPANS = 10_000;

@@ -6,6 +6,7 @@ import {
   JUDGE_TRACE_PIN_MESSAGE,
   JUDGE_TRACE_READ_MESSAGE,
   JUDGE_TRACE_READ_RESULT_MESSAGE,
+  JUDGE_TRACE_READ_WINDOW_MS,
 } from "@langwatch/scenario-contract/judge-trace-child-messages";
 import { describe, expect, it, vi } from "vitest";
 
@@ -91,7 +92,11 @@ describe("getJudgeTraceReply", () => {
         release = () => resolve({ status: 200 });
       });
       const run = runSession({ read: vi.fn(() => held) });
-      const shared = JudgeTraceReadBudget.create({ inFlight: 1, total: 10 });
+      const shared = JudgeTraceReadBudget.create({
+        inFlight: 1,
+        perWindow: 10,
+        windowMs: 60_000,
+      });
 
       const first = reply(run, shared);
       await expect(reply(run, shared)).resolves.toEqual({ kind: "reply", reply: TOO_MANY });
@@ -103,20 +108,45 @@ describe("getJudgeTraceReply", () => {
     });
 
     /** @scenario "A child past its read budget is answered 429" */
-    it("answers 429 without reading once the run's total is spent", async () => {
+    it("answers 429 once the window's reads are spent, then reads in the next", async () => {
       const run = runSession();
-      const shared = JudgeTraceReadBudget.create({ inFlight: 2, total: 2 });
+      let now = 0;
+      const shared = JudgeTraceReadBudget.create(
+        { inFlight: 2, perWindow: 2, windowMs: 60_000 },
+        () => now,
+      );
 
       await reply(run, shared);
       await reply(run, shared);
 
       await expect(reply(run, shared)).resolves.toEqual({ kind: "reply", reply: TOO_MANY });
       expect(run.read).toHaveBeenCalledTimes(2);
+
+      now = 60_000;
+      await expect(reply(run, shared)).resolves.toMatchObject({ reply: { status: 200 } });
+      expect(run.read).toHaveBeenCalledTimes(3);
+    });
+
+    it("lets a run with many verdicts poll once a second for the longest wait each", async () => {
+      const run = runSession();
+      let now = 0;
+      const shared = JudgeTraceReadBudget.create(undefined, () => now);
+      const verdicts = 3;
+      const pollsPerVerdict = JUDGE_TRACE_READ_WINDOW_MS / 1_000;
+
+      for (let poll = 0; poll < verdicts * pollsPerVerdict; poll++) {
+        await expect(reply(run, shared)).resolves.toMatchObject({ reply: { status: 200 } });
+        now += 1_000;
+      }
     });
 
     it("still frees the slot when a read throws", async () => {
       const run = runSession({ read: vi.fn(async () => Promise.reject(new Error("down"))) });
-      const shared = JudgeTraceReadBudget.create({ inFlight: 1, total: 10 });
+      const shared = JudgeTraceReadBudget.create({
+        inFlight: 1,
+        perWindow: 10,
+        windowMs: 60_000,
+      });
 
       await reply(run, shared);
 
