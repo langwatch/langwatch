@@ -3,10 +3,15 @@
  */
 
 import type { PrincipalRef } from "@langwatch/authorization";
-import type { Protections } from "@langwatch/trace-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { Protections, TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import { ScenarioGradingSpansService } from "../scenario-grading-spans.service.ts";
+import type { GradingReader } from "../../rules/grading-reader.rules.ts";
+import {
+  GradingViewUnresolvedError,
+  ScenarioGradingSpansService,
+} from "../scenario-grading-spans.service.ts";
 
 const PROJECT_ID = "project-1";
 
@@ -29,44 +34,52 @@ const publicView: Protections = {
   canSeeCapturedInput: true,
   canSeeCapturedOutput: false,
 };
+const unresolvedView: Protections = {
+  canSeeCosts: false,
+  canSeeCapturedInput: false,
+  canSeeCapturedOutput: false,
+  policyUnresolved: true,
+};
 
-/** Trace reads that answer each viewer with its own view and record every span read. */
-function fakeTraces() {
+type GradingTraceReads = Pick<
+  TraceApi,
+  "readOrderedSpansForTrace" | "resolveApiKeyProtections" | "resolveViewerProtections"
+>;
+
+/** Trace reads that answer each viewer with its own view and record every read. */
+function fakeTraces(views: { key?: Protections; public?: Protections } = {}) {
   const keyReads: { projectId: string; principal: PrincipalRef | null }[] = [];
   const viewerReads: { projectId: string; userId: string | null }[] = [];
   const spanReads: { projectId: string; traceId: string; protections: unknown }[] = [];
-  const traces = {
-    resolveApiKeyProtections: async (input: {
-      projectId: string;
-      principal: PrincipalRef | null;
-    }) => {
-      keyReads.push({ projectId: input.projectId, principal: input.principal });
-      return input.principal?.type === "user" ? memberView : keyView;
+  const traces = createApiFixture<GradingTraceReads>({
+    resolveApiKeyProtections: async ({ projectId, principal }) => {
+      keyReads.push({ projectId, principal });
+      return principal?.type === "user" ? memberView : (views.key ?? keyView);
     },
-    resolveViewerProtections: async (input: { projectId: string; userId: string | null }) => {
-      viewerReads.push(input);
-      return publicView;
+    resolveViewerProtections: async ({ projectId, userId }) => {
+      viewerReads.push({ projectId, userId });
+      return views.public ?? publicView;
     },
-    readOrderedSpansForTrace: async (input: {
-      projectId: string;
-      traceId: string;
-      protections: unknown;
-    }) => {
-      spanReads.push(input);
+    readOrderedSpansForTrace: async ({ projectId, traceId, protections }) => {
+      spanReads.push({ projectId, traceId, protections });
       return [];
     },
-  };
+  });
   return { traces, keyReads, viewerReads, spanReads };
+}
+
+function keyReader(traceIds: string[] = ["trace-1", "trace-2"]): GradingReader {
+  return { kind: "reporter", reporter: { type: "apiKey", id: "key-run" }, traceIds };
 }
 
 describe("ScenarioGradingSpansService", () => {
   describe("when an API key reported the run", () => {
     /** @scenario "Grading a run reported with an API key reads its traces as that key sees them" */
-    it("reads every trace through that key's view, resolved once", async () => {
+    it("reads every trace its events named through that key's view, resolved once", async () => {
       const { traces, keyReads, viewerReads, spanReads } = fakeTraces();
       const spans = await ScenarioGradingSpansService.create({ traces }).forReader({
         projectId: PROJECT_ID,
-        reader: { kind: "reporter", reporter: { type: "apiKey", id: "key-run" } },
+        reader: keyReader(),
       });
 
       await spans.getSpansByTraceId({ tenantId: PROJECT_ID, traceId: "trace-1" });
@@ -90,12 +103,29 @@ describe("ScenarioGradingSpansService", () => {
       const { traces, spanReads } = fakeTraces();
       const spans = await ScenarioGradingSpansService.create({ traces }).forReader({
         projectId: PROJECT_ID,
-        reader: { kind: "reporter", reporter: { type: "apiKey", id: "key-run" } },
+        reader: keyReader(),
       });
 
       await spans.getSpansByTraceId({ tenantId: "project-other", traceId: "trace-1" });
 
       expect(spanReads.map((read) => read.projectId)).toEqual([PROJECT_ID]);
+    });
+
+    /** @scenario "A trace id the reporter's own events did not name is read as the public" */
+    it("reads a trace id its events did not name as the public", async () => {
+      const { traces, spanReads } = fakeTraces();
+      const spans = await ScenarioGradingSpansService.create({ traces }).forReader({
+        projectId: PROJECT_ID,
+        reader: keyReader(["trace-1"]),
+      });
+
+      await spans.getSpansByTraceId({ tenantId: PROJECT_ID, traceId: "trace-1" });
+      await spans.getSpansByTraceId({ tenantId: PROJECT_ID, traceId: "trace-late" });
+
+      expect(spanReads.map((read) => [read.traceId, read.protections])).toEqual([
+        ["trace-1", expect.objectContaining({ hiddenAttributes: keyView.hiddenAttributes })],
+        ["trace-late", expect.objectContaining(publicView)],
+      ]);
     });
   });
 
@@ -105,7 +135,7 @@ describe("ScenarioGradingSpansService", () => {
       const { traces, keyReads } = fakeTraces();
       await ScenarioGradingSpansService.create({ traces }).forReader({
         projectId: PROJECT_ID,
-        reader: { kind: "reporter", reporter: { type: "legacyProjectKey" } },
+        reader: { kind: "reporter", reporter: { type: "legacyProjectKey" }, traceIds: [] },
       });
 
       expect(keyReads).toEqual([{ projectId: PROJECT_ID, principal: null }]);
@@ -118,7 +148,11 @@ describe("ScenarioGradingSpansService", () => {
       const { traces, keyReads, spanReads } = fakeTraces();
       const spans = await ScenarioGradingSpansService.create({ traces }).forReader({
         projectId: PROJECT_ID,
-        reader: { kind: "reporter", reporter: { type: "user", id: "user-1" } },
+        reader: {
+          kind: "reporter",
+          reporter: { type: "user", id: "user-1" },
+          traceIds: ["trace-1"],
+        },
       });
 
       await spans.getSpansByTraceId({ tenantId: PROJECT_ID, traceId: "trace-1" });
@@ -141,6 +175,7 @@ describe("ScenarioGradingSpansService", () => {
       });
 
       await spans.getSpansByTraceId({ tenantId: PROJECT_ID, traceId: "trace-1" });
+      await spans.getSpansByTraceId({ tenantId: PROJECT_ID, traceId: "trace-2" });
 
       expect(viewerReads).toEqual([{ projectId: PROJECT_ID, userId: null }]);
       expect(keyReads).toEqual([]);
@@ -154,7 +189,7 @@ describe("ScenarioGradingSpansService", () => {
       const { traces, spanReads } = fakeTraces();
       const spans = await ScenarioGradingSpansService.create({ traces }).forReader({
         projectId: PROJECT_ID,
-        reader: { kind: "reporter", reporter: { type: "apiKey", id: "key-run" } },
+        reader: keyReader(),
       });
 
       await spans.getSpansByTraceId({ tenantId: PROJECT_ID, traceId: "trace-1" });
@@ -165,6 +200,39 @@ describe("ScenarioGradingSpansService", () => {
         withheldFromMs: null,
         overPlan: null,
       });
+    });
+  });
+
+  describe("when the privacy policy cannot be resolved", () => {
+    /** @scenario "Grading waits while the reporter's privacy policy cannot be resolved" */
+    it("refuses the reporter's fail-closed view so the grading is retried", async () => {
+      const { traces, spanReads } = fakeTraces({ key: unresolvedView });
+
+      await expect(
+        ScenarioGradingSpansService.create({ traces }).forReader({
+          projectId: PROJECT_ID,
+          reader: keyReader(),
+        }),
+      ).rejects.toBeInstanceOf(GradingViewUnresolvedError);
+      expect(spanReads).toEqual([]);
+    });
+
+    /** @scenario "Grading waits while the reporter's privacy policy cannot be resolved" */
+    it("refuses the public fail-closed view, up front or on a late trace", async () => {
+      const { traces } = fakeTraces({ public: unresolvedView });
+      const service = ScenarioGradingSpansService.create({ traces });
+
+      await expect(
+        service.forReader({ projectId: PROJECT_ID, reader: { kind: "public" } }),
+      ).rejects.toBeInstanceOf(GradingViewUnresolvedError);
+
+      const spans = await service.forReader({
+        projectId: PROJECT_ID,
+        reader: keyReader(["trace-1"]),
+      });
+      await expect(
+        spans.getSpansByTraceId({ tenantId: PROJECT_ID, traceId: "trace-late" }),
+      ).rejects.toBeInstanceOf(GradingViewUnresolvedError);
     });
   });
 });

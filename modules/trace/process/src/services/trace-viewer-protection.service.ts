@@ -173,6 +173,7 @@ export class TraceViewerProtectionService {
         capturedOutputVisibleTo: null,
         contentCategories: uniformContentCategories(false),
         hiddenAttributes: [{ pattern: "*", visibleTo: "members of this project" }],
+        policyUnresolved: true,
         ...window,
       };
     }

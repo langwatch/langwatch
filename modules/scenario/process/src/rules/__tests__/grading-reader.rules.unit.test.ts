@@ -64,6 +64,7 @@ describe("gradingReaderOf", () => {
       expect(gradingReaderOf([snapshot(key), messageEnd(key)])).toEqual({
         kind: "reporter",
         reporter: key,
+        traceIds: ["trace-1", "trace-2"],
       });
     });
 
@@ -74,12 +75,32 @@ describe("gradingReaderOf", () => {
       expect(gradingReaderOf([snapshot(legacy), messageEnd(legacy)])).toEqual({
         kind: "reporter",
         reporter: legacy,
+        traceIds: ["trace-1", "trace-2"],
       });
     });
 
     /** @scenario "A run whose messages all name one reporter is graded as that reporter" */
     it("reads as the member who reported the run from the app", () => {
-      expect(gradingReaderOf([snapshot(member)])).toEqual({ kind: "reporter", reporter: member });
+      expect(gradingReaderOf([snapshot(member)])).toEqual({
+        kind: "reporter",
+        reporter: member,
+        traceIds: ["trace-1"],
+      });
+    });
+
+    /** @scenario "A trace id the reporter's own events did not name is read as the public" */
+    it("vouches only for the trace ids its own events named, once each", () => {
+      const reader = gradingReaderOf([
+        snapshot(key, ["trace-1"]),
+        snapshot(key, ["trace-1", "trace-3"]),
+        messageEnd(key),
+      ]);
+
+      expect(reader).toEqual({
+        kind: "reporter",
+        reporter: key,
+        traceIds: ["trace-1", "trace-3", "trace-2"],
+      });
     });
   });
 

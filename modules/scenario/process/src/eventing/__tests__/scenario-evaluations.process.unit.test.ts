@@ -307,7 +307,14 @@ describe("grading a finished run", () => {
       })(intent, attempt(1));
 
       expect(readers).toEqual([
-        { projectId, reader: { kind: "reporter", reporter: { type: "apiKey", id: "key-1" } } },
+        {
+          projectId,
+          reader: {
+            kind: "reporter",
+            reporter: { type: "apiKey", id: "key-1" },
+            traceIds: ["trace-1"],
+          },
+        },
       ]);
     });
   });

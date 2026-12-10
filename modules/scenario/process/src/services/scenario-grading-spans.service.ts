@@ -13,6 +13,14 @@ type GradingTraceReads = Pick<
   "readOrderedSpansForTrace" | "resolveApiKeyProtections" | "resolveViewerProtections"
 >;
 
+/** The privacy policy could not be resolved: grading waits for it rather than read a fallback. */
+export class GradingViewUnresolvedError extends Error {
+  constructor(projectId: string) {
+    super(`The privacy policy of project ${projectId} could not be resolved; grading is retried.`);
+    this.name = "GradingViewUnresolvedError";
+  }
+}
+
 /** Reads a run's spans as its reporter sees them, or as the public when the reporter is unknown. */
 export class ScenarioGradingSpansService {
   static create(input: { traces: GradingTraceReads }): ScenarioGradingSpansService {
@@ -21,7 +29,10 @@ export class ScenarioGradingSpansService {
 
   private constructor(private readonly traces: GradingTraceReads) {}
 
-  /** One run's span reads in one project, its reader's view resolved once for every trace. */
+  /**
+   * One run's span reads in one project. A trace the reporter's own events named reads through
+   * the reporter's view; any other trace id, wherever grading found it, reads as the public.
+   */
   async forReader({
     projectId,
     reader,
@@ -29,33 +40,56 @@ export class ScenarioGradingSpansService {
     projectId: string;
     reader: GradingReader;
   }): Promise<RunScenarioEvaluationsDeps["spans"]> {
-    const protections = withoutPlanWindow(await this.protectionsOf({ projectId, reader }));
+    let publicView: Promise<Protections> | undefined;
+    const readPublicView = () => (publicView ??= this.publicView(projectId));
+    const reporterView =
+      reader.kind === "reporter" ? await this.reporterView({ projectId, reader }) : undefined;
+    const vouched = new Set(reader.kind === "reporter" ? reader.traceIds : []);
+    if (!reporterView) await readPublicView();
+
     return {
-      getSpansByTraceId: ({ traceId }) =>
-        this.traces.readOrderedSpansForTrace({ projectId, traceId, protections }),
+      getSpansByTraceId: async ({ traceId }) =>
+        this.traces.readOrderedSpansForTrace({
+          projectId,
+          traceId,
+          protections: reporterView && vouched.has(traceId) ? reporterView : await readPublicView(),
+        }),
     };
   }
 
   /** A key sees Restricted only where a rule names it (ADR-208), a person as themselves. */
-  private protectionsOf({
+  private async reporterView({
     projectId,
     reader,
   }: {
     projectId: string;
-    reader: GradingReader;
+    reader: Extract<GradingReader, { kind: "reporter" }>;
   }): Promise<Protections> {
-    if (reader.kind === "public") {
-      return this.traces.resolveViewerProtections({ projectId, userId: null });
-    }
     const { reporter } = reader;
-    return this.traces.resolveApiKeyProtections({
+    const protections = await this.traces.resolveApiKeyProtections({
       projectId,
       principal: reporter.type === "legacyProjectKey" ? null : reporter,
     });
+    return gradingView({ projectId, protections });
+  }
+
+  private async publicView(projectId: string): Promise<Protections> {
+    const protections = await this.traces.resolveViewerProtections({ projectId, userId: null });
+    return gradingView({ projectId, protections });
   }
 }
 
-/** Grading never read through a plan window and still does not: only content and costs follow. */
-function withoutPlanWindow(protections: Protections): Protections {
+/**
+ * The view grading reads through: refused while the policy is unresolved, and with no plan
+ * window, which grading never read through: only content and cost visibility follow the reader.
+ */
+function gradingView({
+  projectId,
+  protections,
+}: {
+  projectId: string;
+  protections: Protections;
+}): Protections {
+  if (protections.policyUnresolved === true) throw new GradingViewUnresolvedError(projectId);
   return { ...protections, visibilityCutoffMs: null, withheldFromMs: null, overPlan: null };
 }
