@@ -109,6 +109,7 @@ Feature: Pre-compiled Scenario Child Process
     Given NODE_ENV is "development"
     When the scenario processor spawns a child process
     Then it invokes node with the tsx loader on the TypeScript source file
+    And node resolves the tsx loader from the scenario child's package root
 
   @integration
   Scenario: A child spawned from source in development keeps the worker's IPC channel
