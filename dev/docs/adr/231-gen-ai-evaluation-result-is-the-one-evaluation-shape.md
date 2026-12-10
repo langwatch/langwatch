@@ -29,24 +29,24 @@
 We read every evaluation through one parser, `otelEvaluationReports`
 (`modules/evaluation/process/src/rules/otel-evaluation-result.rules.ts`), over a flat map of these attributes:
 
-| Attribute | Stored as | Notes |
-| --- | --- | --- |
-| `gen_ai.evaluation.name` | evaluator name | Required; absent or blank means no evaluation |
-| `gen_ai.evaluation.score.value` | score | A value that is not a finite number is no score |
-| `gen_ai.evaluation.score.label` | label | Never a pass or fail |
-| `gen_ai.evaluation.explanation` | details | |
-| `gen_ai.response.id` | inputs `gen_ai.response.id` | |
-| `error.type` | status `error` when no status is named; error when no message | |
-| `exception.message` | error | `error.message` (semantic conventions v1.39 and earlier) is read too |
-| `exception.stacktrace` | error details | |
-| `langwatch.evaluation.id` | evaluation id | Without it: `eval_otel_` of trace, span, name and the event's place |
-| `langwatch.evaluation.evaluator_id` | evaluator id | Without it: the autoslug of the name |
-| `langwatch.evaluation.status` | status | `processed`, `skipped` or `error`; wins over `error.type` |
-| `langwatch.evaluation.passed` | passed | `true` or `false` only |
-| `langwatch.evaluation.is_guardrail` | guardrail flag | |
-| `langwatch.evaluation.cost.amount`, `langwatch.evaluation.cost.currency` | CostUsd | Recorded when the currency is USD or absent |
-| `langwatch.evaluation.type` | not stored | Kept on the event; SDK-reported runs stay evaluator type `custom` |
-| `langwatch.evaluation.cost_id` | cost id | Carried over from the older payload |
+| Attribute                                                                | Stored as                                                     | Notes                                                                |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `gen_ai.evaluation.name`                                                 | evaluator name                                                | Required; absent or blank means no evaluation                        |
+| `gen_ai.evaluation.score.value`                                          | score                                                         | A value that is not a finite number is no score                      |
+| `gen_ai.evaluation.score.label`                                          | label                                                         | Never a pass or fail                                                 |
+| `gen_ai.evaluation.explanation`                                          | details                                                       |                                                                      |
+| `gen_ai.response.id`                                                     | inputs `gen_ai.response.id`                                   |                                                                      |
+| `error.type`                                                             | status `error` when no status is named; error when no message |                                                                      |
+| `exception.message`                                                      | error                                                         | `error.message` (semantic conventions v1.39 and earlier) is read too |
+| `exception.stacktrace`                                                   | error details                                                 |                                                                      |
+| `langwatch.evaluation.id`                                                | evaluation id                                                 | Without it: `eval_otel_` of trace, span, name and the event's place  |
+| `langwatch.evaluation.evaluator_id`                                      | evaluator id                                                  | Without it: the autoslug of the name                                 |
+| `langwatch.evaluation.status`                                            | status                                                        | `processed`, `skipped` or `error`; wins over `error.type`            |
+| `langwatch.evaluation.passed`                                            | passed                                                        | `true` or `false` only                                               |
+| `langwatch.evaluation.is_guardrail`                                      | guardrail flag                                                |                                                                      |
+| `langwatch.evaluation.cost.amount`, `langwatch.evaluation.cost.currency` | CostUsd                                                       | Recorded when the currency is USD or absent                          |
+| `langwatch.evaluation.type`                                              | not stored                                                    | Kept on the event; SDK-reported runs stay evaluator type `custom`    |
+| `langwatch.evaluation.cost_id`                                           | cost id                                                       | Carried over from the older payload                                  |
 
 Only a `processed` run keeps a score, label or pass. The older event is an alias:
 `customEvaluationAttributes` (`langwatch-evaluation-custom.rules.ts`) parses its payload with the same schema as
