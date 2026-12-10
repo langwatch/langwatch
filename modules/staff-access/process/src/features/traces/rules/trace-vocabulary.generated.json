@@ -1074,6 +1074,7 @@
     "SavedWorkbenchChartNotFoundError",
     "SavedWorkbenchChartSpecificationRefusedError",
     "SavedWorkbenchChartValidationError",
+    "ScenarioBatchStoppedError",
     "ScenarioEventArchiveScopeError",
     "ScenarioFieldTypeInvalidError",
     "ScenarioFieldUnknownError",
