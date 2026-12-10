@@ -73,3 +73,132 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
     When a decisions call completes
     Then the customer trace span carries the model, provider, token usage and cost
     And it carries neither the request input, the questions nor the answers
+
+  # LangWatch models on the Decisions wire (preview). A LangWatch key, or a body naming a langwatch/*
+  # model, goes to the LangWatch models door as operation "decisions"; any other call is relayed to
+  # OpenAI as above. Score questions, unknown fields and end-user ids are refused on LangWatch models.
+  # Every refusal before the judge is free; a stopped paid call answers 422 with its charge in usage.
+  Rule: A LangWatch key's decisions call is answered by LangWatch models
+
+    Background:
+      Given the release flag "release_langwatch_models_api" is on for the organization
+      And a LangWatch API key that may call LangWatch models
+
+    @unit
+    Scenario: A decisions call on Instant answers each question on the Decisions wire
+      When the client POSTs /v1/decisions with model "langwatch/instant-preview", an input, a predicate and a choice question
+      Then the call goes to the control plane's LangWatch models door as operation "decisions", with its body
+      And the response holds one answer per question, in the order asked, each with its type and name
+      And the predicate answer carries a probability and the choice answer a choice and its probabilities, with no confidence
+      And the response has the header "x-langwatch-route" set to "decision" and usage with input_tokens, output_tokens and cost_usd
+
+    @unit
+    Scenario: A decisions call on the old Instant id is answered as Instant
+      When the client POSTs /v1/decisions with model "langwatch/instant-evals"
+      Then the call is answered on the classifier as "langwatch/instant-preview"
+
+    @unit
+    Scenario: A decisions call on Evals goes through the judge router
+      When the client POSTs /v1/decisions with model "langwatch/evals-preview" and a predicate question
+      Then the judge router answers the question
+      And the response holds the answer and its usage cost
+
+    @unit
+    Scenario: A choice keeps its descriptions and its typed values
+      When the client POSTs /v1/decisions on a LangWatch model with a choice whose values are true and false
+      Then the judge receives each choice's description
+      And the answer's choice and probabilities name the values as the caller typed them
+
+    @unit
+    Scenario: Choice values that read the same as text are refused
+      When the client POSTs /v1/decisions on a LangWatch model with a choice whose values are true and "true", or 1 and "1"
+      Then the response is 400 with code "invalid_request" naming the question
+      And nothing is charged
+
+    @unit
+    Scenario: A question name or choice value the judge cannot carry is refused
+      When the client POSTs /v1/decisions on a LangWatch model with a question named "__proto__", or a choice value "__proto__"
+      Then the response is 400 with code "invalid_request" naming the question
+      And nothing is charged
+
+    @unit
+    Scenario: A score question on a LangWatch model is refused by name
+      When the client POSTs /v1/decisions on a LangWatch model with a score question "q1"
+      Then the response is 400 with code "operation_unsupported" naming score question "q1"
+      And nothing is charged
+
+    @unit
+    Scenario: A decisions call on a LangWatch model is charged once, under that model
+      When a decisions call on Instant with 600 input tokens is answered
+      Then exactly one priced fact is recorded for the key's project under "langwatch-instant-preview"
+      And a decisions call on Evals records exactly one priced fact under "langwatch-judge"
+      And the gateway writes no dispatch spend row for either call
+
+    @unit
+    Scenario: A virtual key cannot call a LangWatch model on the Decisions route
+      Given a virtual key that is not a LangWatch API key
+      When the client POSTs /v1/decisions with model "langwatch/instant-preview"
+      Then the call is refused with code "model_not_allowed"
+      And neither LangWatch nor OpenAI is called
+
+    @unit
+    Scenario: A LangWatch model that answers no Decisions questions is refused
+      When the client POSTs /v1/decisions with model "langwatch/pii-redaction-1" or "langwatch/judge-preview"
+      Then the call is refused with code "model_not_allowed"
+      And nothing is charged
+
+    @unit
+    Scenario: A malformed decisions body on a LangWatch model is refused and not charged
+      When the client POSTs /v1/decisions on a LangWatch model with no questions, a question of an unknown type, or a field the route does not know
+      Then the response is 400 naming the problem, or the unknown field, in Decisions terms, never "System One"
+      And nothing is charged
+
+    @unit
+    Scenario: An end-user id on a LangWatch model is refused, not dropped
+      When the client POSTs /v1/decisions on a LangWatch model with "safety_identifier" set or an X-LangWatch-End-User-Id header
+      Then the response is 400 saying LangWatch models do not attribute calls to an end user yet
+      And nothing is charged
+
+    @unit
+    Scenario: A decisions call on a LangWatch model asking to stream is refused
+      When the client POSTs /v1/decisions on a LangWatch model with "stream" true
+      Then the call is refused with code "operation_unsupported"
+      And nothing is charged
+
+    @unit
+    Scenario: A decisions call over the free allowance is refused as for System One
+      Given the organization has used its free LangWatch models allowance
+      When the client POSTs /v1/decisions on a LangWatch model
+      Then the response is 402 with code "budget_exceeded"
+      And nothing is charged
+
+    @unit
+    Scenario: A decisions call the judge could not finish names what it was charged
+      Given the judge router paid for some calls before the door's time limit
+      When the client POSTs /v1/decisions with model "langwatch/evals-preview"
+      Then the response is 422 with code "model_call_incomplete"
+      And the refusal's usage carries the cost_usd that was charged
+
+    @unit
+    Scenario: A decisions call that could not be answered and cost nothing can be retried
+      Given the judge could not answer the call and spent nothing
+      When the client POSTs /v1/decisions on a LangWatch model
+      Then the call is refused with code "hosted_service_unavailable"
+      And nothing is charged
+
+    @unit
+    Scenario: A decisions call on Evals is capped at 20 questions
+      When the client POSTs /v1/decisions with model "langwatch/evals-preview" and 21 questions
+      Then the response is 400
+      And nothing is charged
+
+    @unit
+    Scenario: The release flag off keeps the Decisions route closed to LangWatch models
+      Given the release flag "release_langwatch_models_api" is off for the organization
+      When the client POSTs /v1/decisions with a LangWatch key
+      Then the key is refused before any model is called
+
+    @unit
+    Scenario: The router's own Decisions leg never names a LangWatch model
+      When the judge router's hosted Decisions leg is asked to call a "langwatch/" model
+      Then it sends nothing and skips the call as not configured

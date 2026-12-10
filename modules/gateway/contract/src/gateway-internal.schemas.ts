@@ -239,7 +239,7 @@ const gatewayInternalModelsParamsSchemaDefinition = z.object({ operation: z.stri
 export interface GatewayInternalModelsParamsSchema extends Named<
   typeof gatewayInternalModelsParamsSchemaDefinition
 > {}
-/** The LangWatch models operation a door call names: systemone, pii-detect or pii-redact. */
+/** The LangWatch models operation a door call names: systemone, decisions or pii-detect/redact. */
 export const gatewayInternalModelsParamsSchema: GatewayInternalModelsParamsSchema =
   gatewayInternalModelsParamsSchemaDefinition;
 /** A models refusal that was still charged names the charge, so the caller sees what it paid. */
