@@ -4,7 +4,13 @@ import {
   isLangWatchJudgeHost,
 } from "@langwatch/instant-eval-judge-contract";
 import type { BoundApis } from "@langwatch/process";
-import type { ScopedSecrets } from "@langwatch/secrets";
+import {
+  anthropicApiKey,
+  geminiApiKey,
+  openAiApiKey,
+  type ScopedSecrets,
+  type SecretHandle,
+} from "@langwatch/secrets";
 
 import { cloudClassifierKeyOf } from "../../rules/instant-eval-judge-cloud-key.rules.ts";
 import { classifierApiKey } from "../instant-eval-classifier.channel.ts";
@@ -36,6 +42,9 @@ export class HttpInstantEvalJudgeChannels {
   }): Promise<InstantEvalJudgeChannels> {
     const isCloud = isLangWatchJudgeHost(config);
     const cloudKey = (apiKey: string | undefined) => cloudClassifierKeyOf({ isCloud, apiKey });
+    /** The router's own key when set, else the platform's key for the same provider. */
+    const routerKey = (own: SecretHandle<string | undefined>, platform: typeof openAiApiKey) =>
+      secrets.into(own, (key) => (key ? cloudKey(key) : secrets.into(platform, cloudKey)));
     const classifier = await secrets.into(classifierApiKey, (secretKey) => {
       const key = cloudKey(secretKey);
       if (!key.available) return void 0;
@@ -46,15 +55,13 @@ export class HttpInstantEvalJudgeChannels {
       });
     });
     const decisionModels = HttpInstantEvalDecisionModelChannel.create();
-    const hostedDecisions = await secrets.into(hostedDecisionsApiKey, (secretKey) => {
-      const key = cloudKey(secretKey);
-      return key.available
-        ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: key.apiKey })
-        : void 0;
-    });
-    const anthropic = await secrets.into(llmJudgeAnthropicApiKey, (k) => cloudKey(k));
-    const openAi = await secrets.into(llmJudgeOpenAiApiKey, (k) => cloudKey(k));
-    const gemini = await secrets.into(llmJudgeGeminiApiKey, (k) => cloudKey(k));
+    const decisionsKey = await routerKey(hostedDecisionsApiKey, openAiApiKey);
+    const hostedDecisions = decisionsKey.available
+      ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: decisionsKey.apiKey })
+      : void 0;
+    const anthropic = await routerKey(llmJudgeAnthropicApiKey, anthropicApiKey);
+    const openAi = await routerKey(llmJudgeOpenAiApiKey, openAiApiKey);
+    const gemini = await routerKey(llmJudgeGeminiApiKey, geminiApiKey);
     const llmJudge = HttpInstantEvalLlmJudgeChannel.create({
       keys: {
         ...(anthropic.available ? { anthropic_messages: anthropic.apiKey } : {}),

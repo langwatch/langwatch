@@ -96,8 +96,10 @@ import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { SecretApi } from "@langwatch/secret-contract";
 import {
+  anthropicApiKey,
   apiKeyPepper,
   credentialsSecret,
+  geminiApiKey,
   intoKeyPepper,
   nlpInternalSecret,
   openAiApiKey,
@@ -288,8 +290,8 @@ export class ModelProviderModule implements ModelProviderApi {
   static readonly platformCredentials = {
     openai: openAiApiKey,
     openai_codex: Secret.load("CODEX_ACCESS_TOKEN", { optional: true }),
-    anthropic: Secret.load("ANTHROPIC_API_KEY", { optional: true }),
-    gemini: Secret.load("GEMINI_API_KEY", { optional: true }),
+    anthropic: anthropicApiKey,
+    gemini: geminiApiKey,
     google_agent_platform: Secret.load("GOOGLE_AGENT_PLATFORM_API_KEY", { optional: true }),
     azure: Secret.load("AZURE_OPENAI_API_KEY", { optional: true }),
     bedrock: Secret.load("AWS_ACCESS_KEY_ID", { optional: true }),
