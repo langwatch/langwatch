@@ -44,7 +44,8 @@ import {
   ClickHousePasswordFile,
   usernameOf,
 } from "./clickhouse-password-file.ts";
-import type { ClickHouseConfig } from "./config.ts";
+import { privateRoutesOnTheSharedServer } from "./clickhouse-routes.ts";
+import type { ClickHouseConfig, ClickHousePrivateRoute } from "./config.ts";
 import type { BuiltMember } from "./datastore-members.ts";
 import { PrivateDataplaneRefusals } from "./private-dataplane-refusal.ts";
 
@@ -286,6 +287,23 @@ export class StatementBoundTelemetry extends ClickHouseManagedClientTelemetry {
   }
 }
 
+/** A private route naming the shared server adds its own bound to the shared one (ADR-114). */
+function warnOfPrivateRoutesOnTheSharedServer({
+  sharedUrl,
+  routes,
+}: {
+  sharedUrl: string | undefined;
+  routes: readonly ClickHousePrivateRoute[];
+}): void {
+  const logger = createLogger("langwatch:stores:clickhouse-routes");
+  for (const route of privateRoutesOnTheSharedServer({ sharedUrl, routes })) {
+    logger.warn(
+      { organizationId: route.organizationId, variable: route.variable },
+      "ClickHouse private route names the shared server: its own statement bound adds to the shared one",
+    );
+  }
+}
+
 /**
  * The routed client, and the close that shuts every endpoint it opened. The
  * tenant guard is outermost, so a statement that cannot name its tenant is
@@ -314,6 +332,8 @@ export function buildClickHouse(options: {
     malformedPrivateRoutes: config.malformedRoutes ?? [],
     ...(config.poolSizing === undefined ? {} : { poolSizing: config.poolSizing }),
   });
+
+  warnOfPrivateRoutesOnTheSharedServer({ sharedUrl, routes: config.privateRoutes ?? [] });
 
   const connection = ClickHouseConnectionService.create({
     directory: options.directory,

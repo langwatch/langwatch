@@ -341,6 +341,19 @@ Feature: Private ClickHouse Routing
     But the shared ClickHouse's driver keeps its connections alive
 
   @unit
+  Scenario: A private route that names the shared server is warned about at boot
+    Given a private route whose URL names the shared server and database, whatever its credentials
+    When the process builds its ClickHouse member
+    Then it logs a warning naming that organisation and its variable, never the URL
+    But a route to another server or another database is not warned about
+
+  @unit
+  Scenario: The server and the statement bound are chosen in one order
+    Given a statement that may name a tenant set, an organisation and a tenant
+    When the routing driver picks its server and the client picks its statement bound
+    Then both follow one order: the tenant set, then the organisation, then no tenant as shared, else the tenant
+
+  @unit
   Scenario: A private ClickHouse that hangs leaves the shared statement slots free
     Given the private ClickHouse for "org123" never answers
     And its projects' reads fill every statement slot a target may hold

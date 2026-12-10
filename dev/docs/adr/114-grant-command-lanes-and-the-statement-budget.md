@@ -167,6 +167,12 @@ Three rules now hold:
   fails once as the handled 503 `clickhouse_unavailable` (retryable) and releases its slot. A
   command fails once with the driver's own error, so the id-index fill can still halve a batch
   that timed out. The group queue still re-stages a job on either.
+- **In-flight capacity per pod grows with the private organisations.** A pod may now hold
+  (1 + private routes) x the bound in flight, the shared ClickHouse still at most one bound of
+  it. Not capped: each private bound only reaches that organisation's own server, whose own
+  `max_concurrent_queries` refuses the excess, and the routes are a short, fixed list from the
+  environment. Revisit if that list grows long. A private route that names the shared server
+  would add its bound to the shared one, so boot logs a warning for it.
 - **A private route opens a fresh connection per statement** (`keep_alive.enabled: false`), so
   a socket its gateway forgot is never reused. That costs one handshake per statement on
   private routes only; the shared ClickHouse keeps its keep-alive pool.

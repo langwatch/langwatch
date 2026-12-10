@@ -27,6 +27,7 @@ import { CLICKHOUSE_COLUMNS_QUERY, ClickHouseColumns } from "./present-columns.t
 import type { InsertRequest, QueryDriver, QueryRequest, QueryResult } from "./query.ts";
 import { isDriverTimeout, TRANSIENT_NETWORK_CODES } from "./resilience.ts";
 import type { RetryPolicy } from "./retry.ts";
+import { byStatementRoute, type StatementRouteKey } from "./routingDriver.ts";
 import type { StatementOperation, StatementReporter } from "./statementReporting.ts";
 import { ID_BOUND_PARAM_PREFIX, StatementScopeError } from "./statementScopeError.ts";
 import { extractQueryType, extractTableName } from "./statementShape.ts";
@@ -232,24 +233,21 @@ export class ClickHouseQueryClient {
     return slots;
   }
 
-  /** The target a statement lands on, by the same precedence the routing driver applies. */
-  private async statementTarget(
-    request: Pick<QueryRequest, "tenantId" | "organizationId" | "tenantIds">,
-  ): Promise<string> {
-    if (request.tenantIds !== undefined) {
-      const route = await this.routeOfTenantSet({
-        tenantIds: request.tenantIds,
-        organizationId: request.organizationId,
-      });
-      return route.kind === "private" ? route.organizationId : SHARED_CLICKHOUSE_TARGET;
-    }
-    if (request.organizationId !== undefined) {
-      return this.routes.has(request.organizationId)
-        ? request.organizationId
-        : SHARED_CLICKHOUSE_TARGET;
-    }
-    if (request.tenantId === "") return SHARED_CLICKHOUSE_TARGET;
-    return this.targetOf({ tenantId: request.tenantId });
+  /** The target a statement lands on, by the routing driver's own order (`byStatementRoute`). */
+  private statementTarget(request: StatementRouteKey): Promise<string> {
+    return byStatementRoute<Promise<string>>({
+      request,
+      tenantSet: async ({ tenantIds, organizationId }) => {
+        const route = await this.routeOfTenantSet({ tenantIds, organizationId });
+        return route.kind === "private" ? route.organizationId : SHARED_CLICKHOUSE_TARGET;
+      },
+      organization: (organizationId) =>
+        Promise.resolve(
+          this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET,
+        ),
+      shared: () => Promise.resolve(SHARED_CLICKHOUSE_TARGET),
+      tenant: (tenantId) => this.targetOf({ tenantId }),
+    });
   }
 
   /**

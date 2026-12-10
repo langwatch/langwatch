@@ -50,3 +50,29 @@ export function clickhouseRoutesOf(
 ): readonly ClickHousePrivateRoute[] {
   return clickhouseRouteFamilyOf(family).routes;
 }
+
+/** The server a URL names, without its credentials or query: origin and database path. */
+function serverOf(url: string): string | undefined {
+  try {
+    const parsed = new URL(url.trim());
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The private routes that name the shared server itself. Each gets a statement bound of its own
+ * over the one socket pool, so the shared server takes more statements than its bound says.
+ */
+export function privateRoutesOnTheSharedServer({
+  sharedUrl,
+  routes,
+}: {
+  sharedUrl: string | undefined;
+  routes: readonly ClickHousePrivateRoute[];
+}): readonly ClickHousePrivateRoute[] {
+  const shared = sharedUrl === undefined ? undefined : serverOf(sharedUrl);
+  if (shared === undefined) return [];
+  return routes.filter((route) => serverOf(route.url) === shared);
+}
