@@ -52,6 +52,12 @@ Feature: A trace carries the columns online evaluations filter on
     And the long name is cut to 200 characters
 
   @unit
+  Scenario: A span past the processing cap still adds its tool and can end the conversation
+    Given a trace that already folded as many spans as the processing cap
+    When a later tool span calling "issue_refund" sets langwatch.conversation.ended to true
+    Then ToolNames holds "issue_refund" and ConversationEnded is true on both trace tables
+
+  @unit
   Scenario: A span setting the reserved field ends the conversation
     Given a span with langwatch.conversation.ended set to true, as a boolean or the string "true"
     When the trace folds it
@@ -87,6 +93,12 @@ Feature: A trace carries the columns online evaluations filter on
     Given the online evaluation "task-resolved" judged the trace "unresolved" and later "resolved"
     When the later result arrives first and the earlier one after it
     Then Evaluations["task-resolved"] is "resolved"
+
+  @unit
+  Scenario: Two results judged at the same moment resolve the same way in any order
+    Given two results of the online evaluation "task-resolved" judged at the same moment, "no" and "yes"
+    When they arrive in either order
+    Then Evaluations["task-resolved"] is "yes" on both trace tables
 
   @unit
   Scenario: A run that judged nothing leaves the map as it was

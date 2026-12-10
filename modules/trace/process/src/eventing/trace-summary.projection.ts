@@ -276,14 +276,17 @@ export class TraceSummaryFoldProjection
       instrumentationScope: event.data.instrumentationScope,
     });
 
-    // Past the processing cap only usage keeps adding up; IO, name, status
-    // and attributes stay frozen at the first MAX_PROCESSED_SPANS.
+    // Past the processing cap only usage and the online evaluation span columns keep adding up;
+    // IO, name, status and attributes stay frozen at the first MAX_PROCESSED_SPANS.
     if (pastCap) {
-      return TraceSummaryFoldProjection.applySpanUsageToSummary({
-        state,
-        span: normalizedSpan,
-        runtime: this.runtime,
-      });
+      return {
+        ...TraceSummaryFoldProjection.applySpanUsageToSummary({
+          state,
+          span: normalizedSpan,
+          runtime: this.runtime,
+        }),
+        ...spanColumnsAfter({ state, span: normalizedSpan }),
+      };
     }
 
     this.runtime.spanNormalization.enrichRagContextIds(normalizedSpan);

@@ -8,6 +8,7 @@ import {
   EVALUATION_OUTCOME_RECORDED_EVENT_VERSION_LATEST,
   type EvaluationOutcomeRecordedEvent,
   type EvaluationOutcomeRecordedEventData,
+  MAX_PROCESSED_SPANS,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
@@ -132,5 +133,40 @@ describe("the trace analytics fold", () => {
       expect(decoded.toolNames).toEqual(["issue_refund"]);
       expect(decoded.conversationEnded).toBe(true);
     });
+  });
+});
+
+describe("both trace folds past the processing cap", () => {
+  /** @scenario "A span past the processing cap still adds its tool and can end the conversation" */
+  it("adds a later tool and the conversation end", () => {
+    const filler = Array.from({ length: MAX_PROCESSED_SPANS }, (_, index) =>
+      createSpanReceivedEvent({
+        eventId: `filler-${index}`,
+        spanId: `cccc${String(index).padStart(12, "0")}`,
+        name: "step",
+      }),
+    );
+    const late = createSpanReceivedEvent({
+      eventId: "late",
+      spanId: "dddd000000000001",
+      name: "tool-call",
+      attributes: {
+        "langwatch.span.type": "tool",
+        "gen_ai.tool.name": "issue_refund",
+        "langwatch.conversation.ended": true,
+      },
+    });
+    const events = [...filler, late];
+    const folded = events.reduce((state, event) => summary.apply(state, event), summary.init());
+    const metrics = events.reduce((state, event) => analytics.apply(state, event), {
+      ...analytics.init(),
+      traceId: TRACE_ID,
+    });
+
+    expect(folded.spanCount).toBeGreaterThan(MAX_PROCESSED_SPANS);
+    expect(folded.toolNames).toEqual(["issue_refund"]);
+    expect(folded.conversationEnded).toBe(true);
+    expect(metrics.toolNames).toEqual(["issue_refund"]);
+    expect(metrics.conversationEnded).toBe(true);
   });
 });

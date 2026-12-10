@@ -134,6 +134,24 @@ describe("the Evaluations map", () => {
     expect(evaluationsMapOf({ a: later, b: earlier })).toEqual({ "task-resolved": "resolved" });
   });
 
+  /** @scenario "Two results judged at the same moment resolve the same way in any order" */
+  it("keeps the same result for a tie whatever order the results arrive in", () => {
+    const no = outcome({ label: "no", evaluationOccurredAt: 1_000, sourceEventId: "e1" });
+    const yes = outcome({ label: "yes", evaluationOccurredAt: 1_000, sourceEventId: "e2" });
+    const noFirst = withEvaluationResult({
+      evaluations: withEvaluationResult({ evaluations: {}, outcome: no }),
+      outcome: yes,
+    });
+    const yesFirst = withEvaluationResult({
+      evaluations: withEvaluationResult({ evaluations: {}, outcome: yes }),
+      outcome: no,
+    });
+    expect(noFirst).toEqual({ "task-resolved": { value: "yes", occurredAt: 1_000 } });
+    expect(yesFirst).toEqual(noFirst);
+    expect(evaluationsMapOf({ a: yes, b: no })).toEqual({ "task-resolved": "yes" });
+    expect(evaluationsMapOf({ a: no, b: yes })).toEqual({ "task-resolved": "yes" });
+  });
+
   /** @scenario "A run that judged nothing leaves the map as it was" */
   it.each([
     outcome({ status: "error", evaluationOccurredAt: 5_000 }),

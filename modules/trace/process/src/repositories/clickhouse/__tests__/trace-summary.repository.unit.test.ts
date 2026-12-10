@@ -1,4 +1,4 @@
-import { AuthorizedClickHouse } from "@langwatch/clickhouse-client";
+import { AuthorizedClickHouse, ClickHouseColumns } from "@langwatch/clickhouse-client";
 import {
   idIndexedClientDouble,
   type ScriptedStatements,
@@ -26,6 +26,7 @@ import {
 import { TraceSummaryFoldProjection } from "../../../eventing/trace-summary.projection.ts";
 import { TraceCanonicalisationService } from "../../../features/derivation/services/trace-canonicalisation.service.ts";
 import { TRACE_ID_INDEXES } from "../clickhouse.trace-id-indexes.database.ts";
+import type { TraceClickHouseWriteClient } from "../clickhouse.trace-member-client.repository.ts";
 import { TraceSummaryClickHouseRepository } from "../trace-summary.repository.ts";
 
 const authorization = ownProof({ projectId: "tenant-1" });
@@ -79,7 +80,10 @@ const heavyRow = {
   TraceName: "",
 };
 
-function makeRepo(responder: (sql: string) => unknown[]) {
+function makeRepo(
+  responder: (sql: string) => unknown[],
+  resolveClient: () => Promise<TraceClickHouseWriteClient> = async () => clickHouseClientDouble(),
+) {
   const queries: string[] = [];
   const parameters: Record<string, unknown>[] = [];
   const resolvedFor: (string | undefined)[] = [];
@@ -101,7 +105,7 @@ function makeRepo(responder: (sql: string) => unknown[]) {
   });
   return {
     repo: TraceSummaryClickHouseRepository.create({
-      resolveClient: async () => clickHouseClientDouble(),
+      resolveClient,
       clickhouse: new AuthorizedClickHouse({
         resolveClient: async (tenantId?: string) => {
           resolvedFor.push(tenantId);
@@ -525,10 +529,42 @@ describe("given the online evaluation columns on a trace summary", () => {
   describe("when the ClickHouse target has no online evaluation columns yet", () => {
     /** @scenario "A ClickHouse target the migration has not reached yet still reads summaries" */
     it("reads no tool names, an open conversation and no evaluations", async () => {
-      const { readBack } = roundTrip(() => heavyRow);
+      const behind = ClickHouseColumns.over({
+        read: async () => [{ table: "trace_summaries", name: "TraceId" }],
+      });
+      const client: TraceClickHouseWriteClient = {
+        query: () => Promise.reject(new Error("the summary read goes through the proof reader")),
+        insert: () => Promise.reject(new Error("a read writes nothing")),
+        select: (input) => behind.select(input),
+      };
+      const missing = ["ToolNames", "ConversationEnded", "Evaluations", "EvaluationsOccurredAt"];
+      const { repo, queries } = makeRepo(
+        (sql) =>
+          isResolve(sql)
+            ? []
+            : [
+                {
+                  ...heavyRow,
+                  ToolNames: [],
+                  ConversationEnded: false,
+                  Evaluations: {},
+                  EvaluationsOccurredAt: {},
+                },
+              ],
+        async () => client,
+      );
 
-      const stored = await readBack();
+      const stored = await repo.findByTraceId({
+        authorization,
+        traceId: "t1",
+        window: { fromMs: 0, toMs: 2_000_000_000_000 },
+      });
 
+      const heavy = queries.find((sql) => sql.includes("ComputedInput")) ?? "";
+      for (const column of missing) {
+        expect(heavy).not.toContain(`t.\`${column}\``);
+        expect(heavy).toContain(`AS \`${column}\``);
+      }
       expect(stored?.toolNames).toBeUndefined();
       expect(stored?.conversationEnded).toBeUndefined();
       expect(stored?.evaluations).toBeUndefined();

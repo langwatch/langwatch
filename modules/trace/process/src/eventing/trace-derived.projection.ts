@@ -477,13 +477,16 @@ export class TraceAnalyticsFoldProjection
       instrumentationScope: event.data.instrumentationScope,
     });
 
-    // Past the processing cap only usage keeps adding up, as in the trace-summary fold.
+    // Past the processing cap only usage and the span columns keep adding up, as in the summary.
     if (pastCap) {
-      return TraceAnalyticsFoldProjection.applySpanUsageToAnalytics({
-        state,
-        span: normalizedSpan,
-        runtime: this.runtime,
-      });
+      return {
+        ...TraceAnalyticsFoldProjection.applySpanUsageToAnalytics({
+          state,
+          span: normalizedSpan,
+          runtime: this.runtime,
+        }),
+        ...spanColumnsAfter({ state, span: normalizedSpan }),
+      };
     }
 
     this.runtime.spanNormalization.enrichRagContextIds(normalizedSpan);

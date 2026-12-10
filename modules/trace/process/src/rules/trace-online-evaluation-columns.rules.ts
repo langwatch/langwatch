@@ -102,7 +102,8 @@ export type TraceEvaluationsEntry = Readonly<{ value: string; occurredAt: number
 
 /**
  * The map after one result: it replaces its slug's value unless that slug holds a result judged
- * later. An outcome that holds no value leaves the map as it was (the same object).
+ * later, or at the same time with a greater value, so arrival order never changes the answer. An
+ * outcome that holds no value leaves the map as it was (the same object).
  */
 export function withEvaluationResult({
   evaluations,
@@ -115,23 +116,26 @@ export function withEvaluationResult({
   const slug = outcome.onlineEvaluationSlug;
   if (value === undefined || !slug) return evaluations;
   const held = evaluations[slug];
-  if (held && held.occurredAt > outcome.evaluationOccurredAt) return evaluations;
+  if (held && !judgedAfter({ value, occurredAt: outcome.evaluationOccurredAt }, held)) {
+    return evaluations;
+  }
   return { ...evaluations, [slug]: { value, occurredAt: outcome.evaluationOccurredAt } };
+}
+
+/** Whether `candidate` replaces `held`: judged later, or at the same time with a greater value. */
+function judgedAfter(candidate: TraceEvaluationsEntry, held: TraceEvaluationsEntry): boolean {
+  if (candidate.occurredAt !== held.occurredAt) return candidate.occurredAt > held.occurredAt;
+  return candidate.value > held.value;
 }
 
 /** `Evaluations` from every outcome a trace keeps, the latest judged one per slug winning. */
 export function evaluationsMapOf(
-  outcomes: Readonly<
-    Record<string, MappedOutcome & { evaluationOccurredAt: number; sourceEventId: string }>
-  >,
+  outcomes: Readonly<Record<string, MappedOutcome & { evaluationOccurredAt: number }>>,
 ): Record<string, string> {
-  const ordered = Object.values(outcomes).toSorted(
-    (a, b) =>
-      a.evaluationOccurredAt - b.evaluationOccurredAt ||
-      a.sourceEventId.localeCompare(b.sourceEventId, "en"),
-  );
   let entries: Readonly<Record<string, TraceEvaluationsEntry>> = {};
-  for (const outcome of ordered) entries = withEvaluationResult({ evaluations: entries, outcome });
+  for (const outcome of Object.values(outcomes)) {
+    entries = withEvaluationResult({ evaluations: entries, outcome });
+  }
   return valuesOf(entries);
 }
 

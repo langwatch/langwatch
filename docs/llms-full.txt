@@ -52711,7 +52711,7 @@ The reference below covers every integration method. For SDK-specific details, s
 
 ### Mark the end of a conversation
 
-Set the span attribute `langwatch.conversation.ended` to `true` (a boolean, or the string `"true"`) on any span of the trace that closes the conversation. The trace then reads `ConversationEnded = true` in LangWatchQL, so an online evaluation can judge only finished conversations. A later span cannot set it back to false.
+Set the span attribute `langwatch.conversation.ended` to `true` (a boolean, or the string `"true"`) on any span of the trace that closes the conversation. The trace then reads `ConversationEnded = true` in LangWatchQL, on the `traces` and `trace_metrics` views, so a query can count or select only finished conversations. A later span cannot set it back to false.
 
 ```typescript
 span.setAttribute("langwatch.conversation.ended", true);
