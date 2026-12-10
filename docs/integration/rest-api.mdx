@@ -103,9 +103,9 @@ For the type reference of how a `span` should look like, check out our [types de
 
 It's optional but highly recommended to pass the `user_id` on the metadata if you want to use user-specific analytics and the `thread_id` to group related traces together. Read more about those and other [concepts](../concepts).
 
-Set `origin` to `application` for your production traffic. It tells LangWatch where the trace came from (it becomes the trace's `langwatch.origin`, the same attribute an OpenTelemetry exporter sets), and a trace becomes eligible for online evaluations (monitors) once its origin is known; each monitor's own sampling and preconditions still apply. It must be a lowercase name such as `application`; any other value is refused with a 400.
+Set `origin` to `application` for your production traffic. It tells LangWatch where the trace came from (it becomes the trace's `langwatch.origin`, the same attribute an OpenTelemetry exporter sets), and a trace becomes eligible for online evaluations (monitors) once its origin is known; each monitor's own sampling and preconditions still apply. An origin is up to 64 characters: a lowercase letter, then lowercase letters, digits or underscores (`application`, `my_app`). Anything else, `my-app` included, is refused with a 400.
 
-Left out, the trace is treated as `application` after about five minutes, and becomes eligible then.
+Left out, a trace that has no origin yet is treated as `application` after about five minutes, and becomes eligible then. An origin an earlier span already set is kept.
 
 3.  Execute the `curl` command. If successful, LangWatch will process your trace data.
 
