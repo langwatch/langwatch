@@ -1,39 +1,24 @@
-import { context, trace, INVALID_SPAN_CONTEXT, type ContextManager } from "@opentelemetry/api";
+import { context, trace, type ContextManager } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 
 import { MockSpan, MockTracerProvider } from "../../__tests__/test-utils";
-import { ATTR_LANGWATCH_EVALUATION_CUSTOM } from "../../semconv/attributes";
+import { EVENT_GEN_AI_EVALUATION_RESULT } from "../../semconv/attributes";
 import { createLangWatchSpan } from "../../span";
 import { getLangWatchTracerFromProvider } from "../../tracer";
 import { emitEvaluationEvent } from "../index";
 
-/**
- * The complete set of keys the emitted payload must contain, matching the
- * Python `Evaluation` TypedDict exactly. Notably there is NO `cost` key --
- * Python routes cost into span metrics, not the evaluation event payload.
- */
-const EXPECTED_PAYLOAD_KEYS = [
-  "evaluation_id",
-  "span_id",
-  "name",
-  "type",
-  "is_guardrail",
-  "status",
-  "passed",
-  "score",
-  "label",
-  "details",
-  "error",
-  "timestamps",
-] as const;
+const EVENT_NAME = "gen_ai.evaluation.result";
 
-const EVENT_NAME = "langwatch.evaluation.custom";
+function eventOf(mockSpan: MockSpan) {
+  const event = mockSpan.getEvent(EVENT_NAME);
+  expect(event).toBeDefined();
+  return event!;
+}
 
 describe("addEvaluation", () => {
   // A real context manager is required so `context.with(...)` propagates the
-  // active span to `trace.getActiveSpan()` in the trace-level tests. The
-  // default no-op manager does not propagate.
+  // active span to `trace.getActiveSpan()` in the trace-level tests.
   let contextManager: ContextManager;
   beforeAll(() => {
     contextManager = new AsyncLocalStorageContextManager();
@@ -45,87 +30,48 @@ describe("addEvaluation", () => {
     context.disable();
   });
 
-  it("uses the canonical custom-evaluation event name constant", () => {
-    // Guards that the constant we emit under stays wire-compatible with Python.
-    expect(ATTR_LANGWATCH_EVALUATION_CUSTOM).toBe(EVENT_NAME);
+  it("sends OpenTelemetry's evaluation event", () => {
+    expect(EVENT_GEN_AI_EVALUATION_RESULT).toBe(EVENT_NAME);
   });
 
   describe("when calling span.addEvaluation", () => {
-    it("emits a langwatch.evaluation.custom event with the snake_case payload", () => {
+    /** @scenario "The TypeScript SDK sends addEvaluation as a gen_ai.evaluation.result span event" */
+    it("emits a gen_ai.evaluation.result event with the convention's and LangWatch's attributes", () => {
       const mockSpan = new MockSpan("evaluation-target");
       const span = createLangWatchSpan(mockSpan);
 
       const result = span.addEvaluation({
         name: "response_quality",
+        type: "custom/quality",
         passed: true,
         score: 0.95,
+        label: "good",
         details: "High quality response",
       });
 
-      // Fluent API returns the span.
       expect(result).toBe(span);
-
-      const event = mockSpan.getEvent(EVENT_NAME);
-      expect(event).toBeDefined();
-      expect(event?.name).toBe(ATTR_LANGWATCH_EVALUATION_CUSTOM);
-
-      const raw = event?.attributes?.json_encoded_event;
-      expect(typeof raw).toBe("string");
-
-      const payload = JSON.parse(raw as string);
-
-      // Provided fields serialized under Python-parity snake_case keys.
-      expect(payload.name).toBe("response_quality");
-      expect(payload.passed).toBe(true);
-      expect(payload.score).toBe(0.95);
-      expect(payload.details).toBe("High quality response");
-
-      // status defaults to "processed" (matching Python).
-      expect(payload.status).toBe("processed");
-
-      // span_id is pulled from the span context.
-      expect(payload.span_id).toBe(mockSpan.spanContext().spanId);
-
-      // evaluation_id is auto-generated with the "eval_" prefix (PKSUID parity).
-      expect(typeof payload.evaluation_id).toBe("string");
-      expect(payload.evaluation_id).toMatch(/^eval_/);
-
-      // Absent optional fields are present as null, matching Python's explicit
-      // key emission.
-      expect(payload).toHaveProperty("type", null);
-      expect(payload).toHaveProperty("is_guardrail", null);
-      expect(payload).toHaveProperty("label", null);
-      expect(payload).toHaveProperty("error", null);
-      expect(payload).toHaveProperty("timestamps", null);
-
-      // The payload keys must be EXACTLY the Python `Evaluation` TypedDict set
-      // (12 keys, no `cost`) — cost lives in span metrics on the Python side.
-      expect(Object.keys(payload).toSorted()).toEqual([...EXPECTED_PAYLOAD_KEYS].toSorted());
+      expect(eventOf(mockSpan).attributes).toEqual({
+        "gen_ai.evaluation.name": "response_quality",
+        "gen_ai.evaluation.score.value": 0.95,
+        "gen_ai.evaluation.score.label": "good",
+        "gen_ai.evaluation.explanation": "High quality response",
+        "langwatch.evaluation.id": expect.stringMatching(/^eval_/),
+        "langwatch.evaluation.type": "custom/quality",
+        "langwatch.evaluation.status": "processed",
+        "langwatch.evaluation.passed": true,
+      });
     });
 
-    it("emits span_id as null for an invalid / non-recording span context", () => {
-      // An invalid span context carries the all-zero span id OTel JS hands
-      // back outside an active trace. Python guards via `is_valid`; we match
-      // by guarding on `isSpanContextValid`.
+    it("leaves every attribute the caller did not give off the event", () => {
+      const mockSpan = new MockSpan("minimal-target");
 
-      // Uses a MockSpan (records events so we can read the payload back) but
-      // overrides its context to INVALID_SPAN_CONTEXT so the real
-      // `isSpanContextValid` path is exercised.
-      const mockSpan = new MockSpan("invalid-ctx-target");
-      mockSpan.spanContext = () => INVALID_SPAN_CONTEXT;
+      emitEvaluationEvent(mockSpan, { name: "minimal_eval" });
 
-      // Sanity: this really is the all-zero span id that must be rejected.
-      expect(mockSpan.spanContext().spanId).toBe("0000000000000000");
-
-      emitEvaluationEvent(mockSpan, { name: "invalid_ctx_eval" });
-
-      const event = mockSpan.getEvent(EVENT_NAME);
-      expect(event).toBeDefined();
-      const payload = JSON.parse(event?.attributes?.json_encoded_event as string);
-
-      expect(payload.name).toBe("invalid_ctx_eval");
-      // The guard converts the all-zero id to null.
-      expect(payload.span_id).toBeNull();
+      expect(Object.keys(eventOf(mockSpan).attributes ?? {}).toSorted()).toEqual([
+        "gen_ai.evaluation.name",
+        "langwatch.evaluation.id",
+        "langwatch.evaluation.status",
+      ]);
     });
 
     it("honors an explicit evaluationId and non-default status", () => {
@@ -139,12 +85,11 @@ describe("addEvaluation", () => {
         isGuardrail: true,
       });
 
-      const event = mockSpan.getEvent(EVENT_NAME);
-      const payload = JSON.parse(event?.attributes?.json_encoded_event as string);
-
-      expect(payload.evaluation_id).toBe("eval_custom_123");
-      expect(payload.status).toBe("skipped");
-      expect(payload.is_guardrail).toBe(true);
+      expect(eventOf(mockSpan).attributes).toMatchObject({
+        "langwatch.evaluation.id": "eval_custom_123",
+        "langwatch.evaluation.status": "skipped",
+        "langwatch.evaluation.is_guardrail": true,
+      });
     });
 
     it("aliases recordEvaluation to addEvaluation", () => {
@@ -153,54 +98,50 @@ describe("addEvaluation", () => {
 
       span.recordEvaluation({ name: "alias_eval", passed: false });
 
-      const event = mockSpan.getEvent(EVENT_NAME);
-      expect(event).toBeDefined();
-      const payload = JSON.parse(event?.attributes?.json_encoded_event as string);
-      expect(payload.name).toBe("alias_eval");
-      expect(payload.passed).toBe(false);
+      expect(eventOf(mockSpan).attributes).toMatchObject({
+        "gen_ai.evaluation.name": "alias_eval",
+        "langwatch.evaluation.passed": false,
+      });
     });
 
-    it("emits null for error when error is explicitly null", () => {
+    it("sends no error attributes when error is explicitly null", () => {
       const mockSpan = new MockSpan("error-null-target");
       const span = createLangWatchSpan(mockSpan);
 
       span.addEvaluation({ name: "no_error_eval", error: null });
 
-      const event = mockSpan.getEvent(EVENT_NAME);
-      const payload = JSON.parse(event?.attributes?.json_encoded_event as string);
-
-      expect(payload.error).toBeNull();
+      expect(eventOf(mockSpan).attributes).not.toHaveProperty("error.type");
     });
 
-    it("captures an Error instance with a non-empty message and stacktrace", () => {
+    /** @scenario "The TypeScript SDK sends an error's class, message and stack trace" */
+    it("sends an Error's class, message and stack trace", () => {
       const mockSpan = new MockSpan("error-instance-target");
       const span = createLangWatchSpan(mockSpan);
 
-      span.addEvaluation({ name: "error_eval", error: new Error("boom") });
+      span.addEvaluation({ name: "error_eval", status: "error", error: new TypeError("boom") });
 
-      const event = mockSpan.getEvent(EVENT_NAME);
-      const payload = JSON.parse(event?.attributes?.json_encoded_event as string);
-
-      expect(typeof payload.error.message).toBe("string");
-      expect(payload.error.message.length).toBeGreaterThan(0);
-      expect(Array.isArray(payload.error.stacktrace)).toBe(true);
-      expect(payload.error.stacktrace.length).toBeGreaterThan(0);
+      expect(eventOf(mockSpan).attributes).toMatchObject({
+        "error.type": "TypeError",
+        "exception.message": "TypeError: boom",
+        "langwatch.evaluation.status": "error",
+        "exception.stacktrace": expect.stringContaining("boom"),
+      });
     });
 
-    it("captures a non-Error value as a string message with empty stacktrace", () => {
+    it("sends a non-Error value as an unclassified error with its text as the message", () => {
       const mockSpan = new MockSpan("error-string-target");
       const span = createLangWatchSpan(mockSpan);
 
       span.addEvaluation({ name: "string_error_eval", error: "plain failure" });
 
-      const event = mockSpan.getEvent(EVENT_NAME);
-      const payload = JSON.parse(event?.attributes?.json_encoded_event as string);
-
-      expect(payload.error.message).toBe("plain failure");
-      expect(payload.error.stacktrace).toEqual([]);
+      expect(eventOf(mockSpan).attributes).toMatchObject({
+        "error.type": "_OTHER",
+        "exception.message": "plain failure",
+      });
+      expect(eventOf(mockSpan).attributes).not.toHaveProperty("exception.stacktrace");
     });
 
-    it("converts Date timestamps to epoch milliseconds", () => {
+    it("times the event at a Date finishedAt", () => {
       const mockSpan = new MockSpan("timestamp-date-target");
       const span = createLangWatchSpan(mockSpan);
 
@@ -209,14 +150,10 @@ describe("addEvaluation", () => {
         timestamps: { startedAt: new Date(1000), finishedAt: new Date(2000) },
       });
 
-      const event = mockSpan.getEvent(EVENT_NAME);
-      const payload = JSON.parse(event?.attributes?.json_encoded_event as string);
-
-      expect(payload.timestamps.started_at).toBe(1000);
-      expect(payload.timestamps.finished_at).toBe(2000);
+      expect(eventOf(mockSpan).timestamp).toBe(2000);
     });
 
-    it("passes through numeric timestamps unchanged", () => {
+    it("times the event at a numeric finishedAt", () => {
       const mockSpan = new MockSpan("timestamp-numeric-target");
       const span = createLangWatchSpan(mockSpan);
 
@@ -225,23 +162,16 @@ describe("addEvaluation", () => {
         timestamps: { startedAt: 5, finishedAt: 6 },
       });
 
-      const event = mockSpan.getEvent(EVENT_NAME);
-      const payload = JSON.parse(event?.attributes?.json_encoded_event as string);
-
-      expect(payload.timestamps.started_at).toBe(5);
-      expect(payload.timestamps.finished_at).toBe(6);
+      expect(eventOf(mockSpan).timestamp).toBe(6);
     });
 
-    it("preserves score of 0 rather than coercing to null", () => {
+    it("preserves score of 0", () => {
       const mockSpan = new MockSpan("score-zero-target");
       const span = createLangWatchSpan(mockSpan);
 
       span.addEvaluation({ name: "zero_score_eval", score: 0 });
 
-      const event = mockSpan.getEvent(EVENT_NAME);
-      const payload = JSON.parse(event?.attributes?.json_encoded_event as string);
-
-      expect(payload.score).toBe(0);
+      expect(eventOf(mockSpan).attributes).toMatchObject({ "gen_ai.evaluation.score.value": 0 });
     });
   });
 
@@ -252,9 +182,6 @@ describe("addEvaluation", () => {
 
       const mockSpan = new MockSpan("root-span");
 
-      // Make the mock span the active span in the OTel context, mirroring
-      // Python's trace-level add_evaluation acting on the trace's root/current
-      // span.
       const ctx = trace.setSpan(context.active(), mockSpan);
       context.with(ctx, () => {
         tracer.addEvaluation({
@@ -264,22 +191,18 @@ describe("addEvaluation", () => {
         });
       });
 
-      const event = mockSpan.getEvent(EVENT_NAME);
-      expect(event).toBeDefined();
-      expect(event?.name).toBe(ATTR_LANGWATCH_EVALUATION_CUSTOM);
-
-      const payload = JSON.parse(event?.attributes?.json_encoded_event as string);
-      expect(payload.name).toBe("response_quality");
-      expect(payload.passed).toBe(true);
-      expect(payload.score).toBe(0.95);
-      expect(payload.status).toBe("processed");
+      expect(eventOf(mockSpan).attributes).toMatchObject({
+        "gen_ai.evaluation.name": "response_quality",
+        "gen_ai.evaluation.score.value": 0.95,
+        "langwatch.evaluation.passed": true,
+        "langwatch.evaluation.status": "processed",
+      });
     });
 
     it("is a no-op when there is no active span", () => {
       const mockProvider = new MockTracerProvider();
       const tracer = getLangWatchTracerFromProvider(mockProvider, "evaluation-test-tracer-noop");
 
-      // No active span in context -> must not throw.
       expect(() => tracer.addEvaluation({ name: "orphan_eval", passed: true })).not.toThrow();
     });
   });
