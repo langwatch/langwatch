@@ -91,6 +91,8 @@ describe("the dashboard tRPC declarations", () => {
         ["move", "mutation", "analytics:update"],
         ["delete", "mutation", "analytics:delete"],
         ["setScope", "mutation", "analytics:update"],
+        ["dataFromSources", "query", "organization:view"],
+        ["setDataFrom", "mutation", "analytics:update"],
         ["scopeImpact", "query", "analytics:view"],
         ["scopeProjects", "query", "analytics:view"],
         ["listStarred", "query", "analytics:view"],
@@ -99,6 +101,9 @@ describe("the dashboard tRPC declarations", () => {
         ["reorderStars", "mutation", "analytics:view"],
         ["sidebarOrder", "query", "organization:view"],
         ["reorderSidebar", "mutation", "organization:view"],
+        ["sidebarPlacements", "query", "organization:view"],
+        ["addToSidebar", "mutation", "organization:view"],
+        ["removeFromSidebar", "mutation", "organization:view"],
       ]);
     });
 

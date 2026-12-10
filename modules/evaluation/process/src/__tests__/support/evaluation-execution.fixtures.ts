@@ -301,6 +301,7 @@ export function buildExecutionDeps(
     settingsRecovery: EvaluationSettingsRecoverySwitchService.create({
       isEnabled: async () => (options.settingsRecoveryDisabled ?? (async () => false))(),
     }),
+    confirmedOrganization: { allowsUnattendedSpend: async () => true },
     inputsOffload: {
       offload: async ({ inputs }) => inputs,
     },

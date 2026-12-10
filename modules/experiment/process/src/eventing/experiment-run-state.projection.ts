@@ -324,7 +324,8 @@ export class ExperimentRunStateFoldProjection
     return {
       ...state,
       FinishedAt: event.data.finishedAt ?? null,
-      StoppedAt: event.data.stoppedAt ?? null,
+      // Once stopped, a later finished-only completion never reads the run as finished.
+      StoppedAt: event.data.stoppedAt ?? state.StoppedAt ?? null,
       ExpectedTargetResults: event.data.expected?.dataset ?? state.ExpectedTargetResults ?? null,
       ExpectedEvaluatorResults:
         event.data.expected?.evaluations ?? state.ExpectedEvaluatorResults ?? null,

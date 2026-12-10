@@ -111,6 +111,34 @@ describe("applyHandledErrorToForm", () => {
     });
   });
 
+  describe("when the server named no field and the form has a whole-form slot", () => {
+    it("writes the registry's headline and description into the slot", () => {
+      const setError = vi.fn<(name: string, error: { type: string; message: string }) => void>();
+      const placed = applyHandledErrorToForm({
+        error: {
+          data: {
+            error: {
+              code: "email_confirmation_required",
+              httpStatus: 403,
+              fault: "customer",
+              meta: {},
+            },
+          },
+        },
+        form: { setError },
+        hasFormErrorSlot: true,
+      });
+
+      expect(placed).toBe(true);
+      expect(setError).toHaveBeenCalledWith("root.serverError", {
+        type: "server",
+        message: expect.stringMatching(
+          /^Confirm your email address to continue\. .*Settings > Security/,
+        ),
+      });
+    });
+  });
+
   describe("when the failure was not a handled one", () => {
     it("places nothing, so the caller still reports it", () => {
       const setError = vi.fn<(name: string, error: { type: string; message: string }) => void>();

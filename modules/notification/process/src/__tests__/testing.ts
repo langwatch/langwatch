@@ -1,7 +1,11 @@
 /**
  * Test-only doubles for a peer's suite. Application code reaches notification only through
- * `NotificationApi`.
+ * `NotificationApi` and `NotificationService`.
  */
+export {
+  type NotificationsOverMemory,
+  notificationsOverMemory,
+} from "./support/notifications-over-memory.test-fakes.ts";
 export {
   type DeliveredMail,
   notificationsOverResend,

@@ -102,6 +102,7 @@ function signUp(overrides: Partial<RegisterCredentialAccountInput> = {}) {
 
 describe("registering through auth's door", () => {
   describe("when the address proof was spent", () => {
+    /** @scenario "A new account an invitation brought in is confirmed by the sign-up link mailed to its address" */
     it("has user mint the lowercased account, confirmed by the proof", async () => {
       const { users, service } = doors();
 
