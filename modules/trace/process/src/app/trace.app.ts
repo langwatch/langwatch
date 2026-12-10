@@ -183,6 +183,7 @@ import {
   type TraceSpendSummary,
   type TraceIngestionCount,
   type TracePresence,
+  type TraceStartTime,
   type TraceUsageCount,
   type EvaluationTraceEvent,
   type EvaluationTraceSpan,
@@ -4131,6 +4132,14 @@ export class TraceModule implements TraceApi, CollectorApp {
       throw new TraceCapabilityUnavailableError("this process", "the ingestion count read");
     }
     return this.#ingestionCounts.countIngestionByProject(input);
+  }
+
+  findTraceStartTimes(input: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]> {
+    return this.#dependencies.traces.existence.findTraceStartTimes(input);
   }
 
   findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]> {

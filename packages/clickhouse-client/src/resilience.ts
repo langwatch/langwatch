@@ -39,7 +39,8 @@ function statusOf(error: object): number | undefined {
  */
 const DRIVER_TIMEOUT_MESSAGE = /^timeout error\.?$/i;
 
-function isDriverTimeout(error: Error): boolean {
+/** The vendor client's socket timeout: the connection sat idle for its whole request timeout. */
+export function isDriverTimeout(error: Error): boolean {
   return error.name === "TimeoutError" || DRIVER_TIMEOUT_MESSAGE.test(error.message.trim());
 }
 

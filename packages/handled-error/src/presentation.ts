@@ -3676,6 +3676,10 @@ const presentations = {
     title: "That test suite isn't available",
     describe: () => "It may have been archived or removed. Reload, then pick a test suite again.",
   },
+  scenario_batch_stopped: {
+    title: "This run was stopped",
+    describe: () => "Its run was stopped before it started. Run it again to start a new one.",
+  },
   scenario_folder_slug_unavailable: {
     title: "That test suite name isn't available",
     describe: () => "Choose a different name and try again.",
@@ -5451,6 +5455,11 @@ const presentations = {
   digest_operator_address_missing: {
     title: "Your account has no email address",
     describe: () => "Add an email address to your account, then send the test again.",
+  },
+  digest_member_tests_rate_limited: {
+    title: "Too many test digests just now",
+    describe: () =>
+      "This organization made five test digest requests this hour. Wait an hour, then ask again.",
   },
   digest_owner_tests_rate_limited: {
     title: "Too many test digests just now",

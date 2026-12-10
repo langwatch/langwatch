@@ -34,6 +34,7 @@ import {
 import { isoText } from "../rules/staff-access.rules.ts";
 import type { StaffAccessActivityFunctionReadsService } from "./staff-access-activity-function-reads.service.ts";
 import type { StaffAccessBillingFunctionReadsService } from "./staff-access-billing-function-reads.service.ts";
+import type { StaffAccessDigestFunctionService } from "./staff-access-digest-function.service.ts";
 import type { StaffAccessExperimentFunctionReadsService } from "./staff-access-experiment-function-reads.service.ts";
 import type { StaffAccessLangyFunctionReadsService } from "./staff-access-langy-function-reads.service.ts";
 import type { StaffAccessObservabilityFunctionReadsService } from "./staff-access-observability-function-reads.service.ts";
@@ -65,6 +66,7 @@ type ReadsDeps = Readonly<{
   platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
   providers: Pick<StaffAccessProviderFunctionReadsService, "reads">;
   topics: Pick<StaffAccessTopicFunctionReadsService, "reads">;
+  digest: Pick<StaffAccessDigestFunctionService, "reads">;
 }>;
 
 /**
@@ -96,6 +98,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.platformTraces.reads,
       ...deps.providers.reads,
       ...deps.topics.reads,
+      ...deps.digest.reads,
     };
   }
 

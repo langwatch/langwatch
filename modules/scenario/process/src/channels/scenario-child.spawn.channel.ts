@@ -122,9 +122,13 @@ function resolveProductionSpawn(packageRoot: string): SpawnConfig {
   throw new Error(message);
 }
 
+/**
+ * tsx loaded into node itself, one process: under `pnpm exec tsx` a stop's SIGTERM ended pnpm and
+ * left the run's own process talking to the agent until it finished on its own.
+ */
 function resolveDevelopmentSpawn(sourcePath: string): SpawnConfig {
   return {
-    command: "pnpm",
-    args: ["exec", "tsx", sourcePath],
+    command: "node",
+    args: ["--import", "tsx", sourcePath],
   };
 }
