@@ -457,6 +457,7 @@ describe("signing in through a domain-matched organization's identity provider",
         afterAccountUpdate({
           repo,
           account: { userId: "user_1", providerId: "google", accountId: "google|123" },
+          assertedEmail: null,
           collaborators: createApiFixture<BetterAuthHookCollaborators>({
             federation: new LicensedFederation(),
             organizations,

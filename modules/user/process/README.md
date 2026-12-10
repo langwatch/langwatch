@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Portable User use cases exposed to process peers and transports.
 
-Peers call these through the token, declared at `../contract/src/user.api.ts:61`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/user.api.ts:65`; nothing else in this package is public.
 
 #### `findById`
 
@@ -184,6 +184,38 @@ An address proof adopts the unfinished account on it: one transaction confirms t
 
 ```typescript
 adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountOutcome>;
+```
+
+#### `markEmailConfirmed`
+
+Confirms the account's address in place, only while it still holds `email`, keeping every sign-in method. Called by the owner of a flow that proved it (ADR-220 decisions 6 and 7).
+
+```typescript
+markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
+```
+
+#### `adoptByPasswordReset`
+
+A completed password reset proves the address: an unconfirmed account drops every link, passkey and two-step enrolment but the password the reset set, in one transaction, and stays unconfirmed for the caller to confirm last. A confirmed account keeps them all (ADR-220, 6).
+
+```typescript
+adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption>;
+```
+
+#### `adoptByFederatedSignIn`
+
+A single sign-on that vouches for the address proves it: an unconfirmed account drops every way in and two-step enrolment but `vouchedBy`, in one transaction, and stays unconfirmed for the caller to confirm last. A confirmed account keeps them all (ADR-220 decision 6).
+
+```typescript
+adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption>;
+```
+
+#### `countFederatedAdoptionDrops`
+
+What that adoption would remove now, committing nothing: each way in but `vouchedBy`, each passkey and two-step enrolment. Zero once confirmed or holding another address.
+
+```typescript
+countFederatedAdoptionDrops(input: AdoptByFederatedSignInInput): Promise<number>;
 ```
 
 #### `registerCredentialAccount`
@@ -539,7 +571,7 @@ Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:3
 ```typescript
 // user.getAvatarUrl
 type Input = z.infer<typeof userAvatarRestParamsSchema>; // ../contract/src/user-rest.schemas.ts:32
-// Output: userAvatarUrlSchema, ../contract/src/user.ts:431
+// Output: userAvatarUrlSchema, ../contract/src/user.ts:500
 interface Output {
   url: string;
 }
@@ -547,7 +579,7 @@ interface Output {
 // user.getTraceExplorerTourPreference
 // Input: userApiEmptyInputSchema, ../contract/src/user.schemas.ts:18
 type Input = Record<string, unknown>;
-// Output: userTourPreferenceSchema, ../contract/src/user.ts:304
+// Output: userTourPreferenceSchema, ../contract/src/user.ts:373
 interface Output {
   dismissed: boolean;
   dismissedAt: unknown | null;
@@ -555,14 +587,14 @@ interface Output {
 
 // user.dismissTraceExplorerTour
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:304
+type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:373
 
 // user.getNotificationPreference
 // Input: userApiNotificationTopicInputSchema, ../contract/src/user.schemas.ts:28
 interface Input {
   topic: "langy" | "staff-access";
 }
-// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:329
+// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:398
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined" | null;
@@ -574,7 +606,7 @@ interface Input {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
 }
-// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:347
+// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:416
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
@@ -593,14 +625,14 @@ type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.sc
 
 // user.getSsoStatus
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSsoStatusSchema, ../contract/src/user.ts:291
+// Output: userSsoStatusSchema, ../contract/src/user.ts:360
 interface Output {
   pendingSsoSetup: boolean;
 }
 
 // user.getAccountInfo
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userAccountInfoSchema, ../contract/src/user.ts:276
+// Output: userAccountInfoSchema, ../contract/src/user.ts:345
 interface Output {
   createdAt: unknown;
 }
@@ -616,7 +648,7 @@ type Output = {
 
 // user.secureAccountNudge
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:559
+// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:628
 interface Output {
   offer: boolean;
   passkey: boolean;
@@ -661,7 +693,7 @@ interface Input {
   organizationId: string;
   imageDataUrl: string;
 }
-// Output: userAvatarResultSchema, ../contract/src/user.ts:425
+// Output: userAvatarResultSchema, ../contract/src/user.ts:494
 interface Output {
   image: string;
 }

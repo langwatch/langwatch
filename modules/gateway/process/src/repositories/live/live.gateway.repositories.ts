@@ -7,6 +7,7 @@ import {
   ClickHouseGatewayOpenAdmissionsSweepRepository,
   type GatewayClickHouseInstance,
 } from "../clickhouse/clickhouse.gateway-open-admissions-sweep.repository.ts";
+import { ClickHouseGatewayPiiRedactionLedgerRepository } from "../clickhouse/clickhouse.gateway-pii-redaction-ledger.repository.ts";
 import { ClickHouseGatewayPrincipalSpendRepository } from "../clickhouse/clickhouse.gateway-principal-spend.repository.ts";
 import {
   ClickHouseGatewaySession,
@@ -71,6 +72,9 @@ export class LiveGatewayRepositories {
       principalSpend: ClickHouseGatewayPrincipalSpendRepository.create(resolveClickHouse),
       spendEvents: ClickHouseGatewaySpendEventsRepository.create(resolveClickHouse, clickhouse),
       openAdmissions: ClickHouseGatewayOpenAdmissionsSweepRepository.create(() =>
+        Promise.resolve(everyClickHouseServer(clickhouse)),
+      ),
+      piiRedactionLedger: ClickHouseGatewayPiiRedactionLedgerRepository.create(() =>
         Promise.resolve(everyClickHouseServer(clickhouse)),
       ),
       agentCache: RedisGatewayAgentCacheEntryRepository.create({ redis, cipher: encryption }),

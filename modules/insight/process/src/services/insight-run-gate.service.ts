@@ -1,13 +1,15 @@
 /**
- * Whether a daily run may start, asked when it starts and never from stored state. The run
- * acts as the person: someone who lost their access since the run was asked for gets no run.
- * ORDER IS THE CONTRACT: the project, the flag, the person, their access, then the board.
+ * Whether a daily run may start, asked when it starts and never from stored state; it acts as
+ * the person, so someone who lost their access since it was asked for gets no run. ORDER IS THE
+ * CONTRACT: the project, the flag, the person, their access, a confirmed member (ADR-220), board.
  */
 
 import { curatedBoardDefinitionById, templateWidgetId } from "@langwatch/analytics-catalogue";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { InsightRunBoard, InsightRunSkipReason } from "@langwatch/insight-contract";
+import { isEmailUnconfigured, type NotificationService } from "@langwatch/notification-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import { isAggregateProjectKind, type ProjectApi } from "@langwatch/project-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
@@ -60,10 +62,12 @@ export type RunGateResult =
 
 type InsightRunGateMembers = Readonly<{
   rollout: Pick<InsightRolloutService, "isEnabled">;
-  projects: Pick<ProjectApi, "findById">;
+  projects: Pick<ProjectApi, "findById" | "findOrganizationId">;
   users: Pick<UserApi, "findById">;
   authz: Pick<AuthzApi, "hasProjectPermission">;
   dashboards: RunBoardReader;
+  organizations: Pick<OrganizationApi, "holdsConfirmedMember">;
+  mail: Pick<NotificationService, "getMailDelivery">;
 }>;
 
 /**
@@ -182,7 +186,16 @@ export class InsightRunGateService {
       projectId,
       permission: LANGY_ASK_PERMISSION,
     });
-    return mayAsk ? void 0 : "langy_off";
+    if (!mayAsk) return "langy_off";
+    return (await this.confirmedOrganization({ projectId })) ? void 0 : "organization_unconfirmed";
+  }
+
+  /** Whether the run may spend: the installation sends no email, or a member has confirmed. */
+  private async confirmedOrganization({ projectId }: { projectId: string }): Promise<boolean> {
+    const { mail, projects, organizations } = this.members;
+    if (isEmailUnconfigured({ mail: await mail.getMailDelivery() })) return true;
+    const organizationId = await projects.findOrganizationId(projectId);
+    return organizationId !== undefined && organizations.holdsConfirmedMember({ organizationId });
   }
 
   /** Read as a stored board's widgets are: refused alike while widgets are off for the project. */

@@ -49,6 +49,32 @@ describe("given an evaluator text checked on the PII model", () => {
       });
     });
 
+    /** @scenario "An evaluator check is tallied apart from trace masking" */
+    it("tallies the check as one evaluator batch with its characters and one call", async () => {
+      const org = await dataPrivacyOverMemory();
+
+      await org.app.evaluatePiiOnModel(CHECK);
+
+      const usage = await org.app.findPiiRedactionUsage({ since: 0, until: Date.now() + 1 });
+      expect(usage).toEqual([
+        expect.objectContaining({
+          organizationId: "organization-1",
+          use: "evaluator",
+          outcome: "ok",
+          batches: 1,
+          texts: 1,
+          characters: 40,
+          calls: 1,
+          heldTexts: 0,
+          heldCalls: 0,
+          oversizedBatches: 0,
+        }),
+      ]);
+      await expect(
+        org.app.countPiiRedactionOutcomes({ since: 0, until: Date.now() + 1 }),
+      ).resolves.toEqual([]);
+    });
+
     /** @scenario "No model flag or price acceptance is asked for an evaluator check" */
     it("routes and bills without the model flag or an accepted price", async () => {
       const org = await dataPrivacyOverMemory();

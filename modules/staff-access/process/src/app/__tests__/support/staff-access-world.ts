@@ -506,6 +506,7 @@ export function staffAccessWorld({
         countUsage: async () => ({ requests: 120, spendUsd: 3.5 }),
         ...activityPeers.gateway(state.activityAsks),
         ...providerPeers.gateway(state.providers),
+        ...platformPeers.piiLedger(state.platform),
       }),
       modelProviders: createApiFixture<ModelProviderApi>(
         providerPeers.modelProviders(state.providers),
