@@ -159,6 +159,9 @@ export function RunMaxParallelSection({
           value={maxParallel}
           onChange={(event) => onChange(event.target.value)}
         />
+        <Text color="fg.muted" flexShrink={0}>
+          (max {MAX_PARALLEL_RUNS})
+        </Text>
         <Text id="run-dialog-max-parallel-help" color={error ? "red.fg" : "fg.muted"}>
           {error ?? "Leave empty to run every scenario at once. 1 runs them one at a time."}
         </Text>
