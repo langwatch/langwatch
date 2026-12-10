@@ -266,8 +266,8 @@ Permission `scenarios:create`. Declared at `src/transport/run-plans.rest.ts:181`
 Answers at `/api/v1/run-plans/run`.
 
 ```typescript
-type Body = z.infer<typeof runPlanRunInputSchema>; // src/rules/suite-wire-v1.rules.ts:136
-type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:197
+type Body = z.infer<typeof runPlanRunInputSchema>; // src/rules/suite-wire-v1.rules.ts:135
+type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:196
 ```
 
 #### `GET /:id` · `getRunPlan`
@@ -296,7 +296,7 @@ Answers at `/api/v1/run-plans/:id/run`.
 
 ```typescript
 type Params = z.infer<typeof runPlanIdParamsSchema>; // ../contract/src/suite-rest.schemas.ts:47
-// Body: rerunInputSchema, src/rules/suite-wire-v1.rules.ts:153
+// Body: rerunInputSchema, src/rules/suite-wire-v1.rules.ts:152
 interface Body {
   idempotencyKey?: string;
   parameters?: Record<
@@ -307,7 +307,7 @@ interface Body {
   maxParallel?: number;
 }
 type BodySchema0 = string | number | boolean | null | BodySchema0[] | Record<string, BodySchema0>;
-type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:197
+type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:196
 ```
 
 #### `DELETE /:id` · `archiveRunPlan`
@@ -477,8 +477,8 @@ Permission `scenarios:create`. Declared at `src/transport/test-suites.rest.ts:25
 Answers at `/api/v1/test-suites`.
 
 ```typescript
-type Body = z.infer<typeof testSuiteCreateInputSchema>; // src/rules/suite-wire-v1.rules.ts:272
-type Response = z.infer<typeof testSuiteWireSchema>; // src/rules/suite-wire-v1.rules.ts:227
+type Body = z.infer<typeof testSuiteCreateInputSchema>; // src/rules/suite-wire-v1.rules.ts:271
+type Response = z.infer<typeof testSuiteWireSchema>; // src/rules/suite-wire-v1.rules.ts:226
 ```
 
 #### `GET /templates` · `listSuiteTemplates`
@@ -502,11 +502,11 @@ Permission `scenarios:manage`. Declared at `src/transport/test-suites.rest.ts:29
 Answers at `/api/v1/test-suites/templates/:templateId/apply`.
 
 ```typescript
-// Params: suiteTemplateIdParamsSchema, ../contract/src/suite.ts:476
+// Params: suiteTemplateIdParamsSchema, ../contract/src/suite.ts:483
 interface Params {
   templateId: string;
 }
-// Body: applySuiteTemplateBodySchema, ../contract/src/suite.ts:486
+// Body: applySuiteTemplateBodySchema, ../contract/src/suite.ts:493
 interface Body {
   fit: {
     agentName: string;
@@ -515,7 +515,7 @@ interface Body {
   };
   name?: string;
 }
-// Response: appliedSuiteTemplateSchema, ../contract/src/suite.ts:465
+// Response: appliedSuiteTemplateSchema, ../contract/src/suite.ts:472
 interface Response {
   suiteId: string;
   slug: string;
@@ -537,7 +537,7 @@ Answers at `/api/v1/test-suites/:id`.
 interface Params {
   id: string;
 }
-type Response = z.infer<typeof testSuiteDetailWireSchema>; // src/rules/suite-wire-v1.rules.ts:260
+type Response = z.infer<typeof testSuiteDetailWireSchema>; // src/rules/suite-wire-v1.rules.ts:259
 ```
 
 #### `PATCH /:id` · `updateTestSuite`
@@ -550,8 +550,8 @@ Answers at `/api/v1/test-suites/:id`.
 
 ```typescript
 type Params = z.infer<typeof testSuiteIdParamsSchema>; // ../contract/src/suite-rest.schemas.ts:72
-type Body = z.infer<typeof testSuiteUpdateInputSchema>; // src/rules/suite-wire-v1.rules.ts:283
-type Response = z.infer<typeof testSuiteWireSchema>; // src/rules/suite-wire-v1.rules.ts:227
+type Body = z.infer<typeof testSuiteUpdateInputSchema>; // src/rules/suite-wire-v1.rules.ts:282
+type Response = z.infer<typeof testSuiteWireSchema>; // src/rules/suite-wire-v1.rules.ts:226
 ```
 
 #### `DELETE /:id` · `archiveTestSuite`
@@ -581,8 +581,8 @@ Answers at `/api/v1/test-suites/:id/run`.
 
 ```typescript
 type Params = z.infer<typeof testSuiteIdParamsSchema>; // ../contract/src/suite-rest.schemas.ts:72
-type Body = z.infer<typeof testSuiteRunInputSchema>; // src/rules/suite-wire-v1.rules.ts:156
-type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:197
+type Body = z.infer<typeof testSuiteRunInputSchema>; // src/rules/suite-wire-v1.rules.ts:155
+type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:196
 ```
 
 ## tRPC transport
@@ -609,7 +609,7 @@ Contract `../contract/src/suite.trpc.ts:45`, router `src/transport/suite.trpc.ts
 ```typescript
 // suites.create
 type Input = z.infer<typeof createSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:93
-type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:155
+type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:162
 
 // suites.getAll
 // Input: listSuitesTrpcInputSchema, ../contract/src/suite-trpc.schemas.ts:179
@@ -633,11 +633,11 @@ type Output = z.infer<typeof suiteOrTestSuiteSchema>; // ../contract/src/suite-t
 
 // suites.duplicate
 type Input = z.infer<typeof suiteTrpcIdInputSchema>; // ../contract/src/suite-trpc.schemas.ts:41
-type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:155
+type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:162
 
 // suites.archive
 type Input = z.infer<typeof suiteTrpcIdInputSchema>; // ../contract/src/suite-trpc.schemas.ts:41
-type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:155
+type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:162
 
 // suites.resolveArchivedNames
 type Input = z.infer<typeof suiteArchivedNamesTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:190
@@ -743,7 +743,7 @@ type Input = z.infer<typeof suiteProjectInputSchema>; // ../contract/src/suite-t
 // Output: suiteTemplateSchema.array() (inline, ../contract/src/suite.trpc.ts:148)
 
 // suites.testSuites.applyTemplate
-// Input: applySuiteTemplateTrpcInputSchema, ../contract/src/suite.ts:449
+// Input: applySuiteTemplateTrpcInputSchema, ../contract/src/suite.ts:456
 interface Input {
   templateId: string;
   fit: {
@@ -754,7 +754,7 @@ interface Input {
   name?: string;
   projectId: string;
 }
-type Output = z.infer<typeof appliedSuiteTemplateSchema>; // ../contract/src/suite.ts:465
+type Output = z.infer<typeof appliedSuiteTemplateSchema>; // ../contract/src/suite.ts:472
 ```
 
 ## Sockets
