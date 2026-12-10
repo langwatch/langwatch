@@ -6767,6 +6767,21 @@
           "name": "AppVersion",
           "type": "String",
           "comment": ""
+        },
+        {
+          "name": "ToolNames",
+          "type": "Array(LowCardinality(String))",
+          "comment": ""
+        },
+        {
+          "name": "ConversationEnded",
+          "type": "Bool",
+          "comment": ""
+        },
+        {
+          "name": "Evaluations",
+          "type": "Map(LowCardinality(String), String)",
+          "comment": ""
         }
       ]
     },
@@ -7373,6 +7388,26 @@
         {
           "name": "IdLayout",
           "type": "LowCardinality(Nullable(String))",
+          "comment": ""
+        },
+        {
+          "name": "ToolNames",
+          "type": "Array(LowCardinality(String))",
+          "comment": ""
+        },
+        {
+          "name": "ConversationEnded",
+          "type": "Bool",
+          "comment": ""
+        },
+        {
+          "name": "Evaluations",
+          "type": "Map(LowCardinality(String), String)",
+          "comment": ""
+        },
+        {
+          "name": "EvaluationsOccurredAt",
+          "type": "Map(LowCardinality(String), UInt64)",
           "comment": ""
         }
       ]

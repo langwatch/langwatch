@@ -247,6 +247,31 @@ const TRACES: UngatedViewDefinition = {
       description: "Which product surface produced the trace.",
       sourceColumns: ["SourceType"],
     },
+    // Goose 00143: what online evaluations filter on
+    // (modules/trace/specs/online-evaluation-trace-columns.feature).
+    {
+      name: "ToolNames",
+      type: "Array(LowCardinality(String))",
+      description:
+        "The distinct tools the trace called, sorted: each tool span's gen_ai.tool.name, else its span name. Filter with has(ToolNames, 'name'). Empty on traces folded before this was recorded.",
+      sourceColumns: ["ToolNames"],
+    },
+    {
+      name: "ConversationEnded",
+      type: "Bool",
+      description:
+        "Whether a span of the trace set the reserved langwatch.conversation.ended attribute to true. false on traces folded before this was recorded.",
+      sourceColumns: ["ConversationEnded"],
+    },
+    {
+      name: "Evaluations",
+      type: "Map(String, String)",
+      description:
+        "Each online evaluation's latest judged result on the trace, by the online evaluation's slug: its label, else pass or fail. Read as Evaluations['slug'] = 'label'. Audit runs, errored and skipped runs, and SDK-reported evaluations are left out.",
+      sourceColumns: ["Evaluations"],
+      // Keys are slugs, never content; filtered anyway so no map reaches a caller unfiltered.
+      expression: (source) => plainStringMapSql(contentFilteredMapSql(source("Evaluations"))),
+    },
     {
       name: "Attributes",
       type: "Map(String, String)",
@@ -1182,6 +1207,31 @@ const TRACE_METRICS: UngatedViewDefinition = {
       description:
         "The application version the trace ran on: the resource attribute service.version, else metadata.version, else metadata.app_version. Empty when the trace sent none, or was last folded before this column existed.",
       sourceColumns: ["AppVersion"],
+    },
+    // Goose 00143: what online evaluations filter on
+    // (modules/trace/specs/online-evaluation-trace-columns.feature).
+    {
+      name: "ToolNames",
+      type: "Array(LowCardinality(String))",
+      description:
+        "The distinct tools the trace called, sorted: each tool span's gen_ai.tool.name, else its span name. Filter with has(ToolNames, 'name'). Empty on traces folded before this was recorded.",
+      sourceColumns: ["ToolNames"],
+    },
+    {
+      name: "ConversationEnded",
+      type: "Bool",
+      description:
+        "Whether a span of the trace set the reserved langwatch.conversation.ended attribute to true. false on traces folded before this was recorded.",
+      sourceColumns: ["ConversationEnded"],
+    },
+    {
+      name: "Evaluations",
+      type: "Map(String, String)",
+      description:
+        "Each online evaluation's latest judged result on the trace, by the online evaluation's slug: its label, else pass or fail. Read as Evaluations['slug'] = 'label'. Audit runs, errored and skipped runs, and SDK-reported evaluations are left out.",
+      sourceColumns: ["Evaluations"],
+      // Keys are slugs, never content; filtered anyway so no map reaches a caller unfiltered.
+      expression: (source) => plainStringMapSql(contentFilteredMapSql(source("Evaluations"))),
     },
     // `HasAnnotation`, `EarliestSpanStartMs` and `Attributes` are withheld: the first would answer
     // "annotated?" two ways against the authoritative `annotations` table, the second is fold
@@ -3321,6 +3371,9 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       EvaluationRowsDigest: "omit",
       LastUsedPromptVersionId: "inherit",
       AppVersion: "inherit",
+      ToolNames: "inherit",
+      ConversationEnded: "inherit",
+      Evaluations: { access: { allOf: ["evaluations:view"] } },
     },
   }),
   trace_metrics_by_minute: defineTableCatalogue({
@@ -3468,7 +3521,8 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       IsGuardrail: "inherit",
       Source: { source: "Origin" },
       TraceSource: { source: "TraceOrigin" },
-      Evaluations: { source: "Sign" },
+      // Gated like traces.Evaluations: the validator gates a column by its bare name.
+      Evaluations: { source: "Sign", access: { allOf: ["evaluations:view"] } },
       EvaluationId: "omit",
       UpdatedAt: "omit",
       Status: "omit",

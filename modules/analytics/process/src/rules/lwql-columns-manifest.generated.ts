@@ -1403,6 +1403,9 @@ export interface LwqlClickHouseRows {
     readonly EvaluationRowsDigest: "String";
     readonly LastUsedPromptVersionId: "String";
     readonly AppVersion: "String";
+    readonly ToolNames: "Array(LowCardinality(String))";
+    readonly ConversationEnded: "Bool";
+    readonly Evaluations: "Map(LowCardinality(String), String)";
   };
   readonly trace_analytics_id_index: {
     readonly TenantId: "String";
@@ -1528,6 +1531,10 @@ export interface LwqlClickHouseRows {
     readonly _size_bytes: "UInt32";
     readonly EarliestSpanStartMs: "UInt64";
     readonly IdLayout: "LowCardinality(Nullable(String))";
+    readonly ToolNames: "Array(LowCardinality(String))";
+    readonly ConversationEnded: "Bool";
+    readonly Evaluations: "Map(LowCardinality(String), String)";
+    readonly EvaluationsOccurredAt: "Map(LowCardinality(String), UInt64)";
   };
   readonly trace_summaries_id_index: {
     readonly TenantId: "String";

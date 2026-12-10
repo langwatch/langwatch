@@ -22,6 +22,11 @@ import {
 import { z } from "zod";
 
 import {
+  presentSpanColumns,
+  type TraceEvaluationsEntry,
+  valuesOf,
+} from "../../rules/trace-online-evaluation-columns.rules.ts";
+import {
   TraceSummaryProjectionRepository,
   type TraceSummaryProjectionEntry,
   type TraceSummaryReadWindow,
@@ -89,10 +94,36 @@ interface TraceSummaryFieldsBase {
 
 const TABLE_NAME = "trace_summaries" as const;
 
-/** Goose 00130's column, read as NULL ("v1-legacy") until the tenant's target has it (NO-HOLDS). */
-const ID_LAYOUT_COLUMN = { IdLayout: "CAST(NULL AS Nullable(String))" } as const;
+/**
+ * Columns a pending goose step may not have added on the tenant's target yet, each read as its
+ * default until it has (NO-HOLDS): 00130's IdLayout ("v1-legacy") and 00143's online evaluation
+ * columns (online-evaluation-trace-columns.feature).
+ */
+const PENDING_COLUMNS = {
+  IdLayout: "CAST(NULL AS Nullable(String))",
+  ToolNames: "CAST([] AS Array(String))",
+  ConversationEnded: "false",
+  Evaluations: "CAST(map() AS Map(String, String))",
+  EvaluationsOccurredAt: "CAST(map() AS Map(String, UInt64))",
+} as const;
 
 const logger = createLogger("langwatch:trace:trace-summary-repository");
+
+/** The summary's slug entries from the two stored maps; a slug with no time reads as at 0. */
+function evaluationsEntriesOf({
+  values,
+  occurredAt,
+}: {
+  values: Record<string, string>;
+  occurredAt: Record<string, number>;
+}): Record<string, TraceEvaluationsEntry> {
+  return Object.fromEntries(
+    Object.entries(values).map(([slug, value]) => [
+      slug,
+      { value, occurredAt: occurredAt[slug] ?? 0 },
+    ]),
+  );
+}
 
 function validateBatchTenants<T extends { tenantId: string }>(
   entries: readonly T[],
@@ -148,6 +179,11 @@ interface ClickHouseSummaryRecord extends TraceSummaryFieldsBase {
   EarliestSpanStartMs?: number | string;
   /** KSUID byte layout of ProjectionId; NULL on rows written before goose 00130. */
   IdLayout: KsuidLayout | null;
+  /** Goose 00143: the online evaluation columns (online-evaluation-trace-columns.feature). */
+  ToolNames: string[];
+  ConversationEnded: boolean;
+  Evaluations: Record<string, string>;
+  EvaluationsOccurredAt: Record<string, number>;
   _retention_days: number;
 }
 
@@ -200,6 +236,10 @@ const summaryReadRowSchema = z.looseObject({
   HasAnnotation: chBoolean.nullable(),
   TraceName: chString,
   IdLayout: z.enum(KSUID_LAYOUTS).nullable().optional(),
+  ToolNames: z.array(chString).optional(),
+  ConversationEnded: chBoolean.optional(),
+  Evaluations: chStringMap.optional(),
+  EvaluationsOccurredAt: z.record(z.string(), chNumber).optional(),
 });
 
 const summaryReadRowsSchema = z.array(summaryReadRowSchema);
@@ -464,7 +504,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
     idBound: IdBoundOptions;
   }): Promise<TraceSummaryRead | null> {
     const client = this.reader(authorization);
-    const idLayout = await this.idLayoutColumn({ authorization });
+    const pendingColumns = await this.pendingColumns({ authorization });
     // IN-tuple dedup over the ReplacingMergeTree: the inner SELECT scans
     // only (TenantId, TraceId, UpdatedAt) — small, sparse — to find the
     // latest version, then the outer SELECT pulls the heavy columns
@@ -521,7 +561,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
           t.AnnotationIds AS AnnotationIds,
           t.HasAnnotation AS HasAnnotation,
           t.TraceName AS TraceName,
-          ${idLayout}
+          ${pendingColumns}
         FROM ${TABLE_NAME} AS t
         WHERE ${tenantSet()}
           AND t.TraceId = {traceId:String}
@@ -548,13 +588,13 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
     return { ...this.fromClickHouseRecord(row), tenantId: row.TenantId };
   }
 
-  /** The IdLayout select for the proof's own target; a cross-owner proof names the column. */
-  private async idLayoutColumn({
+  /** The pending columns' select for the proof's own target; a cross-owner proof names them. */
+  private async pendingColumns({
     authorization,
   }: {
     authorization: Authorization;
   }): Promise<string> {
-    const input = { table: TABLE_NAME, alias: "t", columns: ID_LAYOUT_COLUMN };
+    const input = { table: TABLE_NAME, alias: "t", columns: PENDING_COLUMNS };
     const client = await Promise.resolve()
       .then(() => this.options.resolveClient(ownProjectIdOf({ authorization, reads: "traces" })))
       .catch(() => undefined);
@@ -612,6 +652,18 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       updatedAt: record.UpdatedAtMs,
       LastEventOccurredAt: Number(record.LastEventOccurredAt ?? 0),
       idLayout: record.IdLayout ?? "v1-legacy",
+      ...presentSpanColumns({
+        toolNames: record.ToolNames ?? [],
+        conversationEnded: record.ConversationEnded ?? false,
+      }),
+      ...(record.Evaluations && Object.keys(record.Evaluations).length > 0
+        ? {
+            evaluations: evaluationsEntriesOf({
+              values: record.Evaluations,
+              occurredAt: record.EvaluationsOccurredAt ?? {},
+            }),
+          }
+        : {}),
     };
   }
 
@@ -687,6 +739,12 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       HasAnnotation: data.annotationIds.length > 0 ? 1 : 0,
       TraceName: data.traceName,
       IdLayout: idLayout,
+      ToolNames: data.toolNames ?? [],
+      ConversationEnded: data.conversationEnded ?? false,
+      Evaluations: valuesOf(data.evaluations ?? {}),
+      EvaluationsOccurredAt: Object.fromEntries(
+        Object.entries(data.evaluations ?? {}).map(([slug, entry]) => [slug, entry.occurredAt]),
+      ),
       _retention_days: retentionDays,
     };
   }

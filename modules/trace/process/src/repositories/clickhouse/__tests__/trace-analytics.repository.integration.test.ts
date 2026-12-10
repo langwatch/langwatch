@@ -281,5 +281,48 @@ describe.skipIf(!clickHouseConfigured)(
         expect(read!.appliedEventIds).toEqual([]);
       });
     });
+
+    describe("given a trace with a tool call, an ended conversation and an online evaluation's label", () => {
+      /** @scenario "The columns land on both trace tables and LangWatchQL filters on them" */
+      it("stores the three columns and a filter on them finds the trace", async () => {
+        const traceId = `${tag}-online-evaluation`;
+        const outcome = {
+          evaluatorName: "Task resolved",
+          isGuardrail: false,
+          status: "processed" as const,
+          passed: false,
+          label: "unresolved",
+          evaluationOccurredAt: baseMs,
+          sourceEventId: `${tag}-outcome`,
+          onlineEvaluationSlug: "task-resolved",
+        };
+        const row = traceRow({
+          traceId,
+          toolNames: ["get_order", "issue_refund"],
+          conversationEnded: true,
+          evaluationOutcomes: { [`${tag}-evaluation`]: outcome },
+        });
+        await repo.upsertBatch([{ row, retentionDays: 30 }]);
+
+        const result = await ch.query({
+          query: `SELECT TraceId, ToolNames, ConversationEnded, Evaluations FROM trace_analytics
+            WHERE TenantId = {tenantId:String} AND has(ToolNames, 'issue_refund')
+              AND ConversationEnded AND Evaluations['task-resolved'] = 'unresolved'`,
+          query_params: { tenantId },
+          format: "JSONEachRow",
+        });
+        const rows = await result.json<{ TraceId: string; ToolNames: string[] }>();
+        const read = await repo.findByTraceId({
+          authorization: ownProof({ projectId: tenantId }),
+          traceId,
+          window,
+        });
+
+        expect(rows.map((found) => found.TraceId)).toEqual([traceId]);
+        expect(rows[0]?.ToolNames).toEqual(["get_order", "issue_refund"]);
+        expect(read!.row.toolNames).toEqual(["get_order", "issue_refund"]);
+        expect(read!.row.conversationEnded).toBe(true);
+      });
+    });
   },
 );

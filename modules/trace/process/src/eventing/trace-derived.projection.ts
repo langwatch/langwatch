@@ -55,6 +55,10 @@ import {
 import { LOG_FILL_ONLY_KEYS } from "../features/derivation/services/trace-attribute-accumulation.service.ts";
 import { isFresherOutcome, keepsEvaluation } from "../rules/trace-evaluation-analytics.rules.ts";
 import {
+  presentSpanColumns,
+  spanColumnsAfter,
+} from "../rules/trace-online-evaluation-columns.rules.ts";
+import {
   type TraceAnalyticsMetadataColumns,
   traceAnalyticsMetadataColumns,
 } from "../rules/trace-widget-columns.rules.ts";
@@ -175,6 +179,10 @@ export interface TraceAnalyticsRow {
   metadataColumns?: TraceAnalyticsMetadataColumns;
   /** `LastUsedPromptVersionId`: the managed prompt version the latest prompt span used, or ''. */
   lastUsedPromptVersionId?: string;
+  /** `ToolNames`: the tools the trace called, sorted (goose 00143). */
+  toolNames?: string[];
+  /** `ConversationEnded`: a span set the reserved `langwatch.conversation.ended` (goose 00143). */
+  conversationEnded?: boolean;
 
   /**
    * The persistable-signal verdict. NOT a table column — readers derive it
@@ -287,6 +295,10 @@ export interface TraceAnalyticsData {
   evaluations?: Readonly<Record<string, TraceEvaluationOutcome>>;
   /** The digest of the evaluation rows the last write left; set by the store, never the fold. */
   evaluationRowsDigest?: string;
+
+  /** The tools the trace called and whether its conversation ended; absent while none. */
+  toolNames?: string[];
+  conversationEnded?: true;
 
   /** The managed prompt version of the latest prompt span; absent until one is folded. */
   lastUsedPromptVersionId?: string | null;
@@ -897,6 +909,8 @@ export class TraceAnalyticsFoldProjection
       attributes,
       metadataColumns: traceAnalyticsMetadataColumns(attributes),
       lastUsedPromptVersionId: state.lastUsedPromptVersionId ?? "",
+      toolNames: state.toolNames ?? [],
+      conversationEnded: state.conversationEnded === true,
 
       hasSignal: TraceAnalyticsFoldProjection.hasPersistableSignal(state),
 
@@ -986,6 +1000,10 @@ export class TraceAnalyticsFoldProjection
       ...(row.lastUsedPromptVersionId
         ? { lastUsedPromptVersionId: row.lastUsedPromptVersionId }
         : {}),
+      ...presentSpanColumns({
+        toolNames: row.toolNames ?? [],
+        conversationEnded: row.conversationEnded === true,
+      }),
 
       createdAt: row.createdAtMs,
       updatedAt: row.updatedAtMs,
@@ -1091,6 +1109,7 @@ export class TraceAnalyticsFoldProjection
       containsErrorStatus: next.containsErrorStatus,
       attributes: next.attributes,
       ...TraceAnalyticsFoldProjection.lastUsedPromptOf(promptRollup),
+      ...spanColumnsAfter({ state, span }),
     };
   }
 }

@@ -6,6 +6,7 @@
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
 import { describe, expect, it } from "vitest";
 
+import { heldLwqlGates } from "../../rules/lwql-gate.rules.ts";
 import { LWQL_CATALOG, LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
 import {
@@ -176,7 +177,11 @@ describe("given the LangWatchQL schema catalog when a column is withheld from th
   });
 
   it("withholds every gated column when permissions are unresolved", () => {
-    const gated = columnsOf(WITHOUT_ANYTHING).filter((column) => column.gates.length > 0);
+    // A column gated only by catalogue permissions (traces.Evaluations) is held by this caller.
+    const held = heldLwqlGates(WITHOUT_ANYTHING);
+    const gated = columnsOf(WITHOUT_ANYTHING).filter((column) =>
+      column.gates.some((gate) => gate !== "costs" && !held.has(gate)),
+    );
     expect(gated.length).toBeGreaterThan(0);
     for (const column of gated) {
       expect(column.available, `${column.dataset}.${column.name}`).toBe(false);

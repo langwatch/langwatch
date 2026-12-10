@@ -237,11 +237,13 @@ function buildTracePipeline(options: EventingTracePipelineAdapterOptions) {
         data: evaluationReportedEventDataSchema.pick({
           evaluationId: true,
           evaluatorName: true,
+          evaluatorSlug: true,
           traceId: true,
           isGuardrail: true,
           status: true,
           passed: true,
           label: true,
+          origin: true,
         }),
         handle: (data, context) =>
           evaluationOutcomes.recordReported({

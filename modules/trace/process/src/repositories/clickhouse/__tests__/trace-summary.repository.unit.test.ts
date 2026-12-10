@@ -467,3 +467,71 @@ describe("given the trace-summary id layout (#9575)", () => {
     });
   });
 });
+
+describe("given the online evaluation columns on a trace summary", () => {
+  function roundTrip(stored: (written: Record<string, unknown>) => Record<string, unknown>) {
+    const insert = vi.fn().mockResolvedValue(undefined);
+    const writer = TraceSummaryClickHouseRepository.create({
+      resolveClient: async () => clickHouseClientDouble({ insert }),
+      clickhouse: new AuthorizedClickHouse({
+        resolveClient: async () => clickHouseQueryClientDouble(),
+      }),
+    });
+    const written = () => insert.mock.calls[0]?.[0]?.values[0] as Record<string, unknown>;
+    const readBack = async () => {
+      const { repo } = makeRepo((sql) => (isResolve(sql) ? [] : [stored(written())]));
+      return repo.findByTraceId({
+        authorization,
+        traceId: "t1",
+        window: { fromMs: 0, toMs: 2_000_000_000_000 },
+      });
+    };
+    return { writer, written, readBack };
+  }
+
+  const columns = {
+    toolNames: ["get_order", "issue_refund"],
+    conversationEnded: true,
+    evaluations: { "task-resolved": { value: "unresolved", occurredAt: 1_760_000_000_500 } },
+  };
+
+  describe("when it is written and read back", () => {
+    /** @scenario "The trace summary keeps the columns across a read-back" */
+    it("folds the same columns back, with the time each result was judged", async () => {
+      const { writer, written, readBack } = roundTrip((record) => ({
+        ...heavyRow,
+        ToolNames: record.ToolNames,
+        ConversationEnded: record.ConversationEnded,
+        Evaluations: record.Evaluations,
+        EvaluationsOccurredAt: Object.fromEntries(
+          Object.entries(record.EvaluationsOccurredAt as Record<string, number>).map(
+            ([slug, at]) => [slug, String(at)],
+          ),
+        ),
+      }));
+      const state = createFoldState({ traceId: "t1", attributes: {}, ...columns });
+
+      await writer.upsert({ ...state, occurredAt: 1_760_000_000_000 }, "tenant-1", 30);
+      const record = written();
+      const stored = await readBack();
+
+      expect(record.Evaluations).toEqual({ "task-resolved": "unresolved" });
+      expect(stored?.toolNames).toEqual(columns.toolNames);
+      expect(stored?.conversationEnded).toBe(true);
+      expect(stored?.evaluations).toEqual(columns.evaluations);
+    });
+  });
+
+  describe("when the ClickHouse target has no online evaluation columns yet", () => {
+    /** @scenario "A ClickHouse target the migration has not reached yet still reads summaries" */
+    it("reads no tool names, an open conversation and no evaluations", async () => {
+      const { readBack } = roundTrip(() => heavyRow);
+
+      const stored = await readBack();
+
+      expect(stored?.toolNames).toBeUndefined();
+      expect(stored?.conversationEnded).toBeUndefined();
+      expect(stored?.evaluations).toBeUndefined();
+    });
+  });
+});

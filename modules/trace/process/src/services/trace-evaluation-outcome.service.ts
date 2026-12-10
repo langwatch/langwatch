@@ -14,6 +14,7 @@ import {
   evaluatedTraceRetryAfterMs,
   evaluatedTraceWaitOf,
 } from "../rules/trace-evaluation-analytics.rules.ts";
+import { deriveOnlineEvaluationSlug } from "../rules/trace-online-evaluation-columns.rules.ts";
 import type { TraceAnchorService } from "./trace-anchor.service.ts";
 import type { TraceProcessingCommandsService } from "./trace-processing-commands.service.ts";
 
@@ -118,7 +119,8 @@ export class TraceEvaluationOutcomeService {
     data: Pick<
       EvaluationReportedEventData,
       "evaluationId" | "evaluatorName" | "traceId" | "isGuardrail" | "status" | "passed" | "label"
-    >;
+    > &
+      Partial<Pick<EvaluationReportedEventData, "evaluatorSlug" | "origin">>;
     context: EvaluationEventContext;
   }): Promise<void> {
     await this.recordFromEvent({
@@ -131,6 +133,10 @@ export class TraceEvaluationOutcomeService {
         status: data.status,
         passed: deriveVerdictPassed(data),
         label: data.label ?? null,
+        onlineEvaluationSlug: deriveOnlineEvaluationSlug({
+          evaluatorSlug: data.evaluatorSlug,
+          origin: data.origin,
+        }),
       },
     });
   }
