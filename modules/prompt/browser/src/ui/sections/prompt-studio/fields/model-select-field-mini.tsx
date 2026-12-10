@@ -3,7 +3,11 @@ import { Popover } from "@langwatch/design-system/popover";
 import { Box, HStack, Skeleton } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { allModelOptions } from "@langwatch/model-provider-contract";
-import { type LlmConfigOutputType, type PromptConfigFormValues } from "@langwatch/prompt-contract";
+import {
+  type LlmConfigOutputType,
+  type PromptConfigFormValues,
+  type PromptOutput,
+} from "@langwatch/prompt-contract";
 import { ChevronDown } from "lucide-react";
 import React, { useCallback, useState } from "react";
 import { Controller, useFieldArray, useFormContext, useWatch } from "react-hook-form";
@@ -54,7 +58,7 @@ export const ModelSelectFieldMini = React.memo(function ModelSelectFieldMini({
         newOutputs.map((o) => ({
           identifier: o.identifier,
           type: o.type as LlmConfigOutputType,
-          json_schema: o.json_schema as { type: string } | undefined,
+          json_schema: o.json_schema as PromptOutput["json_schema"],
         })),
       );
     },

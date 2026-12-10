@@ -1,29 +1,14 @@
 import type { LocalPromptConfig } from "@langwatch/experiment-contract";
-import { type PromptConfigFormValues } from "@langwatch/prompt-contract";
+import { outputsSchema, type PromptConfigFormValues } from "@langwatch/prompt-contract";
 
 import { buildDefaultFormValues } from "../../prompt-form.ts";
 
 type ConfigData = PromptConfigFormValues["version"]["configData"];
 
-/**
- * Narrows `json_schema: unknown` to the form's `{ type, ...passthrough }`
- * shape, dropping it if it doesn't match — the init useEffect re-merges
- * server data over the seed, so losing it on first render is fine.
- */
 const normalizeOutputs = (outputs: LocalPromptConfig["outputs"]): ConfigData["outputs"] =>
   outputs.map(({ json_schema, ...rest }) => {
-    const schemaType =
-      json_schema && typeof json_schema === "object"
-        ? (json_schema as { type?: unknown }).type
-        : undefined;
-    const isTypedSchema = typeof schemaType === "string";
-    if (isTypedSchema) {
-      return {
-        ...rest,
-        json_schema: json_schema as ConfigData["outputs"][number]["json_schema"],
-      };
-    }
-    return rest;
+    const parsed = outputsSchema.shape.json_schema.safeParse(json_schema);
+    return parsed.success && parsed.data ? { ...rest, json_schema: parsed.data } : rest;
   });
 
 /**

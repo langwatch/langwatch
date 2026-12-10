@@ -1,12 +1,9 @@
-import { type PromptConfigFormValues } from "@langwatch/prompt-contract";
+import { type PromptConfigFormValues, type PromptOutput } from "@langwatch/prompt-contract";
 import { useCallback } from "react";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 
 import type { LlmConfigOutputType } from "../../../model/workflow/types.ts";
 import { type Output, OutputsSection, type OutputType } from "./outputs-section.tsx";
-
-// Type for the json_schema as expected by the form schema
-type JsonSchemaType = { type: string } & Record<string, unknown>;
 
 // ============================================================================
 // Types
@@ -68,7 +65,7 @@ export const FormOutputsSection = ({
           append({
             identifier: newOutput.identifier,
             type: newOutput.type as LlmConfigOutputType,
-            json_schema: newOutput.json_schema as JsonSchemaType | undefined,
+            json_schema: newOutput.json_schema as PromptOutput["json_schema"],
           });
         }
       } else if (newOutputs.length < currentFields.length) {
@@ -95,7 +92,7 @@ export const FormOutputsSection = ({
             update(i, {
               identifier: newOutput.identifier,
               type: newOutput.type as LlmConfigOutputType,
-              json_schema: newOutput.json_schema as JsonSchemaType | undefined,
+              json_schema: newOutput.json_schema as PromptOutput["json_schema"],
             });
           }
         }

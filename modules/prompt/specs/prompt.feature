@@ -194,3 +194,17 @@ Feature: Prompt service
     Then the request is refused with 403 permission_denied and nothing is saved
     And the same update without tags is saved
     And a key that may manage prompts saves the update with its tags
+
+  @unit
+  Scenario: A nullable prompt output retains its schema
+    Given a JSON Schema output accepting a string or null with a date format
+    When a caller creates and updates a prompt through REST or tRPC
+    Then both transports preserve the output definition
+    And the prompt command and version schemas retain the type list and format
+    And the derived response format includes the original schema
+
+  @unit
+  Scenario: Reopening a local prompt preserves nullable outputs
+    Given a local prompt with an integer or null output and a minimum value
+    When the editor initializes its form from the local prompt
+    Then the form retains the full output definition
