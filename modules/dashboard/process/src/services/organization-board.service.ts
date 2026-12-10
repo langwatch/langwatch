@@ -51,9 +51,9 @@ export class OrganizationBoardService {
   }
 
   /**
-   * The member's boards in readable projects, and every Organization board, its owner named
-   * only where readable. Stars stay stored but no longer place a board, so none is read here.
-   * Refused as not enabled when none of the projects it reads has Dashboards on.
+   * The member's boards in readable projects, and every Organization board, its owner named only
+   * where readable; starred by the member's star under a project they read (ADR-003). Refused as
+   * not enabled when none of the projects it reads has Dashboards on.
    */
   async findBoards({ organizationId, viewer }: Reading): Promise<OrganizationBoard[]> {
     const liveIds = await this.#liveIds({ organizationId });
@@ -84,7 +84,14 @@ export class OrganizationBoardService {
     const namedAuthors = listed.flatMap(({ board, project }) =>
       project ? [board.createdById] : [],
     );
-    const ownerNames = await this.#ownerNames(namedAuthors);
+    const [ownerNames, starredIds] = await Promise.all([
+      this.#ownerNames(namedAuthors),
+      this.#repository.findStarredBoardIdsInProjects({
+        userId: viewer.userId,
+        projectIds: readable.map(({ id }) => id),
+      }),
+    ]);
+    const starred = new Set(starredIds);
     return listed.map(({ board, project }) => {
       const author = authorOf({ board, isReadable: project !== null, viewer, ownerNames });
       return libraryRow({
@@ -98,8 +105,16 @@ export class OrganizationBoardService {
         project,
         openProject: project ?? guestProject ?? null,
         ownerName: author.ownerName,
+        // A star lives under the owning project, so a board of an unreadable one shows none.
+        isStarred: project !== null && starred.has(board.id),
       });
     });
+  }
+
+  /** The organization's live projects the member reads, as `findBoards` reads them. */
+  async findReadableProjects({ organizationId, viewer }: Reading): Promise<DashboardProject[]> {
+    const liveIds = await this.#liveIds({ organizationId });
+    return this.#access.findProjects({ organizationId, projectIds: liveIds, viewer });
   }
 
   /** Each listed author's display name, by user id, read once for the whole list. */
@@ -210,11 +225,13 @@ function libraryRow({
   project,
   openProject,
   ownerName,
+  isStarred,
 }: {
   board: BoardRecord;
   project: DashboardProject | null;
   openProject: DashboardProject | null;
   ownerName: string | null;
+  isStarred: boolean;
 }): OrganizationBoard {
   const { id, name, description, createdById, scope, homeProduct, updatedAt } = board;
   return {
@@ -229,5 +246,6 @@ function libraryRow({
     project,
     openProject,
     ownerName,
+    isStarred,
   };
 }

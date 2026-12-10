@@ -32,7 +32,7 @@ import {
 import { SHELL_SIDEBAR_WIDTH_COMPACT, shellSidebarWidth } from "../model/shell-layout.ts";
 import { useSidebarWidthStore } from "./sidebar-width.store.ts";
 import { useIsMobileViewport } from "./use-is-mobile-viewport.ts";
-import { useOpenBoard } from "./use-open-board.ts";
+import { useAreaBoardFallback, useOpenBoard } from "./use-open-board.ts";
 import { useOrganizationDashboardsArea } from "./use-organization-dashboards-area.ts";
 import { useOrganizationLibrary } from "./use-product-home.ts";
 import { useProjectAddressDestination } from "./use-project-address-redirect.ts";
@@ -91,7 +91,8 @@ export function useNavigationShellState({
   const sidebarHint = honourDashboardsSidebarHint({ hint: storedHint, reachableProducts });
   const organizationLibrary = useOrganizationDashboardsArea();
   const hasOrganizationLibrary = useOrganizationLibrary();
-  const board = useOpenBoard({ enabled: hasOrganizationLibrary === true });
+  const openBoard = useOpenBoard({ enabled: hasOrganizationLibrary === true });
+  const areaFallback = useAreaBoardFallback();
   const projectAddressDestination = useProjectAddressDestination();
   const rememberedWidth = useSidebarWidthStore((state) => state.rememberedWidth);
 
@@ -114,8 +115,6 @@ export function useNavigationShellState({
     return areaState;
   }
 
-  // A board homed where the seat cannot go opens in the Dashboards chrome instead.
-  const boardHome = board.openBoard?.homeProduct;
   const route = resolveShellRoute({
     pathname,
     isPersonalScope,
@@ -124,24 +123,21 @@ export function useNavigationShellState({
     isOnPersonalProject: isPersonalProjectAt({ team, projectSlug: project?.slug, pathname }),
     organizationRole: host.organizationRole(),
     sidebarHint,
-    boardHomeProduct: boardHome && reachableProducts.includes(boardHome) ? boardHome : null,
     hasOrganizationLibrary: hasOrganizationLibrary === true,
   });
-  // Which chrome a Dashboards address draws waits on the library's flags and the board's home.
+  // Which chrome a Dashboards address draws waits on the library's flags.
   const isDashboardsChromePending =
-    productFromPathname(pathname) === "dashboards" &&
-    (hasOrganizationLibrary === void 0 || board.isLoading);
+    productFromPathname(pathname) === "dashboards" && hasOrganizationLibrary === void 0;
 
   if (user && route.isResolverRoute && isOrgless(host)) {
     return { status: "chromeless" };
   }
 
-  if (
-    !user ||
-    organizationLibrary === "loading" ||
-    isDashboardsChromePending ||
-    isShellDataPending({ host, route })
-  ) {
+  // An area address the member may not open is on its way to the board's own address.
+  const isLeavingArea = areaFallback.isPending || areaFallback.destination !== null;
+  const isChromePending =
+    organizationLibrary === "loading" || isDashboardsChromePending || isLeavingArea;
+  if (!user || isChromePending || isShellDataPending({ host, route })) {
     return { status: "loading" };
   }
 
@@ -155,7 +151,7 @@ export function useNavigationShellState({
     activeProductId: route.activeProductId,
     isSettingsRoute: route.isSettingsRoute,
     seatRefusal: route.seatRefusal,
-    openBoard: board.openBoard,
+    openBoard,
     showDevelopmentIndicator: showsDevelopmentIndicator(host.deployment()),
     isCompactSidebar,
     isMobile,

@@ -4,6 +4,8 @@
 
 **Amended:** 2026-11-21, after the acceptance-criteria review of langwatch/tasks#1211 and
 the approved design. Decisions 1 to 4, 6 and 7 changed; decisions 8 to 13 are new.
+Extended on 2026-12-09 by [ADR-003](./003-per-member-placement-on-a-shared-home.md)
+(dashboards v4: per-member stars and area lists), which keeps decisions 4 and 8.
 
 **Status:** Accepted (2026-11-21; product decisions D1, D3 and D5, team decisions D2 and D4)
 
@@ -104,6 +106,11 @@ home product is a column on `DashboardsV2` (decision 8, amended 2026-11-23).
    open. Dashboards also shows no project switcher; a board reads "Data from
    <project>", read-only.
 
+   **Kept by ADR-003, 2026-12-09.** Still no product-prefixed board routes. A board
+   opened from a sidebar draws that sidebar's chrome; opened by its address alone, it
+   draws its home product's. An editor's "Data from" becomes a picker (ADR-003,
+   decision 5).
+
 5. **Per-route "no picker" flag.** Hide the picker on the `/dashboards` routes
    with a flag on the route, not a new scope kind. Do not switch Dashboards to
    `scopeKind` `"organization"`. This is smaller and leaves
@@ -188,6 +195,10 @@ DEFAULT 'llm-ops'`, added by migration
    boards, while scope changes stay the author's alone. Project scope is
    refused there (`dashboard_home_needs_org_scope`), and so is a move out of
    Coding agents (`dashboard_personal_project_home`).
+
+   **Kept by ADR-003, 2026-12-09.** Every board keeps one shared home. Stars, Add
+   existing and Remove from <area> are per-member overlays on it, and the dialog's
+   Create now stores the board at once.
 
 9. **"All projects" at the organization level (new; D1).** On an org-level page
    a widget whose query stores no projects reads `projects: "all"`, at most 100
@@ -281,7 +292,8 @@ organizationId, userId }) -> { virtualKeyIds }`, with the narrow type
   evaluates it for each owning project and omits boards from projects where it
   is off.
 - Favourites stay per project. A star set on `/dashboards` is stored against the
-  board's owning project.
+  board's owning project. Since ADR-003 (2026-12-09) these stars are what the
+  Dashboards sidebar lists, one per member and board.
 - A board still has a single owning project. Moving a board to another project
   is out of scope. Archiving a project hides the organization boards stored in
   it, in every product, until it is unarchived; the library and the create

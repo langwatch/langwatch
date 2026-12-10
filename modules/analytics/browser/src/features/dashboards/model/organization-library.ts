@@ -11,7 +11,6 @@ import {
   isMyDashboardOf,
 } from "@langwatch/dashboard-contract";
 
-import type { ProjectWorkspace } from "../../../model/analytics-personal-project.ts";
 import { organizationBoardPath, untitledBoardName } from "./boards.ts";
 
 /** What the library's header says it is. */
@@ -39,6 +38,8 @@ export type LibraryBoard = {
   readonly openProject: DashboardProject | null;
   /** ISO 8601 off the wire, so it sorts as text. */
   readonly updatedAt: string;
+  /** Whether the member starred it, so it is in their Dashboards sidebar; absent reads as not. */
+  readonly isStarred?: boolean;
 };
 
 /** The fields a row reads off the list's answer, which carries more. */
@@ -54,6 +55,7 @@ export function libraryBoardOf({
   project,
   openProject,
   updatedAt,
+  isStarred,
 }: LibraryBoard): LibraryBoard {
   return {
     id,
@@ -67,6 +69,7 @@ export function libraryBoardOf({
     project,
     openProject,
     updatedAt,
+    isStarred,
   };
 }
 
@@ -178,16 +181,22 @@ export function mayRenameBoard({
   return mayEditInOwner && !isUnmarkedMyDashboard;
 }
 
-/** "Move to product…": `onMove` where the member may move it, else why not, shown disabled. */
-export type BoardMenuMove = { onMove: () => void } | { refusal: string };
+/** The member's star on a board: whether it is in their Dashboards sidebar, and the toggle. */
+export type SidebarStarring = { isStarred: boolean; onToggle: () => void };
+
+/** Taking a board out of the member's own sidebar of one area; `label` names the area. */
+export type SidebarRemoval = { label: string; onRemove: () => void };
 
 /** What a board's "⋮" menu offers; an entry left out is not shown. */
 export type BoardMenuActions = {
   onRename?: () => void;
-  move?: BoardMenuMove;
   onDuplicate?: () => void;
   /** "Duplicate to edit" on a board the member cannot edit. */
   duplicateLabel?: string;
+  /** "Add to sidebar" or "Remove from sidebar": the member's star (ADR-003). */
+  sidebar?: SidebarStarring;
+  /** "Remove from <area>": out of the member's own sidebar of that area (ADR-003). */
+  area?: SidebarRemoval;
   /** `onDelete` is absent for My dashboard, whose Delete shows disabled. */
   remove?: { onDelete?: () => void };
 };
@@ -195,33 +204,21 @@ export type BoardMenuActions = {
 /** What each menu entry does when chosen. */
 export type BoardMenuHandlers = {
   rename: () => void;
-  move: () => void;
   /** Unset where there is no store project to copy into. */
   duplicate: (() => void) | undefined;
   delete: () => void;
 };
 
-/** Why a board the member may only view offers no move. */
-const VIEW_ONLY_MOVE_REFUSAL = "You can view this dashboard but not change it.";
-
-/** Why a board in a personal project offers no move: the server refuses every one. */
-export const PERSONAL_PROJECT_MOVE_REFUSAL =
-  "Dashboards in a personal workspace always live in Coding agents.";
-
-/** Why Move waits: whether the owning project is a personal one has not been read yet. */
-export const UNKNOWN_WORKSPACE_MOVE_REFUSAL = "Checking where this dashboard can move.";
-
 /**
- * A board's menu, in the library and the product sidebars alike, from the member's grants in the
+ * A board's menu, in the library and the area sidebars alike, from the member's grants in the
  * project that owns it. My dashboard shows Delete disabled; a board that opens nowhere cannot be
- * copied; Move is disabled where the member cannot edit, or the project is personal or not known.
+ * copied. "Star on…" needs no grant, so the menu draws it beside these.
  */
 export function boardMenuActions({
   board,
   userId,
   mayEditInOwner,
   mayDeleteInOwner,
-  ownerWorkspace,
   on,
 }: {
   board: LibraryBoard;
@@ -230,9 +227,6 @@ export function boardMenuActions({
   mayEditInOwner: boolean;
   /** `analytics:delete` in the project that owns the board. */
   mayDeleteInOwner: boolean;
-  /** Whether the project that owns the board is a personal one. */
-  /** Whose workspace owns the board; Move waits while it is unknown. */
-  ownerWorkspace: ProjectWorkspace;
   on: BoardMenuHandlers;
 }): BoardMenuActions {
   const duplicate = board.openProject !== null ? on.duplicate : void 0;
@@ -240,25 +234,9 @@ export function boardMenuActions({
   const remove = isOwnMyDashboard({ board, userId }) ? {} : { onDelete: on.delete };
   return {
     ...(mayRenameBoard({ board, userId, mayEditInOwner }) ? { onRename: on.rename } : {}),
-    move: moveOf({ mayEditInOwner, ownerWorkspace, onMove: on.move }),
     ...(duplicate ? { onDuplicate: duplicate, duplicateLabel } : {}),
     ...(mayDeleteInOwner ? { remove } : {}),
   };
-}
-
-function moveOf({
-  mayEditInOwner,
-  ownerWorkspace,
-  onMove,
-}: {
-  mayEditInOwner: boolean;
-  ownerWorkspace: ProjectWorkspace;
-  onMove: () => void;
-}): BoardMenuMove {
-  if (!mayEditInOwner) return { refusal: VIEW_ONLY_MOVE_REFUSAL };
-  if (ownerWorkspace === "personal") return { refusal: PERSONAL_PROJECT_MOVE_REFUSAL };
-  if (ownerWorkspace === "unknown") return { refusal: UNKNOWN_WORKSPACE_MOVE_REFUSAL };
-  return { onMove };
 }
 
 /** The first "Untitled dashboard N" no board in `taken` has, as a new draft is named. */

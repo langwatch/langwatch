@@ -1,8 +1,9 @@
 /**
- * "New dashboard": a name, the product it lives in and who can see it, then the board is made
- * and opened. The library offers a Product select and, under Project, the project; a product's
+ * "New dashboard": a name, the product it is saved in and who can see it; Create stores the board,
+ * then it opens. The library offers a Product select and, under Project, the project; a product's
  * "+" fixes the product. Mounted while open, so each opening starts from fresh defaults.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import {
@@ -25,8 +26,9 @@ import {
 } from "@langwatch/design-system/primitives";
 import { Radio, RadioGroup } from "@langwatch/design-system/radio";
 import { ScopeChipPicker } from "@langwatch/design-system/scope-chip-picker";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
+import { useNewBoardChat } from "../../langy/behavior/use-board-langy.ts";
 import {
   DEFAULT_SCOPE_BY_PRODUCT,
   firstUntitledName,
@@ -215,27 +217,55 @@ function SharingFieldset({
 }
 
 /**
- * Where the board lives, and where it is stored when its scope does not already say so. A
- * personal project's board never moves, so the move hint is left out there.
+ * What a new board in `product` reads once it opens, while no Data from is picked: an LLM Ops
+ * board its project, Coding agents the member's own unless stored in another project, Gateway
+ * and Governance all data the member reads (ADR-003, Revisions R1; dashboards-v4.feature).
  */
+function readSource({
+  product,
+  readProjectName,
+  readsStore,
+}: {
+  product: DashboardHomeProduct;
+  readProjectName: string;
+  readsStore: boolean;
+}): string {
+  switch (product) {
+    case "llm-ops":
+      return readProjectName;
+    case "me":
+      return readsStore ? readProjectName : "your coding agents";
+    case "gateway":
+    case "governance":
+      return "all data you can read";
+  }
+}
+
+/** Where the board is saved and what it reads, and its store project if nothing names it. */
 function PlacementNote({
   product,
   scope,
   projectName,
-  isPersonalStore,
+  readProjectName,
+  isStoreMyPersonalProject,
 }: {
   product: DashboardHomeProduct;
   scope: DashboardScope;
   projectName: string;
-  isPersonalStore: boolean;
+  /** The project an LLM Ops board reads: the one picked under Project, else the store project. */
+  readProjectName: string;
+  isStoreMyPersonalProject: boolean | undefined;
 }) {
-  // A Project board names its project, and an Only me board in Coding agents is personal.
-  const namesStore = product !== "llm-ops" && !(product === "me" && scope === "PRIVATE");
-  const lives = `Lives in ${HOME_PRODUCT_LABELS[product]}.`;
+  // A Coding agents board stored outside my personal project reads that project, as it says.
+  const readsStore = product === "me" && isStoreMyPersonalProject === false;
+  // A Project board names its project, and so does the source; an Only me one is not shared.
+  const namesStore =
+    product !== "llm-ops" && !readsStore && !(product === "me" && scope === "PRIVATE");
+  const source = readSource({ product, readProjectName, readsStore });
   return (
     <VStack align="start" gap={0.5}>
       <Text textStyle="caption" color="fg.subtle">
-        {isPersonalStore ? lives : `${lives} Move it from Dashboards.`}
+        {`Saved in ${HOME_PRODUCT_LABELS[product]}, reading ${source}. You stay here.`}
       </Text>
       {namesStore && (
         <Text textStyle="caption" color="fg.subtle">
@@ -250,10 +280,10 @@ export function NewDashboardDialog({
   product: fixedProduct,
   takenNamesIn,
   projectName,
+  isStoreMyPersonalProject,
   organizationName,
   mayShare,
   projectChoice,
-  isPersonalStore = false,
   isCreating,
   onCreate,
   onClose,
@@ -264,15 +294,21 @@ export function NewDashboardDialog({
   takenNamesIn: (product: DashboardHomeProduct) => readonly string[];
   /** The store project, where the board is kept. */
   projectName: string;
+  /**
+   * Whether the store project is the member's own personal one, so a Coding agents board reads
+   * their coding agents rather than that project; undefined until known.
+   */
+  isStoreMyPersonalProject: boolean | undefined;
   organizationName: string;
   /** Whether the member may make it Only me or Organization there too. */
   mayShare: boolean;
   /** At the organization level, the projects a Project board may be kept in, offered under it. */
   projectChoice?: { projects: readonly DashboardProject[]; initial: DashboardProject };
-  /** Whether the store project is a personal one: the caller fixes the product to Coding agents. */
-  isPersonalStore?: boolean;
   isCreating: boolean;
-  /** Makes the board, in `project` where one was picked; true once made, which closes it. */
+  /**
+   * Stores the board, in `project` where one was picked; true once stored, which closes it.
+   * False keeps the dialog open with what was entered, so Create can be pressed again.
+   */
   onCreate: (input: {
     name: string;
     scope: DashboardScope;
@@ -290,11 +326,23 @@ export function NewDashboardDialog({
     mayShare,
   });
   const { home, name, scope } = form;
-  const inProject = scope === "PROJECT" && pickedProject ? { project: pickedProject } : {};
+  const keptIn = scope === "PROJECT" ? pickedProject : void 0;
+  const inProject = keptIn ? { project: keptIn } : {};
+  const startBoardChat = useNewBoardChat();
+  // Set before `isCreating` re-renders, so a second press in the same tick stores nothing.
+  const submitting = useRef(false);
 
   const submit = async () => {
-    if (isCreating || !form.canCreate) return;
-    if (await onCreate({ name: name.trim(), scope, homeProduct: home, ...inProject })) onClose();
+    if (submitting.current || isCreating || !form.canCreate) return;
+    submitting.current = true;
+    const made = { name: name.trim(), scope, homeProduct: home, ...inProject };
+    const stored = await onCreate(made).finally(() => {
+      submitting.current = false;
+    });
+    if (!stored) return;
+    onClose();
+    // A new board is a new question, so the chat about the last one does not carry over.
+    startBoardChat({ name: made.name });
   };
 
   return (
@@ -334,7 +382,8 @@ export function NewDashboardDialog({
           product={home}
           scope={scope}
           projectName={projectName}
-          isPersonalStore={isPersonalStore}
+          readProjectName={keptIn?.name ?? projectName}
+          isStoreMyPersonalProject={isStoreMyPersonalProject}
         />
       </VStack>
     </Dialog>

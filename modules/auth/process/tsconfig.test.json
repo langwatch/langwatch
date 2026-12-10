@@ -22,10 +22,31 @@
   ],
   "references": [
     {
+      "path": "../../user/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../organization/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../project/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../role/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../enterprise/modules/billing/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../data-privacy/contract/tsconfig.build.json"
+    },
+    {
       "path": "./tsconfig.build.json"
     },
     {
       "path": "../../authz/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../notification/process/tsconfig.build.json"
     },
     {
       "path": "../../api-key/process/tsconfig.build.json"
@@ -33,5 +54,9 @@
     {
       "path": "../../../packages/test-harness/tsconfig.build.json"
     }
+  ],
+  "exclude": [
+    "src/__tests__/testing.ts",
+    "src/__tests__/support/browser-sessions-over-memory.test-fakes.ts"
   ]
 }

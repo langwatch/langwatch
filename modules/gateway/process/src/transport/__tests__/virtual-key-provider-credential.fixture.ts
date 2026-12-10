@@ -294,6 +294,7 @@ export async function mounted() {
         };
       },
       getGatewayKeysEpoch: () => "",
+      privateEndpointBindingsForOrganization: async () => [],
     }),
     assembly: GatewayConfigAssemblyService.create({
       repository: repositories.scopeResolution,

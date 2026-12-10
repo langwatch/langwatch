@@ -12,8 +12,6 @@ import {
   type BoardMenuHandlers,
   type LibraryBoard,
   libraryBoardPath,
-  PERSONAL_PROJECT_MOVE_REFUSAL,
-  UNKNOWN_WORKSPACE_MOVE_REFUSAL,
 } from "../model/organization-library.ts";
 
 const SHOP = { id: "proj-shop", slug: "shop-abc123", name: "Shop" };
@@ -35,7 +33,6 @@ const board = (overrides: Partial<LibraryBoard> = {}): LibraryBoard => ({
 
 const handlers: BoardMenuHandlers = {
   rename: () => void 0,
-  move: () => void 0,
   duplicate: () => void 0,
   delete: () => void 0,
 };
@@ -46,7 +43,6 @@ const menuOf = (subject: LibraryBoard) =>
     userId: ME,
     mayEditInOwner: true,
     mayDeleteInOwner: true,
-    ownerWorkspace: "team",
     on: handlers,
   });
 
@@ -78,52 +74,12 @@ describe("libraryBoardPath", () => {
 });
 
 describe("boardMenuActions", () => {
-  describe("given a board kept in the member's personal project", () => {
-    /** @scenario "A board in my personal project cannot move out of Coding agents" */
-    it("shows Move disabled, saying it stays in Coding agents, and keeps the other entries", () => {
-      const menu = boardMenuActions({
-        board: board({ homeProduct: "me", scope: "PRIVATE", createdById: ME }),
-        userId: ME,
-        mayEditInOwner: true,
-        mayDeleteInOwner: true,
-        ownerWorkspace: "personal",
-        on: handlers,
-      });
-
-      expect(menu.move).toEqual({ refusal: PERSONAL_PROJECT_MOVE_REFUSAL });
-      expect(PERSONAL_PROJECT_MOVE_REFUSAL).toContain("Coding agents");
-      expect([menu.onRename, menu.onDuplicate, menu.remove?.onDelete]).toEqual([
-        handlers.rename,
-        handlers.duplicate,
-        handlers.delete,
-      ]);
-    });
-  });
-
-  describe("given a board whose project is not yet known personal or team", () => {
-    /** @scenario "A board in my personal project cannot move out of Coding agents" */
-    it("shows Move disabled until it is known, and a team project's board then moves", () => {
-      const menuIn = (ownerWorkspace: "unknown" | "team") =>
-        boardMenuActions({
-          board: board(),
-          userId: ME,
-          mayEditInOwner: true,
-          mayDeleteInOwner: true,
-          ownerWorkspace,
-          on: handlers,
-        });
-
-      expect(menuIn("unknown").move).toEqual({ refusal: UNKNOWN_WORKSPACE_MOVE_REFUSAL });
-      expect(menuIn("team").move).toEqual({ onMove: handlers.move });
-    });
-  });
-
   describe("given an ordinary board the member may edit and delete in its project", () => {
-    it("offers Rename, Move, Duplicate and an enabled Delete", () => {
+    it("offers Rename, Duplicate and an enabled Delete, and no Move to product", () => {
       const menu = menuOf(board());
 
       expect(menu.onRename).toBe(handlers.rename);
-      expect(menu.move).toEqual({ onMove: handlers.move });
+      expect(menu).not.toHaveProperty("move");
       expect(menu.onDuplicate).toBe(handlers.duplicate);
       expect(menu.duplicateLabel).toBe("Duplicate");
       expect(menu.remove).toEqual({ onDelete: handlers.delete });
@@ -138,7 +94,6 @@ describe("boardMenuActions", () => {
       );
 
       expect(menu.onRename).toBe(handlers.rename);
-      expect(menu.move).toEqual({ onMove: handlers.move });
       expect(menu.remove).toEqual({});
     });
 

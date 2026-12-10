@@ -86,9 +86,9 @@ export class BoardService {
   }
 
   /**
-   * A new board at Project, homed in LLM Ops unless named; in a personal project an Only me
-   * Coding agents board, authored by its owner when no one is named and Only me is kept. A member's
-   * own My dashboard starts starred, at Only me (AC160b, AC170). Refusals come before any write.
+   * A new board at Project, homed in LLM Ops unless named; in a personal project an Only me Coding
+   * agents board, its owner's when no one is named. Starred for its maker when asked (ADR-003,
+   * decision 6) or when it is their My dashboard (AC160b, AC170). Refusals precede any write.
    */
   async createBoard(input: {
     projectId: string;
@@ -96,8 +96,15 @@ export class BoardService {
     createdById?: string;
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
+    starred?: boolean;
   }): Promise<Board> {
-    const { createdById: named, scope: asked, homeProduct: home, ...fields } = input;
+    const {
+      createdById: named,
+      scope: asked,
+      homeProduct: home,
+      starred = false,
+      ...fields
+    } = input;
     const parsed = dashboardCreateInputSchema.parse(fields);
     const personal = await this.#access.findPersonalOwner({ projectId: parsed.projectId });
     const isPersonalProject = personal !== undefined;
@@ -140,7 +147,7 @@ export class BoardService {
       myDashboardOfUserId,
     });
     // Stored as an ordinary star, so unstarring it later removes it for good.
-    if (named !== undefined && parsed.name === MY_DASHBOARD_NAME) {
+    if (named !== undefined && (starred || parsed.name === MY_DASHBOARD_NAME)) {
       await this.#repository.addStar({
         projectId: parsed.projectId,
         userId: named,

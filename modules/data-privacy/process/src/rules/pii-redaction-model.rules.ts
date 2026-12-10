@@ -184,6 +184,18 @@ export function batchCharactersOf(texts: readonly string[]): number {
   return texts.reduce((total, text) => total + text.length, 0);
 }
 
+/** `oversized` on a usage line whose batch held more than one call's 8,000 characters. */
+export function oversizedOf(characters: number): { oversized?: true } {
+  return characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS ? { oversized: true } : {};
+}
+
+/** A routed batch's usage line fields before its outcome is known. */
+export function usageCallOf<Batch extends { characters: number }>(
+  batch: Batch,
+): Batch & { oversized?: true } {
+  return { ...batch, ...oversizedOf(batch.characters) };
+}
+
 /** The failure's class name only: a refusal's message may quote the analysed text. */
 export function failureName(error: unknown): string {
   return error instanceof Error ? error.name : typeof error;

@@ -12,7 +12,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
-import { MemorySignupAnnouncementChannel } from "../../channels/memory/memory.organization.channels.ts";
+import { MemoryBlockedSignUpChannel } from "../../channels/memory/memory.blocked-sign-up.channel.ts";
 import { MemorySignUpDecisionModelChannel } from "../../channels/memory/memory.sign-up-decision-model.channel.ts";
 import { MemorySignUpScreeningTraceChannel } from "../../channels/memory/memory.sign-up-screening-trace.channel.ts";
 import { buildSignUpScreeningPipeline } from "../../eventing/sign-up-screening.pipeline.ts";
@@ -20,18 +20,18 @@ import { MemoryBannedEmailDomainRepository } from "../../repositories/memory/mem
 import { MemoryOrganizationMembershipRepository } from "../../repositories/memory/memory.organization-membership.repository.ts";
 import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
 import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
+import { MemorySignUpCardRepository } from "../../repositories/memory/memory.sign-up-card.repository.ts";
 import { MemorySignUpPolicyRepository } from "../../repositories/memory/memory.sign-up-policy.repository.ts";
 import { MemorySignUpReviewRepository } from "../../repositories/memory/memory.sign-up-review.repository.ts";
 import { PrismaSignUpAttemptRepository } from "../../repositories/prisma/prisma.sign-up-attempt.repository.ts";
 import type { SignUpAttemptRepository } from "../../repositories/sign-up-attempt.repository.ts";
 import { OrganizationProvisioningService } from "../organization-provisioning.service.ts";
+import { SignUpCardService } from "../sign-up-card.service.ts";
 import { SignUpDecisionModelService } from "../sign-up-decision-model.service.ts";
 import { SignUpPolicyService } from "../sign-up-policy.service.ts";
 import { SignUpReviewService } from "../sign-up-review.service.ts";
-import { SignUpScreeningAnnouncementService } from "../sign-up-screening-announcement.service.ts";
 import { SignUpScreeningTraceService } from "../sign-up-screening-trace.service.ts";
 import { SignUpScreeningService } from "../sign-up-screening.service.ts";
-import { SignupAnnouncementService } from "../signup-announcement.service.ts";
 import { screeningPrompt } from "./support/sign-up-decision-prompt.ts";
 import { unreachableDatabase } from "./support/unreachable-database.ts";
 
@@ -85,15 +85,13 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
   const pipeline = runtime.register(
     buildSignUpScreeningPipeline({
       attempts: screening,
-      announcements: SignUpScreeningAnnouncementService.create({
-        attempts,
-        announcements: SignupAnnouncementService.create({
-          channel: MemorySignupAnnouncementChannel.create(),
-          publicBaseUrl: "https://app.langwatch.example",
-          logger: createTestLogger().logger,
-        }),
-        companySeries: { windowHours: 48 },
-        mode: "watch",
+      cards: SignUpCardService.create({
+        cards: MemorySignUpCardRepository.create(),
+        channel: undefined,
+        blockedSignUps: MemoryBlockedSignUpChannel.create(),
+        appUrl: "https://app.langwatch.example",
+        now: nowInstant,
+        logger: createTestLogger().logger,
       }),
       reviews: SignUpReviewService.create({ attempts, holds: reviews, now: nowInstant }),
       traces: SignUpScreeningTraceService.create({

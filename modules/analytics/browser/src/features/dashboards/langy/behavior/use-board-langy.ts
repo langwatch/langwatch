@@ -18,6 +18,7 @@ import {
   boardDraftAbout,
   LANGY_ASK_PERMISSION,
   LANGY_RELEASE_FLAG,
+  newBoardChat,
 } from "../model/board-langy.ts";
 
 /** On a new board: its id on screen, and the store an ask waits for so Langy reads a real board. */
@@ -44,6 +45,23 @@ export function useLangyAsk() {
       );
   };
   return { enabled, ask };
+}
+
+/**
+ * Has Langy start a new chat about a board just made, when the member may ask Langy at all. The
+ * board stands either way: a chat Langy refuses to start is not the member's failure.
+ */
+export function useNewBoardChat() {
+  const host = useAnalyticsHost();
+  const { enabled } = useLangyAsk();
+  return ({ name }: { name: string }) => {
+    if (!enabled) return;
+    try {
+      host.startLangyChat(newBoardChat({ name }));
+    } catch {
+      // Nothing to tell: the board is made and open, and Langy keeps the chat it had.
+    }
+  };
 }
 
 /**
