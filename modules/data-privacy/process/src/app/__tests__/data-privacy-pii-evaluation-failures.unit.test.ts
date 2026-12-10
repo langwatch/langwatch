@@ -69,7 +69,8 @@ describe("given an evaluator text checked on the PII model", () => {
         }
 
         const answer = await org.app.evaluatePiiOnModel(CHECK);
-        const next = await org.app.evaluatePiiOnModel(CHECK);
+        // Another text: the same one would be answered from the first one's answer (ADR-213 v3).
+        const next = await org.app.evaluatePiiOnModel({ ...CHECK, text: `${CHECK.text} again` });
 
         expect(answer.kind).toBe("answered");
         expect(next.kind).toBe("answered");

@@ -47,6 +47,7 @@ import {
   type PiiRedactionSpendPipeline,
 } from "../eventing/pii-redaction-spend.pipeline.ts";
 import type { DataPrivacyRepositories } from "../repositories/data-privacy.repositories.ts";
+import { piiPieceAnswerKey } from "../rules/pii-piece-answers.rules.ts";
 import { PII_REDACTION_MODEL_TIMEOUT_MS } from "../rules/pii-redaction-model.rules.ts";
 import { piiRedactionRequestIdKey } from "../rules/pii-redaction-spend.rules.ts";
 import { ContentDropPolicyService } from "../services/content-drop-policy.service.ts";
@@ -61,6 +62,7 @@ import { OtlpSpanPiiRedactionService } from "../services/otlp-span-pii-redaction
 import { PiiAnalysisMetricsOtelService } from "../services/pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService } from "../services/pii-analysis.service.ts";
 import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
+import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts";
 import { PiiRedactionModelAcceptanceService } from "../services/pii-redaction-model-acceptance.service.ts";
 import { PiiRedactionModelService } from "../services/pii-redaction-model.service.ts";
 import { PiiRedactionOutcomeTallyService } from "../services/pii-redaction-outcome-tally.service.ts";
@@ -250,8 +252,19 @@ export class DataPrivacyModule implements DataPrivacyApi {
       timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
       method: "pii_redaction_model",
     });
+    // Keyed like the request ids, by a key of its own: no key pepper keeps no answer.
+    const pieceAnswerKey = await intoKeyPepper(secrets, (pepper) =>
+      pepper === void 0 ? void 0 : piiPieceAnswerKey(pepper),
+    );
+    const pieceAnswers = PiiPieceAnswersService.create({
+      repository: repositories.pieceAnswers,
+      key: pieceAnswerKey,
+      model: config.piiRedactionModelEndpoint ?? "",
+      metrics,
+    });
     const piiModel = PiiRedactionModelService.create({
       model: piiModelCalls,
+      pieceAnswers,
       featureFlags: dependencies.featureFlags,
       organizations: dependencies.organizations,
       scopes: projectScopes,
@@ -436,6 +449,9 @@ export class DataPrivacyModule implements DataPrivacyApi {
 
   countPiiRedactionOutcomes: DataPrivacyApi["countPiiRedactionOutcomes"] = (input) =>
     this.#outcomes.findOutcomes(input);
+
+  findPiiRedactionUsage: DataPrivacyApi["findPiiRedactionUsage"] = (input) =>
+    this.#outcomes.findUsage(input);
 
   redactLog(
     input: DataPrivacyLogRecord,

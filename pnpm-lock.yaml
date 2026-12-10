@@ -1430,6 +1430,9 @@ importers:
       '@langwatch/ksuid':
         specifier: workspace:*
         version: link:../../packages/ksuid
+      '@langwatch/model-provider-contract':
+        specifier: workspace:*
+        version: link:../../modules/model-provider/contract
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../../packages/observability
@@ -2235,7 +2238,7 @@ importers:
         version: link:../../packages/prisma-client
       '@langwatch/scenario':
         specifier: file:../../vendor/langwatch-scenario-1.8.3-dev.otel3.tgz
-        version: file:vendor/langwatch-scenario-1.8.3-dev.otel3.tgz(@aws-sdk/credential-provider-node@3.972.81)(@elevenlabs/elevenlabs-js@2.58.0(bufferutil@4.1.0)(encoding@0.1.13))(@smithy/signature-v4@5.7.0)(ai@6.0.217(zod@4.6.7))(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(vitest@5.0.5)
+        version: file:vendor/langwatch-scenario-1.8.3-dev.otel3.tgz(@aws-sdk/credential-provider-node@3.972.81)(@elevenlabs/elevenlabs-js@2.58.0(bufferutil@4.1.0)(encoding@0.1.13))(@smithy/signature-v4@5.7.0)(ai@6.0.217(zod@4.6.7))(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(vitest@5.0.5)
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../packages/vitest-config
@@ -3145,6 +3148,9 @@ importers:
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../../../packages/eventing
+      '@langwatch/feature-flag-contract':
+        specifier: workspace:*
+        version: link:../../../../modules/feature-flag/contract
       '@langwatch/mail':
         specifier: workspace:*
         version: link:../../../../packages/mail
@@ -4617,6 +4623,9 @@ importers:
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../../packages/test-harness
+      '@langwatch/user-process':
+        specifier: workspace:*
+        version: link:../../../../modules/user/process
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../../../packages/vitest-config
@@ -6685,9 +6694,6 @@ importers:
       '@langwatch/identity-contract':
         specifier: workspace:*
         version: link:../../identity/contract
-      '@langwatch/internal-slack':
-        specifier: workspace:*
-        version: link:../../../packages/internal-slack
       '@langwatch/ksuid':
         specifier: workspace:*
         version: link:../../../packages/ksuid
@@ -6745,9 +6751,6 @@ importers:
       '@simplewebauthn/server':
         specifier: ^13.3.2
         version: 13.3.2
-      '@slack/webhook':
-        specifier: 'catalog:'
-        version: 7.1.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       '@trpc/server':
         specifier: 'catalog:'
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
@@ -6770,9 +6773,30 @@ importers:
       '@langwatch/authz-process':
         specifier: workspace:*
         version: link:../../authz/process
+      '@langwatch/data-privacy-contract':
+        specifier: workspace:*
+        version: link:../../data-privacy/contract
+      '@langwatch/enterprise-billing-contract':
+        specifier: workspace:*
+        version: link:../../../enterprise/modules/billing/contract
+      '@langwatch/notification-process':
+        specifier: workspace:*
+        version: link:../../notification/process
+      '@langwatch/organization-process':
+        specifier: workspace:*
+        version: link:../../organization/process
+      '@langwatch/project-process':
+        specifier: workspace:*
+        version: link:../../project/process
+      '@langwatch/role-contract':
+        specifier: workspace:*
+        version: link:../../role/contract
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
+      '@langwatch/user-process':
+        specifier: workspace:*
+        version: link:../../user/process
       '@types/bcrypt':
         specifier: 'catalog:'
         version: 6.0.0
@@ -7915,6 +7939,9 @@ importers:
       '@langwatch/redaction':
         specifier: workspace:*
         version: link:../../../packages/redaction
+      '@langwatch/redis-client':
+        specifier: workspace:*
+        version: link:../../../packages/redis-client
       '@langwatch/secrets':
         specifier: workspace:*
         version: link:../../../packages/secrets
@@ -8694,9 +8721,15 @@ importers:
       '@langwatch/monitor-contract':
         specifier: workspace:*
         version: link:../../monitor/contract
+      '@langwatch/notification-contract':
+        specifier: workspace:*
+        version: link:../../notification/contract
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../../../packages/observability
+      '@langwatch/organization-contract':
+        specifier: workspace:*
+        version: link:../../organization/contract
       '@langwatch/otlp':
         specifier: workspace:*
         version: link:../../../packages/otlp
@@ -8978,6 +9011,9 @@ importers:
       react-dom:
         specifier: ^19.2.7
         version: 19.2.8(react@19.2.8)
+      react-router:
+        specifier: 'catalog:'
+        version: 8.5.3(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)
@@ -10482,9 +10518,6 @@ importers:
       '@langwatch/identity-contract':
         specifier: workspace:*
         version: link:../contract
-      '@langwatch/internal-slack':
-        specifier: workspace:*
-        version: link:../../../packages/internal-slack
       '@langwatch/ksuid':
         specifier: workspace:*
         version: link:../../../packages/ksuid
@@ -10515,9 +10548,6 @@ importers:
       '@langwatch/process-stores':
         specifier: workspace:*
         version: link:../../../packages/process-stores
-      '@langwatch/secrets':
-        specifier: workspace:*
-        version: link:../../../packages/secrets
       '@langwatch/system-migrations':
         specifier: workspace:*
         version: link:../../../packages/system-migrations
@@ -10530,9 +10560,6 @@ importers:
       '@langwatch/user-contract':
         specifier: workspace:*
         version: link:../../user/contract
-      '@slack/webhook':
-        specifier: 'catalog:'
-        version: 7.1.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       better-auth:
         specifier: 'catalog:'
         version: 1.7.28(patch_hash=8a4084431115aa9863fd0eab09b7879afc36145beee51729129d565b5b0311e7)(@opentelemetry/api@1.10.0)(@prisma/client@7.10.0(prisma@7.10.0(@types/node@26.2.0)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(magicast@0.5.4)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(mysql2@3.26.0(@types/node@26.2.0))(pg@8.22.0)(prisma@7.10.0(@types/node@26.2.0)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(magicast@0.5.4)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(vitest@5.0.5)
@@ -10546,9 +10573,18 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@langwatch/auth-process':
+        specifier: workspace:*
+        version: link:../../auth/process
+      '@langwatch/secrets':
+        specifier: workspace:*
+        version: link:../../../packages/secrets
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
+      '@langwatch/user-process':
+        specifier: workspace:*
+        version: link:../../user/process
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../../packages/vitest-config
@@ -10707,6 +10743,9 @@ importers:
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
+      '@langwatch/notification-contract':
+        specifier: workspace:*
+        version: link:../../notification/contract
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../../../packages/observability
@@ -10738,6 +10777,12 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@langwatch/notification-process':
+        specifier: workspace:*
+        version: link:../../notification/process
+      '@langwatch/organization-process':
+        specifier: workspace:*
+        version: link:../../organization/process
       '@langwatch/process-stores':
         specifier: workspace:*
         version: link:../../../packages/process-stores
@@ -11269,6 +11314,9 @@ importers:
 
   modules/langy/client:
     dependencies:
+      '@langwatch/browser-host':
+        specifier: workspace:*
+        version: link:../../../packages/browser-host
       '@langwatch/langy-contract':
         specifier: workspace:*
         version: link:../contract
@@ -11276,9 +11324,30 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/module
     devDependencies:
+      '@langwatch/vitest-config':
+        specifier: workspace:*
+        version: link:../../../packages/vitest-config
+      '@testing-library/react':
+        specifier: 'catalog:'
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.2.18
+      jsdom:
+        specifier: 'catalog:'
+        version: 30.0.1(@noble/hashes@2.4.0)
+      react:
+        specifier: ^19.2.7
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.2.7
+        version: 19.2.8(react@19.2.8)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(patch_hash=e9a704efeaeab1f2439439e962408f8ebff29586ed2d21bb27cb45ec1757737a)(@opentelemetry/api@1.10.0)(@types/node@26.2.0)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.2.0)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(vite@8.3.4(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.22.4)(yaml@2.9.0))
 
   modules/langy/contract:
     dependencies:
@@ -12760,6 +12829,9 @@ importers:
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
+      '@langwatch/auth-contract':
+        specifier: workspace:*
+        version: link:../../auth/contract
       '@langwatch/authorization':
         specifier: workspace:*
         version: link:../../../packages/authorization
@@ -12793,6 +12865,9 @@ importers:
       '@langwatch/monitor-contract':
         specifier: workspace:*
         version: link:../../monitor/contract
+      '@langwatch/notification-contract':
+        specifier: workspace:*
+        version: link:../../notification/contract
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../../../packages/observability
@@ -12817,6 +12892,9 @@ importers:
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
+      '@langwatch/user-contract':
+        specifier: workspace:*
+        version: link:../../user/contract
       '@langwatch/workflow-contract':
         specifier: workspace:*
         version: link:../../workflow/contract
@@ -12827,12 +12905,21 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@langwatch/notification-process':
+        specifier: workspace:*
+        version: link:../../notification/process
+      '@langwatch/organization-process':
+        specifier: workspace:*
+        version: link:../../organization/process
       '@langwatch/secrets':
         specifier: workspace:*
         version: link:../../../packages/secrets
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
+      '@langwatch/user-process':
+        specifier: workspace:*
+        version: link:../../user/process
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../../packages/vitest-config
@@ -12893,6 +12980,9 @@ importers:
       '@langwatch/identity-contract':
         specifier: workspace:*
         version: link:../../identity/contract
+      '@langwatch/model-provider-contract':
+        specifier: workspace:*
+        version: link:../../model-provider/contract
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../../../packages/observability
@@ -18751,6 +18841,9 @@ importers:
       react:
         specifier: ^19.2.7
         version: 19.2.8
+      react-hook-form:
+        specifier: 'catalog:'
+        version: 7.80.0(react@19.2.8)
     devDependencies:
       '@emotion/react':
         specifier: 'catalog:'
@@ -34245,6 +34338,38 @@ snapshots:
       '@langchain/core': 1.5.1(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.0(bufferutil@4.1.0))
       js-tiktoken: 1.0.21
 
+  '@langwatch/scenario@file:vendor/langwatch-scenario-1.8.3-dev.otel3.tgz(@aws-sdk/credential-provider-node@3.972.81)(@elevenlabs/elevenlabs-js@2.58.0(bufferutil@4.1.0)(encoding@0.1.13))(@smithy/signature-v4@5.7.0)(ai@6.0.217(zod@4.6.7))(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(vitest@5.0.5)':
+    dependencies:
+      '@ag-ui/core': 1.0.5(zod@4.6.7)
+      '@ai-sdk/openai': 3.0.79(zod@4.6.7)
+      '@openai/agents': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/context-async-hooks': 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace': 3.1.1(@opentelemetry/api@1.10.0)
+      ai: 6.0.217(zod@4.6.7)
+      chalk: 5.6.2
+      ffmpeg-static: 5.3.0(supports-color@10.2.2)
+      fft.js: 4.0.4
+      langwatch: link:sdks/typescript
+      open: 11.0.1
+      openai: 6.49.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      rxjs: 7.8.2
+      vitest: 5.0.5(patch_hash=e9a704efeaeab1f2439439e962408f8ebff29586ed2d21bb27cb45ec1757737a)(@opentelemetry/api@1.10.0)(@types/node@26.2.0)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.15.0(@types/node@26.2.0)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(vite@8.3.4(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.22.4)(yaml@2.9.0))
+      ws: 8.23.0(bufferutil@4.1.0)
+      xksuid: 0.0.4
+      zod: 4.6.7
+    optionalDependencies:
+      '@elevenlabs/elevenlabs-js': 2.58.0(bufferutil@4.1.0)(encoding@0.1.13)
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - bufferutil
+      - google-auth-library
+      - supports-color
+      - undici
+      - utf-8-validate
+
   '@langwatch/scenario@file:vendor/langwatch-scenario-1.8.3-dev.otel3.tgz(@aws-sdk/credential-provider-node@3.972.81)(@elevenlabs/elevenlabs-js@2.58.0(bufferutil@4.1.0)(encoding@0.1.13))(@smithy/signature-v4@5.7.0)(ai@6.0.217(zod@4.6.7))(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(vitest@5.0.5)':
     dependencies:
       '@ag-ui/core': 1.0.5(zod@4.6.7)
@@ -34642,6 +34767,23 @@ snapshots:
 
   '@open-draft/until@2.1.0': {}
 
+  '@openai/agents-core@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)':
+    dependencies:
+      '@standard-schema/spec': 1.1.0
+      debug: 4.4.3(supports-color@10.2.2)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+    optionalDependencies:
+      '@modelcontextprotocol/client': 2.3.1
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - google-auth-library
+      - supports-color
+      - undici
+      - ws
+
   '@openai/agents-core@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:
       '@standard-schema/spec': 1.1.0
@@ -34649,6 +34791,21 @@ snapshots:
       openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@8.14.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
     optionalDependencies:
       '@modelcontextprotocol/client': 2.3.1
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - google-auth-library
+      - supports-color
+      - undici
+      - ws
+
+  '@openai/agents-openai@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)':
+    dependencies:
+      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      debug: 4.4.3(supports-color@10.2.2)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -34674,6 +34831,23 @@ snapshots:
       - undici
       - ws
 
+  '@openai/agents-realtime@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(zod@4.6.7)':
+    dependencies:
+      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      '@types/ws': 8.18.1
+      debug: 4.4.3(supports-color@10.2.2)
+      ws: 8.23.0(bufferutil@4.1.0)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - bufferutil
+      - google-auth-library
+      - supports-color
+      - undici
+      - utf-8-validate
+
   '@openai/agents-realtime@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(zod@4.6.7)':
     dependencies:
       '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
@@ -34690,6 +34864,25 @@ snapshots:
       - supports-color
       - undici
       - utf-8-validate
+
+  '@openai/agents@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)':
+    dependencies:
+      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents-openai': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents-realtime': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(zod@4.6.7)
+      debug: 4.4.3(supports-color@10.2.2)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - bufferutil
+      - google-auth-library
+      - supports-color
+      - undici
+      - utf-8-validate
+      - ws
 
   '@openai/agents@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:

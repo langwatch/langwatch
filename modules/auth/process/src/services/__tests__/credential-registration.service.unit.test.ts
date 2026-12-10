@@ -65,6 +65,7 @@ function doors({
       },
     })),
     linkSignUpScreening: vi.fn<OrganizationApi["linkSignUpScreening"]>(async () => undefined),
+    linkSignUpAccount: vi.fn<OrganizationApi["linkSignUpAccount"]>(async () => undefined),
   };
   const auth = {
     assertSignUpOrigin: vi.fn<AuthApi["assertSignUpOrigin"]>(async () => undefined),
@@ -102,6 +103,7 @@ function signUp(overrides: Partial<RegisterCredentialAccountInput> = {}) {
 
 describe("registering through auth's door", () => {
   describe("when the address proof was spent", () => {
+    /** @scenario "A new account an invitation brought in is confirmed by the sign-up link mailed to its address" */
     it("has user mint the lowercased account, confirmed by the proof", async () => {
       const { users, service } = doors();
 
@@ -143,7 +145,26 @@ describe("registering through auth's door", () => {
         screeningId: "screening-1",
         userId: "user-1",
       });
+      expect(organizations.linkSignUpAccount).toHaveBeenCalledTimes(1);
+      expect(organizations.linkSignUpAccount).toHaveBeenCalledWith({
+        userId: "user-1",
+        email: "sam@acme.com",
+      });
       expect(users.registerCredentialAccount).toHaveBeenCalledTimes(1);
+    });
+
+    it("links the account to its address's card when screening is off", async () => {
+      const { organizations, service } = doors();
+      organizations.screenSignUp.mockResolvedValueOnce({ outcome: "off" });
+
+      await service.register(signUp({ email: "Sam@Acme.com" }));
+
+      expect(organizations.linkSignUpScreening).not.toHaveBeenCalled();
+      expect(organizations.linkSignUpAccount).toHaveBeenCalledTimes(1);
+      expect(organizations.linkSignUpAccount).toHaveBeenCalledWith({
+        userId: "user-1",
+        email: "sam@acme.com",
+      });
     });
   });
 
@@ -169,6 +190,7 @@ describe("registering through auth's door", () => {
       );
       expect(users.registerCredentialAccount).not.toHaveBeenCalled();
       expect(organizations.linkSignUpScreening).not.toHaveBeenCalled();
+      expect(organizations.linkSignUpAccount).not.toHaveBeenCalled();
     });
   });
 
@@ -218,6 +240,7 @@ describe("registering through auth's door", () => {
         allowed: false,
         reason: "inbox_taken",
         holderEmail: "sam@mailbox.example",
+        holderUserId: "user_holder",
       });
 
       await expect(
@@ -239,7 +262,10 @@ describe("registering through auth's door", () => {
       await expect(
         service.register(signUp({ email: "Stranger@Example.com" })),
       ).rejects.toMatchObject({ code: "auth_sign_up_restricted" });
-      expect(organizations.checkSignUp).toHaveBeenCalledWith({ email: "stranger@example.com" });
+      expect(organizations.checkSignUp).toHaveBeenCalledWith({
+        email: "stranger@example.com",
+        door: "email",
+      });
       expect(auth.claimSignUpAddressProof).not.toHaveBeenCalled();
       expect(auth.claimUnconfirmedSignUpAddressProof).not.toHaveBeenCalled();
       expect(users.registerCredentialAccount).not.toHaveBeenCalled();
@@ -318,6 +344,7 @@ describe("registering through auth's door", () => {
         allowed: false,
         reason: "inbox_taken",
         holderEmail: "john@gmail.com",
+        holderUserId: "user_holder",
       });
 
       await expect(service.register(signUp({ email: "j.ohn@gmail.com" }))).rejects.toMatchObject({

@@ -84,6 +84,8 @@ export interface SandboxedChartFrameProps {
   cover?: ReactNode;
   /** Whether the frame waits on nothing (see `CreateFrameBridgeOptions`); a new frame is not. */
   onIdleChange?: (idle: boolean) => void;
+  /** Whether the grid around the card is stacked; sent apart from `dashboardContext`. */
+  stacked?: boolean;
 }
 
 // One component wiring the iframe, bridge lifecycle, and render states together.
@@ -100,6 +102,7 @@ export function SandboxedChartFrame({
   maxHeight = CHART_FRAME_MAX_HEIGHT_PX,
   cover,
   onIdleChange,
+  stacked = false,
 }: SandboxedChartFrameProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -146,6 +149,8 @@ export function SandboxedChartFrame({
   const dashboardContextRef = useRef(dashboardContext);
   dashboardContextRef.current = dashboardContext;
   const { theme } = dashboardContext;
+  const stackedRef = useRef(stacked);
+  stackedRef.current = stacked;
   const paramsRef = useRef(params);
   paramsRef.current = params;
   const bridgeRef = useRef<FrameBridge | null>(null);
@@ -160,6 +165,7 @@ export function SandboxedChartFrame({
       iframe,
       executeQuery: (args) => executeQueryRef.current(args),
       readDashboardContext: () => withThemeColors(dashboardContextRef.current),
+      readStacked: () => stackedRef.current,
       params: paramsRef.current,
       source: codeRef.current,
       onLog: (entry) => onLogRef.current(entry),
@@ -194,6 +200,11 @@ export function SandboxedChartFrame({
     });
     return () => cancelAnimationFrame(frame);
   }, [dashboardContext]);
+
+  // A frame not loaded yet drops this and reads stackedRef on init instead.
+  useEffect(() => {
+    bridgeRef.current?.postStackedChange(stacked);
+  }, [stacked]);
 
   if (restart.status !== "running") {
     return (

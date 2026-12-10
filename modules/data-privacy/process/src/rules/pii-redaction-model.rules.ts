@@ -184,6 +184,18 @@ export function batchCharactersOf(texts: readonly string[]): number {
   return texts.reduce((total, text) => total + text.length, 0);
 }
 
+/** `oversized` on a usage line whose batch held more than one call's 8,000 characters. */
+export function oversizedOf(characters: number): { oversized?: true } {
+  return characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS ? { oversized: true } : {};
+}
+
+/** A routed batch's usage line fields before its outcome is known. */
+export function usageCallOf<Batch extends { characters: number }>(
+  batch: Batch,
+): Batch & { oversized?: true } {
+  return { ...batch, ...oversizedOf(batch.characters) };
+}
+
 /** The failure's class name only: a refusal's message may quote the analysed text. */
 export function failureName(error: unknown): string {
   return error instanceof Error ? error.name : typeof error;
@@ -337,13 +349,15 @@ export function retryFieldsOf<Reason extends string>(tried: {
   return { retried: true, retryOutcome: result.reason };
 }
 
-/** The same fields for a split run, whose pieces are tried again one by one. */
+/** The same fields for a split run, whose pieces are tried again one by one, and its held calls. */
 export function splitRetryFieldsOf<Reason extends string>(run: {
   retried: boolean;
   retryOutcome?: Reason;
-}): { retried?: true; retryOutcome?: Reason } {
-  if (!run.retried) return {};
+  held?: number;
+}): { retried?: true; retryOutcome?: Reason; heldCalls?: number } {
+  const held = run.held ? { heldCalls: run.held } : {};
+  if (!run.retried) return held;
   return run.retryOutcome === undefined
-    ? { retried: true }
-    : { retried: true, retryOutcome: run.retryOutcome };
+    ? { retried: true, ...held }
+    : { retried: true, retryOutcome: run.retryOutcome, ...held };
 }

@@ -13,33 +13,13 @@ import {
   type PieceAnswer,
   pieceTextOf,
   type SplitCall,
+  type SplitFailureReason,
+  type SplitOutcome,
 } from "../rules/pii-redaction-split.rules.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
+import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import type { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
-
-/** Why a run ended without every answer. */
-type SplitFailureReason = "timeout" | "throttled" | "error" | "breaker_open" | "busy";
-
-/**
- * How a text's split calls ended: every answer, or why not. `reason` is the failed piece's first
- * failure and `retryOutcome` its last; `atDeadline`: the deadline ended it, waiting for `reason`.
- */
-export type SplitOutcome =
-  | Readonly<{
-      kind: "answered";
-      answers: PieceAnswer[];
-      callDurationsMs: number[];
-      retried: boolean;
-    }>
-  | Readonly<{
-      kind: "failed";
-      reason: SplitFailureReason;
-      retried: boolean;
-      retryOutcome?: SplitFailureReason;
-      atDeadline?: true;
-      error?: unknown;
-    }>;
 
 /** What a run's calls send of its batch. */
 type SplitCallsInput = {
@@ -61,6 +41,22 @@ function slotsOf(context: PieceCallContext): ConcurrencyLimiter {
     maxQueued: SLOT_QUEUE,
   });
 }
+
+/** Why a call's wait for a slot ended without one: a full queue, the run's end, or the breaker. */
+function unsentCallOf({ error, run }: { error: unknown; run: SplitRun }): UnsentCall {
+  if (error instanceof QueueFullError) return { kind: "full" };
+  return { kind: run.ended ? "over" : "refused" };
+}
+
+/** One `run`'s calls and how they are tried. */
+type SplitRunInput = {
+  input: SplitCallsInput;
+  calls: readonly SplitCall[];
+  deadline: AbortSignal;
+  rules: SplitRunRules;
+  /** Whether an answer can be used; one that cannot counts as the model refusing the piece. */
+  isReadable?: (answer: PieceAnswer) => boolean;
+};
 
 /** A try the model did not answer. */
 type FailedCall = Readonly<{
@@ -111,11 +107,13 @@ export class PiiRedactionSplitCallsService {
   static create(input: {
     model: PresidioRedactionService;
     breakers: PiiRedactionModelBreakersService;
-    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
+    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
     /** Redaction spans' slots; the context table's count by default, as for checks. */
     slots?: ConcurrencyLimiter | undefined;
     /** Evaluator checks' slots. */
     checkSlots?: ConcurrencyLimiter | undefined;
+    /** Earlier answers of pieces, reused instead of a call (ADR-213 v3). */
+    pieceAnswers?: PiiPieceAnswersService | undefined;
   }): PiiRedactionSplitCallsService {
     return new PiiRedactionSplitCallsService({
       ...input,
@@ -128,7 +126,11 @@ export class PiiRedactionSplitCallsService {
 
   private readonly model: PresidioRedactionService;
   private readonly breakers: PiiRedactionModelBreakersService;
-  private readonly metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
+  private readonly metrics: Pick<
+    PiiAnalysisMetricsOtelService,
+    "modelPressure" | "slotWaitStarted"
+  >;
+  private readonly pieceAnswers: PiiPieceAnswersService | undefined;
   /** Per process: each context's calls in flight, the same slots for all its texts (decision 9). */
   private readonly slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
   /** A channel that cannot split (ADR-207 decision 8) takes an evaluator's calls one by one. */
@@ -140,10 +142,12 @@ export class PiiRedactionSplitCallsService {
   private constructor(input: {
     model: PresidioRedactionService;
     breakers: PiiRedactionModelBreakersService;
-    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
+    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
     slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
+    pieceAnswers?: PiiPieceAnswersService | undefined;
   }) {
     this.model = input.model;
+    this.pieceAnswers = input.pieceAnswers;
     this.breakers = input.breakers;
     this.metrics = input.metrics;
     this.slots = input.slots;
@@ -155,10 +159,58 @@ export class PiiRedactionSplitCallsService {
   }
 
   /**
-   * Every call of one text or span. Resolves with all the answers, at the first piece that used
-   * up its tries, or as `deadline` aborts; a sibling call still running keeps its slot meanwhile.
+   * Every call of one text or span. A call whose every piece has an earlier answer is not sent;
+   * the others' answers are kept once all are in. Then as `#runCalls`.
    */
-  run({
+  run(input: SplitRunInput): Promise<SplitOutcome> {
+    const { pieceAnswers } = this;
+    const { projectId } = input.input;
+    if (!pieceAnswers || !projectId) return this.#runCalls(input);
+    return this.#runAfterEarlierAnswers({ input, pieceAnswers, projectId });
+  }
+
+  async #runAfterEarlierAnswers({
+    input,
+    pieceAnswers,
+    projectId,
+  }: {
+    input: SplitRunInput;
+    pieceAnswers: PiiPieceAnswersService;
+    projectId: string;
+  }): Promise<SplitOutcome> {
+    const scope = { ...input.input, projectId };
+    const isReadable = input.isReadable ?? (() => true);
+    const pieces = input.calls.flatMap((call) => call.pieces);
+    const textOf = (piece: SplitCall["pieces"][number]) =>
+      pieceTextOf({ texts: input.input.texts, piece });
+    const recalled = await pieceAnswers.recall({ scope, texts: pieces.map(textOf) });
+    const earlier = new Map<SplitCall["pieces"][number], PieceAnswer>(
+      pieces.flatMap((piece, index) => {
+        const answer = recalled[index];
+        const held: PieceAnswer | undefined = answer && { piece, ...answer };
+        return held && isReadable(held) ? [[piece, held] as const] : [];
+      }),
+    );
+    const sent = input.calls.filter((call) => !call.pieces.every((piece) => earlier.has(piece)));
+    const heldAnswers = input.calls
+      .filter((call) => !sent.includes(call))
+      .flatMap((call) => call.pieces.flatMap((piece) => earlier.get(piece) ?? []));
+    const outcome: SplitOutcome =
+      sent.length === 0
+        ? { kind: "answered", answers: [], callDurationsMs: [], retried: false }
+        : await this.#runCalls({ ...input, calls: sent });
+    if (outcome.kind === "failed") return outcome;
+    const answered = outcome.answers.map((answer) => ({ text: textOf(answer.piece), answer }));
+    void pieceAnswers.remember({ scope, answered });
+    const held = input.calls.length - sent.length || undefined;
+    return { ...outcome, answers: [...heldAnswers, ...outcome.answers], held };
+  }
+
+  /**
+   * Every call given. Resolves with all the answers, at the first piece that used up its tries,
+   * or as `deadline` aborts; a sibling call still running keeps its slot meanwhile.
+   */
+  #runCalls({
     input,
     calls,
     deadline,
@@ -299,8 +351,10 @@ export class PiiRedactionSplitCallsService {
         stopListening();
         run.over.signal.removeEventListener("abort", leave);
       };
+      const waited = this.metrics.slotWaitStarted(context);
       const task = async () => {
         left();
+        waited("granted");
         // Monotonic, as the single call's: a wall-clock step never makes a duration or hold wrong.
         const startedAt = performance.now();
         const outcome = await this.#call({ run, splitCall, isRetry, startedAt });
@@ -310,8 +364,10 @@ export class PiiRedactionSplitCallsService {
       };
       run.slots.run({ task, signal: queued.signal }).catch((error: unknown) => {
         left();
-        if (error instanceof QueueFullError) return settle({ kind: "full" });
-        settle({ kind: run.ended ? "over" : "refused" });
+        const unsent = unsentCallOf({ error, run });
+        // A full queue refuses at once, so that call never waited.
+        if (unsent.kind !== "full") waited(run.deadline.aborted ? "timeout" : "abandoned");
+        settle(unsent);
       });
     });
   }

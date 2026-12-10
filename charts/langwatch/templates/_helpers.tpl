@@ -783,6 +783,26 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* ============================================================ */}}
 {{/* Common env vars shared between app and workers deployments */}}
 
+{{/* Private model endpoints (ADR-203): the app and the workers sign an organization's bindings with
+     the private key and hand the public key to each per-project NLP Lambda they create. Only those
+     two containers get them: a migrate job, a hook or the NLP service holding the signing key could
+     forge bindings. Optional keys of the app Secret, never generated: without them no bindings are
+     sent or honoured. Keys and rotation: .env.example and ADR-203. */}}
+{{- define "langwatch.privateEndpointsEnv" }}
+- name: LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" . }}
+      key: LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY
+      optional: true
+- name: LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" . }}
+      key: LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY
+      optional: true
+{{- end }}
+
 {{- define "langwatch.sharedEnv" }}
 - name: NODE_ENV
   value: {{ .Values.app.nodeEnv | default .Values.global.env | default "production" }}
@@ -1705,6 +1725,7 @@ containers:
   args: ['run', 'start']
   env:
     {{- include "langwatch.sharedEnv" . | nindent 4 }}
+    {{- include "langwatch.privateEndpointsEnv" . | nindent 4 }}
     {{- include "langwatch.shutdownEnv" (dict "component" .Values.workers "name" "workers") | nindent 4 }}
     # See the app deployment — named per role so worker telemetry is
     # separable from the app's.

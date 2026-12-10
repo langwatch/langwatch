@@ -174,6 +174,15 @@ function inMemoryServer({
       }
       case "featureFlag.isEnabledForEachOrganization":
         return Promise.resolve({ enabledByOrganizationId: { "org-1": true } });
+      // What a Gateway or Governance board reads: the projects I read, and no personal project.
+      case "boards.dataFromSources":
+        return Promise.resolve({
+          projects: [{ id: HOME_BOARD.projectId, name: "Test Project", slug: "test-project" }],
+          gateway: true,
+          governance: true,
+        });
+      case "organization.getScopeGraph":
+        return Promise.resolve([]);
       case "boards.listStarred":
         return Promise.resolve(
           state.boards

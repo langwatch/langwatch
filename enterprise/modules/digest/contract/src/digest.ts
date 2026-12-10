@@ -18,22 +18,6 @@ export const DIGEST_TEST_TEMPLATES = ["auto", "every-row"] as const;
 export const digestTestTemplateSchema = z.enum(DIGEST_TEST_TEMPLATES);
 export type DigestTestTemplate = z.infer<typeof digestTestTemplateSchema>;
 
-const digestSettingsSchemaDefinition = z.object({
-  /** The weekly send's master switch; off until an operator arms it. */
-  armed: z.boolean(),
-});
-export interface DigestSettingsSchema extends Named<typeof digestSettingsSchemaDefinition> {}
-export const digestSettingsSchema: DigestSettingsSchema = digestSettingsSchemaDefinition;
-export type DigestSettings = z.infer<typeof digestSettingsSchema>;
-
-const digestSetArmedInputSchemaDefinition = z.object({ armed: z.boolean() });
-export interface DigestSetArmedInputSchema extends Named<
-  typeof digestSetArmedInputSchemaDefinition
-> {}
-export const digestSetArmedInputSchema: DigestSetArmedInputSchema =
-  digestSetArmedInputSchemaDefinition;
-export type DigestSetArmedInput = z.infer<typeof digestSetArmedInputSchema>;
-
 /** A call that names nothing: the signed-in person is the only subject there is. */
 const digestNoInputSchemaDefinition = z.object({});
 export interface DigestNoInputSchema extends Named<typeof digestNoInputSchemaDefinition> {}

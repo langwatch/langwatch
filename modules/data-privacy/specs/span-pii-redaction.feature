@@ -579,11 +579,12 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: With splitting on, a long batch is split across model calls and masked where the model found it
     Given an organization allowlisted for the PII redaction model, with splitting on
     When a strict batch holds more than 8,000 characters in all its texts
-    Then every split call to the model carries at most 4,000 characters
-    And a text over 4,000 characters is cut at whitespace into pieces, each repeating at least the last 200 characters of the one before it
+    Then every split call to the model carries at most 4,000 characters, but for a whole text of 4,001 to 8,000 characters in a call of its own
+    And a text over 8,000 characters is cut at whitespace into pieces, each repeating at least the last 200 characters of the one before it
     And a piece that would be under 2,000 characters is cut inside a word instead, the overlap covering that cut
     And only after a whitespace run longer than 800 characters may the next piece repeat less, as no value spans it
     And texts of 4,000 characters or less are packed whole into calls
+    And a text of 4,001 to 8,000 characters is sent whole in a call of its own
     And every finding is masked on the characters the model found it on
     And Presidio is not called
 
@@ -679,6 +680,7 @@ Feature: Redacting personal data out of a span at ingestion
     Given a split batch whose one text is 9,000 spaces
     Then it is cleared as it was, with no call, no Presidio and no spend
     And the same batch sent again in another span is not priced either
+    And a text of only whitespace beside other texts in a split batch is not sent, but the span is priced on all its characters
 
   @regression
   Scenario: A piece the model could reshape sends the whole span to Presidio
@@ -721,10 +723,12 @@ Feature: Redacting personal data out of a span at ingestion
     And so is a span whose only text not held is whitespace
 
   @regression
-  Scenario: A text cut only because its span was long is not reused where it would go whole
-    Given a 5,500-character text that was cut into pieces beside another long text
-    When the same text comes back alone, short enough for one call
-    Then the model is sent it again in one call, never served the cut answer
+  Scenario: A long text in a split span is sent whole, so it is cleared once and reused
+    Given ten spans of 30,000 characters, each a 6,000-character system prompt and new text
+    When they reach one process within ten minutes
+    Then the system prompt is sent to the model once, whole, in a call of its own
+    And every span's system prompt is masked exactly as one call of the system prompt alone masks it
+    And each span is priced on all its 30,000 characters
 
   @regression
   Scenario: A long escaped JSON message list splits and every piece is placed
@@ -795,6 +799,26 @@ Feature: Redacting personal data out of a span at ingestion
     Then Presidio answers it and the model is sent nothing
     And its usage line records the outcome busy
     And it no longer waits for a slot
+
+  # Staff read how long calls wait for a slot from pii_redaction_model_slot_wait_milliseconds.
+  # It records the wait of every call that queues for a slot, 0 ms when one was free, by context
+  # and outcome only. A call refused before it queues (open breaker, full queue) records nothing.
+
+  @unit
+  Scenario: Each split or check call records how long it queued for a slot
+    Given a process whose split slots are all taken by other spans
+    When a split batch arrives and a slot is freed ten minutes later
+    Then one wait of ten minutes is recorded for the context split with the outcome granted
+    And a call that finds a free slot records a wait of 0 ms with the outcome granted
+    And an evaluator check's call records its wait for the context check
+
+  @unit
+  Scenario: A wait that ends without a slot still records how long it waited
+    Given a process whose split slots are all taken by other spans
+    When no slot is freed within the batch's 15 minutes
+    Then each of its calls still queued records a wait of 15 minutes for the context split with the outcome timeout
+    And a call that leaves the queue as the breaker opens records the outcome abandoned
+    And a call refused by a full slot queue records no wait
 
   @unit
   Scenario: A split span runs up to eight calls at once and waits for a slot again after each one

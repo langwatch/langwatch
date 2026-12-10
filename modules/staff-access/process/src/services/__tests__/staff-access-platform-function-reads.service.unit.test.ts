@@ -49,6 +49,7 @@ function readsOver({
     entitlements: createApiFixture({}),
     auth: createApiFixture({}),
     dataPrivacy: createApiFixture({}),
+    gateway: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
 }
@@ -98,6 +99,7 @@ function retentionStore({ count }: { count: number }) {
     entitlements: createApiFixture({}),
     auth: createApiFixture({}),
     dataPrivacy: createApiFixture({}),
+    gateway: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
   return {
@@ -174,7 +176,13 @@ function typeStore({
       }),
     }),
     organizations: createApiFixture<
-      Pick<OrganizationApi, "findBannedEmailDomains" | "findPlusAddressDomains" | "getAllMembers">
+      Pick<
+        OrganizationApi,
+        | "findBannedEmailDomains"
+        | "findPlusAddressDomains"
+        | "getAllMembers"
+        | "findProvisioningSummary"
+      >
     >({
       getAllMembers: async ({ organizationId }) => {
         read.organizations.push(`members:${organizationId}`);
@@ -206,6 +214,7 @@ function typeStore({
       findSessionUsersSince: async ({ userIds }) => [...userIds],
     }),
     dataPrivacy: createApiFixture({}),
+    gateway: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
   return { reads, read };

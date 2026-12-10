@@ -70,7 +70,7 @@ export function sendableWeek(now: number): string {
 /**
  * The week a plan at `now` may send: last week once this week's send opened at Monday 08:00
  * UTC, and closed before then. The sendable week before 08:00 is the week before last, so planning
- * it would mail a second, older week to anyone armed in those hours.
+ * it would mail a second, older week to anyone released in those hours.
  */
 export function plannableWeek(now: number): PlannableWeek {
   return now >= sendOpensAt(isoWeekOf(now))

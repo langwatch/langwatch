@@ -16,6 +16,8 @@ import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.
 import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
 import type { PresidioChannel, SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
+import type { PiiPieceAnswerRepository } from "../../repositories/pii-piece-answer.repository.ts";
+import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import {
   type ModelCallContext,
   PII_REDACTION_MODEL_FREE_FLAG,
@@ -27,11 +29,15 @@ import { planSpan, type SplitCall } from "../../rules/pii-redaction-split.rules.
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { GoogleDlpRedactionService } from "../google-dlp-redaction.service.ts";
 import type {
+  PiiPieceAnswerOutcome,
   PiiRedactionModelFallbackDetail,
   PiiRedactionModelFallbackReason,
+  PiiModelMetrics,
   PiiRedactionModelPressure,
+  PiiSlotWait,
 } from "../pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService, type PresidioCallsLine } from "../pii-analysis.service.ts";
+import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
 import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
@@ -47,6 +53,14 @@ export const metrics = {
   analysisObserved: () => void 0,
   analysisFinished: () => void 0,
 };
+
+/** A slot wait timer that keeps each wait in `waits`, timed by the (fake) monotonic clock. */
+export function slotWaitsInto(waits: PiiSlotWait[]): PiiModelMetrics["slotWaitStarted"] {
+  return (context) => {
+    const askedAt = performance.now();
+    return (outcome) => waits.push({ context, outcome, waitedMs: performance.now() - askedAt });
+  };
+}
 
 /** Presidio's answer for a batch of `count` texts: each one cleared to {@link PRESIDIO_MASK}. */
 export const presidioAnswer = (count: number): PiiDetectionOutcome => ({
@@ -70,7 +84,10 @@ function observations() {
     /** Each fallback's `detail` label, undefined where it has none. */
     fallbackDetails: [] as (PiiRedactionModelFallbackDetail | undefined)[],
     pressure: [] as PiiRedactionModelPressure[],
+    slotWaits: [] as PiiSlotWait[],
     usage: [] as PiiRedactionModelUsage[],
+    /** Each batch the model answered or held, as the per-day usage tally counts it. */
+    cleared: [] as { outcome: string; sizes: unknown }[],
     priced: [] as PiiRedactionSpendPricedEventData[],
     contexts: [] as ModelCallContext[],
     warnings: [] as string[],
@@ -78,6 +95,8 @@ function observations() {
     /** The level of every batch Presidio analysed, and the error lines it logged. */
     presidioLevels: [] as string[],
     presidioLines: [] as { fields: PresidioCallsLine; message: string }[],
+    /** Pieces counted per reuse outcome (ADR-213 v3). */
+    pieceAnswers: {} as Partial<Record<PiiPieceAnswerOutcome, number>>,
   };
 }
 type Observations = ReturnType<typeof observations>;
@@ -114,14 +133,29 @@ function analysisOver({
   slots,
   splitFlag,
   seen,
+  pieceAnswers,
 }: {
   presidio: MemoryPresidioChannel;
   channel: PresidioChannel;
   slots: ConcurrencyLimiter | undefined;
   splitFlag: boolean | "unreadable";
   seen: Observations;
+  pieceAnswers: PiiPieceAnswerRepository | undefined;
 }) {
   const model = PiiRedactionModelService.create({
+    pieceAnswers:
+      pieceAnswers &&
+      PiiPieceAnswersService.create({
+        repository: pieceAnswers,
+        key: piiPieceAnswerKey("test-key-pepper"),
+        model: "test-model",
+        metrics: {
+          pieceAnswers: (outcome, pieces) => {
+            seen.pieceAnswers[outcome] = (seen.pieceAnswers[outcome] ?? 0) + pieces;
+          },
+        },
+        log: { warn: (_fields, message) => seen.warnings.push(message) },
+      }),
     model: PresidioRedactionService.create({
       presidio: channel,
       metrics,
@@ -162,8 +196,10 @@ function analysisOver({
       },
       modelRepeatsHeld: () => {},
       evaluationFailed: () => {},
+      evaluationTallied: () => {},
       modelPressure: (kind) => seen.pressure.push(kind),
-      modelCleared: () => {},
+      slotWaitStarted: slotWaitsInto(seen.slotWaits),
+      modelCleared: ({ outcome, sizes }) => seen.cleared.push({ outcome, sizes }),
     },
     log: {
       info: (fields) => seen.usage.push(fields as PiiRedactionModelUsage),
@@ -203,7 +239,10 @@ export function setup({
   singleTurnOf,
   splitTurnOf,
   checkTurnOf,
+  pieceAnswers,
 }: {
+  /** Where earlier piece answers are kept (ADR-213 v3); none are reused when absent. */
+  pieceAnswers?: PiiPieceAnswerRepository;
   planted?: readonly PlantedValue[];
   turns?: FakeTurn[];
   /** Whether the one model channel can split: a Lambda channel can, an HTTP one cannot. */
@@ -230,10 +269,19 @@ export function setup({
     slots: slots ?? twoSlots,
     splitFlag,
     seen,
+    pieceAnswers,
   });
 
   /** An evaluator or guardrail check of one text (ADR-213), for names, places and addresses. */
-  const evaluate = (text: string, extra: { signal?: AbortSignal } = {}) =>
+  const evaluate = (
+    text: string,
+    extra: {
+      signal?: AbortSignal;
+      projectId?: string;
+      entities?: string[];
+      minThreshold?: number;
+    } = {},
+  ) =>
     model.evaluate({
       projectId: PROJECT_ID,
       text,
@@ -270,11 +318,14 @@ export function setup({
     fallbacks: seen.fallbacks,
     fallbackDetails: seen.fallbackDetails,
     pressure: seen.pressure,
+    slotWaits: seen.slotWaits,
     usage: seen.usage,
+    cleared: seen.cleared,
     warnings: seen.warnings,
     priced: seen.priced,
     presidioLevels: seen.presidioLevels,
     presidioLines: seen.presidioLines,
+    pieceAnswers: seen.pieceAnswers,
   };
 }
 

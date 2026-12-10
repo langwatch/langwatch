@@ -67,6 +67,7 @@ export class PlusAddressPolicyService {
       reason: "inbox_taken",
       domain: addressDomain({ email }),
       holderEmail: holder.email,
+      holderUserId: holder.userId,
     };
   }
 
