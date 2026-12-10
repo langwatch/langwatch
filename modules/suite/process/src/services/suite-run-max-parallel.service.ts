@@ -14,12 +14,11 @@ import {
   type CloseSuiteRunItemIntent,
   SUITE_RUN_QUEUE_ATTEMPTS,
 } from "../eventing/suite-run-max-parallel.process.ts";
-import { CAP_REFUSED_RUN_ERROR } from "./suite-execution.service.ts";
+import { CANCELLED_BEFORE_START_ERROR, CAP_REFUSED_RUN_ERROR } from "./suite-execution.service.ts";
 
 const logger = createLogger("langwatch:suite-run:max-parallel");
 
 const QUEUE_FAILED_RUN_ERROR = "The run could not be queued.";
-const CANCELLED_BEFORE_START_ERROR = "The suite run was cancelled before this run started.";
 
 /**
  * Read-only: one suite run's held-back runs as its fold last stored them. The stop's mark is

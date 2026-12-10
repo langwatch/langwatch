@@ -3,6 +3,12 @@ import type { SuiteRunHeldBackRun, SuiteRunStateData } from "@langwatch/suite-co
 /** The fold statuses a suite run holds before its last item lands. */
 export const OPEN_SUITE_RUN_STATUSES: readonly string[] = ["PENDING", "IN_PROGRESS"];
 
+/**
+ * How far back a run view looks for open suite runs holding runs back. Bounds the read to recent
+ * partitions; a capped suite run still open after a week has stalled, not queued.
+ */
+export const HELD_BACK_OPEN_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 export function isOpenSuiteRun(run: Pick<SuiteRunStateData, "Status">): boolean {
   return OPEN_SUITE_RUN_STATUSES.includes(run.Status);
 }

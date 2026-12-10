@@ -93,6 +93,35 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
     return rows.map((row) => ClickHouseSuiteRunRepository.mapRowToState(row));
   }
 
+  /** One scenario set's open suite runs started since `startedAfterMs`, the latest row of each. */
+  async findOpenRunsOfSet({
+    tenantId,
+    scenarioSetId,
+    startedAfterMs,
+  }: {
+    tenantId: string;
+    scenarioSetId: string;
+    startedAfterMs: number;
+  }): Promise<SuiteRunStateData[]> {
+    const since = "fromUnixTimestamp64Milli({startedAfterMs:Int64})";
+    const { rows } = await this.options.clickhouse.query<Record<string, unknown>>({
+      tenantId,
+      sql: ClickHouseSuiteRunRepository.latestRunsQuery({
+        rowFilter: `t.Status IN {statuses:Array(String)} AND t.ScenarioSetId = {scenarioSetId:String} AND t.StartedAt >= ${since}`,
+        batchFilter: `AND ScenarioSetId = {scenarioSetId:String} AND StartedAt >= ${since}`,
+      }),
+      params: {
+        tenantId,
+        scenarioSetId,
+        startedAfterMs,
+        statuses: [...OPEN_SUITE_RUN_STATUSES],
+      },
+      table: TABLE_NAME,
+      kind: "read",
+    });
+    return rows.map((row) => ClickHouseSuiteRunRepository.mapRowToState(row));
+  }
+
   async findRunsOfBatches({
     tenantId,
     batchRunIds,
@@ -105,14 +134,14 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
     const { rows } = await this.options.clickhouse.query<Record<string, unknown>>({
       tenantId,
       sql: ClickHouseSuiteRunRepository.latestRunsQuery({
-        rowFilter: `t.${batchFilter}`,
-        batchFilter: `AND ${batchFilter}`,
+        rowFilter: `t.${batchFilter} {{idBound:suite_runs.BatchRunId:batchRunIds:t}}`,
+        batchFilter: `AND ${batchFilter} {{idBound:suite_runs.BatchRunId:batchRunIds}}`,
       }),
       params: { tenantId, batchRunIds: [...batchRunIds] },
       table: TABLE_NAME,
       kind: "read",
-      // Bounded by the batch ids asked after, which may have started in any week.
-      SKIP_COLD_SCAN_CHECK: true,
+      // The id index bounds each batch to the weeks it ran in.
+      idBound: { fallback: "unbounded" },
     });
     return rows.map((row) => ClickHouseSuiteRunRepository.mapRowToState(row));
   }

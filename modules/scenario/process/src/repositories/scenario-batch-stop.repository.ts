@@ -9,3 +9,6 @@ export interface ScenarioBatchStopRepository {
   markStopped(batch: StoppedBatch): Promise<void>;
   isStopped(batch: StoppedBatch): Promise<boolean>;
 }
+
+/** Read-only: whether a stop reached a batch, for a reader that must never mark one. */
+export type ScenarioBatchStopReader = Pick<ScenarioBatchStopRepository, "isStopped">;

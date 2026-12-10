@@ -31,7 +31,7 @@ export class ScenarioBatchStoppedError extends HandledError {
   declare readonly code: "scenario_batch_stopped";
 
   constructor(input: { batchRunId: string; scenarioRunId: string }) {
-    super("scenario_batch_stopped", "The batch run was stopped before this run was queued.", {
+    super("scenario_batch_stopped", "The suite run was stopped before this run was queued.", {
       httpStatus: 409,
       fault: "customer",
       meta: { batchRunId: input.batchRunId, scenarioRunId: input.scenarioRunId },

@@ -532,6 +532,7 @@ export class ScenarioModule implements ScenarioApi {
           runSecretSeal,
           cancellations,
           cancellationSubscriptions: cancellations,
+          batchStops: repositories.batchStops,
           config: setup.config,
           host: childHost,
           judgePreviewAvailability,

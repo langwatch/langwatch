@@ -8,6 +8,15 @@ export interface SuiteRunProcessingRepository {
   }): FoldProjectionStore<SuiteRunStateData>;
   /** One tenant's suite runs not yet finished (PENDING or IN_PROGRESS), latest state each. */
   findOpenRuns(input: { tenantId: string }): Promise<SuiteRunStateData[]>;
+  /**
+   * One scenario set's suite runs not yet finished that started at or after `startedAfterMs`,
+   * latest state each: the bounded read a run view polls, unlike the sweep's `findOpenRuns`.
+   */
+  findOpenRunsOfSet(input: {
+    tenantId: string;
+    scenarioSetId: string;
+    startedAfterMs: number;
+  }): Promise<SuiteRunStateData[]>;
   /** One tenant's suite runs of these batch runs, whatever their status, latest state each. */
   findRunsOfBatches(input: {
     tenantId: string;

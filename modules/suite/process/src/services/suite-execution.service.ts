@@ -1,13 +1,14 @@
 import { LimitExceededError } from "@langwatch/enterprise-licensing-contract";
 import { createLogger } from "@langwatch/observability";
-import type {
-  QueueSimulationRunInput,
-  ResolvedRunModels,
-  RunActor,
-  RunEvaluators,
-  RunTargetDeclarations,
-  ScenarioRunConfig,
-  ScenarioApi,
+import {
+  type QueueSimulationRunInput,
+  type ResolvedRunModels,
+  type RunActor,
+  type RunEvaluators,
+  type RunTargetDeclarations,
+  type ScenarioRunConfig,
+  type ScenarioApi,
+  ScenarioBatchStoppedError,
 } from "@langwatch/scenario-contract";
 import type {
   SuiteRunParameters,
@@ -27,6 +28,7 @@ const logger = createLogger("langwatch:suite-run:service");
 
 /** What a run the plan's run cap refused to queue closes with. */
 export const CAP_REFUSED_RUN_ERROR = "The plan's monthly scenario run cap refused this run.";
+export const CANCELLED_BEFORE_START_ERROR = "The suite run was cancelled before this run started.";
 
 /** Everything one suite run needs, resolved by the caller before it starts. */
 type SuiteExecutionRequest = {
@@ -297,12 +299,31 @@ export class SuiteExecutionService implements SuiteExecution {
       queueRequests.map((queueRequest) => this.scenarios.queueSimulationRun(queueRequest)),
     );
     SuiteExecutionService.logRejected({ items, enqueued, suiteId: input.suiteId, batchRunId });
+    // Stop all landed before these were queued: each closes as cancelled so the batch still
+    // reaches its total and finishes.
+    const stopped = items.filter((_, index) => isBatchStopped(enqueued[index]));
+    if (stopped.length > 0) {
+      await this.closeUnqueued({
+        projectId: input.projectId,
+        batchRunId,
+        items: stopped,
+        status: "CANCELLED",
+        error: CANCELLED_BEFORE_START_ERROR,
+        notQueued: true,
+      });
+    }
     // The cap crossed part way through: the queued runs stand, each refused slot closes as an error
     // so the batch still reaches its total, and the caller gets the refusal.
     const capRefusal = enqueued.find(isCapRefusal);
     if (capRefusal) {
       const refused = items.filter((_, index) => isCapRefusal(enqueued[index]));
-      await this.closeCapRefused({ projectId: input.projectId, batchRunId, items: refused });
+      await this.closeUnqueued({
+        projectId: input.projectId,
+        batchRunId,
+        items: refused,
+        status: "ERROR",
+        error: CAP_REFUSED_RUN_ERROR,
+      });
       throw capRefusal.reason;
     }
 
@@ -377,14 +398,20 @@ export class SuiteExecutionService implements SuiteExecution {
     });
   }
 
-  private async closeCapRefused({
+  private async closeUnqueued({
     projectId,
     batchRunId,
     items,
+    status,
+    error,
+    notQueued,
   }: {
     projectId: string;
     batchRunId: string;
     items: readonly SuiteExecutionItem[];
+    status: "ERROR" | "CANCELLED";
+    error: string;
+    notQueued?: true;
   }): Promise<void> {
     const occurredAt = nowInstant().epochMilliseconds;
     await Promise.all(
@@ -394,8 +421,9 @@ export class SuiteExecutionService implements SuiteExecution {
           batchRunId,
           scenarioRunId: item.scenarioRunId,
           scenarioId: item.scenarioId,
-          status: "ERROR",
-          error: CAP_REFUSED_RUN_ERROR,
+          status,
+          error,
+          ...(notQueued ? { notQueued } : {}),
           occurredAt,
         }),
       ),
@@ -415,7 +443,7 @@ export class SuiteExecutionService implements SuiteExecution {
     batchRunId: string;
   }): void {
     enqueued.forEach((result, index) => {
-      if (result.status !== "rejected") return;
+      if (result.status !== "rejected" || isBatchStopped(result)) return;
       logger.error(
         {
           suiteId,
@@ -436,6 +464,10 @@ export class SuiteExecutionService implements SuiteExecution {
   private static withTargetParameters(runParameters: SuiteTarget["runParameters"]) {
     return hasParameterOverrides(runParameters) ? { targetParameters: runParameters } : {};
   }
+}
+
+function isBatchStopped(result: PromiseSettledResult<unknown> | undefined): boolean {
+  return result?.status === "rejected" && result.reason instanceof ScenarioBatchStoppedError;
 }
 
 function isCapRefusal(

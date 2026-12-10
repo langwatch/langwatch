@@ -115,6 +115,7 @@ function buildProcessor() {
       nonces: VoiceNonceRegistryService.create({ nonces: MemoryVoiceNonceRepository.create() }),
     }),
     metrics: new SilentMetrics(),
+    batchStops: { isStopped: async () => false },
   });
 
   pool.connect(processor);

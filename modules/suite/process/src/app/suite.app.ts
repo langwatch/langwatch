@@ -76,7 +76,7 @@ import {
   type UpdateSuiteCommand,
   OrganizationNotFoundForProjectError,
 } from "@langwatch/suite-contract";
-import type { Instant } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
 
 import type { SuiteRunMaxParallelEffects } from "../eventing/suite-run-max-parallel.process.ts";
 import {
@@ -86,7 +86,7 @@ import {
 import { SuiteTemplateService } from "../features/suite-templates/services/suite-template.service.ts";
 import type { SuiteRepositories } from "../repositories/suite.repositories.ts";
 import { suitePlatformUrl } from "../rules/suite-platform-url.rules.ts";
-import { heldBackRunsOfSet } from "../rules/suite-run-open.rules.ts";
+import { HELD_BACK_OPEN_WINDOW_MS, heldBackRunsOfSet } from "../rules/suite-run-open.rules.ts";
 import { AgentOwnerNamesService } from "../services/agent-owner-names.service.ts";
 import {
   ConnectedTargetService,
@@ -147,7 +147,10 @@ interface SuiteAppInfrastructure {
 }
 
 /** The suite-run reads the module answers held-back runs from. */
-type SuiteRunReads = Pick<SuiteRepositories["runProcessing"], "findOpenRuns" | "findRunsOfBatches">;
+type SuiteRunReads = Pick<
+  SuiteRepositories["runProcessing"],
+  "findOpenRunsOfSet" | "findRunsOfBatches"
+>;
 
 export class SuiteModule implements SuiteApi {
   static readonly contract = SuiteApi;
@@ -231,10 +234,11 @@ export class SuiteModule implements SuiteApi {
     });
   }
 
-  /** The fold store, narrowed to the one read the max-parallel delivery makes of it. */
-  private static heldBackReader(
-    store: FoldProjectionStore<SuiteRunStateData>,
-  ): SuiteRunHeldBackReader {
+  /**
+   * The fold store, narrowed to the one read the max-parallel delivery makes of it. Read-only: it
+   * never stores; a suite run the fold has not stored yet holds nothing back.
+   */
+  static heldBackReader(store: FoldProjectionStore<SuiteRunStateData>): SuiteRunHeldBackReader {
     return {
       async findHeldBackRuns({ tenantId, batchRunId }) {
         const read = await store.get(batchRunId, {
@@ -422,7 +426,11 @@ export class SuiteModule implements SuiteApi {
   async getHeldBackRuns(input: HeldBackRunsTrpcInput): Promise<SuiteRunHeldBackRun[]> {
     const tenantId = input.projectId;
     const [open, ofBatches] = await Promise.all([
-      this.#suiteRuns.findOpenRuns({ tenantId }),
+      this.#suiteRuns.findOpenRunsOfSet({
+        tenantId,
+        scenarioSetId: input.scenarioSetId,
+        startedAfterMs: nowInstant().epochMilliseconds - HELD_BACK_OPEN_WINDOW_MS,
+      }),
       this.#suiteRuns.findRunsOfBatches({ tenantId, batchRunIds: input.batchRunIds }),
     ]);
     return heldBackRunsOfSet({

@@ -24,7 +24,10 @@ import {
   ScenarioExecutionPoolService,
   type ExecutionJobData,
 } from "../services/scenario-execution-pool.service.ts";
-import { ScenarioProcessorService } from "../services/scenario-processor.service.ts";
+import {
+  BATCH_STOPPED_RUN_ERROR,
+  ScenarioProcessorService,
+} from "../services/scenario-processor.service.ts";
 
 const job = (id: string): ExecutionJobData => ({
   projectId: "project-1",
@@ -75,7 +78,7 @@ class HoldingExecutionRunner implements ScenarioExecutionRunner {
   skipCancelled(): void {}
 }
 
-function processorFixture() {
+function processorFixture({ stoppedBatches = [] }: { stoppedBatches?: string[] } = {}) {
   const pool = ScenarioExecutionPoolService.create({ concurrency: 1 });
   const execution = createApiFixture<ScenarioExecutionService>();
   const childProcesses = createApiFixture<ScenarioChildChoiceService>();
@@ -89,6 +92,7 @@ function processorFixture() {
     cancellations,
     childProcesses,
     metrics: new TestMetrics(),
+    batchStops: { isStopped: async ({ batchRunId }) => stoppedBatches.includes(batchRunId) },
   });
   pool.connect(processor);
   return {
@@ -453,6 +457,30 @@ describe("ScenarioProcessorService", () => {
       expect(fixture.pool.wasCancelled("owned-run")).toBe(true);
 
       await lifecycle.close();
+    });
+  });
+
+  describe("given a run whose batch was stopped before the worker picked it up", () => {
+    /** @scenario "A run of a stopped batch that no cancel reached is never started" */
+    it("closes the run as cancelled without preparing it or starting a child", async () => {
+      const fixture = processorFixture({ stoppedBatches: ["batch-1"] });
+      const prepare = vi.fn();
+      const start = vi.fn();
+      fixture.execution.prepare = prepare;
+      fixture.childProcesses.start = start;
+
+      await fixture.processor.execute(job("stopped"));
+
+      expect(prepare).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+      expect(fixture.finishUnsuccessfulRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scenarioRunId: "stopped",
+          batchRunId: "batch-1",
+          cancelled: true,
+          error: BATCH_STOPPED_RUN_ERROR,
+        }),
+      );
     });
   });
 

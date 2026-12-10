@@ -28,6 +28,22 @@ export class MemorySuiteRunProcessingRepository implements SuiteRunProcessingRep
     return held.map((projection) => projection.data).filter((run) => isOpenSuiteRun(run));
   }
 
+  async findOpenRunsOfSet({
+    tenantId,
+    scenarioSetId,
+    startedAfterMs,
+  }: {
+    tenantId: string;
+    scenarioSetId: string;
+    startedAfterMs: number;
+  }): Promise<SuiteRunStateData[]> {
+    const open = await this.findOpenRuns({ tenantId });
+    return open.filter(
+      (run) =>
+        run.ScenarioSetId === scenarioSetId && (run.StartedAt ?? run.CreatedAt) >= startedAfterMs,
+    );
+  }
+
   async findRunsOfBatches({
     tenantId,
     batchRunIds,

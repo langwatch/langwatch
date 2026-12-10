@@ -19,6 +19,7 @@ import {
   RedTeamReportWriterService,
   type RedTeamReportRecord,
 } from "../features/red-team/services/red-team-report-writer.service.ts";
+import type { ScenarioBatchStopReader } from "../repositories/scenario-batch-stop.repository.ts";
 import { redTeamRunEnvironment } from "../rules/red-team-job.rules.ts";
 import { isCustomerActionablePrefetchFailure } from "../rules/scenario-prefetch-failure.rules.ts";
 import {
@@ -33,6 +34,9 @@ import type {
 
 const logger = createLogger("langwatch:scenarios:processor");
 
+/** What a run of a stopped batch closes with when the worker picks it up and never starts it. */
+export const BATCH_STOPPED_RUN_ERROR = "The suite run was stopped before this run started.";
+
 export class ScenarioProcessorService implements ScenarioExecutionRunner {
   static create(options: {
     execution: ScenarioExecutionService;
@@ -40,6 +44,7 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     cancellations: CancellationSubscriber;
     childProcesses: ScenarioChildBootstrap;
     metrics: ScenarioProcessorServiceMetrics;
+    batchStops: ScenarioBatchStopReader;
   }): ScenarioProcessorService {
     return new ScenarioProcessorService(options);
   }
@@ -51,6 +56,11 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
       cancellations: CancellationSubscriber;
       childProcesses: ScenarioChildBootstrap;
       metrics: ScenarioProcessorServiceMetrics;
+      /**
+       * Read before the child starts and again before it runs: a stop that read the batch before
+       * this run showed never broadcast a cancel for it, so the mark is all that reaches it.
+       */
+      batchStops: ScenarioBatchStopReader;
     },
   ) {}
 
@@ -224,6 +234,13 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     this.options.metrics.started();
     jobLogger.info("Processing scenario job");
 
+    if (await this.wasBatchStopped(jobData)) {
+      jobLogger.info("Batch run was stopped; closing the run as cancelled without starting it");
+      await this.handleCancelled(jobData, BATCH_STOPPED_RUN_ERROR);
+
+      return;
+    }
+
     const prepared = await this.prepareRun({ jobData, jobLogger });
     if (!prepared) {
       return;
@@ -315,6 +332,13 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     if (this.options.pool.wasCancelled(jobData.scenarioRunId)) {
       await this.releaseChild({ childSession, scenarioRunId: jobData.scenarioRunId });
       await this.handleCancelled(jobData, "Cancelled before execution started");
+
+      return null;
+    }
+
+    if (await this.wasBatchStopped(jobData)) {
+      await this.releaseChild({ childSession, scenarioRunId: jobData.scenarioRunId });
+      await this.handleCancelled(jobData, BATCH_STOPPED_RUN_ERROR);
 
       return null;
     }
@@ -476,6 +500,13 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
       }
     }
     if (redTeamReport.outcome === "break_not_recorded") throw redTeamReport.error;
+  }
+
+  private wasBatchStopped(jobData: ExecutionJobData): Promise<boolean> {
+    return this.options.batchStops.isStopped({
+      projectId: jobData.projectId,
+      batchRunId: jobData.batchRunId,
+    });
   }
 
   private async handleCancelled(

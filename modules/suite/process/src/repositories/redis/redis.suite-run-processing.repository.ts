@@ -76,6 +76,18 @@ export class RedisSuiteRunProcessingRepository implements SuiteRunProcessingRepo
   }
 
   /** Reads ClickHouse directly, as `findOpenRuns` does. */
+  findOpenRunsOfSet(input: {
+    tenantId: string;
+    scenarioSetId: string;
+    startedAfterMs: number;
+  }): Promise<SuiteRunStateData[]> {
+    return ClickHouseSuiteRunRepository.create({
+      clickhouse: this.options.clickhouse,
+      defaultRetentionDays: () => 0,
+    }).findOpenRunsOfSet(input);
+  }
+
+  /** Reads ClickHouse directly, as `findOpenRuns` does. */
   findRunsOfBatches(input: {
     tenantId: string;
     batchRunIds: readonly string[];

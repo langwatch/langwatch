@@ -28,6 +28,7 @@ import {
   scenarioTestConfig,
 } from "../../__tests__/support/scenario-app-setup.fixture.ts";
 import { MemoryScenarioChannels } from "../../channels/memory/memory.scenario.channels.ts";
+import { SimulationCommandDispatcherService } from "../../features/simulation/services/simulation-command-dispatcher.service.ts";
 import { MemoryScenarioRepositories } from "../../repositories/memory/memory.scenario.repositories.ts";
 import { ScenarioModule } from "../scenario.app.ts";
 
@@ -420,6 +421,43 @@ describe("ScenarioModule when a batch run is stopped", () => {
         }),
       ).rejects.toBeInstanceOf(ScenarioBatchStoppedError);
       expect(runCap).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a stop that lands while the run is being queued", () => {
+    /** @scenario "A run queued just as its suite run is stopped is cancelled once it is queued" */
+    it("queues the run, then cancels it, without failing the queueing", async () => {
+      const { app, repositories } = await organizationAtTheScenarioCap();
+      const isStopped = vi
+        .spyOn(repositories.batchStops, "isStopped")
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(true);
+      vi.spyOn(SimulationCommandDispatcherService.prototype, "queueRun").mockResolvedValue();
+      const cancelJob = vi.spyOn(app, "cancelJob").mockResolvedValue({ cancelled: true });
+
+      await expect(
+        app.queueSimulationRun({
+          projectId: "project-1",
+          scenarioId: "scenario-0",
+          scenarioRunId: "scenariorun-4",
+          batchRunId: "batch-2",
+          setId: "set-1",
+          name: "Scenario 0",
+          target: { type: "http", referenceId: "agent-1" },
+          parameters: {},
+          secretParameters: {},
+          note: undefined,
+          scenarioVersion: undefined,
+        }),
+      ).resolves.toBeUndefined();
+      expect(isStopped).toHaveBeenCalledTimes(2);
+      expect(cancelJob).toHaveBeenCalledWith({
+        projectId: "project-1",
+        scenarioSetId: "set-1",
+        batchRunId: "batch-2",
+        scenarioRunId: "scenariorun-4",
+        scenarioId: "scenario-0",
+      });
     });
   });
 });

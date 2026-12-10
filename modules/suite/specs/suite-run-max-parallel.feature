@@ -105,12 +105,27 @@ Feature: A suite run that caps how many runs are in flight at once
     And the suite run closes it as cancelled, so it counts and its slot frees
 
   @unit
+  Scenario: A run queued just as its suite run is stopped is cancelled once it is queued
+    Given a run passes the stop check and is being queued
+    When Stop all lands before the queueing finishes
+    Then the run is queued and then cancelled
+    And the queueing itself does not fail
+
+  @unit
+  Scenario: A run of a stopped batch that no cancel reached is never started
+    Given Stop all read the batch before a just-queued run showed in it
+    When a worker picks that run up
+    Then it reads the batch's stop mark before starting the run
+    And it closes the run as cancelled without starting its child
+
+  @unit
   Scenario: A capped suite run lists the runs it has not queued yet
     Given a suite run with a max of 1 over 4 runs
     When it starts
     Then it lists all 4 runs as held back
     And a run leaves the list once it starts
     And a finished suite run has no run left waiting
+    And the run view reads only that plan's open suite runs from the last week, not the project's whole history
 
   @unit
   Scenario: A stopped capped suite run keeps listing the runs it never queued
@@ -201,3 +216,11 @@ Feature: A suite run that caps how many runs are in flight at once
     When the run's summary is shown
     Then the pass rate is 50%, over the judged runs only
     And it says 2 were cancelled
+
+  @unit
+  Scenario: An uncapped suite run stopped before it queues still finishes
+    Given a suite run with no max parallel runs
+    And Stop all lands after the suite run starts but before its runs are queued
+    When the scenario owner refuses each run because its batch is stopped
+    Then each run closes as cancelled, never queued
+    And the suite run reaches its total and finishes
