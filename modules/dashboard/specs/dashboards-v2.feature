@@ -1078,6 +1078,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And outside the owning project the header reads "<organization> · owned by <project>"
     And on a From LangWatch board, a member with analytics:create but not analytics:update is
       offered no "Use this template" and no widget picker, even when the address asks for one
+    And on the project's templates page, that member is offered no "Add to this project" on any card
     # When the reader cannot read the owner, it will read "<organization> · owned by another
     # project" (dashboards-organization-area.feature).
 
