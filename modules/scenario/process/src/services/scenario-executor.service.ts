@@ -24,6 +24,7 @@ import { ScenarioExecutionPrefetcherService } from "../features/prefetch/service
 import { ScenarioVoiceTargetService } from "../features/voice/services/scenario-voice-target.service.ts";
 import type { VoiceNonceRegistryService } from "../features/voice/services/voice-nonce-registry.service.ts";
 import type { VoicePublicUrl } from "../features/voice/services/voice-public-url.service.ts";
+import type { ScenarioBatchStopReader } from "../repositories/scenario-batch-stop.repository.ts";
 import type { ScenarioRunSecretSeal } from "../repositories/scenario.repository.ts";
 import type { ScenarioExecutionPoolService } from "./scenario-execution-pool.service.ts";
 import { ScenarioExecutionService } from "./scenario-execution.service.ts";
@@ -67,6 +68,8 @@ type ScenarioExecutorInput = Readonly<{
   runSecretSeal: ScenarioRunSecretSeal;
   cancellations: CancellationPublisher;
   cancellationSubscriptions: CancellationSubscriber;
+  /** Read-only: the worker reads a batch's stop mark, it never writes one. */
+  batchStops: ScenarioBatchStopReader;
   config: ScenarioServerConfig;
   host: ScenarioExecutorHost;
   /** The module's one availability check, asked before a run on LangWatch Judge (preview). */
@@ -162,6 +165,7 @@ export class ScenarioExecutorService {
       cancellations: this.input.cancellationSubscriptions,
       childProcesses: this.#childProcesses(pool),
       metrics: ScenarioProcessorMetricsService.create(),
+      batchStops: this.input.batchStops,
     });
   }
 

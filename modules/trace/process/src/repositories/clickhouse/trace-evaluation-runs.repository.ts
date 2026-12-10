@@ -62,6 +62,13 @@ const ATTEMPT_COLUMNS = {
   NextAttemptAt: "CAST(NULL AS Nullable(DateTime64(3)))",
 } as const;
 
+/**
+ * Why a run happened (goose 00141), NULL until the tenant's target has it. Trace views leave out
+ * `audit` runs, a stronger model re-judging a sample: only the review checks read those.
+ */
+const ORIGIN_COLUMN = { Origin: "CAST(NULL AS Nullable(String))" } as const;
+const NOT_AUDIT = "ifNull(Origin, '') != 'audit'";
+
 /** The attempt moments in epoch ms, read off the attempt columns' aliases. */
 const ATTEMPT_MOMENTS = [
   "toUnixTimestamp64Milli(LastAttemptAt) AS LastAttemptAtMs",
@@ -294,15 +301,20 @@ export class ClickHouseTraceEvaluationRunsRepository extends TraceEvaluationRuns
     if (input.traceIds.length === 0) return [];
     try {
       const client = this.clickhouse.as(input.authorization, { reads: "traces" });
+      const origin = await this.columnsOf({
+        authorization: input.authorization,
+        columns: ORIGIN_COLUMN,
+      });
       // ID_BOUND_SKIP: evaluation's index, registered by evaluation; moves there with trace-review.
       const result = await client.query({
         query: `
           SELECT TenantId, EvaluationId, EvaluatorId, EvaluatorType, EvaluatorName,
-            TraceId, IsGuardrail, Status, Score, Passed, Label
+            TraceId, IsGuardrail, Status, Score, Passed, Label, ${origin}
           FROM ${EVALUATION_RUNS_TABLE}
           WHERE ${tenantScope("ScheduledAt")}
             AND ScheduledAt >= fromUnixTimestamp64Milli({since:Int64})
             AND TraceId IN ({traceIds:Array(String)})
+            AND ${NOT_AUDIT}
             AND (TenantId, EvaluationId, UpdatedAt) IN (
               SELECT TenantId, EvaluationId, max(UpdatedAt)
               FROM ${EVALUATION_RUNS_TABLE}
@@ -400,13 +412,24 @@ export class ClickHouseTraceEvaluationRunsRepository extends TraceEvaluationRuns
   }: {
     authorization: Authorization;
   }): Promise<string> {
+    return this.columnsOf({ authorization, alias: RUNS, columns: ATTEMPT_COLUMNS });
+  }
+
+  /** The late columns the proof's own target answers, the missing ones as their defaults. */
+  private async columnsOf({
+    authorization,
+    alias,
+    columns,
+  }: {
+    authorization: Authorization;
+    alias?: string;
+    columns: Readonly<Record<string, string>>;
+  }): Promise<string> {
+    const input = { table: EVALUATION_RUNS_TABLE, alias, columns };
     const client = await this.resolveClient(
       ownProjectIdOf({ authorization, reads: "traces" }),
     ).catch(() => undefined);
-    if (!client) {
-      return ClickHouseColumns.named({ alias: RUNS, columns: ATTEMPT_COLUMNS });
-    }
-    return this.attemptColumns({ client });
+    return (await client?.select?.(input)) ?? ClickHouseColumns.named(input);
   }
 
   private async ownTenant(tenantId: string) {

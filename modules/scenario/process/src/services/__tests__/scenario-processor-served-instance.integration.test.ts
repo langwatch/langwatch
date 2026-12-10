@@ -115,6 +115,7 @@ function buildProcessor() {
       }),
     }),
     metrics: new SilentMetrics(),
+    batchStops: { isStopped: async () => false },
   });
 
   pool.connect(processor);

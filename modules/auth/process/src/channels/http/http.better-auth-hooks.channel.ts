@@ -20,8 +20,10 @@ import { createLogger } from "@langwatch/observability";
 import {
   type OrganizationApi,
   type OrganizationUserRole,
+  type SignUpCardDoor,
   type SignUpProviderFacts,
   signUpRefusalFor,
+  type SignUpScreeningRequest,
   type SignUpScreeningResult,
   type SignUpRefusalReason,
   type SignUpVerdict,
@@ -36,6 +38,11 @@ import type {
   BetterAuthHooksRepository,
 } from "../../repositories/better-auth-hooks.repository.ts";
 import { assertedAddressOf, linkVerdictFor } from "../../rules/link-evidence.rules.ts";
+import {
+  type BetterAuthSignUpDoor,
+  screeningProviderOf,
+  signUpDoorOfPath,
+} from "../../rules/sign-up-door.rules.ts";
 import type { BetterAuthAnnouncements, BetterAuthFederation } from "../better-auth.channel.ts";
 import type {
   AcceptedCallbackAccount,
@@ -75,12 +82,16 @@ export type LinkProposals = Pick<IdentityLedgerApi, "proposeLink">;
 
 /** Whether the installation admits a new account for an address, and its one screening. */
 export type SignUpPolicy = Readonly<{
-  checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
+  checkSignUp(input: Readonly<{ email: string; door?: SignUpCardDoor }>): Promise<SignUpVerdict>;
 }> &
+  Pick<OrganizationApi, "recordSignUpRefusal"> &
   SignUpScreeningPeer;
 
-/** organization's one screening per sign-up (ADR-223), and the link to the account written. */
-export type SignUpScreeningPeer = Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
+/** organization's one screening per sign-up (ADR-223), and the links to the account written. */
+export type SignUpScreeningPeer = Pick<
+  OrganizationApi,
+  "screenSignUp" | "linkSignUpScreening" | "linkSignUpAccount"
+>;
 
 /**
  * This request's slot: what the provider profile said about the person, and the screening the
@@ -117,13 +128,16 @@ export function createBeforeUserCreateHook({
     NonNullable<NonNullable<BetterAuthOptions["databaseHooks"]>["user"]>["create"]
   >["before"]
 > {
-  return async (user) => {
+  return async (user, context) => {
     if (user.deactivatedAt) {
       logger.warn("Blocked signup: user is deactivated");
       return false;
     }
-    await refuseRestrictedSignUp({ email: user.email, policy, findGoverningConnections });
-    const screening = await policy.screenSignUp(socialScreeningOf({ user, request }));
+    const door = signUpDoorOfPath(
+      context?.path === undefined ? undefined : toConcretePath(context.path, context.params),
+    );
+    await refuseRestrictedSignUp({ email: user.email, door, policy, findGoverningConnections });
+    const screening = await policy.screenSignUp(socialScreeningOf({ user, request, door }));
     request.noteScreening(screening);
     await refuseClosedSignUp({ email: user.email, screening, findGoverningConnections });
     // Org auto-assignment happens in the after-create hook so that we have a
@@ -163,13 +177,21 @@ export async function linkCreatedUserScreening({
   policy,
   user,
   request,
+  context,
 }: {
   policy: SignUpScreeningPeer;
   user: Readonly<{ id: string; email: string; name?: string | null }>;
   request: SignUpRequestScope;
+  /** The Better Auth request that wrote the account, when there was one. */
+  context?: Readonly<{ path?: string; params?: Record<string, string | undefined> }> | null;
 }): Promise<void> {
+  // Screened or not, so erasing the account finds its address's refusal card (ADR-228).
+  await policy.linkSignUpAccount({ userId: user.id, email: user.email });
+  const path =
+    context?.path === undefined ? undefined : toConcretePath(context.path, context.params);
   const result =
-    request.findScreening() ?? (await policy.screenSignUp(socialScreeningOf({ user, request })));
+    request.findScreening() ??
+    (await policy.screenSignUp(socialScreeningOf({ user, request, door: signUpDoorOfPath(path) })));
   if (result.outcome === "screened") {
     await policy.linkSignUpScreening({
       screeningId: result.screening.screeningId,
@@ -181,30 +203,36 @@ export async function linkCreatedUserScreening({
 function socialScreeningOf({
   user,
   request,
+  door,
 }: {
   user: Readonly<{ email: string; name?: string | null }>;
   request: SignUpRequestScope;
-}) {
+  door: BetterAuthSignUpDoor;
+}): SignUpScreeningRequest {
   const facts = request.findProviderFacts();
+  const provider = screeningProviderOf(door);
   return {
     email: user.email,
-    door: "social" as const,
+    door: "social",
     name: user.name ?? null,
     ...(facts ? { providerFacts: facts } : {}),
+    ...(provider === "unnamed" ? {} : { provider }),
   };
 }
 
 /**
  * The one place every way of creating an account passes through, federated sign-in included.
  * An organization's own connection vouches for the address it governs, but never past an inbox
- * an account already holds (ADR-221).
+ * an account already holds (ADR-221). Asked with no door, so only a standing refusal is carded.
  */
 async function refuseRestrictedSignUp({
   email,
+  door,
   policy,
   findGoverningConnections,
 }: {
   email: string;
+  door: BetterAuthSignUpDoor;
   policy: SignUpPolicy;
   findGoverningConnections: FindGoverningConnections;
 }): Promise<void> {
@@ -213,6 +241,7 @@ async function refuseRestrictedSignUp({
   const vouched =
     !RULE_REFUSALS.has(verdict.reason) && (await findGoverningConnections({ email })).length > 0;
   if (vouched) return;
+  await policy.recordSignUpRefusal({ email, door, verdict });
 
   logger.warn({ reason: verdict.reason }, refusalLogLine({ reason: verdict.reason }));
   // Thrown rather than returned false, so Better Auth carries the code to the
@@ -225,13 +254,14 @@ function refusalLogLine({ reason }: { reason: SignUpRefusalReason }): string {
   if (reason === "disposable_email") {
     return "Refused sign-up: the address is on a disposable email domain";
   }
+  if (reason === "banned_domain") return "Refused sign-up: the address is on a banned domain";
   if (reason === "inbox_taken") return "Refused sign-up: an account already holds the inbox";
   return "Refused sign-up: the installation restricts it";
 }
 
 /**
- * Success-side announcements once the membership landed: the log line, the
- * Slack signup event (fire-and-forget), and the nurturing calls.
+ * Success-side announcements once the membership landed: the log line and auth's `sso_auto_added`
+ * fact, which nurturing and organization's sign-up card react to (ADR-228, ADR-179).
  */
 const announceSsoAutoJoin = ({
   announcements,
@@ -250,14 +280,6 @@ const announceSsoAutoJoin = ({
     { userId: user.id, organizationId: org.id, inviteId },
     inviteId ? "Applied pending invite on SSO signup" : "Auto-added new user to SSO organization",
   );
-
-  announcements.announceSignup({
-    userId: user.id,
-    userName: user.name,
-    userEmail: user.email,
-    organizationId: org.id,
-    organizationName: org.name,
-  });
 
   announcements.ssoAutoAddNurturing({
     userId: user.id,

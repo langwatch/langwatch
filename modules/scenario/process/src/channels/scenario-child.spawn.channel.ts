@@ -123,8 +123,8 @@ function resolveProductionSpawn(packageRoot: string): SpawnConfig {
 }
 
 /**
- * One node process with the tsx loader, never `pnpm exec tsx`: pnpm is itself a node process,
- * which takes the worker's IPC channel and hands none on, so a voice or judge child had no IPC.
+ * One node process with the tsx loader, never `pnpm exec tsx`: pnpm took the worker's IPC
+ * channel and handed none on, and a stop's SIGTERM ended pnpm but left the run's own process going.
  */
 function resolveDevelopmentSpawn(sourcePath: string): SpawnConfig {
   return {

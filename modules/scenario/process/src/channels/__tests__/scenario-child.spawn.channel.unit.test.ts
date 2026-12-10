@@ -188,13 +188,15 @@ describe("ScenarioChildSpawn.resolve", () => {
       // never silently runs the previously built code.
       givenMtimes({ bundleMtimeMs: 1000, sourceMtimeMs: 2000 });
 
-      expect(ScenarioChildSpawn.create().resolve(spawnOptions("development")).args).toContain(
+      expect(ScenarioChildSpawn.create().resolve(spawnOptions("development")).args).toEqual([
+        "--import",
         "tsx",
-      );
+        SOURCE_PATH,
+      ]);
     });
 
     /** @scenario 'Processor spawns child process using tsx in development' */
-    it("invokes node with the tsx loader on the TypeScript source file", () => {
+    it("invokes node itself with the tsx loader on the TypeScript source, keeping IPC and stop signals", () => {
       givenMtimes({ sourceMtimeMs: 1000 });
       const result = ScenarioChildSpawn.create().resolve(spawnOptions("development"));
 

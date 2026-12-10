@@ -82,6 +82,8 @@ export type RunDialogSubmitInput = {
   /** The scenarios that scope holds right now. */
   scopedScenarioIds: string[];
   repeatCount: number;
+  /** The most runs in flight at once, null for no limit; saved on the plan. */
+  maxParallel: number | null;
   simulatorModel: string | null;
   judgeModel: string | null;
   /** The judge's trace wait in milliseconds; null leaves it to the scenario or project. */

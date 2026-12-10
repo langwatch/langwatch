@@ -26,7 +26,6 @@ const log = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), de
 vi.mock("@langwatch/observability", () => ({ createLogger: () => log }));
 
 import { SsoConnectionReadRepository } from "../../../sso-connection/repositories/sso-connection.repository.ts";
-import type { SsoArrivalSignupAnnouncement } from "../../rules/sso-arrival-contract.rules.ts";
 import { SsoArrivalService } from "../sso-arrival.service.ts";
 
 /** Only the one read an arrival makes; the other two are never reached here. */
@@ -177,8 +176,8 @@ function serviceOver({
         : { applied: false },
     );
   const findOrganization = vi.fn().mockResolvedValue(ORG);
+  const recordJoined = vi.fn<() => Promise<void>>().mockResolvedValue();
   const joinedAutomatically = vi.fn<() => Promise<void>>().mockResolvedValue();
-  const announceSignup = vi.fn<SsoArrivalSignupAnnouncement["announceJoin"]>().mockResolvedValue();
   const startNurturing = vi.fn();
   const adopt = vi.fn<() => Promise<void>>().mockResolvedValue();
   /** At each retirement: the sessions still live, and how much the arrival had done before. */
@@ -228,9 +227,9 @@ function serviceOver({
         applyPendingInvite,
         findOrganization,
       },
+      joins: { recordJoined },
       joinRequests: { requestFromSsoArrival, recordSsoArrival },
       notifications: { joinedAutomatically, startNurturing },
-      signups: { announceJoin: announceSignup },
       adoption: { adopt },
       addresses: users.users,
       waysIn: { retireWaysIn, verifyProvedAddress },
@@ -248,8 +247,8 @@ function serviceOver({
     applyPendingInvite,
     attachBindings,
     joinedAutomatically,
-    announceSignup,
     startNurturing,
+    recordJoined,
     createMembership,
     readPendingAdmission,
     completeAdmission,
@@ -516,17 +515,10 @@ describe("given a domain-matched organization to join", () => {
     expect(parts.createMembership).not.toHaveBeenCalled();
     expect(parts.attachBindings).not.toHaveBeenCalled();
     expect(parts.joinedAutomatically).not.toHaveBeenCalled();
-    expect(parts.announceSignup).toHaveBeenCalledWith({
-      userId: USER.id,
-      userName: USER.name,
-      userEmail: USER.email,
-      organizationId: ORG.id,
-      organizationName: ORG.name,
-    });
+    expect(parts.startNurturing).toHaveBeenCalledTimes(1);
   });
 
-  /** @scenario "Joining through a domain or an SSO connection is announced too" */
-  it("makes them a MEMBER, grants the organization scope and announces it", async () => {
+  it("makes them a MEMBER, grants the organization scope and starts their nurturing", async () => {
     const parts = serviceOver({ row: connection() });
 
     await parts.service.joinOrganization({
@@ -536,13 +528,7 @@ describe("given a domain-matched organization to join", () => {
       connectionId: CONNECTION_ID,
     });
 
-    expect(parts.announceSignup).toHaveBeenCalledWith({
-      userId: USER.id,
-      userName: USER.name,
-      userEmail: USER.email,
-      organizationId: ORG.id,
-      organizationName: ORG.name,
-    });
+    expect(parts.startNurturing).toHaveBeenCalledTimes(1);
 
     expect(parts.createMembership).toHaveBeenCalledWith({
       userId: USER.id,
@@ -556,21 +542,6 @@ describe("given a domain-matched organization to join", () => {
       organizationId: ORG.id,
       organizationName: ORG.name,
     });
-  });
-
-  it("still admits them when the sign-up announcement cannot be posted", async () => {
-    const parts = serviceOver({ row: connection() });
-    parts.announceSignup.mockRejectedValue(new Error("slack down"));
-
-    await expect(
-      parts.service.joinOrganization({
-        user: USER,
-        org: ORG,
-        domain: "acme.com",
-        connectionId: CONNECTION_ID,
-      }),
-    ).resolves.toBeUndefined();
-    expect(parts.createMembership).toHaveBeenCalledTimes(1);
   });
 
   it("re-asserts the grant when a concurrent callback already wrote the row", async () => {
@@ -594,13 +565,13 @@ describe("given a domain-matched organization to join", () => {
     expect(parts.attachBindings).toHaveBeenCalledWith(
       expect.objectContaining({ organizationId: ORG.id, onDuplicate: "skip" }),
     );
-    expect(parts.announceSignup).toHaveBeenCalledOnce();
+    expect(parts.startNurturing).toHaveBeenCalledOnce();
   });
 });
 
 describe("given an organization whose joiner seat is Developer (ADR-171)", () => {
   /** @scenario The joiner seat setting lands SSO joiners as Developers */
-  it("tells the admins and announces the signup without attaching any grant", async () => {
+  it("tells the admins and starts their nurturing without attaching any grant", async () => {
     const parts = serviceOver({ row: connection(), joinerSeat: "DEVELOPER" });
 
     await parts.service.joinOrganization({
@@ -615,13 +586,6 @@ describe("given an organization whose joiner seat is Developer (ADR-171)", () =>
       organizationId: ORG.id,
       requesterUserId: USER.id,
       domain: "acme.com",
-    });
-    expect(parts.announceSignup).toHaveBeenCalledWith({
-      userId: USER.id,
-      userName: USER.name,
-      userEmail: USER.email,
-      organizationId: ORG.id,
-      organizationName: ORG.name,
     });
     expect(parts.startNurturing).toHaveBeenCalledTimes(1);
   });
@@ -668,7 +632,7 @@ describe("given an organization whose joiner seat is Developer (ADR-171)", () =>
 
     expect(parts.attachBindings).not.toHaveBeenCalled();
     expect(parts.joinedAutomatically).not.toHaveBeenCalled();
-    expect(parts.announceSignup).not.toHaveBeenCalled();
+    expect(parts.startNurturing).not.toHaveBeenCalled();
   });
 
   it("still resumes a Full member's pending grant when their row was already there", async () => {
@@ -712,7 +676,7 @@ describe("given an organization whose joiner seat is Developer (ADR-171)", () =>
     });
 
     expect(parts.joinedAutomatically).not.toHaveBeenCalled();
-    expect(parts.announceSignup).not.toHaveBeenCalled();
+    expect(parts.startNurturing).not.toHaveBeenCalled();
     expect(parts.attachBindings).not.toHaveBeenCalled();
   });
 });
@@ -991,6 +955,7 @@ describe("given a process that composed nowhere for a join request to be raised"
         applyPendingInvite: vi.fn(),
         findOrganization: vi.fn(),
       },
+      joins: { recordJoined: vi.fn() },
       adoption: { adopt },
       addresses: usersHoldingTheArrival().users,
       waysIn: {
@@ -1658,5 +1623,69 @@ describe("given a person who changed their address to another on the connection'
 
       expect((await users.users.findById({ id: account.id }))?.emailVerified).toBe(true);
     });
+  });
+});
+
+describe("the join fact the person's sign-up card is drawn from (ADR-228, ADR-179)", () => {
+  // Ids only: the address stays out of the event log, organization reads it itself.
+  const SSO_JOIN = { userId: USER.id, organizationId: ORG.id };
+
+  /** @scenario "A join through SSO is a line on the person's card" */
+  it("records a new automatic join as one fact", async () => {
+    const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+
+    await admit(parts);
+
+    expect(parts.recordJoined).toHaveBeenCalledExactlyOnceWith(SSO_JOIN);
+  });
+
+  /** @scenario "A join through SSO is a line on the person's card" */
+  it("finishes the sign-in within a bounded time when the join fact never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+      parts.recordJoined.mockReturnValue(new Promise<void>(() => {}));
+
+      let done = false;
+      void admit(parts).then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("records a join through a waiting invitation as one fact", async () => {
+    const parts = serviceOver({
+      row: connection({ arrivalPolicy: "admit" }),
+      pendingInvite: { inviteId: "inv_1" },
+    });
+
+    await admit(parts);
+
+    expect(parts.recordJoined).toHaveBeenCalledExactlyOnceWith(SSO_JOIN);
+  });
+
+  /** @scenario "A join through SSO is a line on the person's card" */
+  it("records nothing for a sign-in that already had the membership", async () => {
+    const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), member: true });
+
+    await admit(parts);
+
+    expect(parts.recordJoined).not.toHaveBeenCalled();
+  });
+
+  it("still admits them when the fact cannot be recorded, and says so at error", async () => {
+    const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+    parts.recordJoined.mockRejectedValueOnce(new Error("command queue down"));
+
+    await admit(parts);
+
+    expect(parts.attachBindings).toHaveBeenCalledTimes(1);
+    expect(parts.adopt).toHaveBeenCalledWith({ userId: USER.id });
+    expect(log.error).toHaveBeenCalledOnce();
   });
 });
