@@ -98,6 +98,38 @@ describe("given content that only looks like a tool turn", () => {
   });
 });
 
+describe("given a tool turn printed inside a message's text", () => {
+  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  it.each([
+    [
+      "a LangChain ToolMessage",
+      `content='balance is ${SECRET}' name='lookup' tool_call_id='call_1'`,
+    ],
+    [
+      "a LangChain AIMessage",
+      `content='' additional_kwargs={'tool_calls': [{'id': 'call_1'}]} tool_calls=[{'name': 'lookup', 'args': {'acct': '${SECRET}'}}]`,
+    ],
+    [
+      "prefixed JSON",
+      `Messages: [{"role":"tool","tool_call_id":"c1","content":"secret ${SECRET}"}]`,
+    ],
+    [
+      "an SSE body opening with an id line",
+      `id: 1\ndata: {"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"${SECRET}"}}]}}]}\n\n`,
+    ],
+    [
+      "an SSE body opening with a comment line",
+      `: ping\ndata: {"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"${SECRET}"}}]}}]}\n\n`,
+    ],
+    [
+      "an SSE body opening with an id line, naming the tool turn only by its type",
+      `id: 7\ndata: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"${SECRET}`,
+    ],
+  ])("hides %s", (_shape, text) => {
+    expect(JSON.stringify(hide([{ role: "assistant", content: text }]))).not.toContain(SECRET);
+  });
+});
+
 describe("given prose that quotes a tool keyword", () => {
   /** @scenario "Visible tool calls are left as captured" */
   it.each([

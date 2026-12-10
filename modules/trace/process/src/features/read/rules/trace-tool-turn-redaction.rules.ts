@@ -35,16 +35,29 @@ const TOOL_PART_TYPE = /(^|[_-])(tools?|function|mcp)([_-]|$)|_call(_output)?$|i
 const CAMEL_TOOL_PART_TYPE = /^(tool|function)(Call|Result|Use|Response)/;
 
 /**
- * Text that names a tool turn in a serialisation we cannot parse (truncated JSON, a Python repr,
- * an SSE body). Only checked on strings {@link mayBeSerialised} accepts, never on prose.
+ * Text that can only be a printed tool turn (a role, an id or a call list in key form): hidden
+ * wherever it appears, prose included, so a prefixed dump or a LangChain repr cannot slip by.
+ */
+const STRONG_TOOL_TURN_MARKER = new RegExp(
+  [
+    String.raw`['"]role['"]\s*:\s*['"]([\w-]*tool[\w-]*|function|ipython|observation)['"]`,
+    String.raw`['"]tool_call_id['"]\s*:|\btool_call_id\s*=`,
+    String.raw`['"]tool_calls['"]\s*:`,
+  ].join("|"),
+  "i",
+);
+
+/**
+ * Spellings prose may quote ("tool_use", "call_id"): they mark a tool turn only in a string that
+ * looks serialised ({@link mayBeSerialised}) but cannot be parsed.
  */
 const TOOL_TURN_MARKER = new RegExp(
   [
-    String.raw`['"]role['"]\s*:\s*['"]([\w-]*tool[\w-]*|function|ipython|observation)['"]`,
+    STRONG_TOOL_TURN_MARKER.source,
     String.raw`['"](tool_?calls?|tool_?results?|tool_?uses?|tool-call|tool-result|tool_?invocations?)['"]\s*:`,
-    String.raw`['"](function_?calls?|function_?responses?|tool_call_id|tool_use_id|toolCallId|call_id)['"]\s*:`,
+    String.raw`['"](function_?calls?|function_?responses?|tool_use_id|toolCallId|call_id)['"]\s*:`,
     String.raw`['"](tool_use|server_tool_use|tool_result|tool-call|tool-result|function_call|function_call_output|mcp_call|input_json_delta)['"]`,
-    String.raw`\b(ToolMessage|ToolMessageChunk|FunctionMessage)\(|\btool_call_id\s*=`,
+    String.raw`\b(ToolMessage|ToolMessageChunk|FunctionMessage)\(`,
   ].join("|"),
   "i",
 );
@@ -166,8 +179,8 @@ function hideToolFields(record: JsonRecord, placeholder: string): JsonRecord {
   );
 }
 
-/** An SSE body: the provider streams a tool call as `data:` / `event:` lines. */
-const SSE_BODY = /^(data|event):/;
+/** An SSE body: any field line (`data:`, `event:`, `id:`, `retry:`) or a `:` comment first. */
+const SSE_BODY = /^(data|event|id|retry):|^:/;
 
 /**
  * Whether a string may hold a serialised structure (JSON, a Python repr, an SSE body). Anything
@@ -208,7 +221,7 @@ function parseSerialised(value: string): unknown {
  * string we cannot parse that still names a tool turn is hidden whole: fail-closed.
  */
 function hideToolTurnsInString(value: string, placeholder: string, depth: number): string {
-  if (!mayBeSerialised(value)) return value;
+  if (!mayBeSerialised(value)) return STRONG_TOOL_TURN_MARKER.test(value) ? placeholder : value;
   const parsed = parseSerialised(value);
   if (typeof parsed === "string" && parsed !== value) {
     const inner = hideToolTurnsInString(parsed, placeholder, depth + 1);
