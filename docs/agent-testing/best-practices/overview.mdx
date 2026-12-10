@@ -24,7 +24,9 @@ The practices are the same on every path. What changes is where the scenario, th
 | Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python) | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
-Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process. On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
+Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process.
+
+On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
 
 <Note>
   The code path needs the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2, with vitest 4.1 or later. The hybrid path needs the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python). Until those releases ship, only the app path runs on published versions.

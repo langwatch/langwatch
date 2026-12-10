@@ -26,7 +26,7 @@ export type AgentParameterValue =
   | string
   | number
   | boolean
-  | { [key: string]: AgentJsonValue }
+  | Record<string, AgentJsonValue>
   | AgentJsonValue[];
 
 /** A JSON Schema object as the SDK sends it in `register`. */

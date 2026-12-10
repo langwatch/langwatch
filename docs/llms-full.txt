@@ -390,7 +390,9 @@ The practices are the same on every path. What changes is where the scenario, th
 | Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python) | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
-Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process. On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
+Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process.
+
+On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
 
 <Note>
   The code path needs the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2, with vitest 4.1 or later. The hybrid path needs the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python). Until those releases ship, only the app path runs on published versions.
@@ -3548,7 +3550,9 @@ Open the scenario and click **Parameters**, next to **Labels** at the bottom of 
 - **Default value** applies when the run does not set the value. `42` is a number, `true` is a boolean, and everything else is text. Quote a value to force text: `"007"`. A default can also be a JSON object or list, such as test data for [setup](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data): see below.
 - **Secret** makes the value a credential. See [Secret parameters](#secret-parameters).
 
-The scenario editor in **Agent Testing** also lists the parameters as rows: choose **Add parameters**, under **Customize scenario**. **+ Parameter** adds a name and a default. In a row with no type, text that starts with `{` or `[` is read as JSON and saved as an object or list, shown on one line; the field grows as you type. Text that is not valid JSON shows "Not valid JSON" on the row and the scenario cannot be saved until it is fixed. To keep such text as text, quote it: `"{ not json"` saves as a string. A row typed `string` always keeps text.
+The scenario editor in **Agent Testing** also lists the parameters as rows: choose **Add parameters**, under **Customize scenario**. **+ Parameter** adds a name and a default. In a row with no type, text that starts with `{` or `[` is read as JSON and saved as an object or list, shown on one line; the field grows as you type.
+
+Text that is not valid JSON shows "Not valid JSON" on the row and the scenario cannot be saved until it is fixed. To keep such text as text, quote it: `"{ not json"` saves as a string. A row typed `string` always keeps text.
 
 **View as JSON** shows every parameter as one JSON object, to edit or paste, and **View as rows** goes back once the JSON parses. These rows keep the description and the secret flag a parameter already has; set those in the **Parameters** dialog.
 
@@ -4190,7 +4194,7 @@ For example, a refund scenario needs Anna, a gold customer, with a delivered ord
 }
 ```
 
-1. **The scenario holds the test data.** In the scenario editor, choose **Add parameters**, then **+ Parameter**, name it `customer`, and type the JSON as its value. Text that starts with `{` or `[` is read as JSON and saved as an object or list; text that is not valid JSON shows "Not valid JSON" on the row and blocks the save. Quote text that only looks like JSON to keep it as text. **View as JSON** shows every parameter as one object.
+1. **The scenario holds the test data.** In the scenario editor, choose **Add parameters**, then **+ Parameter**, name it `customer`, and type the JSON as its value. Text starting with `{` or `[` saves as an object or list; invalid JSON shows "Not valid JSON" on the row and blocks the save. Quote text that only looks like JSON to keep it as text. **View as JSON** shows every parameter as one object.
 2. **The API sets the same values.** `POST /api/v1/scenarios` and `PATCH /api/v1/scenarios/{id}` take each object or list as a parameter's `defaultValue`. A run can override one through the `parameters` of the run REST body, which replaces that parameter's whole value. A different world, such as a customer with no orders, is a different scenario.
 3. **Setup fills in the rest and creates the records.** It reads `input["params"]`, adds your own defaults for the fields the scenario left out, generates what must be unique, such as an email, creates the customer, then the order for that customer, and returns `{"state": ...}` with the real ids.
 4. **Teardown deletes in reverse.** It reads the state, removes the order and then the customer, and can return what it deleted.
@@ -34382,7 +34386,9 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 4. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
 5. Create the agent.
 
-**Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer, and returns both with their real ids as the run's state. If the order fails, it deletes the customer and raises the original error. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
+**Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer, and returns both with their real ids as the run's state.
+
+If the order fails, it deletes the customer and raises the original error. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
 
 ```python
 import json

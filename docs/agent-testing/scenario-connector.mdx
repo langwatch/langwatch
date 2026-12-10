@@ -109,7 +109,7 @@ For example, a refund scenario needs Anna, a gold customer, with a delivered ord
 }
 ```
 
-1. **The scenario holds the test data.** In the scenario editor, choose **Add parameters**, then **+ Parameter**, name it `customer`, and type the JSON as its value. Text that starts with `{` or `[` is read as JSON and saved as an object or list; text that is not valid JSON shows "Not valid JSON" on the row and blocks the save. Quote text that only looks like JSON to keep it as text. **View as JSON** shows every parameter as one object.
+1. **The scenario holds the test data.** In the scenario editor, choose **Add parameters**, then **+ Parameter**, name it `customer`, and type the JSON as its value. Text starting with `{` or `[` saves as an object or list; invalid JSON shows "Not valid JSON" on the row and blocks the save. Quote text that only looks like JSON to keep it as text. **View as JSON** shows every parameter as one object.
 2. **The API sets the same values.** `POST /api/v1/scenarios` and `PATCH /api/v1/scenarios/{id}` take each object or list as a parameter's `defaultValue`. A run can override one through the `parameters` of the run REST body, which replaces that parameter's whole value. A different world, such as a customer with no orders, is a different scenario.
 3. **Setup fills in the rest and creates the records.** It reads `input["params"]`, adds your own defaults for the fields the scenario left out, generates what must be unique, such as an email, creates the customer, then the order for that customer, and returns `{"state": ...}` with the real ids.
 4. **Teardown deletes in reverse.** It reads the state, removes the order and then the customer, and can return what it deleted.

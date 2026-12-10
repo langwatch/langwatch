@@ -54,7 +54,9 @@ Open the scenario and click **Parameters**, next to **Labels** at the bottom of 
 - **Default value** applies when the run does not set the value. `42` is a number, `true` is a boolean, and everything else is text. Quote a value to force text: `"007"`. A default can also be a JSON object or list, such as test data for [setup](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data): see below.
 - **Secret** makes the value a credential. See [Secret parameters](#secret-parameters).
 
-The scenario editor in **Agent Testing** also lists the parameters as rows: choose **Add parameters**, under **Customize scenario**. **+ Parameter** adds a name and a default. In a row with no type, text that starts with `{` or `[` is read as JSON and saved as an object or list, shown on one line; the field grows as you type. Text that is not valid JSON shows "Not valid JSON" on the row and the scenario cannot be saved until it is fixed. To keep such text as text, quote it: `"{ not json"` saves as a string. A row typed `string` always keeps text.
+The scenario editor in **Agent Testing** also lists the parameters as rows: choose **Add parameters**, under **Customize scenario**. **+ Parameter** adds a name and a default. In a row with no type, text that starts with `{` or `[` is read as JSON and saved as an object or list, shown on one line; the field grows as you type.
+
+Text that is not valid JSON shows "Not valid JSON" on the row and the scenario cannot be saved until it is fixed. To keep such text as text, quote it: `"{ not json"` saves as a string. A row typed `string` always keeps text.
 
 **View as JSON** shows every parameter as one JSON object, to edit or paste, and **View as rows** goes back once the JSON parses. These rows keep the description and the secret flag a parameter already has; set those in the **Parameters** dialog.
 
