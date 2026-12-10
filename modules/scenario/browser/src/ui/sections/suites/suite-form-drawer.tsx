@@ -23,7 +23,7 @@ import {
 import { toaster } from "@langwatch/design-system/toaster";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { generate } from "@langwatch/ksuid";
-import { MAX_SUITE_REPEAT_COUNT } from "@langwatch/suite-contract";
+import { MAX_PARALLEL_RUNS, MAX_SUITE_REPEAT_COUNT } from "@langwatch/suite-contract";
 import { ChevronDown, ChevronRight, Play } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { Controller } from "react-hook-form";
@@ -424,6 +424,7 @@ function MaxParallelField({ form, error }: { form: SuiteForm; error: string | un
               size="sm"
               width="80px"
               min={1}
+              max={MAX_PARALLEL_RUNS}
               placeholder="No limit"
               aria-label="Max parallel runs"
               aria-describedby="suite-max-parallel-help"
@@ -433,6 +434,9 @@ function MaxParallelField({ form, error }: { form: SuiteForm; error: string | un
             />
           )}
         />
+        <Text fontSize="xs" color="fg.muted">
+          (max {MAX_PARALLEL_RUNS})
+        </Text>
       </HStack>
       <Text id="suite-max-parallel-help" fontSize="xs" color={error ? "red.fg" : "fg.muted"}>
         {error ??
