@@ -302,6 +302,25 @@ export type SuiteRunResult = {
 
 export type SuiteRunAllResult = SuiteRunResult & { suiteId: string; planSlug: string };
 
+/**
+ * A run a capped suite run holds back until a slot frees: what the run view shows of it.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+const suiteRunHeldBackRunSchemaDefinition = z.object({
+  batchRunId: z.string(),
+  scenarioRunId: z.string(),
+  scenarioId: z.string(),
+  name: z.string().optional(),
+  targetType: z.string(),
+  targetReferenceId: z.string(),
+});
+export interface SuiteRunHeldBackRunSchema extends Named<
+  typeof suiteRunHeldBackRunSchemaDefinition
+> {}
+export const suiteRunHeldBackRunSchema: SuiteRunHeldBackRunSchema =
+  suiteRunHeldBackRunSchemaDefinition;
+export type SuiteRunHeldBackRun = z.infer<typeof suiteRunHeldBackRunSchema>;
+
 /** The durable fold state exposed by the Suite run read model. */
 const suiteRunStateDataSchemaDefinition = z
   .object({
@@ -323,6 +342,8 @@ const suiteRunStateDataSchemaDefinition = z
     FinishedAt: z.number().nullable(),
     PassedCount: z.number(),
     GradedCount: z.number(),
+    /** The runs a capped suite run has not queued yet; absent on rows written before it. */
+    HeldBackRuns: z.array(suiteRunHeldBackRunSchema).optional(),
   })
   .strict();
 export interface SuiteRunStateDataSchema extends Named<typeof suiteRunStateDataSchemaDefinition> {}

@@ -18,6 +18,7 @@ import {
   evaluationsOf,
   isAwaitingEvaluations,
 } from "../../../../model/agent-testing/results/evaluation-summaries.ts";
+import { HELD_BACK_RUN_LABEL, isHeldBackRun } from "../../../../model/suite/held-back-runs.ts";
 import { buildDisplayTitle } from "../../../../model/suite/run-history-transforms.ts";
 import {
   EvaluatorPill,
@@ -189,6 +190,13 @@ function RowEvaluators({ scenarioRun }: { scenarioRun: ScenarioRunData }) {
 
 /** The time and the cost, which only a settled run carries. */
 function RowMetrics({ scenarioRun }: { scenarioRun: ScenarioRunData }) {
+  if (isHeldBackRun(scenarioRun)) {
+    return (
+      <Text textStyle="caption" color="fg.muted">
+        {HELD_BACK_RUN_LABEL}
+      </Text>
+    );
+  }
   // A run that is still going has no duration and no cost to read: the
   // numbers it carries so far are the ones it started with.
   if (!isTerminalStatus(scenarioRun.status)) return null;
@@ -228,13 +236,13 @@ export function RunResultRow({
     targetName: resolveTargetName(scenarioRun),
     iteration: iterationMap.get(scenarioRun.scenarioRunId),
   });
-  const canCancel = !!onCancelRun && isCancellableStatus(scenarioRun.status);
+  // A held-back run has no job to stop and no conversation yet; the suite run's Stop all stops it.
+  const heldBack = isHeldBackRun(scenarioRun);
+  const canCancel = !heldBack && !!onCancelRun && isCancellableStatus(scenarioRun.status);
+  const open = heldBack ? undefined : () => onScenarioRunClick(scenarioRun);
 
   return (
-    <ListTable.Row
-      onActivate={() => onScenarioRunClick(scenarioRun)}
-      data-testid={`run-result-row-${scenarioRun.scenarioRunId}`}
-    >
+    <ListTable.Row onActivate={open} data-testid={`run-result-row-${scenarioRun.scenarioRunId}`}>
       <ListTable.Cell valign="top">
         <Box paddingTop="1px">
           <LastResultLabel status={scenarioRun.status} results={scenarioRun.results ?? undefined} />
@@ -248,10 +256,11 @@ export function RunResultRow({
             minWidth={0}
             maxWidth="full"
             textAlign="left"
-            cursor="pointer"
+            cursor={open ? "pointer" : "default"}
+            disabled={!open}
             onClick={(event) => {
               event.stopPropagation();
-              onScenarioRunClick(scenarioRun);
+              open?.();
             }}
           >
             <Text textStyle="bodySm" fontWeight="medium" color="fg" truncate>
@@ -282,22 +291,24 @@ export function RunResultRow({
       </ListTable.Cell>
 
       <ListTable.ActionCell>
-        <HStack gap={1} justify="flex-end">
-          {canCancel ? (
-            <StopRunButton
+        {heldBack ? null : (
+          <HStack gap={1} justify="flex-end">
+            {canCancel ? (
+              <StopRunButton
+                displayName={displayName}
+                isCancelling={cancellingJobId === scenarioRun.scenarioRunId}
+                onCancel={() => onCancelRun?.(scenarioRun)}
+              />
+            ) : null}
+            <ResultRowActionsMenu
               displayName={displayName}
-              isCancelling={cancellingJobId === scenarioRun.scenarioRunId}
-              onCancel={() => onCancelRun?.(scenarioRun)}
+              onOpenConversation={() => onScenarioRunClick(scenarioRun)}
+              onRerunCase={onRerunCase ? () => onRerunCase(scenarioRun) : undefined}
+              isRerunDisabled={!canRunAgain({ scenarioRun })}
+              onEditCase={onEditCase ? () => onEditCase(scenarioRun) : undefined}
             />
-          ) : null}
-          <ResultRowActionsMenu
-            displayName={displayName}
-            onOpenConversation={() => onScenarioRunClick(scenarioRun)}
-            onRerunCase={onRerunCase ? () => onRerunCase(scenarioRun) : undefined}
-            isRerunDisabled={!canRunAgain({ scenarioRun })}
-            onEditCase={onEditCase ? () => onEditCase(scenarioRun) : undefined}
-          />
-        </HStack>
+          </HStack>
+        )}
       </ListTable.ActionCell>
     </ListTable.Row>
   );

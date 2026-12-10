@@ -4385,6 +4385,8 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       PassRateBps: "inherit",
       PassedCount: "inherit",
       GradedCount: "inherit",
+      // Run-view plumbing (the runs a capped suite run holds back), not an analytics fact.
+      HeldBackRuns: "omit",
       CreatedAt: "inherit",
       UpdatedAt: "inherit",
       StartedAt: "inherit",

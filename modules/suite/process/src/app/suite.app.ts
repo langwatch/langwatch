@@ -50,6 +50,8 @@ import {
   SuiteNotFoundError,
   type SuiteRunParameters,
   type SuiteRunResult,
+  type HeldBackRunsTrpcInput,
+  type SuiteRunHeldBackRun,
   type SuiteRunStateData,
   SuiteScopeNotAllowedError,
   type SuiteServerConfig,
@@ -83,6 +85,7 @@ import {
 import { SuiteTemplateService } from "../features/suite-templates/services/suite-template.service.ts";
 import type { SuiteRepositories } from "../repositories/suite.repositories.ts";
 import { suitePlatformUrl } from "../rules/suite-platform-url.rules.ts";
+import { heldBackRunsOfSet } from "../rules/suite-run-open.rules.ts";
 import { AgentOwnerNamesService } from "../services/agent-owner-names.service.ts";
 import {
   ConnectedTargetService,
@@ -201,6 +204,7 @@ export class SuiteModule implements SuiteApi {
         publicBaseUrl: infrastructure.publicBaseUrl,
       }),
       publicBaseUrl: infrastructure.publicBaseUrl,
+      suiteRuns: repositories.runProcessing,
       pipeline: SuiteModule.buildEventingPipeline({
         suiteRunStateFoldStore: repositories.runProcessing.openRunStateFoldStore({
           defaultRetentionDays,
@@ -313,6 +317,7 @@ export class SuiteModule implements SuiteApi {
         publicBaseUrl: infrastructure.publicBaseUrl,
       }),
       publicBaseUrl: infrastructure.publicBaseUrl,
+      suiteRuns: setup.repositories.runProcessing,
     });
   }
 
@@ -324,6 +329,7 @@ export class SuiteModule implements SuiteApi {
   readonly #connectedTargets: ConnectedTargetService;
   readonly #templates: SuiteTemplateService;
   readonly #cancellation: SuiteRunCancellationService;
+  readonly #suiteRuns: Pick<SuiteRepositories["runProcessing"], "findOpenRuns">;
 
   private constructor(
     dependencies: SuiteAppDependencies & {
@@ -331,11 +337,13 @@ export class SuiteModule implements SuiteApi {
       runItems: SuiteRunItemCommandsService;
       runPlans: RunPlanReadService;
       publicBaseUrl: string | undefined;
+      suiteRuns: Pick<SuiteRepositories["runProcessing"], "findOpenRuns">;
       pipeline?: SuiteRunProcessingPipeline;
     },
   ) {
-    const { publicBaseUrl, pipeline, runItems, runPlans, ...rest } = dependencies;
+    const { publicBaseUrl, pipeline, runItems, runPlans, suiteRuns, ...rest } = dependencies;
     this.#publicBaseUrl = publicBaseUrl;
+    this.#suiteRuns = suiteRuns;
     this.#pipeline = pipeline;
     this.#runItems = runItems;
     this.#runPlans = runPlans;
@@ -384,6 +392,14 @@ export class SuiteModule implements SuiteApi {
 
   cancelRun(input: CancelScenarioBatchInput): Promise<ScenarioCancelBatchRunResult> {
     return this.#cancellation.cancel(input);
+  }
+
+  /** The runs this plan's open capped suite runs hold back until a slot frees. */
+  async getHeldBackRuns(input: HeldBackRunsTrpcInput): Promise<SuiteRunHeldBackRun[]> {
+    return heldBackRunsOfSet({
+      runs: await this.#suiteRuns.findOpenRuns({ tenantId: input.projectId }),
+      scenarioSetId: input.scenarioSetId,
+    });
   }
 
   getRunAttachments(input: {

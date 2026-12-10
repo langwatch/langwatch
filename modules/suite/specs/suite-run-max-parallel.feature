@@ -91,6 +91,29 @@ Feature: A suite run that caps how many runs are in flight at once
     And every run not yet queued closes as cancelled, so the suite run finishes
 
   @unit
+  Scenario: A capped suite run lists the runs it has not queued yet
+    Given a suite run with a max of 1 over 4 runs
+    When it starts
+    Then it lists all 4 runs as held back
+    And a run leaves the list once it starts, or once it closes without starting
+    And a finished suite run holds no run back
+
+  @unit
+  Scenario: A waiting run's Queued row gives way to the run once it reports
+    Given a held-back run and the runs that reported so far
+    When the run view merges them
+    Then each held-back run that has not reported shows as a Queued row, with no time or cost
+    And a held-back run that reported shows as itself, once
+
+  @integration
+  Scenario: The run view lists the runs waiting for a free slot
+    Given a run plan of 4 scenarios run with a max of 1, its first run running
+    When its run is opened
+    Then the 3 waiting scenarios show as Queued rows saying "Waiting for a free slot"
+    And the run counts 0 of 4 judged
+    And a waiting row offers no Stop of its own, since Stop all stops it
+
+  @unit
   Scenario: A run request's max overrides the plan's
     Given a run plan with or without a max parallel runs
     When a run of it asks for its own max

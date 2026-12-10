@@ -33,7 +33,13 @@ import type {
   SuiteRunPlanResult,
   UpdateSuiteCommand,
 } from "./index.ts";
-import type { AppliedSuiteTemplate, ApplySuiteTemplateTrpcInput, SuiteTemplate } from "./suite.ts";
+import type { HeldBackRunsTrpcInput } from "./suite-trpc.schemas.ts";
+import type {
+  AppliedSuiteTemplate,
+  ApplySuiteTemplateTrpcInput,
+  SuiteRunHeldBackRun,
+  SuiteTemplate,
+} from "./suite.ts";
 
 /** Callable capability exposed by the composed Suite application. */
 export interface SuiteApi {
@@ -99,6 +105,8 @@ export interface SuiteApi {
    * capped suite run between two runs stops too.
    */
   cancelRun(input: CancelScenarioBatchInput): Promise<ScenarioCancelBatchRunResult>;
+  /** The runs this plan's open capped suite runs hold back until a slot frees. */
+  getHeldBackRuns(input: HeldBackRunsTrpcInput): Promise<SuiteRunHeldBackRun[]>;
   getOrganizationId(projectId: string): Promise<string>;
   /** A scenario run of a suite set started: sent on `suite_run_processing`. */
   recordSuiteRunItemStarted(input: RecordSuiteRunItemStartedCommandData): Promise<void>;

@@ -216,12 +216,19 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
       PassRateBps: row.PassRateBps == null ? null : Number(row.PassRateBps),
       PassedCount: Number(row.PassedCount ?? 0),
       GradedCount: Number(row.GradedCount ?? 0),
+      HeldBackRuns: ClickHouseSuiteRunRepository.parseHeldBackRuns(row.HeldBackRuns),
       CreatedAt: Number(row.CreatedAt),
       UpdatedAt: Number(row.UpdatedAt),
       LastEventOccurredAt: Number(row.LastEventOccurredAt ?? 0),
       StartedAt: row.StartedAt == null ? null : Number(row.StartedAt),
       FinishedAt: row.FinishedAt == null ? null : Number(row.FinishedAt),
     });
+  }
+
+  /** The held-back runs column, JSON; a row written before it carries the column default. */
+  private static parseHeldBackRuns(value: unknown): SuiteRunStateData["HeldBackRuns"] {
+    if (typeof value !== "string" || value === "") return [];
+    return JSON.parse(value);
   }
 
   /** The latest run row by batch id, bounded by the run id index once ready. */
@@ -235,7 +242,7 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
         t.StartedCount AS StartedCount, t.CompletedCount AS CompletedCount,
         t.FailedCount AS FailedCount, t.Progress AS Progress,
         t.PassRateBps AS PassRateBps, t.PassedCount AS PassedCount,
-        t.GradedCount AS GradedCount,
+        t.GradedCount AS GradedCount, t.HeldBackRuns AS HeldBackRuns,
         toUnixTimestamp64Milli(t.CreatedAt) AS CreatedAt,
         toUnixTimestamp64Milli(t.UpdatedAt) AS UpdatedAt,
         toUnixTimestamp64Milli(t.LastEventOccurredAt) AS LastEventOccurredAt,
@@ -266,6 +273,7 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
         t.CompletedCount AS CompletedCount, t.FailedCount AS FailedCount,
         t.Progress AS Progress, t.PassRateBps AS PassRateBps,
         t.PassedCount AS PassedCount, t.GradedCount AS GradedCount,
+        t.HeldBackRuns AS HeldBackRuns,
         toUnixTimestamp64Milli(t.CreatedAt) AS CreatedAt,
         toUnixTimestamp64Milli(t.UpdatedAt) AS UpdatedAt,
         toUnixTimestamp64Milli(t.LastEventOccurredAt) AS LastEventOccurredAt,
@@ -308,6 +316,7 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
       PassRateBps: data.PassRateBps,
       PassedCount: data.PassedCount,
       GradedCount: data.GradedCount,
+      HeldBackRuns: JSON.stringify(data.HeldBackRuns ?? []),
       CreatedAt: new Date(data.CreatedAt),
       UpdatedAt: new Date(data.UpdatedAt),
       StartedAt: new Date(data.StartedAt ?? data.CreatedAt),

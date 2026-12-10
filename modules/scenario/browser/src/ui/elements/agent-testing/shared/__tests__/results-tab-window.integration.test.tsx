@@ -58,6 +58,7 @@ vi.mock("../../../../../behavior/scenario-api.ts", () => ({
     useUtils: () => ({}),
     suites: {
       cancelRun: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      getHeldBackRuns: { useQuery: () => ({ data: [] }) },
       // Every run of the v2 dialog is queued under a plan name.
       runPlan: {
         useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),

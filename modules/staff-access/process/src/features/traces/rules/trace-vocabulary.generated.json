@@ -6221,6 +6221,7 @@
     "suites.duplicate",
     "suites.getAll",
     "suites.getById",
+    "suites.getHeldBackRuns",
     "suites.getSummaries",
     "suites.resolveArchivedNames",
     "suites.run",

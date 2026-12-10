@@ -317,6 +317,20 @@ export interface CancelSuiteRunTrpcInputSchema extends Named<
 export const cancelSuiteRunTrpcInputSchema: CancelSuiteRunTrpcInputSchema =
   cancelSuiteRunTrpcInputSchemaDefinition;
 
+/**
+ * One run plan's runs held back by its open suite runs, by the plan's scenario set.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+const heldBackRunsTrpcInputSchemaDefinition = z.object({
+  ...projectShape,
+  scenarioSetId: z.string().refine(isSuiteSetId, "Only a suite run holds runs back"),
+});
+export interface HeldBackRunsTrpcInputSchema extends Named<
+  typeof heldBackRunsTrpcInputSchemaDefinition
+> {}
+export const heldBackRunsTrpcInputSchema: HeldBackRunsTrpcInputSchema =
+  heldBackRunsTrpcInputSchemaDefinition;
+
 /** One suite's run tally, as the dashboard reads it. */
 const suiteRunSummarySchemaDefinition = z.object({
   passedCount: z.number(),
@@ -334,3 +348,4 @@ export type RunSuiteTrpcInput = z.infer<typeof runSuiteTrpcInputSchema>;
 export type RunPlanTrpcInput = z.infer<typeof runPlanTrpcInputSchema>;
 export type RunAllSuitesTrpcInput = z.infer<typeof runAllSuitesTrpcInputSchema>;
 export type CancelSuiteRunTrpcInput = z.infer<typeof cancelSuiteRunTrpcInputSchema>;
+export type HeldBackRunsTrpcInput = z.infer<typeof heldBackRunsTrpcInputSchema>;

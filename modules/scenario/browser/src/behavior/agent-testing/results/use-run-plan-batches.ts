@@ -6,20 +6,27 @@
 
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
 import { scenarioClient } from "@langwatch/scenario-client";
+import { isSuiteSetId } from "@langwatch/suite-contract";
+import { nowInstant } from "@langwatch/time";
 import { useMemo } from "react";
 
 import type { Period } from "../../../model/analytics/period.ts";
+import { withHeldBackRuns } from "../../../model/suite/held-back-runs.ts";
 import {
   type BatchRun,
   computeBatchRunSummary,
   computeIterationMap,
   groupRunsByBatchId,
 } from "../../../model/suite/run-history-transforms.ts";
+import { api } from "../../scenario-api.ts";
 import { useRunHistoryPagination } from "../../suites/use-run-history-pagination.ts";
 import { batchNote, type RunPlan } from "./run-plans.ts";
 import { runTitle } from "./run-titles.ts";
 
 export type RunPlanBatches = ReturnType<typeof useRunPlanBatches>;
+
+/** How often the held-back runs are read again while some wait, for a stop or a missed event. */
+const HELD_BACK_POLL_MS = 5_000;
 export type RunPlanSelection = ReturnType<typeof useSelectedBatch>;
 
 export function useRunPlanBatches({
@@ -55,9 +62,25 @@ export function useRunPlanBatches({
     { enabled: !!project },
   );
 
+  // A capped suite run's runs not queued yet have no run of their own: the suite run lists them.
+  const { data: heldBack } = api.suites.getHeldBackRuns.useQuery(
+    { projectId: project?.id ?? "", scenarioSetId: plan.scenarioSetId },
+    {
+      enabled: !!project && isSuiteSetId(plan.scenarioSetId),
+      refetchInterval: (query) => (query.state.data?.length ? HELD_BACK_POLL_MS : false),
+    },
+  );
+
   const batchRuns = useMemo(
-    () => groupRunsByBatchId({ runs: pagination.allRuns }),
-    [pagination.allRuns],
+    () =>
+      groupRunsByBatchId({
+        runs: withHeldBackRuns({
+          runs: pagination.allRuns,
+          heldBack: heldBack ?? [],
+          now: nowInstant().epochMilliseconds,
+        }),
+      }),
+    [pagination.allRuns, heldBack],
   );
 
   return {

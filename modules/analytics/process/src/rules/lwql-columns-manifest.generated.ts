@@ -1324,6 +1324,7 @@ export interface LwqlClickHouseRows {
     readonly LastEventOccurredAt: "DateTime64(3)";
     readonly _retention_days: "UInt16";
     readonly _size_bytes: "UInt32";
+    readonly HeldBackRuns: "String";
   };
   readonly suite_runs_id_index: {
     readonly TenantId: "String";
