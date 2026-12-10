@@ -348,6 +348,13 @@ Feature: Private ClickHouse Routing
     But a route to another server or another database is not warned about
 
   @unit
+  Scenario: A read whose route lookup is refused is still reported
+    Given private routes are configured and a read's route lookup is refused
+    When the read runs
+    Then the refusal is counted and logged as an error outcome, as when the driver refused it
+    And the caller gets the refusal unchanged
+
+  @unit
   Scenario: The server and the statement bound are chosen in one order
     Given a statement that may name a tenant set, an organisation and a tenant
     When the routing driver picks its server and the client picks its statement bound
@@ -361,3 +368,4 @@ Feature: Private ClickHouse Routing
     Then that read is admitted at once and answers
     And the private organisation's next read is refused as clickhouse_overloaded, not the shared one
     And this holds whether the statement names the organisation's project, the organisation or a tenant set
+    And it holds for inserts and commands as well as reads

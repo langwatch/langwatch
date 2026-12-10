@@ -7,13 +7,15 @@ import type { LimiterStats } from "@langwatch/limiter";
 import { describe, expect, it, vi } from "vitest";
 
 import { ClickHouseQueryClient, ClickHouseUnavailableErrorFactory } from "../client.ts";
+import { detectColdScan } from "../coldScanDetector.ts";
 import {
   ClickHouseManagedClientTelemetry,
   ClickHouseOverloadErrorFactory,
   ClickHouseStatementAdmission,
 } from "../managed-client.ts";
-import type { QueryDriver, QueryRequest } from "../query.ts";
+import type { InsertRequest, QueryDriver, QueryRequest } from "../query.ts";
 import { RetryPolicy } from "../retry.ts";
+import { StatementReporter, type StatementMetrics } from "../statementReporting.ts";
 import { TenantGuard } from "../tenantGuard.ts";
 
 class Unavailable extends Error {
@@ -134,8 +136,14 @@ describe("ClickHouseQueryClient", () => {
           request.tenantId === PRIVATE_PROJECT
             ? new Promise<never>(() => undefined)
             : Promise.resolve({ rows: [{ TraceId: "trace_1" }] as Row[] }),
-        insert: neverRuns,
-        command: neverRuns,
+        insert: (request: InsertRequest) =>
+          request.tenantId === PRIVATE_PROJECT
+            ? new Promise<never>(() => undefined)
+            : Promise.resolve(),
+        command: (request: QueryRequest) =>
+          request.tenantId === PRIVATE_PROJECT
+            ? new Promise<never>(() => undefined)
+            : Promise.resolve(),
       };
       return new ClickHouseQueryClient({
         tenantGuard: new TenantGuard(),
@@ -218,5 +226,143 @@ describe("ClickHouseQueryClient", () => {
       expect(failure).toMatchObject({ code: "clickhouse_overloaded" });
       expect(shared.rows).toEqual([{ TraceId: "trace_1" }]);
     });
+
+    const insertFor = (tenantId: string): InsertRequest => ({
+      tenantId,
+      table: "stored_spans",
+      rows: [{ TenantId: tenantId, SpanId: "span_1" }],
+      settings: { async_insert: 1, wait_for_async_insert: 1, async_insert_deduplicate: 0 },
+    });
+    const commandFor = (tenantId: string): QueryRequest => ({
+      tenantId,
+      sql: "ALTER TABLE stored_spans DELETE WHERE TenantId = {tenantId:String}",
+      params: { tenantId },
+    });
+
+    /** @scenario "A private ClickHouse that hangs leaves the shared statement slots free" */
+    it("admits a shared project's insert at once while the private one's inserts hang", async () => {
+      const client = hungClient();
+      for (let index = 0; index < 4; index++) {
+        void client.insert(insertFor(PRIVATE_PROJECT)).catch(() => undefined);
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+
+      await expect(client.insert(insertFor(SHARED_PROJECT))).resolves.toBeUndefined();
+      expect(await failureOf(client.insert(insertFor(PRIVATE_PROJECT)))).toMatchObject({
+        code: "clickhouse_overloaded",
+      });
+    });
+
+    /** @scenario "A private ClickHouse that hangs leaves the shared statement slots free" */
+    it("admits a shared project's command at once while the private one's commands hang", async () => {
+      const client = hungClient();
+      for (let index = 0; index < 2; index++) {
+        void client.command(commandFor(PRIVATE_PROJECT)).catch(() => undefined);
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+
+      await expect(client.command(commandFor(SHARED_PROJECT))).resolves.toBeUndefined();
+      expect(await failureOf(client.command(commandFor(PRIVATE_PROJECT)))).toMatchObject({
+        code: "clickhouse_overloaded",
+      });
+    });
+  });
+
+  describe("given inserts for a private and a shared project that wait for a slot", () => {
+    /** @scenario "A private ClickHouse that hangs leaves the shared statement slots free" */
+    it("coalesces each target's inserts on their own, never rows from two targets in one statement", async () => {
+      const sent: InsertRequest[] = [];
+      const gates: (() => void)[] = [];
+      const client = new ClickHouseQueryClient({
+        tenantGuard: new TenantGuard(),
+        driver: {
+          execute: neverRuns,
+          command: neverRuns,
+          insert: (request) => {
+            sent.push(request);
+            return new Promise<void>((resolve) => gates.push(resolve));
+          },
+        },
+        limiter: admission({ instance: "routed" }),
+        privateTargetLimiter: ({ target }) => admission({ instance: target }),
+        privateRoutes: new Map([[PRIVATE_ORG, "http://private.clickhouse:8123"]]),
+        organizationOf: (tenantId) =>
+          Promise.resolve(tenantId === PRIVATE_PROJECT ? PRIVATE_ORG : "org_shared"),
+      });
+      const asyncInsert = (tenantId: string, spanId: string): InsertRequest => ({
+        tenantId,
+        table: "stored_spans",
+        rows: [{ TenantId: tenantId, SpanId: spanId }],
+        settings: { async_insert: 1, wait_for_async_insert: 1, async_insert_deduplicate: 0 },
+      });
+      const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+      // One insert per target takes its insert slot; the rest wait and coalesce.
+      const first = [PRIVATE_PROJECT, SHARED_PROJECT].map((tenant) =>
+        client.insert(asyncInsert(tenant, "span_0")),
+      );
+      await settle();
+      const waiting = [1, 2].flatMap((index) =>
+        [PRIVATE_PROJECT, SHARED_PROJECT].map((tenant) =>
+          client.insert(asyncInsert(tenant, `span_${index}`)),
+        ),
+      );
+      await settle();
+      const all = Promise.all([...first, ...waiting]);
+      await releaseUntilSent({ sent, gates, statements: 4 });
+      await all;
+
+      const tenantsPerStatement = sent.map(
+        (request) => new Set(request.rows.map((row) => row.TenantId)).size,
+      );
+      expect(tenantsPerStatement.every((count) => count === 1)).toBe(true);
+      expect(sent.map((request) => request.rows.length).toSorted()).toEqual([1, 1, 2, 2]);
+    });
+  });
+
+  describe("given a read whose route lookup is refused", () => {
+    /** @scenario "A read whose route lookup is refused is still reported" */
+    it("reports the refusal as an error outcome before it reaches the caller", async () => {
+      const counts: Parameters<StatementMetrics["incrementCount"]>[0][] = [];
+      const silent = { debug: () => undefined, warn: () => undefined, error: () => undefined };
+      const refusal = new Error("tenant directory unreachable");
+      const client = new ClickHouseQueryClient({
+        tenantGuard: new TenantGuard(),
+        driver: { execute: neverRuns, insert: neverRuns, command: neverRuns },
+        limiter: admission({ instance: "routed" }),
+        privateTargetLimiter: ({ target }) => admission({ instance: target }),
+        privateRoutes: new Map([[PRIVATE_ORG, "http://private.clickhouse:8123"]]),
+        organizationOf: () => Promise.reject(refusal),
+        reporter: new StatementReporter({
+          metrics: {
+            observeDuration: () => undefined,
+            incrementCount: (input) => counts.push(input),
+          },
+          outcomeLogger: silent,
+          noticeLogger: silent,
+          detectColdScan,
+        }),
+      });
+
+      const failure = await failureOf(client.query(readFor(PRIVATE_PROJECT)));
+
+      expect(failure).toBe(refusal);
+      expect(counts).toEqual([{ queryType: "SELECT", outcome: "error" }]);
+    });
   });
 });
+
+async function releaseUntilSent({
+  sent,
+  gates,
+  statements,
+}: {
+  sent: readonly InsertRequest[];
+  gates: (() => void)[];
+  statements: number;
+}): Promise<void> {
+  while (sent.length < statements || gates.length > 0) {
+    for (const release of gates.splice(0, gates.length)) release();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}

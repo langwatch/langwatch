@@ -175,7 +175,15 @@ Three rules now hold:
   would add its bound to the shared one, so boot logs a warning for it.
 - **A private route opens a fresh connection per statement** (`keep_alive.enabled: false`), so
   a socket its gateway forgot is never reused. That costs one handshake per statement on
-  private routes only; the shared ClickHouse keeps its keep-alive pool.
+  private routes only, reads and inserts alike: one round trip to the private server (two more
+  for TLS without session resumption) and a client-side TIME_WAIT socket per statement, both
+  growing with that organisation's ingest. Measured locally the read path went from a 30 s
+  hang on a forgotten socket to about 0.07 s; the added handshake on a healthy loopback route
+  was within noise, and over a tunnel it is one round trip. Chosen over a shorter idle TTL or
+  `eagerly_destroy_stale_sockets` because the reported failure lasted hours with the vendor's
+  2.5 s idle TTL already in place, so idle expiry alone did not protect the route. If ingest
+  cost shows up, keep-alive can return for inserts only; reads are where a hang hurts. The
+  shared ClickHouse keeps its keep-alive pool.
 
 Spec: `specs/private-dataplane/clickhouse-routing.feature`.
 

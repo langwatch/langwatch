@@ -423,21 +423,17 @@ export class ClickHouseQueryClient {
     const withRetries = () =>
       this.retriedUnlessTimedOut({ request, run: () => this.driver.execute<Row>(request) });
 
-    const withReport = () =>
-      this.reported({
-        operation: "query",
-        params: {
-          query: request.sql,
-          query_params: request.params,
-          table: request.table,
-          SKIP_COLD_SCAN_CHECK: request.SKIP_COLD_SCAN_CHECK,
-        },
-        task: withRetries,
-      });
+    const params = {
+      query: request.sql,
+      query_params: request.params,
+      table: request.table,
+      SKIP_COLD_SCAN_CHECK: request.SKIP_COLD_SCAN_CHECK,
+    };
+    const withReport = () => this.reported({ operation: "query", params, task: withRetries });
 
     // The slot wraps the retries, so it is held for the whole statement.
     const withSlot = async (): Promise<QueryResult<Row>> => {
-      const slots = await this.slotsFor(request);
+      const slots = await this.slotsReported({ request, operation: "query", params });
       if (slots === undefined) return withReport();
       return slots.limiter.run({
         operation: "query",
@@ -534,7 +530,11 @@ export class ClickHouseQueryClient {
     if (request.rows.length === 0) return;
 
     // An async insert that would wait for a slot joins others of its route and table (ADR-187).
-    const slots = await this.slotsFor(request);
+    const slots = await this.slotsReported({
+      request,
+      operation: "insert",
+      params: { table: request.table },
+    });
     const coalesced = slots?.coalescer.submit(request, coalesceKeyOf(request));
     if (coalesced !== undefined && coalesced !== null) return coalesced;
     return this.insertAlone(request, slots?.limiter);
@@ -593,6 +593,23 @@ export class ClickHouseQueryClient {
       params: { table: request.table },
       task: marked,
     });
+  }
+
+  /** The statement's bound; a refused route lookup is reported as the driver's refusal was. */
+  private async slotsReported({
+    request,
+    operation,
+    params,
+  }: {
+    request: StatementRouteKey;
+    operation: StatementOperation;
+    params: Record<string, unknown>;
+  }): Promise<StatementSlots | undefined> {
+    try {
+      return await this.slotsFor(request);
+    } catch (error) {
+      return this.reported({ operation, params, task: () => Promise.reject(error) });
+    }
   }
 
   /** One statement's outcome, reported the way the vendor client policy reports it. */
