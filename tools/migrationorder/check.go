@@ -42,6 +42,10 @@ type Input struct {
 	// Copies are the entries the branch head adds whose contents are identical
 	// to a touched base entry's, read only for renumberCandidates.
 	Copies []Copy
+	// AddedAt is the commit time each renumber candidate and every base entry
+	// sharing its key first reached the base branch, read only for addedLast.
+	// An entry whose add commit git cannot find is absent.
+	AddedAt map[string]int64
 }
 
 // Copy is an entry the branch head adds with the contents From had on base.
@@ -76,8 +80,8 @@ type Finding struct {
 // Check reports the migrations the branch adds that are out of order.
 //
 // Only what the branch adds is judged. Migrations already on the base branch are
-// history and stay as they are, save one repair: moving, unchanged, one of two
-// goose files sharing a key to a free key (renumbered).
+// history and stay as they are, save one repair: moving, unchanged, the
+// later-merged of two goose files sharing a key to a free key (renumbered).
 func Check(in Input) []Finding {
 	var findings []Finding
 
@@ -258,13 +262,11 @@ func renumberCandidates(in Input) []string {
 	}
 	var candidates []string
 	for _, entry := range slices.Sorted(slices.Values(in.Touched)) {
-		key, ok := keyOf(entry, in.Set)
-		if !ok || !slices.Contains(in.Base, entry) || slices.Contains(in.Head, entry) || slices.Contains(in.Released, entry) {
+		if !slices.Contains(in.Base, entry) || slices.Contains(in.Head, entry) || slices.Contains(in.Released, entry) {
 			continue
 		}
-		if slices.ContainsFunc(in.Base, func(sibling string) bool {
-			siblingKey, ok := keyOf(sibling, in.Set)
-			return ok && siblingKey == key && sibling != entry && !slices.Contains(in.Touched, sibling)
+		if slices.ContainsFunc(baseTwins(in, entry), func(twin string) bool {
+			return !slices.Contains(in.Touched, twin)
 		}) {
 			candidates = append(candidates, entry)
 		}
@@ -272,11 +274,45 @@ func renumberCandidates(in Input) []string {
 	return candidates
 }
 
-// renumbered reports whether the branch moved entry, a renumber candidate, to
-// exactly one added entry with its contents, which no other entry moved to and
-// which passes every added-entry rule (flagged holds the ones that did not).
+// baseTwins are the other base entries sharing entry's key.
+func baseTwins(in Input, entry string) []string {
+	key, ok := keyOf(entry, in.Set)
+	if !ok {
+		return nil
+	}
+	var twins []string
+	for _, other := range in.Base {
+		otherKey, ok := keyOf(other, in.Set)
+		if ok && otherKey == key && other != entry {
+			twins = append(twins, other)
+		}
+	}
+	return twins
+}
+
+// addedLast reports whether entry reached the base branch strictly after every
+// other base entry on its key: a database built from base in between recorded
+// the key for the earlier one, so only the later copy may move. A tie or an
+// unknown time could be either, and refuses.
+func addedLast(in Input, entry string) bool {
+	at, ok := in.AddedAt[entry]
+	if !ok {
+		return false
+	}
+	for _, twin := range baseTwins(in, entry) {
+		if twinAt, known := in.AddedAt[twin]; !known || twinAt >= at {
+			return false
+		}
+	}
+	return true
+}
+
+// renumbered reports whether the branch moved entry, the later-merged renumber
+// candidate on its key, to exactly one added entry with its contents, which no
+// other entry moved to and which passes every added-entry rule (flagged holds
+// the ones that did not).
 func renumbered(in Input, entry string, flagged map[string]bool) bool {
-	if !slices.Contains(renumberCandidates(in), entry) {
+	if !renumberable(in, entry) {
 		return false
 	}
 	var targets []string
@@ -295,6 +331,12 @@ func renumbered(in Input, entry string, flagged map[string]bool) bool {
 		}
 	}
 	return sources == 1
+}
+
+// renumberable reports whether entry is a renumber candidate that merged after
+// every twin on its key.
+func renumberable(in Input, entry string) bool {
+	return slices.Contains(renumberCandidates(in), entry) && addedLast(in, entry)
 }
 
 // portedEntries are the released entries the branch head carries that the base

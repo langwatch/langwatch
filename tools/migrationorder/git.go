@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -73,6 +74,9 @@ func (r Repo) input(ctx context.Context, set Set, refs comparedRefs) (Input, err
 		return Input{}, err
 	}
 	if in.Copies, err = r.copiesOf(ctx, in); err != nil {
+		return Input{}, err
+	}
+	if in.AddedAt, err = r.addedAtOf(ctx, in); err != nil {
 		return Input{}, err
 	}
 	return in, nil
@@ -181,6 +185,55 @@ func (r Repo) copiesOf(ctx context.Context, in Input) ([]Copy, error) {
 		}
 	}
 	return copies, nil
+}
+
+// addedAtOf reads when each renumber candidate and its base twins first
+// reached the base branch, leaving out an entry whose add commit git cannot find.
+func (r Repo) addedAtOf(ctx context.Context, in Input) (map[string]int64, error) {
+	var entries []string
+	for _, candidate := range renumberCandidates(in) {
+		entries = append(entries, candidate)
+		entries = append(entries, baseTwins(in, candidate)...)
+	}
+	slices.Sort(entries)
+	addedAt := map[string]int64{}
+	for _, entry := range slices.Compact(entries) {
+		at, found, err := r.addedAt(ctx, in.BaseRef, setEntry{set: in.Set, entry: entry})
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			addedAt[entry] = at
+		}
+	}
+	return addedAt, nil
+}
+
+// addedAt is the earliest commit time at which ref's first-parent line added p
+// under the set's directory or a previous one: when the base branch itself, not
+// the branch p was written on, first carried it. A later move between set
+// directories is a second add, and the earliest one wins over it.
+func (r Repo) addedAt(ctx context.Context, ref string, p setEntry) (int64, bool, error) {
+	args := []string{"log", "--first-parent", "--no-renames", "--diff-filter=A", "--format=%ct", "--end-of-options", ref, "--"}
+	for _, directory := range slices.Concat([]string{p.set.Directory}, p.set.PreviousDirectories) {
+		args = append(args, directory+"/"+p.entry)
+	}
+	out, err := r.git(ctx, args...)
+	if err != nil {
+		return 0, false, err
+	}
+	var earliest int64
+	found := false
+	for _, line := range lines(out) {
+		at, err := strconv.ParseInt(line, 10, 64)
+		if err != nil {
+			return 0, false, fmt.Errorf("commit time %q for %s: %w", line, p.entry, err)
+		}
+		if !found || at < earliest {
+			earliest, found = at, true
+		}
+	}
+	return earliest, found, nil
 }
 
 // headEntriesByID groups the set's entries at HEAD by their object id.
