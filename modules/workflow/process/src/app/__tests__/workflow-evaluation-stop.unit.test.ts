@@ -32,12 +32,13 @@ async function apiReplica(repositories: WorkflowRepositories): Promise<WorkflowM
     blockLocalHttpCalls: false,
     allowedProxyHosts: [],
     deploymentEnvironment: "local",
+    privateEndpointsVerifyKey: void 0,
   };
   const secrets = new ScopedSecrets(async (_handle, build) => build(undefined));
   return WorkflowModule.create({
     dependencies: {
       modelProviders: createApiFixture<ModelProviderApi>(
-        { getForProject: async () => ({}) },
+        { getForProject: async () => ({}), privateEndpointsHeadersForProject: async () => ({}) },
         "ModelProviderApi",
       ),
       agents: createApiFixture<AgentApi>({}, "AgentApi"),
