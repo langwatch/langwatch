@@ -1,4 +1,5 @@
 import type {
+  CancelSuiteRunCommandData,
   CompleteSuiteRunItemCommandData,
   RecordSuiteRunItemStartedCommandData,
   RecordSuiteRunItemTeardownCommandData,
@@ -15,6 +16,7 @@ type SuiteRunItemCommandSenders = {
   completeSuiteRunItem: CommandSender<CompleteSuiteRunItemCommandData>;
   regradeSuiteRunItem: CommandSender<RegradeSuiteRunItemCommandData>;
   recordSuiteRunItemTeardown: CommandSender<RecordSuiteRunItemTeardownCommandData>;
+  cancelSuiteRun: CommandSender<CancelSuiteRunCommandData>;
 };
 
 /**
@@ -52,6 +54,10 @@ export class SuiteRunItemCommandsService {
 
   async recordSuiteRunItemTeardown(data: RecordSuiteRunItemTeardownCommandData): Promise<void> {
     await this.#connected().recordSuiteRunItemTeardown.send(data);
+  }
+
+  async cancelSuiteRun(data: CancelSuiteRunCommandData): Promise<void> {
+    await this.#connected().cancelSuiteRun.send(data);
   }
 
   #connected(): SuiteRunItemCommandSenders {

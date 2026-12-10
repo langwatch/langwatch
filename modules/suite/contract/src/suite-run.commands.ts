@@ -94,3 +94,15 @@ export const recordSuiteRunItemTeardownCommandDataSchema: RecordSuiteRunItemTear
 export type RecordSuiteRunItemTeardownCommandData = z.infer<
   typeof recordSuiteRunItemTeardownCommandDataSchema
 >;
+
+const cancelSuiteRunCommandDataSchemaDefinition = z.object({
+  tenantId: z.string(),
+  batchRunId: z.string(),
+  occurredAt: z.number(),
+});
+export interface CancelSuiteRunCommandDataSchema extends Named<
+  typeof cancelSuiteRunCommandDataSchemaDefinition
+> {}
+export const cancelSuiteRunCommandDataSchema: CancelSuiteRunCommandDataSchema =
+  cancelSuiteRunCommandDataSchemaDefinition;
+export type CancelSuiteRunCommandData = z.infer<typeof cancelSuiteRunCommandDataSchema>;

@@ -5,10 +5,15 @@
  */
 
 import { defineTrpcContract } from "@langwatch/module";
-import { SIMULATION_RUN_EVENT_TYPES, scenarioTestSuiteSchema } from "@langwatch/scenario-contract";
+import {
+  SIMULATION_RUN_EVENT_TYPES,
+  scenarioCancelBatchRunResultSchema,
+  scenarioTestSuiteSchema,
+} from "@langwatch/scenario-contract";
 import { z } from "zod";
 
 import {
+  cancelSuiteRunTrpcInputSchema,
   createSuiteTrpcInputSchema,
   createTestSuiteTrpcInputSchema,
   listSuitesTrpcInputSchema,
@@ -89,6 +94,14 @@ export const suiteTrpc = defineTrpcContract("suites")
   .mutation("runAll")
   .withInput(runAllSuitesTrpcInputSchema)
   .withOutput(suiteRunAllReceiptSchema)
+
+  /**
+   * Stops a suite run: its runs in flight, and the runs a capped suite run holds back.
+   * @see modules/suite/specs/suite-run-max-parallel.feature
+   */
+  .mutation("cancelRun")
+  .withInput(cancelSuiteRunTrpcInputSchema)
+  .withOutput(scenarioCancelBatchRunResultSchema)
 
   .query("getSummaries", {
     invalidatedBy: [

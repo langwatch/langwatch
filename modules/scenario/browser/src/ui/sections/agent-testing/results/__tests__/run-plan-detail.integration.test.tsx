@@ -46,6 +46,7 @@ const mockGetBatchRunCount = vi.hoisted(() => vi.fn());
 const mockFreshnessQuery = vi.hoisted(() => vi.fn());
 const mockCancelJob = vi.hoisted(() => vi.fn());
 const mockCancelBatchRun = vi.hoisted(() => vi.fn());
+const mockCancelSuiteRun = vi.hoisted(() => vi.fn());
 const mockOpenDrawer = vi.hoisted(() => vi.fn());
 const mockRouterPush = vi.hoisted(() => vi.fn());
 // Honors `enabled` the way the real query does, so a test proves both that
@@ -92,6 +93,7 @@ vi.mock("../../../../../behavior/scenario-api.ts", () => ({
     useUtils: () => ({}),
     agents: { getAll: { useQuery: mockGetAgents } },
     suites: {
+      cancelRun: { useMutation: () => ({ mutate: mockCancelSuiteRun, isPending: false }) },
       getAll: { useQuery: () => ({ data: [] }) },
       testSuites: { getAll: { useQuery: () => ({ data: [] }) } },
       create: {
@@ -952,11 +954,13 @@ describe("<RunPlanDetail/>", () => {
 
     await user.click(screen.getByTestId("stop-all-button"));
 
-    expect(mockCancelBatchRun).toHaveBeenCalledWith({
+    // A suite batch stops through the suite run, which also keeps its held-back runs unqueued.
+    expect(mockCancelSuiteRun).toHaveBeenCalledWith({
       projectId: "proj_1",
       scenarioSetId: SUITE_SET_ID,
       batchRunId: "batch_3",
     });
+    expect(mockCancelBatchRun).not.toHaveBeenCalled();
     expect(screen.getByText("Passed (1/1)")).toBeInTheDocument();
   });
 

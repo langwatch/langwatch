@@ -26,12 +26,14 @@ import {
   loadRunAttachments,
   ScenarioApi,
   ScenarioTestSuiteNotFoundError,
+  type CancelScenarioBatchInput,
   type EvaluatorAttachment,
   type ScenarioApi as ScenarioApiType,
   type RunActor,
   type RunTargetDeclarations,
   type ScenarioActor,
   type ScenarioCaller,
+  type ScenarioCancelBatchRunResult,
   type ScenarioRunConfig,
   type ScenarioTestSuite,
   type ScenarioTestSuiteCreateInput,
@@ -92,6 +94,7 @@ import {
   type SuiteRunEvaluatorsResolver,
 } from "../services/suite-execution.service.ts";
 import { SuitePlatformLinkService } from "../services/suite-platform-link.service.ts";
+import { SuiteRunCancellationService } from "../services/suite-run-cancellation.service.ts";
 import { SuiteRunItemCommandsService } from "../services/suite-run-item-commands.service.ts";
 import { SuiteRunMaxParallelService } from "../services/suite-run-max-parallel.service.ts";
 import {
@@ -320,6 +323,7 @@ export class SuiteModule implements SuiteApi {
   readonly #runPlans: RunPlanReadService;
   readonly #connectedTargets: ConnectedTargetService;
   readonly #templates: SuiteTemplateService;
+  readonly #cancellation: SuiteRunCancellationService;
 
   private constructor(
     dependencies: SuiteAppDependencies & {
@@ -337,6 +341,10 @@ export class SuiteModule implements SuiteApi {
     this.#runPlans = runPlans;
     this.#dependencies = rest;
     this.#templates = SuiteTemplateService.create({ scenarios: rest.scenarios });
+    this.#cancellation = SuiteRunCancellationService.create({
+      scenarios: rest.scenarios,
+      runItems,
+    });
     this.#connectedTargets = ConnectedTargetService.create({
       agents: rest.agents,
       owners: AgentOwnerNamesService.create(rest.agents),
@@ -372,6 +380,10 @@ export class SuiteModule implements SuiteApi {
 
   regradeSuiteRunItem(input: RegradeSuiteRunItemCommandData): Promise<void> {
     return this.#runItems.regradeSuiteRunItem(input);
+  }
+
+  cancelRun(input: CancelScenarioBatchInput): Promise<ScenarioCancelBatchRunResult> {
+    return this.#cancellation.cancel(input);
   }
 
   getRunAttachments(input: {

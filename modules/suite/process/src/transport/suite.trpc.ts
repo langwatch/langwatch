@@ -120,6 +120,10 @@ export const suiteTrpcTransport: TrpcRouterDeclaration<SuiteApi, typeof suiteTrp
       return { scheduled: true, ...result };
     })
 
+    .procedure("cancelRun")
+    .withPermission("scenarios:manage")
+    .handle(async ({ app, input }) => app.cancelRun(input))
+
     .procedure("getSummaries")
     .withPermission("scenarios:view")
     .handle(async ({ app, input }) =>

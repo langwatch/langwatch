@@ -1,5 +1,6 @@
 import { defineCommand } from "@langwatch/eventing";
 import {
+  suiteRunCancelRequestedEventDataSchema,
   suiteRunItemCompletedEventDataSchema,
   suiteRunItemRegradedEventDataSchema,
   suiteRunItemStartedEventDataSchema,
@@ -96,4 +97,17 @@ export const RecordSuiteRunItemTeardownCommand = defineCommand({
     "payload.scenarioRun.id": d.scenarioRunId,
   }),
   makeJobId: (d) => `${d.tenantId}:${d.batchRunId}:${d.scenarioRunId}:itemTeardownRecorded`,
+});
+
+/** The suite run was stopped; one per suite run, so a repeated stop records nothing twice. */
+export const CancelSuiteRunCommand = defineCommand({
+  commandType: "lw.suite_run.cancel",
+  eventType: "lw.suite_run.cancel_requested",
+  eventVersion: "2026-12-10",
+  aggregateType: "suite_run",
+  schema: suiteRunCancelRequestedEventDataSchema,
+  aggregateId: (d) => d.batchRunId,
+  idempotencyKey: (d) => `${d.tenantId}:${d.batchRunId}:cancelRequested`,
+  spanAttributes: (d) => ({ "payload.batchRun.id": d.batchRunId }),
+  makeJobId: (d) => `${d.tenantId}:${d.batchRunId}:cancelRequested`,
 });

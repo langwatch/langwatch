@@ -14,10 +14,12 @@ import type {
 } from "@langwatch/eventing";
 import { DEFAULT_HOOK_TIMEOUT_MS, ScenarioRunStatus } from "@langwatch/scenario-contract";
 import {
+  SuiteRunCancelRequestedEventSchema,
   SuiteRunItemCompletedEventSchema,
   SuiteRunItemTeardownRecordedEventSchema,
   suiteRunQueuedRunSchema,
   SuiteRunStartedEventSchema,
+  type SuiteRunCancelRequestedEventData,
   type SuiteRunItemCompletedEventData,
   type SuiteRunItemTeardownRecordedEventData,
   type SuiteRunProcessingEvent,
@@ -51,7 +53,7 @@ export const suiteRunMaxParallelStateSchema = z.object({
   tornDown: z.array(z.string()).default([]),
   /** When each finished run's unreported teardown stops holding its slot, by run id. */
   teardownDue: z.record(z.string(), z.number()).default({}),
-  /** A cancelled run stops the rest. */
+  /** A cancelled run, or the suite run itself stopped, stops the rest. */
   stopped: z.boolean(),
 });
 export type SuiteRunMaxParallelState = z.infer<typeof suiteRunMaxParallelStateSchema>;
@@ -212,6 +214,19 @@ export const suiteRunMaxParallelTeardownRecorded: EventHandler<
   return queueNext(markTornDown(state, [data.scenarioRunId]), ctx);
 };
 
+/**
+ * The suite run was stopped: nothing more is queued, even between two runs when no run was in
+ * flight for the stop to cancel, and every run not yet queued closes as cancelled.
+ */
+export const suiteRunMaxParallelCancelRequested: EventHandler<
+  State,
+  SuiteRunCancelRequestedEventData,
+  Intents
+> = (state, _data, ctx) => {
+  if (state.status !== "running" || state.stopped) return unchanged(state);
+  return stopRest(state, ctx);
+};
+
 /** A teardown that never reports, its agent or worker gone, stops holding its run's slot. */
 export const suiteRunMaxParallelWake: WakeHandler<State, Intents> = (state, ctx) => {
   if (state.status !== "running") return unchanged(state);
@@ -241,6 +256,7 @@ export function suiteRunMaxParallelProcess(
       .on(SuiteRunStartedEventSchema, suiteRunMaxParallelStarted)
       .on(SuiteRunItemCompletedEventSchema, suiteRunMaxParallelItemCompleted)
       .on(SuiteRunItemTeardownRecordedEventSchema, suiteRunMaxParallelTeardownRecorded)
+      .on(SuiteRunCancelRequestedEventSchema, suiteRunMaxParallelCancelRequested)
       .onWake(suiteRunMaxParallelWake)
       // A suite run that runs everything at once never leaves the initial state: no row for it.
       .transient()

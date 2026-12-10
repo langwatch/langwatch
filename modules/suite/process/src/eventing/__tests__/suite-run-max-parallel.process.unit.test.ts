@@ -16,6 +16,7 @@ import {
   closeSuiteRunItemIntentSchema,
   SUITE_RUN_MAX_PARALLEL_INITIAL_STATE,
   SUITE_RUN_TEARDOWN_WAIT_MS,
+  suiteRunMaxParallelCancelRequested,
   suiteRunMaxParallelItemCompleted,
   suiteRunMaxParallelStarted,
   suiteRunMaxParallelTeardownRecorded,
@@ -96,6 +97,10 @@ function tornDown(scenarioRunId: string): SuiteRunItemTeardownRecordedEventData 
 
 function reportTeardown(state: SuiteRunMaxParallelState, scenarioRunId: string) {
   return suiteRunMaxParallelTeardownRecorded(state, tornDown(scenarioRunId), context);
+}
+
+function cancelSuiteRun(state: SuiteRunMaxParallelState) {
+  return suiteRunMaxParallelCancelRequested(state, { batchRunId: "batch_1" }, context);
 }
 
 function wakeAt(state: SuiteRunMaxParallelState, now: number) {
@@ -250,6 +255,57 @@ describe("the max-parallel suite run manager", () => {
       expect(closedB.intents ?? []).toEqual([]);
       expect(closedC.intents ?? []).toEqual([]);
       expect(closedC.state.status).toBe("done");
+    });
+  });
+
+  describe("when the suite run is stopped while a finished run waits for its teardown", () => {
+    const THREE_TEARDOWN_RUNS = [...TEARDOWN_RUNS, queuedRun("run_c", "scenario_1", true)];
+
+    /** @scenario "Stopping the suite run between runs queues nothing further" */
+    it("queues nothing further, closes every run not yet queued and drops the wait", () => {
+      const waiting = finish(startCapped(THREE_TEARDOWN_RUNS).state, "run_a");
+
+      const stopped = cancelSuiteRun(waiting.state);
+
+      expect(queuedIds(stopped)).toEqual([]);
+      expect(closedIds(stopped)).toEqual(["run_b", "run_c"]);
+      expect(stopped.nextWakeAt).toBeNull();
+    });
+
+    /** @scenario "Stopping the suite run between runs queues nothing further" */
+    it("queues nothing when the teardown then reports or its wait runs out", () => {
+      const waiting = finish(startCapped(THREE_TEARDOWN_RUNS).state, "run_a");
+      const stopped = cancelSuiteRun(waiting.state);
+
+      const dueAt = context.now + SUITE_RUN_TEARDOWN_WAIT_MS;
+
+      expect(reportTeardown(stopped.state, "run_a").intents ?? []).toEqual([]);
+      expect(wakeAt(stopped.state, dueAt).intents ?? []).toEqual([]);
+    });
+
+    /** @scenario "Stopping the suite run between runs queues nothing further" */
+    it("is done once the closed runs come back, and a second stop closes nothing twice", () => {
+      const stopped = cancelSuiteRun(finish(startCapped(THREE_TEARDOWN_RUNS).state, "run_a").state);
+
+      expect(cancelSuiteRun(stopped.state).intents ?? []).toEqual([]);
+      const closedB = finish(stopped.state, "run_b", "CANCELLED");
+      const closedC = finish(closedB.state, "run_c", "CANCELLED");
+      expect(closedC.intents ?? []).toEqual([]);
+      expect(closedC.state.status).toBe("done");
+    });
+
+    /** @scenario "Stopping the suite run between runs queues nothing further" */
+    it("ignores a stop of a suite run that queues everything at once", () => {
+      const idle = suiteRunMaxParallelStarted(
+        SUITE_RUN_MAX_PARALLEL_INITIAL_STATE,
+        started(undefined),
+        context,
+      );
+
+      const stopped = cancelSuiteRun(idle.state);
+
+      expect(stopped.intents ?? []).toEqual([]);
+      expect(stopped.state).toEqual(SUITE_RUN_MAX_PARALLEL_INITIAL_STATE);
     });
   });
 

@@ -21,6 +21,7 @@ import {
 } from "@langwatch/scenario-contract";
 import type { SuiteRunStateData } from "@langwatch/suite-contract";
 import {
+  SuiteRunCancelRequestedEventSchema,
   SuiteRunStartedEventSchema,
   SuiteRunItemStartedEventSchema,
   SuiteRunItemCompletedEventSchema,
@@ -41,6 +42,7 @@ import {
 } from "./suite-run-max-parallel.process.ts";
 import { SuiteRunStateFoldProjection } from "./suite-run-state.projection.ts";
 import {
+  CancelSuiteRunCommand,
   CompleteSuiteRunItemCommand,
   RecordSuiteRunItemStartedCommand,
   RecordSuiteRunItemTeardownCommand,
@@ -108,6 +110,7 @@ const defineSuiteRunProcessingPipeline = (deps: SuiteRunProcessingPipelineDeps) 
     completeSuiteRunItem: CompleteSuiteRunItemCommand,
     regradeSuiteRunItem: RegradeSuiteRunItemCommand,
     recordSuiteRunItemTeardown: RecordSuiteRunItemTeardownCommand,
+    cancelSuiteRun: CancelSuiteRunCommand,
   };
 
   const pipeline = definePipeline({
@@ -122,6 +125,7 @@ const defineSuiteRunProcessingPipeline = (deps: SuiteRunProcessingPipelineDeps) 
       SuiteRunItemCompletedEventSchema,
       SuiteRunItemRegradedEventSchema,
       SuiteRunItemTeardownRecordedEventSchema,
+      SuiteRunCancelRequestedEventSchema,
     ])
     .withClickHouseFoldProjection(
       SuiteRunStateFoldProjection.create({
@@ -163,6 +167,12 @@ const defineSuiteRunProcessingPipeline = (deps: SuiteRunProcessingPipelineDeps) 
     .withCommand("recordSuiteRunItemTeardown", commands.recordSuiteRunItemTeardown, {
       deduplication: {
         makeId: jobId("recordSuiteRunItemTeardown", commands.recordSuiteRunItemTeardown.makeJobId),
+        ttlMs: SUITE_COMMAND_DEDUP_TTL_MS,
+      },
+    })
+    .withCommand("cancelSuiteRun", commands.cancelSuiteRun, {
+      deduplication: {
+        makeId: jobId("cancelSuiteRun", commands.cancelSuiteRun.makeJobId),
         ttlMs: SUITE_COMMAND_DEDUP_TTL_MS,
       },
     })

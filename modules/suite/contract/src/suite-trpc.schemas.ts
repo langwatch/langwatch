@@ -20,6 +20,7 @@ import { MAX_PLAN_NAME_LENGTH } from "./plan-name.ts";
 import { suiteScopeSchema } from "./suite.scope.ts";
 import {
   SUITE_KINDS,
+  isSuiteSetId,
   maxParallelSchema,
   runPlanConfigSchema,
   suiteSchema,
@@ -301,6 +302,21 @@ export interface SuiteRunPlanReceiptSchema extends Named<
 export const suiteRunPlanReceiptSchema: SuiteRunPlanReceiptSchema =
   suiteRunPlanReceiptSchemaDefinition;
 
+/**
+ * One suite run to stop: its runs in flight, and every run it has not queued yet.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+const cancelSuiteRunTrpcInputSchemaDefinition = z.object({
+  ...projectShape,
+  scenarioSetId: z.string().refine(isSuiteSetId, "Only a suite run can be stopped here"),
+  batchRunId: z.string().min(1),
+});
+export interface CancelSuiteRunTrpcInputSchema extends Named<
+  typeof cancelSuiteRunTrpcInputSchemaDefinition
+> {}
+export const cancelSuiteRunTrpcInputSchema: CancelSuiteRunTrpcInputSchema =
+  cancelSuiteRunTrpcInputSchemaDefinition;
+
 /** One suite's run tally, as the dashboard reads it. */
 const suiteRunSummarySchemaDefinition = z.object({
   passedCount: z.number(),
@@ -317,3 +333,4 @@ export type UpdateSuiteTrpcInput = z.infer<typeof updateSuiteTrpcInputSchema>;
 export type RunSuiteTrpcInput = z.infer<typeof runSuiteTrpcInputSchema>;
 export type RunPlanTrpcInput = z.infer<typeof runPlanTrpcInputSchema>;
 export type RunAllSuitesTrpcInput = z.infer<typeof runAllSuitesTrpcInputSchema>;
+export type CancelSuiteRunTrpcInput = z.infer<typeof cancelSuiteRunTrpcInputSchema>;

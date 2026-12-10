@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable capability exposed by the composed Suite application.
 
-Peers call these through the token, declared at `../contract/src/suite.api.ts:37`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/suite.api.ts:39`; nothing else in this package is public.
 
 #### `listByIds`
 
@@ -158,6 +158,14 @@ runAll(input: Omit<SuiteRunAllInput, "organizationId">): Promise<SuiteRunAllResu
 
 ```typescript
 runPlan(input: Omit<SuiteRunPlanInput, "organizationId">): Promise<SuiteRunPlanResult>;
+```
+
+#### `cancelRun`
+
+Stops a suite run: cancels its runs in flight and tells the suite run to queue no more, so a capped suite run between two runs stops too.
+
+```typescript
+cancelRun(input: CancelScenarioBatchInput): Promise<ScenarioCancelBatchRunResult>;
 ```
 
 #### `getOrganizationId`
@@ -581,83 +589,97 @@ type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-
 
 ### `suites`
 
-Contract `../contract/src/suite.trpc.ts:40`, router `src/transport/suite.trpc.ts:15`.
+Contract `../contract/src/suite.trpc.ts:45`, router `src/transport/suite.trpc.ts:15`.
 
-| Procedure                     | Kind     | Gate                          | Input                               | Output                      |
-| ----------------------------- | -------- | ----------------------------- | ----------------------------------- | --------------------------- |
-| `suites.create`               | mutation | Permission `scenarios:manage` | `createSuiteTrpcInputSchema`        | `suiteSchema`               |
-| `suites.getAll`               | query    | Permission `scenarios:view`   | `listSuitesTrpcInputSchema`         | inline                      |
-| `suites.getById`              | query    | Permission `scenarios:view`   | `suiteTrpcIdInputSchema`            | `suiteOrTestSuiteSchema`    |
-| `suites.update`               | mutation | Permission `scenarios:manage` | `updateSuiteTrpcInputSchema`        | `suiteOrTestSuiteSchema`    |
-| `suites.duplicate`            | mutation | Permission `scenarios:manage` | `suiteTrpcIdInputSchema`            | `suiteSchema`               |
-| `suites.archive`              | mutation | Permission `scenarios:manage` | `suiteTrpcIdInputSchema`            | `suiteSchema`               |
-| `suites.resolveArchivedNames` | query    | Permission `scenarios:view`   | `suiteArchivedNamesTrpcInputSchema` | `suiteArchivedNamesSchema`  |
-| `suites.run`                  | mutation | Permission `scenarios:manage` | `runSuiteTrpcInputSchema`           | `suiteRunReceiptSchema`     |
-| `suites.runPlan`              | mutation | Permission `scenarios:manage` | `runPlanTrpcInputSchema`            | `suiteRunPlanReceiptSchema` |
-| `suites.runAll`               | mutation | Permission `scenarios:manage` | `runAllSuitesTrpcInputSchema`       | `suiteRunAllReceiptSchema`  |
-| `suites.getSummaries`         | query    | Permission `scenarios:view`   | `suiteSummariesTrpcInputSchema`     | inline                      |
+| Procedure                     | Kind     | Gate                          | Input                               | Output                               |
+| ----------------------------- | -------- | ----------------------------- | ----------------------------------- | ------------------------------------ |
+| `suites.create`               | mutation | Permission `scenarios:manage` | `createSuiteTrpcInputSchema`        | `suiteSchema`                        |
+| `suites.getAll`               | query    | Permission `scenarios:view`   | `listSuitesTrpcInputSchema`         | inline                               |
+| `suites.getById`              | query    | Permission `scenarios:view`   | `suiteTrpcIdInputSchema`            | `suiteOrTestSuiteSchema`             |
+| `suites.update`               | mutation | Permission `scenarios:manage` | `updateSuiteTrpcInputSchema`        | `suiteOrTestSuiteSchema`             |
+| `suites.duplicate`            | mutation | Permission `scenarios:manage` | `suiteTrpcIdInputSchema`            | `suiteSchema`                        |
+| `suites.archive`              | mutation | Permission `scenarios:manage` | `suiteTrpcIdInputSchema`            | `suiteSchema`                        |
+| `suites.resolveArchivedNames` | query    | Permission `scenarios:view`   | `suiteArchivedNamesTrpcInputSchema` | `suiteArchivedNamesSchema`           |
+| `suites.run`                  | mutation | Permission `scenarios:manage` | `runSuiteTrpcInputSchema`           | `suiteRunReceiptSchema`              |
+| `suites.runPlan`              | mutation | Permission `scenarios:manage` | `runPlanTrpcInputSchema`            | `suiteRunPlanReceiptSchema`          |
+| `suites.runAll`               | mutation | Permission `scenarios:manage` | `runAllSuitesTrpcInputSchema`       | `suiteRunAllReceiptSchema`           |
+| `suites.cancelRun`            | mutation | Permission `scenarios:manage` | `cancelSuiteRunTrpcInputSchema`     | `scenarioCancelBatchRunResultSchema` |
+| `suites.getSummaries`         | query    | Permission `scenarios:view`   | `suiteSummariesTrpcInputSchema`     | inline                               |
 
 ```typescript
 // suites.create
-type Input = z.infer<typeof createSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:92
+type Input = z.infer<typeof createSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:93
 type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:155
 
 // suites.getAll
-// Input: listSuitesTrpcInputSchema, ../contract/src/suite-trpc.schemas.ts:178
+// Input: listSuitesTrpcInputSchema, ../contract/src/suite-trpc.schemas.ts:179
 interface Input {
   projectId: string;
   kinds?: ("test_suite" | "run_plan")[];
 }
-// Output: suiteOrTestSuiteSchema.array() (inline, ../contract/src/suite.trpc.ts:49)
+// Output: suiteOrTestSuiteSchema.array() (inline, ../contract/src/suite.trpc.ts:54)
 
 // suites.getById
-// Input: suiteTrpcIdInputSchema, ../contract/src/suite-trpc.schemas.ts:40
+// Input: suiteTrpcIdInputSchema, ../contract/src/suite-trpc.schemas.ts:41
 interface Input {
   projectId: string;
   id: string;
 }
-type Output = z.infer<typeof suiteOrTestSuiteSchema>; // ../contract/src/suite-trpc.schemas.ts:244
+type Output = z.infer<typeof suiteOrTestSuiteSchema>; // ../contract/src/suite-trpc.schemas.ts:245
 
 // suites.update
-type Input = z.infer<typeof updateSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:112
-type Output = z.infer<typeof suiteOrTestSuiteSchema>; // ../contract/src/suite-trpc.schemas.ts:244
+type Input = z.infer<typeof updateSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:113
+type Output = z.infer<typeof suiteOrTestSuiteSchema>; // ../contract/src/suite-trpc.schemas.ts:245
 
 // suites.duplicate
-type Input = z.infer<typeof suiteTrpcIdInputSchema>; // ../contract/src/suite-trpc.schemas.ts:40
+type Input = z.infer<typeof suiteTrpcIdInputSchema>; // ../contract/src/suite-trpc.schemas.ts:41
 type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:155
 
 // suites.archive
-type Input = z.infer<typeof suiteTrpcIdInputSchema>; // ../contract/src/suite-trpc.schemas.ts:40
+type Input = z.infer<typeof suiteTrpcIdInputSchema>; // ../contract/src/suite-trpc.schemas.ts:41
 type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:155
 
 // suites.resolveArchivedNames
-type Input = z.infer<typeof suiteArchivedNamesTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:189
-// Output: suiteArchivedNamesSchema, ../contract/src/suite-trpc.schemas.ts:256
+type Input = z.infer<typeof suiteArchivedNamesTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:190
+// Output: suiteArchivedNamesSchema, ../contract/src/suite-trpc.schemas.ts:257
 interface Output {
   scenarios: Record<string, string>;
   targets: Record<string, string>;
 }
 
 // suites.run
-type Input = z.infer<typeof runSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:142
-type Output = z.infer<typeof suiteRunReceiptSchema>; // ../contract/src/suite-trpc.schemas.ts:278
+type Input = z.infer<typeof runSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:143
+type Output = z.infer<typeof suiteRunReceiptSchema>; // ../contract/src/suite-trpc.schemas.ts:279
 
 // suites.runPlan
-type Input = z.infer<typeof runPlanTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:156
-type Output = z.infer<typeof suiteRunPlanReceiptSchema>; // ../contract/src/suite-trpc.schemas.ts:302
+type Input = z.infer<typeof runPlanTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:157
+type Output = z.infer<typeof suiteRunPlanReceiptSchema>; // ../contract/src/suite-trpc.schemas.ts:303
 
 // suites.runAll
-type Input = z.infer<typeof runAllSuitesTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:168
-type Output = z.infer<typeof suiteRunAllReceiptSchema>; // ../contract/src/suite-trpc.schemas.ts:289
+type Input = z.infer<typeof runAllSuitesTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:169
+type Output = z.infer<typeof suiteRunAllReceiptSchema>; // ../contract/src/suite-trpc.schemas.ts:290
+
+// suites.cancelRun
+// Input: cancelSuiteRunTrpcInputSchema, ../contract/src/suite-trpc.schemas.ts:318
+interface Input {
+  projectId: string;
+  scenarioSetId: string;
+  batchRunId: string;
+}
+// Output: scenarioCancelBatchRunResultSchema, ../../scenario/contract/src/scenario.responses.ts:60
+interface Output {
+  cancelledCount: number;
+  skippedCount: number;
+}
 
 // suites.getSummaries
-// Input: suiteSummariesTrpcInputSchema, ../contract/src/suite-trpc.schemas.ts:200
+// Input: suiteSummariesTrpcInputSchema, ../contract/src/suite-trpc.schemas.ts:201
 interface Input {
   projectId: string;
   startDate?: number;
   endDate?: number;
 }
-// Output: inline, ../contract/src/suite.trpc.ts:102
+// Output: inline, ../contract/src/suite.trpc.ts:115
 type Output = Record<
   string,
   {
@@ -671,7 +693,7 @@ type Output = Record<
 
 ### `suites.testSuites`
 
-Contract `../contract/src/suite.trpc.ts:110`, router `src/transport/test-suite.trpc.ts:12`.
+Contract `../contract/src/suite.trpc.ts:123`, router `src/transport/test-suite.trpc.ts:12`.
 
 | Procedure                         | Kind     | Gate                          | Input                               | Output                       |
 | --------------------------------- | -------- | ----------------------------- | ----------------------------------- | ---------------------------- |
@@ -685,18 +707,18 @@ Contract `../contract/src/suite.trpc.ts:110`, router `src/transport/test-suite.t
 
 ```typescript
 // suites.testSuites.create
-type Input = z.infer<typeof createTestSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:212
+type Input = z.infer<typeof createTestSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:213
 type Output = z.infer<typeof scenarioTestSuiteSchema>; // ../../scenario/contract/src/scenario.ts:237
 
 // suites.testSuites.getAll
-// Input: suiteProjectInputSchema, ../contract/src/suite-trpc.schemas.ts:35
+// Input: suiteProjectInputSchema, ../contract/src/suite-trpc.schemas.ts:36
 interface Input {
   projectId: string;
 }
-// Output: scenarioTestSuiteSchema.array() (inline, ../contract/src/suite.trpc.ts:118)
+// Output: scenarioTestSuiteSchema.array() (inline, ../contract/src/suite.trpc.ts:131)
 
 // suites.testSuites.rename
-// Input: renameTestSuiteTrpcInputSchema, ../contract/src/suite-trpc.schemas.ts:222
+// Input: renameTestSuiteTrpcInputSchema, ../contract/src/suite-trpc.schemas.ts:223
 interface Input {
   projectId: string;
   testSuiteId: string;
@@ -705,11 +727,11 @@ interface Input {
 type Output = z.infer<typeof scenarioTestSuiteSchema>; // ../../scenario/contract/src/scenario.ts:237
 
 // suites.testSuites.update
-type Input = z.infer<typeof updateTestSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:235
+type Input = z.infer<typeof updateTestSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:236
 type Output = z.infer<typeof scenarioTestSuiteSchema>; // ../../scenario/contract/src/scenario.ts:237
 
 // suites.testSuites.archive
-// Input: testSuiteTrpcIdInputSchema, ../contract/src/suite-trpc.schemas.ts:47
+// Input: testSuiteTrpcIdInputSchema, ../contract/src/suite-trpc.schemas.ts:48
 interface Input {
   projectId: string;
   testSuiteId: string;
@@ -717,8 +739,8 @@ interface Input {
 type Output = z.infer<typeof scenarioTestSuiteSchema>; // ../../scenario/contract/src/scenario.ts:237
 
 // suites.testSuites.listTemplates
-type Input = z.infer<typeof suiteProjectInputSchema>; // ../contract/src/suite-trpc.schemas.ts:35
-// Output: suiteTemplateSchema.array() (inline, ../contract/src/suite.trpc.ts:135)
+type Input = z.infer<typeof suiteProjectInputSchema>; // ../contract/src/suite-trpc.schemas.ts:36
+// Output: suiteTemplateSchema.array() (inline, ../contract/src/suite.trpc.ts:148)
 
 // suites.testSuites.applyTemplate
 // Input: applySuiteTemplateTrpcInputSchema, ../contract/src/suite.ts:449
@@ -743,23 +765,24 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `suite_run_processing` (aggregate `suite_run`)
 
-Declared at `src/eventing/suite-run-processing.pipeline.ts:113`. Events: `SuiteRunStartedEventSchema`, `SuiteRunItemStartedEventSchema`, `SuiteRunItemCompletedEventSchema`, `SuiteRunItemRegradedEventSchema`, `SuiteRunItemTeardownRecordedEventSchema`.
+Declared at `src/eventing/suite-run-processing.pipeline.ts:116`. Events: `SuiteRunStartedEventSchema`, `SuiteRunItemStartedEventSchema`, `SuiteRunItemCompletedEventSchema`, `SuiteRunItemRegradedEventSchema`, `SuiteRunItemTeardownRecordedEventSchema`, `SuiteRunCancelRequestedEventSchema`.
 
 | Kind                       | Name                                                                            | Handles                                                                      | Declared at                                         |
 | -------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------- |
-| command                    | `startSuiteRun`                                                                 | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:139` |
-| command                    | `recordSuiteRunItemStarted`                                                     | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:145` |
-| command                    | `completeSuiteRunItem`                                                          | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:151` |
-| command                    | `regradeSuiteRunItem`                                                           | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:157` |
-| command                    | `recordSuiteRunItemTeardown`                                                    | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:163` |
-| process manager            | `suiteRunMaxParallel`                                                           | intents `closeRun`, `queueRun` (outbox)                                      | `src/eventing/suite-run-processing.pipeline.ts:131` |
-| peer subscriber            | `scenarioRunStarted`                                                            | `lw.simulation_run.started` from [scenario](../../scenario/README.md)        | `src/eventing/suite-run-processing.pipeline.ts:169` |
-| peer subscriber            | `scenarioRunFinished`                                                           | `lw.simulation_run.finished` from [scenario](../../scenario/README.md)       | `src/eventing/suite-run-processing.pipeline.ts:175` |
-| peer subscriber            | `scenarioRunEvaluated`                                                          | `lw.simulation_run.evaluated` from [scenario](../../scenario/README.md)      | `src/eventing/suite-run-processing.pipeline.ts:181` |
-| peer subscriber            | `scenarioRunHooksRecorded`                                                      | `lw.simulation_run.hooks_recorded` from [scenario](../../scenario/README.md) | `src/eventing/suite-run-processing.pipeline.ts:187` |
-| ClickHouse fold projection | `≈ SuiteRunStateFoldProjection.create({ store: deps.suiteRunStateFoldStore, })` | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:126` |
-| lane aliases               | `≈ MAIN_SUITE_RUN_SYNC_ALIASES`                                                 | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:198` |
-| retention                  | `≈ deps.retention`                                                              | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:199` |
+| command                    | `startSuiteRun`                                                                 | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:143` |
+| command                    | `recordSuiteRunItemStarted`                                                     | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:149` |
+| command                    | `completeSuiteRunItem`                                                          | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:155` |
+| command                    | `regradeSuiteRunItem`                                                           | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:161` |
+| command                    | `recordSuiteRunItemTeardown`                                                    | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:167` |
+| command                    | `cancelSuiteRun`                                                                | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:173` |
+| process manager            | `suiteRunMaxParallel`                                                           | intents `closeRun`, `queueRun` (outbox)                                      | `src/eventing/suite-run-processing.pipeline.ts:135` |
+| peer subscriber            | `scenarioRunStarted`                                                            | `lw.simulation_run.started` from [scenario](../../scenario/README.md)        | `src/eventing/suite-run-processing.pipeline.ts:179` |
+| peer subscriber            | `scenarioRunFinished`                                                           | `lw.simulation_run.finished` from [scenario](../../scenario/README.md)       | `src/eventing/suite-run-processing.pipeline.ts:185` |
+| peer subscriber            | `scenarioRunEvaluated`                                                          | `lw.simulation_run.evaluated` from [scenario](../../scenario/README.md)      | `src/eventing/suite-run-processing.pipeline.ts:191` |
+| peer subscriber            | `scenarioRunHooksRecorded`                                                      | `lw.simulation_run.hooks_recorded` from [scenario](../../scenario/README.md) | `src/eventing/suite-run-processing.pipeline.ts:197` |
+| ClickHouse fold projection | `≈ SuiteRunStateFoldProjection.create({ store: deps.suiteRunStateFoldStore, })` | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:130` |
+| lane aliases               | `≈ MAIN_SUITE_RUN_SYNC_ALIASES`                                                 | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:208` |
+| retention                  | `≈ deps.retention`                                                              | –                                                                            | `src/eventing/suite-run-processing.pipeline.ts:209` |
 
 ## Configuration
 

@@ -236,6 +236,36 @@ export type SuiteRunItemTeardownRecordedEvent = z.infer<
 >;
 
 /**
+ * SuiteRunCancelRequested: the suite run was stopped. A suite run capping its runs in flight
+ * queues none of the runs it holds back, even when no run was in flight to cancel.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+const suiteRunCancelRequestedEventDataSchemaDefinition = z.object({
+  batchRunId: z.string(),
+});
+export interface SuiteRunCancelRequestedEventDataSchema extends Named<
+  typeof suiteRunCancelRequestedEventDataSchemaDefinition
+> {}
+export const suiteRunCancelRequestedEventDataSchema: SuiteRunCancelRequestedEventDataSchema =
+  suiteRunCancelRequestedEventDataSchemaDefinition;
+export type SuiteRunCancelRequestedEventData = z.infer<
+  typeof suiteRunCancelRequestedEventDataSchema
+>;
+
+const SuiteRunCancelRequestedEventSchemaDefinition = z.object({
+  ...suiteRunEventSchema.shape,
+  type: z.literal(SUITE_RUN_EVENT_TYPES.CANCEL_REQUESTED),
+  version: z.literal(SUITE_RUN_EVENT_VERSIONS.CANCEL_REQUESTED),
+  data: suiteRunCancelRequestedEventDataSchema,
+});
+export interface SuiteRunCancelRequestedEventSchema extends Named<
+  typeof SuiteRunCancelRequestedEventSchemaDefinition
+> {}
+export const SuiteRunCancelRequestedEventSchema: SuiteRunCancelRequestedEventSchema =
+  SuiteRunCancelRequestedEventSchemaDefinition;
+export type SuiteRunCancelRequestedEvent = z.infer<typeof SuiteRunCancelRequestedEventSchema>;
+
+/**
  * Union of all suite run processing event types.
  */
 export type SuiteRunProcessingEvent =
@@ -243,4 +273,5 @@ export type SuiteRunProcessingEvent =
   | SuiteRunItemStartedEvent
   | SuiteRunItemCompletedEvent
   | SuiteRunItemRegradedEvent
-  | SuiteRunItemTeardownRecordedEvent;
+  | SuiteRunItemTeardownRecordedEvent
+  | SuiteRunCancelRequestedEvent;

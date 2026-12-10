@@ -1,10 +1,12 @@
 import type { EvaluatorWithFields } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 import type {
+  CancelScenarioBatchInput,
   EvaluatorAttachment,
   RunActor,
   ScenarioActor,
   ScenarioCaller,
+  ScenarioCancelBatchRunResult,
   ScenarioTestSuite,
   ScenarioTestSuiteCreateInput,
   ScenarioTestSuiteIdInput,
@@ -92,6 +94,11 @@ export interface SuiteApi {
   run(input: Omit<SuiteRunInput, "organizationId">): Promise<SuiteRunResult & { planSlug: string }>;
   runAll(input: Omit<SuiteRunAllInput, "organizationId">): Promise<SuiteRunAllResult>;
   runPlan(input: Omit<SuiteRunPlanInput, "organizationId">): Promise<SuiteRunPlanResult>;
+  /**
+   * Stops a suite run: cancels its runs in flight and tells the suite run to queue no more, so a
+   * capped suite run between two runs stops too.
+   */
+  cancelRun(input: CancelScenarioBatchInput): Promise<ScenarioCancelBatchRunResult>;
   getOrganizationId(projectId: string): Promise<string>;
   /** A scenario run of a suite set started: sent on `suite_run_processing`. */
   recordSuiteRunItemStarted(input: RecordSuiteRunItemStartedCommandData): Promise<void>;

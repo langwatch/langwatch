@@ -83,6 +83,14 @@ Feature: A suite run that caps how many runs are in flight at once
     And every run not yet queued closes as cancelled, so the suite run finishes
 
   @unit
+  Scenario: Stopping the suite run between runs queues nothing further
+    Given a suite run with a max of 1 whose first run finished and waits for its teardown
+    When every run of the suite run is cancelled, with no run in flight for the cancel to reach
+    Then the suite run itself is told to stop
+    And no further run is queued, even once that teardown reports or its wait runs out
+    And every run not yet queued closes as cancelled, so the suite run finishes
+
+  @unit
   Scenario: A run request's max overrides the plan's
     Given a run plan with or without a max parallel runs
     When a run of it asks for its own max
@@ -95,6 +103,14 @@ Feature: A suite run that caps how many runs are in flight at once
     When the row is read
     Then it reads without a refusal and holds the max it carries
     And a row from before the setting existed reads as queueing everything at once
+
+  @integration
+  Scenario: A run plan's max parallel runs is stored and kept
+    Given a run plan saved with a max parallel runs of 2
+    When it is read back from the database
+    Then it holds a max of 2
+    And a save or a run by name that leaves the max out keeps it
+    But a save or a run by name that clears it stores no limit
 
   @integration
   Scenario: The run plan form sets the most runs in flight
