@@ -30,7 +30,7 @@ Feature: Organization-wide Dashboards area
   Scenario: With the organization's Dashboards read off, /dashboards forwards to my project as before
     Given release_dashboards is off for "Acme" as an organization
     When I open "/dashboards"
-    Then I land on my last-used project's address, as the base commit of PR 9698 does, and no library page is drawn
+    Then I land on my last-used project's address, as /dashboards did before the library existed, and no library page is drawn
     And with no project to forward to, I see the app's not-found page
     # Evidence: the address after the forward
 
@@ -897,7 +897,7 @@ Feature: Organization-wide Dashboards area
     And the page I am on is scrolled into view
     # Evidence: screenshots at the top and the bottom of the scroll, light and dark
 
-  # G13: one title rule. PR 9698 at 4bdb2e57 showed "Dashboards · Demo projec" clipped.
+  # G13: one title rule. An earlier build clipped the title to "Dashboards · Demo projec".
   # Next PR: home products (ADR-002, decision 8).
   @integration @unimplemented
   Scenario: Every product's Dashboards section has the same title, never clipped

@@ -1076,6 +1076,8 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And the widget menu still offers "Copy widget id" and "Export CSV", which change nothing
     And the description cannot be edited, and the sidebar menu offers no Rename and no Delete
     And outside the owning project the header reads "<organization> · owned by <project>"
+    And on a From LangWatch board, a member with analytics:create but not analytics:update is
+      offered no "Use this template" and no widget picker, even when the address asks for one
     # When the reader cannot read the owner, it will read "<organization> · owned by another
     # project" (dashboards-organization-area.feature).
 
