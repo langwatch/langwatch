@@ -20305,6 +20305,15 @@
           "documentation": ""
         },
         {
+          "name": "maxParallel",
+          "columnName": "maxParallel",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "kind",
           "columnName": "kind",
           "type": "String",

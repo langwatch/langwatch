@@ -3995,7 +3995,7 @@ The platform runs these checks before it schedules any jobs. A rejected run sche
 ---
 title: Run Plans
 sidebarTitle: Run plans
-keywords: langwatch, agent testing, run plan, run dialog, run name, targets, repeat count, simulator model, judge model, run note, stop run
+keywords: langwatch, agent testing, run plan, run dialog, run name, targets, repeat count, simulator model, judge model, run note, stop run, max parallel runs, one at a time, shared test data
 description: A run plan is a name and a configuration, and the name is its identity. Every run under the same name joins one history on the Results tab.
 ---
 
@@ -4042,6 +4042,7 @@ The chips, in the order the dialog shows them:
 | **Run against a prompt**     | Replaces the agent with a prompt from the project as the target. See [Targets](/agent-testing/targets).                                                                                                                                                    |
 | **Custom simulation models** | Opens **Simulation models**: the **User simulator** and the **Judge** for this run. Without them, the project default model plays both. A scenario's own **Override models** wins over both.                                                               |
 | **Run multiple times**       | The repeat count, `times per scenario and target`, 1 to 5. Every scenario runs that many times, and the result of each repetition is its own row.                                                                                                          |
+| **Max parallel runs**        | Runs at most this many scenarios at once, each next one once a run in flight finished. See [Max parallel runs](#max-parallel-runs).                                                                                                                        |
 | **Add evaluators**           | Opens **Evaluators**: the evaluators inherited from the test suites in scope, each under `Inherited from <suite> · edit in the suite`, and **Add evaluator** under **On this run** for one on the plan itself. A plan evaluator reads the conversation and the trace only, since a plan has no scenario field to map to. The block is already open when a test suite in scope attaches any. See [Evaluators](/agent-testing/evaluators#evaluators-on-a-run-plan). |
 
 <Frame>
@@ -4096,6 +4097,26 @@ The run opens as soon as it starts. Each row shows `Running` until the judge is 
 **Edit run plan** on the run plan detail changes the name, the scope, the targets, the repeat count and the models for the next run. Past runs keep the configuration they ran with, which **Show run settings** on each run shows.
 
 **Archive run plan?** removes the plan from the list. Its runs are kept.
+
+## Max parallel runs
+
+By default every run of a plan starts at once.
+
+When your scenarios share test data in your own environment, such as a seeded account that one scenario changes and another reads, runs side by side can interfere.
+
+Choose **Max parallel runs** under **Customize your run** in the run dialog, or set it when you edit the plan. The plan then starts that many runs only, and each next run once a run in flight finished.
+
+Set it to 1 to run the scenarios one at a time. Leave it empty for no limit.
+
+The plan keeps the setting for its next runs until you remove the block or clear the field.
+
+- The order is the plan's: each scenario against each target, each repeat in turn.
+- A run against an agent with a teardown hook holds its place until its teardown finished, or for twice the hook timeout at most when the teardown never reports.
+- A run that fails, errors or cannot be queued does not hold up the rest; the next run starts.
+- Cancelling a run stops the plan, unlike a failure: the runs not yet started are recorded as cancelled. A run already being queued when the cancellation arrives can still start.
+- During a rolling deploy, a worker still on the previous version may ignore the setting and queue every run at once. Do not rely on isolation while an upgrade is in progress.
+
+From the CLI, `--max-parallel <n>` runs one batch this way without changing the plan, and `--one-at-a-time` is the same as `--max-parallel 1`. In the API it is `maxParallel` on the run request, which overrides the plan's own setting for that batch.
 
 ## From the CLI and the API
 
@@ -37546,9 +37567,11 @@ Your Code → Your Evaluation Logic → Score/Pass/Fail → LangWatch
 
 ## Sending Custom Scores
 
+LangWatch reads every evaluation as OpenTelemetry's standard evaluation event, `gen_ai.evaluation.result`, sent on the span it evaluates. Our SDKs send that event for you; any other OpenTelemetry SDK can send it directly, as shown [below](#from-any-opentelemetry-sdk).
+
 ### On a Trace/Span
 
-Attach evaluation results to the current trace or span:
+Attach evaluation results to the current trace or span. The SDK records them as a `gen_ai.evaluation.result` event on the span:
 
 
 ### Python
@@ -37631,7 +37654,7 @@ EOF
 
 ### From Any OpenTelemetry SDK
 
-OpenTelemetry defines a standard event for evaluation results, `gen_ai.evaluation.result` ([semantic conventions v1.38.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/gen-ai/gen-ai-events.md#event-gen_aievaluationresult)). LangWatch shows it as an evaluation on the trace, with no LangWatch SDK and no LangWatch attribute.
+OpenTelemetry defines a standard event for evaluation results, `gen_ai.evaluation.result` ([semantic conventions v1.38.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/gen-ai/gen-ai-events.md#event-gen_aievaluationresult)). LangWatch shows it as an evaluation on the trace, with no LangWatch SDK needed. The convention's attributes are enough; add the `langwatch.evaluation.*` attributes from the second table for a pass or fail, a cost, a status or your own evaluation id.
 
 Send it as a log record on `/api/otel/v1/logs`, or as an event on a span you send to `/api/otel/v1/traces`.
 
@@ -37712,6 +37735,7 @@ with tracer.start_as_current_span("chat gpt-5-mini") as span:
             "gen_ai.evaluation.score.value": 0.85,
             "gen_ai.evaluation.score.label": "relevant",
             "gen_ai.evaluation.explanation": "The answer covers every part of the question.",
+            "langwatch.evaluation.passed": True,
         },
     )
 
@@ -37724,10 +37748,25 @@ tracer_provider.shutdown()
 | `gen_ai.evaluation.score.value` | No | `score` |
 | `gen_ai.evaluation.score.label` | No | `label` |
 | `gen_ai.evaluation.explanation` | No | `details` |
-| `error.type` | No | Marks the evaluation as errored, with this value as the error. Its score and label are ignored |
+| `error.type` | No | Marks the evaluation as errored. Its score, label and pass are ignored |
+| `exception.message` | No | The error message (`error.message` is read too) |
+| `exception.stacktrace` | No | The error's stack trace |
 | `gen_ai.response.id` | No | Kept in the evaluation's inputs |
 
-The convention has no pass or fail, and what a label means depends on the evaluator, so these evaluations have no `passed` value, even when the label is `pass` or `fail`.
+LangWatch's extension carries what the convention has no attribute for:
+
+| LangWatch attribute | Type | In LangWatch |
+|---------------------|------|--------------|
+| `langwatch.evaluation.passed` | boolean | `passed` |
+| `langwatch.evaluation.status` | `processed`, `skipped` or `error` | The status. It wins over `error.type`. Only a processed evaluation keeps its score, label and pass |
+| `langwatch.evaluation.id` | string | The evaluation's id. A result sent again with the same id is stored once; later copies are ignored |
+| `langwatch.evaluation.evaluator_id` | string | The evaluator's id. Without it, the id comes from the name |
+| `langwatch.evaluation.is_guardrail` | boolean | Marks the evaluation as a guardrail |
+| `langwatch.evaluation.cost.amount` | number | The evaluation's cost, recorded when the currency is USD |
+| `langwatch.evaluation.cost.currency` | string | The cost's currency, USD when absent |
+| `langwatch.evaluation.type` | string | Your own category for the evaluation, kept on the event |
+
+A label is never read as a pass or fail, even when it is `pass` or `fail`: send `langwatch.evaluation.passed` for that.
 
 <Note>
 The log record must carry the trace id of the trace it evaluates. A record without one is stored as a plain log. The log record itself stays on the trace as well.
@@ -38462,7 +38501,7 @@ From code you can:
 - **Create it**: `POST /api/evaluators` with `type: "code"` and a `config` carrying `code` (the program) and `inputs` (each an `identifier` and a `type`, for example `str`). The CLI does the same with `langwatch evaluator create "Contains answer" --code ./evaluator.py --input output --input expected_output`.
 - **Run it** like any saved evaluator: `POST /api/evaluations/evaluators/{slug}/evaluate`, with `data` holding one value per declared input.
 - **Find it**: `GET /api/evaluators` lists it with `type: "code"`, and `GET /api/evaluators/{idOrSlug}` returns its code and inputs in `config`.
-- **Monitor with it**: run it on incoming traces with `POST /api/monitors`, sending the evaluator's id as `evaluatorId` and `code/<evaluatorId>` as `checkType`, plus `mappings` from trace fields to its inputs.
+- **Monitor with it**: run it on incoming traces with `POST /api/monitors`, sending the evaluator's id as `evaluatorId` and `code/<evaluatorId>` as `checkType`, plus `mappings` from trace fields to its inputs, such as `{"mapping": {"output": {"source": "output"}}}`. Each input names a trace `source` (`input`, `output`, `metadata` with a `key`, and so on); the request is refused with the valid sources listed when one is unknown.
 
 Creating one from code looks like this:
 
@@ -47939,6 +47978,8 @@ langwatch run-plan archive <id>
 | `--all`, `--test-suite`, `--label`, `--scenario` | The scope. Exactly one kind per run; `--test-suite`, `--label` and `--scenario` repeat.                                                                                                                                                          |
 | `--name <text>`                                  | The plan to run under. Left out, the platform names the plan itself.                                                                                                                                                                             |
 | `--repeat <n>`                                   | How many times to run each scenario, 1 to 5.                                                                                                                                                                                                     |
+| `--max-parallel <n>`                             | Run at most this many scenarios at once, from 1 to 100, each next one once a run in flight finished, for this run only. Use `1` when scenarios share test data.                                                                                  |
+| `--one-at-a-time`                                | The same as `--max-parallel 1`.                                                                                                                                                                                                                  |
 | `--simulator-model`, `--judge-model`             | The model that plays the user, and the model that judges.                                                                                                                                                                                        |
 | `--param key=value`                              | A value for a parameter the scenarios declare, repeatable.                                                                                                                                                                                       |
 | `--note <text>`                                  | One line about this run, up to 200 characters. It belongs to the run, not to the plan.                                                                                                                                                           |
@@ -48305,7 +48346,7 @@ langwatch roles permissions
 
 langwatch roles create \
   --name "Release reviewer" \
-  --description "Reads traces and runs evaluations, changes nothing" \
+  --description "Reads traces and runs evaluations, without changing any data" \
   --permission project:view \
   --permission traces:view \
   --permission evaluations:create
@@ -50989,7 +51030,7 @@ Handy when instrumenting manually. These map directly to OpenTelemetry GenAI sem
 #### Evaluations & events
 
 <ParamField path="RecordEvaluation(eval Evaluation)" type="function">
-  Records an evaluation result against the span's trace (e.g. an LLM judge or guardrail score). The same `langwatch.Evaluation` value can be submitted later by trace id via the [API client](#api-client).
+  Records an evaluation result against the span's trace (e.g. an LLM judge or guardrail score) as OpenTelemetry's `gen_ai.evaluation.result` span event on the span. The same `langwatch.Evaluation` value can be submitted later by trace id via the [API client](#api-client).
 </ParamField>
 
 <ParamField path="RecordEvent(event Event), RecordThumbsUp(feedback ...string), RecordThumbsDown(feedback ...string)" type="function">
@@ -54090,7 +54131,7 @@ LangWatch reads OpenTelemetry's standard evaluation event, `gen_ai.evaluation.re
 https://app.langwatch.ai/api/otel/v1/logs
 ```
 
-See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and the attributes it reads.
+Add `langwatch.evaluation.*` attributes for what the convention has no attribute for, such as `langwatch.evaluation.passed` for a pass or fail. See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and every attribute it reads.
 
 ## Environment Variables
 
@@ -58869,7 +58910,7 @@ with langwatch.trace(name="Initial Trace") as current_trace:
 </ParamField>
 
 <ParamField path="add_evaluation" type="Callable">
-  Adds an `Evaluation` object directly to the trace (or a specified span within it).
+  Adds an `Evaluation` object directly to the trace (or a specified span within it), sent as OpenTelemetry's `gen_ai.evaluation.result` span event.
 
   ```python
   from langwatch.domain import Evaluation, EvaluationTimestamps
@@ -69363,7 +69404,7 @@ LangWatch provides a comprehensive set of custom attributes for LLM-specific obs
 | `langwatch.params`            | object        | Parameter data for operations                   | `{ temperature: 0.7 }`         |
 | `langwatch.metrics`           | object        | Custom metrics data                             | `{ response_time: 1250 }`      |
 | `langwatch.timestamps`        | object        | Timing information for events                   | `{ start: 1234567890 }`        |
-| `langwatch.evaluation.custom` | object        | Custom evaluation data                          | `{ score: 0.95 }`              |
+| `langwatch.evaluation.*`      | various       | Evaluation fields the `gen_ai.evaluation.result` event has no attribute for, see [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) | `langwatch.evaluation.passed: true` |
 
 On Claude Code traces, `langwatch.thread.id` does not set the conversation: they are grouped by the Claude Code session, or by `langwatch.session.id` when you set one, and the thread stays on the spans as an attribute you can filter by. See [Headless and CI](/coding-agents/headless-and-ci#keep-a-long-lived-agent-on-one-session).
 
@@ -69443,7 +69484,10 @@ span.set_attribute(AttributeKey.LangWatchPromptHandle, "customer-support-greetin
 | `ATTR_LANGWATCH_SDK_NAME`              | `langwatch.sdk.name`              |
 | `ATTR_LANGWATCH_SDK_LANGUAGE`          | `langwatch.sdk.language`          |
 | `ATTR_LANGWATCH_TIMESTAMPS`            | `langwatch.timestamps`            |
-| `ATTR_LANGWATCH_EVALUATION_CUSTOM`     | `langwatch.evaluation.custom`     |
+| `EVENT_GEN_AI_EVALUATION_RESULT`       | `gen_ai.evaluation.result`        |
+| `ATTR_LANGWATCH_EVALUATION_PASSED`     | `langwatch.evaluation.passed`     |
+| `ATTR_LANGWATCH_EVALUATION_STATUS`     | `langwatch.evaluation.status`     |
+| `ATTR_LANGWATCH_EVALUATION_ID`         | `langwatch.evaluation.id`         |
 | `ATTR_LANGWATCH_PARAMS`                | `langwatch.params`                |
 | `ATTR_LANGWATCH_CUSTOMER_ID`           | `langwatch.customer.id`           |
 | `ATTR_LANGWATCH_THREAD_ID`             | `langwatch.thread.id`             |
@@ -69470,7 +69514,10 @@ span.set_attribute(AttributeKey.LangWatchPromptHandle, "customer-support-greetin
 | `AttributeKey.LangWatchSDKName`               | `langwatch.sdk.name`              |
 | `AttributeKey.LangWatchSDKLanguage`           | `langwatch.sdk.language`          |
 | `AttributeKey.LangWatchTimestamps`            | `langwatch.timestamps`            |
-| `AttributeKey.LangWatchEventEvaluationCustom` | `langwatch.evaluation.custom`     |
+| `AttributeKey.GenAIEvaluationResult`          | `gen_ai.evaluation.result`        |
+| `AttributeKey.LangWatchEvaluationPassed`      | `langwatch.evaluation.passed`     |
+| `AttributeKey.LangWatchEvaluationStatus`      | `langwatch.evaluation.status`     |
+| `AttributeKey.LangWatchEvaluationId`          | `langwatch.evaluation.id`         |
 | `AttributeKey.LangWatchParams`                | `langwatch.params`                |
 | `AttributeKey.LangWatchCustomerId`            | `langwatch.customer.id`           |
 | `AttributeKey.LangWatchThreadId`              | `langwatch.thread.id`             |
