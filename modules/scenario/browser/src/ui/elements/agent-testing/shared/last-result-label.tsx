@@ -1,7 +1,7 @@
 /**
  * What the last run of a scenario said, in one line: "Passed (3/3)". The verdict's own dot
  * replaces an icon, so a column of rows reads as coloured text. Met-every-criterion-but-
- * failed-required reads "Failed"; hover names it. A queued run reads as a still, muted clock.
+ * failed-required reads "Failed"; hover names it. A queued run reads as a still clock.
  */
 import { Badge, Box, HStack, Icon, Spinner, Text } from "@langwatch/design-system/primitives";
 import { ScenarioRunStatus } from "@langwatch/scenario-contract";
@@ -56,7 +56,7 @@ export function LastResultLabel({
         <Icon
           as={Clock}
           boxSize="12px"
-          color="fg.muted"
+          color={config.fgColor}
           flexShrink={0}
           data-testid="run-status-queued-icon"
         />

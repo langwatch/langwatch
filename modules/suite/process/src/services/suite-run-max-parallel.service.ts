@@ -1,8 +1,13 @@
 import { LimitExceededError } from "@langwatch/enterprise-licensing-contract";
-import { type IntentContext, isOutboxRetryRefused } from "@langwatch/eventing";
+import {
+  createTenantId,
+  type FoldProjectionStore,
+  type IntentContext,
+  isOutboxRetryRefused,
+} from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { type ScenarioApi, ScenarioRunStatus } from "@langwatch/scenario-contract";
-import type { SuiteRunQueuedRun } from "@langwatch/suite-contract";
+import type { SuiteRunQueuedRun, SuiteRunStateData } from "@langwatch/suite-contract";
 import { nowInstant } from "@langwatch/time";
 
 import type { SuiteRunCommands } from "../app/suite.app.ts";
@@ -22,20 +27,19 @@ const CANCELLED_BEFORE_START_ERROR = "The suite run was cancelled before this ru
  * neither, since the next run waits on its slot.
  * @see modules/suite/specs/suite-run-max-parallel.feature
  */
+type SuiteRunMaxParallelDeps = {
+  scenarios: Pick<ScenarioApi, "queueSimulationRun">;
+  runItems: Pick<SuiteRunCommands, "completeSuiteRunItem">;
+  /** The suite-run fold, read at delivery for a stop that landed after the run was sent. */
+  suiteRunStates: Pick<FoldProjectionStore<SuiteRunStateData>, "get">;
+};
+
 export class SuiteRunMaxParallelService {
-  static create(deps: {
-    scenarios: Pick<ScenarioApi, "queueSimulationRun">;
-    runItems: Pick<SuiteRunCommands, "completeSuiteRunItem">;
-  }): SuiteRunMaxParallelService {
+  static create(deps: SuiteRunMaxParallelDeps): SuiteRunMaxParallelService {
     return new SuiteRunMaxParallelService(deps);
   }
 
-  private constructor(
-    private readonly deps: {
-      scenarios: Pick<ScenarioApi, "queueSimulationRun">;
-      runItems: Pick<SuiteRunCommands, "completeSuiteRunItem">;
-    },
-  ) {}
+  private constructor(private readonly deps: SuiteRunMaxParallelDeps) {}
 
   /**
    * Queues one run. The run cap refusing it, a refusal that fails the same way on every attempt
@@ -46,6 +50,16 @@ export class SuiteRunMaxParallelService {
     run: SuiteRunQueuedRun,
     context: Pick<IntentContext, "attempt">,
   ): Promise<void> => {
+    // A sent run waits in the outbox; a stop meanwhile closes it here, or it would still start.
+    if (await this.wasStoppedBeforeQueueing(run)) {
+      await this.closeRun({
+        tenantId: run.projectId,
+        batchRunId: run.batchRunId,
+        scenarioRunId: run.scenarioRunId,
+        scenarioId: run.scenarioId,
+      });
+      return;
+    }
     try {
       await this.deps.scenarios.queueSimulationRun({
         ...run,
@@ -80,6 +94,17 @@ export class SuiteRunMaxParallelService {
       error: CANCELLED_BEFORE_START_ERROR,
     });
   };
+
+  private async wasStoppedBeforeQueueing(run: SuiteRunQueuedRun): Promise<boolean> {
+    const read = await this.deps.suiteRunStates.get(run.batchRunId, {
+      aggregateId: run.batchRunId,
+      tenantId: createTenantId(run.projectId),
+    });
+    if (read.kind !== "folded") return false;
+    return (read.state.HeldBackRuns ?? []).some(
+      (held) => held.scenarioRunId === run.scenarioRunId && held.closedStatus !== undefined,
+    );
+  }
 
   private close(input: CloseSuiteRunItemIntent & { status: string; error: string }): Promise<void> {
     return this.deps.runItems.completeSuiteRunItem({

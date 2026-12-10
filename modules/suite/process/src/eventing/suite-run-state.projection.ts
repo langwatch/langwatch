@@ -3,7 +3,10 @@ import {
   AbstractFoldProjection,
   type FoldEventHandlers,
 } from "@langwatch/eventing";
+import { ScenarioRunStatus } from "@langwatch/scenario-contract";
 import {
+  type SuiteRunCancelRequestedEvent,
+  SuiteRunCancelRequestedEventSchema,
   type SuiteRunHeldBackRun,
   type SuiteRunStateData,
   SUITE_RUN_PROJECTION_VERSIONS,
@@ -24,6 +27,7 @@ const suiteRunEvents = [
   SuiteRunItemStartedEventSchema,
   SuiteRunItemCompletedEventSchema,
   SuiteRunItemRegradedEventSchema,
+  SuiteRunCancelRequestedEventSchema,
 ] as const;
 
 /** Whether an item with this status counts as a failed item. */
@@ -209,6 +213,23 @@ export class SuiteRunStateFoldProjection
       PassRateBps: passRateBps,
       Status: status,
       FinishedAt: finishedAt,
+    };
+  }
+
+  /**
+   * A stop closes every run still waiting at once, so the run view shows them as cancelled and a
+   * run already sent to the outbox is closed at delivery rather than started. The counters move
+   * only as each run's closing item lands.
+   */
+  handleSuiteRunCancelRequested(
+    _event: SuiteRunCancelRequestedEvent,
+    state: SuiteRunStateData,
+  ): SuiteRunStateData {
+    return {
+      ...state,
+      HeldBackRuns: (state.HeldBackRuns ?? []).map((run) =>
+        run.closedStatus ? run : { ...run, closedStatus: ScenarioRunStatus.CANCELLED },
+      ),
     };
   }
 

@@ -4,7 +4,12 @@
  */
 import { LimitExceededError } from "@langwatch/enterprise-licensing-contract";
 import type { QueueSimulationRunInput, ScenarioApi } from "@langwatch/scenario-contract";
-import type { CompleteSuiteRunItemCommandData, SuiteRunQueuedRun } from "@langwatch/suite-contract";
+import type {
+  CompleteSuiteRunItemCommandData,
+  SuiteRunHeldBackRun,
+  SuiteRunQueuedRun,
+  SuiteRunStateData,
+} from "@langwatch/suite-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -24,7 +29,28 @@ const RUN: SuiteRunQueuedRun = {
   scenarioVersion: 3,
 };
 
-function harness(queue: (input: QueueSimulationRunInput) => Promise<void> = async () => {}) {
+/** The fold as delivery reads it: this run still held back, or closed by a stop. */
+function foldHolding(heldBack: SuiteRunHeldBackRun[]) {
+  return {
+    get: async () => ({
+      kind: "folded" as const,
+      state: { HeldBackRuns: heldBack } as SuiteRunStateData,
+    }),
+  };
+}
+
+const HELD_BACK_RUN_A: SuiteRunHeldBackRun = {
+  batchRunId: "batch_1",
+  scenarioRunId: "run_a",
+  scenarioId: "scenario_1",
+  targetType: "http",
+  targetReferenceId: "agent_1",
+};
+
+function harness(
+  queue: (input: QueueSimulationRunInput) => Promise<void> = async () => {},
+  suiteRunStates = foldHolding([HELD_BACK_RUN_A]),
+) {
   const queued: QueueSimulationRunInput[] = [];
   const closed: CompleteSuiteRunItemCommandData[] = [];
   const service = SuiteRunMaxParallelService.create({
@@ -39,11 +65,36 @@ function harness(queue: (input: QueueSimulationRunInput) => Promise<void> = asyn
         closed.push(data);
       },
     },
+    suiteRunStates,
   });
   return { service, queued, closed };
 }
 
 describe("SuiteRunMaxParallelService", () => {
+  describe("when a run sent before a stop is delivered after it", () => {
+    /** @scenario "A run sent before the stop closes at delivery instead of starting" */
+    it("does not queue it, and closes it as cancelled so it counts and its slot frees", async () => {
+      const { service, queued, closed } = harness(
+        async () => {},
+        foldHolding([{ ...HELD_BACK_RUN_A, closedStatus: "CANCELLED" }]),
+      );
+
+      await service.queueRun(RUN, { attempt: 1 });
+
+      expect(queued).toEqual([]);
+      expect(closed).toEqual([
+        expect.objectContaining({
+          tenantId: "project_1",
+          batchRunId: "batch_1",
+          scenarioRunId: "run_a",
+          scenarioId: "scenario_1",
+          status: "CANCELLED",
+          notQueued: true,
+        }),
+      ]);
+    });
+  });
+
   describe("when the manager sends a run", () => {
     /** @scenario "Each next run is queued once a run in flight finished" */
     it("hands the scenario owner the run whole, as the start carried it", async () => {

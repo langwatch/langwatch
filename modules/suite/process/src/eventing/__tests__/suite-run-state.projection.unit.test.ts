@@ -2,6 +2,7 @@ import type { FoldProjectionStore } from "@langwatch/eventing";
 import { createTenantId } from "@langwatch/eventing";
 import { SUITE_RUN_EVENT_TYPES, SUITE_RUN_EVENT_VERSIONS } from "@langwatch/suite-contract";
 import type {
+  SuiteRunCancelRequestedEvent,
   SuiteRunItemCompletedEvent,
   SuiteRunItemStartedEvent,
   SuiteRunQueuedRun,
@@ -88,6 +89,20 @@ function createItemCompletedEvent(
       durationMs: 1500,
       ...overrides,
     },
+  };
+}
+
+function createCancelRequestedEvent(): SuiteRunCancelRequestedEvent {
+  return {
+    id: "event-5",
+    aggregateId: "batch-1",
+    aggregateType: "suite_run",
+    tenantId: TEST_TENANT_ID,
+    createdAt: 5000,
+    occurredAt: 5000,
+    type: SUITE_RUN_EVENT_TYPES.CANCEL_REQUESTED,
+    version: SUITE_RUN_EVENT_VERSIONS.CANCEL_REQUESTED,
+    data: { batchRunId: "batch-1" },
   };
 }
 
@@ -337,6 +352,22 @@ describe("suiteRunState fold projection", () => {
         expect.objectContaining({ closedStatus: "CANCELLED" }),
       );
       expect(state.HeldBackRuns?.filter((run) => !run.closedStatus)).toHaveLength(3);
+    });
+
+    /** @scenario "A stopped capped suite run keeps listing the runs it never queued" */
+    it("marks every run still waiting as cancelled once stopped, counting none yet", () => {
+      let state = projection.apply(projection.init(), startedCapped());
+      state = projection.apply(state, createItemStartedEvent({ scenarioRunId: "run-1" }));
+      const before = state;
+      state = projection.apply(state, createCancelRequestedEvent());
+
+      expect(state.HeldBackRuns?.map((run) => [run.scenarioRunId, run.closedStatus])).toEqual([
+        ["run-2", "CANCELLED"],
+        ["run-3", "CANCELLED"],
+        ["run-4", "CANCELLED"],
+      ]);
+      expect(state.CompletedCount).toBe(before.CompletedCount);
+      expect(state.Status).toBe("IN_PROGRESS");
     });
   });
 

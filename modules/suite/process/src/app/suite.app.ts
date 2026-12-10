@@ -185,6 +185,9 @@ export class SuiteModule implements SuiteApi {
       publicBaseUrl: config.publicBaseUrl,
     });
     const defaultRetentionDays = () => dependencies.retention.getPlatformDefaultRetentionDays();
+    const suiteRunStateFoldStore = repositories.runProcessing.openRunStateFoldStore({
+      defaultRetentionDays,
+    });
 
     const suites = SuiteService.create({
       repository: repositories.suites,
@@ -209,9 +212,7 @@ export class SuiteModule implements SuiteApi {
       publicBaseUrl: infrastructure.publicBaseUrl,
       suiteRuns: repositories.runProcessing,
       pipeline: SuiteModule.buildEventingPipeline({
-        suiteRunStateFoldStore: repositories.runProcessing.openRunStateFoldStore({
-          defaultRetentionDays,
-        }),
+        suiteRunStateFoldStore,
         retention: {
           resolve: (tenantId) =>
             dependencies.retention.getResolvedForProject({ projectId: tenantId }),
@@ -220,6 +221,7 @@ export class SuiteModule implements SuiteApi {
         maxParallel: SuiteRunMaxParallelService.create({
           scenarios: dependencies.scenarios,
           runItems,
+          suiteRunStates: suiteRunStateFoldStore,
         }),
       }),
     });

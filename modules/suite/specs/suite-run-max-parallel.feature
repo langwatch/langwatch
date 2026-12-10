@@ -91,6 +91,13 @@ Feature: A suite run that caps how many runs are in flight at once
     And every run not yet queued closes as cancelled, so the suite run finishes
 
   @unit
+  Scenario: A run sent before the stop closes at delivery instead of starting
+    Given a suite run with a max parallel runs whose next run was sent but not yet delivered
+    When the suite run is stopped before that run is delivered
+    Then the run is not queued when it is delivered
+    And it closes as cancelled, so the suite run counts it and its slot frees
+
+  @unit
   Scenario: A capped suite run lists the runs it has not queued yet
     Given a suite run with a max of 1 over 4 runs
     When it starts
@@ -102,7 +109,8 @@ Feature: A suite run that caps how many runs are in flight at once
   Scenario: A stopped capped suite run keeps listing the runs it never queued
     Given a suite run with a max of 1 over 4 runs, its first run running
     When it is stopped
-    Then its 3 runs never queued stay listed, each with the status it closed with
+    Then its 3 runs never queued are listed as cancelled at once, before each closes
+    And they stay listed, each with the status it closed with
     And the run view reads them for the runs it shows, even once the suite run finished
 
   @unit
