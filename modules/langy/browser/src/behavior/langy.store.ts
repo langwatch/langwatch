@@ -22,6 +22,7 @@ import {
   LANGY_DOCK_WIDTH_PX,
   LANGY_STORE_SLICE,
   type LangyAttachedContext,
+  type LangyChatStart,
   type LangyContextChip,
   type LangyPanelMode,
   type LangySliceSurface,
@@ -227,6 +228,10 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   confirmConversation: (id: string) => void;
   /** Start a fresh, empty conversation. */
   startNewConversation: () => void;
+  /** The new chat another module started about what the reader made, until it changes. */
+  chatStart: LangyChatOpening | null;
+  /** A new chat about `start`, opening the panel and keeping the open chat to offer back. */
+  startChatAbout: (start: LangyChatStart) => void;
   /** Mark the pending history load as applied. */
   consumeHistoryLoad: () => void;
 
@@ -434,6 +439,9 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   resetForProject: (projectId: string) => void;
 }
 
+/** A started chat, with the conversation that was open when it started, if any. */
+export type LangyChatOpening = LangyChatStart & { earlierConversationId: string | null };
+
 const emptyConversationState = () => ({
   // Skills steer ONE turn. Carrying "use GitHub" silently into the next
   // conversation would be the panel making decisions on the user's behalf.
@@ -455,6 +463,7 @@ const emptyConversationState = () => ({
   pendingPrompt: null as string | null,
   pendingPromptContinues: false as boolean,
   pendingKickoff: null as LangyKickoffBrief | null,
+  chatStart: null as LangyChatOpening | null,
   // A conversation change also drops the id a panel-open warm minted: the
   // pending id belongs to the fresh chat the warm was fired for, and the warm
   // hook re-warms (and re-mints) for whatever the panel points at next.
@@ -995,6 +1004,19 @@ export const useLangyStore = defineSlice<LangyState>({
         // already in the composer.
         composerFocusRequested: true,
       })),
+    chatStart: null,
+    startChatAbout: (start) => {
+      const { activeConversationId, composerFocusRequested } = get();
+      get().startNewConversation();
+      // The reader is on the board they just made, so the composer does not take their cursor.
+      // The panel opens if it was closed (ADR-003, Revisions R2), as a deliberate open does.
+      set({
+        chatStart: { ...start, earlierConversationId: activeConversationId },
+        composerFocusRequested,
+        isOpen: true,
+        savedOpenBeforeLink: null,
+      });
+    },
     consumeHistoryLoad: () => set({ historyLoadConversationId: null }),
 
     draft: "",
