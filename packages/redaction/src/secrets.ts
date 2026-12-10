@@ -295,8 +295,8 @@ const RECORD_ID_PREFIXES = new Set([
 
 /**
  * Chat workspace record ids (`message_000000DSUx4UGfCpVOBd4uE0mwEL2`): lower case word, `_`, then
- * a 29-character body with a zero-padded head. A token made of such ids and plain words (a path,
- * `channel_<id>_reply`) is kept; one that still holds a secret once the ids are cut out is not.
+ * a 29-character body with a zero-padded head. A token is kept only when what is left once its ids
+ * are cut out is plain words (a path, `channel_<id>_reply`), so a glued key is still redacted.
  */
 const CHAT_RECORD_ID_PREFIXES = ["agent", "message", "channel", "workspace", "feeditem"];
 const CHAT_RECORD_ID = `(?:${CHAT_RECORD_ID_PREFIXES.join("|")})_000[A-Za-z0-9]{26}`;
@@ -304,13 +304,17 @@ const CHAT_RECORD_ID_IN_TOKEN = new RegExp(
   `[_+/-]*(?<![A-Za-z0-9])${CHAT_RECORD_ID}(?![A-Za-z0-9])[_+/-]*`,
   "g",
 );
+const PLAIN_WORD_REGEX = /^(?:(?:[a-z]+|[A-Z][a-z]+|[A-Z]+)[0-9]*|[0-9]+)$/;
+const PLAIN_WORD_MAX_LENGTH = 16;
 
-/** Judged against every built-in rule; a leftover piece that is key-shaped alone counts too. */
+function isPlainWord(segment: string): boolean {
+  return segment.length <= PLAIN_WORD_MAX_LENGTH && PLAIN_WORD_REGEX.test(segment);
+}
+
 function isChatRecordIdToken({ token }: { token: string }): boolean {
   const rest = token.replace(CHAT_RECORD_ID_IN_TOKEN, "\n");
   if (rest === token) return false;
-  const pieces = rest.split(/[\n/]+/).map((piece) => piece.replace(/^[_+-]+|[_+-]+$/g, ""));
-  return !pieces.some(isKeyShapedBody) && detectSecretsInText({ text: rest }).length === 0;
+  return rest.split(/[\n/_+-]+/).every((segment) => segment === "" || isPlainWord(segment));
 }
 
 /**

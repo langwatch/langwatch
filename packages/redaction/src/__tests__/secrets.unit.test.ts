@@ -689,7 +689,7 @@ describe("redactSecretsInText, given chat workspace record ids", () => {
   it.each([
     ["a URL path", `GET /agents/agent_${ID_BODY}/messages/message_${ID_BODY}`],
     ["a word after the id", `channel_${ID_BODY}_reply`],
-    ["a word before the id", `thread_message_${ID_BODY}`],
+    ["a word before the id", `reply_message_${ID_BODY}`],
   ])("keeps ids joined into %s", (_label, text) => {
     expect(redact(text)).toEqual({ text, redactedCount: 0 });
   });
@@ -762,6 +762,13 @@ describe("redactSecretsInText, given a key that starts with a chat workspace wor
     const text = `message_000000DSUx4UGfCpVOBd4uE0mwEL2${glue}${BODY.slice(0, 40)}`;
 
     expect(redact(text).text).toBe("[SECRET]");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it.each(["/", "_", "+"])("redacts a key holding slashes glued to a record id by %s", (glue) => {
+    const key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
+
+    expect(redact(`message_000000DSUx4UGfCpVOBd4uE0mwEL2${glue}${key}`).text).toBe("[SECRET]");
   });
 
   /** @scenario "A key that only starts with a chat workspace word is still redacted" */
