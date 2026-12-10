@@ -127,7 +127,7 @@ describe("codingAgentCostDrift subscriber redelivery", () => {
       ).toBe(0.03);
     });
 
-    it("gives every append of one fact the same queue dedup id", () => {
+    it("gives every append of one fact the same short hashed queue dedup id", () => {
       const dedup = createCodingAgentCostDriftSubscriber({
         metrics: OtelCodingAgentCostMetricsService.create(),
         modelProviders: new TestModelProviderService(),
@@ -145,6 +145,7 @@ describe("codingAgentCostDrift subscriber redelivery", () => {
         });
 
       expect(dedup.makeId(append("log-append-2"))).toBe(dedup.makeId(append("log-append-1")));
+      expect(dedup.makeId(append("log-append-1"))).toMatch(/^[0-9a-f]{32}$/);
       expect(dedup.shouldSurviveDispatch).toBe(true);
     });
   });

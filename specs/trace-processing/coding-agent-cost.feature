@@ -73,13 +73,10 @@ Feature: Coding-agent cost, one formula on every surface
     Then both counters carry the model label "claude-opus-4-8"
     # Otherwise the per-model drift ratio reads the 1M-window share of calls as missing cost.
 
-  # The cost-drift counters count a fact once, keyed on what the session fold
-  # dedupes on (tenant:trace:span for a span, tenant:record for a log record),
-  # never on the event id each re-append mints. The key lives in the queue's
-  # shared Redis staging dedup and survives dispatch for 24 hours: about three
-  # times the longest retry chain a job can run (61 overloaded attempts at the
-  # ten-minute backoff cap, some eight hours), and far past an OTLP exporter's
-  # own re-send window. A re-send after that is counted again.
+  # Counted once per fact the session fold dedupes on (tenant:trace:span,
+  # tenant:record), never per event id. Its hashed key survives dispatch in the
+  # shared queue for twice the queue's longest retry chain (longestRetryChainMs,
+  # about 8.5h, so about 17h); only cost-bearing records hold one.
 
   @unit
   Scenario: A span contributed twice is counted once in computed cost
@@ -97,7 +94,7 @@ Feature: Coding-agent cost, one formula on every surface
   Scenario: A span contributed again after the queue window is counted once
     Given a model call's span whose cost-drift job has already run
     When the same span is contributed again more than a minute later
-    Then no second cost-drift job is staged
+    Then the computed-cost counter carries the call's cost once
 
   @integration
   Scenario: A span contributed by two processes is counted once
@@ -110,7 +107,7 @@ Feature: Coding-agent cost, one formula on every surface
     Given a span that is not a model call
     And a log record that is not an api_request, or an api_request with no cost
     When each is contributed to its session
-    Then no cost-drift job is queued for it, so it holds no day-long dedup key
+    Then no cost-drift job is queued for it, so it holds no long-lived dedup key
 
   @unit
   Scenario: A logs-only agent keeps its reported cost as the session cost

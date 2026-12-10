@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   LOG_FACTS_CONTRIBUTED_EVENT_TYPE,
   SPAN_FACTS_CONTRIBUTED_EVENT_TYPE,
@@ -7,6 +9,8 @@ import {
   type CodingAgentProcessingEvent,
 } from "@langwatch/coding-agent-contract";
 import type { EventSubscriberDefinition } from "@langwatch/eventing";
+import { longestRetryChainMs } from "@langwatch/group-queue";
+import { createLogger } from "@langwatch/observability";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { CodingAgentCostMetrics } from "../services/coding-agent-cost-metrics.service.ts";
@@ -17,6 +21,8 @@ import {
   isFoldedModelCall,
 } from "./coding-agent-session-span.projection.ts";
 import { CodingAgentSessionStateProjection } from "./coding-agent-session-state.projection.ts";
+
+const logger = createLogger("langwatch:coding-agent:cost-drift");
 
 /** Claude Code's context-window marker on a request id (`claude-opus-4-8[1m]`); logs omit it. */
 const CONTEXT_WINDOW_SUFFIX = /\[\d+m\]$/i;
@@ -33,11 +39,21 @@ function labels(agent: string, facts: Record<string, unknown>): { agent: string;
 }
 
 /** The key the session fold dedupes on (tenant:trace:span, tenant:record), shared by re-appends. */
-function factKey(event: { id: string; idempotencyKey?: string }): string {
-  return event.idempotencyKey ?? event.id;
+function factKey(event: { id: string; type: string; idempotencyKey?: string }): string {
+  if (event.idempotencyKey !== undefined) return event.idempotencyKey;
+  logger.warn(
+    { eventId: event.id, eventType: event.type },
+    "Cost-drift event has no idempotency key; deduping on its event id, so a re-send counts again",
+  );
+  return event.id;
 }
 
-/** Only a record that can carry a cost queues a job, so the day-long dedup keys stay that few. */
+/** The fact key's queue dedup id: 32 hex characters, so the long-lived keys stay small in Redis. */
+function factDedupId(event: { id: string; type: string; idempotencyKey?: string }): string {
+  return createHash("sha256").update(factKey(event)).digest("hex").slice(0, 32);
+}
+
+/** Only a record that can carry a cost queues a job, so the long-lived dedup keys stay that few. */
 export function isCostBearingRecord(event: CodingAgentProcessingEvent): boolean {
   if (event.type === SPAN_FACTS_CONTRIBUTED_EVENT_TYPE) {
     return isFoldedModelCall({ name: event.data.name, agent: event.data.agent });
@@ -52,8 +68,11 @@ export function isCostBearingRecord(event: CodingAgentProcessingEvent): boolean 
   return false;
 }
 
-/** Outlives the longest queue retry chain; see specs/trace-processing/coding-agent-cost.feature. */
-const FACT_DEDUP_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * Twice the queue's longest retry chain (about 8.5h, so about 17h): a whole chain of margin, which
+ * also covers a peer retry re-dispatching a command that then runs its own chain.
+ */
+const FACT_DEDUP_TTL_MS = 2 * longestRetryChainMs();
 
 export function createCodingAgentCostDriftSubscriber(input: {
   metrics: CodingAgentCostMetrics;
@@ -74,7 +93,7 @@ export function createCodingAgentCostDriftSubscriber(input: {
     options: {
       // Shared Redis staging dedup: a re-send from any process, after dispatch, stages no job.
       deduplication: {
-        makeId: (event) => `coding-agent-cost-drift:${factKey(event)}`,
+        makeId: factDedupId,
         ttlMs: FACT_DEDUP_TTL_MS,
         extend: false,
         replace: false,
@@ -98,14 +117,15 @@ export function createCodingAgentCostDriftSubscriber(input: {
           agent: data.agent,
         });
 
+        const key = factKey(parsed);
         input.metrics.recordComputed({
-          factKey: factKey(parsed),
+          factKey: key,
           ...labels(data.agent, data.facts),
           valueUsd: next.costUsd,
         });
         // A span-fed agent that costs itself (pi) reports on the same span; zero records nothing.
         input.metrics.recordReported({
-          factKey: factKey(parsed),
+          factKey: key,
           ...labels(data.agent, data.facts),
           valueUsd: next.agentReportedCostUsd,
         });
