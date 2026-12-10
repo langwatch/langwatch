@@ -679,6 +679,47 @@ const EVALUATIONS: UngatedViewDefinition = {
         "Version of the evaluator that judged the run. Null when the evaluator has no versions, or the run was written before this column existed.",
       sourceColumns: ["EvaluatorVersion"],
     },
+    {
+      name: "Origin",
+      type: "LowCardinality(Nullable(String))",
+      description:
+        "Why the run happened: online (as traces arrive), backfill (over past traces) or audit (a stronger model re-judging a sample). Null when the run did not record it.",
+      sourceColumns: ["Origin"],
+    },
+    {
+      name: "Engine",
+      type: "LowCardinality(Nullable(String))",
+      description:
+        "Kind of evaluator that judged the run: llm_judge, decision, agent, code, query or specialised. Null when the run did not record it.",
+      sourceColumns: ["Engine"],
+    },
+    {
+      name: "JudgedOn",
+      type: "LowCardinality(Nullable(String))",
+      description:
+        "What the judge read: text, audio or image. Null when the run never reached its evaluator or did not record it.",
+      sourceColumns: ["JudgedOn"],
+    },
+    {
+      name: "Reason",
+      type: "Nullable(String)",
+      description: "Reason code the judge gave for a fail. Null when it gave none.",
+      sourceColumns: ["Reason"],
+    },
+    {
+      name: "ConversationId",
+      type: "Nullable(String)",
+      description:
+        "Conversation (thread) the evaluated trace belongs to. Null when it has none or the run did not record it.",
+      sourceColumns: ["ConversationId"],
+    },
+    {
+      name: "CostUsd",
+      type: "Nullable(Float64)",
+      description:
+        "What the run cost, in US dollars. Null when it cost nothing billable or the run did not record it.",
+      sourceColumns: ["CostUsd"],
+    },
   ],
 };
 
@@ -3139,6 +3180,12 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       LastProcessedEventId: "omit",
       LastEventOccurredAt: "omit",
       EvaluatorVersion: "inherit",
+      Origin: "inherit",
+      Engine: "inherit",
+      JudgedOn: "inherit",
+      Reason: { content: "output" },
+      ConversationId: "inherit",
+      CostUsd: { access: { allOf: ["cost:view"] } },
       _retention_days: "omit",
       _size_bytes: "omit",
       CapturedInputs: { source: "Inputs", content: "input" },

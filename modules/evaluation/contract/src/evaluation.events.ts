@@ -8,6 +8,7 @@ import {
   EVALUATION_SCHEDULED_EVENT_TYPE,
   EVALUATION_STARTED_EVENT_TYPE,
 } from "./evaluation-event.constants.ts";
+import { evaluationResultColumnsSchema } from "./evaluation-result-columns.ts";
 
 /**
  * Base metadata for evaluation events.
@@ -114,6 +115,7 @@ const evaluationCompletedEventDataSchemaDefinition = z.object({
   error: z.string().nullable().optional(),
   errorDetails: z.string().nullable().optional(),
   costId: z.string().nullable().optional(),
+  ...evaluationResultColumnsSchema.shape,
 });
 export interface EvaluationCompletedEventDataSchema extends Named<
   typeof evaluationCompletedEventDataSchemaDefinition
@@ -159,6 +161,7 @@ const evaluationReportedEventDataSchemaDefinition = z.object({
   costId: z.string().nullable().optional(),
   /** The evaluator version that judged the run; absent on runs reported without one. */
   evaluatorVersion: z.number().int().positive().nullish(),
+  ...evaluationResultColumnsSchema.shape,
 });
 export interface EvaluationReportedEventDataSchema extends Named<
   typeof evaluationReportedEventDataSchemaDefinition

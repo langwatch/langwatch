@@ -1,5 +1,6 @@
 export * from "./evaluation.responses.ts";
 export * from "./evaluation.ts";
+export * from "./evaluation-result-columns.ts";
 export * from "./evaluation.commands.ts";
 export * from "./evaluation-event.commands.ts";
 export * from "./evaluation-event.constants.ts";

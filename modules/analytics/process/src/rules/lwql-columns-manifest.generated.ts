@@ -392,6 +392,12 @@ export interface LwqlClickHouseRows {
     readonly _size_bytes: "UInt32";
     readonly IdLayout: "LowCardinality(Nullable(String))";
     readonly EvaluatorVersion: "Nullable(UInt32)";
+    readonly Origin: "LowCardinality(Nullable(String))";
+    readonly Engine: "LowCardinality(Nullable(String))";
+    readonly JudgedOn: "LowCardinality(Nullable(String))";
+    readonly Reason: "Nullable(String)";
+    readonly ConversationId: "Nullable(String)";
+    readonly CostUsd: "Nullable(Float64)";
   };
   readonly evaluation_runs_by_trace_id_index: {
     readonly TenantId: "String";

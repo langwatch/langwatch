@@ -1,0 +1,260 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/evaluation-result-columns.feature
+ */
+import {
+  evaluationCompletedEventSchema,
+  evaluationReportedEventSchema,
+  type EvaluationExecutionResult,
+  type EvaluationProcessingEvent,
+  type EvaluationRunData,
+} from "@langwatch/evaluation-contract";
+import { EvaluatorVersionNotFoundError } from "@langwatch/evaluator-contract";
+import type { FoldProjectionStore } from "@langwatch/eventing";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
+
+import { EvaluationRunFoldProjection } from "../eventing/evaluation-run.projection.ts";
+import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
+import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
+import { onlineEvaluationResultColumns } from "../rules/evaluation-result-columns.rules.ts";
+import {
+  buildExecuteCommand,
+  buildExecutionDeps,
+  buildMonitor,
+} from "./support/evaluation-execution.fixtures.ts";
+
+const RESULT_COLUMN_KEYS = [
+  "origin",
+  "engine",
+  "judgedOn",
+  "reason",
+  "conversationId",
+  "costUsd",
+] as const;
+
+function resultColumnsService(flag: "on" | "off" | "unreadable") {
+  return EvaluationResultColumnsService.create({
+    flags: createApiFixture<FeatureFlagApi>({
+      isEnabled: async (key) => {
+        if (flag === "unreadable") throw new Error("flag store unreachable");
+        return key === "release_online_evaluations_foundations" && flag === "on";
+      },
+    }),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+  });
+}
+
+function reportedOf(events: EvaluationProcessingEvent[]) {
+  const event = events.find((candidate) => candidate.type === "lw.evaluation.reported");
+  if (!event || event.type !== "lw.evaluation.reported") throw new Error("no reported event");
+  return event.data;
+}
+
+async function run({
+  flag = "on",
+  checkType = "langevals/llm_boolean",
+  executionResult,
+  executionError,
+  azureCheck = false,
+}: {
+  flag?: "on" | "off" | "unreadable";
+  checkType?: string;
+  executionResult?: EvaluationExecutionResult;
+  executionError?: Error;
+  azureCheck?: boolean;
+}) {
+  const deps = buildExecutionDeps({
+    monitor: buildMonitor({ id: "monitor_c", projectId: "project_c", checkType }),
+    ...(executionResult ? { executionResult } : {}),
+    ...(executionError ? { executionError } : {}),
+    ...(azureCheck ? { azureCredentials: null } : {}),
+  });
+  const events = await EvaluationExecutionIntentService.create({
+    ...deps,
+    resultColumns: resultColumnsService(flag),
+  }).handle(
+    buildExecuteCommand({
+      tenantId: "project_c",
+      evaluatorId: "monitor_c",
+      evaluatorType: checkType,
+      evaluationId: "eval_c",
+      traceId: "trace_c",
+      threadId: "thread-1",
+    }),
+  );
+  return reportedOf(events);
+}
+
+describe("Feature: An online evaluation run records its result columns", () => {
+  describe("given a project with the flag on and a monitor on an LLM judge", () => {
+    describe("when an evaluation runs and the judge charges 0.002 USD", () => {
+      /** @scenario A judged online run records its origin, engine, what it read, conversation and cost */
+      it("records origin, engine, judged on, conversation and cost", async () => {
+        const reported = await run({
+          executionResult: {
+            status: "processed",
+            passed: true,
+            cost: { amount: 0.002, currency: "USD" },
+          },
+        });
+
+        expect(reported).toMatchObject({
+          origin: "online",
+          engine: "llm_judge",
+          judgedOn: "text",
+          reason: null,
+          conversationId: "thread-1",
+          costUsd: 0.002,
+        });
+      });
+    });
+  });
+
+  describe("given an evaluator type", () => {
+    /** @scenario Each evaluator type records its engine */
+    it("maps each type to its engine", () => {
+      expect(
+        [
+          "langevals/llm_score",
+          "code/evaluator_1",
+          "presidio/pii_detection",
+          "ragas/faithfulness",
+          "workflow",
+          "custom/my-sdk-check",
+        ].map(
+          (evaluatorType) =>
+            onlineEvaluationResultColumns({ evaluatorType, threadId: undefined, judged: true })
+              .engine,
+        ),
+      ).toEqual(["llm_judge", "code", "specialised", "specialised", null, null]);
+    });
+  });
+
+  describe("given a judge that charges in another currency", () => {
+    /** @scenario A cost in another currency records no US dollar cost */
+    it("records no US dollar cost", () => {
+      const costUsdOf = (cost?: { amount: number; currency: string }) =>
+        onlineEvaluationResultColumns({
+          evaluatorType: "langevals/llm_boolean",
+          threadId: undefined,
+          judged: true,
+          cost,
+        }).costUsd;
+
+      expect(costUsdOf({ amount: 0.002, currency: "EUR" })).toBeNull();
+      expect(costUsdOf({ amount: 0.002, currency: "usd" })).toBe(0.002);
+      expect(costUsdOf(undefined)).toBeNull();
+    });
+  });
+
+  describe("given a project with the flag on", () => {
+    describe("when a run never reaches its evaluator", () => {
+      /** @scenario A run that never reached its evaluator records no judged on */
+      it("records origin and engine but no judged on or cost, skipped or failed", async () => {
+        const skipped = await run({ checkType: "azure/jailbreak", azureCheck: true });
+        const failed = await run({ executionError: new Error("evaluator crashed") });
+        const customerFixable = await run({
+          executionError: new EvaluatorVersionNotFoundError({ evaluatorId: "evaluator_c" }),
+        });
+
+        for (const reported of [skipped, failed, customerFixable]) {
+          expect(reported).toMatchObject({ origin: "online", judgedOn: null, costUsd: null });
+        }
+        expect(skipped.engine).toBe("specialised");
+        expect(failed.engine).toBe("llm_judge");
+      });
+    });
+  });
+
+  describe("given a project with the flag off", () => {
+    describe("when an evaluation runs", () => {
+      /** @scenario A project with the flag off records no result columns */
+      it("carries none of the result columns", async () => {
+        const reported = await run({
+          flag: "off",
+          executionResult: {
+            status: "processed",
+            passed: true,
+            cost: { amount: 0.002, currency: "USD" },
+          },
+        });
+
+        for (const key of RESULT_COLUMN_KEYS) expect(reported).not.toHaveProperty(key);
+      });
+    });
+  });
+
+  describe("given the flag read fails for the project", () => {
+    describe("when an evaluation runs", () => {
+      /** @scenario A flag that cannot be read records no result columns and the run still reports */
+      it("reports the verdict with none of the result columns", async () => {
+        const reported = await run({ flag: "unreadable" });
+
+        expect([reported.status, reported.passed]).toEqual(["processed", true]);
+        for (const key of RESULT_COLUMN_KEYS) expect(reported).not.toHaveProperty(key);
+      });
+    });
+  });
+
+  describe("given terminal evaluation events", () => {
+    const store: FoldProjectionStore<EvaluationRunData> = {
+      get: async () => ({ kind: "empty" as const }),
+      store: async () => {},
+    };
+    const projection = EvaluationRunFoldProjection.create({ store });
+    const columns = {
+      origin: "audit",
+      engine: "decision",
+      judgedOn: "audio",
+      reason: "refund_promised",
+      conversationId: "thread-9",
+      costUsd: 0.01,
+    } as const;
+    const base = {
+      id: "event-1",
+      aggregateId: "eval-1",
+      aggregateType: "evaluation",
+      tenantId: "project-1",
+      createdAt: 1,
+      occurredAt: 1,
+      version: "2025-01-14",
+    };
+
+    /** @scenario The run fold keeps the result columns of the terminal event */
+    it("folds the columns of a reported or completed event, and none from an older event", () => {
+      const reported = evaluationReportedEventSchema.parse({
+        ...base,
+        type: "lw.evaluation.reported",
+        data: {
+          evaluationId: "eval-1",
+          evaluatorId: "monitor-1",
+          evaluatorType: "langevals/llm_boolean",
+          status: "processed",
+          ...columns,
+        },
+      });
+      const completed = evaluationCompletedEventSchema.parse({
+        ...base,
+        type: "lw.evaluation.completed",
+        data: { evaluationId: "eval-1", status: "processed", ...columns },
+      });
+      const older = evaluationCompletedEventSchema.parse({
+        ...base,
+        type: "lw.evaluation.completed",
+        data: { evaluationId: "eval-1", status: "processed" },
+      });
+
+      expect(projection.handleEvaluationReported(reported, projection.init())).toMatchObject(
+        columns,
+      );
+      expect(projection.handleEvaluationCompleted(completed, projection.init())).toMatchObject(
+        columns,
+      );
+      const fromOlder = projection.handleEvaluationCompleted(older, projection.init());
+      for (const key of RESULT_COLUMN_KEYS) expect(fromOlder[key]).toBeNull();
+    });
+  });
+});

@@ -2,6 +2,12 @@ import { KSUID_LAYOUTS } from "@langwatch/ksuid";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import {
+  evaluationEngineSchema,
+  evaluationJudgedOnSchema,
+  evaluationOriginSchema,
+} from "./evaluation-result-columns.ts";
+
 export const evaluationStatusSchema = z.enum([
   "scheduled",
   "in_progress",
@@ -56,6 +62,13 @@ const evaluationRunDataSchemaDefinition = z.object({
   idLayout: z.enum(KSUID_LAYOUTS).optional(),
   /** The evaluator version that judged the run; null when it was reported without one. */
   evaluatorVersion: z.number().int().positive().nullable().optional(),
+  /** The result columns (evaluation-result-columns.ts); null when the run did not record one. */
+  origin: evaluationOriginSchema.nullable().optional(),
+  engine: evaluationEngineSchema.nullable().optional(),
+  judgedOn: evaluationJudgedOnSchema.nullable().optional(),
+  reason: z.string().nullable().optional(),
+  conversationId: z.string().nullable().optional(),
+  costUsd: z.number().nonnegative().nullable().optional(),
 });
 export interface EvaluationRunDataSchema extends Named<typeof evaluationRunDataSchemaDefinition> {}
 export const evaluationRunDataSchema: EvaluationRunDataSchema = evaluationRunDataSchemaDefinition;
