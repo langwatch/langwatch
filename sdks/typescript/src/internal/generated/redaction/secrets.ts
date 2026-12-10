@@ -314,7 +314,8 @@ function isPlainWord(segment: string): boolean {
 function isChatRecordIdToken({ token }: { token: string }): boolean {
   const rest = token.replace(CHAT_RECORD_ID_IN_TOKEN, "\n");
   if (rest === token) return false;
-  return rest.split(/[\n/_+-]+/).every((segment) => segment === "" || isPlainWord(segment));
+  const segments = rest.split(/[\n/_+-]+/).filter(Boolean);
+  return segments.every(isPlainWord) && !isKeyShapedBody(segments.join(""));
 }
 
 /**
@@ -517,8 +518,8 @@ const VALUE_RULES: ValueRule[] = [
   {
     // Provider secret keys share the `sk-` namespace (OpenAI `sk-proj-`, Anthropic `sk-ant-`,
     // LangWatch `sk-lw-`). The base64url body has `_` and `-`, so the whole token is matched up to
-    // the next non-key char. A key glued to a chat record id by `_` is caught too, since the shape
-    // rule declines that token; any other `_sk-` (`cache_sk-learn-...`) is a name, not a key.
+    // the next non-key char. A key glued to a chat record id by `_` is caught here first, so the id
+    // before it stays readable; any other `_sk-` (`cache_sk-learn-...`) is a name, not a key.
     id: "provider_api_key",
     description: "Provider API key (sk-...)",
     regex: new RegExp(

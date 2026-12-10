@@ -670,6 +670,13 @@ describe("redactSecretsInText, given text that only looks like secrets", () => {
       "export ACME_API_KEY=$ACME_API_KEY",
     );
   });
+
+  /** @scenario "Ordinary identifiers are never mistaken for secrets" */
+  it("keeps a snake case name that only contains sk- after an underscore", () => {
+    const text = "model=cache_sk-learn-random-forest-v2";
+
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
+  });
 });
 
 describe("redactSecretsInText, given chat workspace record ids", () => {
@@ -733,13 +740,6 @@ describe("redactSecretsInText, given chat workspace record ids", () => {
 
     expect(redact(`${recordId} -${key}`).text).toBe(`${recordId} -[SECRET]`);
   });
-
-  /** @scenario "Ordinary identifiers are never mistaken for secrets" */
-  it("keeps a snake case name that only contains sk- after an underscore", () => {
-    const text = "model=cache_sk-learn-random-forest-v2";
-
-    expect(redact(text)).toEqual({ text, redactedCount: 0 });
-  });
 });
 
 describe("redactSecretsInText, given a key that starts with a chat workspace word", () => {
@@ -770,6 +770,14 @@ describe("redactSecretsInText, given a key that starts with a chat workspace wor
 
     expect(redact(`message_000000DSUx4UGfCpVOBd4uE0mwEL2${glue}${key}`).text).toBe("[SECRET]");
   });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it.each(["+ABCDEFGH12+IJKLMNOP34+Qrstuvw56", "_Abc1_Def2_Ghi3_Jkl4_Mno5_Pqr6_Stu7"])(
+    "redacts a key built from word-like pieces glued to a record id (%s)",
+    (glued) => {
+      expect(redact(`message_000000DSUx4UGfCpVOBd4uE0mwEL2${glued}`).text).toBe("[SECRET]");
+    },
+  );
 
   /** @scenario "A key that only starts with a chat workspace word is still redacted" */
   it("redacts a shape-only key joined to a record id by a hyphen", () => {
