@@ -5,7 +5,7 @@
 import { MAX_AGENT_RUN_PARAMETERS } from "@langwatch/agent-contract";
 import { INVALID_JSON_DEFAULT_MESSAGE } from "@langwatch/design-system/json-value-text";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -159,6 +159,22 @@ describe("RunParametersEditor", () => {
         // An icon goes with the message, so the state does not rest on red alone.
         const message = screen.getByTestId("run-parameter-json-error-0");
         expect(message.querySelector("svg")).not.toBeNull();
+      });
+    });
+  });
+
+  describe("given a JSON default between two scalar parameters", () => {
+    /** @scenario "An authored agent's object default survives an edit of the agent" */
+    it("keeps each parameter's fields, JSON box and description in its own block", () => {
+      const json: RunParameterRow = { ...named("tags"), defaultValue: "[1]", defaultAsJson: true };
+      renderWithDesignSystem(<Harness initial={[named("order"), json, named("tier")]} />);
+
+      ["order", "tags", "tier"].forEach((name, index) => {
+        const block = within(screen.getByTestId(`run-parameter-row-${index}`));
+        expect(block.getByTestId(`run-parameter-name-${index}`)).toHaveValue(name);
+        expect(block.getByTestId(`run-parameter-type-${index}`)).toBeInTheDocument();
+        expect(block.getByTestId(`run-parameter-default-${index}`)).toBeInTheDocument();
+        expect(block.getByTestId(`run-parameter-description-${index}`)).toBeInTheDocument();
       });
     });
   });

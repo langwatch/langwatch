@@ -37,12 +37,13 @@ export type RunParametersEditorProps = {
 };
 
 /**
- * Name, type, options, default, required, remove. The description takes its own line under the
- * row, so the narrow cells keep a width their placeholders read at in a drawer.
+ * Name, type, options, default, required, remove. The header and each parameter lay these out in
+ * grids of their own; the tracks have fixed minimums, so the grids line up. The description takes
+ * its own line under the row, so the narrow cells keep a width their placeholders read at.
  */
 const COLUMNS = "minmax(120px, 1.4fr) 104px minmax(96px, 1fr) minmax(96px, 1fr) 64px 28px";
-/** A line under a row's cells, up to the remove column. */
-const UNDER_ROW = "1 / -2";
+/** The remove column and its gap, kept clear by the lines under a row so they end with Required. */
+const REMOVE_GUTTER = "36px";
 
 /** The run parameters an agent declares, in a section that opens while it holds any. */
 export function RunParametersEditor({
@@ -96,13 +97,15 @@ export function RunParametersEditor({
               No run parameters yet.
             </Text>
           ) : (
-            <Grid templateColumns={COLUMNS} gap={2} alignItems="center">
-              <ColumnLabel>Name</ColumnLabel>
-              <ColumnLabel>Type</ColumnLabel>
-              <ColumnLabel>Options</ColumnLabel>
-              <ColumnLabel>Default</ColumnLabel>
-              <ColumnLabel>Required</ColumnLabel>
-              <span />
+            <VStack align="stretch" gap={4}>
+              <Grid templateColumns={COLUMNS} gap={2} marginBottom={-2}>
+                <ColumnLabel>Name</ColumnLabel>
+                <ColumnLabel>Type</ColumnLabel>
+                <ColumnLabel>Options</ColumnLabel>
+                <ColumnLabel>Default</ColumnLabel>
+                <ColumnLabel>Required</ColumnLabel>
+                <span />
+              </Grid>
               {rows.map((row, index) => (
                 // Rows are addressed by position: a name is empty while it is typed.
                 <ParameterRow
@@ -115,7 +118,7 @@ export function RunParametersEditor({
                   onRemove={() => change(rows.filter((_, at) => at !== index))}
                 />
               ))}
-            </Grid>
+            </VStack>
           )}
           {errors?.list && (
             <Text fontSize="xs" color="fg.error" role="alert" data-testid="run-parameters-error">
@@ -195,32 +198,45 @@ function ParameterRow({
   const errorId = `run-parameter-json-error-${index}`;
 
   return (
-    <>
-      <RowCells
-        index={index}
-        row={row}
-        disabled={disabled}
-        defaultField={
-          isJson ? (
-            // The box sits right under the row; the tag only says where the default went.
-            <Badge size="sm" variant="subtle" justifySelf="start" fontFamily="mono">
-              JSON
-            </Badge>
-          ) : (
-            <DefaultField
-              index={index}
-              row={row}
-              disabled={disabled}
-              controlRef={controlRef}
-              onText={updateDefault}
-            />
-          )
-        }
-        onUpdate={onUpdate}
-        onRemove={onRemove}
-      />
+    // A fieldset groups the row; its browser border, margin, padding and min width are reset.
+    <VStack
+      as="fieldset"
+      align="stretch"
+      gap={2}
+      border="none"
+      margin={0}
+      padding={0}
+      minWidth={0}
+      aria-label={`Parameter ${index + 1}`}
+      data-testid={`run-parameter-row-${index}`}
+    >
+      <Grid templateColumns={COLUMNS} gap={2} alignItems="center">
+        <RowCells
+          index={index}
+          row={row}
+          disabled={disabled}
+          defaultField={
+            isJson ? (
+              // The box sits right under the row; the tag only says where the default went.
+              <Badge size="sm" variant="subtle" justifySelf="start" fontFamily="mono">
+                JSON
+              </Badge>
+            ) : (
+              <DefaultField
+                index={index}
+                row={row}
+                disabled={disabled}
+                controlRef={controlRef}
+                onText={updateDefault}
+              />
+            )
+          }
+          onUpdate={onUpdate}
+          onRemove={onRemove}
+        />
+      </Grid>
       {isJson && (
-        <VStack gridColumn={UNDER_ROW} align="stretch" gap={1}>
+        <VStack align="stretch" gap={1} paddingRight={REMOVE_GUTTER}>
           <Textarea
             ref={controlRef}
             value={row.defaultValue}
@@ -248,19 +264,19 @@ function ParameterRow({
           )}
         </VStack>
       )}
-      <Input
-        gridColumn={UNDER_ROW}
-        value={row.description}
-        onChange={(event) => onUpdate({ ...row, description: event.target.value })}
-        placeholder="Description: what the value changes"
-        size="sm"
-        disabled={disabled}
-        aria-label={`Parameter ${index + 1} description`}
-        data-testid={`run-parameter-description-${index}`}
-      />
+      <Box paddingRight={REMOVE_GUTTER}>
+        <Input
+          value={row.description}
+          onChange={(event) => onUpdate({ ...row, description: event.target.value })}
+          placeholder="Description: what the value changes"
+          size="sm"
+          disabled={disabled}
+          aria-label={`Parameter ${index + 1} description`}
+          data-testid={`run-parameter-description-${index}`}
+        />
+      </Box>
       {error && error !== jsonError && (
         <Text
-          gridColumn="1 / -1"
           fontSize="xs"
           color="fg.error"
           role="alert"
@@ -269,7 +285,7 @@ function ParameterRow({
           {error}
         </Text>
       )}
-    </>
+    </VStack>
   );
 }
 

@@ -141,6 +141,7 @@ describe("the connected agent drawer", () => {
       expect(table.getByRole("row", { name: /account/ })).toHaveTextContent(/^accountobject/);
       expect(table.getByRole("row", { name: /tags/ })).toHaveTextContent(/^tagslist/);
       expect(table.getByRole("row", { name: /payload/ })).toHaveTextContent(/^payloadJSON/);
+      expect(table.getAllByText("any value")[0]).toHaveStyle({ whiteSpace: "nowrap" });
       const cell = table.getByText('{"id":"a1","seats":3}');
       expect(cell).toHaveStyle({ fontFamily: "var(--chakra-fonts-mono)" });
     });

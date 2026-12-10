@@ -134,7 +134,7 @@ function ParametersTable({ agent }: { agent: ConnectedAgentBrowser }) {
               <ListTable.Row key={parameter.name}>
                 <ListTable.Cell mono>{parameter.name}</ListTable.Cell>
                 <ListTable.Cell>{typeLabelOf(parameter)}</ListTable.Cell>
-                <ListTable.Cell>
+                <ListTable.Cell nowrap>
                   {parameter.options?.length
                     ? parameter.options.map(String).join(", ")
                     : "any value"}

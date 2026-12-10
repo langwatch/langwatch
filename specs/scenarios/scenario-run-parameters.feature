@@ -459,6 +459,7 @@ Feature: Scenario run parameters
     When the user edits another parameter and saves
     Then "account" keeps its object default
     And the editor shows that default as JSON in a mono text area on its own line under the row
+    And each parameter keeps its cells, JSON box and description together in a block of its own
     And the row's type reads "object", taken from the JSON, and it is saved with no type
     And text that does not parse is marked invalid, with an icon and a short message under the field
 
