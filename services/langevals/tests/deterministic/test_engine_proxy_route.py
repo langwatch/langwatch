@@ -80,6 +80,7 @@ def boolean_answer(model: str):
 
 @pytest.fixture
 def calls(monkeypatch):
+    monkeypatch.setenv("LANGWATCH_NLP_SERVICE", "http://langwatch-nlp-svc")
     seen: list[dict] = []
 
     def recording_completion(*args, **kwargs):
@@ -144,3 +145,13 @@ def test_a_routed_call_without_the_engine_headers_carries_no_credential(calls):
 
     assert calls[0]["api_base"] == PROXY
     assert calls[0]["extra_headers"] == SIGNED
+
+
+# @scenario "langevals sends the engine credential only to the engine proxy"
+def test_a_server_without_a_configured_engine_adds_no_credential(calls, monkeypatch):
+    monkeypatch.delenv("LANGWATCH_NLP_SERVICE")
+
+    evaluate(ROUTED_ENV, ENGINE_HEADERS)
+
+    assert calls[0]["extra_headers"] == SIGNED
+    assert "client" not in calls[0]
