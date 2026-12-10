@@ -3,7 +3,11 @@
  * ADR-117 §4) — which BetterAuth routes the platform SSO license gate refuses,
  * and which paths never even ask because the gate cannot change their answer.
  */
-import type { SignInMethod, SignInMethodPolicy } from "@langwatch/identity-contract";
+import type {
+  AdoptionRetirement,
+  SignInMethod,
+  SignInMethodPolicy,
+} from "@langwatch/identity-contract";
 import { nowInstant } from "@langwatch/time";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { APIError } from "better-auth/api";
@@ -67,6 +71,12 @@ class StubIdentity implements BetterAuthIdentityCeremonies {
     return Promise.reject(new Error("unused"));
   }
   beforeAccountDelete(): Promise<void> {
+    return Promise.reject(new Error("unused"));
+  }
+  retireWaysInAfterAdoption(): Promise<AdoptionRetirement> {
+    return Promise.reject(new Error("unused"));
+  }
+  verifyProvedAddressAfterAdoption(): Promise<void> {
     return Promise.reject(new Error("unused"));
   }
 }
