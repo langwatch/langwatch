@@ -686,6 +686,15 @@ describe("redactSecretsInText, given chat workspace record ids", () => {
   });
 
   /** @scenario "A chat workspace record id survives secret redaction" */
+  it.each([
+    ["a URL path", `GET /agents/agent_${ID_BODY}/messages/message_${ID_BODY}`],
+    ["a word after the id", `channel_${ID_BODY}_reply`],
+    ["a word before the id", `thread_message_${ID_BODY}`],
+  ])("keeps ids joined into %s", (_label, text) => {
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
   it("still redacts a provider key written next to a record id", () => {
     const key = `sk-proj-${BODY.slice(0, 40)}`;
     const recordId = `message_${ID_BODY}`;
@@ -743,6 +752,7 @@ describe("redactSecretsInText, given a key that starts with a chat workspace wor
     ["a 32 character body", `message_${BODY.slice(0, 32)}`],
     ["an upper case prefix", `WORKSPACE_${BODY.slice(0, 29)}`],
     ["a hyphen after the word", `channel-${BODY.slice(0, 29)}`],
+    ["an id-length body with one leading zero", `workspace_0${BODY.slice(0, 28)}`],
   ])("redacts %s", (_label, key) => {
     expect(redact(`use ${key} here`).text).toBe("use [SECRET] here");
   });

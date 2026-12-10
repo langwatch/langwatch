@@ -103,7 +103,7 @@ Feature: Redacting secrets from traces
 
   @unit
   Scenario: A chat workspace record id survives secret redaction
-    Given text holding an agent, message, channel, workspace or feed item record id
+    Given text holding an agent, message, channel, workspace or feed item record id, alone or joined into a path or to a plain word
     And a provider key or a key caught on shape alone written next to one, or a provider key joined to one by an underscore or a hyphen
     When the text is redacted
     Then every record id is left as written
@@ -112,7 +112,7 @@ Feature: Redacting secrets from traces
   @unit
   Scenario: A key that only starts with a chat workspace word is still redacted
     Given text holding a key that begins with agent, message, channel, workspace or feed item
-    And the key is not written exactly as a record id: the lower case word, an underscore and a 29 character id body
+    And the key is not written exactly as a record id: the lower case word, an underscore and a 29 character id body starting 000
     When the text is redacted
     Then the key is replaced
     And a shape-only key glued to a record id by a hyphen is replaced together with the id
