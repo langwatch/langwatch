@@ -24,6 +24,18 @@ const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const day = (n: number) => Date.UTC(2026, 9, 1) + n * DAY_MS;
 
+/** A trace masking tally of `batches` with no sizes, as the outcome rows count it. */
+const tally = (row: { day: number; organizationId: string; outcome: string; batches: number }) => ({
+  ...row,
+  use: "trace_masking",
+  texts: 0,
+  characters: 0,
+  calls: 0,
+  heldTexts: 0,
+  heldCalls: 0,
+  oversizedBatches: 0,
+});
+
 type Backend = Readonly<{
   repository: () => PiiRedactionOutcomeRepository;
   organization: (name: string) => string;
@@ -37,11 +49,11 @@ function contractCases(backend: Backend): void {
         const repository = backend.repository();
         const acme = backend.organization("acme");
         await repository.addTallies([
-          { day: day(0), organizationId: acme, outcome: "timeout", batches: 3 },
+          tally({ day: day(0), organizationId: acme, outcome: "timeout", batches: 3 }),
         ]);
 
         await repository.addTallies([
-          { day: day(0), organizationId: acme, outcome: "timeout", batches: 2 },
+          tally({ day: day(0), organizationId: acme, outcome: "timeout", batches: 2 }),
         ]);
 
         const rows = await repository.findTallies({ since: day(0), until: day(1) });
@@ -59,10 +71,10 @@ function contractCases(backend: Backend): void {
         const repository = backend.repository();
         const [acme, globex] = [backend.organization("acme"), backend.organization("globex")];
         await repository.addTallies([
-          { day: day(3), organizationId: acme, outcome: "ok", batches: 9 },
-          { day: day(4), organizationId: acme, outcome: "ok", batches: 4 },
-          { day: day(4), organizationId: globex, outcome: "busy", batches: 1 },
-          { day: day(5), organizationId: globex, outcome: "ok", batches: 2 },
+          tally({ day: day(3), organizationId: acme, outcome: "ok", batches: 9 }),
+          tally({ day: day(4), organizationId: acme, outcome: "ok", batches: 4 }),
+          tally({ day: day(4), organizationId: globex, outcome: "busy", batches: 1 }),
+          tally({ day: day(5), organizationId: globex, outcome: "ok", batches: 2 }),
         ]);
 
         // From midday of day 4 to the start of day 6: days 4 and 5, never day 3.
@@ -77,10 +89,60 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("given ACME's Strict and evaluator batches with their sizes on one day", () => {
+    describe("when two flushes add to the same rows and the usage is read", () => {
+      /** @scenario "The usage rows sum sizes per day, organization, use and outcome" */
+      it("sums every size per use and outcome, and only trace masking reaches the outcome rows", async () => {
+        const repository = backend.repository();
+        const acme = backend.organization("acme");
+        const strict = {
+          ...tally({ day: day(7), organizationId: acme, outcome: "ok", batches: 2 }),
+          texts: 6,
+          characters: 17_000,
+          calls: 5,
+          heldTexts: 1,
+          heldCalls: 2,
+          oversizedBatches: 1,
+        };
+        const evaluator = {
+          ...tally({ day: day(7), organizationId: acme, outcome: "timeout", batches: 1 }),
+          use: "evaluator",
+          texts: 1,
+          characters: 300,
+          calls: 1,
+        };
+        await repository.addTallies([strict, evaluator]);
+        await repository.addTallies([strict]);
+
+        const usage = await repository.findUsage({ since: day(7), until: day(8) });
+        expect(usage.filter((row) => row.organizationId === acme)).toEqual([
+          { ...evaluator },
+          {
+            ...strict,
+            batches: 4,
+            texts: 12,
+            characters: 34_000,
+            calls: 10,
+            heldTexts: 2,
+            heldCalls: 4,
+            oversizedBatches: 2,
+          },
+        ]);
+        const outcomes = await repository.findTallies({ since: day(7), until: day(8) });
+        expect(outcomes.filter((row) => row.organizationId === acme)).toEqual([
+          { day: day(7), organizationId: acme, outcome: "ok", batches: 4 },
+        ]);
+      });
+    });
+  });
+
   describe("when the range is empty", () => {
     it("answers no rows", async () => {
       await expect(
         backend.repository().findTallies({ since: day(1), until: day(1) }),
+      ).resolves.toEqual([]);
+      await expect(
+        backend.repository().findUsage({ since: day(1), until: day(1) }),
       ).resolves.toEqual([]);
     });
   });
@@ -105,6 +167,7 @@ describe.skipIf(!DB_URL)("given the Postgres PII redaction outcome tally", () =>
   afterAll(async () => {
     await cleanupTestRows(prisma, [
       ["piiRedactionDailyOutcome", { organizationId: { in: organizations } }],
+      ["piiRedactionDailyUsage", { organizationId: { in: organizations } }],
     ]);
     await prisma.$disconnect();
   });

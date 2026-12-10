@@ -813,6 +813,10 @@ const presentations = {
     title: "Dashboard not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
   },
+  dashboard_data_from_refused: {
+    title: "You can't read that data",
+    describe: () => "Pick a project or product you can read. The dashboard is unchanged.",
+  },
   dashboard_home_needs_org_scope: {
     title: "Only an LLM Ops dashboard can be shared with a project",
     describe: () => "Share it with everyone in the organization, or keep it to yourself.",
@@ -1467,6 +1471,13 @@ const presentations = {
     title: "Email is not set up on this installation",
     describe: () =>
       "No email was sent. An administrator has to set up an email provider before LangWatch can send email.",
+  },
+  email_confirmation_required: {
+    // Reading still works, so this is not a sign-in problem: only spending, keys and sending
+    // outside wait for the address. The screen offers to send the confirmation link again.
+    title: "Confirm your email address to continue",
+    describe: () =>
+      "This needs a confirmed email address. Open the link we emailed you, or send a new one from Settings > Security, then try again.",
   },
   email_already_registered: {
     // Reached from the sign-up screen, and the reader there is usually looking
@@ -7562,6 +7573,10 @@ const presentations = {
   engine_error: {
     title: "The run couldn't be set up",
     describe: () => "Check the workflow and its dataset, then try again.",
+  },
+  evaluation_results_not_saved: {
+    title: "The evaluation's results could not be saved",
+    describe: () => "Run or stop the evaluation again in a moment.",
   },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",
