@@ -60,3 +60,45 @@ func TestRenderJSONMatchesTheCheckedInShape(t *testing.T) {
 		t.Fatalf("got %q", rendered)
 	}
 }
+
+func TestLeaveOpenWhenAPaidProviderReceivesTheMailUnlessTheNameSaysThrowaway(t *testing.T) {
+	cases := []struct {
+		domain string
+		mx     []string
+		want   bool
+	}{
+		{"acme.com", []string{"acme-com.mail.protection.outlook.com."}, true},
+		{"acme.io", []string{"ASPMX.L.GOOGLE.COM."}, true},
+		{"acme.eu", []string{"mx.zoho.eu."}, true},
+		{"acme.ca", []string{"mx.zohocloud.ca."}, true},
+		{"mytemp-mail.com", []string{"mx.zoho.in."}, false},
+		{"minutemail.co", []string{"aspmx.l.google.com."}, false},
+		{"spambox.pl", []string{"mx.zoho.eu."}, false},
+		{"mailinator.com", []string{"mail.mailinator.com."}, false},
+		{"gmail.edu.pl", nil, false},
+		{"no-mail.example", nil, false},
+		{"lookalike.example", []string{"mx.google.com.evil.example."}, false},
+		{"lookalike.example", []string{"mx.zoho.evil.example."}, false},
+		{"lookalike.example", []string{"zoho.attacker.net."}, false},
+		{"lookalike.example", []string{"mimecast.attacker.org."}, false},
+		{"gmail.gr.example", []string{"gmail-gr-example.mail.protection.outlook.com."}, false},
+		{"hotmail4.example", []string{"smtp.google.com."}, false},
+		{"aspotgmail.example", []string{"eu1-smtp.messagingengine.com."}, false},
+		{"hotmail.example.jp", []string{"apc.olc.protection.outlook.com."}, true},
+		{"onesecmail.example", []string{"aspmx.l.google.com."}, false},
+		{"guerrillamail.example", []string{"aspmx.l.google.com."}, false},
+		{"outlolk.example", []string{"outlolk-example.mail.protection.outlook.com."}, false},
+		{"ggmmaaiill.example.am", []string{"smtp.google.com."}, false},
+		{"aoll.example", []string{"smtp.google.com."}, false},
+		{"gmx-mail.example", []string{"smtp.google.com."}, false},
+		{"hostmail.example", []string{"mail.protonmail.ch."}, false},
+		{"icloud-mail.example", []string{"mx01.mail.icloud.com."}, false},
+		{"proton-mail.example", []string{"mail.protonmail.ch."}, false},
+		{"chatmailboxy.example", []string{"aspmx.l.google.com."}, true},
+	}
+	for _, c := range cases {
+		if got := disposabledomains.LeaveOpen(c.domain, c.mx); got != c.want {
+			t.Errorf("LeaveOpen(%q, %v) = %v, want %v", c.domain, c.mx, got, c.want)
+		}
+	}
+}

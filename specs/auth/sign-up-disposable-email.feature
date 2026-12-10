@@ -57,6 +57,22 @@ Feature: Sign-up refuses disposable email addresses
     When "sam@sify.com" or "sam@hola.org" signs up
     Then the sign-up is admitted
 
+  # The larger list also carries real companies. When the vendored copy is refreshed, an
+  # entry only the larger list carries is left out when its mail is received at a provider
+  # people pay (Google, Microsoft, Zoho and the like), unless its name says it is throwaway.
+  # The refresh records the domains it left open.
+  @unit
+  Scenario: A real domain with paid mail that only the larger list carries is admitted
+    Given the installation refuses disposable email addresses
+    When an address on a domain the last refresh left open signs up, in any case
+    Then the sign-up is admitted
+
+  @unit
+  Scenario: A throwaway service whose mail a paid provider receives stays refused
+    Given the installation refuses disposable email addresses
+    When "sam@mytemp-mail.com", "sam@tempgbox.net" or "sam@minutemail.co" signs up
+    Then the sign-up is refused as a disposable address
+
   @unit
   Scenario: An invited address on a disposable domain is admitted
     Given the installation refuses disposable email addresses
