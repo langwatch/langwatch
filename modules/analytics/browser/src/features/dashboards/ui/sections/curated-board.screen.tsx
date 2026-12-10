@@ -101,14 +101,15 @@ function OpenCuratedBoard({
   const empty = useEmptyWidgets();
   const emptyWidgetNames = empty.emptyNames({ widgets: board.widgets, keyOf: ({ key }) => key });
   const limitFailedWidgets = useLimitFailedWidgets();
-  // Whoever may create dashboards picks a widget for a new one; the rest ask Langy.
+  // Whoever may create and update dashboards picks a widget for a new one; the rest ask Langy.
   const reader = useBoardReader();
   const store = useStoreProject({ enabled: atOrganization });
   // At the organization level the copy is Only me, which asks analytics:update too.
   const mayCreate = atOrganization
     ? store.storeProject !== void 0 && store.mayShare
     : reader.mayCreate;
-  // An edit's copy is then updated (boards.update), so edits also ask analytics:update (AC184).
+  // Every copy is then updated (boards.update), so edits, Use this template and the picker
+  // also ask analytics:update (AC184).
   const mayEdit = mayCreate && (atOrganization || reader.mayEdit);
   const { createWithWidget } = useBoardFromTemplate({
     atOrganization,
@@ -145,9 +146,9 @@ function OpenCuratedBoard({
             widgetCount: board.widgets.length,
           }}
           action={
-            mayCreate ? (
+            mayEdit ? (
               <>
-                {mayEdit && <AddWidgetButton onClick={addWidget} />}
+                <AddWidgetButton onClick={addWidget} />
                 <UseTemplateButton
                   isCreating={template.creatingId !== void 0}
                   onClick={() => void template.add(board.card.board)}
@@ -176,7 +177,7 @@ function OpenCuratedBoard({
       <BoardLangy
         board={subject}
         period={period}
-        {...(mayCreate ? { onOpenPicker: openPicker } : {})}
+        {...(mayEdit ? { onOpenPicker: openPicker } : {})}
       />
       <DashboardRefetchIntervalContext.Provider value={autoRefresh.refetchInterval}>
         <DashboardRefreshedAtContext.Provider value={autoRefresh.refreshedAt}>
@@ -240,7 +241,7 @@ function OpenCuratedBoard({
           </VStack>
         </DashboardRefreshedAtContext.Provider>
       </DashboardRefetchIntervalContext.Provider>
-      {mayCreate && picker.isOpen && !saved.isLoading && (
+      {mayEdit && picker.isOpen && !saved.isLoading && (
         <BlockPickerDialog
           board={subject}
           period={period}

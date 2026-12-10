@@ -34,6 +34,7 @@ import { useIsMobileViewport } from "./use-is-mobile-viewport.ts";
 import { useAreaBoardFallback, useOpenBoard } from "./use-open-board.ts";
 import { useOrganizationDashboardsArea } from "./use-organization-dashboards-area.ts";
 import { useOrganizationLibrary } from "./use-product-home.ts";
+import { useProjectAddressDestination } from "./use-project-address-redirect.ts";
 import { useReachableProducts } from "./use-reachable-products.ts";
 
 export interface NavigationShellReadyState {
@@ -91,6 +92,7 @@ export function useNavigationShellState({
   const hasOrganizationLibrary = useOrganizationLibrary();
   const openBoard = useOpenBoard({ enabled: hasOrganizationLibrary === true });
   const areaFallback = useAreaBoardFallback();
+  const projectAddressDestination = useProjectAddressDestination();
   const rememberedWidth = useSidebarWidthStore((state) => state.rememberedWidth);
 
   const user = host.currentUser();
@@ -102,8 +104,14 @@ export function useNavigationShellState({
   if (hasUnresolvedProjectParam) {
     return { status: "not-found" };
   }
-  if (isOrganizationAreaClosed({ host, pathname, organizationLibrary })) {
-    return { status: "not-found" };
+  const areaState = organizationAreaState({
+    host,
+    pathname,
+    organizationLibrary,
+    projectAddressDestination,
+  });
+  if (areaState !== null) {
+    return areaState;
   }
 
   const route = resolveShellRoute({
@@ -151,24 +159,30 @@ export function useNavigationShellState({
   };
 }
 
-/** Whether the Dashboards area, or the switched-off product at this address, is shut. */
-function isOrganizationAreaClosed({
+/** What the organization's Dashboards area settles before any chrome; null lets the shell draw. */
+function organizationAreaState({
   host,
   pathname,
   organizationLibrary,
+  projectAddressDestination,
 }: {
   host: ReturnType<typeof useNavigationHost>;
   pathname: string;
   organizationLibrary: ReturnType<typeof useOrganizationDashboardsArea>;
-}): boolean {
+  projectAddressDestination: string | null;
+}): NavigationShellState | null {
   const isFlagOff = (flag: FrontendFeatureFlag) => {
     const reading = host.featureFlag(FrontendFlags[flag]);
     return !reading.isLoading && !reading.enabled;
   };
   // The organization's library is about no project, so its flag is the organization's.
-  return organizationLibrary === "elsewhere"
-    ? isSwitchedOffProductAt({ pathname, isFlagOff })
-    : organizationLibrary === "closed";
+  if (organizationLibrary === "elsewhere") {
+    return isSwitchedOffProductAt({ pathname, isFlagOff }) ? { status: "not-found" } : null;
+  }
+  if (organizationLibrary !== "closed") return null;
+  // With the organization's read off the address reads as before: a project it forwards to.
+  const isForwarding = projectAddressDestination !== null || host.isLoading();
+  return isForwarding ? { status: "loading" } : { status: "not-found" };
 }
 
 function isOrgless(host: ReturnType<typeof useNavigationHost>): boolean {

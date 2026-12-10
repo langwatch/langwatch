@@ -1,10 +1,13 @@
 /** Sidebar column: product pages and utilities. Host and search palette integration. */
 
-import type { DashboardHomeProduct } from "@langwatch/analytics-client";
+import type { DashboardHomeProduct, StarredDashboardsProject } from "@langwatch/analytics-client";
+import { permissionSatisfiedBy } from "@langwatch/authorization";
 import { RawKbd as Kbd } from "@langwatch/design-system/kbd";
 import { Box, VStack } from "@langwatch/design-system/primitives";
 import { ResizeHandle } from "@langwatch/design-system/resize-handle";
 import { ScrollEdgeFade, useScrollEdges } from "@langwatch/design-system/scroll-fade";
+import { useFeatureFlag } from "@langwatch/feature-flag-client";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { ArrowLeft, ArrowUpRight, LayoutDashboard, Search } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -14,9 +17,10 @@ import {
   SavedDashboards,
   StarredDashboards,
 } from "../../behavior/lent-saved-dashboards.tsx";
+import { navigationApi } from "../../behavior/navigation-api.ts";
 import { useSidebarWidthStore } from "../../behavior/sidebar-width.store.ts";
 import { useAdminMenu } from "../../behavior/use-admin-menu.ts";
-import { useLlmOpsProjectSlug } from "../../behavior/use-llm-ops-project-slug.ts";
+import { useLlmOpsProject, useLlmOpsProjectSlug } from "../../behavior/use-llm-ops-project-slug.ts";
 import { useMenuScrollPosition } from "../../behavior/use-menu-scroll-position.ts";
 import { useOpsAttentionCount } from "../../behavior/use-ops-attention-count.ts";
 import {
@@ -384,10 +388,19 @@ function OrganizationDashboardsSidebarBody({ showExpanded }: { showExpanded: boo
   );
 }
 
+/** The sidebars that show the project section LLM Ops opens with the organization's read off. */
+const DASHBOARDS_SECTION_IN_LLM_OPS_PROJECT: ReadonlySet<SidebarSurface> = new Set([
+  "gateway",
+  "me",
+]);
+
+/** Main's cadence: a role changed elsewhere reaches the section within a focus. */
+const GRANTS_STALE_TIME_MS = 30_000;
+
 /**
  * The Dashboards section analytics lends: each product lists its own boards (ADR-002,
- * decision 8) once the organization's Dashboards area is open. A project-targeted rollout keeps
- * LLM Ops on the project's own section, as the page it reaches is that project's.
+ * decision 8) once the organization's Dashboards area is open. With its read off, LLM Ops keeps
+ * the project's own section, and Gateway and Coding agents the one of the project LLM Ops opens.
  */
 function SidebarDashboardsSection({
   surface,
@@ -400,7 +413,10 @@ function SidebarDashboardsSection({
   const hasOrganizationArea = useOrganizationLibrary();
   if (!showExpanded || hasOrganizationArea === void 0) return null;
   if (surface === "llm-ops" && !reachableProducts.includes("dashboards")) return null;
-  if (!hasOrganizationArea) return surface === "llm-ops" ? <StarredDashboards /> : null;
+  if (!hasOrganizationArea) {
+    if (surface === "llm-ops") return <StarredDashboards />;
+    return DASHBOARDS_SECTION_IN_LLM_OPS_PROJECT.has(surface) ? <InLlmOpsProject /> : null;
+  }
   const product = homeProductOf(surface);
   return product ? <ProductDashboards product={product} /> : null;
 }
@@ -415,6 +431,36 @@ const HOME_PRODUCT_SURFACES: ReadonlyMap<SidebarSurface, DashboardHomeProduct> =
 
 function homeProductOf(surface: SidebarSurface): DashboardHomeProduct | undefined {
   return HOME_PRODUCT_SURFACES.get(surface);
+}
+
+/** Gateway and Coding agents with the read off: the section works in the project LLM Ops opens. */
+function InLlmOpsProject() {
+  const llmOpsProject = useLlmOpsProject();
+  if (!llmOpsProject) return null;
+  const { id, slug, name } = llmOpsProject;
+  return <StarredDashboardsInProject project={{ id, slug, name }} />;
+}
+
+/** Released and granted per project: the section follows the one it works in, not the page's. */
+function StarredDashboardsInProject({ project }: { project: StarredDashboardsProject }) {
+  // LLM Ops only opens a project in the page's organization, so that organization targets it;
+  // until it is known an organization rollout can only answer no, so the read waits for it.
+  const organizationId = useNavigationHost().organization()?.id;
+  const released = useFeatureFlag(FrontendFlags.release_dashboards, {
+    projectId: project.id,
+    organizationId,
+    enabled: organizationId !== undefined,
+  });
+  const standing = navigationApi.authz.effectivePermissions.useQuery(
+    { projectId: project.id },
+    { staleTime: GRANTS_STALE_TIME_MS },
+  );
+  const granted = standing.data?.permissions;
+  if (!released.enabled || !granted) return null;
+  if (!permissionSatisfiedBy({ granted: new Set(granted), requested: "analytics:view" })) {
+    return null;
+  }
+  return <StarredDashboards project={project} />;
 }
 
 function ProductSidebarBody({

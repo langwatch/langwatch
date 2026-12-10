@@ -50,8 +50,27 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
       recordWorkspaceView: { useMutation: () => ({ mutate: vi.fn() }) },
     },
     user: { getSsoStatus: { useQuery: () => ({}) } },
+    authz: { effectivePermissions: { useQuery: () => ({ data: undefined }) } },
   },
 }));
+
+/**
+ * The per-project Dashboards section in Gateway and Coding agents asks the release flag through
+ * the feature-flag client; it answers off here, as these tests are about other chrome.
+ */
+vi.mock("@langwatch/api/web", async (importOriginal) => {
+  const original = await importOriginal<{ createModuleApi: () => object }>();
+  const featureFlag = {
+    isEnabled: { useQuery: () => ({ data: { enabled: false }, isLoading: false }) },
+  };
+  return {
+    ...original,
+    createModuleApi: () =>
+      new Proxy(original.createModuleApi(), {
+        get: (target, key) => (key === "featureFlag" ? featureFlag : Reflect.get(target, key)),
+      }),
+  };
+});
 
 import type { NavigationHistoryAction } from "../../../model/navigation-host.ts";
 import { SHELL_SIDEBAR_WIDTH_EXPANDED } from "../../../model/shell-layout.ts";
@@ -1396,11 +1415,24 @@ describe("the organization's Dashboards library at /dashboards", () => {
     });
   });
 
-  describe("when Dashboards is off for the organization", () => {
-    /** @scenario "Dashboards off in every project" */
-    it("answers not-found from the organization's flags, whatever the project in view says", () => {
+  describe("when the organization's Dashboards read is off and the reader has a project", () => {
+    /** @scenario "With the organization's Dashboards read off, /dashboards forwards to my project as before" */
+    it("forwards to the reader's project, as the address did before, drawing no page", async () => {
+      replaceMock.mockReset();
       orgFlags = { ...orgFlags, release_dashboards: { org_1: false } };
       renderShell({ readings: libraryReadings });
+
+      await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/demo"));
+      expect(screen.queryByTestId("not-found")).toBeNull();
+      expect(screen.queryByTestId("page-body")).toBeNull();
+    });
+  });
+
+  describe("when Dashboards is off for the organization", () => {
+    /** @scenario "Dashboards off in every project" */
+    it("answers not-found from the organization's flag when there is no project to forward to", () => {
+      orgFlags = { ...orgFlags, release_dashboards: { org_1: false } };
+      renderShell({ readings: { ...libraryReadings, organizations: [{ ...orgA, teams: [] }] } });
 
       expect(screen.getByTestId("not-found")).toBeInTheDocument();
       expect(screen.queryByTestId("page-body")).toBeNull();

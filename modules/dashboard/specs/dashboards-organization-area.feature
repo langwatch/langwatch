@@ -25,6 +25,15 @@ Feature: Organization-wide Dashboards area
     And I read both projects unless a scenario says otherwise
     And the expanded sidebar is 212px wide
 
+  # ---- Organization read off: /dashboards reads as before the library (owner, 2026-12-10) ----
+  @integration
+  Scenario: With the organization's Dashboards read off, /dashboards forwards to my project as before
+    Given release_dashboards is off for "Acme" as an organization
+    When I open "/dashboards"
+    Then I land on my last-used project's address, as the base commit of PR 9698 does, and no library page is drawn
+    And with no project to forward to, I see the app's not-found page
+    # Evidence: the address after the forward
+
   @integration
   Scenario: An Organization board in a project reads its data from a label, not a chip
     When I open an Organization board in "Shop"
@@ -924,7 +933,7 @@ Feature: Organization-wide Dashboards area
   @integration
   Scenario: Dashboards off in every project
     Given release_dashboards is off for every project of "Acme"
-    When I open "/dashboards", "/dashboards/<id>" or "/dashboards/templates"
+    When I open "/dashboards/<id>" or "/dashboards/templates", or "/dashboards" with no project to forward to
     Then I see the app's not-found page, and the rail and the product switcher have no Dashboards entry
     And on a page with no project the flag is evaluated for the organization
     # Evidence: screenshots and the flag evaluation's target in the network panel

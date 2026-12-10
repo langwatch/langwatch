@@ -18,7 +18,7 @@ import {
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const declarations: { current: UiDeclarations | undefined } = vi.hoisted(() => ({
   current: undefined,
@@ -103,7 +103,10 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
   },
 }));
 
-import { clearAllFeatureFlagOverrides } from "@langwatch/feature-flag-client";
+import {
+  applyFeatureFlagOverridesFromSearch,
+  clearAllFeatureFlagOverrides,
+} from "@langwatch/feature-flag-client";
 import type {
   NavigationOrganization,
   NavigationProject,
@@ -529,6 +532,31 @@ describe("a project-targeted rollout of Dashboards with the organization's read 
     });
   });
 
+  describe("given a member who may create dashboards in the project", () => {
+    /** @scenario "A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar" */
+    it("places the list and the section that draw the plus, over the project in scope", async () => {
+      // Analytics draws the "+" from the project's analytics:create; navigation places the
+      // section and hands it no other project, so it reads the one in scope.
+      organizationLibrary.open = false;
+      const mayCreate = ["analytics:view", "analytics:create"];
+      renderSidebar({
+        surface: "dashboards",
+        pathname: "/demo/dashboards",
+        permissions: mayCreate,
+      });
+      expect(await screen.findByTestId("saved-dashboards")).toHaveTextContent(
+        "Saved dashboards open:none",
+      );
+      cleanup();
+
+      renderSidebar({ surface: "llm-ops", pathname: "/demo", permissions: mayCreate });
+      expect((await screen.findByTestId("starred-dashboards")).textContent).toBe(
+        "Pinned dashboards",
+      );
+      await expectNoSection();
+    });
+  });
+
   describe("given a member who cannot reach Dashboards in the project", () => {
     /** @scenario "A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar" */
     it("draws neither the list nor the section", async () => {
@@ -556,3 +584,187 @@ describe("a project-targeted rollout of Dashboards with the organization's read 
     });
   });
 });
+
+describe("the Dashboards section outside LLM Ops with the organization's read off", () => {
+  /** Gateway stands on the remembered project; Coding agents on the member's own workspace. */
+  const outsideLlmOps = [
+    { surface: "gateway", pathname: "/gateway/virtual-keys", project: SHOP },
+    { surface: "me", pathname: "/coding-agents", project: PERSONAL },
+  ] as const;
+
+  beforeEach(() => {
+    organizationLibrary.open = false;
+  });
+
+  describe("given a member who can reach Dashboards, in Gateway or Coding agents", () => {
+    /** @scenario "Gateway and Coding agents show the Dashboards section of the project LLM Ops opens" */
+    it.each(outsideLlmOps)(
+      "hands the section the project LLM Ops opens, in $surface",
+      async ({ surface, pathname, project }) => {
+        renderSidebar({
+          surface,
+          pathname,
+          project,
+          openableTeams: [PERSONAL_TEAM, SHOP_TEAM],
+          rememberedProjectSlug: "shop",
+        });
+
+        expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
+          "Pinned dashboards in Shop",
+        );
+      },
+    );
+  });
+
+  describe("given the same member, in Governance", () => {
+    /** @scenario "Gateway and Coding agents show the Dashboards section of the project LLM Ops opens" */
+    it("draws no section", async () => {
+      renderSidebar({ surface: "governance", pathname: "/governance" });
+
+      await expectNoStarredSection();
+      await expectNoSection();
+    });
+  });
+
+  describe("given a member who cannot reach Dashboards, in Gateway or Coding agents", () => {
+    /** @scenario "Gateway and Coding agents show the Dashboards section of the project LLM Ops opens" */
+    it.each(outsideLlmOps)("draws no section in $surface", async ({ surface, pathname }) => {
+      renderSidebar({ surface, pathname, permissions: [] });
+
+      await expectNoStarredSection();
+    });
+  });
+
+  describe("given no project LLM Ops could open", () => {
+    /** @scenario "Gateway and Coding agents show the Dashboards section of the project LLM Ops opens" */
+    it("draws no section in Coding agents", async () => {
+      renderSidebar({
+        surface: "me",
+        pathname: "/coding-agents",
+        project: PERSONAL,
+        openableTeams: [PERSONAL_TEAM],
+      });
+
+      await expectNoStarredSection();
+    });
+  });
+
+  describe("given Coding agents on the member's own workspace, with LLM Ops opening Shop", () => {
+    const codingAgents = {
+      surface: "me",
+      pathname: "/coding-agents",
+      project: PERSONAL,
+      openableTeams: [PERSONAL_TEAM, SHOP_TEAM],
+      rememberedProjectSlug: "shop",
+    } as const;
+
+    describe("when Dashboards is released for the workspace but not for Shop", () => {
+      /** @scenario "In Gateway or Coding agents, the Dashboards section follows the named project's release flag" */
+      it("draws no section, so no '+' makes a board Shop's Dashboards cannot open", async () => {
+        renderSidebar({
+          ...codingAgents,
+          dashboardsFlag: true,
+          dashboardsFlagByProject: { [PERSONAL.id]: true, [SHOP.id]: false },
+        });
+
+        await expectNoStarredSection();
+      });
+    });
+
+    describe("when Dashboards is released for Shop but not for the workspace", () => {
+      /** @scenario "In Gateway or Coding agents, the Dashboards section follows the named project's release flag" */
+      it("hands the section Shop", async () => {
+        renderSidebar({
+          ...codingAgents,
+          dashboardsFlag: false,
+          dashboardsFlagByProject: { [PERSONAL.id]: false, [SHOP.id]: true },
+        });
+
+        expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
+          "Pinned dashboards in Shop",
+        );
+      });
+    });
+
+    describe("when the page's organization has not arrived", () => {
+      /** @scenario "In Gateway or Coding agents, the Dashboards section follows the named project's release flag" */
+      it("draws no section until the release flag can be asked", async () => {
+        renderSidebar({
+          ...codingAgents,
+          organization: null,
+          dashboardsFlagByProject: { [SHOP.id]: true },
+        });
+
+        await expectNoStarredSection();
+      });
+    });
+
+    describe("when this browser turned Dashboards on but Shop is not released", () => {
+      /** @scenario "This browser's Dashboards override decides the named project's section" */
+      it("hands the section Shop", async () => {
+        applyFeatureFlagOverridesFromSearch("?ff_release_dashboards=on");
+        renderSidebar({ ...codingAgents, dashboardsFlagByProject: { [SHOP.id]: false } });
+
+        expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
+          "Pinned dashboards in Shop",
+        );
+      });
+    });
+
+    describe("when this browser turned Dashboards off but Shop is released", () => {
+      /** @scenario "This browser's Dashboards override decides the named project's section" */
+      it("draws no section", async () => {
+        applyFeatureFlagOverridesFromSearch("?ff_release_dashboards=off");
+        renderSidebar({ ...codingAgents, dashboardsFlagByProject: { [SHOP.id]: true } });
+
+        await expectNoStarredSection();
+      });
+    });
+
+    describe("when the member may view dashboards in the workspace but not in Shop", () => {
+      /** @scenario "In Gateway or Coding agents, the Dashboards section follows the named project's view grant" */
+      it("draws no section, so no '+' offers Dashboards Shop will not open", async () => {
+        renderSidebar({
+          ...codingAgents,
+          permissions: ["analytics:view"],
+          permissionsByProject: { [PERSONAL.id]: ["analytics:view"], [SHOP.id]: [] },
+        });
+
+        await expectNoStarredSection();
+      });
+    });
+
+    describe("when the member may view dashboards in Shop but not in the workspace", () => {
+      /** @scenario "In Gateway or Coding agents, the Dashboards section follows the named project's view grant" */
+      it("hands the section Shop", async () => {
+        renderSidebar({
+          ...codingAgents,
+          permissions: [],
+          permissionsByProject: { [SHOP.id]: ["analytics:view"] },
+        });
+
+        expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
+          "Pinned dashboards in Shop",
+        );
+      });
+    });
+  });
+
+  describe("given the same member, in LLM Ops", () => {
+    /** @scenario "The LLM Ops sidebar's Dashboards section names no project" */
+    it("hands the section no project, so it works in the one in scope", async () => {
+      renderSidebar({ surface: "llm-ops", pathname: "/demo" });
+
+      expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
+        /^Pinned dashboards$/,
+      );
+    });
+  });
+});
+
+/** The pinned section loads asynchronously, so its absence is only proven after a wait. */
+async function expectNoStarredSection() {
+  await expect(screen.findByTestId("starred-dashboards", {}, { timeout: 300 })).rejects.toThrow(
+    "Unable to find an element",
+  );
+}

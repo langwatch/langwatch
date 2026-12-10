@@ -197,9 +197,9 @@ Feature: Product sidebars
   # Owner list, 2026-10-08; reshaped by product owner feedback, 2026-10-27. Analytics lends
   # a pinned section, a dashboard being pinned to a project by the member's star there. With the
   # organization's area open every sidebar lists its own boards ("Each product's sidebar lists its
-  # own boards" in modules/dashboard/specs/dashboards-organization-area.feature); LLM Ops places
-  # this section only in a project-targeted rollout with the organization's read off (same file).
-  # The scenarios below bind the lent section's own tests.
+  # own boards" in modules/dashboard/specs/dashboards-organization-area.feature); with the
+  # organization's read off, LLM Ops, Gateway and Coding agents place this section (owner,
+  # 2026-12-10). The scenarios below bind the lent section's own tests.
   @integration
   Scenario: The LLM Ops sidebar has a Dashboards section listing the pinned dashboards
     Given I can reach Dashboards and I have pinned dashboards to this project
@@ -214,7 +214,7 @@ Feature: Product sidebars
   # Retired in S6 by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
   @integration
   Scenario: Gateway and Coding agents show the Dashboards section of the project LLM Ops opens
-    Given I can reach Dashboards
+    Given I can reach Dashboards and the organization's Dashboards read is off
     And LLM Ops would open the project "Shop"
     When I am in Gateway or Coding agents
     Then the sidebar shows a "Dashboards" section for "Shop" under the product's own pages, titled with no project name
@@ -268,6 +268,36 @@ Feature: Product sidebars
     Then that event is about "Shop"
     And the events after it are about the page's own project again
     And on a page about no project, the events after it are about no project
+
+  # ADR-002's release gate: Dashboards opens per project, so the section follows "Shop", where
+  # it lists and makes boards, and never the page's own project.
+  @integration
+  Scenario: In Gateway or Coding agents, the Dashboards section follows the named project's release flag
+    Given the organization's Dashboards read is off
+    And LLM Ops would open the project "Shop"
+    When Dashboards is released for the page's own project but not for "Shop"
+    Then Coding agents shows no Dashboards section and no "+"
+    And when Dashboards is released for "Shop" but not for the page's own project, the section shows
+    And while the page's organization is still unknown, there is no section and the release flag is not asked
+
+  # A `?ff_release_dashboards=on|off` link answers the flag in that browser, "Shop" included.
+  @integration
+  Scenario: This browser's Dashboards override decides the named project's section
+    Given the organization's Dashboards read is off
+    And LLM Ops would open the project "Shop"
+    When this browser opened a link with "?ff_release_dashboards=on" and "Shop" is not released
+    Then Coding agents shows the Dashboards section for "Shop"
+    And after a link with "?ff_release_dashboards=off", with "Shop" released, there is no section
+
+  # Reaching Dashboards takes analytics:view where it works, so the section asks "Shop" for the
+  # grant, never the page's own project.
+  @integration
+  Scenario: In Gateway or Coding agents, the Dashboards section follows the named project's view grant
+    Given the organization's Dashboards read is off
+    And LLM Ops would open the project "Shop"
+    When I may view dashboards in the page's own project but not in "Shop"
+    Then Coding agents shows no Dashboards section and no "+"
+    And when I may view dashboards in "Shop" but not in the page's own project, the section shows
 
   # Retired in S6 by "Every product's Dashboards section has the same title, never clipped" in modules/dashboard/specs/dashboards-organization-area.feature.
   @integration

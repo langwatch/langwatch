@@ -209,11 +209,12 @@ describe("given a member opens a From LangWatch board", () => {
 
   describe("when the member may create dashboards but not update them", () => {
     /** @scenario "AC184 View-only: a board the reader cannot edit offers no edit control" */
-    it("offers Use this template but no rename, description or widget edit", async () => {
+    it("offers no Use this template, no widget picker and no rename, description or widget edit", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      const { server } = openCurated({ templateId: "release", permissions: NO_UPDATE });
+      const { host, server } = openCurated({ templateId: "release", permissions: NO_UPDATE });
 
-      expect(await screen.findByRole("button", { name: "Use this template" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Ready to ship?" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Use this template" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Add a widget" })).toBeNull();
       expect(screen.queryByTitle("Edit name")).toBeNull();
       expect(screen.queryByTitle("Edit description")).toBeNull();
@@ -221,7 +222,22 @@ describe("given a member opens a From LangWatch board", () => {
       await user.click(screen.getAllByRole("button", { name: /^Actions for / })[0]!);
       const items = await screen.findAllByRole("menuitem");
       expect(items.map((item) => item.textContent?.trim())).toEqual(["Export CSV Still loading"]);
+      await user.keyboard("{Escape}");
+      // Every copy ends with boards.update, so the ask bar asks Langy rather than open the picker.
+      await user.click(screen.getByRole("button", { name: "What do you want to know?" }));
+      expect(host.lastQuery).not.toEqual(PICKER_OPEN);
+      expect(host.langyAsks).toHaveLength(1);
+      expect(screen.queryByRole("heading", { name: "Add a widget" })).toBeNull();
       expect(server.calls.filter(({ path }) => WRITES.test(path))).toEqual([]);
+    });
+
+    /** @scenario "AC184 View-only: a board the reader cannot edit offers no edit control" */
+    it("shows no widget picker when the address asks for it", async () => {
+      openCurated({ templateId: "release", permissions: NO_UPDATE, query: PICKER_OPEN });
+
+      await screen.findByRole("heading", { name: "Ready to ship?" });
+      await screen.findByRole("button", { name: "What do you want to know?" });
+      expect(screen.queryByRole("heading", { name: "Add a widget" })).toBeNull();
     });
   });
 
