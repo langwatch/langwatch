@@ -27,10 +27,10 @@ class RerunRunPlanBody:
             that names the same parameter in its runParameters overrides it for that target.
         note (str | Unset): One short line describing why this batch was run, e.g. a commit hash or what you changed. It
             is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
-        max_parallel (int | Unset): The most runs of this batch in flight at once, overriding the run plan's own setting
-            for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its
-            outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it
-            when scenarios share test data. Left out keeps the run plan's setting.
+        max_parallel (int | Unset): The most runs of this batch in flight at once, from 1 to 100, overriding the run
+            plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included,
+            whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a
+            time; use it when scenarios share test data. Left out keeps the run plan's setting.
     """
 
     idempotency_key: str | Unset = UNSET

@@ -61307,7 +61307,7 @@ type RunRunPlanJSONBody struct {
 	// IdempotencyKey Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call.
 	IdempotencyKey *string `json:"idempotencyKey,omitempty"`
 
-	// MaxParallel The most runs of this batch in flight at once, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.
+	// MaxParallel The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.
 	MaxParallel *int `json:"maxParallel,omitempty"`
 
 	// Name The run plan this run joins or creates. A run plan is identified by its name, so sending the same name again replaces that plan's configuration with this one. Leave it out and the name is derived from what the run covers and what it runs against. Up to 200 characters.
@@ -61717,7 +61717,7 @@ type RerunRunPlanJSONBody struct {
 	// IdempotencyKey Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call.
 	IdempotencyKey *string `json:"idempotencyKey,omitempty"`
 
-	// MaxParallel The most runs of this batch in flight at once, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.
+	// MaxParallel The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.
 	MaxParallel *int `json:"maxParallel,omitempty"`
 
 	// Note One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
@@ -65357,7 +65357,7 @@ type RunTestSuiteJSONBody struct {
 	// JudgeModel The model that judges every scenario in this run. Leave it out for the scenario or project default.
 	JudgeModel *RunTestSuiteJSONBody_JudgeModel `json:"judgeModel,omitempty"`
 
-	// MaxParallel The most runs of this batch in flight at once, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.
+	// MaxParallel The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.
 	MaxParallel *int `json:"maxParallel,omitempty"`
 
 	// Name The run plan this run joins or creates. Leave it out and the name is derived from the suite name and the targets.

@@ -136738,7 +136738,7 @@
                           {
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 9007199254740991
+                            "maximum": 100
                           },
                           {
                             "type": "null"
@@ -137647,10 +137647,10 @@
                     "maxLength": 200
                   },
                   "maxParallel": {
-                    "description": "The most runs of this batch in flight at once, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
+                    "description": "The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 9007199254740991
+                    "maximum": 100
                   }
                 },
                 "required": [
@@ -137952,7 +137952,7 @@
                         {
                           "type": "integer",
                           "minimum": 1,
-                          "maximum": 9007199254740991
+                          "maximum": 100
                         },
                         {
                           "type": "null"
@@ -138593,10 +138593,10 @@
                     "maxLength": 200
                   },
                   "maxParallel": {
-                    "description": "The most runs of this batch in flight at once, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
+                    "description": "The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 9007199254740991
+                    "maximum": 100
                   }
                 }
               }
@@ -140912,10 +140912,10 @@
                     "maxLength": 200
                   },
                   "maxParallel": {
-                    "description": "The most runs of this batch in flight at once, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
+                    "description": "The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 9007199254740991
+                    "maximum": 100
                   }
                 },
                 "required": [
@@ -141194,7 +141194,7 @@
                           {
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 9007199254740991
+                            "maximum": 100
                           },
                           {
                             "type": "null"
@@ -141534,7 +141534,7 @@
                         {
                           "type": "integer",
                           "minimum": 1,
-                          "maximum": 9007199254740991
+                          "maximum": 100
                         },
                         {
                           "type": "null"
@@ -142117,7 +142117,7 @@
                         {
                           "type": "integer",
                           "minimum": 1,
-                          "maximum": 9007199254740991
+                          "maximum": 100
                         },
                         {
                           "type": "null"
@@ -142474,7 +142474,7 @@
                         {
                           "type": "integer",
                           "minimum": 1,
-                          "maximum": 9007199254740991
+                          "maximum": 100
                         },
                         {
                           "type": "null"
@@ -143156,7 +143156,7 @@
                         {
                           "type": "integer",
                           "minimum": 1,
-                          "maximum": 9007199254740991
+                          "maximum": 100
                         },
                         {
                           "type": "null"
