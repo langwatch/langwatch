@@ -211,7 +211,8 @@ Feature: Product sidebars
 
   # Product request, 2026-11-18.
   # Gateway and Coding agents are about no project: the section works in the one LLM Ops opens.
-  # Retired in S6 by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Retired in S6 for the open organization area only, by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Still holds with the organization's Dashboards read off.
   @integration
   Scenario: Gateway and Coding agents show the Dashboards section of the project LLM Ops opens
     Given I can reach Dashboards and the organization's Dashboards read is off
@@ -223,7 +224,8 @@ Feature: Product sidebars
     And a member who cannot reach Dashboards sees no such section
     And with no project for LLM Ops to open there is no such section
 
-  # Retired in S6 by "A product's "+" fixes the product and says where the board lives" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Retired in S6 for the open organization area only, by "A product's "+" fixes the product and says where the board lives" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Still holds with the organization's Dashboards read off.
   @integration
   Scenario: The plus button in Gateway or Coding agents makes the dashboard in the named project
     Given I may create dashboards
@@ -232,7 +234,8 @@ Feature: Product sidebars
     Then a new dashboard is made in "Shop" and pinned to it for me
     And it opens in "Shop" with "Add a widget" open
 
-  # Retired in S6 by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Retired in S6 for the open organization area only, by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Still holds with the organization's Dashboards read off.
   @integration
   Scenario: In Gateway or Coding agents, what I may do follows the named project's grants
     Given I may only view dashboards in "Shop", whatever I may do in the page's own project
@@ -243,7 +246,8 @@ Feature: Product sidebars
 
   # An organization admin reaches teams they hold no membership row in, so their grants in
   # "Shop" come from their own standing there, not from the teams they belong to.
-  # Retired in S6 by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Retired in S6 for the open organization area only, by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Still holds with the organization's Dashboards read off.
   @integration
   Scenario: In Gateway or Coding agents, an organization admin's own grants in the named project count
     Given I am an organization admin with no membership in the team that owns "Shop"

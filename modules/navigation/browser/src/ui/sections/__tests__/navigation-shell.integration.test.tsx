@@ -1426,6 +1426,32 @@ describe("the organization's Dashboards library at /dashboards", () => {
       expect(screen.queryByTestId("not-found")).toBeNull();
       expect(screen.queryByTestId("page-body")).toBeNull();
     });
+
+    /** @scenario "With the organization's Dashboards read off, /dashboards forwards to my project as before" */
+    it("shows neither not-found nor the page while the workspace loads, then forwards to my project", async () => {
+      replaceMock.mockReset();
+      orgFlags = { ...orgFlags, release_dashboards: { org_1: false } };
+      const shellReading = (isLoading: boolean) => (
+        <WithStubNavigationHost
+          readings={{ ...BASE_READINGS, ...libraryReadings, isLoading }}
+          actions={{ navigate: navigateMock, replace: replaceMock }}
+        >
+          <NavigationShell>
+            <div data-testid="page-body" />
+          </NavigationShell>
+        </WithStubNavigationHost>
+      );
+      const view = renderWithDesignSystem(shellReading(true));
+
+      expect(screen.queryByTestId("not-found")).toBeNull();
+      expect(screen.queryByTestId("page-body")).toBeNull();
+
+      view.rerender(shellReading(false));
+
+      await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/demo"));
+      expect(screen.queryByTestId("not-found")).toBeNull();
+      expect(screen.queryByTestId("page-body")).toBeNull();
+    });
   });
 
   describe("when Dashboards is off for the organization", () => {

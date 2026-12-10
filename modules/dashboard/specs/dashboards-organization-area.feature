@@ -31,6 +31,7 @@ Feature: Organization-wide Dashboards area
     Given release_dashboards is off for "Acme" as an organization
     When I open "/dashboards"
     Then I land on my last-used project's address, as /dashboards did before the library existed, and no library page is drawn
+    And while my workspace is still loading, I see neither not-found nor the page
     And with no project to forward to, I see the app's not-found page
     # Evidence: the address after the forward
 
