@@ -111,7 +111,14 @@ export class WorkbenchProtectionsService {
     ]);
     const canSeeCosts = holdsCostView(catalogue);
     if (!policy) {
-      return { canSeeCosts, canSeeCapturedInput: false, canSeeCapturedOutput: false, catalogue };
+      return {
+        canSeeCosts,
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        // Named, not left out: an unnamed category reads as visible.
+        contentCategories: { tools: { canSee: false } },
+        catalogue,
+      };
     }
 
     const restrictions = [
@@ -250,7 +257,14 @@ export class WorkbenchProtectionsService {
     const canSeeCosts = holdsCostView(catalogue);
     const policy = await this.policyFor([projectId]);
     if (!policy) {
-      return { canSeeCosts, canSeeCapturedInput: false, canSeeCapturedOutput: false, catalogue };
+      return {
+        canSeeCosts,
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        // Named, not left out: an unnamed category reads as visible.
+        contentCategories: { tools: { canSee: false } },
+        catalogue,
+      };
     }
 
     const canSee = (category: "input" | "output" | "tools") =>

@@ -987,7 +987,6 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
           canSeeCapturedInput: true,
           canSeeCapturedOutput: true,
           canSeeCosts: true,
-          contentCategories: { tools: { canSee: true } },
         },
         views: LWQL_VIEW_CATALOG,
       }),

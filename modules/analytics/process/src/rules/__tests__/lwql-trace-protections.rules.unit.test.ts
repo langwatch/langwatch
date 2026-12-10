@@ -33,12 +33,12 @@ describe("given a caller whose project restricts only the tools content category
 
 describe("given protections that name no content categories", () => {
   /** @scenario "Tool-call content is gated by the tools category, not by input" */
-  it("hides tool calls, and system instructions follow captured input", () => {
+  it("shows tool calls, as span reads do, and system instructions follow captured input", () => {
     const { contentCategories: _absent, ...bare } = TOOLS_ONLY_RESTRICTED;
 
     expect(
       traceProtectionsOf({ protections: { ...bare, canSeeCapturedInput: false } })
         .contentCategories,
-    ).toEqual({ input: HIDDEN, output: VISIBLE, system: HIDDEN, tools: HIDDEN });
+    ).toEqual({ input: HIDDEN, output: VISIBLE, system: HIDDEN, tools: VISIBLE });
   });
 });

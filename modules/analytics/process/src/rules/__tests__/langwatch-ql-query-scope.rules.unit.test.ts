@@ -27,12 +27,12 @@ describe("strictestLangWatchQLProtections", () => {
       canSeeCosts: true,
       canSeeCapturedInput: false,
       canSeeCapturedOutput: false,
-      contentCategories: { tools: { canSee: false } },
+      contentCategories: { tools: { canSee: true } },
     });
   });
 
   /** @scenario "The query door redacts content to the strictest protection across the readable set" */
-  it("offers tool calls only when every project shows them", () => {
+  it("offers tool calls only when every project shows them, an unnamed category showing", () => {
     const visible = {
       catalogue: EVERY_CATALOGUE_PERMISSION,
       canSeeCapturedInput: true,
@@ -48,7 +48,7 @@ describe("strictestLangWatchQLProtections", () => {
     expect([tools([true, true]), tools([true, false]), tools([true, undefined])]).toEqual([
       true,
       false,
-      false,
+      true,
     ]);
   });
 

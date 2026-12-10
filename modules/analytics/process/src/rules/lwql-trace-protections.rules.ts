@@ -27,7 +27,7 @@ export function traceProtectionsOf({
       input: visibility(canSeeInput),
       output: visibility(canSeeOutput),
       system: visibility(canSeeInput),
-      tools: visibility(protections.contentCategories?.tools?.canSee === true),
+      tools: visibility(protections.contentCategories?.tools?.canSee !== false),
     },
   };
 }

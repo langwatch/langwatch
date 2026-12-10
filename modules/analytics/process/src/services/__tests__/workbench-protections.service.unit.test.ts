@@ -484,6 +484,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        contentCategories: { tools: { canSee: false } },
       });
     });
   });
@@ -742,6 +743,7 @@ describe("resolveApiKeyProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        contentCategories: { tools: { canSee: false } },
       });
     });
   });
@@ -908,6 +910,7 @@ describe("given a job judging a project's own rows", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        contentCategories: { tools: { canSee: false } },
       });
     });
   });

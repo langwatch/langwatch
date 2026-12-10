@@ -114,10 +114,10 @@ describe("given a caller whose project restricts only the tools content category
 
   describe("when the protections carry no content categories at all", () => {
     /** @scenario "Tool-call content is gated by the tools category, not by input" */
-    it("does not hold tools, failing closed", () => {
+    it("holds tools, as span reads do", () => {
       const { contentCategories: _absent, ...withoutCategories } = TOOLS_ONLY_RESTRICTED;
 
-      expect(heldLwqlGates(withoutCategories).has("tools")).toBe(false);
+      expect(heldLwqlGates(withoutCategories).has("tools")).toBe(true);
     });
   });
 });

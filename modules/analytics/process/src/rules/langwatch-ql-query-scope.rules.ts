@@ -27,7 +27,7 @@ export function strictestLangWatchQLProtections(
     perProject.length > 0 && perProject.every((protections) => protections[category] === true);
   const everyProjectShowsTools =
     perProject.length > 0 &&
-    perProject.every((protections) => protections.contentCategories?.tools?.canSee === true);
+    perProject.every((protections) => protections.contentCategories?.tools?.canSee !== false);
   const [first, ...rest] = perProject;
   const permissions = (first?.catalogue.permissions ?? []).filter((permission) =>
     rest.every((protections) => protections.catalogue.permissions.includes(permission)),

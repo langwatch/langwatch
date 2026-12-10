@@ -33,14 +33,14 @@ export const LWQL_CONTENT_GATES = Object.keys(CONTENT_GATE_SET) as readonly Lwql
 /**
  * The gates a caller holds: the catalogue permissions authz granted and the content the policy
  * shows. `cost:view` needs `canSeeCosts` as well, so the two sources can only narrow each other.
- * `tools` is held only when the protections say so: an older or partial resolver fails closed.
+ * `tools` is held unless the protections hide it: an unnamed category is visible, as on span reads.
  */
 export function heldLwqlGates(protections: LangWatchQLProtections): ReadonlySet<LwqlGate> {
   const held = new Set<LwqlGate>(protections.catalogue.permissions);
   if (protections.canSeeCosts !== true) held.delete("cost:view");
   if (protections.canSeeCapturedInput === true) held.add("input");
   if (protections.canSeeCapturedOutput === true) held.add("output");
-  if (protections.contentCategories?.tools?.canSee === true) held.add("tools");
+  if (protections.contentCategories?.tools?.canSee !== false) held.add("tools");
   return held;
 }
 
