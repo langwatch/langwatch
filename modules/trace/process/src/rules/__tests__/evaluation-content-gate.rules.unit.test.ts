@@ -1,4 +1,5 @@
 import type { EvaluationRunData } from "@langwatch/evaluation-contract";
+import type { Protections } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { gateEvaluationContent } from "../evaluation-content-gate.rules.ts";
@@ -117,6 +118,23 @@ describe("gateEvaluationContent", () => {
         canSeeCapturedOutput: true,
         contentCategories: categories(true),
       };
+      expect(gateEvaluationContent({ evaluation: run, protections })).toBe(run);
+    });
+  });
+
+  describe("when the protections name some categories but not tools", () => {
+    /** @scenario "An evaluation's inputs and details are withheld from a viewer who cannot see tool calls" */
+    it("reads tools as visible and returns the evaluation unchanged", () => {
+      // wrong-typed input: a wire producer can send a partial category record.
+      const protections = {
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: {
+          input: { canSee: true, restrictVisibleTo: null },
+          output: { canSee: true, restrictVisibleTo: null },
+        },
+      } as unknown as Protections;
+
       expect(gateEvaluationContent({ evaluation: run, protections })).toBe(run);
     });
   });

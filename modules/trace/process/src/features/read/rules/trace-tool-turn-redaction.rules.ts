@@ -43,15 +43,16 @@ const TOOL_PART_TYPE = /(^|[_-])(tools?|function|mcp)([_-]|$)|_call(_output)?$|i
 const CAMEL_TOOL_PART_TYPE = /^(tool|function)(Call|Result|Use|Response)/;
 
 /**
- * Text that can only be a printed tool turn (a role, an id or a call list in key form): hidden
- * wherever it appears, prose included, so a prefixed dump or a LangChain repr cannot slip by.
+ * Text that can only be a printed tool turn (a role, id or call list in key form, quotes maybe
+ * escaped, or Gemini's protobuf `function_call {`): hidden wherever it appears, prose included.
  */
 const STRONG_TOOL_TURN_MARKER = new RegExp(
   [
-    String.raw`['"]role['"]\s*:\s*['"]([\w-]{0,32}tool[\w-]{0,32}|function|ipython|observation)['"]`,
-    String.raw`['"]tool_call_id['"]\s*:|\btool_call_id\s*=`,
-    String.raw`['"]tool_calls['"]\s*:|\btool_calls\s*=\s*\[`,
-    String.raw`['"]function(Call|Response)['"]\s*:`,
+    String.raw`\\{0,3}['"]role\\{0,3}['"]\s*:\s*\\{0,3}['"]([\w-]{0,32}tool[\w-]{0,32}|function|ipython|observation)\\{0,3}['"]`,
+    String.raw`\\{0,3}['"]tool_call_id\\{0,3}['"]\s*:|\btool_call_id\s*=`,
+    String.raw`\\{0,3}['"]tool_calls\\{0,3}['"]\s*:|\btool_calls\s*=\s*\[`,
+    String.raw`\\{0,3}['"]function(Call|Response)\\{0,3}['"]\s*:`,
+    String.raw`\bfunction_(call|response)\s*\{|\brole:\s*"(tool|function)"`,
   ].join("|"),
   "i",
 );
@@ -63,16 +64,16 @@ const STRONG_TOOL_TURN_MARKER = new RegExp(
 const TOOL_TURN_MARKER = new RegExp(
   [
     STRONG_TOOL_TURN_MARKER.source,
-    String.raw`['"](tool_?calls?|tool_?results?|tool_?uses?|tool-call|tool-result|tool_?invocations?)['"]\s*:`,
-    String.raw`['"](function_?calls?|function_?responses?|tool_use_id|toolCallId|call_id)['"]\s*:`,
-    String.raw`['"](tool_use|server_tool_use|tool_result|tool-call|tool-result|function_call|function_call_output|mcp_call|input_json_delta)['"]`,
+    String.raw`\\{0,3}['"](tool_?calls?|tool_?results?|tool_?uses?|tool-call|tool-result|tool_?invocations?)\\{0,3}['"]\s*:`,
+    String.raw`\\{0,3}['"](function_?calls?|function_?responses?|tool_use_id|toolCallId|call_id)\\{0,3}['"]\s*:`,
+    String.raw`\\{0,3}['"](tool_use|server_tool_use|tool_result|tool-call|tool-result|function_call|function_call_output|mcp_call|input_json_delta)\\{0,3}['"]`,
     String.raw`\b(ToolMessage|ToolMessageChunk|FunctionMessage)\(`,
   ].join("|"),
   "i",
 );
 
 /** A structure printed inside text (`Request: [{"type": ...}]`): the weak markers apply to it. */
-const EMBEDDED_STRUCTURE = /\{["']|\[\{/;
+const EMBEDDED_STRUCTURE = /\{\\{0,3}["']|\[\{/;
 
 /** Beyond this nesting a value is hidden whole: fail-closed, and no stack overflow. */
 const MAX_DEPTH = 64;

@@ -3194,7 +3194,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       CostUsd: { access: { allOf: ["cost:view"] } },
       _retention_days: "omit",
       _size_bytes: "omit",
-      CapturedInputs: { source: "Inputs", content: "input" },
+      CapturedInputs: { source: "Inputs", content: ["input", "tools"] },
     },
   }),
   simulations: defineTableCatalogue({
@@ -3217,8 +3217,8 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       "Messages.Rest": "omit",
       TraceIds: "inherit",
       Verdict: "inherit",
-      // A reviewer's free text about a response routinely quotes the response.
-      Reasoning: { content: "output" },
+      // A reviewer's free text about a response routinely quotes the response, tool calls included.
+      Reasoning: { content: ["output", "tools"] },
       MetCriteria: "inherit",
       UnmetCriteria: "inherit",
       Error: "omit",

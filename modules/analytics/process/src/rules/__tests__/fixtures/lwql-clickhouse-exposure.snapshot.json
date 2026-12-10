@@ -89,7 +89,7 @@
     "CompletedAt <- CompletedAt",
     "UpdatedAt <- UpdatedAt",
     "ArchivedAt <- ArchivedAt",
-    "CapturedInputs <- Inputs [input]",
+    "CapturedInputs <- Inputs [input,tools]",
     "EvaluatorVersion <- EvaluatorVersion",
     "Origin <- Origin",
     "Engine <- Engine",
@@ -118,7 +118,7 @@
     "ArchivedAt <- ArchivedAt",
     "MessageContents <- Messages.Content [input,output,tools]",
     "MessageRoles <- Messages.Role",
-    "Reasoning <- Reasoning [output]"
+    "Reasoning <- Reasoning [output,tools]"
   ],
   "trace_metrics <- trace_analytics": [
     "TenantId <- TenantId",

@@ -1103,7 +1103,8 @@
               "description": "The payload the evaluator was given.",
               "unit": null,
               "gates": [
-                "input"
+                "input",
+                "tools"
               ],
               "available": true
             },
@@ -1344,7 +1345,8 @@
               "description": "The judge's reasoning about the conversation.",
               "unit": null,
               "gates": [
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             }

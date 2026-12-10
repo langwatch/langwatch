@@ -86,7 +86,7 @@ describe("given tool turns in shapes beyond the common chat formats", () => {
 });
 
 describe("given content that only looks like a tool turn", () => {
-  /** @scenario "Visible tool calls are left as captured" */
+  /** @scenario "A tool result quoted in a later model call is hidden" */
   it("leaves a toolbar part, prose about tool calls and a plain word untouched", () => {
     const value = [
       { type: "toolbar", text: "keep" },
@@ -99,7 +99,7 @@ describe("given content that only looks like a tool turn", () => {
 });
 
 describe("given a tool turn printed inside a message's text", () => {
-  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  /** @scenario "A tool turn printed inside text is hidden from the line where it opens" */
   it.each([
     [
       "a LangChain ToolMessage",
@@ -137,13 +137,25 @@ describe("given a tool turn printed inside a message's text", () => {
       "a LangChain AIMessage without additional_kwargs",
       `content='' tool_calls=[{'name': 'lookup', 'args': {'acct': '${SECRET}'}}]`,
     ],
+    [
+      "escaped JSON printed into an error message",
+      `Request failed: {\\"messages\\": [{\\"role\\": \\"tool\\", \\"content\\": \\"${SECRET}\\"}]}`,
+    ],
+    [
+      "Gemini's printed proto call",
+      `candidates {\n  content {\n    parts {\n      function_call {\n        name: "lookup"\n        args { fields { key: "acct" value { string_value: "${SECRET}" } } }\n      }\n    }\n  }\n}`,
+    ],
+    [
+      "Gemini's printed proto response",
+      `parts {\n  function_response {\n    name: "lookup"\n    response { fields { key: "out" value { string_value: "${SECRET}" } } }\n  }\n}`,
+    ],
   ])("hides %s", (_shape, text) => {
     expect(JSON.stringify(hide([{ role: "assistant", content: text }]))).not.toContain(SECRET);
   });
 });
 
 describe("given prose that quotes a tool keyword", () => {
-  /** @scenario "Visible tool calls are left as captured" */
+  /** @scenario "A tool result quoted in a later model call is hidden" */
   it.each([
     'How do I handle "tool_use" blocks in my parser?',
     'Set "call_id": to the id you got back.',
@@ -182,7 +194,7 @@ describe("given a flattened tool argument named like an identity key", () => {
 });
 
 describe("given tool definitions in a request", () => {
-  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  /** @scenario "Tool definitions keep only each definition's name" */
   it.each([
     [
       "Anthropic tools",
@@ -216,6 +228,7 @@ describe("given tool definitions in a request", () => {
     expect(JSON.stringify(hide(value))).not.toContain(SECRET);
   });
 
+  /** @scenario "Tool definitions keep only each definition's name" */
   it("keeps each definition's name and the request's messages", () => {
     const hidden = JSON.stringify(
       hide({
@@ -230,7 +243,7 @@ describe("given tool definitions in a request", () => {
 });
 
 describe("given text that leads into a printed tool turn", () => {
-  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  /** @scenario "A tool turn printed inside text is hidden from the line where it opens" */
   it("keeps the lines before the printed structure and hides it", () => {
     const text = `You are a helpful agent.\n\nPrevious turns:\n[\n  {"role": "tool",\n   "content": "${SECRET}"}\n]`;
     const hidden = hide(text) as string;
@@ -239,6 +252,7 @@ describe("given text that leads into a printed tool turn", () => {
     expect(hidden).toContain("You are a helpful agent.");
   });
 
+  /** @scenario "A tool result quoted in a later model call is hidden" */
   it.each([
     [': a note quoting "tool_use" and "call_id" in passing'],
     ['id: 42 is the ticket that mentions "function_call" types'],
@@ -248,7 +262,7 @@ describe("given text that leads into a printed tool turn", () => {
 });
 
 describe("given a crafted role value with no closing quote", () => {
-  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  /** @scenario "A tool turn printed inside text is hidden from the line where it opens" */
   it("answers in linear time", () => {
     const text = `x "role": "${"tool".repeat(32 * 1024)}`;
     const started = performance.now();

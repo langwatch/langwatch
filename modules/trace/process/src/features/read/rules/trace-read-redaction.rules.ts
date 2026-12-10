@@ -368,9 +368,12 @@ function protectSpanIo({
   return { ...io, value } as LegacySpanInputOutput;
 }
 
+/** A span's recorded error text: on a tool call it can repeat the call's arguments or result. */
+const TOOL_ERROR_KEYS = ["exception.message", "exception.stacktrace", "error.message"];
+
 /**
- * On a tool-call span hidden by the tools category, the input and output content keys too: there
- * they carry the call's arguments and result. Name, timings, status and model keys stay visible.
+ * On a tool-call span hidden by the tools category, the input, output and error-text keys too:
+ * there they carry the call's arguments and result. Name, timings, status and model stay visible.
  */
 function toolCallSpanContentRules(
   toolSpanAudience: CategoryAudience,
@@ -379,10 +382,12 @@ function toolCallSpanContentRules(
     return [];
   }
 
-  return [...CONTENT_KEY_CATALOG.input, ...CONTENT_KEY_CATALOG.output].map((pattern) => ({
-    pattern,
-    visibleTo: toolSpanAudience.visibleTo,
-  }));
+  return [...CONTENT_KEY_CATALOG.input, ...CONTENT_KEY_CATALOG.output, ...TOOL_ERROR_KEYS].map(
+    (pattern) => ({
+      pattern,
+      visibleTo: toolSpanAudience.visibleTo,
+    }),
+  );
 }
 
 /**
@@ -569,6 +574,7 @@ export function applyTraceProtections(
     ...trace,
     ...protectedContent({ trace, protections, redactions, rootSpanType: facts.rootSpanType }),
     metrics: protectedMetrics(trace, protections),
+    error: protectedTraceError(trace, protections, redactions),
     spans: trace.spans?.map((span) => applySpanProtections(span, protections, redactions)),
     events: trace.events?.map((event) => applyEventProtections(event, protections, redactions)),
     // Which categories a drop policy stripped at ingestion, so the view can mark the absence.
@@ -659,6 +665,31 @@ function protectedContent({
     output:
       trace.output && (protections.canSeeCapturedOutput === true ? visible(trace.output) : void 0),
   };
+}
+
+/**
+ * The trace's error: it is copied from the first span that failed, so while the tools category
+ * is hidden its text goes unless the spans show no tool call failed. Without spans, fail closed.
+ */
+function protectedTraceError(
+  trace: Trace,
+  protections: Protections,
+  redactions: Set<string>,
+): Trace["error"] {
+  if (!trace.error) return trace.error;
+  const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
+  const spans = trace.spans ?? [];
+  const mayComeFromToolCall =
+    spans.length === 0 || spans.some((span) => span.error && isToolCallSpan(span));
+  if (toolsAudience.hidden && mayComeFromToolCall) {
+    return {
+      ...trace.error,
+      message: redactedPlaceholder(toolsAudience.visibleTo),
+      stacktrace: [],
+    };
+  }
+
+  return redactObject(trace.error, redactions);
 }
 
 /** The trace's metrics, with cost present only for a viewer who may read costs. */

@@ -10,7 +10,8 @@ const visibility = (canSee: boolean) => ({ canSee, restrictVisibleTo: null });
 
 /**
  * Every content category named, because the Trace peer reads each one it is given. System
- * instructions follow captured input, as the LangWatchQL gates do; tool calls fail closed.
+ * instructions follow captured input, as the LangWatchQL gates do. An unnamed tools category
+ * reads as visible, as on span reads, so a producer restricts tools by naming it.
  */
 export function traceProtectionsOf({
   protections,

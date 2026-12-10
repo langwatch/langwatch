@@ -218,7 +218,7 @@ describe("given dave cannot see tool calls on a tool span", () => {
       expect(genAi.tool.name).toBe("lookup_balance");
     });
 
-    /** @scenario "Hidden tool calls are redacted on the tool-call span" */
+    /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
     it("keeps that the span failed but hides the error text, which can repeat the result", () => {
       const tool = spanById(
         applyTraceProtections(trace([toolCallSpan()]), protectionsFor({ tools: hiddenFromDave })),
@@ -536,6 +536,67 @@ describe("given dave cannot see tool calls and the user typed what the tool was 
       expect(spanById(result, "llm-span")?.input?.value).toEqual([
         { role: "user", content: userText },
       ]);
+    });
+  });
+});
+
+describe("given dave cannot see tool calls and a tool call failed", () => {
+  const toolsHidden = protectionsFor({ tools: hiddenFromDave });
+  const failedTrace = (spans: Span[] | undefined): Trace =>
+    ({
+      ...trace(spans ?? []),
+      spans,
+      error: { has_error: true, message: "upstream timeout", stacktrace: ["at lookup"] },
+    }) as Trace;
+
+  describe("when the trace's error repeats the tool span's error", () => {
+    /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
+    it("keeps that the trace failed and hides the error text", () => {
+      const result = applyTraceProtections(failedTrace([toolCallSpan()]), toolsHidden);
+
+      expect(result.error?.has_error).toBe(true);
+      expect(JSON.stringify(result.error)).not.toContain("upstream timeout");
+      expect(JSON.stringify(result.error)).not.toContain("at lookup");
+    });
+  });
+
+  describe("when the trace is read without its spans", () => {
+    /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
+    it("hides the error text, since it may come from a tool call", () => {
+      const result = applyTraceProtections(failedTrace(undefined), toolsHidden);
+
+      expect(JSON.stringify(result.error)).not.toContain("upstream timeout");
+    });
+  });
+
+  describe("when only a model call failed", () => {
+    /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
+    it("keeps the error text", () => {
+      const ok = { ...toolCallSpan(), error: null } as Span;
+      const failedLlm = {
+        ...llmSpan(),
+        error: { has_error: true, message: "upstream timeout", stacktrace: [] },
+      } as Span;
+      const result = applyTraceProtections(failedTrace([ok, failedLlm]), toolsHidden);
+
+      expect(result.error?.message).toBe("upstream timeout");
+    });
+  });
+
+  describe("when the tool span records the error as exception attributes", () => {
+    /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
+    it("hides the exception and error message attributes", () => {
+      const tool = {
+        ...toolCallSpan(),
+        params: {
+          ...toolCallSpan().params,
+          exception: { message: "acct 4471 missing", stacktrace: "at lookup", type: "KeyError" },
+          error: { message: "acct 4471 missing" },
+        },
+      } as Span;
+      const result = spanById(applyTraceProtections(trace([tool]), toolsHidden), "tool-span");
+
+      expect(JSON.stringify(result?.params)).not.toMatch(/4471|at lookup/);
     });
   });
 });

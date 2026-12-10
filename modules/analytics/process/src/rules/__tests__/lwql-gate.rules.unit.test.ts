@@ -74,6 +74,19 @@ describe("given a caller whose project restricts only the tools content category
       expect(withheld.OutputText).toEqual(["tools"]);
       expect(withheld.CapturedInput).toBeUndefined();
     });
+
+    /** @scenario "Tool-call content is gated by the tools category, not by input" */
+    it("withholds an evaluation's inputs and a simulation's reasoning, as trace reads do", () => {
+      const gatesOf = (viewName: string) =>
+        LangWatchQLCatalogShapesService.create().gatedColumnGates({
+          protections: TOOLS_ONLY_RESTRICTED,
+          views: LWQL_VIEW_CATALOG.filter((view) => view.name === viewName),
+        });
+      const evaluations = gatesOf("evaluations");
+
+      expect([evaluations.CapturedInputs, evaluations.Details]).toEqual([["tools"], ["tools"]]);
+      expect(gatesOf("simulations").Reasoning).toEqual(["tools"]);
+    });
   });
 
   describe("when content that mixes tool calls with other content is offered", () => {

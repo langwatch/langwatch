@@ -9,7 +9,7 @@ import type { Protections, Trace, TraceCanonicalisationService } from "@langwatc
 import { applyOverlayToTrace } from "@langwatch/trace-contract";
 
 import { traceReadMapperPorts } from "../../../rules/trace-read-mapper-ports.rules.ts";
-import { protectEnrichedSpans as protectJoinedSpans } from "../../../rules/trace-read-mappers.rules.ts";
+import { protectEnrichedSpans } from "../../../rules/trace-read-mappers.rules.ts";
 import {
   CODING_AGENT_ORIGIN,
   type TraceLogRecordBatchReader,
@@ -21,7 +21,7 @@ import type { TraceEditOverlayService } from "../../edit-overlay/services/trace-
 import { traceToolCallFacts } from "../rules/trace-read-redaction.rules.ts";
 
 /** Spans after the log join, protected again where the join changed them. */
-function protectEnrichedSpans({
+function protectJoinedSpans({
   spans,
   original,
   protections,
@@ -32,7 +32,7 @@ function protectEnrichedSpans({
 }): Trace["spans"] {
   if (!spans) return spans;
 
-  return protectJoinedSpans({
+  return protectEnrichedSpans({
     spans,
     original,
     protections,
@@ -193,7 +193,7 @@ export class TraceReadEnrichmentService {
         })),
       });
       batch.forEach(({ trace, index }, offset) => {
-        const traceSpans = protectEnrichedSpans({
+        const traceSpans = protectJoinedSpans({
           spans: spans[offset]!,
           original: trace.spans,
           protections,
@@ -233,7 +233,7 @@ export class TraceReadEnrichmentService {
       spans: trace.spans,
       occurredAtMs: trace.timestamps.started_at,
     });
-    const protectedSpans = protectEnrichedSpans({ spans, original: trace.spans, protections });
+    const protectedSpans = protectJoinedSpans({ spans, original: trace.spans, protections });
 
     return protectedSpans === trace.spans ? trace : { ...trace, spans: protectedSpans };
   }

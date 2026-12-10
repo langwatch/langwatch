@@ -21,7 +21,7 @@ export function gateEvaluationContent<T extends EvaluationContent>({
   protections: Protections;
 }): T {
   // An absent tools entry reads as visible, as on span reads.
-  const canSeeTools = protections.contentCategories?.tools.canSee !== false;
+  const canSeeTools = protections.contentCategories?.tools?.canSee !== false;
   if (canReadCapturedContent(protections) && canSeeTools) return evaluation;
   return {
     ...evaluation,

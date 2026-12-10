@@ -215,6 +215,29 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then every field of each tool turn other than its type, name and id reads "[REDACTED] (visible to Admins)"
 
   @unit
+  Scenario: Tool definitions keep only each definition's name
+    Given "dave" cannot see tool calls
+    When "dave" opens a model call whose request lists the tools it may call
+    Then each tool definition's description and schema read the placeholder
+    And each definition's name and the request's messages stay visible
+
+  # Failing closed: a line that prints a tool turn is hidden even when a user pasted it as code.
+  @unit
+  Scenario: A tool turn printed inside text is hidden from the line where it opens
+    Given "dave" cannot see tool calls
+    When "dave" opens a message whose text prints a tool turn, as JSON, a repr or a protobuf dump
+    Then the text reads the placeholder from the line where the printed turn opens
+    And the lines before it stay visible
+
+  @unit
+  Scenario: A failed tool call's error text is hidden on the span and on the trace
+    Given "dave" cannot see tool calls
+    When "dave" opens a trace whose tool call failed
+    Then the tool span's error message, stacktrace and exception attributes read the placeholder
+    And the trace's error text reads the placeholder unless no tool call failed
+    And that the span and the trace failed is still shown
+
+  @unit
   Scenario: Hidden tool calls on coding-agent log records are redacted
     Given "dave" can see input, output and system instructions but not tool calls, which are restricted to "Admins"
     When "dave" opens a coding-agent trace whose log records carry tool runs and a prompt
