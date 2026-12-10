@@ -16,6 +16,7 @@ import {
   type ResolvedDataPrivacy,
   type DataPrivacyApi,
   type HeldRolePermissions,
+  type ViewerFacts,
   type ViewerRolePermission,
 } from "@langwatch/data-privacy-contract";
 import type { PlanProvider } from "@langwatch/entitlement-contract";
@@ -155,29 +156,12 @@ export class TraceViewerProtectionService {
       this.getVisibilityWindow(input.projectId),
     ]);
 
-    let policy: ResolvedDataPrivacy;
-    try {
-      policy = await this.options.dataPrivacy.getResolvedForProjects({
-        projectIds: policyProjectIds,
-      });
-    } catch (error) {
-      this.logger.error(
-        { error, projectId: input.projectId },
-        "data-privacy policy resolution failed; hiding captured content (fail-closed)",
-      );
-      return {
-        canSeeCosts,
-        canSeeCapturedInput: false,
-        canSeeCapturedOutput: false,
-        capturedInputVisibleTo: null,
-        capturedOutputVisibleTo: null,
-        contentCategories: uniformContentCategories(false),
-        hiddenAttributes: [{ pattern: "*", visibleTo: "members of this project" }],
-        ...window,
-      };
-    }
+    const policy = await this.policyOrNull({
+      projectIds: policyProjectIds,
+      projectId: input.projectId,
+    });
+    if (!policy) return { ...closedProtections(canSeeCosts), ...window };
 
-    const restricted = policy.customAttributes.filter((rule) => rule.disposition === "restrict");
     const restrictions = CONTENT_CATEGORIES.map((category) => policy.categories[category]);
     const [heldElsewhere, isProjectOwner] = await Promise.all([
       restrictions.some(needsRoleEverywhere)
@@ -202,24 +186,51 @@ export class TraceViewerProtectionService {
       isProjectOwner,
     });
 
-    return {
-      canSeeCosts,
-      canSeeCapturedInput: categories?.input.canSee ?? false,
-      canSeeCapturedOutput: categories?.output.canSee ?? false,
-      capturedInputVisibleTo: categories?.input.restrictVisibleTo ?? null,
-      capturedOutputVisibleTo: categories?.output.restrictVisibleTo ?? null,
-      contentCategories: categories,
-      hiddenAttributes: restricted.map((rule) => ({
-        pattern: rule.pattern,
-        visibleTo: "members of this project",
-      })),
-      restrictedAttributes: restricted.map((rule) => ({
-        pattern: rule.pattern,
-        visibleTo: "members of this project",
-        canSee: false,
-      })),
-      ...window,
-    };
+    return { ...protectionsFrom({ canSeeCosts, categories, policy }), ...window };
+  }
+
+  /**
+   * A system reader standing in for the project's Admins, the scenario judge on its own run's trace
+   * (ADR-229): a restricted category opens where Admins or all members are its audience. Content
+   * restricted to no one, or to another role or group only, and custom attribute rules stay hidden.
+   */
+  async resolveAsAdmins(input: Readonly<{ projectId: string }>): Promise<Protections> {
+    const [policy, window] = await Promise.all([
+      this.policyOrNull({ projectIds: [input.projectId], projectId: input.projectId }),
+      this.getVisibilityWindow(input.projectId),
+    ]);
+    if (!policy) return { ...closedProtections(true), ...window };
+
+    const categories = Object.fromEntries(
+      CONTENT_CATEGORIES.map((category) => {
+        const resolved = policy.categories[category];
+        return [
+          category,
+          {
+            canSee: isContentVisible(resolved, PROJECT_ADMIN),
+            restrictVisibleTo: formatRestrictLabel(resolved),
+          },
+        ];
+      }),
+    ) as Protections["contentCategories"];
+    return { ...protectionsFrom({ canSeeCosts: true, categories, policy }), ...window };
+  }
+
+  /** The policy governing a read, or null when it cannot be resolved: the caller fails closed. */
+  private async policyOrNull(
+    input: Readonly<{ projectIds: string[]; projectId: string }>,
+  ): Promise<ResolvedDataPrivacy | null> {
+    try {
+      return await this.options.dataPrivacy.getResolvedForProjects({
+        projectIds: input.projectIds,
+      });
+    } catch (error) {
+      this.logger.error(
+        { error, projectId: input.projectId },
+        "data-privacy policy resolution failed; hiding captured content (fail-closed)",
+      );
+      return null;
+    }
   }
 
   private async categoriesFor({
@@ -337,6 +348,59 @@ export class TraceViewerProtectionService {
 }
 
 const CONTENT_CATEGORIES = ["input", "output", "system", "tools"] as const;
+
+/** An Admin of the read's project and nothing more: no owner, no other role, no group. */
+const PROJECT_ADMIN: ViewerFacts = {
+  isAdmin: true,
+  isMember: true,
+  isMemberRole: false,
+  isViewer: false,
+  isProjectOwner: false,
+  groupIds: [],
+};
+
+/** Every captured category and attribute hidden, for a read whose policy did not resolve. */
+function closedProtections(canSeeCosts: boolean): Protections {
+  return {
+    canSeeCosts,
+    canSeeCapturedInput: false,
+    canSeeCapturedOutput: false,
+    capturedInputVisibleTo: null,
+    capturedOutputVisibleTo: null,
+    contentCategories: uniformContentCategories(false),
+    hiddenAttributes: [{ pattern: "*", visibleTo: "members of this project" }],
+  };
+}
+
+/** The protections a resolved policy and the viewer's categories make, before the plan window. */
+function protectionsFrom({
+  canSeeCosts,
+  categories,
+  policy,
+}: {
+  canSeeCosts: boolean;
+  categories: Protections["contentCategories"];
+  policy: ResolvedDataPrivacy;
+}): Protections {
+  const restricted = policy.customAttributes.filter((rule) => rule.disposition === "restrict");
+  return {
+    canSeeCosts,
+    canSeeCapturedInput: categories?.input.canSee ?? false,
+    canSeeCapturedOutput: categories?.output.canSee ?? false,
+    capturedInputVisibleTo: categories?.input.restrictVisibleTo ?? null,
+    capturedOutputVisibleTo: categories?.output.restrictVisibleTo ?? null,
+    contentCategories: categories,
+    hiddenAttributes: restricted.map((rule) => ({
+      pattern: rule.pattern,
+      visibleTo: "members of this project",
+    })),
+    restrictedAttributes: restricted.map((rule) => ({
+      pattern: rule.pattern,
+      visibleTo: "members of this project",
+      canSee: false,
+    })),
+  };
+}
 
 function uniformContentCategories(canSee: boolean): Protections["contentCategories"] {
   return Object.fromEntries(

@@ -536,6 +536,11 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     /** The read's proof, folded in for an access token as for its person (ADR-177 decision 9). */
     authorization?: Authorization;
   }): Promise<Protections>;
+  /**
+   * The redactions for a system reader standing in for the project's Admins: a scenario run's judge
+   * reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
+   */
+  resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
   findExistingTraceIds(input: {
     projectId: string;
     traceIds: readonly string[];
