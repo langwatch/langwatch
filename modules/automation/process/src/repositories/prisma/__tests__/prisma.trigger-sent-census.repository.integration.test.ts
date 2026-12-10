@@ -64,6 +64,19 @@ describe.skipIf(!databaseUrl)(
     `;
     };
 
+    /** Seeds a graph incident of the one custom graph; a resolved one carries its resolvedAt. */
+    const seedGraphIncident = async (
+      name: string,
+      row: { createdAt: Date; resolvedAt: Date | null },
+    ) => {
+      await database().$executeRaw`
+      INSERT INTO "TriggerSent" ("id", "triggerId", "traceId", "customGraphId", "projectId",
+        "resolvedAt", "openIncidentKey", "createdAt", "updatedAt")
+      VALUES (${rowId(name)}, ${rowId("graph-trigger")}, NULL, ${rowId("graph")}, ${projectId},
+        ${row.resolvedAt}, NULL, ${row.createdAt}, ${row.createdAt})
+    `;
+    };
+
     const trigger = async (name: string, filters: Record<string, unknown>) =>
       database().trigger.create({
         data: {
@@ -101,6 +114,23 @@ describe.skipIf(!databaseUrl)(
       projectId = project.id;
       await trigger("evaluation", { "evaluations.passed": ["false"] });
       await trigger("trace", { "metadata.user_id": ["u1"] });
+      await database().customGraph.create({
+        data: { id: rowId("graph"), projectId, name: namespace, graph: {}, filters: {} },
+        select: { id: true },
+      });
+      await database().trigger.create({
+        data: {
+          id: rowId("graph-trigger"),
+          projectId,
+          name: `${namespace}-graph`,
+          action: "SEND_EMAIL",
+          actionParams: {},
+          filters: {},
+          lastRunAt: 0,
+          customGraphId: rowId("graph"),
+        },
+        select: { id: true },
+      });
       await seed("evaluation-new", {
         trigger: "evaluation",
         traceId: "trace-new",
@@ -134,6 +164,7 @@ describe.skipIf(!databaseUrl)(
         await cleanupTestRows(database(), [
           ["triggerSent", { projectId }],
           ["trigger", { projectId }],
+          ["customGraph", { projectId }],
           ["project", { id: projectId }],
           ["team", { organizationId }],
           ["organization", { id: organizationId }],
@@ -151,6 +182,24 @@ describe.skipIf(!databaseUrl)(
       expect(count.expiredRows - baseline.expiredRows).toBe(2);
       expect(count.prunableRows - baseline.prunableRows).toBe(1);
       expect(count.oldestCreatedAt?.epochMilliseconds).toBeLessThanOrEqual(daysAgo(200).getTime());
+    });
+
+    /** @scenario "automation.trigger_sent_retention counts rows past ninety days by the prune's own rule" */
+    it("counts one more prunable graph incident: the older resolved one, not the newest or the open one", async () => {
+      const countBefore = await repository().countRetention({ before: instant(now - TRIGGER_SENT_RETENTION_MS) });
+      await seedGraphIncident("graph-older-resolved", {
+        createdAt: daysAgo(120),
+        resolvedAt: daysAgo(119),
+      });
+      await seedGraphIncident("graph-newest-resolved", {
+        createdAt: daysAgo(100),
+        resolvedAt: daysAgo(99),
+      });
+      await seedGraphIncident("graph-unresolved", { createdAt: daysAgo(110), resolvedAt: null });
+      const countAfter = await repository().countRetention({ before: instant(now - TRIGGER_SENT_RETENTION_MS) });
+
+      expect(countAfter.rows - countBefore.rows).toBe(3);
+      expect(countAfter.prunableRows - countBefore.prunableRows).toBe(1);
     });
 
     /** @scenario "automation.alert_fire_lag reads the sent alerts of triggers that read evaluations" */

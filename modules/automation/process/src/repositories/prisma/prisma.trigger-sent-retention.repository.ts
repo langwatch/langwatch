@@ -1,10 +1,35 @@
 import { skipTenantCheck } from "@langwatch/prisma-client";
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { toDate, type Instant } from "@langwatch/time";
 
 import { TriggerSentRetentionRepository } from "../trigger-sent-retention.repository.ts";
 
 type TriggerSentRetentionDatabase = Pick<PrismaClient, "$executeRaw">;
+
+/**
+ * The prune condition on `"TriggerSent" AS "expired"`, shared with the census count so the
+ * count cannot drift from the delete. Callers alias the table as `"expired"`.
+ */
+export function prunableTriggerSentCondition({ cutoff }: { cutoff: Date }): Prisma.Sql {
+  return Prisma.sql`
+    "expired"."createdAt" < ${cutoff}
+    AND "expired"."openIncidentKey" IS NULL
+    AND (
+      "expired"."customGraphId" IS NULL
+      OR (
+        "expired"."resolvedAt" < ${cutoff}
+        AND EXISTS (
+          SELECT 1 FROM "TriggerSent" AS "newer"
+          WHERE "newer"."triggerId" = "expired"."triggerId"
+            AND "newer"."customGraphId" = "expired"."customGraphId"
+            AND "newer"."resolvedAt" IS NOT NULL
+            AND "newer"."openIncidentKey" IS NULL
+            AND ("newer"."createdAt", "newer"."id") > ("expired"."createdAt", "expired"."id")
+        )
+      )
+    )
+  `;
+}
 
 export class PrismaTriggerSentRetentionRepository extends TriggerSentRetentionRepository {
   private constructor(private readonly database: TriggerSentRetentionDatabase) {
@@ -26,22 +51,7 @@ export class PrismaTriggerSentRetentionRepository extends TriggerSentRetentionRe
       DELETE FROM "TriggerSent"
       WHERE "id" IN (
         SELECT "id" FROM "TriggerSent" AS "expired"
-        WHERE "expired"."createdAt" < ${cutoff}
-          AND "expired"."openIncidentKey" IS NULL
-          AND (
-            "expired"."customGraphId" IS NULL
-            OR (
-              "expired"."resolvedAt" < ${cutoff}
-              AND EXISTS (
-                SELECT 1 FROM "TriggerSent" AS "newer"
-                WHERE "newer"."triggerId" = "expired"."triggerId"
-                  AND "newer"."customGraphId" = "expired"."customGraphId"
-                  AND "newer"."resolvedAt" IS NOT NULL
-                  AND "newer"."openIncidentKey" IS NULL
-                  AND ("newer"."createdAt", "newer"."id") > ("expired"."createdAt", "expired"."id")
-              )
-            )
-          )
+        WHERE ${prunableTriggerSentCondition({ cutoff })}
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
       )

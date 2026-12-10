@@ -8,6 +8,8 @@ import {
   type TriggerSentFiredTrigger,
   type TriggerSentRetentionCount,
 } from "../trigger-sent-census.repository.ts";
+import { prunableTriggerSentCondition } from "./prisma.trigger-sent-retention.repository.ts";
+import { normaliseJsonObject } from "./prisma.trigger.mapper.ts";
 
 type TriggerSentCensusDatabase = Pick<PrismaClient, "$queryRaw">;
 
@@ -36,7 +38,7 @@ export class PrismaTriggerSentCensusRepository extends TriggerSentCensusReposito
     return new PrismaTriggerSentCensusRepository(database);
   }
 
-  /** `prunableRows` repeats the prune's own WHERE (prisma.trigger-sent-retention.repository.ts). */
+  /** `prunableRows` counts the same condition the prune deletes by (prunableTriggerSentCondition). */
   async countRetention({ before }: { before: Instant }): Promise<TriggerSentRetentionCount> {
     const cutoff = toDate(before);
     const [row] = await this.database.$queryRaw<RetentionRow[]>`
@@ -48,22 +50,7 @@ export class PrismaTriggerSentCensusRepository extends TriggerSentCensusReposito
         count(*) AS "rows",
         count(*) FILTER (WHERE "expired"."createdAt" < ${cutoff}) AS "expiredRows",
         count(*) FILTER (
-          WHERE "expired"."createdAt" < ${cutoff}
-            AND "expired"."openIncidentKey" IS NULL
-            AND (
-              "expired"."customGraphId" IS NULL
-              OR (
-                "expired"."resolvedAt" < ${cutoff}
-                AND EXISTS (
-                  SELECT 1 FROM "TriggerSent" AS "newer"
-                  WHERE "newer"."triggerId" = "expired"."triggerId"
-                    AND "newer"."customGraphId" = "expired"."customGraphId"
-                    AND "newer"."resolvedAt" IS NOT NULL
-                    AND "newer"."openIncidentKey" IS NULL
-                    AND ("newer"."createdAt", "newer"."id") > ("expired"."createdAt", "expired"."id")
-                )
-              )
-            )
+          WHERE ${prunableTriggerSentCondition({ cutoff })}
         ) AS "prunableRows",
         min("expired"."createdAt") AS "oldestCreatedAt"
       FROM "TriggerSent" AS "expired"
@@ -104,7 +91,7 @@ export class PrismaTriggerSentCensusRepository extends TriggerSentCensusReposito
     return rows.map((row) => ({
       projectId: row.projectId,
       triggerId: row.triggerId,
-      filters: filtersOf(row.filters),
+      filters: normaliseJsonObject(row.filters, { column: "filters", triggerId: row.triggerId }),
       filterQuery: row.filterQuery,
     }));
   }
@@ -141,21 +128,5 @@ export class PrismaTriggerSentCensusRepository extends TriggerSentCensusReposito
       traceId: row.traceId,
       firedAt: row.createdAt.getTime(),
     }));
-  }
-}
-
-/** A stored filter object, or one an earlier release stored as JSON text; else no filters. */
-function filtersOf(value: unknown): Record<string, unknown> {
-  const parsed = typeof value === "string" ? parsedJson(value) : value;
-  return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
-    ? (parsed as Record<string, unknown>)
-    : {};
-}
-
-function parsedJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
   }
 }
