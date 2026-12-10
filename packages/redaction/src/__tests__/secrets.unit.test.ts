@@ -772,18 +772,32 @@ describe("redactSecretsInText, given a key that starts with a chat workspace wor
   });
 
   /** @scenario "A key that only starts with a chat workspace word is still redacted" */
-  it.each(["+ABCDEFGH12+IJKLMNOP34+Qrstuvw56", "_Abc1_Def2_Ghi3_Jkl4_Mno5_Pqr6_Stu7"])(
-    "redacts a key built from word-like pieces glued to a record id (%s)",
-    (glued) => {
-      expect(redact(`message_000000DSUx4UGfCpVOBd4uE0mwEL2${glued}`).text).toBe("[SECRET]");
-    },
-  );
+  it.each([
+    "+ABCDEFGH12+IJKLMNOP34+Qrstuvw56",
+    "_Abc1_Def2_Ghi3_Jkl4_Mno5_Pqr6_Stu7",
+    "_abcd1234_efgh5678_ijkl9012_mnop3456",
+    "/Abcdefghijklmnop/Qrstuvwxyzabcdef",
+  ])("redacts a key built from word-like pieces glued to a record id (%s)", (glued) => {
+    expect(redact(`message_000000DSUx4UGfCpVOBd4uE0mwEL2${glued}`).text).toBe("[SECRET]");
+  });
 
   /** @scenario "A key that only starts with a chat workspace word is still redacted" */
   it("redacts a shape-only key joined to a record id by a hyphen", () => {
     const key = `zyq_${BODY.slice(0, 30)}`;
 
     expect(redact(`channel_000000DSUx4UGfCpVOBd4uE0mwEL2-${key}`).text).toBe("[SECRET]");
+  });
+});
+
+describe("redactSecretsInText, given a long run of separators after a short prefix", () => {
+  /** @scenario "A large payload is scanned within the ingestion budget" */
+  it("completes well inside the ingestion budget", () => {
+    const text = `ab_${"-".repeat(64_000)}Xy12Ab34Cd56Ef78Gh90Ij12Kl`;
+
+    const started = performance.now();
+    redact(text);
+
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });
 

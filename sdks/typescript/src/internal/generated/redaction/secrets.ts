@@ -296,7 +296,7 @@ const RECORD_ID_PREFIXES = new Set([
 /**
  * Chat workspace record ids (`message_000000DSUx4UGfCpVOBd4uE0mwEL2`): lower case word, `_`, then
  * a 29-character body with a zero-padded head. A token is kept only when what is left once its ids
- * are cut out is plain words (a path, `channel_<id>_reply`), so a glued key is still redacted.
+ * are cut out is short lower case words (a path, `channel_<id>_reply`), so a glued key is redacted.
  */
 const CHAT_RECORD_ID_PREFIXES = ["agent", "message", "channel", "workspace", "feeditem"];
 const CHAT_RECORD_ID = `(?:${CHAT_RECORD_ID_PREFIXES.join("|")})_000[A-Za-z0-9]{26}`;
@@ -304,18 +304,16 @@ const CHAT_RECORD_ID_IN_TOKEN = new RegExp(
   `[_+/-]*(?<![A-Za-z0-9])${CHAT_RECORD_ID}(?![A-Za-z0-9])[_+/-]*`,
   "g",
 );
-const PLAIN_WORD_REGEX = /^(?:(?:[a-z]+|[A-Z][a-z]+|[A-Z]+)[0-9]*|[0-9]+)$/;
-const PLAIN_WORD_MAX_LENGTH = 16;
-
-function isPlainWord(segment: string): boolean {
-  return segment.length <= PLAIN_WORD_MAX_LENGTH && PLAIN_WORD_REGEX.test(segment);
-}
+const PLAIN_WORD_REGEX = /^[a-z]{1,16}$/;
 
 function isChatRecordIdToken({ token }: { token: string }): boolean {
   const rest = token.replace(CHAT_RECORD_ID_IN_TOKEN, "\n");
   if (rest === token) return false;
   const segments = rest.split(/[\n/_+-]+/).filter(Boolean);
-  return segments.every(isPlainWord) && !isKeyShapedBody(segments.join(""));
+  return (
+    segments.every((segment) => PLAIN_WORD_REGEX.test(segment)) &&
+    !isKeyShapedBody(segments.join(""))
+  );
 }
 
 /**
@@ -623,9 +621,9 @@ const VALUE_RULES: ValueRule[] = [
     ),
     accept: (groups) =>
       !isNonCredentialPrefix(groups[1] ?? "") &&
-      !isChatRecordIdToken({ token: groups[0] ?? "" }) &&
       !STORED_OBJECT_PATH_TAIL_REGEX.test(groups[2] ?? "") &&
-      isKeyShapedBody(groups[2] ?? ""),
+      isKeyShapedBody(groups[2] ?? "") &&
+      !isChatRecordIdToken({ token: groups[0] ?? "" }),
     precondition: (text) => text.includes("_") || text.includes("-"),
   },
   {
