@@ -20,7 +20,11 @@ import { ParameterRowsEditor } from "../run-parameters/parameter-rows-editor.tsx
 import { RunParametersSection } from "../run-parameters/run-parameters-section.tsx";
 import { OfflineTargetsNotice } from "./offline-targets-notice.tsx";
 import { RunNameField } from "./run-name-field.tsx";
-import { RepeatCountSection, SimulationModelsSection } from "./run-option-sections.tsx";
+import {
+  RepeatCountSection,
+  RunMaxParallelSection,
+  SimulationModelsSection,
+} from "./run-option-sections.tsx";
 import { RunScopeSection } from "./run-scope-section.tsx";
 import { TargetSection } from "./target-section.tsx";
 import type { RunDialogForm } from "./use-run-dialog-form.ts";
@@ -53,6 +57,17 @@ function AddedBlocks({ form, isBusy }: { form: RunDialogForm; isBusy: boolean })
           onRemove={() => {
             form.setShowRepeat(false);
             form.setRepeatCount(1);
+          }}
+        />
+      )}
+
+      {form.showMaxParallel && (
+        <RunMaxParallelSection
+          maxParallel={form.maxParallel}
+          onChange={form.setMaxParallel}
+          onRemove={() => {
+            form.setShowMaxParallel(false);
+            form.setMaxParallel("");
           }}
         />
       )}
