@@ -1,0 +1,115 @@
+---
+title: POST /v1/pii/detect and /v1/pii/redact
+description: Find or mask personal data in a text with LangWatch's PII Redaction 1 model.
+sidebarTitle: PII
+tag: "Preview"
+---
+
+<Note>
+  LangWatch models are in preview. They are off unless LangWatch turned them on
+  for your organization, and the request and response shapes may still change.
+  While they are off, a LangWatch API key is refused with `401 invalid_api_key`.
+</Note>
+
+## Endpoints
+
+```http
+POST /v1/pii/detect
+POST /v1/pii/redact
+Authorization: Bearer sk-lw-<key>
+Content-Type: application/json
+```
+
+Both run the `langwatch/pii-redaction-1` model on one text. Detect lists the personal data it found. Redact also returns the text with each finding replaced by its type marker.
+
+Call them with a project API key, the same `sk-lw-` key that sends your traces. It needs the `models:call` permission (see [RBAC](/ai-gateway/rbac)) and must be bound to one project. A virtual key is refused with `400 model_not_allowed`.
+
+## Before the first call
+
+An organization admin must accept the PII Redaction 1 price first, the same acceptance [Strict PII redaction](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model) asks for. Until then every call answers `403 pii_price_not_accepted` and is not charged.
+
+## Request
+
+```bash
+curl https://gateway.langwatch.ai/v1/pii/redact \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "text": "Maria Lopez wrote from maria@example.com about her order."
+  }'
+```
+
+| Field      | Required | What it is                                                                                            |
+| ---------- | -------- | ----------------------------------------------------------------------------------------------------- |
+| `text`     | yes      | The text to check. Not empty, and at most 8,000 characters, counted as UTF-16 code units (an emoji outside the basic plane counts as two).                                           |
+| `entities` | no       | The entity types to look for, for example `["PERSON", "EMAIL_ADDRESS"]`. Absent, the strict set of entity types, which includes `PERSON` and `LOCATION`. |
+
+## Response
+
+Both endpoints answer with the header `X-Langwatch-Route: pii`.
+
+Detect:
+
+```json
+{
+  "entities": [
+    { "type": "PERSON", "start": 0, "end": 11, "score": 0.9 },
+    { "type": "EMAIL_ADDRESS", "start": 23, "end": 40, "score": 0.9 }
+  ],
+  "usage": { "characters": 57, "cost_usd": 0.0000285 }
+}
+```
+
+Redact:
+
+```json
+{
+  "text": "<PERSON> wrote from <EMAIL_ADDRESS> about her order.",
+  "entities": [
+    { "type": "PERSON", "start": 0, "end": 11, "score": 0.9 },
+    { "type": "EMAIL_ADDRESS", "start": 23, "end": 40, "score": 0.9 }
+  ],
+  "usage": { "characters": 57, "cost_usd": 0.0000285 }
+}
+```
+
+| Field              | What it is                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------- |
+| `text`             | Redact only. The text with each finding replaced by its type marker, such as `<PERSON>`.          |
+| `entities[].type`  | The kind of personal data found.                                                                  |
+| `entities[].start` | Where it starts, counted in Unicode code points from 0, in the text with its leading whitespace removed. Leading whitespace is not counted. If your text is itself valid JSON, the two-character escapes `\n`, `\t` and `\r` are unfolded before detection (other escapes, such as `\u000a`, are not), so offsets then index the unfolded text and do not apply to yours directly.                               |
+| `entities[].end`   | Where it ends, exclusive, counted the same way. In JavaScript, remove the leading whitespace as Python does (it includes U+0085, which `trimStart` keeps), then `Array.from(trimmed).slice(start, end).join("")`, as `String.slice` counts UTF-16 units.                                |
+| `entities[].score` | The model's confidence, from 0 to 1.                                                              |
+| `usage.characters` | The characters charged: the whole text, found data or not.                                        |
+| `usage.cost_usd`   | What this call was charged, in US dollars. `0` where the model is included for your organization. |
+
+An empty `entities` list means the text holds no personal data the model found. The call is still charged.
+
+## What a call is charged
+
+Each call is charged once, by the characters of its text, at the price on [Models](/ai-gateway/api/models#langwatch-models), on the project that owns the key. The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
+
+Replay with Idempotency-Key is not supported yet.
+
+A refusal is not charged, and neither is a call the model failed on, timed out on or answered unreadably: those answer `503 hosted_service_unavailable` and may be retried. The one exception is a `503` saying LangWatch models "did not answer in time": the gateway stopped waiting, so the call may have been charged. Check your usage before you retry it.
+
+## Errors
+
+| `code`                       | HTTP | Cause                                                                                                                  |
+| ---------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------- |
+| `invalid_api_key`            | 401  | The key is unknown or revoked, or LangWatch models are off for the organization.                                       |
+| `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                    |
+| `project_required`           | 400  | The key reaches more than one project: a team, organization or multi-project key. Use a key bound to one project.      |
+| `model_not_allowed`          | 400  | The call was made with a virtual key.                                                                                  |
+| `bad_request`                | 400  | The body is not JSON.                                                                                                  |
+| `invalid_request`            | 400  | The body has no `text`, or `entities` is not a list of names.                                                          |
+| `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent.                                                                     |
+| `pii_price_not_accepted`     | 403  | No organization admin has accepted the PII Redaction 1 price.                                                          |
+| `payload_too_large`          | 413  | The text is over 8,000 UTF-16 code units, or the body is over 2 MiB. Split the text across calls.                             |
+| `hosted_service_unavailable` | 503  | The PII model failed, timed out, answered unreadably or is off for the organization. Read the message before retrying. |
+
+Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
+
+## Streaming
+
+These endpoints do not stream.

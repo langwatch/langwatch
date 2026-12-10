@@ -1,0 +1,200 @@
+---
+title: POST /v1/systemone
+description: Ask questions about a text and get a verdict per question, on LangWatch models or on your own TypeSafe provider.
+sidebarTitle: System One
+tag: "Preview"
+---
+
+<Note>
+  LangWatch models are in preview. They are off unless LangWatch turned them on
+  for your organization, and the request and response shapes may still change.
+  While they are off, a LangWatch API key is refused with `401 invalid_api_key`.
+</Note>
+
+## Endpoint
+
+```http
+POST /v1/systemone
+Authorization: Bearer <key>
+Content-Type: application/json
+```
+
+One route, two callers. The key decides which one answers:
+
+| Key                               | Who answers                                                                                                                           |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A LangWatch API key (`sk-lw-...`) | [LangWatch models](#with-a-langwatch-api-key): Instant or Evals answers each question with a verdict, and LangWatch charges the call. |
+| A virtual key (`vk-lw-...`)       | [Your TypeSafe provider](#with-a-virtual-key): the body is relayed to TypeSafe and the answer comes back as TypeSafe wrote it.        |
+
+A virtual key cannot call a LangWatch model: a body naming a `langwatch/*` model with a virtual key answers `400 model_not_allowed`. A LangWatch API key cannot reach a provider model: any other model answers `400 model_not_allowed`.
+
+## With a LangWatch API key
+
+Use a project API key, the same `sk-lw-` key that sends your traces. It needs the `models:call` permission, which Team Members and Team Admins hold (see [RBAC](/ai-gateway/rbac)), and it must be bound to one project. A legacy project key is refused.
+
+### Request
+
+```bash
+curl https://gateway.langwatch.ai/v1/systemone \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "langwatch/instant-preview",
+    "text": "Customer: my parcel never arrived. Agent: I have sent a new one, it arrives Friday.",
+    "questions": [
+      { "id": "resolved", "kind": "yes_no", "question": "Did the agent resolve the issue?" },
+      { "id": "politeness", "kind": "score", "question": "How polite is the agent?", "min": 1, "max": 5 },
+      {
+        "id": "topic",
+        "kind": "category",
+        "question": "What is the conversation about?",
+        "categories": ["billing", "shipping", "other"]
+      }
+    ]
+  }'
+```
+
+| Field       | Required | What it is                                                                                                                                                             |
+| ----------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`     | yes      | `langwatch/instant-preview` (its older name `langwatch/instant-evals` also works) or `langwatch/evals-preview`. See [Models](/ai-gateway/api/models#langwatch-models). |
+| `text`      | yes      | The text the questions are about. Not empty.                                                                                                                           |
+| `questions` | yes      | At least one question. Evals answers at most 20 per call.                                                                                                              |
+| `stream`    | no       | Only `false`. System One does not stream, and `true` answers `400 operation_unsupported`.                                                                              |
+
+Each question has an `id` of your choice, a `kind` and the `question` itself:
+
+| `kind`     | Extra fields                                      | The verdict carries                                                                                              |
+| ---------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `yes_no`   | none                                              | `probability`: the probability of yes, from 0 to 1.                                                              |
+| `score`    | `min` and `max`, both required, `min` below `max` | `score`: the model's rating on the `min` to `max` scale: the probability-weighted mean when it answers with a distribution, otherwise the model's rating mapped onto that scale. The gateway does not clamp it, so check it before you rely on it. `spread`, when present: how unsure the score is. |
+| `category` | `categories`: at least two names                  | `label`: the category the model chose, or the most probable one when it named none. It does not always have the highest probability. `probabilities`, when the model gives a distribution. It can be absent, can leave categories out and need not sum to 1.                  |
+
+### Response
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+X-Langwatch-Route: decision
+```
+
+```json
+{
+  "model": "langwatch/instant-preview",
+  "verdicts": [
+    { "id": "resolved", "probability": 0.92 },
+    { "id": "politeness", "score": 4.3 },
+    {
+      "id": "topic",
+      "label": "shipping",
+      "probabilities": { "billing": 0.04, "shipping": 0.93, "other": 0.03 }
+    }
+  ],
+  "usage": { "input_tokens": 1000, "output_tokens": 0, "cost_usd": 0.0000546 }
+}
+```
+
+`verdicts` holds an entry for each question the model answered, in the order asked, each with the question's `id`. A question the model left unanswered has no entry and the call is still `200`, so match verdicts to questions by `id` and do not index by position. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars.
+
+`X-Langwatch-Route` names the route of the model you called: `decision` for Instant, `llm` for Evals.
+
+### What a call is charged
+
+Each call is charged once, on the project that owns the key, at the prices on [Models](/ai-gateway/api/models#langwatch-models). The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
+
+Replay with Idempotency-Key is not supported yet.
+
+A text too long for the model is usually cut to fit, and the call answers `200` and is charged; the response does not say it was cut. If the text is still too large after one cut, the call answers `413`, uncharged. Send shorter texts when every word matters.
+
+A refusal before the model runs is not charged: a bad body, a model the key cannot call, a spent budget. When the model could not answer, the response says whether the call was charged:
+
+| Response                                                   | Charged                                                                                  |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `422 model_call_incomplete`                                | Yes. The model was paid for and gave no answer. `usage` beside `error` shows the charge. |
+| `503 hosted_service_unavailable`, "did not answer in time" | Possibly. The gateway stopped waiting, so check your usage before you retry.             |
+| `503 hosted_service_unavailable`, any other message        | No. Retry the call.                                                                      |
+| `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, the questions leave no room for any text, or the text is too large for the model even after being cut.                                   |
+
+A charged refusal:
+
+```json
+{
+  "error": {
+    "type": "model_call_incomplete",
+    "code": "model_call_incomplete",
+    "message": "LangWatch models could not finish this call; usage shows what it was charged"
+  },
+  "usage": { "input_tokens": 1800, "output_tokens": 0, "cost_usd": 0.0002 }
+}
+```
+
+### Errors
+
+| `code`                       | HTTP | Cause                                                                                                                                            |
+| ---------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `invalid_api_key`            | 401  | The key is unknown or revoked, or LangWatch models are off for the organization.                                                                 |
+| `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                                              |
+| `project_required`           | 400  | The key reaches more than one project: a team, organization or multi-project key. Use a key bound to one project.                                |
+| `bad_request`                | 400  | The body is not JSON.                                                                                                                            |
+| `invalid_request`            | 400  | The body has no `text` or no `questions`, a score question has no `min` or `max`, `min` is not below `max`, or Evals got more than 20 questions. |
+| `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key named a `langwatch/*` model.                                              |
+| `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                         |
+| `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent, or the organization used its free LangWatch models allowance.                                 |
+| `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                                                   |
+| `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                             |
+| `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                           |
+| `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may have been charged.                                 |
+
+Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
+
+## With a virtual key
+
+A virtual key relays the call to the TypeSafe provider bound to it, on TypeSafe's own System One wire. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches TypeSafe as you wrote it, so see TypeSafe's documentation for the body.
+
+### Request
+
+```bash
+curl https://gateway.langwatch.ai/v1/systemone \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "typesafe/jev-1.14.0",
+    "state": "door: social; email: someone@example.com",
+    "questions": {
+      "sign_up_identity": {
+        "type": "category",
+        "instructions": "Decide.",
+        "options": { "allow": "a real person", "refuse": "bulk abuse" }
+      }
+    }
+  }'
+```
+
+### Response
+
+TypeSafe's answer, unchanged:
+
+```json
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "sign_up_identity": { "probabilities": { "allow": 0.91, "refuse": 0.09 } }
+  },
+  "usage": { "input_tokens": 321, "output_tokens": 0 }
+}
+```
+
+### Which providers serve it
+
+Only a TypeSafe provider. The call goes to the provider's base URL, written with or without `/v1`, and to `https://api.typesafe.ai` when none is set. The gateway never follows a redirect from it, so the provider key never travels to another host. A TypeSafe provider serves no other route.
+
+### Metering and tracing
+
+Budgets and rate limits on the key are checked before the call. `usage.input_tokens` and `usage.output_tokens` are charged at the model's price, on the key's spend and budgets. The trace span records the model, provider, status, latency, token usage and cost, never the state, the questions or the answers.
+
+### Errors
+
+Codes the gateway raises before TypeSafe is called: `missing_model`, `model_not_allowed`, `model_not_recognized`, `model_provider_not_bound`, `bad_request` (all `400`), `budget_exceeded` (`402`), `payload_too_large` (`413`) and `rate_limited` (`429`). TypeSafe's own error is forwarded with its status, its body and its `Retry-After`. The full table is on [Errors](/ai-gateway/api/errors).
+
+## Streaming
+
+This endpoint does not stream, for either caller.

@@ -810,6 +810,8 @@
               "ai-gateway/api/responses",
               "ai-gateway/api/embeddings",
               "ai-gateway/api/decisions",
+              "ai-gateway/api/systemone",
+              "ai-gateway/api/pii",
               "ai-gateway/api/audio",
               "ai-gateway/api/images",
               "ai-gateway/api/elevenlabs",
