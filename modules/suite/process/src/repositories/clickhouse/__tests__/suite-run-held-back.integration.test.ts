@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 
 /**
- * A capped suite run's held-back runs against the migrated ClickHouse (goose 00141), written
+ * A capped suite run's held-back runs against the migrated ClickHouse (goose 00142), written
  * through `storeProjection` and read back through the sweep, batch and fold reads: the latest row
  * of each batch only, one tenant only. Uses LANGWATCH_TEST_CLICKHOUSE_URL if set, else a container.
  */
