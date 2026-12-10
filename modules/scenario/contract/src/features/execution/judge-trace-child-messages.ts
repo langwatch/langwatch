@@ -70,7 +70,10 @@ export const judgeTraceReadMessageSchema: JudgeTraceReadMessageSchema =
   judgeTraceReadMessageSchemaDefinition;
 export type JudgeTraceReadMessage = z.infer<typeof judgeTraceReadMessageSchema>;
 
-/** The most spans one read answers, the same cap the trace store puts on one trace's read. */
+/**
+ * The most spans one read answers: the trace store's per-trace cap. The store reads one span past
+ * it, so a longer list means the trace was truncated.
+ */
 export const JUDGE_TRACE_MAX_SPANS = 10_000;
 
 /**

@@ -398,7 +398,7 @@ export type V2Protections = {
  * Strip system/tool turns from surviving input/output to match policy
  * visibility. Returns roles to remove and whether to drop tool_calls.
  */
-function turnsHiddenForViewer(protections: V2Protections): {
+export function turnsHiddenForViewer(protections: V2Protections): {
   roles: Set<string>;
   stripToolCalls: boolean;
 } {
@@ -486,7 +486,7 @@ function stripHiddenChatTurnsFromArray({
   node: unknown[];
   roles: ReadonlySet<string>;
   stripToolCalls: boolean;
-  contentPrivacy: TraceContentPrivacy;
+  contentPrivacy: Pick<TraceContentPrivacy, "stripRolesFromChatArrayJson">;
 }): unknown[] {
   const out: unknown[] = [];
   for (const item of node) {
@@ -507,7 +507,7 @@ function stripHiddenChatTurnsFromObject({
   node: object;
   roles: ReadonlySet<string>;
   stripToolCalls: boolean;
-  contentPrivacy: TraceContentPrivacy;
+  contentPrivacy: Pick<TraceContentPrivacy, "stripRolesFromChatArrayJson">;
 }): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(node)) {
@@ -518,7 +518,8 @@ function stripHiddenChatTurnsFromObject({
   return out;
 }
 
-function stripHiddenChatTurnsDeep({
+/** Strips hidden turns from every conversation inside `node`: arrays, records, JSON strings. */
+export function stripHiddenChatTurnsDeep({
   node,
   roles,
   stripToolCalls,
@@ -527,7 +528,7 @@ function stripHiddenChatTurnsDeep({
   node: unknown;
   roles: ReadonlySet<string>;
   stripToolCalls: boolean;
-  contentPrivacy: TraceContentPrivacy;
+  contentPrivacy: Pick<TraceContentPrivacy, "stripRolesFromChatArrayJson">;
 }): unknown {
   if (Array.isArray(node)) {
     return stripHiddenChatTurnsFromArray({ node, roles, stripToolCalls, contentPrivacy });

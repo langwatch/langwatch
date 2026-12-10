@@ -213,9 +213,9 @@ function aggregateTopicCounts(rows: TopicCountRow[]): TopicCountsResult {
 const DISTINCT_FIELD_NAMES_LIMIT = 10_000;
 
 /**
- * Upper bound on spans returned per trace by the spans-join read path — high enough not to
- * truncate a real agentic trace while still bounding a pathologically large one's payload. A
- * trace that reaches this many spans is logged as a potential truncation.
+ * Upper bound on a trace's spans in the spans-join read path: high enough not to truncate a real
+ * agentic trace while still bounding a pathologically large one's payload. The read fetches one
+ * span past it, so a trace of exactly this many spans is told apart from a truncated one.
  */
 const MAX_SPANS_PER_TRACE = 10_000;
 
@@ -2905,10 +2905,10 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
       spansByTrace.set(row.TraceId, spans);
     }
 
-    // Surface (rather than silently swallow) traces large enough to hit the
-    // per-trace span cap — their span list may be truncated.
+    // Surface (rather than silently swallow) traces past the per-trace span cap: their span
+    // list is truncated, and carries one span over the cap so a reader can tell.
     for (const [traceId, spans] of spansByTrace) {
-      if (spans.length >= MAX_SPANS_PER_TRACE) {
+      if (spans.length > MAX_SPANS_PER_TRACE) {
         this.logger.warn(
           {
             projectId,
@@ -2916,7 +2916,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             spanCount: spans.length,
             cap: MAX_SPANS_PER_TRACE,
           },
-          "Trace reached the per-trace span cap; span list may be truncated",
+          "Trace exceeded the per-trace span cap; span list is truncated",
         );
       }
     }
@@ -3130,7 +3130,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             GROUP BY TenantId, TraceId, SpanId
           )
         ORDER BY t.TraceId, t.StartTime ASC
-        LIMIT ${MAX_SPANS_PER_TRACE} BY t.TraceId
+        LIMIT ${MAX_SPANS_PER_TRACE + 1} BY t.TraceId
       `,
           query_params: {
             traceIds: batchTraceIds,

@@ -1,4 +1,8 @@
-import { CONTENT_KEY_CATALOG, PRIVACY_DROPPED_MARKER_ATTR } from "@langwatch/data-privacy-contract";
+import {
+  CONTENT_KEY_CATALOG,
+  PRIVACY_DROPPED_MARKER_ATTR,
+  stripRolesFromChatArrayJson,
+} from "@langwatch/data-privacy-contract";
 import type {
   Protections,
   DerivedTraceEvent,
@@ -20,6 +24,10 @@ import {
   createAttributeRedactor,
   hiddenContentCategoryRules,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
+import {
+  stripHiddenChatTurnsDeep,
+  turnsHiddenForViewer,
+} from "../../../rules/trace-read-mappers.rules.ts";
 import { redactSpanContent, redactTraceContent } from "./trace-visibility-teaser.rules.ts";
 
 // Stable display order for the content categories a drop policy can strip, so
@@ -362,12 +370,15 @@ export const applySpanProtections = (
     ],
   })(redactObject(span.params as Record<string, unknown> | null | undefined, redactions));
 
+  // Restricted system and tool turns ride inside the visible conversation, in the span's
+  // input/output and the chat-array params alike, so they are stripped as the drawer strips them.
+  const withoutHiddenTurns = hiddenTurnStripper(protections);
   const transformed = {
     ...span,
-    input: transformedInput,
-    output: transformedOutput,
+    input: withoutHiddenTurns(transformedInput),
+    output: withoutHiddenTurns(transformedOutput),
     metrics: transformedMetrics,
-    params: transformedParams as Span["params"],
+    params: withoutHiddenTurns(transformedParams) as Span["params"],
   };
 
   // Teaser-redact content of spans beyond the plan's visibility window
@@ -381,6 +392,19 @@ export const applySpanProtections = (
 
   return transformed;
 };
+
+/** Drops the system and tool turns this viewer may not see from any conversation in a value. */
+function hiddenTurnStripper(protections: Protections): <T>(node: T) => T {
+  const { roles, stripToolCalls } = turnsHiddenForViewer(protections);
+  if (roles.size === 0 && !stripToolCalls) return (node) => node;
+  return (node) =>
+    stripHiddenChatTurnsDeep({
+      node,
+      roles,
+      stripToolCalls,
+      contentPrivacy: { stripRolesFromChatArrayJson },
+    }) as typeof node;
+}
 
 /**
  * Applies redaction protections to an event.

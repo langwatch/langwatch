@@ -27,6 +27,14 @@ Feature: The scenario judge reads its own run's trace through the worker
     And the output is visible
 
   @unit
+  Scenario: Restricted turns inside the run's conversation stay hidden from the judge
+    Given a project that restricts system turns to no one and tool calls to a group only
+    And the run's conversation holds system, user, assistant and tool turns
+    When the judge reads the run's trace
+    Then the system and tool turns and the assistant's tool calls are stripped
+    And the user and assistant turns still reach the judge
+
+  @unit
   Scenario: The judge's read of another trace id is refused
     Given a run whose child pinned the run's trace id
     When the judge asks for a different trace id

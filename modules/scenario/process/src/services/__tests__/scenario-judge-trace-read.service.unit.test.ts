@@ -37,6 +37,9 @@ function span({
   };
 }
 
+/** The store's per-trace read: the cap plus one span, so an overflow shows. */
+const STORE_SPAN_LIMIT = JUDGE_TRACE_MAX_SPANS + 1;
+
 /** The project's stored spans, read the way the trace module reads one trace: by id, in-project. */
 class FakeTraceReads implements ScenarioJudgeTraceReads {
   readonly reads: { projectId: string; traceId: string; protections: unknown }[] = [];
@@ -67,9 +70,18 @@ class FakeTraceReads implements ScenarioJudgeTraceReads {
     this.reads.push(input);
     const own = this.stored
       .filter((row) => row.projectId === input.projectId && row.span.trace_id === input.traceId)
-      .map((row) => row.span);
+      .map((row) => row.span)
+      .slice(0, STORE_SPAN_LIMIT);
     return [...own, ...this.leaked];
   };
+}
+
+/** `count` stored spans of the run's trace. */
+function spansOfRunTrace(count: number): { projectId: string; span: Span }[] {
+  return Array.from({ length: count }, (_, index) => ({
+    projectId: PROJECT,
+    span: span({ spanId: `s${index}`, traceId: RUN_TRACE }),
+  }));
 }
 
 /** A run whose child pinned RUN_TRACE before any of its spans were stored. */
@@ -152,15 +164,23 @@ describe("ScenarioJudgeTraceReadService", () => {
     });
 
     /** @scenario "A trace too large for one reply is refused, never truncated" */
-    it("refuses a read whose spans exceed the reply cap", async () => {
+    it("refuses a read of a trace the store truncated", async () => {
       const stored: { projectId: string; span: Span }[] = [];
       const run = await pinnedRun(new FakeTraceReads(stored));
-      for (let index = 0; index <= JUDGE_TRACE_MAX_SPANS; index++) {
-        const own = span({ spanId: `s${index}`, traceId: RUN_TRACE });
-        stored.push({ projectId: PROJECT, span: own });
-      }
+      stored.push(...spansOfRunTrace(JUDGE_TRACE_MAX_SPANS + 5));
 
       await expect(run.read(RUN_TRACE)).resolves.toEqual({ status: 413 });
+    });
+
+    it("answers a complete trace of exactly the cap", async () => {
+      const stored: { projectId: string; span: Span }[] = [];
+      const run = await pinnedRun(new FakeTraceReads(stored));
+      stored.push(...spansOfRunTrace(JUDGE_TRACE_MAX_SPANS));
+
+      const answer = await run.read(RUN_TRACE);
+
+      expect(answer.status).toBe(200);
+      expect(answer.spans).toHaveLength(JUDGE_TRACE_MAX_SPANS);
     });
   });
 
