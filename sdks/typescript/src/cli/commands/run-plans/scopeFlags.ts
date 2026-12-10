@@ -298,6 +298,12 @@ export function parseRepeat(value: string | undefined): number | undefined {
 }
 
 /**
+ * The platform's cap on runs in flight; a larger value is refused here rather than by the
+ * server.
+ */
+export const MAX_PARALLEL_RUNS = 100;
+
+/**
  * Reads `--max-parallel <n>`, or `--one-at-a-time` as its alias for 1. A malformed value exits
  * rather than running every scenario at once, which the caller asked not to.
  */
@@ -307,9 +313,11 @@ export function parseMaxParallel(options: {
 }): number | undefined {
   if (options.maxParallel === undefined) return options.oneAtATime ? 1 : undefined;
   const maxParallel = parsePositiveIntOrNull(options.maxParallel.trim());
-  if (maxParallel === null) {
+  if (maxParallel === null || maxParallel > MAX_PARALLEL_RUNS) {
     console.error(
-      chalk.red(`Error: --max-parallel takes a whole number from 1, not "${options.maxParallel}".`),
+      chalk.red(
+        `Error: --max-parallel takes a whole number from 1 to ${MAX_PARALLEL_RUNS}, not "${options.maxParallel}".`,
+      ),
     );
     process.exit(1);
   }

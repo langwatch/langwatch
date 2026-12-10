@@ -128,6 +128,12 @@ Feature: Run Plan CLI Commands
     And the help for run-plan run lists --max-parallel
 
   @unit
+  Scenario: Refuse a max parallel runs outside 1 to 100
+    When I run "langwatch run-plan run --all --target http:agent_abc --max-parallel 101"
+    Then the command prints "--max-parallel takes a whole number from 1 to 100"
+    And it exits with an error before anything runs
+
+  @unit
   Scenario: Run one scenario at a time
     When I run "langwatch run-plan run --all --target http:agent_abc --one-at-a-time"
     Then this run asks for at most 1 of its scenarios in flight at once

@@ -104,6 +104,14 @@ Feature: A suite run that caps how many runs are in flight at once
     Then it reads without a refusal and holds the max it carries
     And a row from before the setting existed reads as queueing everything at once
 
+  @unit
+  Scenario: A max parallel runs above 100 is refused before anything is saved or run
+    Given a plan save, a run request or the plan form carrying a max parallel runs of 101
+    When it is checked
+    Then it is refused as a validation error saying at most 100 runs can be in flight at once
+    And the plan form says "Enter a whole number from 1 to 100, or leave it empty"
+    And a max of 100 is accepted
+
   @integration
   Scenario: A run plan's max parallel runs is stored and kept
     Given a run plan saved with a max parallel runs of 2
@@ -124,6 +132,6 @@ Feature: A suite run that caps how many runs are in flight at once
   Scenario: A max parallel runs that is not a whole number holds the save
     Given I am editing a run plan
     When I set "Max parallel runs" to 0 and save the plan
-    Then the field says "Enter a whole number of 1 or more, or leave it empty"
+    Then the field says "Enter a whole number from 1 to 100, or leave it empty"
     And the plan is not saved
     But an empty field saves the plan with no limit

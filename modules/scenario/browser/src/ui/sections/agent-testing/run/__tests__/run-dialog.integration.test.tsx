@@ -2496,7 +2496,7 @@ describe("the chips that add a run option", () => {
 
     expect(field).toHaveValue(0);
     expect(field).toHaveAccessibleDescription(
-      "Enter a whole number of 1 or more, or leave it empty",
+      "Enter a whole number from 1 to 100, or leave it empty",
     );
     expect(mockSuitesRunPlan).not.toHaveBeenCalled();
   });

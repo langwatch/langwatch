@@ -137,7 +137,7 @@ const TRIGGER_FILTERS_HELP =
 
 const REPEAT_FLAG_HELP = "How many times to run each scenario against each target, from 1 to 5.";
 const MAX_PARALLEL_FLAG_HELP =
-  "Run at most this many scenarios at once, 1 for one at a time. Applies to this run only and overrides the plan's own max.";
+  "Run at most this many scenarios at once, from 1 to 100, 1 for one at a time. Applies to this run only and overrides the plan's own max.";
 const ONE_AT_A_TIME_FLAG_HELP = "Same as --max-parallel 1.";
 const EXPERIMENT_REPEAT_FLAG_HELP =
   "How many times to run each dataset row against each target, from 1 to 5. With --wait, the output adds each row's pass rate over its runs.";

@@ -525,7 +525,7 @@ describe("<SuiteFormDrawer/>", () => {
       expect(mocks.mockUpdateMutate).not.toHaveBeenCalled();
       expect(field).toHaveValue(Number(typed));
       expect(field).toHaveAccessibleDescription(
-        "Enter a whole number of 1 or more, or leave it empty",
+        "Enter a whole number from 1 to 100, or leave it empty",
       );
     });
 

@@ -120,11 +120,18 @@ export const MAX_SUITE_REPEAT_COUNT = 5;
 /** The same limit under the name the run dialog and the plan editor read. */
 export const MAX_REPEAT_COUNT = MAX_SUITE_REPEAT_COUNT;
 
+/** The most runs a suite run may keep in flight at once: a product cap, far inside the column. */
+export const MAX_PARALLEL_RUNS = 100;
+
 /**
  * How many of a suite run's runs may be in flight at once; unset queues them all at once.
  * @see modules/suite/specs/suite-run-max-parallel.feature
  */
-export const maxParallelSchema = z.number().int().min(1);
+export const maxParallelSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_PARALLEL_RUNS, `At most ${MAX_PARALLEL_RUNS} runs can be in flight at once`);
 
 const suiteSchemaDefinition = z
   .object({

@@ -5,7 +5,7 @@
  */
 
 import { Box, Grid, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
-import { MAX_REPEAT_COUNT } from "@langwatch/suite-contract";
+import { MAX_PARALLEL_RUNS, MAX_REPEAT_COUNT } from "@langwatch/suite-contract";
 
 import {
   type JudgeTraceWaitInput,
@@ -155,6 +155,7 @@ export function RunMaxParallelSection({
           placeholder="No limit"
           aria-invalid={error ? true : undefined}
           min={1}
+          max={MAX_PARALLEL_RUNS}
           value={maxParallel}
           onChange={(event) => onChange(event.target.value)}
         />

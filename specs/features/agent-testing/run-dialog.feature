@@ -281,7 +281,7 @@ Feature: The run dialog
   Scenario: A max parallel runs that is not a whole number holds the run
     Given the run dialog with the "Max parallel runs" block open
     When 0 is typed in its place and the run is pressed
-    Then the field says "Enter a whole number of 1 or more, or leave it empty"
+    Then the field says "Enter a whole number from 1 to 100, or leave it empty"
     And no run starts
     But an empty field runs with no limit
 
