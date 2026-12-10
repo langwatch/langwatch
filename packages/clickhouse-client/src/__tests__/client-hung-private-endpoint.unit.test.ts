@@ -316,7 +316,9 @@ describe("ClickHouseQueryClient", () => {
         (request) => new Set(request.rows.map((row) => row.TenantId)).size,
       );
       expect(tenantsPerStatement.every((count) => count === 1)).toBe(true);
-      expect(sent.map((request) => request.rows.length).toSorted()).toEqual([1, 1, 2, 2]);
+      expect(
+        sent.map((request) => request.rows.length).toSorted((left, right) => left - right),
+      ).toEqual([1, 1, 2, 2]);
     });
   });
 
