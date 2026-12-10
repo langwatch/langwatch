@@ -1664,18 +1664,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        __hoisted0: {
-            /** @enum {string} */
-            type?: "object" | "array" | "string" | "number" | "integer" | "boolean" | "null";
-            description?: string;
-            default?: components["schemas"]["JsonValue"];
-            enum?: (string | number | boolean | null)[];
-            properties?: {
-                [key: string]: components["schemas"]["__hoisted0"];
-            };
-            required?: string[];
-            items?: components["schemas"]["__hoisted0"];
-        };
         JsonValue: RecursiveJsonValue;
         Annotation: {
             id: string;
@@ -1756,13 +1744,6 @@ export interface operations {
                                 type?: "string" | "number" | "boolean";
                                 options?: (string | number | boolean)[];
                                 required?: boolean;
-                            }[];
-                            /** @description The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind. */
-                            fixtureTypes?: {
-                                name: string;
-                                list: boolean;
-                                description?: string;
-                                schema: components["schemas"]["__hoisted0"];
                             }[];
                             /** @description The person a personal development agent belongs to. Null when the agent is shared or host-scoped. */
                             owner: {
@@ -2376,13 +2357,8 @@ export interface operations {
                         secretNames?: string[];
                         /** @description Deprecated and ignored. Kept so stored configs read and save unchanged. */
                         fixturesDatasetId?: string;
-                        /** @description The fixture entity types this connector's setup creates, up to 20: name, list, description and a JSON Schema whose defaults fill the fields a scenario leaves out. */
-                        fixtureTypes?: {
-                            name: string;
-                            list: boolean;
-                            description?: string;
-                            schema: components["schemas"]["__hoisted0"];
-                        }[];
+                        /** @description Deprecated and ignored. Kept so stored configs read and save unchanged. */
+                        fixtureTypes?: unknown[];
                         timeoutMs?: number;
                     };
                 };
@@ -2424,13 +2400,6 @@ export interface operations {
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
                             required?: boolean;
-                        }[];
-                        /** @description The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind. */
-                        fixtureTypes?: {
-                            name: string;
-                            list: boolean;
-                            description?: string;
-                            schema: components["schemas"]["__hoisted0"];
                         }[];
                         /** @description The person a personal development agent belongs to. Null when the agent is shared or host-scoped. */
                         owner: {
@@ -2543,13 +2512,6 @@ export interface operations {
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
                             required?: boolean;
-                        }[];
-                        /** @description The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind. */
-                        fixtureTypes?: {
-                            name: string;
-                            list: boolean;
-                            description?: string;
-                            schema: components["schemas"]["__hoisted0"];
                         }[];
                         /** @description The person a personal development agent belongs to. Null when the agent is shared or host-scoped. */
                         owner: {
@@ -2671,13 +2633,6 @@ export interface operations {
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
                             required?: boolean;
-                        }[];
-                        /** @description The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind. */
-                        fixtureTypes?: {
-                            name: string;
-                            list: boolean;
-                            description?: string;
-                            schema: components["schemas"]["__hoisted0"];
                         }[];
                         /** @description The person a personal development agent belongs to. Null when the agent is shared or host-scoped. */
                         owner: {
@@ -2828,13 +2783,6 @@ export interface operations {
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
                             required?: boolean;
-                        }[];
-                        /** @description The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind. */
-                        fixtureTypes?: {
-                            name: string;
-                            list: boolean;
-                            description?: string;
-                            schema: components["schemas"]["__hoisted0"];
                         }[];
                         /** @description The person a personal development agent belongs to. Null when the agent is shared or host-scoped. */
                         owner: {
@@ -3039,9 +2987,11 @@ export interface operations {
                     })[];
                     /** @description The conversation id. Turns of one conversation share it; a new id starts a new one. */
                     threadId?: string;
-                    /** @description Run parameter values by name, as JSON scalars. */
+                    /** @description Run parameter values by name: JSON scalars, objects or lists. */
                     params?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: string | number | boolean | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | components["schemas"]["JsonValue"][]);
                     };
                     /** @description The session the agent returned on its previous turn of this conversation, echoed back as is. */
                     session?: unknown;
@@ -3052,13 +3002,6 @@ export interface operations {
                         scenarioRunId?: string;
                         scenarioName?: string;
                         batchRunId?: string;
-                        fixtures?: {
-                            [key: string]: {
-                                [key: string]: components["schemas"]["JsonValue"];
-                            } | {
-                                [key: string]: components["schemas"]["JsonValue"];
-                            }[];
-                        };
                     };
                     /**
                      * @description A turn, or a scenario run's setup or teardown hook. Defaults to a turn.
@@ -13657,9 +13600,7 @@ export interface operations {
                             description?: string;
                             defaultValue?: (string | number | boolean) | ({
                                 [key: string]: components["schemas"]["JsonValue"];
-                            } | {
-                                [key: string]: components["schemas"]["JsonValue"];
-                            }[]);
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13713,9 +13654,7 @@ export interface operations {
                         description?: string;
                         defaultValue?: (string | number | boolean) | ({
                             [key: string]: components["schemas"]["JsonValue"];
-                        } | {
-                            [key: string]: components["schemas"]["JsonValue"];
-                        }[]);
+                        } | components["schemas"]["JsonValue"][]);
                         secret?: boolean;
                         /** @enum {string} */
                         type?: "string" | "number" | "boolean";
@@ -13780,9 +13719,7 @@ export interface operations {
                             description?: string;
                             defaultValue?: (string | number | boolean) | ({
                                 [key: string]: components["schemas"]["JsonValue"];
-                            } | {
-                                [key: string]: components["schemas"]["JsonValue"];
-                            }[]);
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13842,9 +13779,7 @@ export interface operations {
                             description?: string;
                             defaultValue?: (string | number | boolean) | ({
                                 [key: string]: components["schemas"]["JsonValue"];
-                            } | {
-                                [key: string]: components["schemas"]["JsonValue"];
-                            }[]);
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13909,9 +13844,7 @@ export interface operations {
                         description?: string;
                         defaultValue?: (string | number | boolean) | ({
                             [key: string]: components["schemas"]["JsonValue"];
-                        } | {
-                            [key: string]: components["schemas"]["JsonValue"];
-                        }[]);
+                        } | components["schemas"]["JsonValue"][]);
                         secret?: boolean;
                         /** @enum {string} */
                         type?: "string" | "number" | "boolean";
@@ -13957,9 +13890,7 @@ export interface operations {
                             description?: string;
                             defaultValue?: (string | number | boolean) | ({
                                 [key: string]: components["schemas"]["JsonValue"];
-                            } | {
-                                [key: string]: components["schemas"]["JsonValue"];
-                            }[]);
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -14060,9 +13991,7 @@ export interface operations {
                         description?: string;
                         defaultValue?: (string | number | boolean) | ({
                             [key: string]: components["schemas"]["JsonValue"];
-                        } | {
-                            [key: string]: components["schemas"]["JsonValue"];
-                        }[]);
+                        } | components["schemas"]["JsonValue"][]);
                         secret?: boolean;
                         /** @enum {string} */
                         type?: "string" | "number" | "boolean";
@@ -14108,9 +14037,7 @@ export interface operations {
                             description?: string;
                             defaultValue?: (string | number | boolean) | ({
                                 [key: string]: components["schemas"]["JsonValue"];
-                            } | {
-                                [key: string]: components["schemas"]["JsonValue"];
-                            }[]);
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -14253,9 +14180,7 @@ export interface operations {
                                 description?: string;
                                 defaultValue?: (string | number | boolean) | ({
                                     [key: string]: components["schemas"]["JsonValue"];
-                                } | {
-                                    [key: string]: components["schemas"]["JsonValue"];
-                                }[]);
+                                } | components["schemas"]["JsonValue"][]);
                                 secret?: boolean;
                                 /** @enum {string} */
                                 type?: "string" | "number" | "boolean";
@@ -14696,9 +14621,7 @@ export interface operations {
                             runParameters?: {
                                 [key: string]: (string | number | boolean) | ({
                                     [key: string]: components["schemas"]["JsonValue"];
-                                } | {
-                                    [key: string]: components["schemas"]["JsonValue"];
-                                }[]);
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -14803,9 +14726,7 @@ export interface operations {
                             runParameters?: {
                                 [key: string]: (string | number | boolean) | ({
                                     [key: string]: components["schemas"]["JsonValue"];
-                                } | {
-                                    [key: string]: components["schemas"]["JsonValue"];
-                                }[]);
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -14851,9 +14772,7 @@ export interface operations {
                     parameters?: {
                         [key: string]: (string | number | boolean) | ({
                             [key: string]: components["schemas"]["JsonValue"];
-                        } | {
-                            [key: string]: components["schemas"]["JsonValue"];
-                        }[]);
+                        } | components["schemas"]["JsonValue"][]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -14909,9 +14828,7 @@ export interface operations {
                                 runParameters?: {
                                     [key: string]: (string | number | boolean) | ({
                                         [key: string]: components["schemas"]["JsonValue"];
-                                    } | {
-                                        [key: string]: components["schemas"]["JsonValue"];
-                                    }[]);
+                                    } | components["schemas"]["JsonValue"][]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -14997,9 +14914,7 @@ export interface operations {
                             runParameters?: {
                                 [key: string]: (string | number | boolean) | ({
                                     [key: string]: components["schemas"]["JsonValue"];
-                                } | {
-                                    [key: string]: components["schemas"]["JsonValue"];
-                                }[]);
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -15128,9 +15043,7 @@ export interface operations {
                     parameters?: {
                         [key: string]: (string | number | boolean) | ({
                             [key: string]: components["schemas"]["JsonValue"];
-                        } | {
-                            [key: string]: components["schemas"]["JsonValue"];
-                        }[]);
+                        } | components["schemas"]["JsonValue"][]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -15186,9 +15099,7 @@ export interface operations {
                                 runParameters?: {
                                     [key: string]: (string | number | boolean) | ({
                                         [key: string]: components["schemas"]["JsonValue"];
-                                    } | {
-                                        [key: string]: components["schemas"]["JsonValue"];
-                                    }[]);
+                                    } | components["schemas"]["JsonValue"][]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -15820,9 +15731,7 @@ export interface operations {
                         runParameters?: {
                             [key: string]: (string | number | boolean) | ({
                                 [key: string]: components["schemas"]["JsonValue"];
-                            } | {
-                                [key: string]: components["schemas"]["JsonValue"];
-                            }[]);
+                            } | components["schemas"]["JsonValue"][]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -15844,9 +15753,7 @@ export interface operations {
                     parameters?: {
                         [key: string]: (string | number | boolean) | ({
                             [key: string]: components["schemas"]["JsonValue"];
-                        } | {
-                            [key: string]: components["schemas"]["JsonValue"];
-                        }[]);
+                        } | components["schemas"]["JsonValue"][]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -15902,9 +15809,7 @@ export interface operations {
                                 runParameters?: {
                                     [key: string]: (string | number | boolean) | ({
                                         [key: string]: components["schemas"]["JsonValue"];
-                                    } | {
-                                        [key: string]: components["schemas"]["JsonValue"];
-                                    }[]);
+                                    } | components["schemas"]["JsonValue"][]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -16003,9 +15908,7 @@ export interface operations {
                             runParameters?: {
                                 [key: string]: (string | number | boolean) | ({
                                     [key: string]: components["schemas"]["JsonValue"];
-                                } | {
-                                    [key: string]: components["schemas"]["JsonValue"];
-                                }[]);
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -16075,9 +15978,7 @@ export interface operations {
                         runParameters?: {
                             [key: string]: (string | number | boolean) | ({
                                 [key: string]: components["schemas"]["JsonValue"];
-                            } | {
-                                [key: string]: components["schemas"]["JsonValue"];
-                            }[]);
+                            } | components["schemas"]["JsonValue"][]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -16140,9 +16041,7 @@ export interface operations {
                             runParameters?: {
                                 [key: string]: (string | number | boolean) | ({
                                     [key: string]: components["schemas"]["JsonValue"];
-                                } | {
-                                    [key: string]: components["schemas"]["JsonValue"];
-                                }[]);
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -16219,9 +16118,7 @@ export interface operations {
                             runParameters?: {
                                 [key: string]: (string | number | boolean) | ({
                                     [key: string]: components["schemas"]["JsonValue"];
-                                } | {
-                                    [key: string]: components["schemas"]["JsonValue"];
-                                }[]);
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -16335,9 +16232,7 @@ export interface operations {
                         runParameters?: {
                             [key: string]: (string | number | boolean) | ({
                                 [key: string]: components["schemas"]["JsonValue"];
-                            } | {
-                                [key: string]: components["schemas"]["JsonValue"];
-                            }[]);
+                            } | components["schemas"]["JsonValue"][]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -16398,9 +16293,7 @@ export interface operations {
                             runParameters?: {
                                 [key: string]: (string | number | boolean) | ({
                                     [key: string]: components["schemas"]["JsonValue"];
-                                } | {
-                                    [key: string]: components["schemas"]["JsonValue"];
-                                }[]);
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -16489,9 +16382,7 @@ export interface operations {
                             runParameters?: {
                                 [key: string]: (string | number | boolean) | ({
                                     [key: string]: components["schemas"]["JsonValue"];
-                                } | {
-                                    [key: string]: components["schemas"]["JsonValue"];
-                                }[]);
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -16553,9 +16444,7 @@ export interface operations {
                         runParameters?: {
                             [key: string]: (string | number | boolean) | ({
                                 [key: string]: components["schemas"]["JsonValue"];
-                            } | {
-                                [key: string]: components["schemas"]["JsonValue"];
-                            }[]);
+                            } | components["schemas"]["JsonValue"][]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -16573,9 +16462,7 @@ export interface operations {
                     parameters?: {
                         [key: string]: (string | number | boolean) | ({
                             [key: string]: components["schemas"]["JsonValue"];
-                        } | {
-                            [key: string]: components["schemas"]["JsonValue"];
-                        }[]);
+                        } | components["schemas"]["JsonValue"][]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -16620,9 +16507,7 @@ export interface operations {
                                 runParameters?: {
                                     [key: string]: (string | number | boolean) | ({
                                         [key: string]: components["schemas"]["JsonValue"];
-                                    } | {
-                                        [key: string]: components["schemas"]["JsonValue"];
-                                    }[]);
+                                    } | components["schemas"]["JsonValue"][]);
                                 };
                                 runSecretParameterNames?: string[];
                             };

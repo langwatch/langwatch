@@ -6,11 +6,11 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-T = TypeVar("T", bound="GetRunPlanResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item")
+T = TypeVar("T", bound="CallConnectedAgentBodyParamsAdditionalPropertyType3Type0")
 
 
 @_attrs_define
-class GetRunPlanResponse200TargetsItemRunParametersAdditionalPropertyType1Type1Item:
+class CallConnectedAgentBodyParamsAdditionalPropertyType3Type0:
     """ """
 
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -25,10 +25,10 @@ class GetRunPlanResponse200TargetsItemRunParametersAdditionalPropertyType1Type1I
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        get_run_plan_response_200_targets_item_run_parameters_additional_property_type_1_type_1_item = cls()
+        call_connected_agent_body_params_additional_property_type_3_type_0 = cls()
 
-        get_run_plan_response_200_targets_item_run_parameters_additional_property_type_1_type_1_item.additional_properties = d
-        return get_run_plan_response_200_targets_item_run_parameters_additional_property_type_1_type_1_item
+        call_connected_agent_body_params_additional_property_type_3_type_0.additional_properties = d
+        return call_connected_agent_body_params_additional_property_type_3_type_0
 
     @property
     def additional_keys(self) -> list[str]:

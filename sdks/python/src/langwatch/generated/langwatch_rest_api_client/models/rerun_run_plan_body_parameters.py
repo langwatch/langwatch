@@ -10,9 +10,6 @@ if TYPE_CHECKING:
     from ..models.rerun_run_plan_body_parameters_additional_property_type_1_type_0 import (
         RerunRunPlanBodyParametersAdditionalPropertyType1Type0,
     )
-    from ..models.rerun_run_plan_body_parameters_additional_property_type_1_type_1_item import (
-        RerunRunPlanBodyParametersAdditionalPropertyType1Type1Item,
-    )
 
 
 T = TypeVar("T", bound="RerunRunPlanBodyParameters")
@@ -27,12 +24,7 @@ class RerunRunPlanBodyParameters:
     """
 
     additional_properties: dict[
-        str,
-        bool
-        | float
-        | list[RerunRunPlanBodyParametersAdditionalPropertyType1Type1Item]
-        | RerunRunPlanBodyParametersAdditionalPropertyType1Type0
-        | str,
+        str, bool | float | list[Any] | RerunRunPlanBodyParametersAdditionalPropertyType1Type0 | str
     ] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -45,10 +37,7 @@ class RerunRunPlanBodyParameters:
             if isinstance(prop, RerunRunPlanBodyParametersAdditionalPropertyType1Type0):
                 field_dict[prop_name] = prop.to_dict()
             elif isinstance(prop, list):
-                field_dict[prop_name] = []
-                for additional_property_type_1_type_1_item_data in prop:
-                    additional_property_type_1_type_1_item = additional_property_type_1_type_1_item_data.to_dict()
-                    field_dict[prop_name].append(additional_property_type_1_type_1_item)
+                field_dict[prop_name] = prop
 
             else:
                 field_dict[prop_name] = prop
@@ -60,9 +49,6 @@ class RerunRunPlanBodyParameters:
         from ..models.rerun_run_plan_body_parameters_additional_property_type_1_type_0 import (
             RerunRunPlanBodyParametersAdditionalPropertyType1Type0,
         )
-        from ..models.rerun_run_plan_body_parameters_additional_property_type_1_type_1_item import (
-            RerunRunPlanBodyParametersAdditionalPropertyType1Type1Item,
-        )
 
         d = dict(src_dict)
         rerun_run_plan_body_parameters = cls()
@@ -72,13 +58,7 @@ class RerunRunPlanBodyParameters:
 
             def _parse_additional_property(
                 data: object,
-            ) -> (
-                bool
-                | float
-                | list[RerunRunPlanBodyParametersAdditionalPropertyType1Type1Item]
-                | RerunRunPlanBodyParametersAdditionalPropertyType1Type0
-                | str
-            ):
+            ) -> bool | float | list[Any] | RerunRunPlanBodyParametersAdditionalPropertyType1Type0 | str:
                 try:
                     if not isinstance(data, dict):
                         raise TypeError()
@@ -92,27 +72,13 @@ class RerunRunPlanBodyParameters:
                 try:
                     if not isinstance(data, list):
                         raise TypeError()
-                    additional_property_type_1_type_1 = []
-                    _additional_property_type_1_type_1 = data
-                    for additional_property_type_1_type_1_item_data in _additional_property_type_1_type_1:
-                        additional_property_type_1_type_1_item = (
-                            RerunRunPlanBodyParametersAdditionalPropertyType1Type1Item.from_dict(
-                                additional_property_type_1_type_1_item_data
-                            )
-                        )
-
-                        additional_property_type_1_type_1.append(additional_property_type_1_type_1_item)
+                    additional_property_type_1_type_1 = cast(list[Any], data)
 
                     return additional_property_type_1_type_1
                 except (TypeError, ValueError, AttributeError, KeyError):
                     pass
                 return cast(
-                    bool
-                    | float
-                    | list[RerunRunPlanBodyParametersAdditionalPropertyType1Type1Item]
-                    | RerunRunPlanBodyParametersAdditionalPropertyType1Type0
-                    | str,
-                    data,
+                    bool | float | list[Any] | RerunRunPlanBodyParametersAdditionalPropertyType1Type0 | str, data
                 )
 
             additional_property = _parse_additional_property(prop_dict)
@@ -128,23 +94,11 @@ class RerunRunPlanBodyParameters:
 
     def __getitem__(
         self, key: str
-    ) -> (
-        bool
-        | float
-        | list[RerunRunPlanBodyParametersAdditionalPropertyType1Type1Item]
-        | RerunRunPlanBodyParametersAdditionalPropertyType1Type0
-        | str
-    ):
+    ) -> bool | float | list[Any] | RerunRunPlanBodyParametersAdditionalPropertyType1Type0 | str:
         return self.additional_properties[key]
 
     def __setitem__(
-        self,
-        key: str,
-        value: bool
-        | float
-        | list[RerunRunPlanBodyParametersAdditionalPropertyType1Type1Item]
-        | RerunRunPlanBodyParametersAdditionalPropertyType1Type0
-        | str,
+        self, key: str, value: bool | float | list[Any] | RerunRunPlanBodyParametersAdditionalPropertyType1Type0 | str
     ) -> None:
         self.additional_properties[key] = value
 

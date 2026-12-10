@@ -3744,62 +3744,6 @@
           }
         ]
       },
-      "__hoisted0": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "object",
-              "array",
-              "string",
-              "number",
-              "integer",
-              "boolean",
-              "null"
-            ]
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 500
-          },
-          "default": {
-            "$ref": "#/components/schemas/JsonValue"
-          },
-          "enum": {
-            "minItems": 1,
-            "maxItems": 50,
-            "type": "array",
-            "items": {
-              "type": [
-                "string",
-                "number",
-                "boolean",
-                "null"
-              ]
-            }
-          },
-          "properties": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/__hoisted0"
-            }
-          },
-          "required": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "items": {
-            "$ref": "#/components/schemas/__hoisted0"
-          }
-        },
-        "additionalProperties": false
-      },
       "JsonValue": {
         "anyOf": [
           {
@@ -5560,37 +5504,6 @@
                             },
                             "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
                           },
-                          "fixtureTypes": {
-                            "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "name": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 64,
-                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                                },
-                                "list": {
-                                  "type": "boolean"
-                                },
-                                "description": {
-                                  "type": "string",
-                                  "maxLength": 500
-                                },
-                                "schema": {
-                                  "$ref": "#/components/schemas/__hoisted0"
-                                }
-                              },
-                              "required": [
-                                "name",
-                                "list",
-                                "schema"
-                              ],
-                              "additionalProperties": false
-                            }
-                          },
                           "owner": {
                             "anyOf": [
                               {
@@ -6048,37 +5961,6 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                    },
-                    "fixtureTypes": {
-                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                          },
-                          "list": {
-                            "type": "boolean"
-                          },
-                          "description": {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          "schema": {
-                            "$ref": "#/components/schemas/__hoisted0"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "list",
-                          "schema"
-                        ],
-                        "additionalProperties": false
-                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -8588,36 +8470,9 @@
                             "minLength": 1
                           },
                           "fixtureTypes": {
-                            "description": "The fixture entity types this connector's setup creates, up to 20: name, list, description and a JSON Schema whose defaults fill the fields a scenario leaves out.",
-                            "maxItems": 20,
+                            "description": "Deprecated and ignored. Kept so stored configs read and save unchanged.",
                             "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "name": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 64,
-                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                                },
-                                "list": {
-                                  "type": "boolean"
-                                },
-                                "description": {
-                                  "type": "string",
-                                  "maxLength": 500
-                                },
-                                "schema": {
-                                  "$ref": "#/components/schemas/__hoisted0"
-                                }
-                              },
-                              "required": [
-                                "name",
-                                "list",
-                                "schema"
-                              ],
-                              "additionalProperties": false
-                            }
+                            "items": {}
                           },
                           "timeoutMs": {
                             "type": "integer",
@@ -8770,37 +8625,6 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                    },
-                    "fixtureTypes": {
-                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                          },
-                          "list": {
-                            "type": "boolean"
-                          },
-                          "description": {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          "schema": {
-                            "$ref": "#/components/schemas/__hoisted0"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "list",
-                          "schema"
-                        ],
-                        "additionalProperties": false
-                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -9230,37 +9054,6 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                    },
-                    "fixtureTypes": {
-                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                          },
-                          "list": {
-                            "type": "boolean"
-                          },
-                          "description": {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          "schema": {
-                            "$ref": "#/components/schemas/__hoisted0"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "list",
-                          "schema"
-                        ],
-                        "additionalProperties": false
-                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -9716,37 +9509,6 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                    },
-                    "fixtureTypes": {
-                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                          },
-                          "list": {
-                            "type": "boolean"
-                          },
-                          "description": {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          "schema": {
-                            "$ref": "#/components/schemas/__hoisted0"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "list",
-                          "schema"
-                        ],
-                        "additionalProperties": false
-                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -10704,17 +10466,42 @@
                     "maxLength": 255
                   },
                   "params": {
-                    "description": "Run parameter values by name, as JSON scalars.",
+                    "description": "Run parameter values by name: JSON scalars, objects or lists.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string",
                       "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
                     },
                     "additionalProperties": {
-                      "type": [
-                        "string",
-                        "number",
-                        "boolean"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "$ref": "#/components/schemas/JsonValue"
+                              }
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/JsonValue"
+                              }
+                            }
+                          ]
+                        }
                       ]
                     }
                   },
@@ -10738,38 +10525,6 @@
                       },
                       "batchRunId": {
                         "type": "string"
-                      },
-                      "fixtures": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string",
-                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                        },
-                        "additionalProperties": {
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "propertyNames": {
-                                "type": "string"
-                              },
-                              "additionalProperties": {
-                                "$ref": "#/components/schemas/JsonValue"
-                              }
-                            },
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
-                              }
-                            }
-                          ]
-                        }
                       }
                     }
                   },
@@ -11272,10 +11027,35 @@
                                   "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
                                 },
                                 "additionalProperties": {
-                                  "type": [
-                                    "string",
-                                    "number",
-                                    "boolean"
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
+                                    }
                                   ]
                                 }
                               },
@@ -11316,38 +11096,6 @@
                                   },
                                   "batchRunId": {
                                     "type": "string"
-                                  },
-                                  "fixtures": {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string",
-                                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                                    },
-                                    "additionalProperties": {
-                                      "anyOf": [
-                                        {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
-                                        },
-                                        {
-                                          "type": "array",
-                                          "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
-                                          }
-                                        }
-                                      ]
-                                    }
                                   }
                                 },
                                 "additionalProperties": false
@@ -122914,13 +122662,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -123174,13 +122916,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -123431,13 +123167,7 @@
                                 {
                                   "type": "array",
                                   "items": {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string"
-                                    },
-                                    "additionalProperties": {
-                                      "$ref": "#/components/schemas/JsonValue"
-                                    }
+                                    "$ref": "#/components/schemas/JsonValue"
                                   }
                                 }
                               ]
@@ -123729,13 +123459,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -124017,13 +123741,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -124276,13 +123994,7 @@
                                 {
                                   "type": "array",
                                   "items": {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string"
-                                    },
-                                    "additionalProperties": {
-                                      "$ref": "#/components/schemas/JsonValue"
-                                    }
+                                    "$ref": "#/components/schemas/JsonValue"
                                   }
                                 }
                               ]
@@ -124543,13 +124255,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -124802,13 +124508,7 @@
                                 {
                                   "type": "array",
                                   "items": {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string"
-                                    },
-                                    "additionalProperties": {
-                                      "$ref": "#/components/schemas/JsonValue"
-                                    }
+                                    "$ref": "#/components/schemas/JsonValue"
                                   }
                                 }
                               ]
@@ -125349,13 +125049,7 @@
                                       {
                                         "type": "array",
                                         "items": {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
+                                          "$ref": "#/components/schemas/JsonValue"
                                         }
                                       }
                                     ]
@@ -127066,13 +126760,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -136657,13 +136345,7 @@
                                       {
                                         "type": "array",
                                         "items": {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
+                                          "$ref": "#/components/schemas/JsonValue"
                                         }
                                       }
                                     ]
@@ -137083,13 +136765,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -137376,13 +137052,7 @@
                                       {
                                         "type": "array",
                                         "items": {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
+                                          "$ref": "#/components/schemas/JsonValue"
                                         }
                                       }
                                     ]
@@ -137614,13 +137284,7 @@
                             {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
+                                "$ref": "#/components/schemas/JsonValue"
                               }
                             }
                           ]
@@ -137852,13 +137516,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -138383,13 +138041,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -138541,13 +138193,7 @@
                             {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
+                                "$ref": "#/components/schemas/JsonValue"
                               }
                             }
                           ]
@@ -140463,13 +140109,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -140719,13 +140359,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -140854,13 +140488,7 @@
                             {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
+                                "$ref": "#/components/schemas/JsonValue"
                               }
                             }
                           ]
@@ -141111,13 +140739,7 @@
                                       {
                                         "type": "array",
                                         "items": {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
+                                          "$ref": "#/components/schemas/JsonValue"
                                         }
                                       }
                                     ]
@@ -141438,13 +141060,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -141728,13 +141344,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -142008,13 +141618,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -142352,13 +141956,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -142644,13 +142242,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -143021,13 +142613,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -143303,13 +142889,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -143521,13 +143101,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -143633,13 +143207,7 @@
                             {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
+                                "$ref": "#/components/schemas/JsonValue"
                               }
                             }
                           ]
