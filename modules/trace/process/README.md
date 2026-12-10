@@ -483,6 +483,14 @@ The same redactions for a REST credential: an API key reads the public branch of
 resolveApiKeyProtections(input: { projectId: string; principal: PrincipalRef | null; /** The read's proof, folded in for an access token as for its person (ADR-177 decision 9). */ authorization?: Authorization; }): Promise<Protections>;
 ```
 
+#### `resolveAdminProtections`
+
+The redactions for a system reader standing in for the project's Admins: a scenario run's judge reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
+
+```typescript
+resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
+```
+
 #### `findExistingTraceIds`
 
 ```typescript
