@@ -46,6 +46,8 @@ const STAFF_REPORT_CLICKHOUSE_SETTINGS = {
   optimize_aggregation_in_order: 1,
   max_execution_time: 25,
 } as const;
+/** The whole staff read, dropped-connection retries included, ends inside Cloudflare's 120 s. */
+const STAFF_REPORT_ABORT_MS = 90_000;
 
 function validateTimeZone(value: string): string {
   try {
@@ -406,6 +408,7 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       format: "JSONEachRow",
       clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
       retryOnTimeout: false,
+      signal: AbortSignal.timeout(STAFF_REPORT_ABORT_MS),
       // A staff platform report (ADR-202): counts per evaluator type over every tenant at once.
       SKIP_TENANT_CHECK: true,
     });
@@ -495,6 +498,7 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       format: "JSONEachRow",
       clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
       retryOnTimeout: false,
+      signal: AbortSignal.timeout(STAFF_REPORT_ABORT_MS),
       // A staff platform report (ADR-202): run counts per evaluator type over every tenant at once.
       SKIP_TENANT_CHECK: true,
     });
@@ -573,6 +577,7 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       format: "JSONEachRow",
       clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
       retryOnTimeout: false,
+      signal: AbortSignal.timeout(STAFF_REPORT_ABORT_MS),
       // A staff platform report (ADR-202): one evaluator type's runs over every tenant at once.
       SKIP_TENANT_CHECK: true,
     });

@@ -57,5 +57,6 @@ Feature: Evaluation counts evaluator usage across the platform for a staff inves
   @unit
   Scenario: A staff report runs once, bounded, and dedups in sort-key order
     When evaluation reads usage by type, runs per project or version coverage for a staff report
-    Then the statement asks to aggregate in the order of its sort key, with a 45 second cap
+    Then the statement asks to aggregate in the order of its sort key, with a 25 second cap
     And a statement that reached its cap is not run again
+    And the whole read, retries included, is aborted after 90 seconds

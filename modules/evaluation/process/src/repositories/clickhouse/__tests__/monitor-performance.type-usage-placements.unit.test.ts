@@ -154,7 +154,7 @@ describe("ClickHouseMonitorPerformanceRepository version coverage", () => {
 
   describe("when a staff report reads the platform", () => {
     /** @scenario "A staff report runs once, bounded, and dedups in sort-key order" */
-    it("asks each statement to group in sort-key order, under 25 s, and never to run again", async () => {
+    it("asks each statement to group in sort-key order, under 25 s, never to run again, and to end within 90 s", async () => {
       const queries: EvaluationClickHouseQuery[] = [];
       const client: EvaluationClickHouseClient = {
         insert: () => Promise.reject(new Error("the staff reads never insert")),
@@ -175,6 +175,7 @@ describe("ClickHouseMonitorPerformanceRepository version coverage", () => {
       expect(queries).toHaveLength(3);
       for (const query of queries) {
         expect(query.retryOnTimeout).toBe(false);
+        expect(query.signal?.aborted).toBe(false);
         expect(query.clickhouse_settings).toMatchObject({
           optimize_aggregation_in_order: 1,
           max_execution_time: 25,
