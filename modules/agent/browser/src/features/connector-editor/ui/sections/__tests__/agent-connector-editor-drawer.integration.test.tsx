@@ -67,6 +67,16 @@ function parametersSection() {
   return within(screen.getByTestId("connector-parameters-section"));
 }
 
+/** The tier row: its name and default, its options and the blocks that use it in the info label. */
+async function expectTierRow(section: ReturnType<typeof parametersSection>) {
+  const tier = within(await section.findByTestId("input-schema-row-tier"));
+  expect(tier.getByTestId("input-schema-name-tier")).toHaveTextContent("tier");
+  expect(tier.getByText("free")).toBeInTheDocument();
+  expect(
+    tier.getByRole("button", { name: "One of free, gold. Used by Setup, Call." }),
+  ).toBeInTheDocument();
+}
+
 /** A tier the blocks' code types as Literal["free", "gold"] = "free", used by setup and call. */
 const TIER_SCHEMA = {
   type: "object",
@@ -384,10 +394,7 @@ describe("AgentConnectorEditorDrawer", () => {
         }),
       );
       const section = parametersSection();
-      expect(await section.findByRole("row", { name: /tier/ })).toHaveTextContent(
-        "tierstringfree, goldfreeSetup, Call",
-      );
-      expect(section.getByRole("columnheader", { name: "Used by" })).toBeInTheDocument();
+      await expectTierRow(section);
       expect(
         section.getByText("Defaults come from your code; override per scenario."),
       ).toBeVisible();
@@ -434,9 +441,7 @@ describe("AgentConnectorEditorDrawer", () => {
       expect(parametersSection().getByTestId("connector-parameters-stale")).toHaveTextContent(
         "Showing the last parameters read.",
       );
-      expect(parametersSection().getByRole("row", { name: /tier/ })).toHaveTextContent(
-        "tierstringfree, goldfreeSetup, Call",
-      );
+      await expectTierRow(parametersSection());
     });
 
     /** @scenario "A block's error opens it once, then the reader's toggle wins" */

@@ -43,7 +43,7 @@ export function ConnectorParametersSection({
       )}
       <InputSchemaParameters
         schema={view.schema}
-        {...(view.usedBy ? { usedBy: usedByText(view.usedBy) } : {})}
+        {...(view.usedBy ? { usedBy: usedByTitles(view.usedBy) } : {})}
         empty={view.issue ? null : <DeclareHint />}
       />
     </VStack>
@@ -52,7 +52,7 @@ export function ConnectorParametersSection({
 
 /**
  * An error tied to no block reads here in full. A block's own error shows at that block, so the
- * section only says the table is the last one read.
+ * section only says the parameters shown are the last ones read.
  */
 function IssueNote({ issue, hasSchema }: { issue: ConnectorParametersIssue; hasSchema: boolean }) {
   if (issue.block) {
@@ -89,10 +89,10 @@ function DeclareHint() {
   );
 }
 
-function usedByText(usedBy: ConnectorInputUsedBy): Record<string, string> {
+function usedByTitles(usedBy: ConnectorInputUsedBy): Record<string, string[]> {
   return Object.fromEntries(
-    Object.entries(usedBy).flatMap(([name, blocks]): [string, string][] =>
-      blocks.length > 0 ? [[name, blocks.map((kind) => BLOCK_TITLE_BY_KIND[kind]).join(", ")]] : [],
+    Object.entries(usedBy).flatMap(([name, blocks]): [string, string[]][] =>
+      blocks.length > 0 ? [[name, blocks.map((kind) => BLOCK_TITLE_BY_KIND[kind])]] : [],
     ),
   );
 }
