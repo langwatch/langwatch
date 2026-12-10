@@ -6,6 +6,7 @@ import {
   serializeOptionalScalarValue,
 } from "@langwatch/design-system/json-value-text";
 import {
+  Badge,
   Box,
   Button,
   HStack,
@@ -17,7 +18,7 @@ import {
 import { Switch } from "@langwatch/design-system/switch";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import type { ScenarioParameterDefinition } from "@langwatch/scenario-contract";
-import { Plus, X } from "lucide-react";
+import { AlertCircle, Plus, X } from "lucide-react";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 
 type ScenarioParameterDefinitionsInputProps = {
@@ -316,9 +317,10 @@ function DefaultValueCell({
   if (jsonDefault.edit) {
     return (
       <Box flex={DEFAULT_VALUE_FLEX} minWidth={0}>
-        <Text textStyle="bodySm" color="fg.muted" paddingX={3}>
-          JSON below
-        </Text>
+        {/* The box sits right under the row; the tag only says where the default went. */}
+        <Badge size="sm" variant="subtle" fontFamily="mono">
+          JSON
+        </Badge>
       </Box>
     );
   }
@@ -382,9 +384,12 @@ function JsonDefaultField({
         data-testid={`scenario-parameter-default-${index}`}
       />
       {invalid && (
-        <Text id={errorId} fontSize="xs" color="fg.error" data-testid={errorId}>
-          {INVALID_JSON_DEFAULT_MESSAGE}
-        </Text>
+        <HStack gap={1} color="fg.error" data-testid={errorId}>
+          <AlertCircle size={12} aria-hidden />
+          <Text id={errorId} fontSize="xs">
+            {INVALID_JSON_DEFAULT_MESSAGE}
+          </Text>
+        </HStack>
       )}
     </VStack>
   );

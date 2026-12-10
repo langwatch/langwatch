@@ -16,8 +16,11 @@ import {
   MAX_PARAMETER_VALUE_LENGTH,
   MAX_SCENARIO_PARAMETER_DEFINITIONS,
   scenarioParameterDefinitionsSchema,
+  scenarioParameterValueSchema,
   type ScenarioParameterDefinition,
   type ScenarioParameterType,
+  isJsonParameterValue,
+  type JsonParameterValue,
   type ScalarParameterValue,
 } from "@langwatch/scenario-contract";
 
@@ -73,6 +76,27 @@ function isJsonProperty(property: Record<string, unknown>): boolean {
   if (!concrete.every((name) => name === undefined)) return false;
   const hasJsonDefault = typeof property.default === "object" && property.default !== null;
   return typeof property.$ref === "string" || hasJsonDefault;
+}
+
+/**
+ * The object or list default of a JSON property, or nothing. One the value limits refuse is
+ * dropped with a note, so a deep default does not refuse the whole registration.
+ */
+function findJsonDefault({
+  name,
+  property,
+  notes,
+}: {
+  name: string;
+  property: Record<string, unknown>;
+  notes: string[];
+}): JsonParameterValue | undefined {
+  const value = property.default;
+  if (typeof value !== "object" || value === null) return undefined;
+  const parsed = scenarioParameterValueSchema.safeParse(value);
+  if (parsed.success && isJsonParameterValue(parsed.data)) return parsed.data;
+  notes.push(`"${name}": the default was dropped, it is not a JSON value a run can carry`);
+  return undefined;
 }
 
 /** A string the text type accepts, cut to the cap, or nothing. */
@@ -231,10 +255,12 @@ function normalizeProperty({
       ? property.description.slice(0, MAX_PARAMETER_DESCRIPTION_LENGTH)
       : undefined;
   if (isJsonProperty(property)) {
+    const jsonDefault = findJsonDefault({ name, property, notes });
     return {
       name,
       ...(description !== undefined && { description }),
-      ...(required && { required: true }),
+      ...(jsonDefault !== undefined && { defaultValue: jsonDefault }),
+      ...(required && jsonDefault === undefined && { required: true }),
     } as ConnectedParameterDefinition;
   }
 

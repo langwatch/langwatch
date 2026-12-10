@@ -88,3 +88,11 @@ Feature: An agent's setup inputs read as one input schema
     When its declared parameters are read
     Then each is declared with no type, so a run may give it any JSON value
     And no note says it is presented as text
+
+  @unit @integration
+  Scenario: A registered object or list default reaches the agent drawer
+    Given a connected agent registered with an object "order" and a list "tags", each with a default
+    When its declared parameters are read
+    Then each keeps its default, and a required one with a default is not required
+    And a default the value limits refuse is dropped with a note
+    And the agent drawer shows "order" as an object and "tags" as a list, each default as mono JSON

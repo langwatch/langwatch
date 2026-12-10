@@ -9,6 +9,7 @@ import {
 } from "@langwatch/agent-contract";
 import {
   INVALID_JSON_DEFAULT_MESSAGE,
+  jsonKindOf,
   opensJsonObject,
   parseJsonObjectValue,
 } from "@langwatch/design-system/json-value-text";
@@ -88,6 +89,11 @@ export function jsonDefaultError(row: RunParameterRow): string | undefined {
   const text = row.defaultValue.trim();
   if (!row.defaultAsJson || text === "" || parseJsonObjectValue(text) !== void 0) return void 0;
   return INVALID_JSON_DEFAULT_MESSAGE;
+}
+
+/** The type a JSON default implies: object or list, or JSON while its text does not parse. */
+export function jsonDefaultKind(row: RunParameterRow): string {
+  return jsonKindOf(parseJsonObjectValue(row.defaultValue.trim())) ?? "JSON";
 }
 
 /** The rows after a user edit. */
@@ -171,7 +177,8 @@ function definitionFromRow(row: RunParameterRow): AgentRunParameterDefinition {
 
   return {
     name: row.name.trim(),
-    type: row.type,
+    // A JSON default declares an untyped parameter, which takes any JSON, as a connected one does.
+    ...(row.defaultAsJson ? {} : { type: row.type }),
     ...(description ? { description } : {}),
     ...(options.length > 0 ? { options } : {}),
     ...(defaultValue === void 0 ? {} : { defaultValue }),
@@ -188,7 +195,7 @@ function defaultFromRow(row: RunParameterRow): StoredDefault | undefined {
 }
 
 function optionsFromRow(row: RunParameterRow): RunParameterValue[] {
-  if (row.type === "boolean") return [];
+  if (row.type === "boolean" || row.defaultAsJson) return [];
   const loaded = row.loadedOptions;
   if (loaded && loaded.text === row.options && loaded.type === row.type) return loaded.values;
   return row.options
@@ -215,9 +222,8 @@ function ownRowError(row: RunParameterRow): string | undefined {
   if (row.name.trim() === "") return NAME_MISSING;
   const jsonError = jsonDefaultError(row);
   if (jsonError !== void 0) return jsonError;
-  if (row.type === "number") {
-    const ownDefault = row.defaultAsJson ? [] : [row.defaultValue];
-    const values = [...row.options.split(","), ...ownDefault].map((value) => value.trim());
+  if (row.type === "number" && !row.defaultAsJson) {
+    const values = [...row.options.split(","), row.defaultValue].map((value) => value.trim());
     const notNumber = values.find((value) => value !== "" && !Number.isFinite(Number(value)));
     if (notNumber !== void 0) return `"${notNumber}" is not a number.`;
   }

@@ -5,7 +5,7 @@
  */
 
 import { Drawer } from "@langwatch/design-system/drawer";
-import { displayValue } from "@langwatch/design-system/json-value-text";
+import { displayValue, jsonKindOf } from "@langwatch/design-system/json-value-text";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { formatDistanceToNow, toEpochMs } from "@langwatch/time";
@@ -102,6 +102,14 @@ function PresenceLine({ agent }: { agent: ConnectedAgentBrowser }) {
   );
 }
 
+/**
+ * The registration types every scalar, so an untyped parameter takes JSON (ADR-230); its default
+ * names which kind.
+ */
+function typeLabelOf(parameter: ConnectedAgentBrowser["parameters"][number]): string {
+  return parameter.type ?? jsonKindOf(parameter.defaultValue) ?? "JSON";
+}
+
 /** What the agent can be called with. */
 function ParametersTable({ agent }: { agent: ConnectedAgentBrowser }) {
   return (
@@ -125,7 +133,7 @@ function ParametersTable({ agent }: { agent: ConnectedAgentBrowser }) {
             {agent.parameters.map((parameter) => (
               <ListTable.Row key={parameter.name}>
                 <ListTable.Cell mono>{parameter.name}</ListTable.Cell>
-                <ListTable.Cell>{parameter.type ?? "string"}</ListTable.Cell>
+                <ListTable.Cell>{typeLabelOf(parameter)}</ListTable.Cell>
                 <ListTable.Cell>
                   {parameter.options?.length
                     ? parameter.options.map(String).join(", ")

@@ -14,12 +14,13 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 
 import {
   BLANK_RUN_PARAMETER_ROW,
   jsonDefaultError,
+  jsonDefaultKind,
   RUN_PARAMETER_TYPES,
   rowWithDefault,
   rowWithType,
@@ -35,8 +36,13 @@ export type RunParametersEditorProps = {
   disabled?: boolean;
 };
 
-const COLUMNS =
-  "minmax(160px, 1.6fr) 104px minmax(0, 1.2fr) minmax(0, 1fr) 64px minmax(0, 1.6fr) 28px";
+/**
+ * Name, type, options, default, required, remove. The description takes its own line under the
+ * row, so the narrow cells keep a width their placeholders read at in a drawer.
+ */
+const COLUMNS = "minmax(120px, 1.4fr) 104px minmax(96px, 1fr) minmax(96px, 1fr) 64px 28px";
+/** A line under a row's cells, up to the remove column. */
+const UNDER_ROW = "1 / -2";
 
 /** The run parameters an agent declares, in a section that opens while it holds any. */
 export function RunParametersEditor({
@@ -96,7 +102,6 @@ export function RunParametersEditor({
               <ColumnLabel>Options</ColumnLabel>
               <ColumnLabel>Default</ColumnLabel>
               <ColumnLabel>Required</ColumnLabel>
-              <ColumnLabel>Description</ColumnLabel>
               <span />
               {rows.map((row, index) => (
                 // Rows are addressed by position: a name is empty while it is typed.
@@ -187,6 +192,7 @@ function ParameterRow({
     onUpdate(next);
   };
   const isJson = row.defaultAsJson === true && row.type !== "boolean";
+  const errorId = `run-parameter-json-error-${index}`;
 
   return (
     <>
@@ -196,9 +202,10 @@ function ParameterRow({
         disabled={disabled}
         defaultField={
           isJson ? (
-            <Text fontSize="xs" color="fg.muted">
-              JSON below
-            </Text>
+            // The box sits right under the row; the tag only says where the default went.
+            <Badge size="sm" variant="subtle" justifySelf="start" fontFamily="mono">
+              JSON
+            </Badge>
           ) : (
             <DefaultField
               index={index}
@@ -213,7 +220,7 @@ function ParameterRow({
         onRemove={onRemove}
       />
       {isJson && (
-        <VStack gridColumn="1 / -1" align="stretch" gap={1}>
+        <VStack gridColumn={UNDER_ROW} align="stretch" gap={1}>
           <Textarea
             ref={controlRef}
             value={row.defaultValue}
@@ -228,21 +235,29 @@ function ParameterRow({
             disabled={disabled}
             aria-label={`Parameter ${index + 1} default, as JSON`}
             aria-invalid={jsonError !== void 0 || undefined}
-            aria-describedby={jsonError ? `run-parameter-json-error-${index}` : undefined}
+            aria-describedby={jsonError ? errorId : undefined}
             data-testid={`run-parameter-default-${index}`}
           />
           {jsonError && (
-            <Text
-              id={`run-parameter-json-error-${index}`}
-              fontSize="xs"
-              color="fg.error"
-              data-testid={`run-parameter-json-error-${index}`}
-            >
-              {jsonError}
-            </Text>
+            <HStack gap={1} color="fg.error" data-testid={errorId}>
+              <AlertCircle size={12} aria-hidden />
+              <Text id={errorId} fontSize="xs">
+                {jsonError}
+              </Text>
+            </HStack>
           )}
         </VStack>
       )}
+      <Input
+        gridColumn={UNDER_ROW}
+        value={row.description}
+        onChange={(event) => onUpdate({ ...row, description: event.target.value })}
+        placeholder="Description: what the value changes"
+        size="sm"
+        disabled={disabled}
+        aria-label={`Parameter ${index + 1} description`}
+        data-testid={`run-parameter-description-${index}`}
+      />
       {error && error !== jsonError && (
         <Text
           gridColumn="1 / -1"
@@ -275,6 +290,7 @@ function RowCells({
 }) {
   const label = `Parameter ${index + 1}`;
   const isBoolean = row.type === "boolean";
+  const isJson = row.defaultAsJson === true;
 
   return (
     <>
@@ -288,30 +304,14 @@ function RowCells({
         aria-label={`${label} name`}
         data-testid={`run-parameter-name-${index}`}
       />
-      <NativeSelect.Root size="sm" disabled={disabled}>
-        <NativeSelect.Field
-          value={row.type}
-          onChange={(event) =>
-            onUpdate(rowWithType({ row, type: event.target.value as RunParameterType }))
-          }
-          aria-label={`${label} type`}
-          data-testid={`run-parameter-type-${index}`}
-        >
-          {RUN_PARAMETER_TYPES.map((type) => (
-            <option key={type} value={type}>
-              {type}
-            </option>
-          ))}
-        </NativeSelect.Field>
-        <NativeSelect.Indicator />
-      </NativeSelect.Root>
+      <TypeField index={index} row={row} disabled={disabled} onUpdate={onUpdate} />
       <Input
-        value={row.options}
+        value={isJson ? "" : row.options}
         onChange={(event) => onUpdate({ ...row, options: event.target.value })}
-        placeholder={isBoolean ? "true, false" : "Any value"}
+        placeholder={optionsPlaceholder(row)}
         size="sm"
         fontFamily="mono"
-        disabled={disabled || isBoolean}
+        disabled={disabled || isBoolean || isJson}
         aria-label={`${label} options, comma-separated`}
         data-testid={`run-parameter-options-${index}`}
       />
@@ -324,15 +324,6 @@ function RowCells({
           inputProps={{ "aria-label": `${label} required` }}
         />
       </Box>
-      <Input
-        value={row.description}
-        onChange={(event) => onUpdate({ ...row, description: event.target.value })}
-        placeholder="What the value changes"
-        size="sm"
-        disabled={disabled}
-        aria-label={`${label} description`}
-        data-testid={`run-parameter-description-${index}`}
-      />
       {disabled ? (
         <span />
       ) : (
@@ -352,6 +343,64 @@ function RowCells({
         </Tooltip>
       )}
     </>
+  );
+}
+
+/** A JSON default takes any value, so it lists no options. */
+function optionsPlaceholder(row: RunParameterRow): string {
+  if (row.defaultAsJson) return "None";
+  return row.type === "boolean" ? "true, false" : "Any value";
+}
+
+/** The declared type, or, while the default is JSON, the kind that JSON is, which is saved. */
+function TypeField({
+  index,
+  row,
+  disabled,
+  onUpdate,
+}: {
+  index: number;
+  row: RunParameterRow;
+  disabled: boolean;
+  onUpdate: (row: RunParameterRow) => void;
+}) {
+  const label = `Parameter ${index + 1} type`;
+  if (row.defaultAsJson) {
+    return (
+      <Tooltip
+        content="Set by the JSON default. Clear the default to pick a type."
+        positioning={{ placement: "top" }}
+      >
+        <Text
+          fontSize="sm"
+          fontFamily="mono"
+          paddingX={3}
+          aria-label={label}
+          data-testid={`run-parameter-type-${index}`}
+        >
+          {jsonDefaultKind(row)}
+        </Text>
+      </Tooltip>
+    );
+  }
+  return (
+    <NativeSelect.Root size="sm" disabled={disabled}>
+      <NativeSelect.Field
+        value={row.type}
+        onChange={(event) =>
+          onUpdate(rowWithType({ row, type: event.target.value as RunParameterType }))
+        }
+        aria-label={label}
+        data-testid={`run-parameter-type-${index}`}
+      >
+        {RUN_PARAMETER_TYPES.map((type) => (
+          <option key={type} value={type}>
+            {type}
+          </option>
+        ))}
+      </NativeSelect.Field>
+      <NativeSelect.Indicator />
+    </NativeSelect.Root>
   );
 }
 

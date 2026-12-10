@@ -133,3 +133,9 @@ export function parseJsonObjectValue(text: string): JsonObjectValue | undefined 
     return void 0;
   }
 }
+
+/** What kind of JSON value a default is, to name a parameter's type: object, list or neither. */
+export function jsonKindOf(value: unknown): "object" | "list" | undefined {
+  if (Array.isArray(value)) return "list";
+  return typeof value === "object" && value !== null ? "object" : void 0;
+}

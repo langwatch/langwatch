@@ -68,7 +68,7 @@ describe("normalizeParameterSchema", () => {
 
   describe("when a property takes an object, a list or a model", () => {
     /** @scenario "A registered object, list or model parameter declares an untyped parameter" */
-    it("declares each untyped, with no note and no default", () => {
+    it("declares each untyped, with its object or list default", () => {
       const { parameters, notes } = normalizeParameterSchema({
         properties: {
           customers: { type: "array", items: { $ref: "#/$defs/Customer" } },
@@ -83,9 +83,36 @@ describe("normalizeParameterSchema", () => {
       expect(notes).toEqual([]);
       expect(parameters).toEqual([
         { name: "customers", required: true },
-        { name: "project", description: "The project" },
+        { name: "project", description: "The project", defaultValue: {} },
         { name: "order" },
-        { name: "account" },
+        { name: "account", defaultValue: { id: "x" } },
+      ]);
+    });
+
+    /** @scenario "A registered object or list default reaches the agent drawer" */
+    it("keeps an object and a list default, and a required one stays optional", () => {
+      const { parameters } = normalizeParameterSchema({
+        properties: {
+          order: { type: "object", default: { order_id: "A-1042", items: [1, 2] } },
+          tags: { type: "array", items: { type: "string" }, default: ["refund"] },
+        },
+        required: ["order"],
+      });
+
+      expect(parameters).toEqual([
+        { name: "order", defaultValue: { order_id: "A-1042", items: [1, 2] } },
+        { name: "tags", defaultValue: ["refund"] },
+      ]);
+    });
+
+    it("drops a default the value limits refuse, with a note", () => {
+      const { parameters, notes } = normalizeParameterSchema({
+        properties: { order: { type: "object", default: { constructor: 1 } } },
+      });
+
+      expect(parameters).toEqual([{ name: "order" }]);
+      expect(notes).toEqual([
+        '"order": the default was dropped, it is not a JSON value a run can carry',
       ]);
     });
   });

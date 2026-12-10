@@ -388,6 +388,8 @@ describe("scenario editor parameters", () => {
         const json = screen.getByTestId("scenario-parameter-default-0");
         expect(json).toHaveAttribute("aria-invalid", "true");
         expect(json).toHaveAccessibleDescription(INVALID_JSON_DEFAULT_MESSAGE);
+        const message = screen.getByTestId("scenario-parameter-json-error-0");
+        expect(message.querySelector("svg")).not.toBeNull();
       });
     });
 

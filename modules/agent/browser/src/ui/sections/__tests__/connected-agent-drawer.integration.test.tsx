@@ -124,13 +124,23 @@ describe("the connected agent drawer", () => {
     });
   });
 
-  describe("given a declared parameter with an object default", () => {
-    it("shows the default as compact JSON in mono", () => {
+  describe("given declared parameters with an object and a list default", () => {
+    /** @scenario "A registered object or list default reaches the agent drawer" */
+    it("types them object and list and shows each default as compact JSON in mono", () => {
       renderDrawer(
-        connectedAgent({ parameters: [{ name: "account", defaultValue: { id: "a1", seats: 3 } }] }),
+        connectedAgent({
+          parameters: [
+            { name: "account", defaultValue: { id: "a1", seats: 3 } },
+            { name: "tags", defaultValue: ["refund"] },
+            { name: "payload" },
+          ],
+        }),
       );
       const table = within(screen.getByTestId("connected-agent-parameters"));
 
+      expect(table.getByRole("row", { name: /account/ })).toHaveTextContent(/^accountobject/);
+      expect(table.getByRole("row", { name: /tags/ })).toHaveTextContent(/^tagslist/);
+      expect(table.getByRole("row", { name: /payload/ })).toHaveTextContent(/^payloadJSON/);
       const cell = table.getByText('{"id":"a1","seats":3}');
       expect(cell).toHaveStyle({ fontFamily: "var(--chakra-fonts-mono)" });
     });

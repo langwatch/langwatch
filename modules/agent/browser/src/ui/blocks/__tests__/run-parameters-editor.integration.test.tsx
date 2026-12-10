@@ -139,6 +139,13 @@ describe("RunParametersEditor", () => {
       expect(screen.getByTestId("run-parameter-default-1").tagName).toBe("INPUT");
     });
 
+    it("names its type after the JSON and takes no options", () => {
+      renderWithDesignSystem(<Harness initial={[account]} />);
+
+      expect(screen.getByTestId("run-parameter-type-0")).toHaveTextContent("object");
+      expect(screen.getByTestId("run-parameter-options-0")).toBeDisabled();
+    });
+
     describe("when the user leaves it unparseable", () => {
       it("marks the text area invalid and says why under it", async () => {
         const user = userEvent.setup();
@@ -149,6 +156,9 @@ describe("RunParametersEditor", () => {
         const json = screen.getByTestId("run-parameter-default-0");
         expect(json).toHaveAttribute("aria-invalid", "true");
         expect(json).toHaveAccessibleDescription(INVALID_JSON_DEFAULT_MESSAGE);
+        // An icon goes with the message, so the state does not rest on red alone.
+        const message = screen.getByTestId("run-parameter-json-error-0");
+        expect(message.querySelector("svg")).not.toBeNull();
       });
     });
   });

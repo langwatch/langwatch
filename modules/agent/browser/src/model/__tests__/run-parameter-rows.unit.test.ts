@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   BLANK_RUN_PARAMETER_ROW,
   editedRunParameterRows,
+  jsonDefaultKind,
   rowWithDefault,
   rowWithType,
   runParameterRowsFrom,
@@ -72,8 +73,8 @@ describe("runParameterRowsFrom", () => {
 
   describe("given a stored object or list default", () => {
     const stored = [
-      { name: "account", type: "string", defaultValue: { id: 12 } },
-      { name: "ids", type: "string", defaultValue: [1, 2] },
+      { name: "account", defaultValue: { id: 12 } },
+      { name: "ids", defaultValue: [1, 2] },
     ];
 
     /** @scenario "An authored agent's object default survives an edit of the agent" */
@@ -108,13 +109,22 @@ describe("runParameterRowsFrom", () => {
   });
 
   describe("given a string row whose default is typed as an object", () => {
-    it("saves the default as that object", () => {
-      const typed = rowWithDefault({ row: row({ name: "account" }), text: '{"id":"a1"}' });
+    const typed = rowWithDefault({
+      row: row({ name: "account", options: "a, b" }),
+      text: '{"id":"a1"}',
+    });
 
-      expect(saveOf([typed])).toMatchObject({
+    it("saves the default as that object, untyped and with no options", () => {
+      expect(saveOf([typed])).toEqual({
         ok: true,
         patch: { runParameters: [{ name: "account", defaultValue: { id: "a1" } }] },
       });
+    });
+
+    it("names its type after the JSON: object, list, or JSON while it does not parse", () => {
+      expect(jsonDefaultKind(typed)).toBe("object");
+      expect(jsonDefaultKind({ ...typed, defaultValue: "[1]" })).toBe("list");
+      expect(jsonDefaultKind({ ...typed, defaultValue: "[1" })).toBe("JSON");
     });
   });
 
