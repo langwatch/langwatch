@@ -48,7 +48,7 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     When a System One call is answered and its usage reports 3 output tokens
     Then the priced fact carries 3 output tokens beside its input tokens
     And the gateway's ledger row stores 3 output tokens
-    And the price is unchanged, since the call is priced on its input tokens
+    And the price is unchanged: an Instant call is priced on its input tokens, and an Evals call's routed legs already price their output tokens
 
   @unit
   Scenario: A System One call counts toward Instant Evals usage like any judgement
