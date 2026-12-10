@@ -90,7 +90,10 @@ async function bundleFor(key: VirtualKeyWithScopes) {
     chRepo: null,
     budgetDecisions: memoryGatewayService({ store: MemoryGatewayStore.create({}), projects })
       .service,
-    modelProviders: createApiFixture<ModelProviderApi>({}),
+    modelProviders: createApiFixture<ModelProviderApi>({
+      getGatewayKeysEpoch: () => "",
+      privateEndpointBindingsForOrganization: async () => [],
+    }),
     assembly: GatewayConfigAssemblyService.create({ repository, platformProviders, projects }),
   });
   return materialiser.materialise(key);

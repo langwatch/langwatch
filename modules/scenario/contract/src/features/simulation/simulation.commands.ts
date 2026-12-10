@@ -151,6 +151,10 @@ export type SimulationRecordAgentInstance = z.infer<typeof simulationRecordAgent
 const simulationRecordHooksSchemaDefinition = z.object({
   ...simulationRunIdentitySchema.shape,
   hooks: scenarioRunHooksSchema,
+  /** The run's identity, carried on the fact so a suite run can match it to its item. */
+  scenarioId: z.string().optional(),
+  batchRunId: z.string().optional(),
+  scenarioSetId: z.string().optional(),
 });
 export interface SimulationRecordHooksSchema extends Named<
   typeof simulationRecordHooksSchemaDefinition

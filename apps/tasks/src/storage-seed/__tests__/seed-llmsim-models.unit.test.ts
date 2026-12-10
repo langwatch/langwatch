@@ -1,6 +1,14 @@
+import type { Prisma } from "@langwatch/prisma-client/generated";
+import { aesEncryption } from "@langwatch/process-stores";
 import { describe, expect, it } from "vitest";
 
-import { llmsimCustomModels, llmsimProviderKeys, llmsimRowModels } from "../storage-seed.ts";
+import {
+  llmsimCustomModels,
+  llmsimProviderKeys,
+  llmsimRowModels,
+  type ModelProviderSeedStore,
+  seedModelProvidersFromEnv,
+} from "../storage-seed.ts";
 
 describe("given the seed creates a model provider row", () => {
   /** @scenario "The seeded OpenAI provider offers llmsim's error models" */
@@ -53,6 +61,23 @@ describe("given haven routes models at llmsim", () => {
     ).toBeUndefined();
   });
 
+  /** @scenario "haven seeds a TypeSafe provider at llmsim for the sign-up AI judge" */
+  it("seeds a TypeSafe row at llmsim offering the sign-up screening model", () => {
+    expect(llmsimProviderKeys({ provider: "typesafe", environment })).toMatchObject({
+      base_url: "http://127.0.0.1:21651",
+      TYPESAFE_API_KEY: expect.any(String),
+    });
+    expect(llmsimRowModels({ provider: "typesafe" })?.map((model) => model.modelId)).toEqual([
+      "sign-up-screening",
+    ]);
+    expect(
+      llmsimProviderKeys({
+        provider: "typesafe",
+        environment: { ...environment, TYPESAFE_API_KEY: "real" },
+      }),
+    ).toBeUndefined();
+  });
+
   /** @scenario "haven seeds Gemini and Vertex providers at llmsim" */
   it("leaves a developer's own Gemini or Vertex account and every other provider alone", () => {
     expect(
@@ -82,5 +107,39 @@ describe("given a seeded llmsim Vertex or Bedrock row", () => {
       "anthropic.claude-3-5-sonnet-20240620-v1:0",
     ]);
     expect(llmsimRowModels({ provider: "gemini" })).toBeUndefined();
+  });
+});
+
+describe("given haven runs the storage seed for a stack whose llm lane names no TypeSafe key", () => {
+  /** @scenario "haven seeds a TypeSafe provider at llmsim for the sign-up AI judge" */
+  it("stores a TypeSafe row at llmsim offering the sign-up screening model", async () => {
+    const rows: Prisma.ModelProviderUpsertArgs["create"][] = [];
+    const store: ModelProviderSeedStore = {
+      modelProvider: {
+        upsert: async ({ where, create }) => {
+          rows.push(create);
+          return { id: where.id ?? "" };
+        },
+      },
+      modelProviderScope: { upsert: async () => ({}) },
+    };
+    const encryption = aesEncryption(new Uint8Array(32).fill(7));
+
+    await seedModelProvidersFromEnv({
+      prisma: store,
+      environment: { HAVEN_SEED_LLMSIM_BASE_URL: "http://127.0.0.1:21651" },
+      organizationId: "org-1",
+      encryption,
+    });
+
+    const typesafe = rows.find((row) => row.provider === "typesafe");
+    expect(typesafe?.customModels).toEqual([
+      expect.objectContaining({ modelId: "sign-up-screening" }),
+    ]);
+    const sealed = typesafe?.customKeys;
+    expect(typeof sealed).toBe("string");
+    expect(JSON.parse(encryption.decrypt(typeof sealed === "string" ? sealed : ""))).toMatchObject({
+      base_url: "http://127.0.0.1:21651",
+    });
   });
 });

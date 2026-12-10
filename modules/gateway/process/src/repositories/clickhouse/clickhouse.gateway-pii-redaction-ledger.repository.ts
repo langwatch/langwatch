@@ -14,6 +14,10 @@ import type { GatewayClickHouseClient } from "./clickhouse.gateway-session.store
 const logger = createLogger("langwatch:gateway:pii-redaction-ledger");
 
 const NANO_USD_PER_USD = 1_000_000_000;
+/** Each server's read is bounded well under the 120 s an ops call may take end to end. */
+const SERVER_READ_MAX_EXECUTION_SECONDS = 45;
+/** Abandons a server that never answers (retries included), a little after its own limit. */
+const SERVER_READ_ABORT_MS = 50_000;
 
 const count = z.union([z.string(), z.number()]).transform(Number);
 const dayRowsSchema = z.array(
@@ -48,7 +52,9 @@ export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRed
     if (input.toMs <= input.fromMs) return { days: [], unreadServers: 0 };
     const instances = await this.resolveInstances();
     const results = await Promise.allSettled(
-      instances.map(({ client }) => readDays({ client, ...input })),
+      instances.map(({ client }) =>
+        readDays({ client, ...input, signal: AbortSignal.timeout(SERVER_READ_ABORT_MS) }),
+      ),
     );
     const days: GatewayPiiRedactionSpendDay[] = [];
     let unreadServers = 0;
@@ -71,28 +77,51 @@ async function readDays({
   client,
   fromMs,
   toMs,
+  signal,
 }: {
   client: GatewayClickHouseClient;
   fromMs: number;
   toMs: number;
+  signal: AbortSignal;
 }): Promise<GatewayPiiRedactionSpendDay[]> {
   const result = await client.query({
+    // RequestType and OccurredAt never change between a request's versions, so they filter before
+    // the argMax collapse (no FINAL, which merged the whole month for every tenant); Status is
+    // judged on the newest version only.
     query: `
       SELECT
-        toUnixTimestamp(toStartOfDay(OccurredAt, 'UTC')) * 1000 AS Day,
-        OrganizationId,
+        toUnixTimestamp(toStartOfDay(__latest.1, 'UTC')) * 1000 AS Day,
+        __latest.2 AS OrganizationId,
         count() AS Batches,
-        sum(JSONExtractUInt(Metadata, 'pii_redaction', 'texts')) AS Texts,
-        sum(JSONExtractUInt(Metadata, 'pii_redaction', 'characters')) AS Characters,
-        sumIf(JSONExtractUInt(Metadata, 'pii_redaction', 'characters'), CostNanoUSD = 0)
-          AS FreeCharacters,
-        sum(CostNanoUSD) AS PriceNanoUsd,
-        sum(JSONExtractFloat(Metadata, 'pii_redaction', 'cost_usd')) AS CostUsd
-      FROM gateway_spend FINAL
-      WHERE OccurredAt >= fromUnixTimestamp64Milli({fromMs:Int64})
-        AND OccurredAt < fromUnixTimestamp64Milli({toMs:Int64})
-        AND RequestType = {requestType:String}
-        AND Status = 'confirmed'
+        sum(__latest.5) AS Texts,
+        sum(__latest.6) AS Characters,
+        sumIf(__latest.6, __latest.4 = 0) AS FreeCharacters,
+        sum(__latest.4) AS PriceNanoUsd,
+        sum(__latest.7) AS CostUsd
+      FROM (
+        SELECT argMax(__latest_row, __version) AS __latest
+        FROM (
+          SELECT
+            TenantId,
+            GatewayRequestId,
+            EventTimestamp AS __version,
+            tuple(
+              OccurredAt,
+              OrganizationId,
+              Status,
+              CostNanoUSD,
+              JSONExtractUInt(Metadata, 'pii_redaction', 'texts'),
+              JSONExtractUInt(Metadata, 'pii_redaction', 'characters'),
+              JSONExtractFloat(Metadata, 'pii_redaction', 'cost_usd')
+            ) AS __latest_row
+          FROM gateway_spend
+          WHERE OccurredAt >= fromUnixTimestamp64Milli({fromMs:Int64})
+            AND OccurredAt < fromUnixTimestamp64Milli({toMs:Int64})
+            AND RequestType = {requestType:String}
+        )
+        GROUP BY TenantId, GatewayRequestId
+      )
+      WHERE __latest.3 = 'confirmed'
       GROUP BY Day, OrganizationId
     `,
     query_params: { fromMs, toMs, requestType: PII_REDACTION_REQUEST_TYPE },
@@ -100,6 +129,8 @@ async function readDays({
     // A staff read of every organization's PII model spend at once (ADR-202 platform functions):
     // sums per organization and day, no row content.
     SKIP_TENANT_CHECK: true,
+    clickhouse_settings: { max_execution_time: SERVER_READ_MAX_EXECUTION_SECONDS },
+    signal,
   });
   return dayRowsSchema.parse(await result.json()).map((row) => ({
     day: row.Day,

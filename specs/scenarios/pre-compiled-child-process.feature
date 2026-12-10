@@ -108,7 +108,8 @@ Feature: Pre-compiled Scenario Child Process
   Scenario: Processor spawns child process using tsx in development
     Given NODE_ENV is "development"
     When the scenario processor spawns a child process
-    Then it invokes "pnpm exec tsx" with the TypeScript source file
+    Then it runs the TypeScript source in node itself, with tsx loaded
+    And the child is one process, so a cancel's stop signal ends the run
 
   @integration
   Scenario: Child process receives job data via stdin

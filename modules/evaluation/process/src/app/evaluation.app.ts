@@ -93,6 +93,7 @@ import { EvaluationJudgeRoutingService } from "../features/execution/services/ev
 import { EvaluationLoopMetricsService } from "../features/execution/services/evaluation-loop-metrics.service.ts";
 import { EvaluationModelCascadeService } from "../features/execution/services/evaluation-model-cascade.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../features/execution/services/evaluation-monitor-judgments.service.ts";
+import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
 import { EvaluationMonitorLookupService } from "../features/monitors/services/evaluation-monitor-lookup.service.ts";
@@ -570,6 +571,10 @@ export class EvaluationModule implements EvaluationApiContract {
         monitorErrorRates: MonitorErrorRateService.create({
           counts: repositories.monitorErrorRates,
           lifecycle,
+        }),
+        resultColumns: EvaluationResultColumnsService.create({
+          flags: dependencies.featureFlags,
+          projects: dependencies.projects,
         }),
       }),
       eventing: EvaluationProcessingStoresAdapter.create({
