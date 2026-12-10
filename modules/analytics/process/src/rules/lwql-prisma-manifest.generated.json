@@ -33461,6 +33461,196 @@
       ]
     },
     {
+      "name": "SignUpCard",
+      "tableName": "SignUpCard",
+      "documentation": "One person's card in #new-signups (ADR-228): the state it is drawn from, each event's personal\ndetails, and its Slack message. Found by its inbox; swept at 90 days. Erasure tombstones the\nrow (no address, details or state left); what stays in Slack follows ADR-228's own cleanup\nrules, not this row's. Platform-wide. Owned by the organization module.",
+      "primaryKey": [
+        "cardKey"
+      ],
+      "fields": [
+        {
+          "name": "cardKey",
+          "columnName": "cardKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "A random id, the card's aggregate id in the event log: nothing links it to a person once\nthis row is erased."
+        },
+        {
+          "name": "inbox",
+          "columnName": "inbox",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The inbox the card is found by (`cardInboxOf`): every alias of one inbox shares it."
+        },
+        {
+          "name": "email",
+          "columnName": "email",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The first address seen for this inbox."
+        },
+        {
+          "name": "details",
+          "columnName": "details",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Each event's personal details (address, company and organisation names), by event key."
+        },
+        {
+          "name": "state",
+          "columnName": "state",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The card lane's fold: verdict, chips, thread lines, applied keys, announcement. Null until then."
+        },
+        {
+          "name": "verdict",
+          "columnName": "verdict",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The verdict word, beside the state, for the flood count and the digest."
+        },
+        {
+          "name": "announcement",
+          "columnName": "announcement",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "null not shown yet, `held` for the flood digest, `digest`, or `card` shown."
+        },
+        {
+          "name": "userIds",
+          "columnName": "userIds",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Live card: every account linked to its inbox. Tombstone or account marker: the accounts it\nrefuses (ADR-228 v4 bot review)."
+        },
+        {
+          "name": "postedLineKeys",
+          "columnName": "postedLineKeys",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Event keys whose thread line Slack has."
+        },
+        {
+          "name": "scrubbedLineKeys",
+          "columnName": "scrubbedLineKeys",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Line keys of an erased account scrubbed from a live card, for its lane to delete in Slack."
+        },
+        {
+          "name": "scrubs",
+          "columnName": "scrubs",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Counts scrubs of an erased account: a lane's save from before one fails and is retried."
+        },
+        {
+          "name": "pendingLineKey",
+          "columnName": "pendingLineKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The line being posted when a run stopped; looked up in the thread before it is posted again."
+        },
+        {
+          "name": "slackChannel",
+          "columnName": "slackChannel",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "slackTs",
+          "columnName": "slackTs",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "erasedAt",
+          "columnName": "erasedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Set when the person was erased: the row is a tombstone (no address, no details) that stops a\nlate event recreating the card, until the 90-day sweep."
+        },
+        {
+          "name": "announcedAt",
+          "columnName": "announcedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When the card last turned shown or held; the flood counts refusals by it."
+        },
+        {
+          "name": "unsent",
+          "columnName": "unsent",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Events whose send failed in their request, by event key: the digest run sends them again."
+        },
+        {
+          "name": "erasedPost",
+          "columnName": "erasedPost",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "On a tombstone: the message key and attempt time of a post whose id was never saved, so a\nretried lane can find that message and delete it."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "PlusAddressDomain",
       "tableName": "PlusAddressDomain",
       "documentation": "The email domains that allow plus-addressed sign-ups (ADR-221); organization owns it.",

@@ -8,7 +8,11 @@ const listOf = <Item extends z.ZodType>(item: Item) =>
     .nullable()
     .transform((items) => items ?? []);
 
-export const settingsSchema = z.object({ forcedError: z.number(), seed: z.string() });
+export const settingsSchema = z.object({
+  forcedError: z.number(),
+  seed: z.string(),
+  systemOneRefuse: z.number().optional(),
+});
 export type Settings = z.infer<typeof settingsSchema>;
 
 export const infoSchema = z.object({

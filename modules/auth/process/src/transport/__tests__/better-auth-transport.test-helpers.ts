@@ -92,7 +92,6 @@ export function betterAuthTransportFor(
     announcements: {
       signUpNurturing: () => undefined,
       reportError: () => undefined,
-      announceSignup: () => undefined,
       ssoAutoAddNurturing: () => undefined,
       sessionNurturing: () => undefined,
     } as never,
@@ -121,8 +120,10 @@ export function betterAuthTransportFor(
     /** Sign-up is open, as on an installation that sets neither variable. */
     signUpPolicy: {
       checkSignUp: async () => ({ allowed: true, via: "open" }),
+      recordSignUpRefusal: async () => undefined,
       screenSignUp: async () => ({ outcome: "off" }),
       linkSignUpScreening: async () => undefined,
+      linkSignUpAccount: async () => undefined,
     },
     passkeySignUpEligibility: { enrolsLocally: async () => true },
     credentialGuard: CredentialSessionGuard.create(

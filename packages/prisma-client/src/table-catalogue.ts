@@ -252,6 +252,7 @@ export const prismaTableCatalogue = {
   "BannedEmailDomain": "BannedEmailDomain",
   "SignUpAttempt": "SignUpAttempt",
   "SignUpReview": "SignUpReview",
+  "SignUpCard": "SignUpCard",
   "PlusAddressDomain": "PlusAddressDomain",
   "PiiRedactionDailyOutcome": "PiiRedactionDailyOutcome",
   "PiiRedactionDailyUsage": "PiiRedactionDailyUsage"
@@ -3945,6 +3946,28 @@ export const prismaModelFieldCatalogue = {
     "settledAt",
     "createdAt"
   ],
+  "SignUpCard": [
+    "cardKey",
+    "inbox",
+    "email",
+    "details",
+    "state",
+    "verdict",
+    "announcement",
+    "userIds",
+    "postedLineKeys",
+    "scrubbedLineKeys",
+    "scrubs",
+    "pendingLineKey",
+    "slackChannel",
+    "slackTs",
+    "erasedAt",
+    "announcedAt",
+    "unsent",
+    "erasedPost",
+    "createdAt",
+    "updatedAt"
+  ],
   "PlusAddressDomain": [
     "id",
     "domain",
@@ -4644,6 +4667,7 @@ export const prismaRelationCatalogue = {
   "BannedEmailDomain": {},
   "SignUpAttempt": {},
   "SignUpReview": {},
+  "SignUpCard": {},
   "PlusAddressDomain": {},
   "PiiRedactionDailyOutcome": {},
   "PiiRedactionDailyUsage": {}

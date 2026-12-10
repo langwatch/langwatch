@@ -286,6 +286,9 @@ func (s *Server) routeProvider(pc *providerCall, r *http.Request, body map[strin
 	case isSafetyPath(path):
 		routeSafety(pc, body)
 		return
+	case strings.HasSuffix(path, "/systemone"):
+		s.writeSystemOne(pc, body)
+		return
 	default:
 		pc.fail(http.StatusNotFound, "llmsim does not serve "+r.URL.Path)
 		return
