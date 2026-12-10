@@ -188,16 +188,18 @@ describe("ScenarioChildSpawn.resolve", () => {
       // never silently runs the previously built code.
       givenMtimes({ bundleMtimeMs: 1000, sourceMtimeMs: 2000 });
 
-      expect(ScenarioChildSpawn.create().resolve(spawnOptions("development")).command).toBe("pnpm");
+      expect(ScenarioChildSpawn.create().resolve(spawnOptions("development")).args).toContain(
+        "tsx",
+      );
     });
 
     /** @scenario 'Processor spawns child process using tsx in development' */
-    it("invokes pnpm exec tsx with the TypeScript source file", () => {
+    it("invokes node with the tsx loader on the TypeScript source file", () => {
       givenMtimes({ sourceMtimeMs: 1000 });
       const result = ScenarioChildSpawn.create().resolve(spawnOptions("development"));
 
-      expect(result.command).toBe("pnpm");
-      expect(result.args).toEqual(["exec", "tsx", SOURCE_PATH]);
+      expect(result.command).toBe("node");
+      expect(result.args).toEqual(["--import", "tsx", SOURCE_PATH]);
     });
 
     it("logs the environment at debug level", () => {
@@ -214,9 +216,7 @@ describe("ScenarioChildSpawn.resolve", () => {
     it("falls back to development mode (tsx)", () => {
       const result = ScenarioChildSpawn.create().resolve(spawnOptions("test"));
 
-      expect(result.command).toBe("pnpm");
-      expect(result.args[0]).toBe("exec");
-      expect(result.args[1]).toBe("tsx");
+      expect(result).toEqual({ command: "node", args: ["--import", "tsx", SOURCE_PATH] });
     });
   });
 
@@ -224,9 +224,7 @@ describe("ScenarioChildSpawn.resolve", () => {
     it("falls back to development mode (tsx)", () => {
       const result = ScenarioChildSpawn.create().resolve(spawnOptions(undefined));
 
-      expect(result.command).toBe("pnpm");
-      expect(result.args[0]).toBe("exec");
-      expect(result.args[1]).toBe("tsx");
+      expect(result).toEqual({ command: "node", args: ["--import", "tsx", SOURCE_PATH] });
     });
   });
 });

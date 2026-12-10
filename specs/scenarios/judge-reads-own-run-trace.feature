@@ -99,3 +99,17 @@ Feature: The scenario judge reads its own run's trace through the worker
     Given a run against a code agent
     When the worker starts its child
     Then the child gets no IPC channel and no judge trace session is opened
+
+  @integration
+  Scenario: The child relays an http run's judge trace reads over IPC
+    Given a child running an http agent's scenario
+    When the run starts
+    Then the judge's trace API endpoint is the placeholder origin
+    And the child pins the run's trace id before the agent's first call
+    And the judge's trace read is answered over IPC, never by the network
+
+  @integration
+  Scenario: A code run's child installs no relay
+    Given a child running a code agent's scenario
+    When the run starts
+    Then no judge trace channel is opened and the global fetch is left as it was
