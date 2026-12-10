@@ -1,13 +1,8 @@
 import { LimitExceededError } from "@langwatch/enterprise-licensing-contract";
-import {
-  createTenantId,
-  type FoldProjectionStore,
-  type IntentContext,
-  isOutboxRetryRefused,
-} from "@langwatch/eventing";
+import { type IntentContext, isOutboxRetryRefused } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { type ScenarioApi, ScenarioRunStatus } from "@langwatch/scenario-contract";
-import type { SuiteRunQueuedRun, SuiteRunStateData } from "@langwatch/suite-contract";
+import type { SuiteRunHeldBackRun, SuiteRunQueuedRun } from "@langwatch/suite-contract";
 import { nowInstant } from "@langwatch/time";
 
 import type { SuiteRunCommands } from "../app/suite.app.ts";
@@ -23,17 +18,25 @@ const QUEUE_FAILED_RUN_ERROR = "The run could not be queued.";
 const CANCELLED_BEFORE_START_ERROR = "The suite run was cancelled before this run started.";
 
 /**
+ * Read-only: one suite run's held-back runs as its fold last stored them. The stop's mark is
+ * written by the fold, from the suite run's cancel-requested event.
+ */
+export type SuiteRunHeldBackReader = {
+  findHeldBackRuns(input: { tenantId: string; batchRunId: string }): Promise<SuiteRunHeldBackRun[]>;
+};
+
+type SuiteRunMaxParallelDeps = {
+  scenarios: Pick<ScenarioApi, "queueSimulationRun">;
+  runItems: Pick<SuiteRunCommands, "completeSuiteRunItem">;
+  /** Read at delivery, for a stop that landed after the run was sent. */
+  heldBack: SuiteRunHeldBackReader;
+};
+
+/**
  * Queues each run a capped suite run's manager sends, or closes it so the next one goes: never
  * neither, since the next run waits on its slot.
  * @see modules/suite/specs/suite-run-max-parallel.feature
  */
-type SuiteRunMaxParallelDeps = {
-  scenarios: Pick<ScenarioApi, "queueSimulationRun">;
-  runItems: Pick<SuiteRunCommands, "completeSuiteRunItem">;
-  /** The suite-run fold, read at delivery for a stop that landed after the run was sent. */
-  suiteRunStates: Pick<FoldProjectionStore<SuiteRunStateData>, "get">;
-};
-
 export class SuiteRunMaxParallelService {
   static create(deps: SuiteRunMaxParallelDeps): SuiteRunMaxParallelService {
     return new SuiteRunMaxParallelService(deps);
@@ -96,12 +99,11 @@ export class SuiteRunMaxParallelService {
   };
 
   private async wasStoppedBeforeQueueing(run: SuiteRunQueuedRun): Promise<boolean> {
-    const read = await this.deps.suiteRunStates.get(run.batchRunId, {
-      aggregateId: run.batchRunId,
-      tenantId: createTenantId(run.projectId),
+    const heldBack = await this.deps.heldBack.findHeldBackRuns({
+      tenantId: run.projectId,
+      batchRunId: run.batchRunId,
     });
-    if (read.kind !== "folded") return false;
-    return (read.state.HeldBackRuns ?? []).some(
+    return heldBack.some(
       (held) => held.scenarioRunId === run.scenarioRunId && held.closedStatus !== undefined,
     );
   }

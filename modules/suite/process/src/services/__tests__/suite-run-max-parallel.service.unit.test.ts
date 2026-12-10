@@ -8,7 +8,6 @@ import type {
   CompleteSuiteRunItemCommandData,
   SuiteRunHeldBackRun,
   SuiteRunQueuedRun,
-  SuiteRunStateData,
 } from "@langwatch/suite-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -29,14 +28,9 @@ const RUN: SuiteRunQueuedRun = {
   scenarioVersion: 3,
 };
 
-/** The fold as delivery reads it: this run still held back, or closed by a stop. */
+/** The held-back runs as delivery reads them: this run still waiting, or closed by a stop. */
 function foldHolding(heldBack: SuiteRunHeldBackRun[]) {
-  return {
-    get: async () => ({
-      kind: "folded" as const,
-      state: { HeldBackRuns: heldBack } as SuiteRunStateData,
-    }),
-  };
+  return { findHeldBackRuns: async () => heldBack };
 }
 
 const HELD_BACK_RUN_A: SuiteRunHeldBackRun = {
@@ -49,7 +43,7 @@ const HELD_BACK_RUN_A: SuiteRunHeldBackRun = {
 
 function harness(
   queue: (input: QueueSimulationRunInput) => Promise<void> = async () => {},
-  suiteRunStates = foldHolding([HELD_BACK_RUN_A]),
+  heldBack = foldHolding([HELD_BACK_RUN_A]),
 ) {
   const queued: QueueSimulationRunInput[] = [];
   const closed: CompleteSuiteRunItemCommandData[] = [];
@@ -65,7 +59,7 @@ function harness(
         closed.push(data);
       },
     },
-    suiteRunStates,
+    heldBack,
   });
   return { service, queued, closed };
 }

@@ -9,6 +9,7 @@ import {
   type EvaluatorWithFields,
 } from "@langwatch/evaluator-contract";
 import {
+  createTenantId,
   type EventingCommands,
   type FoldProjectionStore,
   type RetentionPolicyResolver,
@@ -99,7 +100,10 @@ import {
 import { SuitePlatformLinkService } from "../services/suite-platform-link.service.ts";
 import { SuiteRunCancellationService } from "../services/suite-run-cancellation.service.ts";
 import { SuiteRunItemCommandsService } from "../services/suite-run-item-commands.service.ts";
-import { SuiteRunMaxParallelService } from "../services/suite-run-max-parallel.service.ts";
+import {
+  type SuiteRunHeldBackReader,
+  SuiteRunMaxParallelService,
+} from "../services/suite-run-max-parallel.service.ts";
 import {
   SuiteRunModelsService,
   type SuiteRunModelsResolver,
@@ -221,10 +225,25 @@ export class SuiteModule implements SuiteApi {
         maxParallel: SuiteRunMaxParallelService.create({
           scenarios: dependencies.scenarios,
           runItems,
-          suiteRunStates: suiteRunStateFoldStore,
+          heldBack: SuiteModule.heldBackReader(suiteRunStateFoldStore),
         }),
       }),
     });
+  }
+
+  /** The fold store, narrowed to the one read the max-parallel delivery makes of it. */
+  private static heldBackReader(
+    store: FoldProjectionStore<SuiteRunStateData>,
+  ): SuiteRunHeldBackReader {
+    return {
+      async findHeldBackRuns({ tenantId, batchRunId }) {
+        const read = await store.get(batchRunId, {
+          aggregateId: batchRunId,
+          tenantId: createTenantId(tenantId),
+        });
+        return read.kind === "folded" ? (read.state.HeldBackRuns ?? []) : [];
+      },
+    };
   }
 
   /** `suite_run_processing` (ADR-144), over the fold store the repositories open. */
