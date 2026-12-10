@@ -392,6 +392,44 @@ describe("redactAuditArgs", () => {
       });
     });
   });
+
+  describe("given staff registering a private endpoint for an organization", () => {
+    describe("when the change is recorded in that organization's audit trail", () => {
+      /** @scenario "The organization's audit trail hides an endpoint's addresses and port" */
+      it("keeps the endpoint's name but not its addresses or port", () => {
+        for (const action of ["privateModelEndpoint.register", "privateModelEndpoint.update"]) {
+          const redacted = redactAuditArgs({
+            input: {
+              organizationId: "org_acme",
+              name: "Inference",
+              addresses: ["10.20.1.21", "10.20.2.34"],
+              port: 443,
+            },
+            action,
+          }) as Record<string, unknown>;
+
+          expect(JSON.stringify(redacted)).not.toContain("10.20.");
+          expect(redacted).toMatchObject({
+            organizationId: "org_acme",
+            name: "Inference",
+            port: "[redacted]",
+          });
+        }
+      });
+
+      it("hides addresses sent as one string, as a rejected call's raw input may hold them", () => {
+        for (const action of ["privateModelEndpoint.register", "privateModelEndpoint.update"]) {
+          const redacted = redactAuditArgs({
+            input: { organizationId: "org_acme", addresses: "10.20.1.21,10.20.2.34", port: 443 },
+            action,
+          }) as Record<string, unknown>;
+
+          expect(JSON.stringify(redacted)).not.toContain("10.20.");
+          expect(redacted.addresses).toBe("[redacted]");
+        }
+      });
+    });
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -420,6 +458,10 @@ const NAMESPACE_KINDS: [string, string][] = [
   ["license.upload", "license"],
   ["llmModelCost.createOrUpdate", "llm_model_cost"],
   ["modelProvider.codexSignInPoll", "model_provider"],
+  ["privateModelEndpoint.register", "private_model_endpoint"],
+  ["privateModelEndpoint.bind", "private_model_endpoint_binding"],
+  ["privateModelEndpoint.rebind", "private_model_endpoint_binding"],
+  ["privateModelEndpoint.unbind", "private_model_endpoint_binding"],
   ["scimToken.generate", "scim_token"],
   ["subscription.create", "subscription"],
   ["webhookEndpoints.create", "webhook_endpoint"],
