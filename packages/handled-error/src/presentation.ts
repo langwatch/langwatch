@@ -536,7 +536,7 @@ const presentations = {
   },
   query_memory_exceeded: {
     title: "This search was too large",
-    describe: () => "Read fewer columns, or use a narrower view such as trace_metrics.",
+    describe: () => "Read fewer columns, add a filter, or aggregate instead of reading raw rows.",
   },
   query_scan_limit_exceeded: {
     title: "This query read too much data",

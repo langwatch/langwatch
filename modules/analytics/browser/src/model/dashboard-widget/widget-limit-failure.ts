@@ -50,7 +50,8 @@ const READER_STEP = "Pick a shorter time range.";
 
 const EDITOR_STEP: Readonly<Record<string, string>> = {
   query_timeout: "Pick a shorter time range or add a filter.",
-  query_memory_exceeded: "Read fewer columns, or use a narrower view such as trace_metrics.",
+  query_memory_exceeded:
+    "Read fewer columns, add a filter, or aggregate instead of reading raw rows.",
   query_scan_limit_exceeded: "Pick a shorter time range or add a filter.",
 };
 

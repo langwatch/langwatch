@@ -185,16 +185,16 @@ Feature: Handled errors — what the customer actually reads
     Then they still read a next step, from its description or from a tip written for them
       # the person's action goes in the registry description or a tip of its own, never beside meta
 
+  @unit @bdd @handled-errors @presentation
+  Scenario: A search that ran out of memory is told to read less, not to narrow the time range
+    Given the registry entry for "query_memory_exceeded"
+    When its description and tips are read
+    Then they name leaving out wide columns, aggregating, and trace_metrics for traces
+    And none of them tell the reader to narrow the time range
+
   # One code, lwql_unavailable, has causes that pass and causes that last. The
   # error's `retryable` says which, and every transport carries it, so the
   # copy and the tips can follow it without a second code.
-  @unit @bdd @handled-errors @presentation
-  Scenario: A search that ran out of memory is told to read less, not to narrow the time range
-    Given a search failed with "query_memory_exceeded"
-    When the failure reaches a person or an API caller
-    Then its description and tips name leaving out wide columns and a narrower view such as trace_metrics
-    And none of them tell the reader to narrow the time range
-
   @unit @bdd @handled-errors @presentation
   Scenario: An analytics SQL refusal a retry can clear says to try again shortly
     Given LangWatchQL cannot answer because a pushed key map is still filling in, an organisation's server is not answering, or a read the gate needs failed

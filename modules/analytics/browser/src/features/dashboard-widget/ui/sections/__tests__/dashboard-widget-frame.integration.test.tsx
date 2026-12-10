@@ -568,7 +568,7 @@ describe("given a widget on a board", () => {
 
       expect(
         screen.getByText(
-          `${OVER_MEMORY} Read fewer columns, or use a narrower view such as trace_metrics.`,
+          `${OVER_MEMORY} Read fewer columns, add a filter, or aggregate instead of reading raw rows.`,
         ),
       ).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Edit with Langy" }));
