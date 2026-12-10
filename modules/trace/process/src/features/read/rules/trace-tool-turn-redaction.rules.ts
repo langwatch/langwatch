@@ -34,7 +34,10 @@ const TOOL_TURN_KEY =
 const TOOL_PART_TYPE = /(^|[_-])(tools?|function|mcp)([_-]|$)|_call(_output)?$|input_json/i;
 const CAMEL_TOOL_PART_TYPE = /^(tool|function)(Call|Result|Use|Response)/;
 
-/** Text that names a tool turn in a serialisation we cannot parse (a Python repr, ...). */
+/**
+ * Text that names a tool turn in a serialisation we cannot parse (truncated JSON, a Python repr,
+ * an SSE body). Only checked on strings {@link mayBeSerialised} accepts, never on prose.
+ */
 const TOOL_TURN_MARKER = new RegExp(
   [
     String.raw`['"]role['"]\s*:\s*['"]([\w-]*tool[\w-]*|function|ipython|observation)['"]`,
@@ -163,11 +166,24 @@ function hideToolFields(record: JsonRecord, placeholder: string): JsonRecord {
   );
 }
 
-/** Whether a string may hold a serialised structure: skips the parse cost for plain prose. */
-function mayBeSerialised(value: string): boolean {
-  const first = value.trimStart()[0];
+/** An SSE body: the provider streams a tool call as `data:` / `event:` lines. */
+const SSE_BODY = /^(data|event):/;
 
-  return first === "{" || first === "[" || first === '"' || /^[A-Z]\w*\(/.test(value);
+/**
+ * Whether a string may hold a serialised structure (JSON, a Python repr, an SSE body). Anything
+ * else is prose, which keeps tool keywords it merely quotes.
+ */
+function mayBeSerialised(value: string): boolean {
+  const trimmed = value.trimStart();
+  const first = trimmed[0];
+
+  return (
+    first === "{" ||
+    first === "[" ||
+    first === '"' ||
+    /^[A-Z]\w*\(/.test(trimmed) ||
+    SSE_BODY.test(trimmed)
+  );
 }
 
 /** A non-JSON string's structured form when it is a Python repr the contract can read. */
@@ -192,7 +208,7 @@ function parseSerialised(value: string): unknown {
  * string we cannot parse that still names a tool turn is hidden whole: fail-closed.
  */
 function hideToolTurnsInString(value: string, placeholder: string, depth: number): string {
-  if (!mayBeSerialised(value)) return TOOL_TURN_MARKER.test(value) ? placeholder : value;
+  if (!mayBeSerialised(value)) return value;
   const parsed = parseSerialised(value);
   if (typeof parsed === "string" && parsed !== value) {
     const inner = hideToolTurnsInString(parsed, placeholder, depth + 1);

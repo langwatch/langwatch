@@ -19,6 +19,7 @@ export function traceSummaryRow(overrides: Record<string, unknown> = {}): Record
     ts_TokensEstimated: false,
     ts_TotalPromptTokenCount: null,
     ts_TotalCompletionTokenCount: null,
+    ts_RootSpanType: null,
     ts_TopicId: null,
     ts_SubTopicId: null,
     ts_HasAnnotation: null,

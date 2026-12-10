@@ -75,6 +75,7 @@ describe("TraceLegacyReadClickHouseRepository", () => {
     ts_TokensEstimated: false,
     ts_TotalPromptTokenCount: 10,
     ts_TotalCompletionTokenCount: 20,
+    ts_RootSpanType: null as string | null,
     ts_TopicId: "",
     ts_SubTopicId: "",
     ts_HasAnnotation: false,
@@ -157,6 +158,63 @@ describe("TraceLegacyReadClickHouseRepository", () => {
         const traces = result!.groups.flat();
         expect(traces).toHaveLength(1);
         expect(traces[0]!.spans).toEqual([]);
+      });
+    });
+
+    describe("when the search hides tool calls and asks for no spans", () => {
+      const toolsHidden = {
+        ...protections,
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: {
+          input: { canSee: true, restrictVisibleTo: null },
+          output: { canSee: true, restrictVisibleTo: null },
+          system: { canSee: true, restrictVisibleTo: null },
+          tools: { canSee: false, restrictVisibleTo: "Admins" },
+        },
+      } as Protections;
+
+      /** @scenario "A trace search without spans hides a tool-rooted trace's input and output" */
+      it("selects the root span type and hides a tool-rooted trace's input and output", async () => {
+        setupStandardMocks(["trace-1"]);
+        const summaryRow = { ...makeSummaryRow("trace-1"), ts_RootSpanType: "tool" };
+        mockClickHouseQuery.mockReset();
+        mockClickHouseQuery
+          .mockResolvedValueOnce({ json: () => Promise.resolve([{ total: "1" }]) })
+          .mockResolvedValueOnce({ json: () => Promise.resolve([{ TraceId: "trace-1" }]) })
+          .mockResolvedValueOnce({ json: () => Promise.resolve([summaryRow]) })
+          .mockResolvedValueOnce({ json: () => Promise.resolve([]) });
+        const service = mappedLegacyRead({
+          resolveClickHouseClient: testResolveClickHouseClient,
+          traceCanonicalisation,
+        });
+
+        const result = await service.listAllTracesForProject(baseInput, toolsHidden, {
+          ownRead: OWN_READ,
+        });
+
+        const summaryQuery = mockClickHouseQuery.mock.calls[2]![0].query as string;
+        expect(summaryQuery).toContain("ts.RootSpanType AS ts_RootSpanType");
+        const trace = result!.groups.flat()[0]!;
+        expect(trace.input).toEqual({ value: "[REDACTED] (visible to Admins)" });
+        expect(trace.output).toEqual({ value: "[REDACTED] (visible to Admins)" });
+      });
+
+      /** @scenario "A trace search without spans hides a tool-rooted trace's input and output" */
+      it("refuses a summary row that does not carry the root span type", async () => {
+        const { ts_RootSpanType: _dropped, ...withoutRootSpanType } = makeSummaryRow("trace-1");
+        mockClickHouseQuery
+          .mockResolvedValueOnce({ json: () => Promise.resolve([{ total: "1" }]) })
+          .mockResolvedValueOnce({ json: () => Promise.resolve([{ TraceId: "trace-1" }]) })
+          .mockResolvedValueOnce({ json: () => Promise.resolve([withoutRootSpanType]) });
+        const service = mappedLegacyRead({
+          resolveClickHouseClient: testResolveClickHouseClient,
+          traceCanonicalisation,
+        });
+
+        await expect(
+          service.listAllTracesForProject(baseInput, toolsHidden, { ownRead: OWN_READ }),
+        ).rejects.toThrow(/ts_RootSpanType/);
       });
     });
 

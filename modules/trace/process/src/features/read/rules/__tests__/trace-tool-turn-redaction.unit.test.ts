@@ -98,6 +98,19 @@ describe("given content that only looks like a tool turn", () => {
   });
 });
 
+describe("given prose that quotes a tool keyword", () => {
+  /** @scenario "Visible tool calls are left as captured" */
+  it.each([
+    'How do I handle "tool_use" blocks in my parser?',
+    'Set "call_id": to the id you got back.',
+    'The "function_call" field is deprecated.',
+  ])("keeps %s visible", (text) => {
+    const value = [{ role: "user", content: text }];
+
+    expect(hide(value)).toEqual(value);
+  });
+});
+
 describe("given a deeply nested captured value", () => {
   /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
   it("hides the depths instead of overflowing the stack", () => {
