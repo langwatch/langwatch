@@ -450,9 +450,8 @@ function groupTraces(traces: Trace[], groupBy?: string): Trace[][] {
     let key: string | null = null;
     if (groupBy === "user_id") key = trace.metadata.user_id ?? null;
     else if (groupBy === "thread_id") key = trace.metadata.thread_id ?? null;
-    // No grouping key: each trace is its own group.
     if (key) groups.set(key, [...(groups.get(key) ?? []), trace]);
-    else groups.set(trace.trace_id, [trace]);
+    else groups.set(trace.trace_id, [trace]); // No grouping key: each trace is its own group.
   }
   return Array.from(groups.values());
 }
