@@ -255,13 +255,29 @@ function parseSerialised(value: string): unknown {
 }
 
 /**
+ * Where the outermost bracket still open at `markerAt` starts, so a closed pair earlier in the
+ * text (a markdown link) does not count; `markerAt` itself when no bracket encloses it.
+ */
+function outermostOpenerBefore(value: string, markerAt: number): number {
+  let depth = 0;
+  let opener = markerAt;
+  for (let index = markerAt - 1; index >= 0; index--) {
+    const char = value[index];
+    if (char === "]" || char === "}") depth++;
+    else if ((char === "[" || char === "{") && depth > 0) depth--;
+    else if (char === "[" || char === "{") opener = index;
+  }
+
+  return opener;
+}
+
+/**
  * Text with a printed tool turn hidden from the start of the line where its structure opens to
  * the end: lines before it stay. The whole line goes, since a repr (`content='...'
  * tool_call_id='c1'`) can print the secret before the marker on the same line.
  */
 function hideFromPrintedTurn(value: string, markerAt: number, placeholder: string): string {
-  const opening = value.search(/[[{]/);
-  const structureAt = opening >= 0 && opening < markerAt ? opening : markerAt;
+  const structureAt = outermostOpenerBefore(value, markerAt);
   const lineStart = value.lastIndexOf("\n", structureAt) + 1;
 
   return lineStart === 0 ? placeholder : `${value.slice(0, lineStart)}${placeholder}`;

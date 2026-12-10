@@ -67,6 +67,7 @@ function harness() {
 
   return {
     caller: router.createCaller({ actor: { id: "reader-1" } }),
+    readFacetValues,
     readDiscover,
     readDiscoverForQuery,
     readFilteredFacets,
@@ -119,6 +120,21 @@ describe("given a facet drilldown", () => {
       await expect(
         caller.facetValues({ projectId: PROJECT_ID, timeRange: TIME_RANGE, facetKey: "status" }),
       ).resolves.toEqual({ values: [{ value: "error", count: 4 }], totalDistinct: 1 });
+    });
+
+    /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
+    it("hands the viewer's protections on, so withheld values stay withheld", async () => {
+      const { caller, readFacetValues } = harness();
+
+      await caller.facetValues({
+        projectId: PROJECT_ID,
+        timeRange: TIME_RANGE,
+        facetKey: "errorMessage",
+      });
+
+      expect(readFacetValues).toHaveBeenCalledWith(
+        expect.objectContaining({ facetKey: "errorMessage", protections: VIEWER_PROTECTIONS }),
+      );
     });
   });
 });

@@ -569,17 +569,30 @@ describe("given dave cannot see tool calls and a tool call failed", () => {
     });
   });
 
-  describe("when only a model call failed", () => {
+  describe("when the trace has no tool call and a model call failed", () => {
     /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
     it("keeps the error text", () => {
-      const ok = { ...toolCallSpan(), error: null } as Span;
       const failedLlm = {
         ...llmSpan(),
         error: { has_error: true, message: "upstream timeout", stacktrace: [] },
       } as Span;
-      const result = applyTraceProtections(failedTrace([ok, failedLlm]), toolsHidden);
+      const result = applyTraceProtections(failedTrace([failedLlm]), toolsHidden);
 
       expect(result.error?.message).toBe("upstream timeout");
+    });
+  });
+
+  describe("when the tool span recorded an exception without an error status", () => {
+    /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
+    it("still hides the trace's error text", () => {
+      const tool = {
+        ...toolCallSpan(),
+        error: null,
+        params: { ...toolCallSpan().params, exception: { message: "upstream timeout" } },
+      } as Span;
+      const result = applyTraceProtections(failedTrace([tool, llmSpan()]), toolsHidden);
+
+      expect(JSON.stringify(result.error)).not.toContain("upstream timeout");
     });
   });
 

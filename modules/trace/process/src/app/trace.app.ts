@@ -641,6 +641,9 @@ type TraceFacetValuesReadParams = {
   offset: number;
 };
 
+/** A facet read on behalf of a viewer, whose protections decide whether values are listed. */
+type TraceViewerFacetValuesReadParams = TraceFacetValuesReadParams & { protections?: Protections };
+
 export type TracesListReader = Readonly<{
   getList(params: TraceListReadParams): Promise<TraceListPage>;
   getFacets(params: {
@@ -2478,16 +2481,19 @@ export class TraceModule implements TraceApi, CollectorApp {
       from: startDate === undefined ? now - FACETS_DAY_MS : facetWindowBound(startDate),
       to: endDate === undefined ? now : facetWindowBound(endDate),
     };
-    if (field === undefined) {
-      return discoverResultSchema.parse(
-        await this.readDiscover({ authorization: input.authorization, timeRange }),
-      );
-    }
     const protections = await this.resolveApiKeyProtections({
       projectId: input.projectId,
       principal: input.principal,
       authorization: input.authorization,
     });
+    if (field === undefined) {
+      return discoverResultSchema.parse(
+        TraceFacetValuesService.withholdFacetTopValues({
+          result: await this.readDiscover({ authorization: input.authorization, timeRange }),
+          protections,
+        }),
+      );
+    }
     const facetKey = this.#dependencies.traces.list.resolveFacetKey({ field, protections });
     const result = await this.readFacetValues({
       authorization: input.authorization,
@@ -2514,7 +2520,16 @@ export class TraceModule implements TraceApi, CollectorApp {
     protections?: Protections;
   }): Promise<DiscoverResult> {
     if (input.query === null || input.query === undefined) {
-      return this.readDiscover({ authorization: input.authorization, timeRange: input.timeRange });
+      const discovered = await this.readDiscover({
+        authorization: input.authorization,
+        timeRange: input.timeRange,
+      });
+      return input.protections
+        ? TraceFacetValuesService.withholdFacetTopValues({
+            result: discovered,
+            protections: input.protections,
+          })
+        : discovered;
     }
     return this.readFilteredFacets({
       projectId: input.projectId,
@@ -3406,7 +3421,10 @@ export class TraceModule implements TraceApi, CollectorApp {
       ]),
     });
 
-    return { facets, pending: false };
+    const result = { facets, pending: false };
+    return input.protections
+      ? TraceFacetValuesService.withholdFacetTopValues({ result, protections: input.protections })
+      : result;
   }
 
   /** How many traces have arrived since the grid last painted. */
@@ -3424,8 +3442,17 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.list.getDiscover(params);
   }
 
-  /** One facet's values, paged. */
-  readFacetValues(params: TraceFacetValuesReadParams): Promise<FacetValuesResult> {
+  /** One facet's values, paged; none for a facet the viewer's protections withhold. */
+  readFacetValues({
+    protections,
+    ...params
+  }: TraceViewerFacetValuesReadParams): Promise<FacetValuesResult> {
+    if (
+      protections &&
+      TraceFacetValuesService.withholdsFacetValues({ facetKey: params.facetKey, protections })
+    ) {
+      return Promise.resolve({ values: [], totalDistinct: 0 });
+    }
     return this.#dependencies.traces.list.getFacetValues(params);
   }
 

@@ -887,8 +887,10 @@ readDiscover(params: { authorization: Authorization; timeRange: { from: number; 
 
 #### `readFacetValues`
 
+With `protections`, a facet the viewer may not list answers no values.
+
 ```typescript
-readFacetValues(params: { authorization: Authorization; timeRange: { from: number; to: number }; facetKey: string; prefix?: string; limit: number; offset: number; }): Promise<FacetValuesResult>;
+readFacetValues(params: { authorization: Authorization; timeRange: { from: number; to: number }; facetKey: string; prefix?: string; limit: number; offset: number; protections?: Protections; }): Promise<FacetValuesResult>;
 ```
 
 #### `aiQuery`

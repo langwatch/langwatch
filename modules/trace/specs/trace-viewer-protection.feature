@@ -234,7 +234,8 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see tool calls
     When "dave" opens a trace whose tool call failed
     Then the tool span's error message, stacktrace and exception attributes read the placeholder
-    And the trace's error text reads the placeholder unless no tool call failed
+    And the trace's error text reads the placeholder unless the trace has no tool call
+    And the error-message facet lists no values for "dave"
     And that the span and the trace failed is still shown
 
   @unit

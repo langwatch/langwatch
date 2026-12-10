@@ -24,6 +24,7 @@ import {
   createAttributeRedactor,
   hiddenCategoryAudience,
   hiddenContentCategoryRules,
+  TOOL_ERROR_KEYS,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   facetValuesCacheKey,
@@ -55,17 +56,19 @@ function canReadCapturedContent(protections: Protections): boolean {
 
 /**
  * The content keys a hidden tools category withholds from facet values: its own keys, and the
- * input and output keys, which on a tool-call span hold the call's arguments and result.
+ * input, output and error-text keys, which on a tool-call span carry its arguments and result.
  */
 function toolSpanContentRules(protections: Protections): { pattern: string; visibleTo: string }[] {
   const tools = hiddenCategoryAudience({ protections, category: "tools" });
   if (!tools.hidden) return [];
 
-  return [...CONTENT_KEY_CATALOG.input, ...CONTENT_KEY_CATALOG.output].map((pattern) => ({
-    pattern,
-    visibleTo: tools.visibleTo,
-  }));
+  return [...CONTENT_KEY_CATALOG.input, ...CONTENT_KEY_CATALOG.output, ...TOOL_ERROR_KEYS].map(
+    (pattern) => ({ pattern, visibleTo: tools.visibleTo }),
+  );
 }
+
+/** Registry facets whose values are captured text a hidden tools category can be quoting. */
+const TOOL_TEXT_FACET_KEYS: ReadonlySet<string> = new Set(["errorMessage"]);
 
 /** Whether the redactor leaves one probe key untouched for this viewer. */
 function mayReadAttributeValues({
@@ -172,7 +175,12 @@ export class TraceFacetValuesService {
       );
     }
 
-    if (drillableKeys.includes(normalized)) return normalized;
+    if (drillableKeys.includes(normalized)) {
+      if (TraceFacetValuesService.withholdsFacetValues({ facetKey: normalized, protections })) {
+        throw new TraceAttributeValuesWithheldError(trimmed);
+      }
+      return normalized;
+    }
 
     throw unknownFacetError(
       trimmed,
@@ -185,6 +193,47 @@ export class TraceFacetValuesService {
 
   private drillableKeys(): string[] {
     return this.facets.registry.filter((d) => d.kind !== "range").map((d) => d.key);
+  }
+
+  /**
+   * Whether this viewer may not list a facet's values: an attribute the redactor hides, or a
+   * registry facet of captured text (the trace error, copied from a span that may be a tool call).
+   */
+  static withholdsFacetValues({
+    facetKey,
+    protections,
+  }: {
+    facetKey: string;
+    protections: Protections;
+  }): boolean {
+    const prefix = STORE_ATTRIBUTE_PREFIXES.find((candidate) => facetKey.startsWith(candidate));
+    if (prefix !== undefined) {
+      return !mayReadAttributeValues({ key: facetKey.slice(prefix.length), protections });
+    }
+    const toolsHidden = hiddenCategoryAudience({ protections, category: "tools" }).hidden;
+
+    return toolsHidden && TOOL_TEXT_FACET_KEYS.has(facetKey);
+  }
+
+  /** A sidebar payload with the top values of facets this viewer may not list emptied. */
+  static withholdFacetTopValues<R extends { facets: readonly { key: string }[] }>({
+    result,
+    protections,
+  }: {
+    result: R;
+    protections: Protections;
+  }): R {
+    const withheld = result.facets.filter((facet) =>
+      TraceFacetValuesService.withholdsFacetValues({ facetKey: facet.key, protections }),
+    );
+    if (withheld.length === 0) return result;
+
+    return {
+      ...result,
+      facets: result.facets.map((facet) =>
+        withheld.includes(facet) && "topValues" in facet ? { ...facet, topValues: [] } : facet,
+      ),
+    };
   }
 
   /** Whether a resolved facet key names an arbitrary attribute rather than a registry dimension. */

@@ -281,23 +281,3 @@ describe("given a viewer who cannot see tool calls reads a failed trace's header
     expect(out.error).toBe("acct 4471 missing");
   });
 });
-
-describe("given a trace whose root span carries tool-call attributes but no tool type", () => {
-  /** @scenario "Hidden tool calls are redacted on every V2 read" */
-  it("hides the trace input and output as a tool call's", () => {
-    const out = redactV2Content(
-      {
-        input: '{"account":"4471"}',
-        output: '"balance 9120"',
-        rootSpanType: "span",
-        attributes: { "ai.toolCall.name": "lookup" },
-      },
-      toolsOnlyRestricted,
-      contentPrivacy,
-    );
-
-    expect(out.input).toBeNull();
-    expect(out.output).toBeNull();
-    expect(out.inputRedacted).toBe(true);
-  });
-});

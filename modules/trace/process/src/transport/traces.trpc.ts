@@ -457,10 +457,15 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
 
     .procedure("facetValues")
     .withPermission("traces:view")
-    .handle(async ({ app, input, authorization }) =>
+    .handle(async ({ app, input, actor, authorization }) =>
       facetValuesResultSchema.parse(
         await app.readFacetValues({
           authorization,
+          protections: await app.resolveViewerProtections({
+            projectId: input.projectId,
+            userId: actor.id,
+            authorization,
+          }),
           timeRange: input.timeRange,
           facetKey: input.facetKey,
           prefix: input.prefix,

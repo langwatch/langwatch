@@ -252,6 +252,15 @@ describe("given text that leads into a printed tool turn", () => {
     expect(hidden).toContain("You are a helpful agent.");
   });
 
+  /** @scenario "A tool turn printed inside text is hidden from the line where it opens" */
+  it("keeps an earlier line holding a closed bracket, such as a link", () => {
+    const text = `See [the docs](https://example.com) first.\nThen: {"role": "tool", "content": "${SECRET}"}`;
+    const hidden = hide(text) as string;
+
+    expect(hidden).not.toContain(SECRET);
+    expect(hidden).toContain("See [the docs](https://example.com) first.");
+  });
+
   /** @scenario "A tool result quoted in a later model call is hidden" */
   it.each([
     [': a note quoting "tool_use" and "call_id" in passing'],

@@ -48,6 +48,8 @@ describe("given a viewer who cannot see tool calls", () => {
       "span.attribute.gen_ai.tool.call.result",
       "span.attribute.langwatch.input",
       "span.attribute.langwatch.output",
+      "span.attribute.exception.message",
+      "errorMessage",
     ])("withholds %s", (field) => {
       expect(resolves(field, hidden)).toBe(false);
     });
@@ -64,6 +66,80 @@ describe("given a viewer who can see tool calls", () => {
     /** @scenario "Facet values of tool-call content are withheld" */
     it("offers them", () => {
       expect(resolves("span.attribute.gen_ai.tool.call.arguments", visible)).toBe(true);
+    });
+
+    /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
+    it("offers the error messages", () => {
+      expect(resolves("errorMessage", visible)).toBe(true);
+    });
+  });
+});
+
+describe("given the sidebar's facet payload", () => {
+  const payload = {
+    facets: [
+      {
+        key: "errorMessage",
+        kind: "categorical" as const,
+        label: "Error message",
+        group: "trace" as const,
+        topValues: [{ value: "acct 4471 missing", count: 1 }],
+        totalDistinct: 1,
+      },
+      {
+        key: "status",
+        kind: "categorical" as const,
+        label: "Status",
+        group: "trace" as const,
+        topValues: [{ value: "error", count: 1 }],
+        totalDistinct: 1,
+      },
+    ],
+    pending: false,
+  };
+
+  describe("when a viewer who cannot see tool calls reads it", () => {
+    /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
+    it("lists no error messages and keeps the other facets' values", () => {
+      const out = TraceFacetValuesService.withholdFacetTopValues({
+        result: payload,
+        protections: protectionsFor(hidden),
+      });
+
+      expect(out.facets.map((facet) => facet.topValues)).toEqual([
+        [],
+        [{ value: "error", count: 1 }],
+      ]);
+    });
+  });
+
+  describe("when a viewer who can see tool calls reads it", () => {
+    /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
+    it("returns it unchanged", () => {
+      expect(
+        TraceFacetValuesService.withholdFacetTopValues({
+          result: payload,
+          protections: protectionsFor(visible),
+        }),
+      ).toBe(payload);
+    });
+  });
+
+  describe("when one facet's values are paged", () => {
+    /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
+    it("withholds the error messages from a viewer who cannot see tool calls", () => {
+      expect(
+        TraceFacetValuesService.withholdsFacetValues({
+          facetKey: "errorMessage",
+          protections: protectionsFor(hidden),
+        }),
+      ).toBe(true);
+      expect(
+        TraceFacetValuesService.withholdsFacetValues({
+          facetKey: "status",
+          protections: protectionsFor(hidden),
+        }),
+      ).toBe(false);
     });
   });
 });

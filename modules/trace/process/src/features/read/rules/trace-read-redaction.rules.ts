@@ -21,6 +21,7 @@ import {
   hiddenCategoryAudience,
   hiddenContentCategoryRules,
   redactedPlaceholder,
+  TOOL_ERROR_KEYS,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
 import { hideToolTurns } from "./trace-tool-turn-redaction.rules.ts";
 import { redactSpanContent, redactTraceContent } from "./trace-visibility-teaser.rules.ts";
@@ -368,9 +369,6 @@ function protectSpanIo({
   return { ...io, value } as LegacySpanInputOutput;
 }
 
-/** A span's recorded error text: on a tool call it can repeat the call's arguments or result. */
-const TOOL_ERROR_KEYS = ["exception.message", "exception.stacktrace", "error.message"];
-
 /**
  * On a tool-call span hidden by the tools category, the input, output and error-text keys too:
  * there they carry the call's arguments and result. Name, timings, status and model stay visible.
@@ -669,7 +667,7 @@ function protectedContent({
 
 /**
  * The trace's error: it is copied from the first span that failed, so while the tools category
- * is hidden its text goes unless the spans show no tool call failed. Without spans, fail closed.
+ * is hidden its text goes unless the trace has no tool call. Without spans, fail closed.
  */
 function protectedTraceError(
   trace: Trace,
@@ -679,8 +677,9 @@ function protectedTraceError(
   if (!trace.error) return trace.error;
   const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
   const spans = trace.spans ?? [];
-  const mayComeFromToolCall =
-    spans.length === 0 || spans.some((span) => span.error && isToolCallSpan(span));
+  // A tool span can record an exception without an error status, and a capped read can miss
+  // spans, so any tool call on the trace counts.
+  const mayComeFromToolCall = spans.length === 0 || spans.some(isToolCallSpan);
   if (toolsAudience.hidden && mayComeFromToolCall) {
     return {
       ...trace.error,

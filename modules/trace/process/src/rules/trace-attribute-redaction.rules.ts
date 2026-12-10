@@ -144,6 +144,13 @@ export function hiddenContentCategoryRules({
   });
 }
 
+/** A span's recorded error text: on a tool call it can repeat the call's arguments or result. */
+export const TOOL_ERROR_KEYS: readonly string[] = [
+  "exception.message",
+  "exception.stacktrace",
+  "error.message",
+];
+
 /**
  * Whether a category is hidden from this viewer and, if so, who may read it for the placeholder.
  * No restrict label means the content is hidden by membership (or a fail-closed policy read),

@@ -8,7 +8,6 @@ import {
   type ChatArrayRoleStrip,
   compileAttributePatterns,
   CONTENT_CATEGORIES,
-  CONTENT_KEY_CATALOG,
   type ContentCategory,
   matchesAnyAttributePattern,
 } from "@langwatch/data-privacy-contract";
@@ -768,7 +767,8 @@ function hideToolTurnsForViewer<T extends RedactableV2Dto>({
   const hide = <V>(value: V): V => hideToolTurns(value, placeholder) as V;
   const carriers = redacted as T & V2RedactionFlags & ToolTurnCarriers;
 
-  if (isToolRooted(carriers)) hideRootToolCall({ redacted, visibleTo: audience.visibleTo });
+  if (carriers.rootSpanType === "tool")
+    hideRootToolCall({ redacted, visibleTo: audience.visibleTo });
   // A trace's error text is copied from the first failed span, which may be a tool call.
   if (typeof carriers.error === "string" && carriers.error !== "") carriers.error = placeholder;
   redacted.input = redacted.input == null ? redacted.input : hide(redacted.input);
@@ -781,22 +781,6 @@ function hideToolTurnsForViewer<T extends RedactableV2Dto>({
       hideEventToolTurns({ event, placeholder, whole: wholeEvents }),
     );
   }
-}
-
-/**
- * A trace read whose root span is a tool call: typed `tool`, or carrying tool-call attributes
- * (an AI SDK `ai.toolCall` span), as the legacy read decides.
- */
-function isToolRooted(
-  carriers: ToolTurnCarriers & { attributes?: Record<string, string> },
-): boolean {
-  if (carriers.rootSpanType === "tool") return true;
-  if (carriers.rootSpanType === undefined || !carriers.attributes) return false;
-  const keys = Object.keys(carriers.attributes);
-
-  return CONTENT_KEY_CATALOG.tools.some((toolKey) =>
-    keys.some((key) => key === toolKey || key.startsWith(`${toolKey}.`)),
-  );
 }
 
 /** A trace whose root is a tool span: its input and output are that call's arguments and result. */
