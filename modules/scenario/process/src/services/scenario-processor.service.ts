@@ -326,8 +326,11 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
     }
 
     let prefetch: ScenarioExecutionPrefetchResult;
+    let batchStopped: boolean;
     try {
       prefetch = await preparation.result;
+      // Inside the try: a stop mark that cannot be read fails the run, never leaks its child.
+      batchStopped = await this.cancelled.wasBatchStopped(jobData);
     } catch (error) {
       await this.releaseChild({ childSession, scenarioRunId: jobData.scenarioRunId });
 
@@ -341,7 +344,7 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
       return null;
     }
 
-    if (await this.cancelled.wasBatchStopped(jobData)) {
+    if (batchStopped) {
       await this.releaseChild({ childSession, scenarioRunId: jobData.scenarioRunId });
       await this.cancelled.close(jobData, BATCH_STOPPED_RUN_ERROR);
 

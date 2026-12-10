@@ -581,6 +581,42 @@ describe("ScenarioProcessorService", () => {
     });
   });
 
+  describe("given the stop mark cannot be read once the child has started", () => {
+    /** @scenario "A run of a stopped batch that no cancel reached is never started" */
+    it("stops the child and fails the run instead of leaving the child running", async () => {
+      const isStopped = vi
+        .fn<ScenarioBatchStopReader["isStopped"]>()
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(false)
+        .mockRejectedValue(new Error("redis unavailable"));
+      const fixture = processorFixture({ isStopped });
+      const session = new TestChildSession();
+      const start = vi.fn().mockReturnValue(session);
+      fixture.childProcesses.start = start;
+      fixture.execution.prepare = vi.fn().mockReturnValue({
+        childEnvironment: Promise.resolve({
+          labels: [],
+          telemetry: { endpoint: "https://app.langwatch.ai", apiKey: "project-key" },
+        }),
+        result: Promise.resolve(successfulPrefetch("unreadable")),
+      });
+
+      await expect(fixture.processor.execute(job("unreadable"))).rejects.toThrow(
+        "redis unavailable",
+      );
+
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(session.abort).toHaveBeenCalledTimes(1);
+      expect(session.execute).not.toHaveBeenCalled();
+      expect(fixture.finishUnsuccessfulRun).toHaveBeenCalledWith(
+        expect.objectContaining({ scenarioRunId: "unreadable", error: "redis unavailable" }),
+      );
+      expect(fixture.finishUnsuccessfulRun).not.toHaveBeenCalledWith(
+        expect.objectContaining({ cancelled: true }),
+      );
+    });
+  });
+
   /** @scenario "Worker skips execution if cancel was already requested" */
   it("writes a cancelled terminal result when the pool skips a job", async () => {
     const fixture = processorFixture();
