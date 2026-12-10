@@ -90,7 +90,9 @@ export class MemoryGatewayCacheRuleRepository extends GatewayCacheRuleRepository
   }
 
   async create(input: CreateGatewayCacheRuleInput): Promise<GatewayCacheRuleResource> {
-    const now = nowInstant();
+    // Truncate to milliseconds to match the real TIMESTAMP(3) column precision;
+    // sub-ms instants would sort after a Date-derived paging cursor and repeat a row.
+    const now = nowInstant().round({ smallestUnit: "millisecond", roundingMode: "trunc" });
     const row: CacheRuleRow = {
       id: this.store.newId("gatewaycacherule"),
       organizationId: input.organizationId,
