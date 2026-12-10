@@ -15,9 +15,10 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 const logWarn = vi.hoisted(() => vi.fn());
+const logDebug = vi.hoisted(() => vi.fn());
 vi.mock("@langwatch/observability", async (importOriginal) => ({
   ...(await importOriginal<typeof observability>()),
-  createLogger: () => ({ info: vi.fn(), warn: logWarn, error: vi.fn(), debug: vi.fn() }),
+  createLogger: () => ({ info: vi.fn(), warn: logWarn, error: vi.fn(), debug: logDebug }),
 }));
 
 import { createGradeRunHandler, gradeRunIntentSchema } from "../scenario-evaluations.intent.ts";
@@ -356,6 +357,29 @@ describe("grading a finished run", () => {
       ]);
       expect(logWarn).toHaveBeenCalledOnce();
       expect(logWarn).toHaveBeenCalledWith(
+        { tenantId: projectId, scenarioRunId: "run-1", reason: "no reporter recorded" },
+        expect.any(String),
+      );
+    });
+
+    /** @scenario "Grading a run whose reporter is not known reads its traces as the public" */
+    it("logs a retry's fallback at debug, not warn", async () => {
+      logWarn.mockClear();
+      logDebug.mockClear();
+      const pinned = {
+        suiteId: "suite-1",
+        planId: "plan-1",
+        attachments: [conversationAttachment],
+      };
+      const { deps } = gradingDeps({
+        attachments: [],
+        priorEvents: [finishedEvent({ evaluators: pinned })],
+      });
+
+      await createGradeRunHandler(deps)(intent, attempt(2));
+
+      expect(logWarn).not.toHaveBeenCalled();
+      expect(logDebug).toHaveBeenCalledWith(
         { tenantId: projectId, scenarioRunId: "run-1", reason: "no reporter recorded" },
         expect.any(String),
       );

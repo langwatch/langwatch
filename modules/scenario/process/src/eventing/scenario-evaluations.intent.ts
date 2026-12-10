@@ -60,7 +60,10 @@ export function createGradeRunHandler(deps: ScenarioGradingDeps): IntentExecutor
     if (evaluators.attachments.length === 0) return;
     const reader = gradingReaderOf(events);
     if (reader.kind === "public") {
-      logger.warn(
+      // Attempts count from 1; retries re-read the same events, so warn once per run.
+      const log = context.attempt <= 1 ? logger.warn : logger.debug;
+      log.call(
+        logger,
         { tenantId, scenarioRunId, reason: reader.reason },
         "Scenario run graded as the public: its reporter could not be settled",
       );
