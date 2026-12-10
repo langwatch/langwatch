@@ -252,11 +252,6 @@ export const LWQL_TRACES_CATALOGUE = defineTableCatalogue({
     _retention_days: "omit",
     _size_bytes: "omit",
     EarliestSpanStartMs: "omit",
-    ToolNames: "inherit",
-    ConversationEnded: "inherit",
-    Evaluations: { access: { allOf: ["evaluations:view"] } },
-    // The summary fold's read-back state: when each slug's result was judged, not a trace fact.
-    EvaluationsOccurredAt: "omit",
   },
 });
 

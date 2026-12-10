@@ -117,8 +117,6 @@ const recordEvaluationOutcomeCommandDataSchemaDefinition = z.object({
   label: z.string().max(EVALUATION_OUTCOME_TEXT_MAX_LENGTH).nullable(),
   evaluationOccurredAt: z.number().int().nonnegative().max(EVALUATION_OUTCOME_OCCURRED_AT_MAX_MS),
   sourceEventId: z.string().min(1),
-  /** The online evaluation's slug, set only on a result it judged outside an audit. */
-  onlineEvaluationSlug: z.string().min(1).max(EVALUATION_OUTCOME_TEXT_MAX_LENGTH).nullish(),
 });
 export interface RecordEvaluationOutcomeCommandDataSchema extends Named<
   typeof recordEvaluationOutcomeCommandDataSchemaDefinition

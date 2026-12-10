@@ -1,4 +1,4 @@
-import { AuthorizedClickHouse, ClickHouseColumns } from "@langwatch/clickhouse-client";
+import { AuthorizedClickHouse } from "@langwatch/clickhouse-client";
 import {
   idIndexedClientDouble,
   type ScriptedStatements,
@@ -26,7 +26,6 @@ import {
 import { TraceSummaryFoldProjection } from "../../../eventing/trace-summary.projection.ts";
 import { TraceCanonicalisationService } from "../../../features/derivation/services/trace-canonicalisation.service.ts";
 import { TRACE_ID_INDEXES } from "../clickhouse.trace-id-indexes.database.ts";
-import type { TraceClickHouseWriteClient } from "../clickhouse.trace-member-client.repository.ts";
 import { TraceSummaryClickHouseRepository } from "../trace-summary.repository.ts";
 
 const authorization = ownProof({ projectId: "tenant-1" });
@@ -80,10 +79,7 @@ const heavyRow = {
   TraceName: "",
 };
 
-function makeRepo(
-  responder: (sql: string) => unknown[],
-  resolveClient: () => Promise<TraceClickHouseWriteClient> = async () => clickHouseClientDouble(),
-) {
+function makeRepo(responder: (sql: string) => unknown[]) {
   const queries: string[] = [];
   const parameters: Record<string, unknown>[] = [];
   const resolvedFor: (string | undefined)[] = [];
@@ -105,7 +101,7 @@ function makeRepo(
   });
   return {
     repo: TraceSummaryClickHouseRepository.create({
-      resolveClient,
+      resolveClient: async () => clickHouseClientDouble(),
       clickhouse: new AuthorizedClickHouse({
         resolveClient: async (tenantId?: string) => {
           resolvedFor.push(tenantId);
@@ -468,107 +464,6 @@ describe("given the trace-summary id layout (#9575)", () => {
       expect(state.idLayout).toBe("v2");
       expect(record.IdLayout).toBe("v2");
       expect(parse(record.ProjectionId).layout).toBe("v2");
-    });
-  });
-});
-
-describe("given the online evaluation columns on a trace summary", () => {
-  function roundTrip(stored: (written: Record<string, unknown>) => Record<string, unknown>) {
-    const insert = vi.fn().mockResolvedValue(undefined);
-    const writer = TraceSummaryClickHouseRepository.create({
-      resolveClient: async () => clickHouseClientDouble({ insert }),
-      clickhouse: new AuthorizedClickHouse({
-        resolveClient: async () => clickHouseQueryClientDouble(),
-      }),
-    });
-    const written = () => insert.mock.calls[0]?.[0]?.values[0] as Record<string, unknown>;
-    const readBack = async () => {
-      const { repo } = makeRepo((sql) => (isResolve(sql) ? [] : [stored(written())]));
-      return repo.findByTraceId({
-        authorization,
-        traceId: "t1",
-        window: { fromMs: 0, toMs: 2_000_000_000_000 },
-      });
-    };
-    return { writer, written, readBack };
-  }
-
-  const columns = {
-    toolNames: ["get_order", "issue_refund"],
-    conversationEnded: true,
-    evaluations: { "task-resolved": { value: "unresolved", occurredAt: 1_760_000_000_500 } },
-  };
-
-  describe("when it is written and read back", () => {
-    /** @scenario "The trace summary keeps the columns across a read-back" */
-    it("folds the same columns back, with the time each result was judged", async () => {
-      const { writer, written, readBack } = roundTrip((record) => ({
-        ...heavyRow,
-        ToolNames: record.ToolNames,
-        ConversationEnded: record.ConversationEnded,
-        Evaluations: record.Evaluations,
-        EvaluationsOccurredAt: Object.fromEntries(
-          Object.entries(record.EvaluationsOccurredAt as Record<string, number>).map(
-            ([slug, at]) => [slug, String(at)],
-          ),
-        ),
-      }));
-      const state = createFoldState({ traceId: "t1", attributes: {}, ...columns });
-
-      await writer.upsert({ ...state, occurredAt: 1_760_000_000_000 }, "tenant-1", 30);
-      const record = written();
-      const stored = await readBack();
-
-      expect(record.Evaluations).toEqual({ "task-resolved": "unresolved" });
-      expect(stored?.toolNames).toEqual(columns.toolNames);
-      expect(stored?.conversationEnded).toBe(true);
-      expect(stored?.evaluations).toEqual(columns.evaluations);
-    });
-  });
-
-  describe("when the ClickHouse target has no online evaluation columns yet", () => {
-    /** @scenario "A ClickHouse target the migration has not reached yet still reads summaries" */
-    it("reads no tool names, an open conversation and no evaluations", async () => {
-      const behind = ClickHouseColumns.over({
-        read: async () => [{ table: "trace_summaries", name: "TraceId" }],
-      });
-      const client: TraceClickHouseWriteClient = {
-        query: () => Promise.reject(new Error("the summary read goes through the proof reader")),
-        insert: () => Promise.reject(new Error("a read writes nothing")),
-        select: (input) => behind.select(input),
-      };
-      const missing = ["ToolNames", "ConversationEnded", "Evaluations", "EvaluationsOccurredAt"];
-      const { repo, queries } = makeRepo(
-        (sql) =>
-          isResolve(sql)
-            ? []
-            : [
-                {
-                  ...heavyRow,
-                  ToolNames: [],
-                  ConversationEnded: false,
-                  Evaluations: {},
-                  EvaluationsOccurredAt: {},
-                },
-              ],
-        async () => client,
-      );
-
-      const stored = await repo.findByTraceId({
-        authorization,
-        traceId: "t1",
-        window: { fromMs: 0, toMs: 2_000_000_000_000 },
-      });
-
-      const heavy = queries.find((sql) => sql.includes("ComputedInput")) ?? "";
-      for (const column of missing) expect(heavy).not.toContain(`t.\`${column}\``);
-      expect(heavy).toContain("CAST([] AS Array(String)) AS `ToolNames`");
-      expect(heavy).toContain("false AS `ConversationEnded`");
-      expect(heavy).toContain("CAST(map() AS Map(String, String)) AS `Evaluations`");
-      expect(heavy).toContain("CAST(map() AS Map(String, UInt64)) AS `EvaluationsOccurredAt`");
-      expect(stored?.toolNames).toBeUndefined();
-      expect(stored?.conversationEnded).toBeUndefined();
-      expect(stored?.evaluations).toBeUndefined();
     });
   });
 });

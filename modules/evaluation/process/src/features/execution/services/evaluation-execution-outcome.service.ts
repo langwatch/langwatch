@@ -182,7 +182,6 @@ export class EvaluationExecutionOutcomeService {
       inputs: result.inputs ?? null,
       costId,
       evaluatorVersion: prepared.evaluatorVersion,
-      evaluatorSlug: prepared.monitor.slug,
       ...(columns ? { columns } : {}),
     };
 

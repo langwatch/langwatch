@@ -590,32 +590,6 @@
               "available": true
             },
             {
-              "name": "ToolNames",
-              "type": "Array(LowCardinality(String))",
-              "description": "The distinct tools the trace called, sorted: each tool span's gen_ai.tool.name, else its span name. Filter with has(ToolNames, 'name'). Empty on traces folded before this was recorded.",
-              "unit": null,
-              "gates": [],
-              "available": true
-            },
-            {
-              "name": "ConversationEnded",
-              "type": "Bool",
-              "description": "Whether a span of the trace set the reserved langwatch.conversation.ended attribute to true. false on traces folded before this was recorded.",
-              "unit": null,
-              "gates": [],
-              "available": true
-            },
-            {
-              "name": "Evaluations",
-              "type": "Map(String, String)",
-              "description": "Each online evaluation's latest judged result on the trace, by the online evaluation's slug: its label, else pass or fail. Read as Evaluations['slug'] = 'label'. Audit runs, errored and skipped runs, and SDK-reported evaluations are left out.",
-              "unit": null,
-              "gates": [
-                "evaluations:view"
-              ],
-              "available": true
-            },
-            {
               "name": "Attributes",
               "type": "Map(String, String)",
               "description": "Trace-level attributes, with every captured-content key removed.",
@@ -1725,32 +1699,6 @@
               "unit": null,
               "gates": [],
               "available": true
-            },
-            {
-              "name": "ToolNames",
-              "type": "Array(LowCardinality(String))",
-              "description": "The distinct tools the trace called, sorted: each tool span's gen_ai.tool.name, else its span name. Filter with has(ToolNames, 'name'). Empty on traces folded before this was recorded.",
-              "unit": null,
-              "gates": [],
-              "available": true
-            },
-            {
-              "name": "ConversationEnded",
-              "type": "Bool",
-              "description": "Whether a span of the trace set the reserved langwatch.conversation.ended attribute to true. false on traces folded before this was recorded.",
-              "unit": null,
-              "gates": [],
-              "available": true
-            },
-            {
-              "name": "Evaluations",
-              "type": "Map(String, String)",
-              "description": "Each online evaluation's latest judged result on the trace, by the online evaluation's slug: its label, else pass or fail. Read as Evaluations['slug'] = 'label'. Audit runs, errored and skipped runs, and SDK-reported evaluations are left out.",
-              "unit": null,
-              "gates": [
-                "evaluations:view"
-              ],
-              "available": true
             }
           ],
           "exampleSql": "SELECT TraceId, OccurredAt, UpdatedAt\nFROM trace_metrics\nWHERE OccurredAt >= subtractDays(now(), 7)\nORDER BY OccurredAt DESC\nLIMIT 100"
@@ -2620,9 +2568,7 @@
               "type": "Int64",
               "description": "Live evaluations in the row. Sum it to count evaluations; a row never holds zero.",
               "unit": null,
-              "gates": [
-                "evaluations:view"
-              ],
+              "gates": [],
               "available": true
             }
           ],

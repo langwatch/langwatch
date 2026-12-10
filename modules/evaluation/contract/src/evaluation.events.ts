@@ -148,8 +148,6 @@ const evaluationReportedEventDataSchemaDefinition = z.object({
   evaluatorId: z.string(),
   evaluatorType: z.string(),
   evaluatorName: z.string().optional(),
-  /** The slug of the online evaluation that judged the run; none when an SDK reported it. */
-  evaluatorSlug: z.string().nullish(),
   traceId: z.string().optional(),
   isGuardrail: z.boolean().optional(),
   status: z.enum(["processed", "error", "skipped"]),

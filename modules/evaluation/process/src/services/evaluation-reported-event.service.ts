@@ -24,8 +24,6 @@ export type EvaluationReportedResult = {
   costId?: string | null;
   /** The evaluator version that judged the run, when the run resolved one. */
   evaluatorVersion?: number | null;
-  /** The slug of the online evaluation (monitor) that judged the run. */
-  evaluatorSlug?: string;
   /** The result columns the run recorded; absent while the project does not record them. */
   columns?: EvaluationResultColumns;
 };
@@ -64,7 +62,6 @@ export class EvaluationReportedEventService {
       evaluatorId: data.evaluatorId,
       evaluatorType: data.evaluatorType,
       evaluatorName: data.evaluatorName,
-      evaluatorSlug: result.evaluatorSlug ?? null,
       traceId: data.traceId,
       isGuardrail: data.isGuardrail,
       status: result.status,

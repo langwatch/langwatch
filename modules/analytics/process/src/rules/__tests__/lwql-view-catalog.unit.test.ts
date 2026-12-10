@@ -11,10 +11,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { GATED_DATASET } from "../../langwatch-ql/__tests__/gatedDatasetFixture.ts";
-import {
-  catalogueWithout,
-  EVERY_CATALOGUE_PERMISSION,
-} from "../../services/__tests__/lwql-catalogue-access.fixture.ts";
+import { EVERY_CATALOGUE_PERMISSION } from "../../services/__tests__/lwql-catalogue-access.fixture.ts";
 import {
   LangWatchQLCatalogShapesService,
   LWQL_COLUMN_UNITS,
@@ -25,7 +22,6 @@ import {
   gateForContentCategory,
   isContentAttributeKey,
 } from "../lwql-content-gating.rules.ts";
-import { heldLwqlGates } from "../lwql-gate.rules.ts";
 import {
   LWQL_CATALOG,
   LWQL_VIEW_CATALOG,
@@ -761,14 +757,10 @@ describe("given the LangWatchQL view catalog when a caller's permissions are tur
       protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
       views: LWQL_VIEW_CATALOG,
     });
-    // A column gated only by catalogue permissions (traces.Evaluations) is held by this caller.
-    const held = heldLwqlGates({ catalogue: EVERY_CATALOGUE_PERMISSION });
     const everyGatedColumn = [
       ...new Set(
         LWQL_VIEW_CATALOG.flatMap((view) =>
-          view.columns
-            .filter((column) => column.gates.some((gate) => !held.has(gate)))
-            .map((column) => column.name),
+          view.columns.filter((column) => column.gates.length > 0).map((column) => column.name),
         ),
       ),
     ].toSorted();
@@ -972,38 +964,5 @@ describe("given the LangWatchQL view catalog when a dataset is gated as a whole"
 
   it("withholds none of them from a caller holding the dataset's permission", () => {
     expect(catalogShapes.gatedColumns({ protections: holding(true, true), views })).toEqual([]);
-  });
-});
-
-describe("given the trace views online evaluations filter on", () => {
-  const TRACE_VIEWS = ["traces", "trace_metrics"] as const;
-
-  /** @scenario "Evaluations needs evaluations:view on every view that exposes it" */
-  it("exposes ToolNames, ConversationEnded and Evaluations on both", () => {
-    for (const name of TRACE_VIEWS) {
-      const columns = pickLwqlViewByName(name)?.columns.map((column) => column.name);
-      expect(columns, name).toEqual(
-        expect.arrayContaining(["ToolNames", "ConversationEnded", "Evaluations"]),
-      );
-    }
-  });
-
-  /** @scenario "Evaluations needs evaluations:view on every view that exposes it" */
-  it("withholds Evaluations, and only it, from a caller without evaluations:view", () => {
-    const withheld = catalogShapes.gatedColumns({
-      protections: { catalogue: catalogueWithout("evaluations:view") },
-      views: LWQL_VIEW_CATALOG.filter((view) =>
-        (TRACE_VIEWS as readonly string[]).includes(view.name),
-      ),
-    });
-    const held = catalogShapes.gatedColumns({
-      protections: { catalogue: EVERY_CATALOGUE_PERMISSION, canSeeCosts: true },
-      views: LWQL_VIEW_CATALOG,
-    });
-
-    expect(withheld).toContain("Evaluations");
-    expect(withheld).not.toContain("ToolNames");
-    expect(withheld).not.toContain("ConversationEnded");
-    expect(held).not.toContain("Evaluations");
   });
 });

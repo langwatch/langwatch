@@ -6,7 +6,6 @@ import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ownProof } from "../../../__tests__/support/authorization-proofs.fixture.ts";
-import { createFoldState } from "../../../eventing/__tests__/trace-subscriber.fixtures.ts";
 import { TraceSummaryClickHouseRepository } from "../trace-summary.repository.ts";
 import { authorizedClickHouseFor } from "./support/authorized-clickhouse.support.ts";
 import {
@@ -165,54 +164,5 @@ describe.skipIf(!clickHouseConfigured)(
     // The OccurredAt=0 sentinel fallback is covered deterministically in
     // trace-summary.clickhouse.repository.unit.test.ts, not here: round-tripping
     // an epoch timestamp through a shared CI ClickHouse container proved flaky.
-
-    describe("given a trace with a tool call, an ended conversation and an online evaluation's label", () => {
-      /** @scenario "The columns land on both trace tables and LangWatchQL filters on them" */
-      it("stores the three columns and a filter on them finds the trace", async () => {
-        const traceId = `trace-online-evaluation-${nanoid()}`;
-        const evaluations = {
-          "task-resolved": { value: "unresolved", occurredAt: base + 500 },
-        };
-        await repo.upsert(
-          createFoldState({
-            traceId,
-            attributes: {},
-            annotationIds: [],
-            models: [],
-            createdAt: base,
-            updatedAt: base,
-            occurredAt: base,
-            storageAnchorMs: base,
-            LastEventOccurredAt: base,
-            toolNames: ["get_order", "issue_refund"],
-            conversationEnded: true,
-            evaluations,
-          }),
-          tenantId,
-          30,
-        );
-        // The fold's single write does not wait for its async insert.
-        await ch.command({ query: "SYSTEM FLUSH ASYNC INSERT QUEUE" });
-
-        const result = await ch.query({
-          query: `SELECT TraceId FROM trace_summaries
-            WHERE TenantId = {tenantId:String} AND has(ToolNames, 'issue_refund')
-              AND ConversationEnded AND Evaluations['task-resolved'] = 'unresolved'`,
-          query_params: { tenantId },
-          format: "JSONEachRow",
-        });
-        const rows = await result.json<{ TraceId: string }>();
-        const read = await repo.findByTraceId({
-          authorization: ownProof({ projectId: tenantId }),
-          traceId,
-          occurredAtMs: base,
-        });
-
-        expect(rows.map((found) => found.TraceId)).toEqual([traceId]);
-        expect(read?.toolNames).toEqual(["get_order", "issue_refund"]);
-        expect(read?.conversationEnded).toBe(true);
-        expect(read?.evaluations).toEqual(evaluations);
-      });
-    });
   },
 );

@@ -28,9 +28,6 @@
     "LastUsedPromptVersionId <- LastUsedPromptVersionId",
     "LastUsedPromptVersionNumber <- LastUsedPromptVersionNumber",
     "SourceType <- SourceType",
-    "ToolNames <- ToolNames",
-    "ConversationEnded <- ConversationEnded",
-    "Evaluations <- Evaluations [evaluations:view]",
     "Attributes <- Attributes",
     "CapturedInput <- ComputedInput [input]",
     "CapturedOutput <- ComputedOutput [output]"
@@ -164,10 +161,7 @@
     "MetadataPromptVersion <- MetadataPromptVersion",
     "MetadataEnvironment <- MetadataEnvironment",
     "LastUsedPromptVersionId <- LastUsedPromptVersionId",
-    "AppVersion <- AppVersion",
-    "ToolNames <- ToolNames",
-    "ConversationEnded <- ConversationEnded",
-    "Evaluations <- Evaluations [evaluations:view]"
+    "AppVersion <- AppVersion"
   ],
   "trace_metrics_by_minute <- trace_analytics_rollup": [
     "TenantId <- TenantId",
@@ -273,7 +267,7 @@
     "IsGuardrail <- IsGuardrail",
     "Source <- Origin",
     "TraceSource <- TraceOrigin",
-    "Evaluations <- Sign [evaluations:view]"
+    "Evaluations <- Sign"
   ],
   "coding_sessions <- coding_agent_sessions": [
     "TenantId <- TenantId",

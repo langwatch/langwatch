@@ -154,9 +154,6 @@ describe("given the traces exemplar", () => {
       name: column.name,
       source: column.sourceColumns[0],
       ...(column.gates.includes("cost:view") ? { access: { allOf: ["cost:view"] } } : {}),
-      ...(column.gates.includes("evaluations:view")
-        ? { access: { allOf: ["evaluations:view"] } }
-        : {}),
       ...(column.gates.includes("input") ? { content: "input" } : {}),
       ...(column.gates.includes("output") ? { content: "output" } : {}),
     }));

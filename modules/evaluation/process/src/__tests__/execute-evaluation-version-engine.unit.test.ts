@@ -283,16 +283,3 @@ describe("Feature: An online evaluation runs the evaluator version its monitor r
     });
   });
 });
-
-describe("Feature: A trace carries the columns online evaluations filter on", () => {
-  describe("given a monitor with the slug test-monitor", () => {
-    describe("when an evaluation of it runs and is reported", () => {
-      /** @scenario "An online run reports its online evaluation's slug" */
-      it("puts the monitor's slug on the reported event", async () => {
-        const { events } = await runWith(LABELLED_EXACT_MATCH);
-
-        expect(reportedOf(events).evaluatorSlug).toBe("test-monitor");
-      });
-    });
-  });
-});

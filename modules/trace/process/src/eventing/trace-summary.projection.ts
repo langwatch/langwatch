@@ -24,9 +24,6 @@ import {
   annotationAddedEventSchema,
   annotationRemovedEventSchema,
   annotationsBulkSyncedEventSchema,
-  EVALUATION_OUTCOME_RECORDED_EVENT_TYPE,
-  type EvaluationOutcomeRecordedEvent,
-  evaluationOutcomeRecordedEventSchema,
   logContributedEventSchema,
   logRecordReceivedEventSchema,
   metricDataPointCorrelatedEventSchema,
@@ -50,11 +47,6 @@ import {
   TraceIOAccumulationService,
 } from "../features/derivation/services/trace-io-accumulation.service.ts";
 import { TraceLogRecordIOService } from "../features/read/services/trace-log-record-io.service.ts";
-import {
-  deriveEvaluationsValue,
-  spanColumnsAfter,
-  withEvaluationResult,
-} from "../rules/trace-online-evaluation-columns.rules.ts";
 import type { TraceProjectionRuntimeService } from "../services/trace-projection-runtime.service.ts";
 
 const logger = createLogger("langwatch:trace-processing:trace-summary-fold");
@@ -127,7 +119,6 @@ const traceSummaryEvents = [
   annotationRemovedEventSchema,
   annotationsBulkSyncedEventSchema,
   traceNameChangedEventSchema,
-  evaluationOutcomeRecordedEventSchema,
 ] as const;
 
 // Type-safe fold projection with handlers derived from event type strings
@@ -158,12 +149,6 @@ export class TraceSummaryFoldProjection
     readWindow: { widthMs: TRACE_SUMMARY_READ_WINDOW_MS, anchorOf: traceFoldReadAnchorMs },
     // Folds in arrival order already, so a redriven span folds late, not wrong (§9).
     onExhausted: "dead-letter",
-    // Only an online evaluation's judged result changes a summary; other outcomes mint no job.
-    enqueue: {
-      filter: (event: { type: string; data?: unknown }) =>
-        event.type !== EVALUATION_OUTCOME_RECORDED_EVENT_TYPE ||
-        deriveEvaluationsValue((event as EvaluationOutcomeRecordedEvent).data) !== undefined,
-    },
   } as const;
 
   protected readonly events = traceSummaryEvents;
@@ -276,17 +261,14 @@ export class TraceSummaryFoldProjection
       instrumentationScope: event.data.instrumentationScope,
     });
 
-    // Past the processing cap only usage and the online evaluation span columns keep adding up;
-    // IO, name, status and attributes stay frozen at the first MAX_PROCESSED_SPANS.
+    // Past the processing cap only usage keeps adding up; IO, name, status
+    // and attributes stay frozen at the first MAX_PROCESSED_SPANS.
     if (pastCap) {
-      return {
-        ...TraceSummaryFoldProjection.applySpanUsageToSummary({
-          state,
-          span: normalizedSpan,
-          runtime: this.runtime,
-        }),
-        ...spanColumnsAfter({ state, span: normalizedSpan }),
-      };
+      return TraceSummaryFoldProjection.applySpanUsageToSummary({
+        state,
+        span: normalizedSpan,
+        runtime: this.runtime,
+      });
     }
 
     this.runtime.spanNormalization.enrichRagContextIds(normalizedSpan);
@@ -461,17 +443,6 @@ export class TraceSummaryFoldProjection
       // displaced by a later real-root span.
       traceNameFromFallback: false,
     };
-  }
-
-  /** An online evaluation's judged result, under its slug (online-evaluation-trace-columns). */
-  handleTraceEvaluationOutcomeRecorded(
-    event: EvaluationOutcomeRecordedEvent,
-    state: TraceSummaryData,
-  ): TraceSummaryData {
-    const evaluations = state.evaluations ?? {};
-    const next = withEvaluationResult({ evaluations, outcome: event.data });
-    if (next === evaluations) return state;
-    return { ...state, traceId: state.traceId || event.aggregateId, evaluations: { ...next } };
   }
 
   // Add delta to reserved token counter (public for analytics parity testing)
@@ -819,7 +790,6 @@ export class TraceSummaryFoldProjection
       rootSpanType,
       containsAi,
       ...promptRollup,
-      ...spanColumnsAfter({ state, span }),
       attributes,
     };
   }

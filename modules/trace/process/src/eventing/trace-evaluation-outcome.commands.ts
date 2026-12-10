@@ -51,7 +51,6 @@ export class EventingTraceEvaluationOutcomeAdapter implements CommandHandler<
           label: data.label,
           evaluationOccurredAt: data.evaluationOccurredAt,
           sourceEventId: data.sourceEventId,
-          ...(data.onlineEvaluationSlug ? { onlineEvaluationSlug: data.onlineEvaluationSlug } : {}),
         },
       }),
     ];

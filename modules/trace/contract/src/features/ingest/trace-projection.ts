@@ -100,14 +100,6 @@ const traceSummaryDataSchemaDefinition = z.object({
   topicId: z.string().nullable(),
   subTopicId: z.string().nullable(),
   annotationIds: z.array(z.string()),
-  /** The tools the trace called, sorted; absent on a state folded before they were recorded. */
-  toolNames: z.array(z.string()).optional(),
-  /** A span set the reserved `langwatch.conversation.ended` to true. */
-  conversationEnded: z.boolean().optional(),
-  /** Each online evaluation's latest judged result under its slug, and when it was judged. */
-  evaluations: z
-    .record(z.string(), z.object({ value: z.string(), occurredAt: z.number() }))
-    .optional(),
   /**
    * Stored payload size in bytes, from the MATERIALIZED `_size_bytes` column
    * (migration 00032). Read-only: MATERIALIZED columns reject inserted

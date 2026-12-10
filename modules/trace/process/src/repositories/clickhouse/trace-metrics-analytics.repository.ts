@@ -19,7 +19,6 @@ import type {
   TraceEvaluationOutcome,
 } from "../../eventing/trace-derived.projection.ts";
 import { traceAnalyticsAppVersion } from "../../rules/app-version.rules.ts";
-import { evaluationsMapOf } from "../../rules/trace-online-evaluation-columns.rules.ts";
 import {
   type TraceAnalyticsWrittenMetadataColumns,
   traceAnalyticsMetadataColumns,
@@ -109,11 +108,6 @@ type ClickHouseTraceAnalyticsWriteRecord = {
 
     // ── The application version the trace ran on (migration 00135) ──
     AppVersion: string;
-
-    // ── The online evaluation columns (migration 00143) ──
-    ToolNames: string[];
-    ConversationEnded: boolean;
-    Evaluations: Record<string, string>;
 
     // ── Read-back state (ADR-066, migration 00056) ─────────────────────────
     SpanCount: number;
@@ -571,9 +565,6 @@ export class TraceAnalyticsClickHouseRepository extends TraceAnalyticsProjection
       ),
       AppVersion: traceAnalyticsAppVersion(row.attributes),
       LastUsedPromptVersionId: row.lastUsedPromptVersionId ?? "",
-      ToolNames: row.toolNames ?? [],
-      ConversationEnded: row.conversationEnded === true,
-      Evaluations: evaluationsMapOf(row.evaluationOutcomes ?? {}),
 
       SpanCount: Math.max(0, Math.round(row.spanCount)),
       AnnotationIds: row.annotationIds,
@@ -660,9 +651,6 @@ export class TraceAnalyticsClickHouseRepository extends TraceAnalyticsProjection
       ),
       // '' on a row an older release wrote, and on a part from before goose 00133.
       lastUsedPromptVersionId: asString(record.LastUsedPromptVersionId),
-      // [] and false on a row an older release wrote, and on a part from before goose 00143.
-      toolNames: TraceAnalyticsClickHouseRepository.asStringArray(record.ToolNames),
-      conversationEnded: Boolean(record.ConversationEnded),
 
       // Derived, not read — there is no HasSignal column. Mirrors
       // analytics' has-signal predicate door for door, including the version
