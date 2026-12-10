@@ -444,8 +444,9 @@ export class ApiKeyTokenResolutionService {
     return project;
   }
 
+  /** An archived project resolves no credential, the same answer authz gives (#10332). */
   private findProjectIdentity(projectId: string): Promise<ProjectIdentity | null> {
-    return this.options.projects.findIdentity(projectId);
+    return this.options.projects.findIdentity(projectId, { activeOnly: true });
   }
 
   /** An unreachable cache is a miss, never a refusal: Postgres answers instead. */

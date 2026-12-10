@@ -45,6 +45,8 @@ type Fakes = {
   verify?: "match" | "match_legacy" | "no_match";
   legacyProjectId?: string | null;
   identity?: Record<string, unknown> | null;
+  /** The project is archived: only an `activeOnly` read treats it as absent. */
+  archived?: boolean;
   upgradeFails?: boolean;
   parentLiveness?: { revokedAt: Instant | null; expiresAt: Instant | null } | null;
 };
@@ -93,7 +95,11 @@ function serviceWith(fakes: Fakes = {}) {
       hash: () => "rehashed",
     },
     projects: {
-      findIdentity: async () => (fakes.identity === undefined ? project() : fakes.identity),
+      findIdentity: async (_id: string, options?: { activeOnly?: boolean }) => {
+        calls.push(`findIdentity:${options?.activeOnly ? "active" : "any"}`);
+        if (fakes.archived && options?.activeOnly) return null;
+        return fakes.identity === undefined ? project() : fakes.identity;
+      },
       findIdByLegacyApiKey: async () => fakes.legacyProjectId ?? null,
     },
     legacyGrants: { mint: () => calls.push("mint") },
@@ -308,6 +314,32 @@ describe("ApiKeyTokenResolutionService", () => {
       });
     });
 
+    describe("given a key whose only project is archived", () => {
+      /** @scenario A key whose project is archived is refused as an invalid credential */
+      it("refuses it, with no project named", async () => {
+        const { service } = serviceWith({ archived: true });
+
+        await expect(service.findResolvedToken({ token: CURRENT_TOKEN })).resolves.toBeNull();
+      });
+
+      it("refuses it when the archived project is named", async () => {
+        const { service } = serviceWith({ archived: true });
+
+        await expect(
+          service.findResolvedToken({ token: CURRENT_TOKEN, projectId: "project-1" }),
+        ).resolves.toBeNull();
+      });
+
+      it("asks for the project's identity as active-only", async () => {
+        const { calls, service } = serviceWith({});
+
+        await service.findResolvedToken({ token: CURRENT_TOKEN });
+
+        expect(calls).toContain("findIdentity:active");
+        expect(calls).not.toContain("findIdentity:any");
+      });
+    });
+
     describe("given a key bound to two projects and no project named", () => {
       it("refuses, rather than picking one of them", async () => {
         const { service } = serviceWith({
@@ -391,6 +423,12 @@ describe("ApiKeyTokenResolutionService", () => {
           type: "legacyProjectKey",
           project: { id: "project-1" },
         });
+      });
+
+      it("refuses one whose project is archived", async () => {
+        const { service } = serviceWith({ legacyProjectId: "project-1", archived: true });
+
+        await expect(service.findResolvedToken({ token: LEGACY_TOKEN })).resolves.toBeNull();
       });
 
       it("refuses one whose project no longer exists", async () => {
