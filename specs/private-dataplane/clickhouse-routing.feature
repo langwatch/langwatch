@@ -355,6 +355,13 @@ Feature: Private ClickHouse Routing
     And the caller gets the refusal unchanged
 
   @unit
+  Scenario: A cancelled read is refused before its route is looked up
+    Given private routes are configured and a read whose caller has already cancelled it
+    When the read runs
+    Then its statement slot refuses it at once
+    And the tenant directory is not asked for its route
+
+  @unit
   Scenario: The server and the statement bound are chosen in one order
     Given a statement that may name a tenant set, an organisation and a tenant
     When the routing driver picks its server and the client picks its statement bound

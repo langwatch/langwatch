@@ -322,11 +322,44 @@ describe("ClickHouseQueryClient", () => {
     });
   });
 
+  describe("given a read cancelled before its route is looked up", () => {
+    /** @scenario "A cancelled read is refused before its route is looked up" */
+    it("is refused by its slot without waiting for the directory", async () => {
+      const lookups: string[] = [];
+      const client = new ClickHouseQueryClient({
+        tenantGuard: new TenantGuard(),
+        driver: { execute: neverRuns, insert: neverRuns, command: neverRuns },
+        limiter: admission({ instance: "routed" }),
+        privateTargetLimiter: ({ target }) => admission({ instance: target }),
+        privateRoutes: new Map([[PRIVATE_ORG, "http://private.clickhouse:8123"]]),
+        organizationOf: (tenantId) => {
+          lookups.push(tenantId);
+          return new Promise<string>(() => undefined);
+        },
+      });
+      const cancelled = new AbortController();
+      cancelled.abort();
+
+      const failure = await failureOf(
+        client.query({ ...readFor(PRIVATE_PROJECT), signal: cancelled.signal }),
+      );
+
+      expect(failure).toBeInstanceOf(Error);
+      expect(lookups).toEqual([]);
+    });
+  });
+
   describe("given a read whose route lookup is refused", () => {
     /** @scenario "A read whose route lookup is refused is still reported" */
     it("reports the refusal as an error outcome before it reaches the caller", async () => {
       const counts: Parameters<StatementMetrics["incrementCount"]>[0][] = [];
-      const silent = { debug: () => undefined, warn: () => undefined, error: () => undefined };
+      const warned: { fields: Record<string, unknown>; message: string }[] = [];
+      const outcomes = {
+        debug: () => undefined,
+        warn: (fields: Record<string, unknown>, message: string) =>
+          warned.push({ fields, message }),
+        error: () => undefined,
+      };
       const refusal = new Error("tenant directory unreachable");
       const client = new ClickHouseQueryClient({
         tenantGuard: new TenantGuard(),
@@ -340,8 +373,8 @@ describe("ClickHouseQueryClient", () => {
             observeDuration: () => undefined,
             incrementCount: (input) => counts.push(input),
           },
-          outcomeLogger: silent,
-          noticeLogger: silent,
+          outcomeLogger: outcomes,
+          noticeLogger: outcomes,
           detectColdScan,
         }),
       });
@@ -350,6 +383,12 @@ describe("ClickHouseQueryClient", () => {
 
       expect(failure).toBe(refusal);
       expect(counts).toEqual([{ queryType: "SELECT", outcome: "error" }]);
+      expect(warned).toEqual([
+        {
+          message: "ClickHouse query failed",
+          fields: expect.objectContaining({ operation: "query", queryError: refusal }),
+        },
+      ]);
     });
   });
 });

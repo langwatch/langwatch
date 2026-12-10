@@ -51,11 +51,12 @@ export function clickhouseRoutesOf(
   return clickhouseRouteFamilyOf(family).routes;
 }
 
-/** The server a URL names, without its credentials or query: origin and database path. */
+/** The server and database a URL names, read as the driver reads them; no credentials or query. */
 function serverOf(url: string): string | undefined {
   try {
     const parsed = new URL(url.trim());
-    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+    const database = parsed.pathname.trim().length > 1 ? parsed.pathname.slice(1) : "default";
+    return `${parsed.origin}/${database}`;
   } catch {
     return undefined;
   }

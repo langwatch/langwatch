@@ -214,15 +214,16 @@ export class ClickHouseQueryClient {
   /**
    * The bound a statement runs under: its private organisation's own, else the shared one. Asks
    * the router only once a private bound and a private route exist; a refusal throws as the
-   * driver's would.
+   * driver's would. An aborted statement skips the lookup: the slot refuses it at once.
    */
   private async slotsFor(
-    request: Pick<QueryRequest, "tenantId" | "organizationId" | "tenantIds">,
+    request: Pick<QueryRequest, "tenantId" | "organizationId" | "tenantIds" | "signal">,
   ): Promise<StatementSlots | undefined> {
     if (this.limiter === undefined || this.coalescer === undefined) return undefined;
     const shared = { limiter: this.limiter, coalescer: this.coalescer };
     const build = this.privateTargetLimiter;
     if (build === undefined || this.routes.size === 0) return shared;
+    if (request.signal?.aborted === true) return shared;
     const target = await this.statementTarget(request);
     if (target === SHARED_CLICKHOUSE_TARGET) return shared;
     const known = this.privateTargetSlots.get(target);
@@ -601,7 +602,7 @@ export class ClickHouseQueryClient {
     operation,
     params,
   }: {
-    request: StatementRouteKey;
+    request: StatementRouteKey & Pick<QueryRequest, "signal">;
     operation: StatementOperation;
     params: Record<string, unknown>;
   }): Promise<StatementSlots | undefined> {
