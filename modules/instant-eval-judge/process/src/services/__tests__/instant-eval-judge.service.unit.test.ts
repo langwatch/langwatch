@@ -785,6 +785,29 @@ describe("given a judge call that carries a route", () => {
     });
   });
 
+  /** @scenario "A routed run carries the output tokens its legs reported" */
+  it("records the output tokens a stopped routed call's legs reported, at their billed price", async () => {
+    const { service, router, recorded, seed } = harness();
+    await seed();
+    const stop = new InstantEvalJudgeStoppedError({
+      inputTokens: 1000,
+      outputTokens: 100,
+      costNanoUsd: 5000,
+      cause: new DOMException("stopped", "AbortError"),
+    });
+    vi.spyOn(router, "classify").mockRejectedValue(stop);
+
+    const judging = service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } });
+
+    await expect(judging).rejects.toMatchObject({ inputTokens: 1000, outputTokens: 100 });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({
+      inputTokens: 1000,
+      outputTokens: 100,
+      priceNanoUsd: 5000 * INSTANT_EVAL_PRICING.markup,
+    });
+  });
+
   /** @scenario "A caller's stop keeps the legs already paid billed" */
   it("records a stop under its own request id, so the redelivery with the same key bills too", async () => {
     const { service, router, recorded, repositories, seed } = harness();
