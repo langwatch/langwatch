@@ -8,8 +8,6 @@ import warnings
 
 import anyio
 import langevals_core.offline_defaults  # noqa: F401  (before litellm, see module)
-import litellm
-import litellm.cost_calculator
 from openai import OpenAI, AzureOpenAI
 import json
 
@@ -23,6 +21,7 @@ from langevals_core.egress import (
 )
 from langevals_core.model_capabilities import output_tokens_parameter
 from langevals_core.model_pricing import register_langwatch_model_pricing
+from langevals_core.on_import import when_imported
 from langevals_core.request_env import current_request_env
 from langevals_core.usage_ledger import record_usage
 
@@ -893,9 +892,21 @@ def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
 originals: dict = {}
 
 
+def patch_litellm_on_import() -> None:
+    """Patch litellm the moment anything imports it; litellm itself loads only
+    when an evaluator uses it."""
+    when_imported("litellm", lambda _litellm: patch_litellm())
+
+
 def patch_litellm():
+    # Importing litellm here can run this function through the import hook first.
+    import litellm
+    import litellm.cost_calculator
+
     if originals:
         return
+    # litellm loads .env at import, so the server environment can be fuller now.
+    _alias_baseline_azure_env()
     install_egress_fence()
     # aiohttp keeps its own DNS cache and connection pool, which the fence cannot
     # judge; httpx connections are pinned and judged before every write.

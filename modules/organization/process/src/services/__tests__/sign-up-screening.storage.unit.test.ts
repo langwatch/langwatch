@@ -160,14 +160,14 @@ describe("SignUpScreeningService attempt store", () => {
     });
 
     /** @scenario "An account erased while it is screened keeps no attempt and no review" */
-    it("still deletes the company check's attempt when its review store is down", async () => {
+    it("writes no company check attempt when its review store is down", async () => {
       const reviewStore = PrismaSignUpReviewRepository.create(unreachableDatabase());
       const service = w.screening({ mode: "enforce", modelMode: "watch", reviewStore });
       erasedMidAnswer({ service, runErasure: false });
 
       await service.screenCompany({ userId: "user_sam", companyName: "Northwind Traders" });
 
-      expect(w.modelAsked()).toBe(1);
+      expect(w.modelAsked()).toBe(0);
       expect(namesSam()).toBe(false);
       expect(w.reported).not.toHaveLength(0);
     }, 15_000);

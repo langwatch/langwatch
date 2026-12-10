@@ -3,9 +3,11 @@ import { EventSchema } from "@langwatch/eventing";
 import {
   SIGN_UP_SCREENED_EVENT_TYPE,
   SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+  SIGN_UP_SCREENING_REFUSED_EVENT_TYPE,
   SIGN_UP_SCREENING_SWITCHED_OFF_EVENT_TYPE,
   signUpScreenedEventDataSchema,
   signUpScreeningAcceptedEventDataSchema,
+  signUpScreeningRefusedEventDataSchema,
   signUpScreeningSwitchedOffEventDataSchema,
 } from "@langwatch/organization-contract";
 import { z } from "zod";
@@ -20,6 +22,8 @@ export const RECORD_SIGN_UP_SCREENED_COMMAND_TYPE =
 /** The fact's data, which organization's contract declares for its peers, under its tenant. */
 export const recordSignUpScreenedCommandDataSchema = signUpScreenedEventDataSchema.safeExtend({
   tenantId: z.literal(PLATFORM_TENANT_ID),
+  /** In enforce, a refused company's founder: the same command records the refused fact. */
+  switchOffUserId: z.string().min(1).optional(),
 });
 export type RecordSignUpScreenedCommandData = z.infer<typeof recordSignUpScreenedCommandDataSchema>;
 
@@ -67,3 +71,13 @@ export const signUpScreeningSwitchedOffEventSchema = z.object({
   data: signUpScreeningSwitchedOffEventDataSchema,
 });
 export type SignUpScreeningSwitchedOffEvent = z.infer<typeof signUpScreeningSwitchedOffEventSchema>;
+
+/** In enforce, a refused company switches its founder off (ADR-223); one fact per screening. */
+export const SIGN_UP_SCREENING_REFUSED_EVENT_VERSION = "2026-12-06" as const;
+export const signUpScreeningRefusedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(SIGN_UP_SCREENING_REFUSED_EVENT_TYPE),
+  version: z.literal(SIGN_UP_SCREENING_REFUSED_EVENT_VERSION),
+  data: signUpScreeningRefusedEventDataSchema,
+});
+export type SignUpScreeningRefusedEvent = z.infer<typeof signUpScreeningRefusedEventSchema>;

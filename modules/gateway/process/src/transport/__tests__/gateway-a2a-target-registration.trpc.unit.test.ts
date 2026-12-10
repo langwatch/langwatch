@@ -74,6 +74,8 @@ async function controlPlane() {
       oneTimeReveals: createApiFixture({}),
       apiKeys: createApiFixture({}),
       licensing: createApiFixture({}),
+      instantEvalJudge: createApiFixture({}),
+      dataPrivacy: createApiFixture({}),
     },
     repositories: MemoryGatewayRepositories.create(),
     config: {
@@ -89,6 +91,8 @@ async function controlPlane() {
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls: false,
       allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
     },
     resources: new ResourceScope(),
     secrets: noSecrets,

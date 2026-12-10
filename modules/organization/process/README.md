@@ -588,6 +588,14 @@ How many organizations this person has a membership row in, disabled ones includ
 countMembershipsForUser(input: Readonly<{ userId: string }>): Promise<number>;
 ```
 
+#### `holdsConfirmedMember`
+
+Whether an active member confirmed their address: an ownerless key's email check (ADR-220).
+
+```typescript
+holdsConfirmedMember(input: Readonly<{ organizationId: string }>): Promise<boolean>;
+```
+
 #### `getOrganizationMembers`
 
 ```typescript
@@ -2810,7 +2818,7 @@ interface Output {
 
 ### `signUpScreening`
 
-Contract `../contract/src/sign-up-screening.ts:209`, router `src/transport/sign-up-screening.trpc.ts:14`.
+Contract `../contract/src/sign-up-screening.ts:229`, router `src/transport/sign-up-screening.trpc.ts:14`.
 
 | Procedure                 | Kind     | Gate                             | Input                           | Output |
 | ------------------------- | -------- | -------------------------------- | ------------------------------- | ------ |
@@ -2819,11 +2827,11 @@ Contract `../contract/src/sign-up-screening.ts:209`, router `src/transport/sign-
 
 ```typescript
 // signUpScreening.reviews
-// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:199
+// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:219
 interface Input {
   userIds: string[];
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:212
+// Output: inline, ../contract/src/sign-up-screening.ts:232
 type Output = {
   userId: string;
   screeningId: string;
@@ -2833,11 +2841,11 @@ type Output = {
 }[];
 
 // signUpScreening.accept
-// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:206
+// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:226
 interface Input {
   userId: string;
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:215
+// Output: inline, ../contract/src/sign-up-screening.ts:235
 interface Output {
   accepted: number;
 }
@@ -3032,27 +3040,27 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 ### Pipeline `signup_screening` (aggregate `signup_screening`)
 
-Declared at `src/eventing/sign-up-screening.pipeline.ts:98`. Events: `signUpScreenedEventSchema`, `signUpScreeningAcceptedEventSchema`, `signUpScreeningSwitchedOffEventSchema`.
+Declared at `src/eventing/sign-up-screening.pipeline.ts:99`. Events: `signUpScreenedEventSchema`, `signUpScreeningAcceptedEventSchema`, `signUpScreeningSwitchedOffEventSchema`, `signUpScreeningRefusedEventSchema`.
 
 | Kind            | Name                               | Handles                                                                                         | Declared at                                      |
 | --------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| command         | `recordSignUpScreened`             | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:107` |
-| command         | `acceptSignUpScreening`            | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:108` |
-| command         | `recordSignUpScreeningSwitchedOff` | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:109` |
-| process manager | `signUpRefusalDigest`              | every 15 min (`SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS = 15 * 60 * 1000`); intents `digest` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:128` |
-| process manager | `signUpAttemptSweep`               | every 1 d (`SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:138` |
-| subscriber      | `signUpScreenedCard`               | `lw.organization.sign_up_screened` from [organization](../README.md)                            | `src/eventing/sign-up-screening.pipeline.ts:111` |
-| subscriber      | `signUpScreenedTrace`              | `lw.organization.sign_up_screened` from [organization](../README.md)                            | `src/eventing/sign-up-screening.pipeline.ts:121` |
-| peer subscriber | `signUpAttemptsUserErased`         | `lw.user.erased` from [user](../../user/README.md)                                              | `src/eventing/sign-up-screening.pipeline.ts:150` |
-| peer subscriber | `signUpReviewUserDeactivated`      | `lw.user.deactivated` from [user](../../user/README.md)                                         | `src/eventing/sign-up-screening.pipeline.ts:156` |
+| command         | `recordSignUpScreened`             | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:109` |
+| command         | `acceptSignUpScreening`            | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:110` |
+| command         | `recordSignUpScreeningSwitchedOff` | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:111` |
+| process manager | `signUpRefusalDigest`              | every 15 min (`SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS = 15 * 60 * 1000`); intents `digest` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:130` |
+| process manager | `signUpAttemptSweep`               | every 1 d (`SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:140` |
+| subscriber      | `signUpScreenedCard`               | `lw.organization.sign_up_screened` from [organization](../README.md)                            | `src/eventing/sign-up-screening.pipeline.ts:113` |
+| subscriber      | `signUpScreenedTrace`              | `lw.organization.sign_up_screened` from [organization](../README.md)                            | `src/eventing/sign-up-screening.pipeline.ts:123` |
+| peer subscriber | `signUpAttemptsUserErased`         | `lw.user.erased` from [user](../../user/README.md)                                              | `src/eventing/sign-up-screening.pipeline.ts:152` |
+| peer subscriber | `signUpReviewUserDeactivated`      | `lw.user.deactivated` from [user](../../user/README.md)                                         | `src/eventing/sign-up-screening.pipeline.ts:158` |
 
 ## Configuration
 
 | Kind   | Leaf                               | Environment variable                    | Declared at                                 |
 | ------ | ---------------------------------- | --------------------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:425`           |
-| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:426`           |
-| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:427`           |
+| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:426`           |
+| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:427`           |
+| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:428`           |
 | config | `signUp.mode`                      | `SIGN_UP_MODE`                          | `../contract/src/organization.config.ts:29` |
 | config | `signUp.allowedDomains`            | `SIGN_UP_ALLOWED_DOMAINS`               | `../contract/src/organization.config.ts:30` |
 | config | `signUp.adminEmails`               | `ADMIN_EMAILS`                          | `../contract/src/organization.config.ts:31` |

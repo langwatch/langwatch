@@ -6,6 +6,7 @@ import (
 	"context"
 	"regexp"
 	"sort"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -183,6 +184,9 @@ func (discardMetrics) WrapStream(iter domain.StreamIterator, _, _ string) domain
 // not run — a literal allowlist is authoritative, so there is no gap to
 // report.
 func (a *App) ListModels(ctx context.Context, bundle *domain.Bundle) ([]domain.Model, []domain.ModelDiscoveryGap, error) {
+	if bundle.LangWatchModelsOnly {
+		return hostedModelList(bundle.Config.HostedModels), nil, nil
+	}
 	cfg := bundle.Config
 	var models []domain.Model
 	var gaps []domain.ModelDiscoveryGap
@@ -245,6 +249,7 @@ func (a *App) ListModels(ctx context.Context, bundle *domain.Bundle) ([]domain.M
 		// guessing among multiple candidate providers would be more
 		// misleading than reporting none.
 		providerID := soleCredentialProviderID(bundle.Credentials)
+		handle := soleCredentialHandle(bundle.Credentials)
 		hasWildcards := false
 		for _, id := range cfg.AllowedModels {
 			// A wildcard entry ("claude-haiku-*") is a pattern, not a
@@ -260,8 +265,16 @@ func (a *App) ListModels(ctx context.Context, bundle *domain.Bundle) ([]domain.M
 			// A qualified entry names its own provider, and outranks the
 			// chain-wide guess, which is only there because a bare entry
 			// names no provider at all.
-			if qualified, model, ok := domain.SplitModelSpelling(id); ok {
+			qualified, model, ok := domain.SplitModelSpelling(id)
+			if ok && (handle == "" || reachable(qualified)) {
 				add(id, domain.Model{ID: model, ProviderID: qualified})
+				continue
+			}
+			// On a key whose one credential has a handle, a slash its family
+			// cannot reach is part of that provider's own model id, as on
+			// OpenRouter, so the entry is offered under the handle dispatch reads.
+			if handle != "" && strings.Contains(id, "/") {
+				add(handle+"/"+id, domain.Model{ID: id, ProviderID: providerID, Handle: handle})
 				continue
 			}
 			add(id, domain.Model{ID: id, ProviderID: providerID})
@@ -374,6 +387,15 @@ func reachableProviders(bundle *domain.Bundle) func(domain.ProviderID) bool {
 	return func(providerID domain.ProviderID) bool {
 		return providerID == "" || held[providerID]
 	}
+}
+
+// soleCredentialHandle returns the routing handle of the one credential a key
+// holds, and "" when it holds none, several, or one without a handle.
+func soleCredentialHandle(creds []domain.Credential) string {
+	if len(creds) != 1 {
+		return ""
+	}
+	return creds[0].Handle
 }
 
 // soleCredentialProviderID returns the provider a bare model name would be

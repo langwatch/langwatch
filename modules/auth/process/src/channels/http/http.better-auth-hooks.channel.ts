@@ -123,12 +123,33 @@ export function createBeforeUserCreateHook({
       return false;
     }
     await refuseRestrictedSignUp({ email: user.email, policy, findGoverningConnections });
-    // Watch mode only: the screening records its verdict and refuses nobody (ADR-223).
-    request.noteScreening(await policy.screenSignUp(socialScreeningOf({ user, request })));
+    const screening = await policy.screenSignUp(socialScreeningOf({ user, request }));
+    request.noteScreening(screening);
+    await refuseClosedSignUp({ email: user.email, screening, findGoverningConnections });
     // Org auto-assignment happens in the after-create hook so that we have a
     // real user id to link with.
     return undefined;
   };
+}
+
+/**
+ * In enforce, the screening's refusal (ADR-223 decision 4); an organization's own connection
+ * vouches past it as past the policy, and the account it lets in waits on review.
+ */
+async function refuseClosedSignUp({
+  email,
+  screening,
+  findGoverningConnections,
+}: {
+  email: string;
+  screening: SignUpScreeningResult;
+  findGoverningConnections: FindGoverningConnections;
+}): Promise<void> {
+  if (screening.outcome !== "screened" || screening.screening.allowed) return;
+  if ((await findGoverningConnections({ email })).length > 0) return;
+  logger.warn("Refused sign-up: the sign-up screening refused it");
+  const { code } = signUpRefusalFor({ reason: "closed" });
+  throw APIError.from("FORBIDDEN", { code, message: code });
 }
 
 /** The one-account-per-inbox refusal, which no organization's connection vouches past. */
@@ -652,6 +673,7 @@ const admitArrival = async ({
   email,
   account,
   domain,
+  assertedEmail,
 }: {
   collaborators: BetterAuthHookCollaborators;
   repo: BetterAuthHooksRepository;
@@ -659,6 +681,8 @@ const admitArrival = async ({
   email: string;
   account: { providerId: string; accountId: string };
   domain: string;
+  /** What the provider asserted in this sign-in; the stored address may have moved since. */
+  assertedEmail: string | null;
 }): Promise<SsoMigrationAccountLinkDecision> => {
   const migration = await decideMigrationLink({ collaborators, repo, account, userId: user.id });
   if (migration.kind === "reject") return migration;
@@ -674,6 +698,8 @@ const admitArrival = async ({
     user: { id: user.id, email, name: user.name ?? "" },
     connectionId,
     domain,
+    account: { providerId: account.providerId, accountId: account.accountId },
+    assertedEmail,
   });
   return migration;
 };
@@ -708,10 +734,13 @@ const decideMigrationLink = async ({
 export const afterAccountCreate = async ({
   repo,
   account,
+  assertedEmail,
   collaborators,
 }: {
   repo: BetterAuthHooksRepository;
   account: { userId: string; providerId: string; accountId: string };
+  /** The address the provider asserted in this sign-in, null when it asserted none. */
+  assertedEmail: string | null;
   collaborators: BetterAuthHookCollaborators;
 }): Promise<void> => {
   try {
@@ -726,7 +755,15 @@ export const afterAccountCreate = async ({
     const domain = extractEmailDomain(email);
     if (!domain) return;
 
-    const migration = await admitArrival({ collaborators, repo, user, email, account, domain });
+    const migration = await admitArrival({
+      collaborators,
+      repo,
+      user,
+      email,
+      account,
+      domain,
+      assertedEmail,
+    });
     // A pair's own callback is settled by the decision above: the legacy
     // `ssoDomain` branch below would reconcile away the other side's account.
     if (migration.kind !== "not_migrating") return;
@@ -761,11 +798,14 @@ export const afterAccountCreate = async ({
 export const afterAccountUpdate = async ({
   repo,
   account,
+  assertedEmail,
   collaborators,
   findGoverningConnections,
 }: {
   repo: BetterAuthHooksRepository;
   account: { userId: string; providerId: string; accountId: string };
+  /** The address the provider asserted in this sign-in, null when it asserted none. */
+  assertedEmail: string | null;
   collaborators: BetterAuthHookCollaborators;
   findGoverningConnections: FindGoverningConnections;
 }): Promise<void> => {
@@ -791,7 +831,15 @@ export const afterAccountUpdate = async ({
     // ASKED ON EVERY SIGN-IN. A returning member creates no account row, so
     // this is the only hook a connection that went live after they first
     // signed in ever gets to admit them through.
-    const migration = await admitArrival({ collaborators, repo, user, email, account, domain });
+    const migration = await admitArrival({
+      collaborators,
+      repo,
+      user,
+      email,
+      account,
+      domain,
+      assertedEmail,
+    });
     if (migration.kind !== "not_migrating") return;
     if (!user.pendingSsoSetup) return;
 
@@ -984,6 +1032,7 @@ export type SessionMintClaims = Readonly<{
     | "recordVerifiedCallbackToken"
     | "recordAuthenticatedCallbackAccount"
     | "findSsoAccountIssuers"
+    | "findSsoAssertedEmails"
   >;
 }>;
 

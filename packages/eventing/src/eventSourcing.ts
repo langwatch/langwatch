@@ -305,6 +305,11 @@ export class EventSourcing {
     return this._eventReadSeat;
   }
 
+  /** Holds live folds back while a replay rebuilds their aggregate; absent where not composed. */
+  get replayMarkerChecker(): ReplayMarkerChecker | undefined {
+    return this._replayMarkerChecker;
+  }
+
   get globalQueue(): EventSourcedQueueProcessor<Record<string, unknown>> | undefined {
     this.ensureInitialized();
     return this._globalQueue;

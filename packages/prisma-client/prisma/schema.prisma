@@ -2591,6 +2591,22 @@ model DashboardSidebarOrder {
   @@unique([userId, organizationId, homeProduct])
 }
 
+/// One member's own placement of a board in a product sidebar, over its shared home (ADR-003).
+model DashboardSidebarPlacement {
+  id             String   @id @default(nanoid())
+  userId         String
+  organizationId String
+  /// The sidebar the placement is in: llm-ops or me (Coding agents).
+  homeProduct    String
+  dashboardId    String
+  /// "added" lists the board there for the member; "removed" leaves it out. The last write wins.
+  placement      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@unique([userId, organizationId, homeProduct, dashboardId], map: "DashboardSidebarPlacement_member_board_key")
+}
+
 /// A Dashboards v2 board, apart from the Analytics Reports boards in Dashboard. Boards
 /// made before the split were copied here with their ids, so stars and insight
 /// pointers still name them. No relation, per the database rule.
@@ -2617,6 +2633,9 @@ model DashboardsV2 {
   /// Deprecated: unused since each widget query names its own sources (dashboards-v2 AC200,
   /// 2026-10-28); dropped in a later migration, once no serving release reads it.
   excludedOrigins Json?
+  /// Where every widget reads (ADR-003, decision 5): a project, a member's coding agents,
+  /// Gateway or Governance, as JSON; null on a board whose Data from was never picked.
+  dataFrom        Json?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @default(now()) @updatedAt
 
@@ -5714,6 +5733,7 @@ enum VirtualKeyPurpose {
   USER
   LANGY
   CONNECT
+  LANGWATCH_MODELS
 }
 
 // Rotation policy for gateway provider credentials.
@@ -5964,6 +5984,11 @@ model VirtualKey {
   // while that person is out of standing (ADR-210). Null on keys written before it.
   lineageUserId   String?
   lineageApiKeyId String?
+
+  // The key's own provider credential, or null. The secret fields rest sealed
+  // with the deployment's credentials cipher in `sealedKeys`; kind, base URL and
+  // models sit beside them in clear for reads. A key with one routes only to it.
+  providerCredential Json?
 
   @@unique([hashedSecret])
   @@unique([organizationId, externalId])
@@ -8601,7 +8626,7 @@ model DigestSend {
   @@index([userId])
 }
 
-/// The digest's one settings row. `armed` is the weekly send's master switch; it starts off.
+/// The digest's one settings row. `armed` is unread, kept until a later drop (digest ADR-006).
 model DigestSettings {
   id              String   @id @default("singleton")
   armed           Boolean  @default(false)
@@ -8770,4 +8795,23 @@ model PiiRedactionDailyOutcome {
   updatedAt      DateTime @updatedAt
 
   @@id([day, organizationId, outcome])
+}
+
+/// PII redaction model usage per UTC day, organization, use ("trace_masking", "evaluator") and
+/// outcome, owned by data-privacy: batches, texts, characters, model calls and held repeats.
+model PiiRedactionDailyUsage {
+  day              DateTime @db.Date
+  organizationId   String
+  use              String
+  outcome          String
+  batches          Int      @default(0)
+  texts            BigInt   @default(0)
+  characters       BigInt   @default(0)
+  calls            BigInt   @default(0)
+  heldTexts        BigInt   @default(0)
+  heldCalls        BigInt   @default(0)
+  oversizedBatches Int      @default(0)
+  updatedAt        DateTime @updatedAt
+
+  @@id([day, organizationId, use, outcome])
 }

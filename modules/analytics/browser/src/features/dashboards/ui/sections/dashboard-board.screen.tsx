@@ -9,10 +9,11 @@ import { UiPageLoading, UiPageNotFound } from "@langwatch/browser/page-fallbacks
 import {
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   type DashboardHomeProduct,
+  type DashboardScope,
 } from "@langwatch/dashboard-contract";
 import { Spinner, Text, VStack } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 
 import {
   DashboardRefetchIntervalContext,
@@ -21,14 +22,20 @@ import {
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import type { DashboardWidgetDraft } from "../../../../model/dashboard-widget-draft.ts";
 import { DashboardRefreshedAtContext } from "../../../../ui/sections/use-dashboard-auto-refresh.ts";
-import { WidgetReadsEveryProjectContext } from "../../../dashboard-widget/behavior/use-dashboard-widget-executor.ts";
+import {
+  BoardDataFromContext,
+  BoardDataFromNameContext,
+  WidgetReadsEveryProjectContext,
+} from "../../../dashboard-widget/behavior/use-dashboard-widget-executor.ts";
 import { useApplyTemplate } from "../../behavior/use-apply-template.ts";
 import {
   useBlockPickerAddress,
   WIDGET_PICKER_QUERY_KEY,
 } from "../../behavior/use-block-picker-address.ts";
 import { useBoardAccess } from "../../behavior/use-board-access.ts";
+import { useBoardDataFrom, useShareDataWarning } from "../../behavior/use-board-data-from.ts";
 import { useBoardEditor } from "../../behavior/use-board-editor.ts";
+import { useBoardFromTemplate } from "../../behavior/use-board-from-template.ts";
 import { type UnsavedBoard, useBoardHeaderEdits } from "../../behavior/use-board-header-edits.ts";
 import { useBoardPeriod, useBoardRange } from "../../behavior/use-board-period.ts";
 import { useBoardProjects } from "../../behavior/use-board-projects.ts";
@@ -62,10 +69,17 @@ import {
   widgetSetupDraft,
 } from "../../langy/model/board-langy.ts";
 import { BoardLangy } from "../../langy/ui/sections/board-langy.tsx";
+import {
+  type DataFromReading,
+  type DataFromReads,
+  dataFromGroups,
+} from "../../model/board-data-from.ts";
 import { DRAFT_SEGMENT, myDashboardId, offersTemplates } from "../../model/boards.ts";
 import { mayRenameBoard } from "../../model/organization-library.ts";
 import { AddBlockCard, EmptyBoard } from "../blocks/blank-board.tsx";
-import { BoardDataSourceLabel } from "../blocks/board-data-source-label.tsx";
+import { BoardDataFromPicker, BoardDataSourceLabel } from "../blocks/board-data-source-label.tsx";
+import { BoardDataUnloaded } from "../blocks/board-data-unloaded.tsx";
+import { BoardDataUnreadable } from "../blocks/board-data-unreadable.tsx";
 import { BoardHeader } from "../blocks/board-header.tsx";
 import { BoardPage } from "../blocks/board-page.tsx";
 import { BoardPeriodControl } from "../blocks/board-period-control.tsx";
@@ -75,6 +89,7 @@ import { EmptyWidgetsBanner } from "../blocks/empty-widgets-banner.tsx";
 import { LimitFailedWidgetsBanner } from "../blocks/limit-failed-widgets-banner.tsx";
 import { OldAnalyticsBanner } from "../blocks/old-analytics-banner.tsx";
 import { ScopeConfirmDialog } from "../blocks/scope-confirm-dialog.tsx";
+import { ShareDataWarningDialog } from "../blocks/share-data-warning-dialog.tsx";
 import { AddWidgetButton } from "../elements/add-widget-button.tsx";
 import { BlockPickerDialog } from "./block-picker-dialog.tsx";
 import { BoardWidgetEditor } from "./board-widget-editor.tsx";
@@ -85,21 +100,57 @@ import { ProjectBoardUnavailable } from "./project-board-unavailable.tsx";
 /** A Gateway or Governance board reads the organization's data, not a project's (ADR-002, D2). */
 const ORGANIZATION_DATA_HOMES: readonly DashboardHomeProduct[] = ["gateway", "governance"];
 
-/** The header's project slot: the data label with the organization area on, else main's chip. */
+/** Nothing to pick yet, while the list of what I may pick has not answered. */
+const NO_SOURCES = { projects: [], gateway: false, governance: false };
+
+/**
+ * The header's project slot, with the organization area on: the Data from picker to a member who
+ * may edit a stored board, else "Data from <source>" as text; a board never picked reads as before.
+ * Off, main's chip.
+ */
 function projectSlot({
   organizationArea,
   readsOrganization,
   projectName,
   projects,
+  dataFrom,
+  board,
+  mayPick,
 }: {
   organizationArea: boolean;
   readsOrganization: boolean;
   projectName: string | undefined;
   projects: ReturnType<typeof useBoardProjects>;
+  dataFrom: ReturnType<typeof useBoardDataFrom>;
+  board: SavedBoard;
+  mayPick: boolean;
 }) {
-  return organizationArea
-    ? dataSourceLabel({ readsOrganization, projectName })
-    : sharedProjectChip(projects);
+  if (!organizationArea) return sharedProjectChip(projects);
+  if (mayPick) {
+    return {
+      project: (
+        <BoardDataFromPicker
+          label={dataFrom.label}
+          current={dataFrom.current}
+          currentKey={dataFrom.currentKey}
+          groupsFor={(search) =>
+            dataFromGroups({
+              sources: dataFrom.sources ?? NO_SOURCES,
+              userId: dataFrom.userId,
+              lastUsedProjectId: dataFrom.lastUsedProjectId,
+              search,
+            })
+          }
+          isOpen={dataFrom.isOpen}
+          isSaving={dataFrom.isSaving}
+          onOpenChange={dataFrom.setOpen}
+          onPick={dataFrom.pick}
+        />
+      ),
+    };
+  }
+  if (board.dataFrom) return { project: <BoardDataSourceLabel name={dataFrom.label} /> };
+  return dataSourceLabel({ readsOrganization, projectName });
 }
 
 /** The header's project chip, present only on a board shared across projects. */
@@ -230,12 +281,18 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
     isOwnedElsewhere: !access.isHome,
     storedBoardId: unsaved?.materialise,
   });
-  const { description, saveDescription, pickScope } = useBoardHeaderEdits({
+  const headerEdits = useBoardHeaderEdits({ board, unsaved, names, scope });
+  const { description, saveDescription } = headerEdits;
+  const stage = useBoardDataFromStage({
     board,
-    unsaved,
-    names,
-    scope,
+    organizationArea,
+    readsOrganization,
+    canEdit,
+    isStored: unsaved === void 0,
+    pickScope: headerEdits.pickScope,
+    existingNames: saved.boards.map(({ name }) => name),
   });
+  const { dataFrom, shareWarning, showsWidgets } = stage;
   const { range, refreshApplies } = useBoardRange();
   const autoRefresh = useDashboardAutoRefresh({ live: range === "live", ended: !refreshApplies });
   const { grain, custom, period, setRange, setCustom, setGrain } = useBoardPeriod({
@@ -270,7 +327,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
     const widget = editor.editing?.widget ?? null;
     if (await boardWidgets.saveFromEditor({ widget, draft: edited })) editor.close();
   };
-  const isEmpty = boardWidgets.status === "success" && widgets.length === 0;
+  const isEmpty = stage.showsEmpty && boardWidgets.status === "success" && widgets.length === 0;
   const isMyDashboard = myDashboardId({ boards: [board], userId: host.userId() }) === board.id;
   const renameBoard = useBoardTitleRename({ board, unsaved, organizationArea });
   const fromTemplate = useApplyTemplate({
@@ -280,7 +337,11 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
   });
 
   return (
-    <WidgetReadsEveryProjectContext.Provider value={readsOrganization}>
+    <BoardReads
+      readsOrganization={readsOrganization}
+      dataFrom={stage.reads}
+      dataFromName={stage.reads && stage.dataFrom.label}
+    >
       <BoardPage
         header={
           <BoardHeader
@@ -291,7 +352,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
                 scope={board.scope}
                 lock={access.scopeLock}
                 names={names}
-                onPick={pickScope}
+                onPick={shareWarning.pickScope}
               />
             }
             onRename={renameBoard}
@@ -303,6 +364,9 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
               readsOrganization,
               projectName: host.project()?.name,
               projects,
+              dataFrom,
+              board,
+              mayPick: stage.mayPick,
             })}
             periodControl={
               <BoardPeriodControl
@@ -329,6 +393,12 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
           {...(canEdit ? { onOpenPicker: openPicker } : {})}
         />
         {boardWidgets.status === "pending" && <Spinner size="sm" />}
+        <DataFromStatus
+          reading={dataFrom.reading}
+          isDuplicating={stage.isDuplicating}
+          onDuplicate={stage.duplicateMine}
+          onRetry={dataFrom.retry}
+        />
         {boardWidgets.status === "error" && (
           <HandledErrorAlert
             error={boardWidgets.error}
@@ -346,7 +416,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
             onUse={(template) => void fromTemplate.apply(template)}
           />
         )}
-        {boardWidgets.status === "success" && widgets.length > 0 && (
+        {showsWidgets && boardWidgets.status === "success" && widgets.length > 0 && (
           <DashboardRefetchIntervalContext.Provider value={autoRefresh.refetchInterval}>
             <DashboardRefreshedAtContext.Provider value={autoRefresh.refreshedAt}>
               <VStack align="stretch" gap={4}>
@@ -449,8 +519,14 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
           onConfirm={scope.confirm}
           onCancel={scope.cancel}
         />
+        <ShareDataWarningDialog
+          audience={shareAudience({ to: shareWarning.asked, names })}
+          onCancel={shareWarning.cancel}
+          onChangeData={shareWarning.changeData}
+          onShareAnyway={shareWarning.shareAnyway}
+        />
       </BoardPage>
-    </WidgetReadsEveryProjectContext.Provider>
+    </BoardReads>
   );
 }
 
@@ -502,6 +578,134 @@ export default function DashboardBoardScreen() {
       <Board />
     </DashboardsGate>
   );
+}
+
+/**
+ * The readings an empty board still shows its empty view beside; any other says why in its place.
+ * An allowlist, so a reading added later hides the empty view until it is named here.
+ */
+const SHOWS_EMPTY: readonly DataFromReading["kind"][] = ["reads", "waiting", "failed"];
+
+/**
+ * The board's Data from for this reader: its picker and share warning, what its widgets read,
+ * and the copy on my own coding agents offered where they read nothing of mine.
+ */
+function useBoardDataFromStage({
+  board,
+  organizationArea,
+  readsOrganization,
+  canEdit,
+  isStored,
+  pickScope,
+  existingNames,
+}: {
+  board: SavedBoard;
+  organizationArea: boolean;
+  readsOrganization: boolean;
+  canEdit: boolean;
+  /** False on a new board nothing has stored yet, which has no Data from to set. */
+  isStored: boolean;
+  pickScope: (to: DashboardScope) => void;
+  existingNames: readonly string[];
+}) {
+  const host = useAnalyticsHost();
+  // The picker belongs to the organization area; with it off, main's chip stays.
+  const mayPick = organizationArea && canEdit && isStored;
+  const dataFrom = useBoardDataFrom({ board, readsOrganization });
+  const shareWarning = useShareDataWarning({
+    dataFrom: dataFrom.current,
+    pickScope,
+    onChangeData: () => dataFrom.setOpen(true),
+  });
+  const copies = useBoardFromTemplate();
+  const { reading } = dataFrom;
+  const mine = { kind: "coding-agents", userId: host.userId() ?? "" } as const;
+  return {
+    dataFrom,
+    shareWarning,
+    mayPick,
+    reads: reading?.kind === "reads" ? reading.reads : void 0,
+    // Another member's coding agents, none of my own, or no project I read: no widget runs.
+    showsWidgets: reading === void 0 || reading.kind === "reads",
+    // An empty board runs nothing, so it never waits on Data from, nor hides when that fails.
+    showsEmpty: reading === void 0 || SHOWS_EMPTY.includes(reading.kind),
+    isDuplicating: copies.creatingId !== void 0,
+    duplicateMine: () =>
+      void copies.duplicateBoard({ board, existingNames, asMine: { dataFrom: mine } }),
+  };
+}
+
+/** In place of the charts, where the board's Data from runs nothing for this reader. */
+function DataFromStatus({
+  reading,
+  isDuplicating,
+  onDuplicate,
+  onRetry,
+}: {
+  reading: DataFromReading | undefined;
+  isDuplicating: boolean;
+  onDuplicate: () => void;
+  onRetry: () => void;
+}) {
+  switch (reading?.kind) {
+    case "waiting":
+      return <Spinner size="sm" />;
+    case "failed":
+      return <BoardDataUnloaded onRetry={onRetry} />;
+    case "unreadable":
+      return <BoardDataUnreadable isDuplicating={isDuplicating} onDuplicate={onDuplicate} />;
+    case "no-coding-agents":
+      return (
+        <Text textStyle="bodySm" color="fg.muted">
+          You have no coding agents in this organization yet, so this dashboard has nothing to show.
+        </Text>
+      );
+    case "no-readable-data":
+      return (
+        <Text textStyle="bodySm" color="fg.muted">
+          You have no data you can read in this organization yet, so this dashboard has nothing to
+          show.
+        </Text>
+      );
+    default:
+      return null;
+  }
+}
+
+/** What the board's widgets read: the organization on a Gateway or Governance board, and its
+ * Data from where one was picked (ADR-003, decision 5), named for the widget editor. */
+function BoardReads({
+  readsOrganization,
+  dataFrom,
+  dataFromName,
+  children,
+}: {
+  readsOrganization: boolean;
+  dataFrom: DataFromReads | undefined;
+  dataFromName: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <WidgetReadsEveryProjectContext.Provider value={readsOrganization}>
+      <BoardDataFromContext.Provider value={dataFrom}>
+        <BoardDataFromNameContext.Provider value={dataFromName}>
+          {children}
+        </BoardDataFromNameContext.Provider>
+      </BoardDataFromContext.Provider>
+    </WidgetReadsEveryProjectContext.Provider>
+  );
+}
+
+/** Who the share warning names: the organization, or the project a Project board is shared in. */
+function shareAudience({
+  to,
+  names,
+}: {
+  to: DashboardScope | undefined;
+  names: { project: string; organization: string };
+}): string | undefined {
+  if (to === void 0) return void 0;
+  return to === "ORGANIZATION" ? names.organization : names.project;
 }
 
 /** A Coding agents board opens "Add a widget" on its coding-agent widgets. */

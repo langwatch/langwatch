@@ -7,6 +7,7 @@
 import { Drawer, type DrawerFooterProps } from "@langwatch/design-system/drawer";
 import { Text } from "@langwatch/design-system/primitives";
 
+import { AGENT_EDITOR_WIDTH_KEY } from "../../../../model/get-agent-editor-drawer.ts";
 import {
   useConnectorAgentEditor,
   type AgentConnectorEditorDrawerProps,
@@ -24,6 +25,8 @@ export function AgentConnectorEditorDrawer(props: AgentConnectorEditorDrawerProp
       onBack={editor.canGoBack ? editor.goBack : void 0}
       backButtonTestId="back-button"
       size="lg"
+      resizable
+      widthKey={AGENT_EDITOR_WIDTH_KEY}
       title={editor.agentId ? "Edit Scenario Connector" : "New Scenario Connector"}
       body={editor.isEnabled && !editor.readError ? "flush" : "padded"}
       bodyScroll={editor.isEnabled && !editor.readError ? "content" : "frame"}

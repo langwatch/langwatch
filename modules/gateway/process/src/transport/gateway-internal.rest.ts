@@ -27,6 +27,8 @@ import {
   gatewayInternalPatchSessionAnswers,
   gatewayInternalReportUsageAnswers,
   gatewayInternalBootstrapAnswers,
+  gatewayInternalModelsAnswers,
+  gatewayInternalModelsParamsSchema,
 } from "@langwatch/gateway-contract";
 import { moduleApi } from "@langwatch/module";
 import { resolveRequestBound } from "@langwatch/plans";
@@ -44,6 +46,11 @@ const GATEWAY_INTERNAL_GATE =
   "the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs";
 
 export type GatewayInternalRawRequest = Readonly<{ raw: string }>;
+/** A secret-bearing ask: the sealing key ids the gateway offers ride beside it. */
+export type GatewayInternalCodexRefreshRequest = Readonly<{
+  raw: string;
+  sealingKeys: string | undefined;
+}>;
 /** The data plane abandoning its call aborts the check (specs/ai-gateway/guardrails.feature). */
 export type GatewayInternalGuardrailRequest = Readonly<{
   raw: string;
@@ -54,10 +61,14 @@ export type GatewayInternalResolveKeyRequest = Readonly<{ raw: string; node: str
 export type GatewayInternalConfigRequest = Readonly<{
   vkId: string;
   ifNoneMatch: string | undefined;
+  sealingKeys: string | undefined;
 }>;
 export type GatewayInternalChangesRequest = Readonly<{
   query: z.output<typeof gatewayInternalChangesQuerySchema>;
 }>;
+/** One LangWatch models call: the operation from the path, the signed envelope as sent. */
+export type GatewayInternalModelsRequest = Readonly<{ operation: string; raw: string }>;
+
 export type GatewayInternalBucketRequest = Readonly<{
   query: z.output<typeof gatewayInternalBucketQuerySchema>;
 }>;
@@ -68,7 +79,7 @@ export interface GatewayInternalDoorApi {
     input: GatewayInternalResolveKeyRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalResolveKeyAnswers>>;
   answerInternalCodexRefresh(
-    input: GatewayInternalRawRequest,
+    input: GatewayInternalCodexRefreshRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalCodexRefreshAnswers>>;
   answerInternalConfig(
     input: GatewayInternalConfigRequest,
@@ -94,6 +105,9 @@ export interface GatewayInternalDoorApi {
   answerInternalReportRealtimeUsage(
     input: GatewayInternalSessionRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalReportUsageAnswers>>;
+  answerInternalModelsCall(
+    input: GatewayInternalModelsRequest,
+  ): Promise<RestDeclaredResult<typeof gatewayInternalModelsAnswers>>;
 }
 
 export const GatewayInternalDoorApi = moduleApi<GatewayInternalDoorApi>()("gateway");
@@ -147,7 +161,13 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
   .withAccess(anyAuthenticated({ reason: GATEWAY_INTERNAL_GATE }))
   .responds(gatewayInternalCodexRefreshAnswers)
   .withDocs({ hide: true })
-  .handle(({ app, raw }) => app.answerInternalCodexRefresh({ raw }))
+  .withHeaders(gatewayInternalHeadersSchema)
+  .handle(({ app, raw }, headers) =>
+    app.answerInternalCodexRefresh({
+      raw,
+      sealingKeys: headers["x-langwatch-gateway-sealing-keys"],
+    }),
+  )
 
   .get("/api/internal/gateway/config/:vk_id", "gatewayInternalConfig")
   .withParams(gatewayInternalConfigParamsSchema)
@@ -156,7 +176,11 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
   .withDocs({ hide: true })
   .withHeaders(gatewayInternalHeadersSchema)
   .handle(({ app, input }, headers) =>
-    app.answerInternalConfig({ vkId: input.vk_id, ifNoneMatch: headers["if-none-match"] }),
+    app.answerInternalConfig({
+      vkId: input.vk_id,
+      ifNoneMatch: headers["if-none-match"],
+      sealingKeys: headers["x-langwatch-gateway-sealing-keys"],
+    }),
   )
 
   .get("/api/internal/gateway/changes", "gatewayInternalChanges")
@@ -234,6 +258,21 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
   .withDocs({ hide: true })
   .handle(({ app, input, raw }) =>
     app.answerInternalReportRealtimeUsage({ sessionId: input.session_id, raw }),
+  )
+
+  // A LangWatch models call (System One, PII): the caller the gateway resolved, signed.
+  .post("/api/internal/gateway/models/:operation", "gatewayInternalModelsCall")
+  .keepsRecords()
+  .withoutAudit("run, not a change")
+  .spends()
+  .withParams(gatewayInternalModelsParamsSchema)
+  .withRawBody("text", { mediaType: PRODUCES_JSON })
+  .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
+  .withAccess(anyAuthenticated({ reason: GATEWAY_INTERNAL_GATE }))
+  .responds(gatewayInternalModelsAnswers)
+  .withDocs({ hide: true })
+  .handle(({ app, input, raw }) =>
+    app.answerInternalModelsCall({ operation: input.operation, raw }),
   )
 
   // §9 — startup bootstrap: a paginated stream of non-revoked virtual-key JWTs

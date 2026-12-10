@@ -250,14 +250,14 @@ type Response = unknown;
 
 |             |                                                      |
 | ----------- | ---------------------------------------------------- |
-| Declared at | `src/transport/stored-object-image-proxy.rest.ts:18` |
+| Declared at | `src/transport/stored-object-image-proxy.rest.ts:22` |
 | Base URL    | none: each route's path is its address               |
 | Addressing  | literal                                              |
 | Credential  | browser                                              |
 
 #### `GET /api/image-proxy` · `proxyExternalImage`
 
-Authenticated: the address names no project or organization, so a signed-in session is the whole gate; every address is still fenced by the SSRF egress policy. Hidden from the OpenAPI document. Declared at `src/transport/stored-object-image-proxy.rest.ts:24`.
+Authenticated: the address names no project or organization, so a signed-in session is the whole gate; every address is still fenced by the SSRF egress policy. Hidden from the OpenAPI document. Declared at `src/transport/stored-object-image-proxy.rest.ts:28`.
 
 Answers at `/api/image-proxy`.
 
@@ -266,7 +266,7 @@ Answers at `/api/image-proxy`.
 interface Query {
   url?: string;
 }
-// Response: inline, src/transport/stored-object-image-proxy.rest.ts:34
+// Response: inline, src/transport/stored-object-image-proxy.rest.ts:39
 type Response = unknown;
 ```
 

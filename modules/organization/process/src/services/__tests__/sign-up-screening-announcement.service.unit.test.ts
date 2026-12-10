@@ -56,6 +56,7 @@ describe("SignUpScreeningAnnouncementService", () => {
         logger: createTestLogger().logger,
       }),
       companySeries: { windowHours: 48 },
+      mode: "watch",
     });
   });
 
@@ -113,6 +114,7 @@ describe("SignUpScreeningAnnouncementService", () => {
           logger: createTestLogger().logger,
         }),
         companySeries: { windowHours: 48 },
+        mode: "enforce",
       });
 
       await service.announce({ screeningId: held.screeningId });
@@ -188,11 +190,9 @@ describe("SignUpScreeningAnnouncementService", () => {
     });
   });
 
-  describe("given a refused sign-up, which no mode refuses yet", () => {
-    /** @scenario "Each screened sign-up is posted once, coloured by its verdict" */
-    it("says the sign-up would be refused, since no refusal is enforced yet", async () => {
-      const row = await stored({ decision: "refuse", signalIds: ["random_address"] });
-      service = SignUpScreeningAnnouncementService.create({
+  describe("given a refused sign-up", () => {
+    const announcedIn = (mode: "watch" | "enforce") =>
+      SignUpScreeningAnnouncementService.create({
         attempts,
         announcements: SignupAnnouncementService.create({
           channel,
@@ -200,11 +200,46 @@ describe("SignUpScreeningAnnouncementService", () => {
           logger: createTestLogger().logger,
         }),
         companySeries: { windowHours: 48 },
+        mode,
       });
 
-      await service.announce({ screeningId: row.screeningId });
+    /** @scenario "Each screened sign-up is posted once, coloured by its verdict" */
+    /** @scenario "The #new-signups card says a sign-up was refused in enforce and would be refused in watch" */
+    it("says the sign-up would be refused in watch, and was refused in enforce", async () => {
+      const watched = await stored({ decision: "refuse", userId: null });
+      const enforced = await stored({ decision: "refuse", userId: null });
+
+      await announcedIn("watch").announce({ screeningId: watched.screeningId });
+      await announcedIn("enforce").announce({ screeningId: enforced.screeningId });
 
       expect(channel.posted[0]?.text.startsWith("🚨 New sign-up would be refused")).toBe(true);
+      expect(channel.posted[1]?.text.startsWith("🚨 Sign-up refused")).toBe(true);
+    });
+
+    /** @scenario "The #new-signups card says a sign-up was refused in enforce and would be refused in watch" */
+    it("says a refusal let in anyway is under review, and names a refused company without claiming a switch-off", async () => {
+      const letIn = await stored({ decision: "refuse", userId: "user_kim" });
+      const company: SignUpAttemptRow = {
+        screeningId: "screening_company",
+        email: "sam@mail.example",
+        name: "Sam Rivera",
+        door: "company",
+        decision: "refuse",
+        decidedBy: "model",
+        signalIds: [],
+        underReview: true,
+        userId: "user_sam",
+        companyName: "Northwind Traders",
+        createdAt: START,
+      };
+      await attempts.create({ row: company });
+
+      await announcedIn("enforce").announce({ screeningId: letIn.screeningId });
+      await announcedIn("enforce").announce({ screeningId: company.screeningId });
+
+      expect(channel.posted[0]?.text).toContain("New sign-up under review");
+      expect(channel.posted[1]?.text).toContain("Company refused");
+      expect(channel.posted[1]?.text).not.toContain("switched off");
     });
   });
 

@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:209`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:211`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -1169,6 +1169,14 @@ readTopicClusteringCounts(input: { projectId: string }): Promise<TraceTopicClust
 
 ```typescript
 readTopicClusteringPage(input: TraceTopicClusteringPageInput): Promise<TraceTopicClusteringPage>;
+```
+
+#### `readTopicLabelCounts`
+
+Ids and counts only (ADR-202): hot-tier conversations by how their topic label resolves.
+
+```typescript
+readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts>;
 ```
 
 #### `countTracesInLastDay`

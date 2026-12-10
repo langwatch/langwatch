@@ -102,6 +102,7 @@ function signUp(overrides: Partial<RegisterCredentialAccountInput> = {}) {
 
 describe("registering through auth's door", () => {
   describe("when the address proof was spent", () => {
+    /** @scenario "A new account an invitation brought in is confirmed by the sign-up link mailed to its address" */
     it("has user mint the lowercased account, confirmed by the proof", async () => {
       const { users, service } = doors();
 
@@ -144,6 +145,31 @@ describe("registering through auth's door", () => {
         userId: "user-1",
       });
       expect(users.registerCredentialAccount).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("when the screening refuses the address", () => {
+    /** @scenario "The email door writes no account for a refused sign-up and answers that sign-ups are closed" */
+    it("refuses with the closed code after the link was opened, writing and linking no account", async () => {
+      const { users, organizations, service } = doors();
+      organizations.screenSignUp.mockResolvedValueOnce({
+        outcome: "screened",
+        screening: {
+          screeningId: "screening-1",
+          door: "email",
+          decision: "refuse",
+          decidedBy: "model",
+          signalIds: [],
+          underReview: false,
+          allowed: false,
+        },
+      });
+
+      await expect(service.register(signUp({ email: "xkqzvbtw@gmail.com" }))).rejects.toMatchObject(
+        { code: "auth_sign_up_closed" },
+      );
+      expect(users.registerCredentialAccount).not.toHaveBeenCalled();
+      expect(organizations.linkSignUpScreening).not.toHaveBeenCalled();
     });
   });
 

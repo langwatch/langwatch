@@ -13,6 +13,7 @@ import type {
   GatewayVirtualKeyRecord,
   GatewayVirtualKeyScope,
   ResourceMetadata,
+  VirtualKeyProviderCredentialKeys,
   VirtualKeyPurpose,
 } from "@langwatch/gateway-contract";
 
@@ -70,7 +71,9 @@ export type CreateGatewayVirtualKeyInput = {
   expiresAt?: Instant | null;
   routingPolicyId?: string | null;
   routingMode?: "FALLBACK_ALL" | "NONE" | "POLICY";
-  purpose?: "LANGY" | "USER" | "CONNECT";
+  purpose?: "LANGY" | "USER" | "CONNECT" | "LANGWATCH_MODELS";
+  /** The key's own provider credential in clear; the repository seals it at rest. */
+  providerCredential?: VirtualKeyProviderCredentialKeys | null;
 };
 
 /**
@@ -90,6 +93,8 @@ export type UpdateGatewayVirtualKeyInput = {
   expiresAt?: Instant | null;
   traceProjectId: string;
   routingMode: "FALLBACK_ALL" | "NONE" | "POLICY";
+  /** Undefined leaves the stored credential alone; a value replaces it; null clears it. */
+  providerCredential?: VirtualKeyProviderCredentialKeys | null;
 };
 
 export type SetGatewayVirtualKeyDisabledInput = {
@@ -177,6 +182,14 @@ export abstract class GatewayVirtualKeyRepository {
     input: CreateGatewayVirtualKeyInput,
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord>;
+  /**
+   * The key's own provider credential opened for the gateway bundle, or null when it has none or
+   * the seal will not open. The only read that returns the secret fields.
+   */
+  abstract findProviderCredentialKeys(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<VirtualKeyProviderCredentialKeys | null>;
   /** Applies an edit and bumps the revision the gateway long-polls on. */
   abstract update(
     input: UpdateGatewayVirtualKeyInput,
@@ -214,8 +227,18 @@ export abstract class GatewayVirtualKeyRepository {
     input: { id: string; organizationId: string; revokedById: string },
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord>;
+  /** Deletes the key's own provider credential and leaves every other column as it is. */
+  abstract clearProviderCredential(
+    input: { id: string; organizationId: string },
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayVirtualKeyRecord>;
   abstract setDisabled(
     input: SetGatewayVirtualKeyDisabledInput,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayVirtualKeyRecord>;
+  /** A LANGWATCH_MODELS key made ACTIVE again, revocation and disablement cleared; no other. */
+  abstract reactivateManaged(
+    input: { id: string; organizationId: string },
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord>;
   /**

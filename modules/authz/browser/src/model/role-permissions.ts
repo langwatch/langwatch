@@ -296,6 +296,11 @@ const RESOURCE_COPY = {
     blurb: "Which experiments a project or organization is enrolled in.",
     area: "Organization",
   },
+  models: {
+    label: "LangWatch models",
+    blurb: "Call LangWatch's own models through the gateway with a LangWatch API key.",
+    area: "AI gateway",
+  },
   // Never offered or held: a braid's own grant carries it when a trace is read (ADR-201 §3).
   spans: {
     label: "Braided spans",
@@ -345,6 +350,7 @@ const ACTION_COPY = {
     blurb: "Move a deploy label to another version, and archive one that carries a label.",
   },
   upgrade: { label: "Upgrade", blurb: "Start a paid plan and pay for it." },
+  call: { label: "Call", blurb: "Send calls to them." },
   viewOtherPersonal: {
     label: "View everyone's personal keys",
     blurb: "See the personal keys other people own.",
@@ -390,6 +396,7 @@ const ACTION_ORDER: readonly Action[] = [
   "attach",
   "detach",
   "viewOtherPersonal",
+  "call",
   "manage",
 ];
 

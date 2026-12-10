@@ -170,6 +170,8 @@ async function mountWebhook(): Promise<MountableRestApp> {
         allowLoopbackVoiceProviders: false,
         blockLocalHttpCalls: false,
         allowedProxyHosts: [],
+        configSealingPublicKey: undefined,
+        internalStrict: false,
       },
     })
     // The live tier, over only the stores supplied here: real Postgres, no ClickHouse.
@@ -195,6 +197,8 @@ async function mountWebhook(): Promise<MountableRestApp> {
       secret: peer("secret"),
       "api-key": peer("api key"),
       licensing: peer("licensing"),
+      "instant-eval-judge": peer("instant eval judge"),
+      "data-privacy": peer("data privacy"),
     })
     .boot();
   // The runtime hands out the API reference; it forwards every method of the installed

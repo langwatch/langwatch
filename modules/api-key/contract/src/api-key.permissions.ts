@@ -297,6 +297,14 @@ export const PERMISSION_CATEGORIES: readonly PermissionCategory[] = [
     readPermissions: [],
     writePermissions: allActionsOf("featureFlags"),
   },
+  {
+    // Calls LangWatch's own hosted models through the gateway with this key.
+    key: "models",
+    label: "LangWatch models",
+    accessLevels: ["write"],
+    readPermissions: [],
+    writePermissions: allActionsOf("models"),
+  },
 ] as const;
 
 /** Never on a key in release 1: braiding is a person's decision in the screen (ADR-201 §2). */

@@ -34,7 +34,7 @@ import type {
   RequestWebPushDeliveryCommand,
   SendEmailCommand,
 } from "@langwatch/notification-contract";
-import type { OpsApi, OpsPlatformOperator } from "@langwatch/ops-contract";
+import type { OpsApi } from "@langwatch/ops-contract";
 import type {
   OrganizationApi,
   OrganizationIdPage,
@@ -61,6 +61,7 @@ import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
 import { experimentPeer, experimentPeerState } from "./staff-access-experiment-peers.ts";
+import { type OperatorGrantReads, operatorGrants } from "./staff-access-operator-grants.ts";
 import {
   platformPeers,
   platformPeerState,
@@ -68,6 +69,7 @@ import {
 } from "./staff-access-platform-peers.ts";
 import { providerPeers, providerPeerState } from "./staff-access-provider-peers.ts";
 import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
+import { topicPeer, topicPeerState } from "./staff-access-topic-peers.ts";
 
 export const OLIVIA = "user_olivia";
 export const PEDRO = "user_pedro";
@@ -154,7 +156,8 @@ export function staffAccessWorld({
     at: Temporal.Instant.from("2026-11-02T10:00:00Z") as Instant,
     cloudOps: true,
     flag: true,
-    operators: [OLIVIA, PEDRO],
+    /** The read ops makes of authz's operator grants; who holds one is authz's own. */
+    operatorReads: { unreadable: false, onRead: null } as OperatorGrantReads,
     passkeys: new Set([OLIVIA]),
     audit: [] as RecordAuditLogCommand[],
     auditRefused: false,
@@ -180,6 +183,7 @@ export function staffAccessWorld({
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
     experiments: experimentPeerState(),
+    topics: topicPeerState(),
     providers: providerPeerState(),
     /** The suspension store is down: a whole run fails, as no person's refusal would. */
     suspendRefused: false,
@@ -197,18 +201,11 @@ export function staffAccessWorld({
 
   const billingPeer = leaseBilling({ billing, lease: state.lease });
 
-  const operators = (): OpsPlatformOperator[] =>
-    state.operators.map((userId) => ({
-      grantId: `grant_${userId}`,
-      userId,
-      name: userId === OLIVIA ? "Olivia" : "Pedro",
-      email: `${userId}@langwatch.test`,
-      grantedAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
-    }));
+  const operators = operatorGrants({ holders: [OLIVIA, PEDRO], reads: state.operatorReads });
 
   const ops = createApiFixture<OpsApi>({
     offersCloudOps: () => state.cloudOps,
-    listPlatformOperators: async () => operators(),
+    listPlatformOperators: () => operators.list(),
     ...platformPeers.ops(state.platform),
     countQueueGroupsForTenants: async ({ tenantIds }) => [
       {
@@ -449,7 +446,13 @@ export function staffAccessWorld({
 
   /** The real account suspension module, installed on first use; staff access calls its Api. */
   let installed: Promise<AccountSuspensionApi> | undefined;
-  const accountSuspensions = () => (installed ??= installAccountSuspensions(state));
+  const accountSuspensions = () =>
+    (installed ??= installAccountSuspensions({
+      isOperator: async (userId) =>
+        (await operators.list()).some((holder) => holder.userId === userId),
+      withoutEmail: state.withoutEmail,
+      suspension: state.suspension,
+    }));
 
   const app = StaffAccessModule.create({
     repositories,
@@ -503,6 +506,7 @@ export function staffAccessWorld({
         countUsage: async () => ({ requests: 120, spendUsd: 3.5 }),
         ...activityPeers.gateway(state.activityAsks),
         ...providerPeers.gateway(state.providers),
+        ...platformPeers.piiLedger(state.platform),
       }),
       modelProviders: createApiFixture<ModelProviderApi>(
         providerPeers.modelProviders(state.providers),
@@ -563,6 +567,7 @@ export function staffAccessWorld({
       instantEvals: activityPeers.instantEvals(state.activityAsks),
       scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),
       experiments: experimentPeer(state.experiments),
+      topics: topicPeer(state.topics),
       billing: billingPeer,
       evaluators: copy.evaluators,
       monitors: createApiFixture<MonitorApi>({
@@ -635,6 +640,11 @@ export function staffAccessWorld({
     return (await (await accountSuspensions()).overview(operator(OLIVIA))).suspensions;
   }
 
+  /** Takes the person's platform-operator grant away through authz. */
+  const revokeOperator = (userId: string) => operators.revoke(userId);
+  /** Gives the person the platform-operator grant through authz. */
+  const grantOperator = (userId: string) => operators.grant(userId);
+
   return {
     app,
     state,
@@ -647,6 +657,8 @@ export function staffAccessWorld({
     requesterSession,
     accountSuspensions,
     suspensions,
+    revokeOperator,
+    grantOperator,
   };
 }
 

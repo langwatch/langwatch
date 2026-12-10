@@ -806,6 +806,10 @@ const presentations = {
     title: "Dashboard not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
   },
+  dashboard_data_from_refused: {
+    title: "You can't read that data",
+    describe: () => "Pick a project or product you can read. The dashboard is unchanged.",
+  },
   dashboard_home_needs_org_scope: {
     title: "Only an LLM Ops dashboard can be shared with a project",
     describe: () => "Share it with everyone in the organization, or keep it to yourself.",
@@ -1460,6 +1464,13 @@ const presentations = {
     title: "Email is not set up on this installation",
     describe: () =>
       "No email was sent. An administrator has to set up an email provider before LangWatch can send email.",
+  },
+  email_confirmation_required: {
+    // Reading still works, so this is not a sign-in problem: only spending, keys and sending
+    // outside wait for the address. The screen offers to send the confirmation link again.
+    title: "Confirm your email address to continue",
+    describe: () =>
+      "This needs a confirmed email address. Open the link we emailed you, or send a new one from Settings > Security, then try again.",
   },
   email_already_registered: {
     // Reached from the sign-up screen, and the reader there is usually looking
@@ -3039,6 +3050,11 @@ const presentations = {
     title: "This inbox already has an account",
     describe: () =>
       "This address reaches the same inbox as an existing account. Sign in with the address you first used.",
+  },
+  auth_sign_up_closed: {
+    // One refusal for every sign-up the screening refuses, with no reason (ADR-223 decision 4).
+    title: "Sign-ups are closed for now",
+    describe: () => "No account was created.",
   },
   auth_sign_up_disposable_email: {
     title: "Please use a permanent email address",
@@ -4879,6 +4895,26 @@ const presentations = {
     describe: () =>
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
   },
+  model_call_incomplete: {
+    title: "The model could not finish this call",
+    describe: () =>
+      "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
+  pii_price_not_accepted: {
+    title: "PII Redaction 1 isn't switched on yet",
+    describe: () =>
+      "An organization admin must accept its price in the Data privacy settings before PII calls run. Nothing was charged.",
+  },
+  pii_model_plan_required: {
+    title: "PII detection needs a paid plan",
+    describe: () =>
+      "PII detection runs on the LangWatch PII model, which needs a paid plan, or an Enterprise licence on a self-hosted deployment. Upgrade the organization to use it.",
+  },
+  pii_text_too_long: {
+    title: "That text is too long for PII detection",
+    describe: () =>
+      "PII detection takes at most 1,000,000 characters per text. Split it into shorter parts and check each one.",
+  },
 
   // ---- data retention ----
   data_retention_not_on_plan: {
@@ -6408,6 +6444,10 @@ const presentations = {
     title: "That model isn't allowed",
     describe: () => "Pick a different model, or ask an admin to allow it.",
   },
+  operation_unsupported: {
+    title: "That model isn't answered here",
+    describe: () => "Call this model on the route it supports, or pick a different model.",
+  },
   no_provider_configured: {
     title: "No model provider configured",
     describe: () => "Add a provider in settings to continue.",
@@ -6772,6 +6812,10 @@ const presentations = {
     title: "Virtual key not found",
     describe: () =>
       "It may have been deleted, or it isn't shared with you. Reload to see the keys you can open.",
+  },
+  virtual_key_provider_credential_destination_refused: {
+    title: "The gateway does not call that address",
+    describe: () => OUTBOUND_REFUSAL_REMEDY,
   },
   virtual_key_expiry_in_past: {
     // Says what to do rather than what was wrong: the date is still in the
@@ -7509,9 +7553,14 @@ const presentations = {
     title: "The run couldn't be set up",
     describe: () => "Check the workflow and its dataset, then try again.",
   },
+  evaluation_results_not_saved: {
+    title: "The evaluation's results could not be saved",
+    describe: () => "Run or stop the evaluation again in a moment.",
+  },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",
-    describe: () => "Nothing was judged and nothing was charged. Try again in a moment.",
+    describe: () =>
+      "Try again in a moment. A LangWatch models call that timed out may still have been charged, so check its usage first.",
   },
   secret_already_revealed: {
     title: "This key was shown once and cannot be shown again",

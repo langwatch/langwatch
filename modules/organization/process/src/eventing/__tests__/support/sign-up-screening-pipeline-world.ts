@@ -54,6 +54,7 @@ export function built() {
       logger: createTestLogger().logger,
     }),
     companySeries: { windowHours: 48 },
+    mode: "watch",
   });
   const reviews = SignUpReviewService.create({ attempts, holds, now: () => NOW });
   const switchedOff: RecordSignUpScreeningSwitchedOffCommandData[] = [];

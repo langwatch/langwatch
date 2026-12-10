@@ -1,6 +1,8 @@
 import type {
   GatewayVirtualKeyRecord,
   GatewayVirtualKeyScope,
+  VirtualKeyProviderCredentialKeys,
+  VirtualKeyProviderCredentialSummary,
   VirtualKeyPurpose,
 } from "@langwatch/gateway-contract";
 import { identityPatchData } from "@langwatch/gateway-contract";
@@ -10,7 +12,7 @@ import { identityPatchData } from "@langwatch/gateway-contract";
  * enforces every where-clause carries organizationId, an id, a secret, or scopes.
  */
 import { skipTenantCheck } from "@langwatch/prisma-client";
-import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, fromDate, nowInstant, toDate } from "@langwatch/time";
 import { z } from "zod";
 
@@ -25,6 +27,13 @@ import {
   type UpdateGatewayVirtualKeyInput,
 } from "../../repositories/gateway-virtual-key.repository.ts";
 import { keysetAfter } from "../../rules/gateway-wire-pagination.rules.ts";
+import {
+  type ProviderCredentialCipher,
+  toProviderCredentialSummary,
+  hasStoredProviderCredential,
+  sealProviderCredential,
+  decodeProviderCredential,
+} from "../../rules/virtual-key-provider-credential.rules.ts";
 import type { GatewayPersistenceTransaction } from "../gateway-transaction.repository.ts";
 
 /**
@@ -38,11 +47,18 @@ type CreateVirtualKeyData = CreateGatewayVirtualKeyInput;
 type SetVirtualKeyDisabledData = SetGatewayVirtualKeyDisabledInput;
 
 export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyRepository {
-  static create(database: PrismaClient): PrismaGatewayVirtualKeyRepository {
-    return new PrismaGatewayVirtualKeyRepository(database);
+  /** Without a cipher the repository refuses to store a provider credential and opens none. */
+  static create(
+    database: PrismaClient,
+    cipher?: ProviderCredentialCipher,
+  ): PrismaGatewayVirtualKeyRepository {
+    return new PrismaGatewayVirtualKeyRepository(database, cipher);
   }
 
-  constructor(private readonly prisma: PrismaClient) {
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly cipher?: ProviderCredentialCipher,
+  ) {
     super();
   }
 
@@ -404,6 +420,9 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
           routingPolicyId: data.routingPolicyId ?? null,
           ...(data.routingMode ? { routingMode: data.routingMode } : {}),
           purpose: data.purpose ?? "USER",
+          ...(data.providerCredential
+            ? { providerCredential: this.sealed(data.providerCredential) }
+            : {}),
           revision: 1n,
           scopes: {
             create: data.scopes.map((s) => ({
@@ -445,6 +464,14 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
             : {}),
           traceProjectId: input.traceProjectId,
           routingMode: input.routingMode,
+          ...(input.providerCredential === undefined
+            ? {}
+            : {
+                providerCredential:
+                  input.providerCredential === null
+                    ? Prisma.DbNull
+                    : this.sealed(input.providerCredential),
+              }),
           revision: { increment: 1n },
         },
         // The same projection every other read materialises. Without the two
@@ -457,6 +484,26 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
           routingPolicy: { select: gatewayRoutingPolicySelect },
         },
       }),
+    );
+  }
+
+  async findProviderCredentialKeys(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<VirtualKeyProviderCredentialKeys | null> {
+    const row = await this.client().virtualKey.findFirst({
+      where: { id: input.id, organizationId: input.organizationId },
+      select: { providerCredential: true },
+    });
+    return row
+      ? decodeProviderCredential({ raw: row.providerCredential, cipher: this.cipher })
+      : null;
+  }
+
+  private sealed(keys: VirtualKeyProviderCredentialKeys): Prisma.InputJsonValue {
+    if (!this.cipher) throw new ProviderCredentialCipherMissingError();
+    return jsonInput(
+      sealProviderCredential({ keys, cipher: this.cipher, updatedAt: nowInstant().toString() }),
     );
   }
 
@@ -551,6 +598,53 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
           revokedById,
           previousHashedSecret: null,
           previousSecretValidUntil: null,
+          providerCredential: Prisma.DbNull,
+          revision: { increment: 1n },
+        },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: {
+            select: gatewayRoutingPolicySelect,
+          },
+        },
+      }),
+    );
+  }
+
+  async clearProviderCredential(
+    { id, organizationId }: { id: string; organizationId: string },
+    tx?: Prisma.TransactionClient,
+  ): Promise<VirtualKeyWithScopes> {
+    return toVirtualKeyRecordOf(
+      this.client(tx).virtualKey.update({
+        where: { id, organizationId },
+        data: { providerCredential: Prisma.DbNull },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: {
+            select: gatewayRoutingPolicySelect,
+          },
+        },
+      }),
+    );
+  }
+
+  async reactivateManaged(
+    { id, organizationId }: { id: string; organizationId: string },
+    tx?: Prisma.TransactionClient,
+  ): Promise<VirtualKeyWithScopes> {
+    const client = this.client(tx);
+    return toVirtualKeyRecordOf(
+      client.virtualKey.update({
+        where: { id, organizationId, purpose: "LANGWATCH_MODELS" },
+        data: {
+          status: "ACTIVE",
+          revokedAt: null,
+          revokedById: null,
+          disabledAt: null,
+          disabledReason: null,
           revision: { increment: 1n },
         },
         include: {
@@ -708,10 +802,17 @@ type StoredKeyMoments = {
   lastUsedAt: Date | null;
 };
 
+/** A stored row's moments and credential summary: the sealed credential never leaves here. */
+type MappedKey<Row> = Omit<Row, keyof StoredKeyMoments | "providerCredential"> &
+  KeyMoments & {
+    providerCredential: VirtualKeyProviderCredentialSummary | null;
+    hasProviderCredential: boolean;
+  };
+
 /** A read that hands back one key, or none, mapped onto instants. */
 async function toVirtualKeyRecordFrom<Row extends StoredKeyMoments>(
   query: PromiseLike<Row | null>,
-): Promise<(Omit<Row, keyof StoredKeyMoments> & KeyMoments) | null> {
+): Promise<MappedKey<Row> | null> {
   const row = await query;
 
   return row ? toVirtualKeyRecord(row) : null;
@@ -720,23 +821,24 @@ async function toVirtualKeyRecordFrom<Row extends StoredKeyMoments>(
 /** A write that hands back the one key it touched, mapped onto instants. */
 async function toVirtualKeyRecordOf<Row extends StoredKeyMoments>(
   query: PromiseLike<Row>,
-): Promise<Omit<Row, keyof StoredKeyMoments> & KeyMoments> {
+): Promise<MappedKey<Row>> {
   return toVirtualKeyRecord(await query);
 }
 
 /** A read that hands back many keys, mapped onto instants. */
 async function toVirtualKeyRecordsFrom<Row extends StoredKeyMoments>(
   query: PromiseLike<Row[]>,
-): Promise<(Omit<Row, keyof StoredKeyMoments> & KeyMoments)[]> {
+): Promise<MappedKey<Row>[]> {
   return (await query).map(toVirtualKeyRecord);
 }
 
 /** The one place a stored key's Dates become instants. */
-function toVirtualKeyRecord<Row extends StoredKeyMoments>(
-  row: Row,
-): Omit<Row, keyof StoredKeyMoments> & KeyMoments {
+function toVirtualKeyRecord<Row extends StoredKeyMoments>(row: Row): MappedKey<Row> {
+  const { providerCredential, ...rest } = row as Row & { providerCredential?: unknown };
   return {
-    ...row,
+    ...(rest as Omit<Row, keyof StoredKeyMoments | "providerCredential">),
+    providerCredential: toProviderCredentialSummary(providerCredential),
+    hasProviderCredential: hasStoredProviderCredential(providerCredential),
     disabledAt: row.disabledAt ? fromDate(row.disabledAt) : null,
     expiresAt: row.expiresAt ? fromDate(row.expiresAt) : null,
     previousSecretValidUntil: row.previousSecretValidUntil
@@ -746,7 +848,7 @@ function toVirtualKeyRecord<Row extends StoredKeyMoments>(
     createdAt: fromDate(row.createdAt),
     updatedAt: fromDate(row.updatedAt),
     lastUsedAt: row.lastUsedAt ? fromDate(row.lastUsedAt) : null,
-  };
+  } as MappedKey<Row>;
 }
 
 const recentlyUsedKeyRowsSchema = z.array(
@@ -761,4 +863,12 @@ const recentlyUsedKeyRowsSchema = z.array(
 
 function jsonInput(value: unknown): Prisma.InputJsonValue {
   return z.json().parse(value) as Prisma.InputJsonValue;
+}
+
+/** Thrown when a credential is written through a repository built without a cipher. */
+export class ProviderCredentialCipherMissingError extends Error {
+  constructor() {
+    super("A virtual key's provider credential cannot be stored without the credentials cipher");
+    this.name = "ProviderCredentialCipherMissingError";
+  }
 }

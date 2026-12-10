@@ -167,6 +167,8 @@ async function callerFor(budgets: GatewayBudget[], debits: GatewayBudgetDebitRow
       oneTimeReveals: peer("oneTimeReveals"),
       apiKeys: peer("apiKeys"),
       licensing: peer("licensing"),
+      instantEvalJudge: peer("instantEvalJudge"),
+      dataPrivacy: peer("dataPrivacy"),
     },
     repositories,
     config: {
@@ -182,6 +184,8 @@ async function callerFor(budgets: GatewayBudget[], debits: GatewayBudgetDebitRow
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls: false,
       allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
     },
     resources: new ResourceScope(),
     secrets: noSecrets,

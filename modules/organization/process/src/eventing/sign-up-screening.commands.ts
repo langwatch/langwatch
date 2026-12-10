@@ -3,6 +3,7 @@ import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/even
 import {
   SIGN_UP_SCREENED_EVENT_TYPE,
   SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+  SIGN_UP_SCREENING_REFUSED_EVENT_TYPE,
   SIGN_UP_SCREENING_SWITCHED_OFF_EVENT_TYPE,
 } from "@langwatch/organization-contract";
 
@@ -19,18 +20,21 @@ import {
   SIGN_UP_REVIEW_EVENT_VERSION,
   SIGN_UP_SCREENED_EVENT_VERSION,
   SIGN_UP_SCREENING_AGGREGATE_TYPE,
+  SIGN_UP_SCREENING_REFUSED_EVENT_VERSION,
   type SignUpScreenedEvent,
   type SignUpScreeningAcceptedEvent,
+  type SignUpScreeningRefusedEvent,
   type SignUpScreeningSwitchedOffEvent,
 } from "./sign-up-screening.events.ts";
 
 /**
  * Records one screening's verdict on its own aggregate, under the platform tenant since no tenant
  * exists before sign-up; the tenant stays out of the fact's data. A redelivery records nothing new.
+ * A refused company's founder is named in a second fact, in the same write (ADR-223).
  */
 export class RecordSignUpScreenedCommand implements CommandHandler<
   Command<RecordSignUpScreenedCommandData>,
-  SignUpScreenedEvent
+  SignUpScreenedEvent | SignUpScreeningRefusedEvent
 > {
   static readonly schema = defineCommandSchema(
     RECORD_SIGN_UP_SCREENED_COMMAND_TYPE,
@@ -38,21 +42,34 @@ export class RecordSignUpScreenedCommand implements CommandHandler<
     "Record a sign-up screening's verdict",
   );
 
-  handle(command: Command<RecordSignUpScreenedCommandData>): SignUpScreenedEvent[] {
-    const { tenantId, ...data } = command.data;
-    return [
-      EventUtils.createEvent<SignUpScreenedEvent>({
-        aggregateType: SIGN_UP_SCREENING_AGGREGATE_TYPE,
-        aggregateId: data.screeningId,
-        tenantId: createTenantId(tenantId),
-        type: SIGN_UP_SCREENED_EVENT_TYPE,
-        version: SIGN_UP_SCREENED_EVENT_VERSION,
-        data,
-        metadata: {},
-        occurredAt: data.occurredAt,
-        idempotencyKey: `${data.screeningId}:screened`,
-      }),
-    ];
+  handle(
+    command: Command<RecordSignUpScreenedCommandData>,
+  ): (SignUpScreenedEvent | SignUpScreeningRefusedEvent)[] {
+    const { tenantId, switchOffUserId, ...data } = command.data;
+    const screened = EventUtils.createEvent<SignUpScreenedEvent>({
+      aggregateType: SIGN_UP_SCREENING_AGGREGATE_TYPE,
+      aggregateId: data.screeningId,
+      tenantId: createTenantId(tenantId),
+      type: SIGN_UP_SCREENED_EVENT_TYPE,
+      version: SIGN_UP_SCREENED_EVENT_VERSION,
+      data,
+      metadata: {},
+      occurredAt: data.occurredAt,
+      idempotencyKey: `${data.screeningId}:screened`,
+    });
+    if (!switchOffUserId) return [screened];
+    const refused = EventUtils.createEvent<SignUpScreeningRefusedEvent>({
+      aggregateType: SIGN_UP_SCREENING_AGGREGATE_TYPE,
+      aggregateId: data.screeningId,
+      tenantId: createTenantId(tenantId),
+      type: SIGN_UP_SCREENING_REFUSED_EVENT_TYPE,
+      version: SIGN_UP_SCREENING_REFUSED_EVENT_VERSION,
+      data: { screeningId: data.screeningId, userId: switchOffUserId, occurredAt: data.occurredAt },
+      metadata: {},
+      occurredAt: data.occurredAt,
+      idempotencyKey: `${data.screeningId}:refused`,
+    });
+    return [screened, refused];
   }
 
   static getAggregateId(payload: RecordSignUpScreenedCommandData): string {

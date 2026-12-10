@@ -199,12 +199,36 @@ export class VirtualKeyStatusService {
     });
   }
 
+  /** A revoked key that still stores a provider credential loses it; nothing else changes. */
+  private clearLeftCredential(
+    existing: VirtualKeyWithScopes,
+    { id, organizationId, actorUserId }: RevokeVirtualKeyInput,
+  ): Promise<VirtualKeyWithScopes> {
+    return this.transactions.run(async (tx) => {
+      const vk = await this.repository.clearProviderCredential({ id, organizationId }, tx);
+      await this.auditLog.append(
+        {
+          organizationId,
+          projectId: null,
+          actorUserId,
+          action: "gateway.virtual_key.updated",
+          targetKind: "virtual_key",
+          targetId: id,
+          before: VirtualKeyValidationService.serialiseForAudit(existing),
+          after: VirtualKeyValidationService.serialiseForAudit(vk),
+        },
+        tx,
+      );
+      return vk;
+    });
+  }
+
   private async revokeExisting(
     existing: VirtualKeyWithScopes,
     input: RevokeVirtualKeyInput,
   ): Promise<VirtualKeyWithScopes> {
     if (existing.status === "REVOKED") {
-      return existing;
+      return existing.hasProviderCredential ? this.clearLeftCredential(existing, input) : existing;
     }
 
     const before = VirtualKeyValidationService.serialiseForAudit(existing);

@@ -58,6 +58,9 @@ func hostedServiceBody(deps RouterDeps, w http.ResponseWriter, r *http.Request) 
 // refusal from a proxy's error page the same way for both.
 func writeHostedAnswer(w http.ResponseWriter, answer domain.HostedServiceResponse) {
 	w.Header().Set("Content-Type", "application/json")
+	if answer.Route != "" {
+		w.Header().Set("X-Langwatch-Route", answer.Route)
+	}
 	if code := relayedErrorCode(answer); code != "" {
 		w.Header().Set(herr.HandledErrorHeader, code)
 	}
@@ -80,4 +83,46 @@ func relayedErrorCode(answer domain.HostedServiceResponse) string {
 		return ""
 	}
 	return envelope.Error.Code
+}
+
+// hostedModelsHandler terminates one LangWatch models route:
+//
+//	POST /v1/systemone
+//	POST /v1/pii/detect
+//	POST /v1/pii/redact
+//
+// The hosted lane again: the door on the control plane judges, redacts and
+// charges, so the gateway writes no dispatch spend row.
+func hostedModelsHandler(deps RouterDeps, op domain.HostedServiceOperation) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		bundle, ok := requireBundle(w, r, deps.Logger)
+		if !ok {
+			return
+		}
+		body, ok := readFullBody(deps.Logger, w, r, maxHostedServiceBodyBytes)
+		if !ok {
+			return
+		}
+		answerHostedModelsCall(deps, op, readCall{w: w, r: r, bundle: bundle, body: body})
+	}
+}
+
+// readCall is a call whose key is resolved and whose body is read.
+type readCall struct {
+	w      http.ResponseWriter
+	r      *http.Request
+	bundle *domain.Bundle
+	body   []byte
+}
+
+// answerHostedModelsCall hands a read LangWatch models body to the hosted
+// lane and writes the door's answer.
+func answerHostedModelsCall(deps RouterDeps, op domain.HostedServiceOperation, c readCall) {
+	ctx := c.r.Context()
+	answer, err := deps.App.CallHostedService(ctx, c.bundle, app.HostedCall{Operation: op, Body: c.body})
+	if err != nil {
+		writeError(deps.Logger, c.w, ctx, err)
+		return
+	}
+	writeHostedAnswer(c.w, answer)
 }

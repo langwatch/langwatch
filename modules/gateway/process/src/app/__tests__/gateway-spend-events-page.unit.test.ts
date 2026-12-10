@@ -76,6 +76,8 @@ async function gatewayAppStub({ virtualKeyId = "vk_1" }: { virtualKeyId?: string
       oneTimeReveals: peer("oneTimeReveals"),
       apiKeys: peer("apiKeys"),
       licensing: peer("licensing"),
+      instantEvalJudge: peer("instantEvalJudge"),
+      dataPrivacy: peer("dataPrivacy"),
     },
     repositories,
     config: {
@@ -91,6 +93,8 @@ async function gatewayAppStub({ virtualKeyId = "vk_1" }: { virtualKeyId?: string
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls: false,
       allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
     },
     resources: new ResourceScope(),
     secrets: noSecrets,

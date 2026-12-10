@@ -34,3 +34,9 @@ export {
   refusalReasonOf,
   type InternalNetworkRefusalReason,
 } from "./internal-network.ts";
+export {
+  CONNECT_ROUTE_PREFIX,
+  RequestTargetScope,
+  type RequestTargetRefusal,
+  type ScopedRequest,
+} from "./request-target-scope.ts";

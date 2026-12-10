@@ -180,6 +180,12 @@ async function refuseIfPolicyRefuses({
   throw new APIError("FORBIDDEN", { code: refusal.code, message: refusal.message });
 }
 
+/** The screening's one refusal (ADR-223 decision 4), in the plugin's error shape. */
+function closedRefusal(): APIError {
+  const refusal = signUpRefusalFor({ reason: "closed" });
+  return new APIError("FORBIDDEN", { code: refusal.code, message: refusal.message });
+}
+
 /**
  * Resolves ceremony user (unauthenticated signup): address without account
  * and its handle. Name/displayName are credential manager display text.
@@ -269,6 +275,9 @@ function createAfterVerification({
     }
     // Once per sign-up, after the claim as on the email door, so a lost race stores no attempt.
     const screening = await policy.screenSignUp({ email: resolvedEmail, door: "passkey" });
+    if (screening.outcome === "screened" && !screening.screening.allowed) {
+      throw closedRefusal();
+    }
 
     const user = await users.createPasskeyUser({ email: resolvedEmail });
     if (screening.outcome === "screened") {

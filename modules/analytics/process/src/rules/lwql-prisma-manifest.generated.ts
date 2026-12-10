@@ -887,6 +887,16 @@ export interface LwqlPrismaRows {
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
+  readonly DashboardSidebarPlacement: {
+    readonly id: "String";
+    readonly userId: "String";
+    readonly organizationId: "String";
+    readonly homeProduct: "String";
+    readonly dashboardId: "String";
+    readonly placement: "String";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
   readonly DashboardsV2: {
     readonly id: "String";
     readonly projectId: "String";
@@ -898,6 +908,7 @@ export interface LwqlPrismaRows {
     readonly homeProduct: "String";
     readonly myDashboardOfUserId: "String?";
     readonly excludedOrigins: "Json?";
+    readonly dataFrom: "Json?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -2272,6 +2283,7 @@ export interface LwqlPrismaRows {
     readonly licenseId: "String?";
     readonly lineageUserId: "String?";
     readonly lineageApiKeyId: "String?";
+    readonly providerCredential: "Json?";
   };
   readonly VirtualKeyScope: {
     readonly id: "String";
@@ -3351,6 +3363,20 @@ export interface LwqlPrismaRows {
     readonly organizationId: "String";
     readonly outcome: "String";
     readonly batches: "Int";
+    readonly updatedAt: "DateTime";
+  };
+  readonly PiiRedactionDailyUsage: {
+    readonly day: "DateTime";
+    readonly organizationId: "String";
+    readonly use: "String";
+    readonly outcome: "String";
+    readonly batches: "Int";
+    readonly texts: "BigInt";
+    readonly characters: "BigInt";
+    readonly calls: "BigInt";
+    readonly heldTexts: "BigInt";
+    readonly heldCalls: "BigInt";
+    readonly oversizedBatches: "Int";
     readonly updatedAt: "DateTime";
   };
 }

@@ -54,6 +54,9 @@ import {
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
+  type AdoptionRetirement,
+  type RetireWaysInAfterAdoptionInput,
+  type VerifyProvedAddressInput,
   type EmailIdentifierAdded,
   IdentityApi,
   organizationConnectionsOf,
@@ -1670,11 +1673,21 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
 
 /** Identity ceremonies over identity's `*Api`: a user delete erases, an account write attaches. */
 class IdentityBetterAuthCeremonies extends BetterAuthIdentityCeremonies {
-  static create(identity: Pick<IdentityApi, "ceremonies">): IdentityBetterAuthCeremonies {
+  static create(
+    identity: Pick<
+      IdentityApi,
+      "ceremonies" | "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+    >,
+  ): IdentityBetterAuthCeremonies {
     return new IdentityBetterAuthCeremonies(identity);
   }
 
-  private constructor(private readonly identity: Pick<IdentityApi, "ceremonies">) {
+  private constructor(
+    private readonly identity: Pick<
+      IdentityApi,
+      "ceremonies" | "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+    >,
+  ) {
     super();
   }
 
@@ -1688,6 +1701,14 @@ class IdentityBetterAuthCeremonies extends BetterAuthIdentityCeremonies {
 
   beforeAccountDelete(account: BetterAuthAccountRow): Promise<void> {
     return this.identity.ceremonies().beforeAccountDelete(account);
+  }
+
+  retireWaysInAfterAdoption(input: RetireWaysInAfterAdoptionInput): Promise<AdoptionRetirement> {
+    return this.identity.retireWaysInAfterAdoption(input);
+  }
+
+  verifyProvedAddressAfterAdoption(input: VerifyProvedAddressInput): Promise<void> {
+    return this.identity.verifyProvedAddressAfterAdoption(input);
   }
 }
 

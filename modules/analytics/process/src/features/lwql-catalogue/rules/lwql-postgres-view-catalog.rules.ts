@@ -399,6 +399,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       excludedOrigins: "omit", // deprecated, unread since queries name their sources (AC200)
       homeProduct: "omit", // which product's sidebar lists the board; navigation only
       myDashboardOfUserId: "omit", // marks a member's own default board; navigation only
+      dataFrom: "omit", // where the board's widgets read; read by the board, never queried
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },
@@ -1629,6 +1630,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       licenseId: "omit", // not offered until gateway decides how its licence columns read
       lineageUserId: "omit", // credential lineage, read by the standing check (ADR-210)
       lineageApiKeyId: "omit", // credential lineage, read by the standing check (ADR-210)
+      providerCredential: "omit", // secret, a sealed provider credential
     },
   }),
   webhook_endpoint_deliveries: defineTableCatalogue({

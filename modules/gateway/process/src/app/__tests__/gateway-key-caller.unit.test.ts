@@ -57,6 +57,8 @@ async function gatewayApp(): Promise<GatewayModule> {
       oneTimeReveals: peer("oneTimeReveals"),
       apiKeys: peer("apiKeys"),
       licensing: peer("licensing"),
+      instantEvalJudge: peer("instantEvalJudge"),
+      dataPrivacy: peer("dataPrivacy"),
     },
     repositories: MemoryGatewayRepositories.create(),
     config: {
@@ -72,6 +74,8 @@ async function gatewayApp(): Promise<GatewayModule> {
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls: false,
       allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
     },
     resources: new ResourceScope(),
     secrets: noSecrets,

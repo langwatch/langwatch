@@ -1,0 +1,104 @@
+/**
+ * @vitest-environment node
+ * Spec: modules/data-privacy/specs/pii-piece-answer-reuse.feature
+ */
+import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { pieceAnswerKeyOf, piiPieceAnswerKey } from "../../../rules/pii-piece-answers.rules.ts";
+import { PiiPieceAnswersService } from "../../../services/pii-piece-answers.service.ts";
+import { RedisPiiPieceAnswerRepository } from "../redis.pii-piece-answer.repository.ts";
+
+const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;
+const RUN = `test-${Date.now()}`;
+const PREFIX = "data-privacy:pii-piece-answer:";
+
+describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
+  let redis: RedisConnection;
+
+  beforeAll(async () => {
+    redis = new RedisConnectionService().connect({
+      url: redisUrl,
+      clusterEndpoints: undefined,
+      dbIndex: undefined,
+    })!;
+    // The repository skips its commands until the connection is ready.
+    await redis.ping();
+  });
+
+  afterAll(async () => {
+    const keys = await redis?.keys(`${PREFIX}${RUN}*`);
+    if (keys && keys.length > 0) await redis.del(...keys);
+    await redis?.quit();
+  });
+
+  describe("when one process keeps an answer", () => {
+    /** @scenario "Answers are shared across processes through Redis and expire" */
+    it("lets another read it, and nothing after the time to live", async () => {
+      const writer = RedisPiiPieceAnswerRepository.create({ redis });
+      const reader = RedisPiiPieceAnswerRepository.create({ redis });
+
+      await writer.setValues({
+        entries: [
+          { key: `${RUN}-kept`, value: '[["EMAIL_ADDRESS",9,24,1]]' },
+          { key: `${RUN}-short`, value: "[]" },
+        ],
+        ttlMs: 150,
+      });
+      const found = await reader.findValues({
+        keys: [`${RUN}-kept`, `${RUN}-short`, `${RUN}-missing`],
+      });
+      const ttl = await redis.pttl(`${PREFIX}${RUN}-kept`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const later = await reader.findValues({ keys: [`${RUN}-kept`] });
+
+      expect(found).toEqual([
+        { key: `${RUN}-kept`, value: '[["EMAIL_ADDRESS",9,24,1]]' },
+        { key: `${RUN}-short`, value: "[]" },
+      ]);
+      expect(ttl).toBeGreaterThan(0);
+      expect(ttl).toBeLessThanOrEqual(150);
+      expect(later).toEqual([]);
+    });
+  });
+
+  describe("when two processes check the same piece", () => {
+    /** @scenario "Answers are shared across processes through Redis and expire" */
+    it("answers the second from the first's answer, with no text in Redis", async () => {
+      const counts: Record<string, number> = {};
+      const processAnswers = () =>
+        PiiPieceAnswersService.create({
+          repository: RedisPiiPieceAnswerRepository.create({ redis }),
+          key: piiPieceAnswerKey("test-key-pepper"),
+          model: RUN,
+          metrics: {
+            pieceAnswers: (outcome, pieces) => {
+              if (pieces > 0) counts[outcome] = (counts[outcome] ?? 0) + pieces;
+            },
+          },
+        });
+      const scope = { projectId: `${RUN}-project`, piiRedactionLevel: "STRICT" as const };
+      const text = "write to ana@example.com today";
+      const answer = {
+        findings: [{ entity_type: "EMAIL_ADDRESS", start: 9, end: 24, score: 1 }],
+        anonymized: "write to <EMAIL_ADDRESS> today",
+      };
+
+      await processAnswers().remember({ scope, answered: [{ text, answer }] });
+      const [recalled] = await processAnswers().recall({ scope, texts: [text] });
+      const key = pieceAnswerKeyOf({
+        key: piiPieceAnswerKey("test-key-pepper"),
+        model: RUN,
+        scope,
+        text,
+      });
+      const stored = await redis.get(`${PREFIX}${key}`);
+      await redis.del(`${PREFIX}${key}`);
+
+      expect(recalled).toEqual(answer);
+      expect(counts).toEqual({ kept: 1, hit: 1 });
+      expect(stored).toBe('[["EMAIL_ADDRESS",9,24,1]]');
+      expect(key).not.toContain("ana");
+    });
+  });
+});

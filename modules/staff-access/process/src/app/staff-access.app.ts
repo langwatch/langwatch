@@ -70,6 +70,7 @@ import {
   type StaffAccessUsage,
 } from "@langwatch/staff-access-contract";
 import { type Instant, nowInstant, Temporal } from "@langwatch/time";
+import { TopicApi } from "@langwatch/topic-contract";
 import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 
@@ -107,6 +108,7 @@ import { StaffAccessRequesterService } from "../services/staff-access-requester.
 import { StaffAccessSessionService } from "../services/staff-access-session.service.ts";
 import { StaffAccessSuspendService } from "../services/staff-access-suspend.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../services/staff-access-telemetry-function-reads.service.ts";
+import { StaffAccessTopicFunctionReadsService } from "../services/staff-access-topic-function-reads.service.ts";
 
 type StaffAccessSetup = FeatureSetup<
   typeof StaffAccessModule.dependencies,
@@ -167,6 +169,8 @@ export class StaffAccessModule implements StaffAccessApiContract {
     scenarios: ScenarioApi,
     /** How big each experiment's runs are, as counts, bytes and times. */
     experiments: ExperimentApi,
+    /** Each project's stored topic counts and how its conversations' labels resolve. */
+    topics: TopicApi,
     /** The organization copy's allowlist, each read and written through its owner. */
     evaluators: EvaluatorApi,
     prompts: PromptApi,
@@ -317,6 +321,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
           traces: dependencies.traces,
           evaluations: dependencies.evaluations,
           dataPrivacy: dependencies.dataPrivacy,
+          gateway: dependencies.gateway,
           lease,
         }),
         billing: StaffAccessBillingFunctionReadsService.create({ billing: dependencies.billing }),
@@ -337,6 +342,10 @@ export class StaffAccessModule implements StaffAccessApiContract {
           projects: dependencies.projects,
           organizations: dependencies.organizations,
         }),
+        topics: StaffAccessTopicFunctionReadsService.create({
+          projects: dependencies.projects,
+          topics: dependencies.topics,
+        }),
       }),
       refusals,
       now,
@@ -346,6 +355,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       events: repositories.events,
       ledger: repositories.copyLedger,
       ops: dependencies.ops,
+      availability: this.#availability,
       organizations: dependencies.organizations,
       projects: dependencies.projects,
       evaluators: dependencies.evaluators,
