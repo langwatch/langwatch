@@ -36,6 +36,16 @@ const ANALYTICS_CLICKHOUSE_SETTINGS = {
   max_execution_time: 15,
 } as const;
 
+/**
+ * A staff report over every tenant: the per-run dedup groups by the sort key, so it streams in
+ * order instead of spilling to disk, and one bounded attempt stays inside Cloudflare's 120 s.
+ */
+const STAFF_REPORT_CLICKHOUSE_SETTINGS = {
+  max_bytes_before_external_group_by: "500000000",
+  optimize_aggregation_in_order: 1,
+  max_execution_time: 45,
+} as const;
+
 function validateTimeZone(value: string): string {
   try {
     Intl.DateTimeFormat(undefined, { timeZone: value });
@@ -393,7 +403,8 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         limit: input.limit,
       },
       format: "JSONEachRow",
-      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+      clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
+      retryOnTimeout: false,
       // A staff platform report (ADR-202): counts per evaluator type over every tenant at once.
       SKIP_TENANT_CHECK: true,
     });
@@ -456,7 +467,7 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
     SELECT
       TenantId,
       tupleElement(Latest, 1) AS EvaluatorId,
-      any(tupleElement(Latest, 2)) AS EvaluatorType,
+      tupleElement(Latest, 2) AS EvaluatorType,
       count() AS EvaluatorRuns,
       countIf(tupleElement(Latest, 3)) AS EvaluatorVersionedRuns
     FROM (
@@ -469,7 +480,7 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         AND ScheduledAt < {until:DateTime64(3)}
       GROUP BY TenantId, EvaluationId
     )
-    GROUP BY TenantId, EvaluatorId
+    GROUP BY TenantId, EvaluatorId, EvaluatorType
   )
   GROUP BY EvaluatorType
   ORDER BY Runs DESC, EvaluatorType
@@ -481,7 +492,8 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         limit: input.limit,
       },
       format: "JSONEachRow",
-      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+      clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
+      retryOnTimeout: false,
       // A staff platform report (ADR-202): run counts per evaluator type over every tenant at once.
       SKIP_TENANT_CHECK: true,
     });
@@ -542,13 +554,6 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       FROM evaluation_runs
       WHERE ScheduledAt >= {since:DateTime64(3)}
         AND ScheduledAt < {until:DateTime64(3)}
-        AND (TenantId, EvaluationId) IN (
-          SELECT TenantId, EvaluationId
-          FROM evaluation_runs
-          WHERE ScheduledAt >= {since:DateTime64(3)}
-            AND ScheduledAt < {until:DateTime64(3)}
-            AND EvaluatorType = {evaluatorType:String}
-        )
       GROUP BY TenantId, EvaluationId
       HAVING tupleElement(Latest, 5) = {evaluatorType:String}
     )
@@ -565,7 +570,8 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         limit: input.limit,
       },
       format: "JSONEachRow",
-      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+      clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
+      retryOnTimeout: false,
       // A staff platform report (ADR-202): one evaluator type's runs over every tenant at once.
       SKIP_TENANT_CHECK: true,
     });

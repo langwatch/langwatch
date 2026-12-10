@@ -151,4 +151,37 @@ describe("ClickHouseMonitorPerformanceRepository version coverage", () => {
       ]);
     });
   });
+
+  describe("when a staff report reads the platform", () => {
+    /** @scenario "A staff report runs once, bounded, and dedups in sort-key order" */
+    it("asks each statement to group in sort-key order, under 45 s, and never to run again", async () => {
+      const queries: EvaluationClickHouseQuery[] = [];
+      const client: EvaluationClickHouseClient = {
+        insert: () => Promise.reject(new Error("the staff reads never insert")),
+        query: async (input: EvaluationClickHouseQuery) => {
+          queries.push(input);
+          return { json: async <T>() => [] as T[] };
+        },
+      };
+      const repository = ClickHouseMonitorPerformanceRepository.create({
+        resolveClient: () => Promise.resolve(client),
+      });
+      const range = { since: 0, until: 1_000, limit: 10 };
+
+      await repository.findTypeUsageRows(range);
+      await repository.findTypeVersionRows(range);
+      await repository.findTypeProjectRows({ ...range, evaluatorType: "x", evaluatorsPerRow: 5 });
+
+      expect(queries).toHaveLength(3);
+      for (const query of queries) {
+        expect(query.retryOnTimeout).toBe(false);
+        expect(query.clickhouse_settings).toMatchObject({
+          optimize_aggregation_in_order: 1,
+          max_execution_time: 45,
+        });
+        expect(query.query).not.toMatch(/\bFINAL\b/);
+        expect(query.query).toContain("GROUP BY TenantId, EvaluationId");
+      }
+    });
+  });
 });

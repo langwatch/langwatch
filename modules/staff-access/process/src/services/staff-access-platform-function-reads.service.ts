@@ -23,7 +23,6 @@ import { type Instant, Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
-  otherKeyOf,
   pageOf,
   PROJECT_READS_IN_FLIGHT,
   rangeOf,
@@ -102,7 +101,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "releases.state": (call) => this.releasesState(call),
       "upgrade.step_failures": (call) => this.stepFailures(call),
       "org.retention": (call) => this.retention(call),
-      "evaluators.platform_usage": (call) => this.evaluatorUsage(call),
+      "evaluators.platform_usage": (call) => this.evaluatorProjects.platformUsage(call),
       "evaluators.version_coverage": (call) => onlineEvaluationReads.versionCoverage(call),
       "automation.trigger_sent_retention": () => onlineEvaluationReads.triggerSentRetention(),
       "automation.alert_fire_lag": (call) => onlineEvaluationReads.alertFireLag(call),
@@ -311,42 +310,6 @@ export class StaffAccessPlatformFunctionReadsService {
     return facts;
   }
 
-  private async evaluatorUsage({
-    input,
-    at,
-  }: {
-    input: StaffAccessFunctionInput<"evaluators.platform_usage">;
-    at: Instant;
-  }): Promise<StaffAccessFunctionOutput<"evaluators.platform_usage">> {
-    const range = rangeOf({
-      since: input.since,
-      ...(input.until ? { until: input.until } : {}),
-      at,
-    });
-    const usage = await this.deps.evaluations.countEvaluatorUsageByType({
-      since: range.since.epochMilliseconds,
-      until: range.until.epochMilliseconds,
-    });
-    const keyed = usage.map((type) => ({
-      key: evaluatorUsageKeyOf(type.evaluatorType),
-      row: {
-        evaluatorType: evaluatorTypeOf(type.evaluatorType),
-        projects: type.projects,
-        runs: type.runs,
-        errors: type.errors,
-        skipped: type.skipped,
-        errorsByCode: Object.fromEntries(type.errorsByCode.map(({ code, count }) => [code, count])),
-      },
-    }));
-    const page = pageOf({
-      rows: keyed,
-      keyOf: (entry) => entry.key,
-      name: "evaluators.platform_usage",
-      ...pageInputOf(input),
-    });
-    return { ...page, items: page.items.map((entry) => entry.row) };
-  }
-
   /** Tallied outcomes over the range as fallbacks per day, reason and organization. */
   private async piiFallbacks({
     input,
@@ -425,20 +388,7 @@ export class StaffAccessPlatformFunctionReadsService {
   }
 }
 
-const EVALUATOR_TYPE = /^[a-z0-9_.-]+(\/[a-z0-9_.-]+)*$/i;
 const COMMIT = /^[0-9a-f]{7,40}$/i;
-
-/** A stored evaluator type as a plain path of words, else "other"; never a free name. */
-function evaluatorTypeOf(value: string): string {
-  return value.length <= 100 && EVALUATOR_TYPE.test(value) ? value : "other";
-}
-
-/** A page key per stored type: the type itself, or for each "other" one a digest of it. */
-function evaluatorUsageKeyOf(value: string): string {
-  const type = evaluatorTypeOf(value);
-  if (type !== "other") return type;
-  return otherKeyOf(value);
-}
 
 function commitOf(value: string): string {
   return COMMIT.test(value) ? value : "other";
