@@ -561,10 +561,11 @@ describe("given the online evaluation columns on a trace summary", () => {
       });
 
       const heavy = queries.find((sql) => sql.includes("ComputedInput")) ?? "";
-      for (const column of missing) {
-        expect(heavy).not.toContain(`t.\`${column}\``);
-        expect(heavy).toContain(`AS \`${column}\``);
-      }
+      for (const column of missing) expect(heavy).not.toContain(`t.\`${column}\``);
+      expect(heavy).toContain("CAST([] AS Array(String)) AS `ToolNames`");
+      expect(heavy).toContain("false AS `ConversationEnded`");
+      expect(heavy).toContain("CAST(map() AS Map(String, String)) AS `Evaluations`");
+      expect(heavy).toContain("CAST(map() AS Map(String, UInt64)) AS `EvaluationsOccurredAt`");
       expect(stored?.toolNames).toBeUndefined();
       expect(stored?.conversationEnded).toBeUndefined();
       expect(stored?.evaluations).toBeUndefined();
