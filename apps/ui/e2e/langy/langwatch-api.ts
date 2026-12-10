@@ -278,13 +278,13 @@ export async function createBoard({ name }: { name: string }): Promise<{ id: str
   return lwPost({ path: "/api/v1/dashboards", body: { name } });
 }
 
-/** The widgets on one board, each with its React source and named queries. */
-export async function listBoardWidgets({
-  dashboardId,
-}: {
-  dashboardId: string;
-}): Promise<
-  { id: string; name?: string; code?: string; queries?: { name: string; sql: string }[] }[]
+/** The widgets on one board, each with its React source and named queries under `definition`. */
+export async function listBoardWidgets({ dashboardId }: { dashboardId: string }): Promise<
+  {
+    id: string;
+    name: string;
+    definition: { code: string; queries: { name: string; sql: string }[] };
+  }[]
 > {
   return toArray(await lwGet(`/api/v1/dashboards/${encodeURIComponent(dashboardId)}/widgets`));
 }

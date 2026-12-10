@@ -92,7 +92,7 @@ export default function Widget() {
 }
 ```
 
-`errors_now` is `SELECT count() AS traces, countIf(HasError) AS errors FROM trace_metrics WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime} AND Source IN {dashboard_context_sources:Array(String)}`; `errors_before` is the same over the previous period.
+`errors_now` is `SELECT uniqExact(TraceId) AS traces, uniqExactIf(TraceId, HasError) AS errors FROM trace_metrics WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime} AND Source IN {dashboard_context_sources:Array(String)}`; `errors_before` is the same over the previous period.
 
 ## Step 1: Discover the schema before writing any SQL
 

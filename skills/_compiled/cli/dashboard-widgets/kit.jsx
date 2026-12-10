@@ -43,7 +43,8 @@ function statusOf({ value, watch, act, higherIsWorse = true }) {
 /** One comparison line in plain words: "Up 12% from 1,075 last period". */
 function versus({ now, before, label = "last period", format = fmt }) {
   if (before === null) return `No data ${label} to compare with`;
-  if (now === null || now === before) return `Same as ${label} (${format(before)})`;
+  if (now === null) return `No data this period (${format(before)} ${label})`;
+  if (now === before) return `Same as ${label} (${format(before)})`;
   const word = now > before ? "Up" : "Down";
   const change = before === 0 ? "" : ` ${Math.round((100 * Math.abs(now - before)) / before)}%`;
   return `${word}${change} from ${format(before)} ${label}`;
@@ -100,6 +101,7 @@ const Open = ({ onOpen, title, style, children }) =>
 function gate(...queries) {
   const failed = queries.find((q) => q.isError);
   if (failed) {
+    LW.signal?.({ problem: false });
     return (
       <Root>
         <Note color={RED}>Couldn't load: {failed.error.message}</Note>
@@ -107,6 +109,7 @@ function gate(...queries) {
     );
   }
   if (queries.some((q) => q.isLoading || q.data === null)) {
+    LW.signal?.({ problem: false });
     return (
       <Root>
         <Note>Loading…</Note>
@@ -117,11 +120,14 @@ function gate(...queries) {
 }
 
 /** The empty face: say why there is nothing, e.g. "No evaluations ran in this period". */
-const empty = (why) => (
-  <Root>
-    <Note>{why}</Note>
-  </Root>
-);
+const empty = (why) => {
+  LW.signal?.({ problem: false });
+  return (
+    <Root>
+      <Note>{why}</Note>
+    </Root>
+  );
+};
 
 /** A top-row tile: headline, status word, comparison, optional sparkline; signals a problem. */
 function StatusTile({
@@ -237,7 +243,7 @@ function HBar({ name, value, prev, max, note, onOpen, title }) {
             borderRadius: 2,
           }}
         />
-        {prev ? (
+        {prev === null || prev === undefined ? null : (
           <div
             title={`Previous period: ${fmt(prev)}`}
             style={{
@@ -249,7 +255,7 @@ function HBar({ name, value, prev, max, note, onOpen, title }) {
               background: INK,
             }}
           />
-        ) : null}
+        )}
       </div>
       <span style={{ whiteSpace: "nowrap", textAlign: "right" }}>
         {fmt(value)}
@@ -267,8 +273,8 @@ function HBar({ name, value, prev, max, note, onOpen, title }) {
  * `onOpen(row)` the bar's click handler, e.g. `(r) => toTraces({ model: r.model })`.
  */
 function HBars({ rows, label, value, prev, note, onOpen, openTitle }) {
-  const prevOf = (r) => (prev ? prev(r) || 0 : 0);
-  const max = Math.max(1, ...rows.map((r) => Math.max(value(r), prevOf(r))));
+  const prevOf = (r) => (prev ? prev(r) : null);
+  const max = Math.max(1, ...rows.map((r) => Math.max(value(r), prevOf(r) ?? 0)));
   return (
     <div
       style={{

@@ -15,7 +15,7 @@ const model = openai.chat(process.env.LANGY_SCENARIO_MODEL ?? "gpt-5-mini");
 
 /** The one fixed colour the skill allows, because the widget frame has no warning token yet. */
 const AMBER_FALLBACK = "var(--chakra-colors-fg-warning, #E69F00)";
-const HEX_COLOUR = /#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/g;
+const HEX_COLOUR = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b/g;
 
 /** The chip the board screen attaches, as boardContextChip writes it. */
 function boardChip({ id, name }: { id: string; name: string }): PageContextChip {
@@ -45,7 +45,7 @@ async function boardsBuilt({ onScreen, before }: { onScreen: Board; before: Set<
 function describeBoard({ board, widgets }: { board: Board; widgets: Widget[] }): string {
   const parts = widgets.map(
     (widget, index) =>
-      `Widget ${index + 1}: ${widget.name ?? "(no name)"}\nQueries: ${JSON.stringify(widget.queries ?? [])}\nCode:\n${widget.code ?? ""}`,
+      `Widget ${index + 1}: ${widget.name}\nQueries: ${JSON.stringify(widget.definition.queries)}\nCode:\n${widget.definition.code}`,
   );
   return [
     `[test harness] The board "${board.name ?? board.id}" as saved, widgets in the order they were added.`,
@@ -103,7 +103,7 @@ describe("Langy builds a board that tells a story", () => {
     expect(built.length).toBeGreaterThan(0);
     for (const { widgets } of built) {
       for (const widget of widgets) {
-        const stray = (widget.code ?? "").split(AMBER_FALLBACK).join("").match(HEX_COLOUR);
+        const stray = widget.definition.code.split(AMBER_FALLBACK).join("").match(HEX_COLOUR);
         expect(stray, `${widget.name}: a hex colour other than the amber fallback`).toBeNull();
       }
     }
