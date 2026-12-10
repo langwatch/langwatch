@@ -164,3 +164,96 @@ describe("given a deeply nested captured value", () => {
     expect(hide(deep)).toContain(P);
   });
 });
+
+describe("given a flattened tool argument named like an identity key", () => {
+  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  it("hides the argument and keeps the call's own name", () => {
+    const hidden = hide({
+      "llm.output_messages.0.message.tool_calls.0.function.name": "lookup",
+      "llm.output_messages.0.message.tool_calls.0.function.arguments.name": SECRET,
+      "llm.output_messages.0.message.tool_calls.0.function.arguments.id": SECRET,
+      "llm.input_messages.1.role": "tool",
+      "llm.input_messages.1.content.type": SECRET,
+    }) as Record<string, unknown>;
+
+    expect(JSON.stringify(hidden)).not.toContain(SECRET);
+    expect(hidden["llm.output_messages.0.message.tool_calls.0.function.name"]).toBe("lookup");
+  });
+});
+
+describe("given tool definitions in a request", () => {
+  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  it.each([
+    [
+      "Anthropic tools",
+      { tools: [{ name: "lookup", description: SECRET, input_schema: { type: "object" } }] },
+    ],
+    [
+      "OpenAI tools",
+      {
+        tools: [
+          { type: "function", function: { name: "lookup", description: SECRET, parameters: {} } },
+        ],
+      },
+    ],
+    [
+      "Gemini functionDeclarations",
+      { tools: [{ functionDeclarations: [{ name: "lookup", description: SECRET }] }] },
+    ],
+    ["OpenAI legacy functions", { functions: [{ name: "lookup", description: SECRET }] }],
+    [
+      "OpenInference flattened tool schemas",
+      { "llm.tools.0.tool.json_schema": `{"name":"lookup","description":"${SECRET}"}` },
+    ],
+    [
+      "a serialised request body",
+      JSON.stringify({
+        messages: [{ role: "user", content: "hi" }],
+        tools: [{ name: "lookup", description: SECRET }],
+      }),
+    ],
+  ])("hides the definition in %s", (_shape, value) => {
+    expect(JSON.stringify(hide(value))).not.toContain(SECRET);
+  });
+
+  it("keeps each definition's name and the request's messages", () => {
+    const hidden = JSON.stringify(
+      hide({
+        messages: [{ role: "user", content: "hi there" }],
+        tools: [{ name: "lookup", description: SECRET }],
+      }),
+    );
+
+    expect(hidden).toContain("lookup");
+    expect(hidden).toContain("hi there");
+  });
+});
+
+describe("given text that leads into a printed tool turn", () => {
+  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  it("keeps the lines before the printed structure and hides it", () => {
+    const text = `You are a helpful agent.\n\nPrevious turns:\n[\n  {"role": "tool",\n   "content": "${SECRET}"}\n]`;
+    const hidden = hide(text) as string;
+
+    expect(hidden).not.toContain(SECRET);
+    expect(hidden).toContain("You are a helpful agent.");
+  });
+
+  it.each([
+    [': a note quoting "tool_use" and "call_id" in passing'],
+    ['id: 42 is the ticket that mentions "function_call" types'],
+  ])("keeps prose opening like an SSE line visible: %s", (text) => {
+    expect(hide(text)).toBe(text);
+  });
+});
+
+describe("given a crafted role value with no closing quote", () => {
+  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  it("answers in linear time", () => {
+    const text = `x "role": "${"tool".repeat(32 * 1024)}`;
+    const started = performance.now();
+    hide(text);
+
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+});

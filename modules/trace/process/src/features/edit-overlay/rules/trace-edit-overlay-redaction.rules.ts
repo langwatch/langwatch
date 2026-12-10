@@ -1,3 +1,4 @@
+import { CONTENT_KEY_CATALOG } from "@langwatch/data-privacy-contract";
 import {
   type Protections,
   TRACE_EDIT_SPAN_FIELDS,
@@ -17,6 +18,25 @@ import {
   redactedPlaceholder,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
 import { hideToolTurns } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
+
+/**
+ * Whether corrected `params` carry tool-call attributes (nested or dotted), which make the span a
+ * tool call for this viewer even when the captured span had none.
+ */
+function correctionCarriesToolAttributes(params: unknown): boolean {
+  if (typeof params !== "object" || params === null) return false;
+
+  return CONTENT_KEY_CATALOG.tools.some((key) => {
+    if (key in params) return true;
+    let node: unknown = params;
+    for (const segment of key.split(".")) {
+      if (typeof node !== "object" || node === null) return false;
+      node = (node as Record<string, unknown>)[segment];
+    }
+
+    return node !== undefined;
+  });
+}
 
 /**
  * Which spans of the trace are tool calls, when the caller has the trace's spans. Without them a
@@ -327,6 +347,7 @@ export function redactPatchForViewer({
       tools: toolsFor({
         isToolCall:
           spanPatch.type === "tool" ||
+          correctionCarriesToolAttributes(spanPatch.params) ||
           (toolCalls?.kind === "known" && toolCalls.toolSpanIds.has(spanPatch.spanId)),
       }),
     });

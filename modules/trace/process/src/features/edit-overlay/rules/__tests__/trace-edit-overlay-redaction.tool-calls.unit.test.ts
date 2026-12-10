@@ -103,3 +103,27 @@ describe("given a viewer who cannot see tool calls and a correction with no tool
     });
   });
 });
+
+describe("given a correction that adds tool attributes to a span captured without them", () => {
+  describe("when a viewer who cannot see tool calls reads it", () => {
+    /** @scenario "A corrected tool call is withheld like a captured one" */
+    it("withholds the corrected span content as a tool call's", () => {
+      const out = redactPatchForViewer({
+        patch: {
+          version: 1,
+          spans: [
+            {
+              spanId: "llm-span",
+              params: { gen_ai: { tool: { call: { arguments: "acct 4471", result: "9120" } } } },
+            },
+          ],
+          deletedSpanIds: [],
+        } as TraceEditOverlayPatch,
+        protections: protectionsFor(hidden),
+        toolCalls,
+      });
+
+      expect(JSON.stringify(out)).not.toMatch(/4471|9120/);
+    });
+  });
+});

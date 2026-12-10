@@ -276,7 +276,10 @@ export type LangWatchQLProtections = Readonly<{
   canSeeCosts?: boolean | null;
   canSeeCapturedInput?: boolean | null;
   canSeeCapturedOutput?: boolean | null;
-  /** Per data-privacy category beyond input and output; an absent category reads as hidden. */
+  /**
+   * Per data-privacy category beyond input and output. An absent `tools` entry reads as visible,
+   * as on span reads, so a producer must name `tools` with `canSee: false` to restrict it.
+   */
   contentCategories?: LangWatchQLContentCategories | null;
   catalogue: LangWatchQLCatalogueAccess;
 }>;

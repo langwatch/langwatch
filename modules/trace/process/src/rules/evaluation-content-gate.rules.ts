@@ -9,8 +9,8 @@ type EvaluationContent = {
 };
 
 /**
- * Inputs, details and error text quote captured content, so they survive only
- * for a viewer who may read it; score, verdict and label always survive. On an
+ * Inputs, details and error text quote captured content, tool calls included, so they survive
+ * only for a viewer who may read all of it; score, verdict and label always survive. On an
  * aggregate the protections are the strictest member's (ADR-177 decision 9).
  */
 export function gateEvaluationContent<T extends EvaluationContent>({
@@ -20,7 +20,9 @@ export function gateEvaluationContent<T extends EvaluationContent>({
   evaluation: T;
   protections: Protections;
 }): T {
-  if (canReadCapturedContent(protections)) return evaluation;
+  // An absent tools entry reads as visible, as on span reads.
+  const canSeeTools = protections.contentCategories?.tools.canSee !== false;
+  if (canReadCapturedContent(protections) && canSeeTools) return evaluation;
   return {
     ...evaluation,
     ...(evaluation.inputs != null && { inputs: null }),

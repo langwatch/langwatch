@@ -3,6 +3,13 @@ import { describe, expect, it } from "vitest";
 
 import { gateEvaluationContent } from "../evaluation-content-gate.rules.ts";
 
+const categories = (canSeeTools: boolean) => ({
+  input: { canSee: true, restrictVisibleTo: null },
+  output: { canSee: true, restrictVisibleTo: null },
+  system: { canSee: true, restrictVisibleTo: null },
+  tools: { canSee: canSeeTools, restrictVisibleTo: null },
+});
+
 const run: EvaluationRunData = {
   evaluationId: "eval-1",
   evaluatorId: "monitor-1",
@@ -71,6 +78,46 @@ describe("gateEvaluationContent", () => {
         protections,
       });
       expect(gated.error).toBeNull();
+    });
+  });
+
+  describe("when the viewer may read input and output but not tool calls", () => {
+    const protections = {
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      contentCategories: categories(false),
+    };
+
+    /** @scenario "An evaluation's inputs and details are withheld from a viewer who cannot see tool calls" */
+    it("hides the inputs, the details and the error text, which can quote a tool call", () => {
+      expect(gateEvaluationContent({ evaluation: run, protections })).toEqual({
+        ...run,
+        inputs: null,
+        details: null,
+        error: "",
+        errorDetails: null,
+      });
+    });
+
+    /** @scenario "An evaluation's inputs and details are withheld from a viewer who cannot see tool calls" */
+    it("keeps the verdict, the score and the label", () => {
+      expect(gateEvaluationContent({ evaluation: run, protections })).toMatchObject({
+        score: 0.5,
+        passed: false,
+        label: "off topic",
+      });
+    });
+  });
+
+  describe("when the viewer may read input, output and tool calls", () => {
+    /** @scenario "An evaluation's inputs and details are withheld from a viewer who cannot see tool calls" */
+    it("returns the evaluation unchanged", () => {
+      const protections = {
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: categories(true),
+      };
+      expect(gateEvaluationContent({ evaluation: run, protections })).toBe(run);
     });
   });
 

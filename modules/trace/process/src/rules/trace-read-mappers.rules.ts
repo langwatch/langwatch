@@ -346,6 +346,43 @@ export function protectSpans({
 }
 
 /**
+ * Spans after a read-time join (coding-agent log content), protected again: the caller protected
+ * the trace before the join, so content it adds must pass the same protections. Spans and fields
+ * the join left alone keep the protection they already had, so a teaser is not cut twice.
+ */
+export function protectEnrichedSpans({
+  spans,
+  original,
+  protections,
+  spanProtection,
+}: {
+  spans: Span[];
+  original: Span[] | undefined;
+  protections: Protections;
+  spanProtection: TraceSpanProtection;
+}): Span[] {
+  if (spans === original) return spans;
+  const before = new Map((original ?? []).map((span) => [span.span_id, span]));
+  const reprotected = protectSpans({ spans, protections, spanProtection });
+
+  return reprotected.map((protectedSpan, index) => {
+    const joined = spans[index]!;
+    const prior = before.get(joined.span_id);
+    if (prior === joined) return prior;
+    // A join that changes the type or params can make the span a tool call: protect it afresh.
+    if (!prior || joined.type !== prior.type || joined.params !== prior.params) {
+      return protectedSpan;
+    }
+
+    return {
+      ...protectedSpan,
+      input: joined.input === prior.input ? prior.input : protectedSpan.input,
+      output: joined.output === prior.output ? prior.output : protectedSpan.output,
+    } as Span;
+  });
+}
+
+/**
  * Full per-span redaction pipeline: protections, DTO mapping, content redaction,
  * privacy annotations. Single shared implementation prevents drift. Per-span
  * events deliberately absent (ADR-057 follow-up).

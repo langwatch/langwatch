@@ -181,11 +181,12 @@ Scenario: A failed group membership read hides group-restricted trace content
     And its name, timings, status and model are still visible to "dave"
 
   @unit
-  Scenario: Hidden tool calls copied into another field are still scrubbed
+  Scenario: A tool result quoted in a later model call is hidden
     Given "dave" cannot see tool calls
-    And the trace output carries a copy of a tool call's result
+    And a later model call's conversation quotes a tool call's result as a tool turn
     When "dave" opens the trace
-    Then that copy is redacted for "dave"
+    Then that tool turn reads the placeholder for "dave"
+    And other messages that share a word with the tool call stay visible
 
   @unit
   Scenario: Hidden tool calls inside model messages are redacted
@@ -271,3 +272,10 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see tool calls
     When "dave" opens a trace whose search tool was called with the question the user typed
     Then the user's input and the trace output are still visible to "dave"
+
+  @unit
+  Scenario: An evaluation's inputs and details are withheld from a viewer who cannot see tool calls
+    Given "dave" may read input and output but cannot see tool calls
+    When "dave" opens the evaluations recorded against a trace
+    Then each evaluation's inputs, details and error text are withheld, since they can quote a tool call
+    And its score, verdict and label are still shown

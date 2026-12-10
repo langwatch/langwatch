@@ -9,7 +9,7 @@ import type { Protections, Trace, TraceCanonicalisationService } from "@langwatc
 import { applyOverlayToTrace } from "@langwatch/trace-contract";
 
 import { traceReadMapperPorts } from "../../../rules/trace-read-mapper-ports.rules.ts";
-import { protectSpans } from "../../../rules/trace-read-mappers.rules.ts";
+import { protectEnrichedSpans as protectJoinedSpans } from "../../../rules/trace-read-mappers.rules.ts";
 import {
   CODING_AGENT_ORIGIN,
   type TraceLogRecordBatchReader,
@@ -20,10 +20,7 @@ import { redactPatchForViewer } from "../../edit-overlay/rules/trace-edit-overla
 import type { TraceEditOverlayService } from "../../edit-overlay/services/trace-edit-overlay.service.ts";
 import { traceToolCallFacts } from "../rules/trace-read-redaction.rules.ts";
 
-/**
- * Spans after the log join, protected again: the callers protect a trace before it is enriched,
- * so content the join adds (a tool span's arguments and result) must pass the same protections.
- */
+/** Spans after the log join, protected again where the join changed them. */
 function protectEnrichedSpans({
   spans,
   original,
@@ -33,9 +30,14 @@ function protectEnrichedSpans({
   original: Trace["spans"];
   protections: Protections;
 }): Trace["spans"] {
-  if (spans === original || !spans) return spans;
+  if (!spans) return spans;
 
-  return protectSpans({ spans, protections, spanProtection: traceReadMapperPorts.spanProtection });
+  return protectJoinedSpans({
+    spans,
+    original,
+    protections,
+    spanProtection: traceReadMapperPorts.spanProtection,
+  });
 }
 
 /**

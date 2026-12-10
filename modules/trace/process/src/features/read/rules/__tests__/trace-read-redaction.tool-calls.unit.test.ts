@@ -126,8 +126,8 @@ describe("given dave can see input and output but not tool calls", () => {
     });
   });
 
-  describe("when the trace output and a later model call quote the tool's result", () => {
-    /** @scenario "Hidden tool calls copied into another field are still scrubbed" */
+  describe("when a later model call quotes the tool's result", () => {
+    /** @scenario "A tool result quoted in a later model call is hidden" */
     it("hides the tool turn quoted in a later model call", () => {
       const childToolSpan = { ...toolCallSpan(), parent_id: "llm-span" } as Span;
       const result = applyTraceProtections(trace([childToolSpan, llmSpan()]), toolsHidden);
@@ -140,8 +140,8 @@ describe("given dave can see input and output but not tool calls", () => {
   });
 
   describe("when the spans are read through the span detail mappers", () => {
-    /** @scenario "Hidden tool calls copied into another field are still scrubbed" */
-    it("redacts the tool span and scrubs the copy on the model call", () => {
+    /** @scenario "A tool result quoted in a later model call is hidden" */
+    it("redacts the tool span and hides the tool turn on the model call", () => {
       const [tool, llm] = protectSpans({
         spans: [toolCallSpan(), llmSpan()],
         protections: toolsHidden,
@@ -214,9 +214,19 @@ describe("given dave cannot see tool calls on a tool span", () => {
 
       expect(tool?.name).toBe("lookup_balance");
       expect(tool?.timestamps).toEqual({ started_at: 1_000, finished_at: 2_000 });
-      expect(tool?.error).toEqual({ has_error: true, message: "upstream timeout", stacktrace: [] });
       expect(genAi.request).toEqual({ model: "gpt-5" });
       expect(genAi.tool.name).toBe("lookup_balance");
+    });
+
+    /** @scenario "Hidden tool calls are redacted on the tool-call span" */
+    it("keeps that the span failed but hides the error text, which can repeat the result", () => {
+      const tool = spanById(
+        applyTraceProtections(trace([toolCallSpan()]), protectionsFor({ tools: hiddenFromDave })),
+        "tool-span",
+      );
+
+      expect(tool?.error?.has_error).toBe(true);
+      expect(JSON.stringify(tool?.error)).not.toContain("upstream timeout");
     });
   });
 });
@@ -439,7 +449,7 @@ describe("given dave cannot see tool calls recorded in other providers' shapes",
 
 describe("given dave cannot see tool calls and a tool argument is a common word", () => {
   describe("when a user message elsewhere mentions the same word", () => {
-    /** @scenario "Hidden tool calls copied into another field are still scrubbed" */
+    /** @scenario "A tool result quoted in a later model call is hidden" */
     it("keeps the user message and still hides the tool span", () => {
       const tool = { ...toolCallSpan(), input: { type: "json", value: { city: "Paris" } } } as Span;
       const llm = {

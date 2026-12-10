@@ -30,6 +30,14 @@ const TOOL_TURN_LINK_KEYS: readonly string[] = [
 const TOOL_TURN_KEY =
   /^(invalid_)?(tool|function)_?(calls?|results?|responses?|invocations?|uses?)(_\w+)?$/i;
 
+/** Keys holding a request's tool definitions: `tools`, legacy `functions`, Gemini declarations. */
+const TOOL_DEFINITION_KEY = /^(tools|functions|function_?declarations|functionDeclarations)$/i;
+
+/** A key whose value carries tool calls, results or definitions. */
+function isToolContentKey(key: string): boolean {
+  return TOOL_TURN_KEY.test(key) || TOOL_DEFINITION_KEY.test(key);
+}
+
 /** A content part `type` naming a tool call or result: `tool_use`, `mcp_call`, `input_json`. */
 const TOOL_PART_TYPE = /(^|[_-])(tools?|function|mcp)([_-]|$)|_call(_output)?$|input_json/i;
 const CAMEL_TOOL_PART_TYPE = /^(tool|function)(Call|Result|Use|Response)/;
@@ -40,7 +48,7 @@ const CAMEL_TOOL_PART_TYPE = /^(tool|function)(Call|Result|Use|Response)/;
  */
 const STRONG_TOOL_TURN_MARKER = new RegExp(
   [
-    String.raw`['"]role['"]\s*:\s*['"]([\w-]*tool[\w-]*|function|ipython|observation)['"]`,
+    String.raw`['"]role['"]\s*:\s*['"]([\w-]{0,32}tool[\w-]{0,32}|function|ipython|observation)['"]`,
     String.raw`['"]tool_call_id['"]\s*:|\btool_call_id\s*=`,
     String.raw`['"]tool_calls['"]\s*:|\btool_calls\s*=\s*\[`,
     String.raw`['"]function(Call|Response)['"]\s*:`,
@@ -81,7 +89,7 @@ function isRecord(value: unknown): value is JsonRecord {
 
 /** A key whose record wraps a tool call (`function: { name, arguments }`), not its arguments. */
 function isToolWrapperKey(key: string): boolean {
-  return key === "function" || TOOL_TURN_KEY.test(key);
+  return key === "function" || isToolContentKey(key);
 }
 
 function isPrimitive(value: unknown): boolean {
@@ -124,7 +132,8 @@ function keepIdentityOnly(value: unknown, placeholder: string, depth = 0): unkno
     Object.entries(value).map(([key, item]) => {
       if (item == null) return [key, item];
       if (TOOL_IDENTITY_KEYS.has(key) && isPrimitive(item)) return [key, item];
-      if (isRecord(item) && isToolWrapperKey(key)) {
+      const isNested = isRecord(item) || Array.isArray(item);
+      if (isNested && isToolWrapperKey(key)) {
         return [key, keepIdentityOnly(item, placeholder, depth + 1)];
       }
 
@@ -158,12 +167,36 @@ function flatToolTurnPrefixes(record: JsonRecord): string[] {
  * carries a tool turn's arguments or result: under a flattened tool turn or a tool-call segment.
  */
 function isFlatToolTurnKey(key: string, prefixes: readonly string[]): boolean {
-  if (!key.includes(".")) return false;
+  return flatToolTail(key, prefixes).kind === "tool";
+}
 
-  return (
-    key.split(".").some((segment) => TOOL_TURN_KEY.test(segment)) ||
-    prefixes.some((prefix) => key.startsWith(`${prefix}.`))
-  );
+type FlatToolTail = { kind: "none" } | { kind: "tool"; segments: string[] };
+
+/** Where a flattened key sits: below a tool turn (with the segments under it) or elsewhere. */
+function flatToolTail(key: string, prefixes: readonly string[]): FlatToolTail {
+  if (!key.includes(".")) return { kind: "none" };
+  const segments = key.split(".");
+  const toolSegment = segments.findLastIndex((segment) => isToolContentKey(segment));
+  if (toolSegment >= 0) return { kind: "tool", segments: segments.slice(toolSegment + 1) };
+  const prefix = prefixes.find((candidate) => key.startsWith(`${candidate}.`));
+  if (prefix === undefined) return { kind: "none" };
+
+  return { kind: "tool", segments: key.slice(prefix.length + 1).split(".") };
+}
+
+/**
+ * Whether a flattened key names a tool turn (`...tool_calls.0.function.name`) rather than a field
+ * inside its arguments or result (`...function.arguments.name`), which is hidden.
+ */
+function isFlatToolIdentity(key: string, prefixes: readonly string[]): boolean {
+  const tail = flatToolTail(key, prefixes);
+  if (tail.kind === "none") return TOOL_IDENTITY_KEYS.has(key.slice(key.lastIndexOf(".") + 1));
+  const last = tail.segments.at(-1);
+  if (last === undefined || !TOOL_IDENTITY_KEYS.has(last)) return false;
+
+  return tail.segments
+    .slice(0, -1)
+    .every((segment) => /^\d+$/.test(segment) || segment === "function");
 }
 
 /** One message or content part with its tool arguments and results replaced. */
@@ -174,17 +207,16 @@ function hideToolFields(record: JsonRecord, placeholder: string): JsonRecord {
   return Object.fromEntries(
     Object.entries(record).map(([key, item]) => {
       if (item == null) return [key, item];
-      const last = key.slice(key.lastIndexOf(".") + 1);
-      if (TOOL_IDENTITY_KEYS.has(last) && isPrimitive(item)) return [key, item];
-      if (TOOL_TURN_KEY.test(key)) return [key, keepIdentityOnly(item, placeholder)];
+      if (isFlatToolIdentity(key, prefixes) && isPrimitive(item)) return [key, item];
+      if (isToolContentKey(key)) return [key, keepIdentityOnly(item, placeholder)];
 
       return [key, isFlatToolTurnKey(key, prefixes) ? placeholder : item];
     }),
   );
 }
 
-/** An SSE body: any field line (`data:`, `event:`, `id:`, `retry:`) or a `:` comment first. */
-const SSE_BODY = /^(data|event|id|retry):|^:/;
+/** An SSE body: a field line (`data:`, `id:`, ...) or `:` comment first, and a data line. */
+const SSE_BODY = /^((data|event|id|retry):|:)[^\n]*\n(?:[^\n]*\n)*?data:/;
 
 /**
  * Whether a string may hold a serialised structure (JSON, a Python repr, an SSE body). Anything
@@ -199,6 +231,7 @@ function mayBeSerialised(value: string): boolean {
     first === "[" ||
     first === '"' ||
     /^[A-Z]\w*\(/.test(trimmed) ||
+    trimmed.startsWith("data:") ||
     SSE_BODY.test(trimmed)
   );
 }
@@ -221,13 +254,27 @@ function parseSerialised(value: string): unknown {
 }
 
 /**
+ * Text with a printed tool turn hidden from the start of the line where its structure opens to
+ * the end: lines before it stay. The whole line goes, since a repr (`content='...'
+ * tool_call_id='c1'`) can print the secret before the marker on the same line.
+ */
+function hideFromPrintedTurn(value: string, markerAt: number, placeholder: string): string {
+  const opening = value.search(/[[{]/);
+  const structureAt = opening >= 0 && opening < markerAt ? opening : markerAt;
+  const lineStart = value.lastIndexOf("\n", structureAt) + 1;
+
+  return lineStart === 0 ? placeholder : `${value.slice(0, lineStart)}${placeholder}`;
+}
+
+/**
  * A serialised value with its tool turns hidden, re-encoded only when something changed. A
  * string we cannot parse that still names a tool turn is hidden whole: fail-closed.
  */
 function hideToolTurnsInString(value: string, placeholder: string, depth: number): string {
   if (!mayBeSerialised(value)) {
     const marker = EMBEDDED_STRUCTURE.test(value) ? TOOL_TURN_MARKER : STRONG_TOOL_TURN_MARKER;
-    return marker.test(value) ? placeholder : value;
+    const match = marker.exec(value);
+    return match === null ? value : hideFromPrintedTurn(value, match.index, placeholder);
   }
   const parsed = parseSerialised(value);
   if (typeof parsed === "string" && parsed !== value) {

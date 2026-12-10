@@ -385,6 +385,23 @@ function toolCallSpanContentRules(
   }));
 }
 
+/**
+ * A span's error as the viewer may read it: on a tool-call span hidden by the tools category its
+ * text can repeat the result, so only that the call failed stays; elsewhere copies are scrubbed.
+ */
+function protectSpanError(
+  error: Span["error"],
+  toolSpanAudience: CategoryAudience,
+  redactions: Set<string>,
+): Span["error"] {
+  if (!error) return error;
+  if (toolSpanAudience.hidden) {
+    return { ...error, message: redactedPlaceholder(toolSpanAudience.visibleTo), stacktrace: [] };
+  }
+
+  return redactObject(error, redactions);
+}
+
 /** A trace whose root span is a tool call shows that call's arguments and result as its own. */
 function isRootToolCall(trace: Pick<Trace, "spans">): boolean {
   return (trace.spans ?? []).some((span) => !span.parent_id && isToolCallSpan(span));
@@ -466,6 +483,7 @@ export const applySpanProtections = (
     ...span,
     input: transformedInput,
     output: transformedOutput,
+    error: protectSpanError(span.error, toolSpanAudience, redactions),
     metrics: transformedMetrics,
     params: transformedParams as Span["params"],
   };

@@ -25449,6 +25449,8 @@ Every ClickHouse table is a view by default: the catalog is derived from a gener
 
 Two column families are gated rather than freely selectable: free-text carriers (captured input, captured output, tool output, log bodies) sit behind the `output` gate (`input` for a few views that separate the two), and billed/derived cost columns sit behind the `costs` gate. Columns holding tool calls or their results also sit behind the `tools` gate.
 
+The `spans` and `traces` views are the exception: `CapturedInput` and `CapturedOutput` need only the `input` and `output` gates. A tool span's arguments and result in those columns are not held back by the `tools` gate.
+
 A gate's state comes from the project's privacy settings, never from the query. Selecting a gated column your key's project has not opened is refused outright with `GATED_COLUMN`, never silently dropped from the result.
 
 {/* lwql-views-start */}
