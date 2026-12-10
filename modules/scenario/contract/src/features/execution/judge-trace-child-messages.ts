@@ -70,6 +70,9 @@ export const judgeTraceReadMessageSchema: JudgeTraceReadMessageSchema =
   judgeTraceReadMessageSchemaDefinition;
 export type JudgeTraceReadMessage = z.infer<typeof judgeTraceReadMessageSchema>;
 
+/** The most spans one read answers, the same cap the trace store puts on one trace's read. */
+export const JUDGE_TRACE_MAX_SPANS = 10_000;
+
 /**
  * Worker -> child: the HTTP status the judge's fetch answers with and, on 200, the body
  * `GET /api/trace/:id` would carry for the judge: `{ spans }`.
@@ -78,7 +81,7 @@ const judgeTraceReadResultMessageSchemaDefinition = z.object({
   type: z.literal(JUDGE_TRACE_READ_RESULT_MESSAGE),
   requestId: z.string(),
   status: z.number().int(),
-  spans: z.array(z.unknown()).optional(),
+  spans: z.array(z.unknown()).max(JUDGE_TRACE_MAX_SPANS).optional(),
 });
 export interface JudgeTraceReadResultMessageSchema extends Named<
   typeof judgeTraceReadResultMessageSchemaDefinition

@@ -54,11 +54,24 @@ Feature: The scenario judge reads its own run's trace through the worker
     And the answer holds only the run's own spans
 
   @unit
+  Scenario: A trace too large for one reply is refused, never truncated
+    Given the run's trace holds more spans than one reply may carry
+    When the judge reads the run's trace
+    Then the worker answers 413 and sends no spans
+
+  @unit
   Scenario: A request that is not a trace read goes to the real network untouched
     Given the judge's trace relay is installed in the child
     When the child fetches any other URL
     Then the request reaches the real fetch unchanged
     And nothing is sent to the worker
+
+  @unit
+  Scenario: Only the SDK's evaluator calls on the placeholder origin reach LangWatch
+    Given the judge's trace relay is installed in the child
+    When the SDK lists evaluators, reads a saved evaluator or runs an evaluation
+    Then the call goes to the real LangWatch endpoint
+    And any other request to the placeholder origin gets a 404 and is not forwarded
 
   @unit
   Scenario: The SDK's settle-settings request is answered not found

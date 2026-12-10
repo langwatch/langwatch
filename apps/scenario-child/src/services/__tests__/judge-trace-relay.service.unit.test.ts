@@ -119,14 +119,38 @@ describe("JudgeTraceRelayService", () => {
     expect(channel.reads).toEqual([]);
   });
 
-  it("sends the run config's other LangWatch calls, such as evaluators, to the real endpoint", async () => {
+  /** @scenario "Only the SDK's evaluator calls on the placeholder origin reach LangWatch" */
+  it("sends the SDK's evaluator calls to the real endpoint", async () => {
     const { relay, realRequests } = relayWith();
 
-    await relay.fetch(`${JUDGE_TRACE_ORIGIN}/api/evaluations/x/evaluate?a=1`, { method: "POST" });
+    await relay.fetch(`${JUDGE_TRACE_ORIGIN}/api/evaluations/list`);
+    await relay.fetch(`${JUDGE_TRACE_ORIGIN}/api/evaluators/my-judge`);
+    await relay.fetch(`${JUDGE_TRACE_ORIGIN}/api/evaluations/langevals/exact_match/evaluate`, {
+      method: "POST",
+    });
 
     expect(realRequests.map((request) => request.url)).toEqual([
-      `${LANGWATCH}/api/evaluations/x/evaluate?a=1`,
+      `${LANGWATCH}/api/evaluations/list`,
+      `${LANGWATCH}/api/evaluators/my-judge`,
+      `${LANGWATCH}/api/evaluations/langevals/exact_match/evaluate`,
     ]);
+  });
+
+  /** @scenario "Only the SDK's evaluator calls on the placeholder origin reach LangWatch" */
+  it.each([
+    { method: "GET", path: "/api/traces/search" },
+    { method: "POST", path: "/api/evaluations/list" },
+    { method: "DELETE", path: "/api/evaluators/my-judge" },
+    { method: "GET", path: "/api/evaluations/x/evaluate" },
+    { method: "POST", path: "/api/scenario-events" },
+  ])("answers $method $path 404 without forwarding it", async ({ method, path }) => {
+    const { relay, channel, realRequests } = relayWith();
+
+    const response = await relay.fetch(`${JUDGE_TRACE_ORIGIN}${path}`, { method });
+
+    expect(response.status).toBe(404);
+    expect(realRequests).toEqual([]);
+    expect(channel.reads).toEqual([]);
   });
 
   describe("given the run's agents", () => {

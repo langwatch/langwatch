@@ -28,9 +28,10 @@ in PR 10476 and not merged.
    runs on a customer's machine and the Go runner.
 2. **A placeholder endpoint in the child.** The run config's LangWatch endpoint becomes
    `http://judge-trace.invalid`. The child replaces the global `fetch`: `GET /api/trace/{id}` at
-   that origin is sent to the worker, `/api/traces/settle-settings` is answered 404 (the run
-   already carries its wait settings), and any other path at that origin, such as the evaluators
-   API, goes to the real endpoint. Every other request is untouched.
+   that origin is sent to the worker, the SDK's three evaluator calls (`GET /api/evaluations/list`,
+   `GET /api/evaluators/{id}`, `POST /api/evaluations/{ref}/evaluate`) go to the real endpoint,
+   and anything else at that origin, `/api/traces/settle-settings` included (the run already
+   carries its wait settings), is answered 404. Every other request is untouched.
 3. **One pinned trace per run.** Before the first call of any agent in the run, the child sends
    the trace id of the active span (the SDK's run root). The worker accepts the first pin only,
    and only while the project holds no trace with that id; a later pin, a pin of an existing id,
@@ -38,7 +39,8 @@ in PR 10476 and not merged.
 4. **The worker's read.** `ScenarioJudgeTraceReadService` calls
    `TraceApi.readOrderedSpansForTrace` for the pinned id in the run's project, which reads by
    tenant and that one trace id and never follows a link, parent or thread. It answers
-   `{ spans }`, the shape `/api/trace/:id` answers with.
+   `{ spans }`, the shape `/api/trace/:id` answers with, capped at 10,000 spans (the store's own
+   per-trace cap); a larger trace is answered 413 rather than truncated.
 5. **Protections as Admins see them.** `TraceApi.resolveAdminProtections` opens a restricted
    category where Admins or all members are its audience. Content restricted to no one, or to
    another role or group only, and custom attribute rules stay hidden.
@@ -49,9 +51,10 @@ The worker cannot choose the trace id up front: the SDK starts its run root itse
 id, and forcing one would need a parent span that does not exist or a replaced id generator in a
 provider the SDK builds. So the child pins once, and the worker makes the pin safe on its own
 terms. The id comes from the SDK's in-process span context, before any agent has answered and
-before any span of the trace has ended and been exported. Refusing an id that already exists
-means even a child that pinned a foreign id could only read a trace started after the pin, which
-is to say one whose content passed through the run. Nothing reads restricted content by key.
+before any span of the trace has ended and been exported. The worker accepts the pin only when
+no trace summary exists yet for that id. Summaries are a projection that lags ingest, so this is
+defence in depth rather than a proof of freshness: only the trusted SDK code in the child pins,
+and the worker answers reads for that one id alone. Nothing reads restricted content by key.
 
 The cost is a fail-closed edge: if the existence check fails, or a span of the run lands before
 the pin, the judge reads nothing remote, as it did before platform judging read traces at all.

@@ -4,9 +4,10 @@
  * project's Admins see them. Any other trace id, and any read before the pin holds, is refused.
  */
 
-import type {
-  JudgeTracePinOutcome,
-  JudgeTraceReadOutcome,
+import {
+  JUDGE_TRACE_MAX_SPANS,
+  type JudgeTracePinOutcome,
+  type JudgeTraceReadOutcome,
 } from "@langwatch/scenario-contract/judge-trace-child-messages";
 import type { Protections, TraceApi } from "@langwatch/trace-contract";
 
@@ -60,7 +61,10 @@ export class ScenarioJudgeTraceReadService implements ScenarioChildJudgeTraceRun
       traceId,
       protections: await this.#adminProtections(),
     });
-    return { status: 200, spans: spans.filter((span) => span.trace_id === traceId) };
+    const own = spans.filter((span) => span.trace_id === traceId);
+    // Refused outright rather than truncated, so the judge never grades half a trace.
+    if (own.length > JUDGE_TRACE_MAX_SPANS) return { status: 413 };
+    return { status: 200, spans: own };
   }
 
   /** A trace id nobody has written under yet: one that already exists is never the run's own. */

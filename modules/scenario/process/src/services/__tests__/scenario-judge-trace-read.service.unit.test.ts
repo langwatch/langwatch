@@ -1,6 +1,7 @@
 /**
  * @see specs/scenarios/judge-reads-own-run-trace.feature
  */
+import { JUDGE_TRACE_MAX_SPANS } from "@langwatch/scenario-contract/judge-trace-child-messages";
 import type { BaseSpan, Protections, Span } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
@@ -148,6 +149,18 @@ describe("ScenarioJudgeTraceReadService", () => {
 
       expect(answer).toEqual({ status: 200, spans: [linking] });
       expect(traces.reads.map((read) => read.traceId)).toEqual([RUN_TRACE]);
+    });
+
+    /** @scenario "A trace too large for one reply is refused, never truncated" */
+    it("refuses a read whose spans exceed the reply cap", async () => {
+      const stored: { projectId: string; span: Span }[] = [];
+      const run = await pinnedRun(new FakeTraceReads(stored));
+      for (let index = 0; index <= JUDGE_TRACE_MAX_SPANS; index++) {
+        const own = span({ spanId: `s${index}`, traceId: RUN_TRACE });
+        stored.push({ projectId: PROJECT, span: own });
+      }
+
+      await expect(run.read(RUN_TRACE)).resolves.toEqual({ status: 413 });
     });
   });
 

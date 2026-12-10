@@ -13,16 +13,23 @@ export const JUDGE_TRACE_ORIGIN = "http://judge-trace.invalid";
 export type JudgeTraceRoute =
   /** A read of one trace, answered by the worker. */
   | { kind: "trace"; traceId: string }
-  /** Answered 404 here, so the SDK keeps its own and the run's wait settings. */
+  /** Answered 404 here: settle settings, so the SDK keeps the run's wait, and anything unlisted. */
   | { kind: "not-found" }
-  /** Any other LangWatch call on the run config's endpoint, such as an evaluator: sent there. */
+  /** One of the SDK's evaluator calls on the run config's endpoint: sent to the real one. */
   | { kind: "langwatch"; url: string }
   /** Not a placeholder request at all: untouched. */
   | { kind: "untouched" };
 
 const TRACE_PATH = /^\/api\/trace\/([^/]+)$/;
 
-/** Routes one request URL; `langwatchEndpoint` is where non-trace placeholder calls really go. */
+/** The SDK's evaluator calls, the only placeholder requests forwarded with the run's key. */
+const FORWARDED_CALLS: readonly { method: string; path: RegExp }[] = [
+  { method: "GET", path: /^\/api\/evaluations\/list$/ },
+  { method: "GET", path: /^\/api\/evaluators\/[^/]+$/ },
+  { method: "POST", path: /^\/api\/evaluations\/[^/]+(?:\/[^/]+)*\/evaluate$/ },
+];
+
+/** Routes one request URL; `langwatchEndpoint` is where the evaluator calls really go. */
 export function routeJudgeTraceRequest({
   url,
   method,
@@ -34,15 +41,15 @@ export function routeJudgeTraceRequest({
 }): JudgeTraceRoute {
   if (!url.startsWith(`${JUDGE_TRACE_ORIGIN}/`)) return { kind: "untouched" };
   const parsed = new URL(url);
-  if (parsed.pathname === "/api/traces/settle-settings") return { kind: "not-found" };
   const traceId = TRACE_PATH.exec(parsed.pathname)?.[1];
   if (traceId !== undefined) {
     return method === "GET" && isJudgeTraceId(traceId)
       ? { kind: "trace", traceId }
       : { kind: "not-found" };
   }
-  return {
-    kind: "langwatch",
-    url: new URL(`${parsed.pathname}${parsed.search}`, langwatchEndpoint).href,
-  };
+  const forwarded = FORWARDED_CALLS.some(
+    (call) => call.method === method && call.path.test(parsed.pathname),
+  );
+  if (!forwarded) return { kind: "not-found" };
+  return { kind: "langwatch", url: new URL(parsed.pathname, langwatchEndpoint).href };
 }
