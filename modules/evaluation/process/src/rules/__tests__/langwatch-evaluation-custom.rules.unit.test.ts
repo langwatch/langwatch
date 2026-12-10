@@ -95,6 +95,8 @@ const PAYLOADS: [string, Record<string, unknown>][] = [
     "a sender's evaluator id and guardrail flag",
     { name: "pii", evaluator_id: "evaluator_1", is_guardrail: false },
   ],
+  ["an empty evaluator id", { name: "pii", evaluator_id: "" }],
+  ["a blank evaluator id", { name: "pii", evaluator_id: "  " }],
   ["a guardrail that passed", { name: "pii", is_guardrail: true, passed: true }],
   [
     "an error with a stack trace and no status",

@@ -55,10 +55,11 @@ const numberSchema = textSchema.transform((text) => {
 });
 
 /** Only `true` and `false` are a boolean; anything else is null. */
-const BOOLEANS: Readonly<Record<string, boolean>> = { true: true, false: false };
-const booleanSchema = textSchema.transform((text) =>
-  text === null ? null : (BOOLEANS[text] ?? null),
-);
+const booleanSchema = textSchema.transform((text) => {
+  if (text === "true") return true;
+  if (text === "false") return false;
+  return null;
+});
 
 const statusSchema = textSchema.transform((text) =>
   text === "processed" || text === "skipped" || text === "error" ? text : null,
@@ -76,7 +77,7 @@ const resultAttributesSchema = z
     [A.errorMessage]: textSchema,
     [A.olderErrorMessage]: textSchema,
     [A.evaluationId]: nameSchema,
-    [A.evaluatorId]: nameSchema,
+    [A.evaluatorId]: textSchema,
     [A.status]: statusSchema,
     [A.passed]: booleanSchema,
     [A.isGuardrail]: booleanSchema,

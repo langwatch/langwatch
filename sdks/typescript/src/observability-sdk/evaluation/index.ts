@@ -77,8 +77,9 @@ export interface AddEvaluationParams {
 /** The convention's class for an error it has no class for. */
 const UNCLASSIFIED_ERROR_TYPE = "_OTHER";
 
-function toEpochMillis(value: Date | number): number {
-  return value instanceof Date ? value.getTime() : value;
+/** A Date, since OpenTelemetry reads a bare number as time since the process started. */
+function toDate(value: Date | number): Date {
+  return value instanceof Date ? value : new Date(value);
 }
 
 /** The error attributes: its class, its message and its stack trace. */
@@ -127,6 +128,6 @@ export function emitEvaluationEvent(span: Span, params: AddEvaluationParams): vo
   span.addEvent(
     EVENT_GEN_AI_EVALUATION_RESULT,
     attributes,
-    params.timestamps ? toEpochMillis(params.timestamps.finishedAt) : undefined,
+    params.timestamps ? toDate(params.timestamps.finishedAt) : undefined,
   );
 }

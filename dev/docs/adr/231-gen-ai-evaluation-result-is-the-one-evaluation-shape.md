@@ -40,7 +40,7 @@ We read every evaluation through one parser, `otelEvaluationReports`
 | `exception.message`                                                      | error                                                         | `error.message` (semantic conventions v1.39 and earlier) is read too |
 | `exception.stacktrace`                                                   | error details                                                 |                                                                      |
 | `langwatch.evaluation.id`                                                | evaluation id                                                 | Without it: `eval_otel_` of trace, span, name and the event's place  |
-| `langwatch.evaluation.evaluator_id`                                      | evaluator id                                                  | Without it: the autoslug of the name                                 |
+| `langwatch.evaluation.evaluator_id`                                      | evaluator id                                                  | Without it: the autoslug of the name; a blank one is kept as sent    |
 | `langwatch.evaluation.status`                                            | status                                                        | `processed`, `skipped` or `error`; wins over `error.type`            |
 | `langwatch.evaluation.passed`                                            | passed                                                        | `true` or `false` only                                               |
 | `langwatch.evaluation.is_guardrail`                                      | guardrail flag                                                |                                                                      |

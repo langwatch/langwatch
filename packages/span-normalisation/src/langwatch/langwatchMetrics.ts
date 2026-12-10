@@ -120,10 +120,11 @@ function scoreOf(raw: unknown): number | null {
 
 /** The standard event's fields: one set, or none when it names no evaluation. */
 function standardEvaluationFields(attributes: Record<string, unknown>): EvaluationFields[] {
-  if (typeof attributes["gen_ai.evaluation.name"] !== "string") return [];
+  const name = attributes["gen_ai.evaluation.name"];
+  if (typeof name !== "string" || name.trim() === "") return [];
   return [
     {
-      name: attributes["gen_ai.evaluation.name"],
+      name,
       label: attributes["gen_ai.evaluation.score.label"],
       score: scoreOf(attributes["gen_ai.evaluation.score.value"]),
       rule: "evaluation.result",

@@ -376,6 +376,8 @@ describe.each(ARRIVALS)(
       /** @scenario "An extension value that is not of its kind is ignored" */
       it.each([
         ["langwatch.evaluation.passed", "yes", { passed: null, status: "processed" }],
+        ["langwatch.evaluation.passed", "constructor", { passed: null }],
+        ["langwatch.evaluation.is_guardrail", "__proto__", { isGuardrail: false }],
         ["langwatch.evaluation.status", "finished", { status: "processed", passed: true }],
         ["langwatch.evaluation.cost.amount", "-1", { costUsd: null }],
       ])("reads %s %j as absent", async (key, value, expected) => {

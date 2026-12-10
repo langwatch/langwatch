@@ -37738,7 +37738,7 @@ LangWatch's extension carries what the convention has no attribute for:
 |---------------------|------|--------------|
 | `langwatch.evaluation.passed` | boolean | `passed` |
 | `langwatch.evaluation.status` | `processed`, `skipped` or `error` | The status. It wins over `error.type`. Only a processed evaluation keeps its score, label and pass |
-| `langwatch.evaluation.id` | string | The evaluation's id. Sending the same id again updates that evaluation instead of adding one |
+| `langwatch.evaluation.id` | string | The evaluation's id. A result sent again with the same id is stored once; later copies are ignored |
 | `langwatch.evaluation.evaluator_id` | string | The evaluator's id. Without it, the id comes from the name |
 | `langwatch.evaluation.is_guardrail` | boolean | Marks the evaluation as a guardrail |
 | `langwatch.evaluation.cost.amount` | number | The evaluation's cost, recorded when the currency is USD |

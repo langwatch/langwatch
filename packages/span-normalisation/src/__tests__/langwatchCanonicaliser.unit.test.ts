@@ -213,6 +213,28 @@ describe("LangWatchCanonicaliserService", () => {
           expect.anything(),
         );
       });
+
+      it("skips a blank-named event and maps the next evaluation event", () => {
+        const ctx = createExtractorContext({}, void 0, [
+          {
+            name: "gen_ai.evaluation.result",
+            timeUnixMs: Date.now(),
+            attributes: { "gen_ai.evaluation.name": "  " },
+          },
+          {
+            name: "langwatch.evaluation.custom",
+            timeUnixMs: Date.now(),
+            attributes: { json_encoded_event: JSON.stringify({ name: "toxicity", score: 1 }) },
+          },
+        ]);
+
+        extractor.apply(ctx);
+
+        expect(ctx.setAttrIfAbsent).toHaveBeenCalledWith(
+          ATTR_KEYS.GEN_AI_EVALUATION_NAME,
+          "toxicity",
+        );
+      });
     });
 
     describe("when span has no evaluation events", () => {

@@ -1,5 +1,10 @@
 import { context, trace, type ContextManager } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+} from "@opentelemetry/sdk-trace";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 
 import { MockSpan, MockTracerProvider } from "../../__tests__/test-utils";
@@ -150,7 +155,7 @@ describe("addEvaluation", () => {
         timestamps: { startedAt: new Date(1000), finishedAt: new Date(2000) },
       });
 
-      expect(eventOf(mockSpan).timestamp).toBe(2000);
+      expect(eventOf(mockSpan).timestamp).toEqual(new Date(2000));
     });
 
     it("times the event at a numeric finishedAt", () => {
@@ -162,7 +167,25 @@ describe("addEvaluation", () => {
         timestamps: { startedAt: 5, finishedAt: 6 },
       });
 
-      expect(eventOf(mockSpan).timestamp).toBe(6);
+      expect(eventOf(mockSpan).timestamp).toEqual(new Date(6));
+    });
+
+    it("records an early finishedAt as that instant on a real span", async () => {
+      const exporter = new InMemorySpanExporter();
+      const provider = new TracerProvider({
+        spanProcessors: [new SimpleSpanProcessor({ exporter })],
+      });
+      const otelSpan = provider.getTracer("evaluation-timestamps").startSpan("evaluated");
+
+      createLangWatchSpan(otelSpan).addEvaluation({
+        name: "epoch_eval",
+        timestamps: { startedAt: new Date(1000), finishedAt: new Date(2000) },
+      });
+      otelSpan.end();
+      await provider.forceFlush();
+
+      const [event] = exporter.getFinishedSpans()[0]!.events;
+      expect(event?.time).toEqual([2, 0]);
     });
 
     it("preserves score of 0", () => {
