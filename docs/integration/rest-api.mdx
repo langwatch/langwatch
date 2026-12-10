@@ -105,7 +105,7 @@ It's optional but highly recommended to pass the `user_id` on the metadata if yo
 
 Set `origin` to `application` for your production traffic. It tells LangWatch where the trace came from (it becomes the trace's `langwatch.origin`, the same attribute an OpenTelemetry exporter sets), and a trace becomes eligible for online evaluations (monitors) once its origin is known; each monitor's own sampling and preconditions still apply. An origin is up to 64 characters: a lowercase letter, then lowercase letters, digits or underscores (`application`, `my_app`). Anything else, `my-app` included, is refused with a 400.
 
-Left out, a trace that has no origin yet is treated as `application` after about five minutes, and becomes eligible then. An origin an earlier span already set is kept.
+Left out or `null`, a trace that has no origin yet is treated as `application` after about five minutes, and becomes eligible then. An origin an earlier span already set is kept.
 
 3.  Execute the `curl` command. If successful, LangWatch will process your trace data.
 
