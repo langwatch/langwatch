@@ -147,6 +147,32 @@ Correspondingly, `commandShardKey.ts` moves back to
 `pipelines/trace-processing/commands/`, its only home again now that the
 grant lane no longer shares it.
 
+## Amendment (2026-12-10): a private ClickHouse has its own statement bound
+
+The statement bound was one per process, in front of the shared ClickHouse and every private
+route (`CLICKHOUSE_URL__<label>__<orgId>`). A private route crosses the customer's own network.
+When its gateway forgot connections without closing them, each read sat on a dead socket for the
+driver's whole request timeout (30 s), was retried in place five times while holding its slot,
+and so failed after about two and a half minutes. Those reads filled the one bound, and every
+tenant on the shared ClickHouse was shed as `clickhouse_overloaded`.
+
+Three rules now hold:
+
+- **One bound per target.** The shared ClickHouse keeps the `routed` bound. Each private
+  organisation gets a bound of its own, the same size, reported under its organisation id. The
+  client picks the bound by the same precedence the routing driver uses (tenant set,
+  organisation, tenant). A private ClickHouse that hangs fills only its own slots.
+- **A socket timeout is the answer, not a transient to retry in place**, on every endpoint, the
+  shared one included. The attempt already waited the whole request timeout. A read that hits it
+  fails once as the handled 503 `clickhouse_unavailable` (retryable) and releases its slot. A
+  command fails once with the driver's own error, so the id-index fill can still halve a batch
+  that timed out. The group queue still re-stages a job on either.
+- **A private route opens a fresh connection per statement** (`keep_alive.enabled: false`), so
+  a socket its gateway forgot is never reused. That costs one handshake per statement on
+  private routes only; the shared ClickHouse keeps its keep-alive pool.
+
+Spec: `specs/private-dataplane/clickhouse-routing.feature`.
+
 ## Decision
 
 ### 1. Every command about one grant rides one ordered lane

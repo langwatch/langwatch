@@ -21,6 +21,7 @@ import {
   routingDriver,
   setIdIndexMissLogger,
   setWindowedReadMetrics,
+  SHARED_CLICKHOUSE_TARGET,
   StatementReporter,
   TenantGuard,
   vendorLoggerClassFor,
@@ -90,12 +91,15 @@ export function vendorClickHouseClientOptions({
   logSink,
 }: {
   config: ClickHouseConfig;
-  input: Pick<ClickHouseClientCreationInput, "url" | "maxOpenConnections">;
+  input: Pick<ClickHouseClientCreationInput, "url" | "maxOpenConnections" | "instance">;
   logSink: VendorLogSink;
 }): ClickHouseClientConfigOptions {
   return {
     url: input.url,
     max_open_connections: input.maxOpenConnections,
+    // A private route crosses the customer's network, whose gateway may forget an idle
+    // connection without closing it: a fresh one per statement is never such a socket (ADR-114).
+    ...(input.instance === SHARED_CLICKHOUSE_TARGET ? {} : { keep_alive: { enabled: false } }),
     ...(config.requestTimeoutMs === undefined ? {} : { request_timeout: config.requestTimeoutMs }),
     clickhouse_settings: vendorClickHouseSettings(config.settings),
     log: { LoggerClass: vendorLoggerClassFor(logSink) },
@@ -155,7 +159,7 @@ function skippedTenantChecks(): TenantGuard {
   });
 }
 
-/** The statement bound fronts every endpoint the routed client reaches, so it reports as one. */
+/** The shared endpoint's statement bound; each private organisation's reports under its own id. */
 const STATEMENT_BOUND_INSTANCE = "routed";
 
 /**
@@ -329,19 +333,26 @@ export function buildClickHouse(options: {
   });
 
   const telemetry = new StatementBoundTelemetry();
-  const admission = new ClickHouseStatementAdmission({
-    instance: STATEMENT_BOUND_INSTANCE,
-    maxConcurrent: config.maxConcurrentStatements ?? configuration.poolSizing.size,
-    telemetry,
-    overloadErrorFactory: new OverloadedRefusal(),
-    logger: createLogger("langwatch:clickhouse:statement-limit"),
-    reserveShare: config.statementLaneReserveShare,
-  });
-  telemetry.registerLimiter({
-    instance: STATEMENT_BOUND_INSTANCE,
-    stats: () => admission.stats(),
-    lanes: () => admission.laneStats(),
-  });
+  const boundInstances: string[] = [];
+  // Each private organisation gets a bound of its own: one that hangs never fills the shared one.
+  const statementBound = ({ instance }: { instance: string }) => {
+    const admission = new ClickHouseStatementAdmission({
+      instance,
+      maxConcurrent: config.maxConcurrentStatements ?? configuration.poolSizing.size,
+      telemetry,
+      overloadErrorFactory: new OverloadedRefusal(),
+      logger: createLogger("langwatch:clickhouse:statement-limit"),
+      reserveShare: config.statementLaneReserveShare,
+    });
+    telemetry.registerLimiter({
+      instance,
+      stats: () => admission.stats(),
+      lanes: () => admission.laneStats(),
+    });
+    boundInstances.push(instance);
+    return admission;
+  };
+  const admission = statementBound({ instance: STATEMENT_BOUND_INSTANCE });
 
   const client = new ClickHouseQueryClient({
     driver: routingDriver(connection),
@@ -360,6 +371,7 @@ export function buildClickHouse(options: {
     }),
     reporter,
     limiter: admission,
+    privateTargetLimiter: ({ target }) => statementBound({ instance: target }),
     unavailableErrorFactory: new UnavailableRefusal(),
     overloadErrorFactory: new OverloadedRefusal(),
     privateRoutes: new Map(
@@ -377,15 +389,15 @@ export function buildClickHouse(options: {
       })),
     ],
     organizationOf: (tenantId) => connection.organizationOf(tenantId),
-    routeTenantSet: ({ tenantIds }) =>
-      connection.routeTenantSet({ tenantId: tenantIds[0] ?? "", tenantIds }),
+    routeTenantSet: ({ tenantIds, organizationId }) =>
+      connection.routeTenantSet({ tenantId: tenantIds[0] ?? "", tenantIds, organizationId }),
     placementOf: (tenantId) => connection.placementOf(tenantId),
   });
 
   return {
     value: client,
     close: () => {
-      telemetry.unregisterLimiter(STATEMENT_BOUND_INSTANCE);
+      for (const instance of boundInstances) telemetry.unregisterLimiter(instance);
       return ClickHouseShutdownService.create().shutdown(connection);
     },
     // The shared endpoint only: one organisation's private route never makes the process unready.

@@ -311,3 +311,40 @@ Feature: Private ClickHouse Routing
     When a read runs out of retries on that refusal
     Then the read fails with the handled 503 "clickhouse_overloaded"
     And the server's refusal is kept as its reason
+
+  # ── A private ClickHouse that hangs ─────────────────────────────────────
+  #
+  # A connection that stops answering without closing (a stale keep-alive
+  # socket, a dropped flow) never reaches the server: the driver's socket
+  # timeout is the only answer. Retrying it in place held the statement slot
+  # for every attempt, and every endpoint shared one statement bound.
+
+  @unit
+  Scenario: A read whose ClickHouse never answers fails once as clickhouse_unavailable
+    Given the private ClickHouse for "org123" accepts the connection and never answers
+    When a read for one of its projects hits the driver's socket timeout
+    Then the read fails with the handled 503 "clickhouse_unavailable" after that one attempt
+    And the timeout is kept as its reason
+
+  @unit
+  Scenario: A command whose ClickHouse never answers fails after one attempt
+    Given the private ClickHouse for "org123" accepts the connection and never answers
+    When a command for one of its projects hits the driver's socket timeout
+    Then the command fails with that timeout after one attempt
+    And the caller sees the driver's own error, so a batch that timed out can be halved
+
+  @unit
+  Scenario: A private ClickHouse is reached on a fresh connection for every statement
+    Given the private ClickHouse for "org123" sits behind a gateway that may forget an idle connection
+    When the process builds the driver for that route
+    Then the driver keeps no idle connection to reuse
+    But the shared ClickHouse's driver keeps its connections alive
+
+  @unit
+  Scenario: A private ClickHouse that hangs leaves the shared statement slots free
+    Given the private ClickHouse for "org123" never answers
+    And its projects' reads fill every statement slot a target may hold
+    When a project on the shared ClickHouse reads
+    Then that read is admitted at once and answers
+    And the private organisation's next read is refused as clickhouse_overloaded, not the shared one
+    And this holds whether the statement names the organisation's project, the organisation or a tenant set
