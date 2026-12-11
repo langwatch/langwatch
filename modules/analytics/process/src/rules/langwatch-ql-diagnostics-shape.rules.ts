@@ -64,6 +64,8 @@ export interface LangWatchQLDiagnosticsInput {
   readonly appFunctions?: LangWatchQLAppFunctionDiagnosticsInput;
   /** What ClickHouse reported, without hydration or judging; absent if it did not run. */
   readonly statistics?: LangWatchQLStatistics;
+  /** Whether the run read keyed floored twins (`release_lwql_keyed_floor`); absent, it did not. */
+  readonly keyedFloor?: boolean;
 }
 
 /** The hydration stage's own report, as the app-function diagnostics read it. */
@@ -164,6 +166,30 @@ function readsHistoryFirst(view: LangWatchQLViewDefinition): boolean {
   return (strategy !== undefined && FLOORED_DEDUP_STRATEGIES.has(strategy)) || !!view.join?.select;
 }
 
+/**
+ * Whether a read of `view` must carry a bound when `release_lwql_require_time_bound` is on: a
+ * ClickHouse view with a time column whose latest-in-order dedup or derived join reads the
+ * project's whole history unless a bound reaches it (analytics ADR-006, ADR-010).
+ */
+export function requiresTimeWindow(view: LangWatchQLViewDefinition): boolean {
+  return (
+    view.postgres === undefined &&
+    view.timeColumn !== undefined &&
+    (view.dedup.strategy === "latest-in-order" || view.join?.select !== undefined)
+  );
+}
+
+/**
+ * The keys whose equality with a constant bounds a read of `view` as a time bound would: the
+ * first join key after the tenant on a derived-join view, which the predicate reaches through
+ * the join key. None on a latest-in-order view: `LIMIT 1 BY` keeps it off the scan (ADR-010).
+ */
+export function boundingKeyColumns(view: LangWatchQLViewDefinition): readonly string[] {
+  if (view.dedup.strategy === "latest-in-order" || view.join?.select === undefined) return [];
+  const tenant = view.tenantColumn ?? "TenantId";
+  return view.joinKeys.filter((key) => key !== tenant).slice(0, 1);
+}
+
 /** How far one read's window reaches, given what its block filters and bounds. */
 function windowOf({
   view,
@@ -183,31 +209,41 @@ function windowOf({
 }
 
 /**
- * The one window rule: every catalogued view read with a time column, per block, and how far
- * its window reaches. A bound counts only on that read's own column: qualified by its name or
- * alias, or bare in a block that reads one table. `keyedFloor`: the run's keyed-floor flag.
+ * The one window rule: every catalogued view read with a time column, per block, and how far its
+ * window reaches. A bound counts only on the read's own column (qualified, or bare in a one-table
+ * block), as does an equality on its bounding key. `keyedFloor`: the run's keyed-floor flag.
  */
 export function timeWindowReads({
   validation,
   database,
   views,
   keyedFloor = false,
-}: Pick<LangWatchQLDiagnosticsInput, "validation" | "database" | "views"> & {
-  keyedFloor?: boolean;
-}): TimeWindowRead[] {
+}: Pick<
+  LangWatchQLDiagnosticsInput,
+  "validation" | "database" | "views" | "keyedFloor"
+>): TimeWindowRead[] {
   return validation.blocks.flatMap((block) => {
     const filtered = new Set(block.filteredColumns);
     const bounded = new Set(block.lowerBoundedColumns);
+    const equated = new Set(block.keyEqualities);
     const referenced = new Set(block.referencedColumns);
     return resolveTableReferences({ block, database, views }).flatMap(
       ({ qualifier, viewName, view }) => {
         const { timeColumn } = view;
         if (!timeColumn) return [];
+        const isOwn = (written: ReadonlySet<string>, name: string) =>
+          written.has(`${qualifier.toLowerCase()}.${name.toLowerCase()}`) ||
+          (block.tables.length === 1 && written.has(name.toLowerCase()));
+        const isKeyBound = boundingKeyColumns(view).some((key) => isOwn(equated, key));
         const column = timeColumn.toLowerCase();
-        const isUsable =
-          bounded.has(`${qualifier.toLowerCase()}.${column}`) ||
-          (block.tables.length === 1 && bounded.has(column));
-        const window = windowOf({ view, isFiltered: filtered.has(column), isUsable, keyedFloor });
+        const window = isKeyBound
+          ? "reaches-scan"
+          : windowOf({
+              view,
+              isFiltered: filtered.has(column),
+              isUsable: isOwn(bounded, timeColumn),
+              keyedFloor,
+            });
         const wideColumns = view.columns
           .filter((candidate) => isWideColumn(candidate))
           .filter((candidate) => referenced.has(candidate.name.toLowerCase()))

@@ -45,6 +45,23 @@ export function langWatchQLFailureOutcome(error: unknown): LangWatchQLRunOutcome
   return "unhandled";
 }
 
+/**
+ * What a limit refusal's `meta.reads` puts on the failure line: each read's view, window and
+ * wide columns, so refusals can be counted per view. Never its hint, column or the statement.
+ */
+export function langWatchQLFailureReads(
+  error: unknown,
+): readonly { view: string; window: string; wideColumns: readonly string[] }[] {
+  if (!(error instanceof HandledError) || !Array.isArray(error.meta.reads)) return [];
+  return (error.meta.reads as readonly Record<string, unknown>[]).map(
+    ({ view, window, wideColumns }) => ({
+      view: String(view),
+      window: String(window),
+      wideColumns: Array.isArray(wideColumns) ? wideColumns.map(String) : [],
+    }),
+  );
+}
+
 /** The level a failed run is logged at. */
 export type LangWatchQLFailureLevel = "info" | "warn" | "error";
 

@@ -1,0 +1,139 @@
+/**
+ * Every LangWatchQL statement the product ships passes the required-window rule, so turning
+ * `release_lwql_require_time_bound` on refuses no stock widget, example, skill or docs query:
+ * for a member who sees everything and for one with gated content (analytics ADR-010).
+ * @see specs/lwql/query-errors.feature
+ * @vitest-environment node
+ */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import { describe, expect, it } from "vitest";
+
+import {
+  requiresTimeWindow,
+  timeWindowReads,
+} from "../../rules/langwatch-ql-diagnostics-shape.rules.ts";
+import { LWQL_EXAMPLES } from "../../rules/langwatch-ql-examples.rules.ts";
+import { timeRangeRequiredViolations } from "../../rules/langwatch-ql-time-window-hints.rules.ts";
+import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
+import { EVERY_CATALOGUE_PERMISSION } from "../../services/__tests__/lwql-catalogue-access.fixture.ts";
+import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
+import { validateLangWatchQL } from "./lwql-validate.ts";
+
+const catalogShapes = LangWatchQLCatalogShapesService.create();
+const database = "analytics";
+const REPO_ROOT = fileURLToPath(new URL("../../../../../../", import.meta.url));
+
+const EVERYTHING: LangWatchQLProtections = {
+  catalogue: EVERY_CATALOGUE_PERMISSION,
+  canSeeCosts: true,
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+};
+const NO_CONTENT: LangWatchQLProtections = {
+  ...EVERYTHING,
+  canSeeCapturedInput: false,
+  canSeeCapturedOutput: false,
+};
+
+type Statement = { label: string; sql: string };
+
+const stockWidgets: readonly Statement[] = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL("./fixtures/stock-widget-queries.json", import.meta.url)),
+    "utf8",
+  ),
+);
+
+function filesUnder(root: string, keep: (path: string) => boolean): string[] {
+  return readdirSync(root).flatMap((name) => {
+    const path = join(root, name);
+    if (statSync(path).isDirectory()) return name.startsWith("_") ? [] : filesUnder(path, keep);
+    return keep(path) ? [path] : [];
+  });
+}
+
+/** Each fenced `sql` block, and each inline code span that is a whole SELECT, of a page. */
+function statementsOf(path: string): Statement[] {
+  const text = readFileSync(path, "utf8");
+  const label = path.slice(REPO_ROOT.length);
+  const fenced = [...text.matchAll(/```sql\n([\s\S]*?)```/g)].map((match) => match[1] as string);
+  const inline = [...text.matchAll(/`(SELECT [^`]+)`/g)].map((match) => match[1] as string);
+  return [...fenced, ...inline].map((sql, index) => ({ label: `${label}#${index}`, sql }));
+}
+
+const pages: readonly Statement[] = [
+  ...filesUnder(join(REPO_ROOT, "skills"), (path) => path.endsWith("SKILL.mdx")),
+  ...filesUnder(join(REPO_ROOT, "docs", "features", "langwatchql"), (path) =>
+    path.endsWith(".mdx"),
+  ),
+].flatMap(statementsOf);
+
+/** The views a statement reads with no usable bound, or null when the validator refuses it. */
+function unboundedReads(sql: string, protections: LangWatchQLProtections): string[] | null {
+  const validation = validateLangWatchQL({
+    sql,
+    allowedTables: catalogShapes.allowedTables({ database, views: LWQL_VIEW_CATALOG }),
+    gatedColumns: catalogShapes.gatedColumns({ protections, views: LWQL_VIEW_CATALOG }),
+    defaultDatabase: database,
+  });
+  if (!validation.ok) return null;
+  return timeRangeRequiredViolations({
+    reads: timeWindowReads({ validation, database, views: LWQL_VIEW_CATALOG }),
+    gatedColumns: catalogShapes.gatedColumns({ protections, views: LWQL_VIEW_CATALOG }),
+  }).map(({ view }) => view ?? "?");
+}
+
+describe.each([
+  ["a member who sees everything", EVERYTHING],
+  ["a member with gated content", NO_CONTENT],
+] as const)("given %s", (_who, protections) => {
+  const refusedBy = (statements: readonly Statement[]) =>
+    statements.flatMap(({ label, sql }) => {
+      const views = unboundedReads(sql, protections);
+      return views && views.length > 0 ? [`${label}: ${views.join(", ")}`] : [];
+    });
+
+  /** @scenario "Every statement the product ships passes the required window" */
+  it("refuses no stock widget query", () => {
+    expect(stockWidgets.length).toBeGreaterThan(100);
+    expect(refusedBy(stockWidgets)).toEqual([]);
+  });
+
+  /** @scenario "Every statement the product ships passes the required window" */
+  it("refuses no published example", () => {
+    expect(LWQL_EXAMPLES.length).toBeGreaterThan(5);
+    expect(refusedBy(LWQL_EXAMPLES.map(({ title, sql }) => ({ label: title, sql })))).toEqual([]);
+  });
+
+  /** @scenario "Every statement the product ships passes the required window" */
+  it("refuses no statement a skill or the LangWatchQL docs print", () => {
+    const checked = pages.filter(({ sql }) => unboundedReads(sql, EVERYTHING) !== null);
+    expect(checked.length).toBeGreaterThan(10);
+    expect(refusedBy(pages)).toEqual([]);
+  });
+});
+
+describe("given the catalogue", () => {
+  /** @scenario "A read of a whole-history view with no usable lower bound is refused before it runs" */
+  it("requires a window on the latest-in-order views and coding_session_events, as the docs list them", () => {
+    expect(
+      LWQL_VIEW_CATALOG.filter(requiresTimeWindow)
+        .map(({ name }) => name)
+        .toSorted(),
+    ).toEqual([
+      "coding_session_events",
+      "evaluations",
+      "experiment_items",
+      "experiment_run_results",
+      "gateway_request_spend",
+      "simulation_trace_metrics",
+      "simulations",
+      "trace_metrics",
+      "traces",
+    ]);
+  });
+});

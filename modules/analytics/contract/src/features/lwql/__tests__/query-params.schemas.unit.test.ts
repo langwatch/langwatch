@@ -228,3 +228,22 @@ describe('given projects set to "all"', () => {
     );
   });
 });
+
+describe("given a caller that sends the service-only time-bound exemption", () => {
+  const body = {
+    sql: "SELECT count() AS n FROM traces",
+    timeWindow: { start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z", required: false },
+    timeBoundExemption: { reason: "let me read everything" },
+  };
+
+  /** @scenario "Internal statements with no period run through a named exemption" */
+  it.each([
+    ["the key door", lwqlKeyStatementSchema],
+    ["the workbench and widget door", lwqlQueryRequestSchema],
+  ] as const)("%s drops it, so no transport can carry it", (_door, schema) => {
+    const parsed = schema.safeParse({ ...body, projectId: "project-1" });
+
+    expect(parsed.success && "timeBoundExemption" in parsed.data).toBe(false);
+    expect(parsed.success && JSON.stringify(parsed.data)).not.toContain("required");
+  });
+});

@@ -9,7 +9,10 @@ const logger = createLogger("langwatch:analytics:lwql");
 
 /** The release flags a LangWatchQL run reads. */
 export const LWQL_KEYED_FLOOR_FLAG = "release_lwql_keyed_floor";
-export type LangWatchQLReleaseFlag = typeof LWQL_KEYED_FLOOR_FLAG;
+export const LWQL_REQUIRE_TIME_BOUND_FLAG = "release_lwql_require_time_bound";
+export type LangWatchQLReleaseFlag =
+  | typeof LWQL_KEYED_FLOOR_FLAG
+  | typeof LWQL_REQUIRE_TIME_BOUND_FLAG;
 
 /** Whether `flag` is on for one project; the app answers it from its feature flags. */
 export type LangWatchQLFlagLookup = (input: {

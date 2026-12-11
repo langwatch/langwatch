@@ -83,6 +83,7 @@ export const lwqlViolationSchema: z.ZodType<LangWatchQLViolation> = z
     allowedFunctions: z.array(z.string()).readonly().optional(),
     availableViews: z.array(z.string()).readonly().optional(),
     view: z.string().optional(),
+    timeColumn: z.string().optional(),
     availableColumns: z.array(z.string()).readonly().optional(),
     maxRows: z.number().optional(),
     missingGates: z.array(z.string()).readonly().optional(),

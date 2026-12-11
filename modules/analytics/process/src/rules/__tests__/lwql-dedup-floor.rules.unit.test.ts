@@ -299,12 +299,16 @@ const UNFLOORED: Readonly<Record<string, string>> = {
   evaluation_metrics_by_minute: "aggregating rollup: no version to floor",
   gateway_budget_totals: "aggregating rollup: no version to floor",
   simulation_metric_rollups: "aggregating rollup: no version to floor",
-  simulations: "StartedAt falls between versions: a run's queued row is stamped at fold time",
+  simulations:
+    "StartedAt falls between versions: a run's queued row is stamped at fold time; no measured failure, keyed floor available",
   coding_sessions: "StartedAt is the minimum of the session's signals, so it falls (ADR-071)",
-  evaluations: "ScheduledAt can fall: a fold that misses or reads stale restamps it (ADR-006)",
+  evaluations:
+    "ScheduledAt can fall: a fold that misses or reads stale restamps it (ADR-006); no measured failure, keyed floor available",
   // A floor on these would be exact (time column in the dedup key, or the version itself).
-  experiment_items: "follow-up: floor on OccurredAt, the version column",
-  simulation_trace_metrics: "follow-up: floor on OccurredAt, the version column",
+  experiment_items:
+    "follow-up: floor on OccurredAt, the version column; no measured failure, keyed floor available",
+  simulation_trace_metrics:
+    "follow-up: floor on OccurredAt, the version column; no measured failure, keyed floor available",
   governance_daily_cost_rollup: "follow-up: Day is in the dedup key",
   governance_hourly_kpis: "follow-up: HourBucket is in the dedup key",
   langy_usage_events: "follow-up: OccurredAt is in the dedup key",
@@ -314,8 +318,10 @@ const UNFLOORED: Readonly<Record<string, string>> = {
   metric_series_definitions: "follow-up: floor on LastSeenAt, the version column",
   session_metrics: "follow-up: floor on AsOf, the version column",
   // Whether the time column holds across a row's versions is not yet read from their writers.
-  experiment_run_results: "not analysed: StartedAt stability across versions",
-  gateway_request_spend: "not analysed: OccurredAt stability across versions",
+  experiment_run_results:
+    "not analysed: StartedAt stability across versions; no measured failure, keyed floor available",
+  gateway_request_spend:
+    "not analysed: OccurredAt stability across versions; no measured failure, keyed floor available",
   billing_events: "not analysed: EventTimestamp stability across versions",
   coding_trace_sessions: "not analysed: OccurredAt stability across versions",
   dspy_optimizer_steps: "not analysed: CreatedAt stability across versions",

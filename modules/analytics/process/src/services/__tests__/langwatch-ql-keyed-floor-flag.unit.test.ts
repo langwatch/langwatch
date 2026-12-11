@@ -162,3 +162,33 @@ describe("given a bounded traces read", () => {
     expect(sent[0]).toContain("trace_metrics__floor(lwql_floor = ");
   });
 });
+
+describe("given a bounded traces read that follows the board's period", () => {
+  /** @scenario "The completeness read follows the run's keyed floor" */
+  it("sends the run and its completeness read to the keyed twin alike while the flag is on", async () => {
+    const executor = new RecordingExecutor();
+    const service = LangWatchQLService.create({
+      runTelemetry: TEST_RUN_TELEMETRY,
+      placement: ADMIT_EVERY_PLACEMENT,
+      executor,
+      database: "analytics",
+      releaseFlags: ({ flag }) => Promise.resolve(flag === "release_lwql_keyed_floor"),
+    });
+    await service.executeForProjects({
+      projects: [{ id: "project-1", lwqlKey: "key-project-1" }],
+      protections: {
+        catalogue: EVERY_CATALOGUE_PERMISSION,
+        canSeeCosts: true,
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+      },
+      sql:
+        "SELECT count() AS n FROM traces " +
+        "WHERE OccurredAt >= {dashboard_context_period_start:DateTime} LIMIT 1",
+      timeWindow: { start: "2026-12-01T00:00:00.000Z", end: "2026-12-08T00:00:00.000Z" },
+    });
+
+    expect(executor.sent).toHaveLength(2);
+    for (const sql of executor.sent) expect(sql).toContain("traces__floor(lwql_floor = ");
+  });
+});

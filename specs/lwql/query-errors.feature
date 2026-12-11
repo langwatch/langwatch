@@ -69,3 +69,110 @@ Feature: A query error tells the caller how to fix it
     Scenario: Every violation carries a corrective hint
       Given any LangWatchQL validation refusal, of any violation code
       Then every violation in the response carries a non-empty hint
+
+  # Analytics ADR-010. The one window rule (timeWindowReads) labels every catalogued view read:
+  # none (no condition on its time column), not-usable (a condition the scan cannot use: a
+  # function of the column, an upper bound only, a bound under OR or only in HAVING),
+  # reaches-scan, or after-dedup (a bound applied after a whole-history dedup). A SessionId
+  # literal on coding_session_events counts as a bound; a TraceId literal on traces does not.
+
+  Rule: A read of a view that reads its whole history first needs a lower bound the scan can use
+
+    @unit
+    Scenario: A read of a whole-history view with no usable lower bound is refused before it runs
+      Given release_lwql_require_time_bound is on for every project the run reads
+      When a statement reads traces, trace_metrics, evaluations, simulations, coding_session_events or another latest-in-order view
+      And the SELECT that reads it has no lower bound on the view's time column the scan can use
+      Then the run is refused with HTTP 400 lwql_not_permitted before any statement is sent
+      And meta.violations holds one TIME_RANGE_REQUIRED entry per such read, naming the view and its time column
+      And each entry's hint holds "WHERE <col> >= {dashboard_context_period_start:DateTime}" and "WHERE <col> >= now() - INTERVAL 7 DAY" with the column filled in
+
+    @unit
+    Scenario: Reads with a lower bound the scan can use run as before
+      Given release_lwql_require_time_bound is on
+      When the bound is a literal, a parameter, now() minus an interval, subtractDays(now(), N), > or >=, written either way round, in WHERE or PREWHERE, in a CTE body, or BETWEEN
+      And the same holds for coding_session_events narrowed by a SessionId literal
+      And for a view that keeps FINAL, such as spans, with no bound
+      Then the statement is sent and answers
+
+    @unit
+    Scenario: A hidden view stays unnameable, whatever the flag says
+      Given a caller who cannot see traces
+      When they read traces with no bound
+      Then the refusal is TABLE_NOT_ALLOWED, the same body as with the flag off
+
+    @unit
+    Scenario: Internal statements with no period run through a named exemption
+      Given the Flight Deck's "any row ever" presence statements
+      When they run with release_lwql_require_time_bound on
+      Then they run through a service-only exemption that carries its reason
+      And no transport's request schema carries the exemption, so a caller who sends one has it dropped
+
+    @unit
+    Scenario: The required window follows release_lwql_require_time_bound for every project a run reads
+      Given release_lwql_require_time_bound is off, not wired, or off for one project of a fan-out
+      When a statement reads a whole-history view with no usable bound
+      Then it runs as before and earns UNBOUNDED_TIME_RANGE
+      And a bounded read never asks the flag store
+
+    @unit
+    Scenario: A flag lookup that fails leaves the required window off and warns once
+      Given the release_lwql_require_time_bound lookup throws or does not answer within a second
+      When an unbounded read of traces runs
+      Then it answers as with the flag off, and one warning is logged
+
+    @unit
+    Scenario: Every statement the product ships passes the required window
+      Given every stock widget query, published example, skill statement and LangWatchQL docs statement
+      When each is checked against the required window, for a member who sees everything and one with gated content
+      Then none is refused
+
+    @unit
+    Scenario: UNBOUNDED_TIME_RANGE says whether the read had no condition or one the scan cannot use
+      Given release_lwql_require_time_bound is off
+      When a successful read has no lower bound its scan can use on a view's time column
+      Then UNBOUNDED_TIME_RANGE's message is the one for its case, and its meta still names the view and the time column
+        | case                       | message starts                                                   |
+        | no condition               | <view> was read with no condition on <col>                      |
+        | a condition the scan cannot use | <view> was read with a condition on <col> the scan cannot use |
+      And both end "Add a bare lower bound, such as WHERE <col> >= {dashboard_context_period_start:DateTime}."
+      And the message holds no number, so it never reads as an id or a count
+      And the published diagnostic code set is unchanged
+
+  Rule: A memory, scan or time refusal says which views it read and leads with the likeliest fix
+
+    @unit @integration
+    Scenario: A memory refusal names the views it read and leads with the hint for their window
+      Given a run refused with query_memory_exceeded (HTTP 422, retryable as before)
+      Then meta.reads lists each catalogued view read with view, timeColumn, window and the wide columns the statement referenced
+      And the first tip is the hint for the first read in the order none, not-usable, then a read of wide columns
+        | window                     | first tip                                                                                                        |
+        | none                       | <view> was read with no lower bound on <col>, so it read the project's whole history. Add one in the SELECT that reads it: <rewrite>. |
+        | not-usable                 | <view>'s condition on <col> is one the scan cannot use, so it read the project's whole history. Write a bare lower bound: <rewrite>. |
+        | reaches-scan, after-dedup  | Reading <wide columns> of <view> is what needed the memory: read fewer of them, or a shorter period.            |
+      And on traces the wide-column hint adds "For trace totals over a long period, query trace_metrics instead of traces."
+      And a read with no known cause keeps the registry's tips alone
+
+    @unit @integration
+    Scenario: Scan and time refusals carry the same reads
+      Given a run refused with query_scan_limit_exceeded or query_timeout
+      Then its code, status, retryable and duration are as before, and it carries the same meta.reads and leading hint
+
+    @unit
+    Scenario: A refusal's reads and hint carry no SQL, literal, project or twin name
+      Given a refused run whose statement holds a literal
+      Then meta.reads, the tips and the message hold catalog names only: no statement, literal, project id, ClickHouse text or floored twin name
+      And the ClickHouse error stays in reasons, as before
+
+    @unit
+    Scenario: A memory refusal is classified from the server's structured code, never its text
+      Given a ClickHouse 241 refusal, whether its text says "(total)" or a statement quotes that text
+      Then it is query_memory_exceeded at 422 with the per-query tips, as on main
+      # The driver exposes only code 241 and type MEMORY_LIMIT_EXCEEDED for both limits, so a
+      # server-wide hit cannot be told apart without reading the message text (ADR-010).
+
+    @unit
+    Scenario: A limit refusal's log line names the views it read, never its hint or SQL
+      Given a run refused on a limit
+      Then the one failure line carries the code and each read's view, window and wide columns
+      And never the statement, a literal, the hint or a time column

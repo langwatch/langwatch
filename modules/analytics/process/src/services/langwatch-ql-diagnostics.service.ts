@@ -8,8 +8,10 @@ import type { LangWatchQLSlowQueryThresholds } from "@langwatch/analytics-contra
 
 import {
   type LangWatchQLDiagnosticsInput,
+  type TimeWindowRead,
   timeWindowReads,
 } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
+import { bareViewName } from "../rules/langwatch-ql-time-window-hints.rules.ts";
 import { LangWatchQLBucketDiagnosticsService } from "./langwatch-ql-bucket-diagnostics.service.ts";
 import { LangWatchQLFanoutDiagnosticsService } from "./langwatch-ql-fanout-diagnostics.service.ts";
 import { LangWatchQLSlowQueryDiagnosticsService } from "./langwatch-ql-slow-query-diagnostics.service.ts";
@@ -98,26 +100,39 @@ function appFunctionDiagnostics({
   return diagnostics;
 }
 
+/**
+ * One note per view read with no lower bound its scan can use: with no condition on its time
+ * column, or with one the scan cannot use. The two say so apart (specs/lwql/query-errors.feature).
+ */
 function unboundedTimeRangeDiagnostics(
   input: LangWatchQLDiagnosticsInput,
 ): LangWatchQLDiagnostic[] {
-  const unbounded = new Map(
-    timeWindowReads(input)
-      .filter(({ window }) => window === "none")
-      .map((read) => [read.viewName, read]),
-  );
-  return [...unbounded.values()].map(({ viewName, timeColumn }) => ({
-    code: "UNBOUNDED_TIME_RANGE",
-    message:
-      `${bareViewName(viewName)} was read with no condition on ${timeColumn}, so the read ` +
-      `covers the whole history this project has rather than a window of it. Add a range ` +
-      `on ${timeColumn} to bound the scan.`,
-    meta: {
-      view: bareViewName(viewName),
-      /** Filter on this column to bound the read. */
-      timeColumn,
-    },
-  }));
+  const unbounded = new Map<string, TimeWindowRead>();
+  for (const read of timeWindowReads(input)) {
+    const seen = unbounded.get(read.viewName);
+    if (read.window === "none" || (read.window === "not-usable" && seen === undefined)) {
+      unbounded.set(read.viewName, read);
+    }
+  }
+  return [...unbounded.values()].map(({ viewName, timeColumn, window }) => {
+    const view = bareViewName(viewName);
+    const condition =
+      window === "none"
+        ? `with no condition on ${timeColumn}`
+        : `with a condition on ${timeColumn} the scan cannot use`;
+    return {
+      code: "UNBOUNDED_TIME_RANGE",
+      message:
+        `${view} was read ${condition}, so the read covers the whole history this project ` +
+        `has rather than a window of it. Add a bare lower bound, such as ` +
+        `WHERE ${timeColumn} >= {dashboard_context_period_start:DateTime}.`,
+      meta: {
+        view,
+        /** Filter on this column to bound the read. */
+        timeColumn,
+      },
+    };
+  });
 }
 
 /** Advisory notes about a result: what the query did that the caller may not have meant. */
@@ -153,9 +168,4 @@ export class LangWatchQLDiagnosticsService {
       ...this.slowQuery.diagnose(input),
     ];
   }
-}
-
-/** The view as a statement names it, without the database this deployment keeps it in. */
-function bareViewName(viewName: string): string {
-  return viewName.slice(viewName.lastIndexOf(".") + 1);
 }

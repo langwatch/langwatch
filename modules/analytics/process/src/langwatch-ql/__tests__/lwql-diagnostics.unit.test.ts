@@ -336,6 +336,64 @@ describe("given a LangWatchQL query that ran", () => {
     });
   });
 
+  describe("when the note says which kind of unbounded read it saw", () => {
+    const REWRITE =
+      "Add a bare lower bound, such as WHERE OccurredAt >= {dashboard_context_period_start:DateTime}.";
+
+    /** @scenario "UNBOUNDED_TIME_RANGE says whether the read had no condition or one the scan cannot use" */
+    it("says 'no condition' and gives the rewrite for a read with none", () => {
+      const note = find(
+        diagnose({ sql: "SELECT count() AS n FROM analytics.traces" }),
+        "UNBOUNDED_TIME_RANGE",
+      );
+
+      expect(note!.message).toBe(
+        "traces was read with no condition on OccurredAt, so the read covers the whole history " +
+          `this project has rather than a window of it. ${REWRITE}`,
+      );
+    });
+
+    /** @scenario "UNBOUNDED_TIME_RANGE says whether the read had no condition or one the scan cannot use" */
+    it.each([
+      ["a function of the column", "WHERE toDate(OccurredAt) >= today() - 7"],
+      ["an upper bound only", "WHERE OccurredAt <= now()"],
+    ])("says 'a condition the scan cannot use' for %s", (_name, where) => {
+      const note = find(
+        diagnose({ sql: `SELECT count() AS n FROM analytics.traces ${where}` }),
+        "UNBOUNDED_TIME_RANGE",
+      );
+
+      expect(note!.message).toBe(
+        "traces was read with a condition on OccurredAt the scan cannot use, so the read covers " +
+          `the whole history this project has rather than a window of it. ${REWRITE}`,
+      );
+      expect(note!.meta).toEqual({ view: "traces", timeColumn: "OccurredAt" });
+    });
+
+    /** @scenario "UNBOUNDED_TIME_RANGE says whether the read had no condition or one the scan cannot use" */
+    it("counts a session id literal on coding_session_events as bounding it (step 0(d))", () => {
+      expect(
+        codesOf(
+          diagnose({
+            sql: "SELECT count() AS n FROM analytics.coding_session_events WHERE SessionId = 'session-1'",
+          }),
+        ),
+      ).toEqual([]);
+    });
+
+    /** @scenario "UNBOUNDED_TIME_RANGE says whether the read had no condition or one the scan cannot use" */
+    it("keeps the published code set", () => {
+      expect([...LWQL_DIAGNOSTIC_CODES]).toEqual([
+        "MULTI_PROJECT_RESULT",
+        "POSSIBLE_FANOUT",
+        "UNBOUNDED_TIME_RANGE",
+        "MISSING_TIME_BUCKETS",
+        "INCOMPLETE_COMPARISON_PERIOD",
+        "SLOW_QUERY",
+      ]);
+    });
+  });
+
   describe("when a time-bucketed result skips buckets inside its range", () => {
     it("counts the empty buckets and says where the gaps are", () => {
       const diagnostics = diagnose({

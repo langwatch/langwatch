@@ -5,6 +5,7 @@
  */
 
 import {
+  LangWatchQLNotPermittedError,
   LangWatchQLParameterMissingError,
   LangWatchQLUnavailableError,
   langWatchQLPassSchema,
@@ -52,6 +53,7 @@ import {
   type ValidatedLangWatchQL,
 } from "../rules/langwatch-ql-validation-shape.rules.ts";
 import type { LwqlCatalogue } from "../rules/lwql-catalogue.rules.ts";
+import { namesKeyedFloorView } from "../rules/lwql-dedup-floor.rules.ts";
 import { LWQL_CATALOG, LWQL_VIEW_CATALOG } from "../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLCapabilityService } from "./langwatch-ql-capability.service.ts";
@@ -64,6 +66,8 @@ import { LangWatchQLPolicyValidationService } from "./langwatch-ql-policy-valida
 import {
   type LangWatchQLFlagLookup,
   LangWatchQLReleaseFlagsService,
+  LWQL_KEYED_FLOOR_FLAG,
+  LWQL_REQUIRE_TIME_BOUND_FLAG,
 } from "./langwatch-ql-release-flags.service.ts";
 import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLSchemaService } from "./langwatch-ql-schema.service.ts";
@@ -110,7 +114,10 @@ export interface LangWatchQLServiceDependencies {
   readonly slowQueryThresholds?: LangWatchQLSlowQueryThresholds;
   /** Counts each answered run: the instance the app's doors count refused runs on. */
   readonly runTelemetry: Pick<LangWatchQLRunTelemetryService, "recordAnswered" | "fieldsFor">;
-  /** Per-project release flags (`release_lwql_keyed_floor`); absent, every one is off. */
+  /**
+   * Per-project release flags (`release_lwql_keyed_floor`, `release_lwql_require_time_bound`);
+   * absent, every one is off.
+   */
   readonly releaseFlags?: LangWatchQLFlagLookup;
 }
 
@@ -119,6 +126,7 @@ export class LangWatchQLService {
   private readonly catalog: LwqlCatalogue;
   private readonly policyValidation: LangWatchQLPolicyValidationService;
   private readonly execution: LangWatchQLExecutionService;
+  private readonly releaseFlags: LangWatchQLReleaseFlagsService;
 
   /** Releases the transport the executor holds, where it holds one. */
   async close(): Promise<void> {
@@ -143,10 +151,10 @@ export class LangWatchQLService {
       }),
       runTelemetry: deps.runTelemetry,
       ...(deps.slowQueryThresholds ? { slowQueryThresholds: deps.slowQueryThresholds } : {}),
-      releaseFlags: LangWatchQLReleaseFlagsService.create(
-        deps.releaseFlags ? { isEnabled: deps.releaseFlags } : {},
-      ),
     });
+    this.releaseFlags = LangWatchQLReleaseFlagsService.create(
+      deps.releaseFlags ? { isEnabled: deps.releaseFlags } : {},
+    );
   }
 
   static create(deps: LangWatchQLServiceDependencies): LangWatchQLService {
@@ -273,7 +281,68 @@ export class LangWatchQLService {
     });
     const validation = this.validate({ ...input, database });
     assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
+    await this.assertTimeBound({
+      validation,
+      database,
+      protections: input.protections,
+      projectIds: [input.projectId],
+    });
     return validation;
+  }
+
+  /** Asked only when the flag can change the statement, so other runs never wait on the store. */
+  private async isKeyedFloorOn({
+    sql,
+    projectIds,
+  }: {
+    readonly sql: string;
+    readonly projectIds: readonly string[];
+  }): Promise<boolean> {
+    if (!namesKeyedFloorView({ sql, views: this.views })) return false;
+    return this.releaseFlags.isOnForEvery({ flag: LWQL_KEYED_FLOOR_FLAG, projectIds });
+  }
+
+  /**
+   * Refuses, while `release_lwql_require_time_bound` is on for every project the run reads, a
+   * read of a view that reads its whole history first with no lower bound its scan can use
+   * (analytics ADR-010). The flag is asked only when a read would be refused.
+   */
+  private async assertTimeBound({
+    validation,
+    database,
+    protections,
+    projectIds,
+    timeBoundExemption,
+  }: {
+    readonly validation: ValidatedLangWatchQL;
+    readonly database: string;
+    readonly protections: LangWatchQLProtections;
+    readonly projectIds: readonly string[];
+    readonly timeBoundExemption?: Readonly<{ reason: string }> | undefined;
+  }): Promise<void> {
+    const violations = this.policyValidation.timeRangeViolations({
+      validation,
+      database,
+      protections,
+    });
+    if (violations.length === 0) return;
+    if (timeBoundExemption) {
+      logger.info(
+        { projectIds, reason: timeBoundExemption.reason },
+        "LangWatchQL run exempt from the required time window",
+      );
+      return;
+    }
+    const isRequired = await this.releaseFlags.isOnForEvery({
+      flag: LWQL_REQUIRE_TIME_BOUND_FLAG,
+      projectIds,
+    });
+    if (!isRequired) return;
+    logger.info(
+      { projectIds, violations: violations.map(({ code }) => code) },
+      "LangWatchQL refused by policy",
+    );
+    throw new LangWatchQLNotPermittedError(violations);
   }
 
   /**
@@ -362,6 +431,7 @@ export class LangWatchQLService {
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
     assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
+    await this.assertTimeBound({ validation, database, protections, projectIds: [project.id] });
     timeWindows.resolveRunGranularityOrRefuseUnfilled({
       declared: validation.parameters,
       ...(parameters ? { parameters } : {}),
@@ -404,6 +474,7 @@ export class LangWatchQLService {
     isInstantEvalsEnabled,
     signal,
     telemetry,
+    timeBoundExemption,
   }: LangWatchQLProjectSetExecuteInput &
     LangWatchQLEvalGate &
     LangWatchQLMemberScope): Promise<LangWatchQLQueryResult> {
@@ -426,6 +497,13 @@ export class LangWatchQLService {
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
     assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
+    await this.assertTimeBound({
+      validation,
+      database,
+      protections,
+      projectIds,
+      timeBoundExemption,
+    });
     const granularity = timeWindows.resolveRunGranularityOrRefuseUnfilled({
       declared: validation.parameters,
       ...(parameters ? { parameters } : {}),
@@ -446,6 +524,8 @@ export class LangWatchQLService {
     // Only a statement that follows the window reads within it; one with its own range, such
     // as month to date, would lose Langy traces older than the window from the origin lookup.
     const followedWindow = validation.followsTimeWindow ? timeWindow : void 0;
+    // The run and its completeness read both follow it, so the two count the same rows.
+    const keyedFloor = await this.isKeyedFloorOn({ sql, projectIds });
     const result = await this.execution.execute({
       executor,
       database,
@@ -459,6 +539,7 @@ export class LangWatchQLService {
       ...(followedWindow ? { timeWindow: followedWindow } : {}),
       ...(signal ? { signal } : {}),
       telemetry,
+      keyedFloor,
     });
     // After the main query, never beside it: a refused or failed query costs no second read.
     const completeness = await lwqlCompleteness.assess({
@@ -472,6 +553,7 @@ export class LangWatchQLService {
       timeWindow: followedWindow,
       granularitySeconds: granularity.followsGranularity ? granularity.granularitySeconds : void 0,
       timeZone: getBucketTimeZone(validation),
+      keyedFloor,
     });
     const limited = withRunNotes({
       result,

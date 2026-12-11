@@ -87,6 +87,8 @@ export interface LangWatchQLCompletenessInput {
   readonly granularitySeconds?: number;
   /** The zone the query buckets by, when it declares the time zone; UTC otherwise. */
   readonly timeZone?: string;
+  /** Whether the run read keyed floored twins, so this read reads the rows the same way. */
+  readonly keyedFloor?: boolean;
 }
 
 /** Builds `completeness` for a query that already ran. */
@@ -135,6 +137,7 @@ export class LangWatchQLCompletenessService {
         },
         database: input.database,
         views: input.views,
+        keyedFloor: input.keyedFloor === true,
       });
 
       return {

@@ -1,6 +1,8 @@
-import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import type { LangWatchQLProtections, LangWatchQLViolation } from "@langwatch/analytics-contract";
 import { createLogger } from "@langwatch/observability";
 
+import { timeWindowReads } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
+import { timeRangeRequiredViolations } from "../rules/langwatch-ql-time-window-hints.rules.ts";
 import type { AcceptedLangWatchQL } from "../rules/langwatch-ql-validation-shape.rules.ts";
 import type { LwqlCatalogue } from "../rules/lwql-catalogue.rules.ts";
 import {
@@ -83,5 +85,30 @@ export class LangWatchQLPolicyValidationService {
     }
 
     return validation;
+  }
+
+  /**
+   * The `TIME_RANGE_REQUIRED` refusals an accepted statement earns when
+   * `release_lwql_require_time_bound` is on: read over the views this caller can see, so a view
+   * they cannot see is never confirmed by one (it was refused as `TABLE_NOT_ALLOWED` already).
+   */
+  timeRangeViolations({
+    validation,
+    database,
+    protections,
+  }: {
+    readonly validation: AcceptedLangWatchQL;
+    readonly database: string;
+    readonly protections: LangWatchQLProtections;
+  }): LangWatchQLViolation[] {
+    const { views, catalog } = this.dependencies;
+    return timeRangeRequiredViolations({
+      reads: timeWindowReads({
+        validation,
+        database,
+        views: catalogShapes.visibleViews({ protections, views, catalog }),
+      }),
+      gatedColumns: catalogShapes.gatedColumns({ protections, views }),
+    });
   }
 }

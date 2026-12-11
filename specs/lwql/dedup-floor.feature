@@ -201,6 +201,21 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And a run that reads no view with a keyed floor never asks for the flag
 
   @unit
+  Scenario: The completeness read follows the run's keyed floor
+    Given a bounded traces read that follows the board's period, with release_lwql_keyed_floor on
+    When it runs and its completeness report is read
+    Then both reads are sent to traces__floor, so the report counts the rows the run read
+    And with the flag off both are sent as written
+
+  @integration
+  Scenario: A bounded traces read on a deployment missing its keyed twin answers as written
+    Given release_lwql_keyed_floor is on and traces__floor is provisioned
+    When a bounded traces read runs
+    Then it is sent to the keyed twin and no warning is logged
+    When the keyed twin is dropped and the read runs again
+    Then the read is sent as written, answers the same rows, and one warning is logged carrying the refusal code and no SQL or twin name
+
+  @unit
   Scenario: A flag lookup that fails leaves the keyed floor off and warns once
     Given a bounded traces read
     When the flag lookup throws, or does not answer within one second
@@ -230,3 +245,4 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     When the window rule reads them
     Then each read reports none, not-usable, after-dedup or reaches-scan, and the wide columns its block references
     And a bound on another table's column of the same name does not bound the read
+    And an equality of coding_session_events' SessionId with a constant reaches the scan, as step 0(d) measured, while a TraceId equality on traces does not

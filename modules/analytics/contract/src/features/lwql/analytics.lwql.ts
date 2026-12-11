@@ -314,6 +314,11 @@ export type LangWatchQLRunContext = Readonly<{
    * (ADR-189); it never changes what the query reads.
    */
   telemetry?: LangWatchQLRunTelemetry;
+  /**
+   * Set only by a service's own fixed statement that needs no period, with why; never by a
+   * transport. Lets it read a view `release_lwql_require_time_bound` would refuse unbounded.
+   */
+  timeBoundExemption?: Readonly<{ reason: string }>;
 }>;
 
 /**

@@ -54,6 +54,22 @@ langwatch query --sql-file export.sql --projects <project id> --page-by keyset -
 
 From the REST API, page with `LIMIT` and `OFFSET` and an `ORDER BY`. In a `UNION`, give every branch its own `LIMIT`, or the query is refused with `LIMIT_REQUIRED_PER_BRANCH`.
 
+## Which views need a time window
+
+These views keep each row's latest version, or join in a session's declarations, over the project's whole history before your filter applies: `traces`, `trace_metrics`, `evaluations`, `simulations`, `experiment_run_results`, `experiment_items`, `simulation_trace_metrics`, `gateway_request_spend` and `coding_session_events`. A read of one of them reads only a window when the `SELECT` that reads the view has a lower bound on its time column (`OccurredAt`, `StartedAt` or `TimeUnixMs`, as the schema lists it).
+
+Write the bound bare, on the column itself, in `WHERE` or `PREWHERE` of the `SELECT` that reads the view:
+
+```sql
+SELECT count() AS traces
+FROM traces
+WHERE OccurredAt >= {dashboard_context_period_start:DateTime}
+```
+
+For a widget that follows the dashboard's period, use `WHERE <col> >= {dashboard_context_period_start:DateTime}`. Anywhere else, a fixed window works: `WHERE <col> >= now() - INTERVAL 7 DAY`. A bound inside a function (`toDate(OccurredAt) >= ...`), an upper bound alone, a bound under `OR`, one only in `HAVING`, or one in an outer query around a subquery that reads the view, does not reach the scan. On `coding_session_events`, `SessionId = '<id>'` narrows the read as a time bound does; on `traces`, `TraceId = '<id>'` does not.
+
+A successful read without such a bound earns the `UNBOUNDED_TIME_RANGE` diagnostic. Where the required window is switched on for your project, the read is refused instead with `lwql_not_permitted` and a `TIME_RANGE_REQUIRED` violation that names the view, the column and both rewrites. A `query_memory_exceeded`, `query_scan_limit_exceeded` or `query_timeout` refusal lists the views it read in `meta.reads`, and its first tip names the likeliest fix.
+
 ## What does a query cost
 
 Eval functions (`eval`, `eval_passed`, `eval_score` and the others) are metered and charged per query. The [extraction functions reference](/api-reference/query/extraction-functions#what-one-query-costs) has the details.
