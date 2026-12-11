@@ -9,6 +9,8 @@ Feature: Unattended Langy turns
 
   Rule: An unattended turn only reads
 
+    # Insight ADR-004's 2026-12-11 amendment gives schedule runs write permissions; the replacement
+    # is the rule "A project schedule's turn is a team turn that may write in its scope" below.
     @unit
     Scenario: An unattended turn's key holds view permissions only
       Given a person who may view, update and delete in a project

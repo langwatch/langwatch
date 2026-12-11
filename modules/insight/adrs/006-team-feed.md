@@ -25,12 +25,14 @@ Its rules about what an insight is hold for a team feed too; who reads it change
 
 1. **One team feed per scope.** An insight filed by a project schedule belongs to the scope and
    names no owner. Every project member who may read insights (`analytics:view`, as today) reads
-   the same feed, in the list and by id.
+   the same feed, in the list and by id. That includes lite members, who hold `analytics:view`
+   (`modules/authz/contract/src/roles.ts`) but never see team conversations (ADR-232, decision
+   11): they read a card whose conversation they cannot open. Whether they should is open
+   (question 2).
 2. **The personal feed stays, for private schedules.** A private schedule (in a personal or
    coding-agent project, or on a dashboard above Project scope) files into its person's personal
-   feed, and ADR-003's rules hold there: only
-   the owner reads and acts, and another person's insight answers as an unknown one. An insight
-   saved by hand from a chat stays its saver's.
+   feed, and ADR-003's rules hold there: only the owner reads and acts, and another person's
+   insight answers as an unknown one. An insight saved by hand from a chat stays its saver's.
 3. **Existing insights stay personal** (assumed). Nothing is moved: an insight filed before team
    schedules keeps its owner, and only its owner reads it.
 4. **Seen, done and kept stay per reader** (assumed). One person marking a team insight done does
@@ -41,8 +43,11 @@ Its rules about what an insight is hold for a team feed too; who reads it change
    button or sending a comment posts into the schedule's team conversation as the person who
    pressed it, and Langy carries on there.
 6. **Only team members press.** A project member who is not a team member of the scope
-   (ADR-232, decision 4) sees the card with its buttons and Comment disabled, and a "Read-only
+   (ADR-232, decision 6) sees the card with its buttons and Comment disabled, and a "Read-only
    access" tooltip. That tooltip is the only explaining copy.
+7. **A schedule on a dashboard follows the dashboard's scope** (ADR-232, decision 4; ADR-004,
+   amendment 2026-12-11). A Project board's schedule files to the team feed; a board at a higher
+   scope gets a personal schedule that files to its person's personal feed.
 
 ### How ADR-005 reads with a team feed
 
@@ -82,13 +87,13 @@ behind the card is where the team sees who did what.
 ### Open questions
 
 1. **Full access:** which permissions the team key holds, and so who is a team member who may
-   press a card's buttons (ADR-232, question 1). Anyone whose membership is unclear reads the
-   card with its buttons disabled (ADR-232, decision 1).
-2. **Name:** feed, agent feed or insights; parked.
-
-A schedule on a dashboard follows the dashboard's scope (ADR-232, decision 4; ADR-004, amendment):
-a Project board's schedule files to the team feed, and a board at a higher scope gets a personal
-schedule that files to its person's personal feed.
+   press a card's buttons (ADR-232, question 1). Anyone whose membership is unclear is not a team
+   member and reads the card with its buttons disabled (ADR-232, decision 6).
+2. **Should lite members see the team feed?** They hold `analytics:view`, so decision 1 shows it
+   to them, while ADR-232 keeps team conversations from them. ADR-232's rationale (falling back to
+   private never shows a team conversation to someone who should not see it) covers conversations,
+   not this feed.
+3. **Name:** feed, agent feed or insights; parked.
 
 ## References
 

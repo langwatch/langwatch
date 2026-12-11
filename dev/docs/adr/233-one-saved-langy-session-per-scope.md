@@ -22,7 +22,8 @@ The Langy agent service runs one Langy per conversation today:
   the least recently active idle worker. Capacity is `LANGY_MAX_WORKERS`.
 - **The session already outlives its worker, briefly.** `provisionSessionDir` in
   `services/langyagent/adapters/pi/spawn.go` stages the conversation's pi session in
-  `SESSIONS_ROOT/.pi-sessions/<conversationId>` (`piSessionDir`), outside the worker home, so a
+  `SESSIONS_ROOT/.pi-sessions/<conversationId>` (the path comes from the `Pool` method
+  `piSessionDir` in `pool.go`), outside the worker home, so a
   respawned worker resumes the same pi session and the provider's cached prompt prefix. A stash
   with no live worker is swept after 24 hours (`sessionStashTTL`).
 - **A restart loses every session.** `New` calls `wipeSessionsRoot` at boot, which empties
@@ -95,6 +96,9 @@ delegates when it should.
   so its storage, retention and deletion follow the conversations' own.
 - A second replica can resume a saved session, but two replicas must never run the same scope's
   session at once; the one-replica pin in ADR-047 stays until something guarantees that.
+- A Project dashboard's team conversation is one of its project's team conversations and runs on
+  the project's key ([ADR-232](./232-team-langy.md), decision 4), so it shares the project's
+  session. A dashboard at a higher scope has private chats, which keep one session each.
 - `workerConfig` gains a compaction setting.
 - The system prompt template (`services/langyagent/internal/assets`) gains the delegation rule,
   and scenario tests check it.
@@ -103,10 +107,6 @@ delegates when it should.
 ### Open questions
 
 1. **Subagents:** Option A or Option B, above.
-
-A Project dashboard's team conversation is one of its project's team conversations and runs on
-the project's key ([ADR-232](./232-team-langy.md), decision 4), so it shares the project's
-session. A dashboard at a higher scope has private chats, which keep one session each.
 
 ## References
 

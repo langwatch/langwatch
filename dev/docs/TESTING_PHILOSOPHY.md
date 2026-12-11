@@ -244,6 +244,10 @@ When a scenario in a legacy feature file describes behavior that has no matching
 
 `@unimplemented` is a lightweight promise that the gap is tracked, not ignored. Every removal of an `@unimplemented` tag must land with either a new `@scenario` binding or a feature-file edit that removes the scenario entirely.
 
+### `@pending-signoff`
+
+A scenario tagged `@pending-signoff` describes behaviour a product owner has requested but not yet signed off, and is also tagged `@unimplemented`. At sign-off the tag is removed and the scenario binds like any other; if the change is rejected, the scenario is deleted. Scenarios it would replace stay in force until then.
+
 ## Use-proof
 
 A use-proof is a concrete, observable demonstration that the feature works as intended. It can be:

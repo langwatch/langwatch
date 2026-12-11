@@ -20,27 +20,29 @@ instructions. So the run is built on two facts that do not depend on Langy behav
 Langy holds no write permission but sending a trace, and nothing Langy says decides who
 an insight is for.
 
-## Amendment 2026-12-11: project schedules that may write
+## Amendment 2026-12-11: schedules that may write
 
 Team Langy ([ADR-232](../../../dev/docs/adr/232-team-langy.md)) gives each scope one Langy and
 one team feed ([ADR-006](./006-team-feed.md)). A product owner decided that its schedules may
-change things in their project, for example fix a broken graph a run notices. This replaces the
-rules "One aggregate per person and board", "The run acts as the person", "Langy only reads",
-"The run's conversation is the person's own" and "The setting is the person's own" for project
-schedules. The rest of this record holds.
+change things in their project, for example fix a broken graph a run notices. For project
+schedules this replaces the rules "One aggregate per person and board", "The run acts as the
+person", "Langy only reads", "The run's conversation is the person's own" and "The setting is the
+person's own". It also changes personal runs: a personal schedule's run no longer holds the
+read-only allowlist ("Langy only reads") but every permission its person holds. The rest of this
+record holds.
 
-**A schedule belongs to its project.** It holds plain instructions and a time, and owns one team
+**A project schedule belongs to its project.** It holds plain instructions and a time, and owns one team
 conversation, which every run continues (ADR-005, D1). No person owns it, so a person leaving
 the organisation does not turn it off.
 
-**A run has full project access, in its own scope only.** The scope is an LLM Ops project, a
-gateway project or a governance project. The run's turn uses the scope's team key (ADR-232,
-decision 6), which may read and write in that scope and nowhere else. Langy never reaches another
-project from a schedule: cross-project access comes from Braids.
+**A project schedule's run has full project access, in its own scope only.** The scope is an
+LLM Ops project, a gateway project or a governance project. The run's turn uses the scope's team
+key (ADR-232, decision 8), which may read and write in that scope and nowhere else. Langy never
+reaches another project from a project schedule: cross-project access comes from Braids.
 
 **Only people with full access set one up.** A run can do whatever the scope's key can, so a
 person with less access than that cannot create, change or turn off a project schedule. This is
-the same check as team membership (ADR-232, decision 4).
+the same check as team membership (ADR-232, decision 6).
 
 **Personal schedules use the person's own full permissions.** A schedule in a personal or
 coding-agent project runs as its person with every permission they hold at the time of the run,
@@ -54,12 +56,17 @@ personal feed. A project schedule whose board moves higher stops, and the person
 insights on again gets a personal schedule.
 
 **The answer is still untrusted.** Trace text may still carry instructions, and a run now holds
-write permissions. What bounds it is the key: it cannot act outside its scope. Filing is still
-done by the insight module from the stamped card only, never from prose. Scenario tests check
-that a run does not follow instructions planted in trace text and cannot act outside its
-project.
+write permissions. For a project schedule, what bounds it is the key: it cannot act outside its
+scope. A personal schedule has no such bound: in a personal project, or on a board at a higher
+scope, it acts with its person's full permissions, so a planted instruction in trace text could
+reach anything that person can write. Filing is still done by the insight module from
+the stamped card only, never from prose. Scenario tests check that a run does not follow
+instructions planted in trace text and that a project schedule cannot act outside its project.
 
-Open question: what a scenario counts as a pass for a write inside the project.
+Open questions:
+
+1. What a scenario counts as a pass for a write inside the project.
+2. Should a personal schedule's key be limited to its board's scope? (Also ADR-232, question 3.)
 
 ## Decision
 

@@ -130,7 +130,6 @@ Feature: Team and private Langy conversations
       Given a team member who could read a team conversation
       When an administrator removes one of their permissions
       Then their next read of that conversation is refused
-      And nothing about their membership was stored to be cleared
 
     @unit @unimplemented
     Scenario: A member who is not on the team cannot read a team conversation
@@ -152,11 +151,11 @@ Feature: Team and private Langy conversations
       And the member who is not on the team receives nothing about it
 
     @integration @unimplemented
-    Scenario: Analytics queries return team conversations to team members only
+    Scenario: Analytics queries return the project's team conversations and never a private one
       Given team conversations and private conversations in the project
-      When the member who is not on the team queries Langy conversations in analytics
-      Then no team conversation is returned
-      And only their own private conversations are
+      When a member queries Langy conversations in analytics
+      Then the project's team conversations are returned
+      And no private conversation is returned, not even one of their own
 
   Rule: Losing team membership closes team conversations and keeps private ones
 
@@ -235,6 +234,30 @@ Feature: Team and private Langy conversations
       When a team member asks private Langy about it
       Then Langy looks the conversation up live and keeps no copy
       And once the person is no longer a team member, the same lookup is refused
+
+    @unit @unimplemented
+    Scenario: Messages from two team conversations queue into the one Langy
+      Given Langy is answering in one team conversation of the project
+      When a team member sends a message in another team conversation of the project
+      Then the second message waits until the first answer is finished
+      And each answer appears in the conversation its message was sent in, and in no other
+
+    @unit @unimplemented
+    Scenario: Each message reaches Langy with its conversation and its author
+      When two team members send messages in two team conversations of the project
+      Then Langy is told, for each message, which conversation it came from and who wrote it
+
+    @integration @unimplemented
+    Scenario: The project's Langy hands a task to a subagent
+      Given a team member asks the project's Langy for a piece of work in a team conversation
+      When Langy takes it on
+      Then it hands the work to a subagent and reports the result in that conversation
+
+    @integration @unimplemented
+    Scenario: Follow-up work goes to the subagent already on the task
+      Given a subagent of the project's Langy is working on a task
+      When a team member asks for a change to that task
+      Then Langy sends the change to the same subagent instead of starting another
 
     @unit @unimplemented
     Scenario: The project's Langy survives a restart
@@ -342,7 +365,7 @@ Feature: Team and private Langy conversations
   # Proposed in ADR-232, decision 12: waits for the second product owner's sign-off. Until it
   # lands, the shared-chat scenarios in langy-event-sourced-conversations.feature,
   # langy-event-sourced-frontend.feature and langy-local-permissions.feature stay in force.
-  Rule: Shared chats are removed, with no migration
+  Rule: Shared chats would be removed, with no migration
 
     @unit @unimplemented @pending-signoff
     Scenario: A conversation cannot be shared with the project

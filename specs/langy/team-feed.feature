@@ -1,10 +1,11 @@
 Feature: Langy schedules and the team feed
-  A Langy schedule belongs to its project. It holds plain instructions and a time, owns one team
-  conversation that every run continues, and runs with full project access in its own scope.
-  Its findings go to the project's team feed, which everyone in the project reads. A feed card
-  asks one question and carries the buttons Langy wrote for it; a press replies into the
-  schedule's conversation. Only team members can press. A private schedule, in a personal
-  project or on a dashboard above Project scope, files to its person's personal feed.
+  A project schedule belongs to its project. It holds plain instructions and a time, owns one
+  team conversation that every run continues, and runs with full project access in its own scope
+  only. Its findings go to the project's team feed, which project members with analytics:view
+  read. A feed card asks one question and carries the buttons Langy wrote for it; a press replies
+  into the schedule's conversation. Only team members can press. A personal schedule, in a
+  personal project or on a dashboard above Project scope, acts with its person's full permissions
+  and files to their personal feed.
   Decisions: modules/insight/adrs/006-team-feed.md, modules/insight/adrs/004-daily-run.md
   (amendment 2026-12-11) and dev/docs/adr/232-team-langy.md.
 
@@ -89,12 +90,12 @@ Feature: Langy schedules and the team feed
       When it runs
       Then its key reaches the gateway project and no other project
 
-  Rule: Everyone in the project reads the team feed
+  Rule: Members with analytics:view read the team feed
 
     @integration @unimplemented
     Scenario: A finding from a project schedule shows in every member's feed
       Given a project schedule filed an insight
-      When each member of the project opens Insights
+      When each member of the project with analytics:view opens Insights
       Then each of them sees the same insight in the team feed
 
     @integration @unimplemented

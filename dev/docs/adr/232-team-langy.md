@@ -89,8 +89,8 @@
     (`modules/authz/contract/src/roles.ts`), may chat privately with Langy and never see team
     conversations. Viewers stay as they are (assumed).
 12. **Proposed: remove shared chats completely, no migration** (requested by a product owner,
-    2026-12-11; awaiting final sign-off). Nobody uses today's shared chats, so they are not turned
-    into team chats: the flag and the sharing it grants are removed, and a conversation that was
+    2026-12-11; awaiting final sign-off). The product owner reports that nobody uses today's
+    shared chats, so they are not turned into team chats: the flag and the sharing it grants are removed, and a conversation that was
     shared becomes its owner's private conversation. Until the sign-off lands, shared chats keep
     working as they do today, and their scenarios stay in force.
 
@@ -103,8 +103,10 @@ custom roles or removals. Tying membership to the team key's permissions makes "
 do by hand. The cost is that a person missing one permission of a custom role is locked out of
 team conversations entirely; finer membership is parked until it is needed.
 
-Falling back to private in every edge case never shows team content to someone who should not
-see it, and never runs a person's question on a key wider than their own. The cost is that some
+Falling back to private in every edge case never shows a team conversation to someone who
+should not see it, and never runs a person's question on a key wider than their own. (The team
+feed is a separate surface with its own reader rule, `analytics:view`; whether lite members
+should read it is open in insight ADR-006.) The cost is that some
 edge cases lose the shared memory of a team chat. That is the cheaper mistake, and a later
 decision can widen a case once it is understood.
 
@@ -123,8 +125,14 @@ team chats; this record would then be amended.
 - Conversations gain a scope and a visibility, written by new events behind a new release flag.
   The membership check is one Langy service asking the authz `*Api`; nothing about membership is
   stored.
-- Every read path filters team conversations by membership: the list, the detail, live updates
-  (`conversation-update-visibility.ts`) and LWQL's Postgres visibility override.
+- Every read path that knows its reader filters team conversations by membership: the list, the
+  detail and live updates (`conversation-update-visibility.ts`).
+- LWQL's Postgres views name no reader ("A query names no reader",
+  `lwql-postgres-visibility-overrides.rules.ts`), so they cannot ask membership. Today they return
+  only shared conversations (`isShared = true`). With team Langy they return team conversations of
+  the project only; a private conversation is never returned, not even to its owner. That keeps
+  today's privacy: what was private stays out of LWQL. As with shared chats today, any reader LWQL
+  admits to the project reads its team conversations there, team member or not (question 4).
 - The team key is a run key no person owns (`mintRunKey` with no user, `modules/api-key`). Its
   exact permission set also defines membership, so it is decided once for both.
 - Langy reads a dashboard's scope when a person asks from it, through the dashboard module's
@@ -135,13 +143,18 @@ team chats; this record would then be amended.
     `conversation_metadata_updated` (an event that keeps parsing them, unread, for stored
     history);
   - sharing in the visibility update: the `isShared` branch of
-    `canUserSeeLangyConversationUpdate`, and the `isShared` join in the LWQL visibility override;
+    `canUserSeeLangyConversationUpdate`, replaced by the membership check;
+  - the `isShared` filter and join in the LWQL visibility override, replaced by "team
+    conversations only; private conversations are never returned";
   - the share option of the conversation update command (`isShared` on `LangyUpdateByIdInput`),
     and the UI toggle that sends it (this record found no browser code that still sends it,
     outside test fixtures);
   - the shared-chat scenarios in `langy-event-sourced-conversations.feature`,
     `langy-event-sourced-frontend.feature` and `langy-local-permissions.feature`.
     Dropping the Postgres column is an operator step, after no release reads it.
+- Scenarios that describe the proposed removal carry the tag `@pending-signoff`: they state
+  behaviour that waits for a product owner's sign-off. At sign-off the tag is removed (the
+  scenarios then bind like any other); if the removal is rejected, the scenarios are deleted.
 - No code changes in this PR.
 
 ### Open questions
@@ -151,6 +164,13 @@ team chats; this record would then be amended.
    team key's permission set is not chosen yet, and a product owner has not confirmed the
    assumption.
 2. **Shared chats.** The removal in decision 12 waits for the second product owner's sign-off.
+3. **Should a personal schedule's key be limited to its board's scope?** A personal schedule,
+   including one on a board above Project scope, acts with every permission its person holds
+   (insight ADR-004, amendment 2026-12-11). A planted instruction in trace text could then reach
+   anything that person can write, in any project.
+4. **Should LWQL's Langy views be held to team members?** The views name no reader, so a reader
+   LWQL admits to the project reads its team conversations there whether or not they are a team
+   member.
 
 ## References
 
