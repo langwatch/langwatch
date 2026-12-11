@@ -35,7 +35,7 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 
 **Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span and its events, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
 
-**Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations and scenario judging and grading. See [Privacy and the judge](/agent-testing/linking-your-traces#privacy-and-the-judge). A public share link shows captured content only.
+**Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging (where the judge reads as an Admin would) and grading. See [Privacy for the judge and evaluators](/agent-testing/linking-your-traces#privacy-for-the-judge-and-evaluators). A public share link shows captured content only.
 
 **Dropped** and both redactions apply to new traces only. A trace stored before the rule keeps its content. **Restricted** applies to stored traces too, because it is checked at read time.
 
@@ -111,6 +111,7 @@ Anyone with `project:view` can open the page for a project. A rule is listed onl
 ## Boundaries
 
 - The policy governs traces. Content already copied elsewhere, for example into a dataset row or an exported file, is not covered.
+- The conversation stored on a scenario run, shown in the run's detail, is not covered by the policy.
 - On a self-hosted deployment, `LANGWATCH_DATA_PRIVACY_ENFORCEMENT=off` turns off ingestion-time dropping. If the drop fails for a span, LangWatch stores the span intact; read-time restrictions still apply to it.
 
 **Also check:** [Data Retention](/platform/data-retention) for how long traces are kept, and [Access Control (RBAC)](/platform/rbac) for the roles named in the audience.
