@@ -278,6 +278,31 @@ describe("given text that leads into a printed tool turn", () => {
       "a stray double quote in the prose before it",
       `Screen is 5" wide.\n{\n  "content": "${SECRET}",\n  "role": "tool"\n}`,
     ],
+    [
+      "a double quote in a later single-quoted value",
+      `Dump:\n{\n  'content': 'acct ${SECRET} }',\n  'role': 'tool',\n  'note': 'he said "hi'\n}`,
+    ],
+    [
+      "a double quote in a later repr value",
+      `Debug:\nToolMessage(\n    content='acct ${SECRET} :)',\n    tool_call_id='c1',\n    name='say "x'\n)`,
+    ],
+    ["a dict repr cut short", `Dump:\n{\n  'content': 'acct ${SECRET} }',\n  'role': 'tool'`],
+    [
+      "a repr cut short",
+      `Debug:\nToolMessage(\n    content='acct ${SECRET} :)',\n    tool_call_id='c1'`,
+    ],
+    [
+      "a stray double quote before a dump cut short",
+      `Screen is 5" wide.\n{\n  "content": "${SECRET}",\n  "role": "tool"`,
+    ],
+    [
+      "Node's printed object",
+      `Messages:\n[\n  { role: 'assistant', content: 'ok' },\n  { content: '${SECRET}', role: 'tool' }\n]`,
+    ],
+    [
+      "Node's printed object keyed by call id",
+      `Messages:\n[ { content: '${SECRET}', tool_call_id: 'c1' } ]`,
+    ],
   ])("hides a printed turn with %s from the line where it opens", (_shape, text) => {
     const hidden = hide(text) as string;
 
@@ -292,6 +317,13 @@ describe("given text that leads into a printed tool turn", () => {
 
     expect(hidden).not.toContain(SECRET);
     expect(hidden).toContain("See [the docs](https://example.com) first.");
+  });
+
+  /** @scenario "A tool turn printed inside text is hidden from the line where it opens" */
+  it("hides an earlier line whose bracket pair holds a quote, failing closed", () => {
+    const text = `Read this (see "x") first.\nThen: {"role": "tool", "content": "${SECRET}"}`;
+
+    expect(hide(text)).not.toContain('(see "x")');
   });
 
   /** @scenario "A tool result quoted in a later model call is hidden" */

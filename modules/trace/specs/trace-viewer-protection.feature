@@ -222,12 +222,14 @@ Scenario: A failed group membership read hides group-restricted trace content
     And each definition's name and the request's messages stay visible
 
   # Failing closed: a line that prints a tool turn is hidden even when a user pasted it as code.
+  # Quotes in prose and reprs are inconsistent, so only a quote-free pair on one line counts as closed.
   @unit
   Scenario: A tool turn printed inside text is hidden from the line where it opens
     Given "dave" cannot see tool calls
     When "dave" opens a message whose text prints a tool turn, as JSON, a repr or a protobuf dump
     Then the text reads the placeholder from the line where the printed turn opens
     And the lines before it stay visible
+    And a line before it whose brackets hold a quote, such as (see "x"), is hidden too
 
   @unit
   Scenario: A failed tool call's error text is hidden on the span and on the trace

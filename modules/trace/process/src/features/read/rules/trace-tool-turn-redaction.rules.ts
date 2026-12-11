@@ -44,7 +44,7 @@ const CAMEL_TOOL_PART_TYPE = /^(tool|function)(Call|Result|Use|Response)/;
 
 /**
  * Text that can only be a printed tool turn (a role, id or call list in key form, quotes maybe
- * escaped, or Gemini's protobuf `function_call {`): hidden wherever it appears, prose included.
+ * escaped, Gemini's protobuf `function_call {`, Node's `role: 'tool'`): hidden anywhere.
  */
 const STRONG_TOOL_TURN_MARKER = new RegExp(
   [
@@ -53,6 +53,7 @@ const STRONG_TOOL_TURN_MARKER = new RegExp(
     String.raw`\\{0,3}['"]tool_calls\\{0,3}['"]\s*:|\btool_calls\s*=\s*\[`,
     String.raw`\\{0,3}['"]function(Call|Response)\\{0,3}['"]\s*:`,
     String.raw`\bfunction_(call|response)\s*\{|\brole:\s*"(tool|function)"`,
+    String.raw`\brole:\s*'(tool|function)'|\btool_call_id:\s*'`,
   ].join("|"),
   "i",
 );
@@ -258,51 +259,26 @@ function parseSerialised(value: string): unknown {
 const OPENER_OF: Readonly<Record<string, string>> = { "]": "[", "}": "{", ")": "(" };
 
 /**
- * Where the outermost bracket still open at `markerAt` starts, skipping double-quoted strings, so
- * a closed pair earlier (a markdown link) stays visible. Any mismatch fails closed to the first
- * opener; `markerAt` itself when nothing encloses it.
+ * Where the outermost bracket still open at `markerAt` starts. Prose and reprs quote
+ * inconsistently, so only a pair on one line with no quote inside (a markdown link) counts as
+ * closed; anything else, or nothing open, fails closed to the first opener.
  */
 function outermostOpenerBefore(value: string, markerAt: number): number {
   const open: number[] = [];
-  let inString = false;
+  let lastQuoteOrBreak = -1;
   for (let index = 0; index < markerAt; index++) {
     const char = value[index] ?? "";
-    if (char === "\\") index++;
-    else if (char === '"') inString = !inString;
-    else if (inString) continue;
+    if (char === '"' || char === "'" || char === "\n") lastQuoteOrBreak = index;
     else if (char === "[" || char === "{" || char === "(") open.push(index);
     else if (char in OPENER_OF) {
       const opener = open.pop();
-      if (opener === undefined || value[opener] !== OPENER_OF[char]) {
-        return firstOpenerBefore(value, markerAt);
-      }
+      const plainPair =
+        opener !== undefined && value[opener] === OPENER_OF[char] && opener > lastQuoteOrBreak;
+      if (!plainPair) return firstOpenerBefore(value, markerAt);
     }
   }
 
-  // A single-quoted value or a stray quote can fool the scan: if the text after the marker closes
-  // more structures than the scan left open, fail closed to the first opener.
-  if (unclosedAfter(value, markerAt) > open.length) return firstOpenerBefore(value, markerAt);
-  return open[0] ?? markerAt;
-}
-
-/** Closers after `markerAt` with no opener after it: how many structures enclose the marker. */
-function unclosedAfter(value: string, markerAt: number): number {
-  let depth = 0;
-  let unclosed = 0;
-  let inString = false;
-  for (let index = markerAt; index < value.length; index++) {
-    const char = value[index] ?? "";
-    if (char === "\\") index++;
-    else if (char === '"') inString = !inString;
-    else if (inString) continue;
-    else if (char === "[" || char === "{" || char === "(") depth++;
-    else if (char in OPENER_OF) {
-      if (depth > 0) depth--;
-      else unclosed++;
-    }
-  }
-
-  return unclosed;
+  return open[0] ?? firstOpenerBefore(value, markerAt);
 }
 
 /** The first bracket before `markerAt`, or `markerAt` itself. */
