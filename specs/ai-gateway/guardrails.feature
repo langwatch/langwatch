@@ -102,7 +102,7 @@ Feature: Guardrails wrap every gateway dispatch
 
     @integration @unimplemented
     Scenario: pre-guardrail exceeding 800ms times out and the request fails closed
-      Given the request-direction guardrail is slower than 800ms
+      Given a request-direction guardrail, not PII detection, is slower than 800ms
       When a request arrives
       Then the gateway returns 503 with error.type "service_unavailable"
       And the log records `langwatch.guardrail.timeout=pre`
@@ -110,11 +110,65 @@ Feature: Guardrails wrap every gateway dispatch
 
     @unit
     Scenario: the control plane stops a request-direction check at its 800ms deadline
-      Given a request-direction guardrail whose evaluator is still running after 800ms
+      Given a request-direction guardrail, not PII detection, whose evaluator is still running after 800ms
       When the guardrail check is asked for a verdict
       Then it answers by the deadline that the check has no verdict, which the data plane receives as a retryable 503
       And the evaluator's run is told to stop
       And the check never answers allow
+
+    @unit
+    Scenario: the control plane stops a response-direction check at 5 seconds
+      Given a response-direction guardrail, not PII detection, whose evaluator is still running after 5 seconds
+      Then a fail-closed guardrail has no verdict, which the data plane receives as a retryable 503
+      And a fail-open guardrail allows
+      And the evaluator's run is told to stop
+
+    @unit
+    Scenario: the guardrail lookups stop at the direction's usual limit whatever evaluator they would have found
+      Given a check whose guardrail or monitor lookup does not answer
+      Then a request-direction check answers at 800ms that it has no verdict
+      And a response-direction check answers so at 5 seconds
+
+    @unit
+    Scenario: PII detection on a request or a response has 15 seconds
+      Given a request-direction or response-direction guardrail that runs PII detection and answers after 10 seconds
+      When the guardrail check is asked for a verdict
+      Then it answers allow when no PII was found and block when some was
+
+    @unit
+    Scenario: the control plane stops PII detection at 15 seconds
+      Given a request-direction or response-direction guardrail whose PII detection is still running after 15 seconds
+      Then a fail-closed guardrail has no verdict, which the data plane receives as a retryable 503
+      And a fail-open guardrail allows
+
+    @unit
+    Scenario: PII detection beside another guardrail leaves the other its usual limit
+      Given a request or a response with a PII detection guardrail and another one that does not answer
+      When 800ms have passed on the request, or 5 seconds on the response
+      Then the other evaluator is told to stop and PII detection runs on
+      And a block by PII detection is the answer, whatever the other's failure mode
+      And when PII detection allows, a fail-closed other leaves the check without a verdict and a fail-open other allows
+      And a block by the other before its limit stops PII detection at once
+
+    @unit
+    Scenario: PII detection reads a request's tools before its messages
+      Given a request-direction check with messages, tools and MCP servers
+      When PII detection and another guardrail check it
+      Then PII detection reads the tools, then the MCP servers, then the messages
+      And the other guardrail reads the messages, then the tools, then the MCP servers
+      And when a conversation's next turn only appends messages, PII detection's text for it starts
+        with the earlier turn's text up to its closing bracket, so only the pieces after it are new (ADR-213 v3)
+
+    @unit
+    Scenario: the control plane sets no deadline for a stream chunk
+      Given a stream chunk whose guardrail is still running
+      Then the check goes on until the data plane cancels it
+
+    @unit
+    Scenario: the data plane waits 16 seconds for a request or a response, so the control plane's limit decides
+      Given a request or response check that takes longer than the data plane's pooled control plane client allows
+      Then the data plane still reads its verdict
+      And it stops waiting for a request or a response after 16 seconds, and for a stream chunk after 50ms
 
     @unit
     Scenario: a fail-open guardrail allows when the deadline passes
@@ -134,6 +188,13 @@ Feature: Guardrails wrap every gateway dispatch
       When the evaluation module's guardrail check reaches its deadline
       Then it answers that the run stopped at the deadline
       And the evaluator's run is told to stop
+
+    @unit
+    Scenario: a workflow, custom or code guardrail reads the guardrail's fields as sent
+      Given a guardrail whose evaluator is a workflow, a custom evaluator or a code evaluator
+      When the guardrail check runs it
+      Then the evaluator receives the fields as sent, in the custom data shape
+      And a built-in evaluator receives them in the default data shape
 
     @unit
     Scenario: a cancelled guardrail check aborts the evaluator's call to the analysis service
@@ -162,6 +223,58 @@ Feature: Guardrails wrap every gateway dispatch
       Given one guardrail blocked and cancelled another
       Then the blocking evaluator's cost is recorded as a GUARDRAIL cost after the verdict
 
+    @unit
+    Scenario: a code evaluator guardrail runs with the variables its monitor maps
+      Given a guardrail whose monitor runs a code evaluator declaring a "question" variable
+      And the monitor maps "question" from the trace input
+      When the gateway checks a request whose content is "hello"
+      Then the evaluator runs on the code evaluator path, not as a built-in evaluator
+      And it receives "question" as "hello", next to input and output
+      Because a code evaluator dispatched as a built-in one is never found and the guardrail fails by its mode
+
+    @unit
+    Scenario: a workflow evaluator guardrail runs its saved workflow
+      Given a guardrail whose monitor runs a saved workflow evaluator
+      When the gateway checks a request
+      Then the saved workflow runs with the call's input and the mapped variables
+
+    @unit
+    Scenario: a guardrail reads a legacy monitor mapping like an online evaluation does
+      Given a guardrail whose monitor holds the legacy mapping question = "trace.input"
+      When the gateway checks a request whose content is "hello"
+      Then the evaluator receives "question" as "hello"
+
+    @unit
+    Scenario: a built-in evaluator guardrail keeps the input and output fields
+      Given a guardrail whose monitor runs a built-in evaluator
+      When the gateway checks a request whose content is "hello"
+      Then the evaluator runs as a built-in evaluator over input "hello" and an empty output
+
+    @unit
+    Scenario: the gateway hands the monitor's mappings to the guardrail check
+      Given a guardrail whose monitor maps "question" from the trace input
+      When the gateway checks a request
+      Then the guardrail check receives the monitor's mappings
+
+    @unit @integration
+    Scenario: the gateway hands a workflow evaluator's saved workflow to the guardrail check
+      Given a guardrail whose monitor runs a saved workflow evaluator
+      When the gateway checks a request
+      Then the guardrail check receives the evaluator's workflow
+      And a guardrail on any other evaluator receives no workflow
+
+    @unit
+    Scenario: a guardrail pinned to a label runs the workflow saved at that label
+      Given a guardrail pinned to a label of a workflow evaluator
+      When the gateway reads the project's guardrails
+      Then the guardrail carries the workflow the evaluator holds at that label
+
+
+    @integration
+    Scenario: saving a guardrail again on the same evaluator keeps its saved workflow
+      Given a guardrail whose workflow evaluator is already joined
+      When the guardrail is saved again without changing its evaluator
+      Then the gateway still reads the evaluator's saved workflow
   Rule: Guardrail results appear in gateway logs and Observability
 
     @integration @unimplemented

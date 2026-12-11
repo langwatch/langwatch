@@ -73,7 +73,9 @@ export class FakeOrganizationHost extends OrganizationHostApi {
       activeProject?: OrganizationProjectReading | undefined;
       isEnterprise?: boolean;
       isPlanLoading?: boolean;
+      isLiteMember?: boolean;
       hasEmailProvider?: boolean;
+      turnstileSiteKey?: string;
       flags?: ReadonlySet<string>;
       overviewCards?: readonly AuthenticationOverviewCard[];
       directorySummary?: DirectorySummaryBand;
@@ -125,8 +127,16 @@ export class FakeOrganizationHost extends OrganizationHostApi {
     return this.options.isPlanLoading ?? false;
   }
 
+  isLiteMember(): boolean {
+    return this.options.isLiteMember ?? false;
+  }
+
   hasEmailProvider(): boolean {
     return this.options.hasEmailProvider ?? true;
+  }
+
+  turnstileSiteKey(): string | null {
+    return this.options.turnstileSiteKey ?? null;
   }
 
   isFeatureEnabled({ name }: ReleaseFlagToken): boolean {

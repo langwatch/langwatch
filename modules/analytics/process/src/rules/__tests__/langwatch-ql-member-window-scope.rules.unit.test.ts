@@ -572,6 +572,7 @@ describe("scopeLangWatchQL over several projects", () => {
     ).toThrow(/column must match/);
   });
 
+  /** @scenario "A multi-project read of a fanned-out view that no longer parses is refused" */
   it("refuses a statement that no longer parses instead of skipping the collapse", () => {
     const sql = "SELECT count() FROM gateway_budgets WHERE (";
 

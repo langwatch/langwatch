@@ -537,7 +537,10 @@ function defaultGrain({
   keyColumns: readonly string[];
   entityKeyColumns: readonly string[];
 }): string {
-  if (!isFannedOut) return `one row per ${keyColumns.join(", ")}`;
+  if (!isFannedOut) {
+    const key = keyColumns.length > 1 ? `(${keyColumns.join(", ")})` : keyColumns.join(", ");
+    return `one row per ${key}`;
+  }
   if (collapsesFanOut) {
     return (
       `one row per (${entityKeyColumns.join(", ")}), ` +

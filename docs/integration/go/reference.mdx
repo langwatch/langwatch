@@ -25,7 +25,7 @@ go get github.com/langwatch/langwatch/sdks/go
 go get github.com/langwatch/langwatch/sdks/go/instrumentation/openai
 ```
 
-Requires Go 1.25+. The OpenAI client is `github.com/openai/openai-go/v3`.
+Requires Go 1.26+. The OpenAI client is `github.com/openai/openai-go/v3`.
 
 ## Core SDK (`langwatch`)
 
@@ -343,7 +343,7 @@ Handy when instrumenting manually. These map directly to OpenTelemetry GenAI sem
 #### Evaluations & events
 
 <ParamField path="RecordEvaluation(eval Evaluation)" type="function">
-  Records an evaluation result against the span's trace (e.g. an LLM judge or guardrail score). The same `langwatch.Evaluation` value can be submitted later by trace id via the [API client](#api-client).
+  Records an evaluation result against the span's trace (e.g. an LLM judge or guardrail score) as OpenTelemetry's `gen_ai.evaluation.result` span event on the span. The same `langwatch.Evaluation` value can be submitted later by trace id via the [API client](#api-client).
 </ParamField>
 
 <ParamField path="RecordEvent(event Event), RecordThumbsUp(feedback ...string), RecordThumbsDown(feedback ...string)" type="function">

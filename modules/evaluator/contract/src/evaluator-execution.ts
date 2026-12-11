@@ -33,6 +33,8 @@ const resolvedEvaluatorExecutionSchemaDefinition = z
     checkType: z.string().min(1),
     settings: z.record(z.string(), z.unknown()).optional(),
     requiredFields: z.array(z.string().min(1)).optional(),
+    /** The version that runs: the pinned one, else the latest; null when it has none. */
+    version: z.number().int().positive().nullable().optional(),
   })
   .strict();
 export interface ResolvedEvaluatorExecutionSchema extends Named<

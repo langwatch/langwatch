@@ -184,7 +184,7 @@ describe("given the derived Postgres catalog", () => {
       }).toEqual({
         entityKeyColumns: undefined,
         keyColumns: ["AnnotationQueueId", "AnnotationScoreId"],
-        grain: "one row per AnnotationQueueId, AnnotationScoreId",
+        grain: "one row per (AnnotationQueueId, AnnotationScoreId)",
       });
     });
 

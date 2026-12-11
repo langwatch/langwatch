@@ -2,7 +2,9 @@ import {
   DRAWER_DEFAULT_WIDTH_PX,
   DRAWER_MIN_WIDTH_PX,
 } from "../../../../behavior/drawer-chrome.store.ts";
+import { useFittedDrawerWidth } from "../../../../behavior/explorer/trace-drawer/use-fitted-drawer-width.ts";
 import { useTraceDrawer } from "../../../../behavior/trace-drawer.ts";
+import { RemovedTraceGate } from "../../../../features/removal/ui/sections/removed-trace-gate.tsx";
 import { Drawer } from "../../drawer.tsx";
 import { DrawerSpotlights } from "../onboarding/spotlights/drawer-spotlights.tsx";
 import { KeyboardShortcutsHelp } from "./keyboard-shortcuts-help.tsx";
@@ -59,6 +61,9 @@ export function TraceV2DrawerShell(_props: TraceV2DrawerShellProps) {
   const shortcutsOpen = useTraceDrawer((s) => s.shortcutsOpen);
   const pinned = useTraceDrawer((s) => s.pinned);
   const setShortcutsOpen = useTraceDrawer((s) => s.setShortcutsOpen);
+  const { widthPx: effectiveWidthPx, viewportWidth } = useFittedDrawerWidth({
+    preferredPx: widthPx ?? DRAWER_DEFAULT_WIDTH_PX,
+  });
 
   // `open` is hardcoded `true` because the parent (`TracesPage`'s `<TraceDrawerMount>`)
   // only mounts this shell while the drawer store holds a `traceId`. Click → store
@@ -72,13 +77,19 @@ export function TraceV2DrawerShell(_props: TraceV2DrawerShellProps) {
       <Drawer.Root open={true} placement="end" size="lg" onOpenChange={() => handleClose()}>
         <Drawer.Content bg="bg">
           <Drawer.Body padding={0}>
-            <TraceDrawerEmptyState
-              error={headerQuery.error}
+            <RemovedTraceGate
               traceId={traceId}
               onClose={handleClose}
-              onRetry={() => void headerQuery.refetch()}
-              canGoBack={canGoBack}
-              onGoBack={goBackInTraceHistory}
+              fallback={
+                <TraceDrawerEmptyState
+                  error={headerQuery.error}
+                  traceId={traceId}
+                  onClose={handleClose}
+                  onRetry={() => void headerQuery.refetch()}
+                  canGoBack={canGoBack}
+                  onGoBack={goBackInTraceHistory}
+                />
+              }
             />
           </Drawer.Body>
         </Drawer.Content>
@@ -86,17 +97,15 @@ export function TraceV2DrawerShell(_props: TraceV2DrawerShellProps) {
     );
   }
 
-  // The drawer width is driven by the operator's drag (persisted in
-  // useDrawerChrome.widthPx).
-  const viewportWidth = typeof window !== "undefined" ? window.innerWidth : Infinity;
+  // The operator's drag sets the preferred width (useDrawerChrome.widthPx); the drawer
+  // renders narrower when that would cover Ask Langy or run under the docked Langy panel.
   const isCompactViewport = viewportWidth < 768;
-  const effectiveWidthPx = Math.min(widthPx ?? DRAWER_DEFAULT_WIDTH_PX, viewportWidth);
   const contentWidthStyle = isCompactViewport
     ? undefined
     : {
         width: `${effectiveWidthPx}px`,
         maxWidth: `${effectiveWidthPx}px`,
-        minWidth: `${DRAWER_MIN_WIDTH_PX}px`,
+        minWidth: `${Math.min(DRAWER_MIN_WIDTH_PX, effectiveWidthPx)}px`,
       };
 
   return (

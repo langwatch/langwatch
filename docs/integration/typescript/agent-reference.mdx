@@ -94,7 +94,7 @@ parameters: z.object({
 | `.describe(text)` | Shown beside the field in the run dialog |
 | `z.string()`, `z.number()`, `z.boolean()` | The parameter's type |
 
-Give every property a default, or the run must supply a value for it. Keep the schema flat and scalar: nested objects and arrays are not run parameters.
+Give every property a default, or the run must supply a value for it. A `z.object()` or `z.array()` property is an untyped parameter: the run takes JSON for it. The SDK still parses the value with your schema, so `z.object()` drops fields it does not declare; use `z.looseObject({})` to keep them all.
 
 Pass the schema object itself, never `schema["~standard"].jsonSchema` and never a validator instance. The SDK reads the JSON Schema converter the object carries under `"~standard"`, so valibot, arktype and any other Standard Schema library work the same way, and the SDK imports none of them.
 
@@ -132,7 +132,7 @@ Values arrive validated against the declaration. A value the declaration refuses
 
 ### `agent.scenario.setup()` and `agent.scenario.teardown()`
 
-The object `connectAgent` returns has a `scenario` property that declares the hooks LangWatch calls around a scenario run. See [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) for when they run and how they fail.
+The object `connectAgent` returns has a `scenario` property that declares the hooks LangWatch calls around a scenario run. See [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) for when they run and how they fail, and [Test data](/agent-testing/best-practices/test-data) for what to create in them.
 
 ```typescript
 agent.scenario.setup(async (run, params) => {
@@ -146,7 +146,7 @@ agent.scenario.teardown(async (run, state, params) => {
 
 | Argument | Type | Value |
 |---|---|---|
-| `run` | `ScenarioRun` | `scenarioRunId`, `scenarioName` and `batchRunId` of the run, each optional |
+| `run` | `ScenarioRun` | `scenarioRunId`, `scenarioName` and `batchRunId` of the run, each optional. Test data the scenario sets as a JSON object or list arrives in `params`. |
 | `state` | `Record<string, unknown> \| null` | Teardown only: the latest state |
 | `params` | typed from `parameters` | The run's values for the parameters declared in `connectAgent` |
 

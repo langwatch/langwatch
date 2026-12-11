@@ -510,8 +510,12 @@ func AnalyticsProviderEnv(resolved map[string]string, endpoint string) []string 
 	return env
 }
 
-// OutboundProviderEnv points the product's four internal Slack channel settings
-// and its Slack Web API and webhook addresses at outboundsim's haven route, and
+// OutboundSimBotToken is the dev-only internal bot token haven gives the product with outboundsim.
+const OutboundSimBotToken = "xoxb-outboundsim"
+
+// OutboundProviderEnv points the product's four internal Slack channel settings, its Slack
+// Web API and webhook addresses and the internal bot (sign-up cards' channel id and token)
+// at outboundsim's haven route, and
 // admits local webhook URLs, each only when the resolved environment leaves it unset.
 // It also names outboundsim as the base of each governance pull vendor (Databricks,
 // Dataverse, OpenAI, Anthropic, Microsoft sign-in and Graph) and of Codex sign-in and turns, at
@@ -530,7 +534,14 @@ func OutboundProviderEnv(resolved map[string]string, endpoint string, port int) 
 			env = append(env, c.key+"="+endpoint+"/services/T0SIM/"+c.bucket+"/x")
 		}
 	}
-	for _, a := range [][2]string{{"SLACK_API_BASE", endpoint + "/api"}, {"SLACK_WEBHOOK_BASE", endpoint}} {
+	slack := [][2]string{{"SLACK_API_BASE", endpoint + "/api"}, {"SLACK_WEBHOOK_BASE", endpoint}}
+	// LANGWATCH_HAVEN_SLACK_BOT=0 keeps the sign-up cards on their webhook fallback (ADR-228),
+	// as does a sign-ups webhook .env chose: with a bot token and channel the app uses the bot.
+	if resolved["LANGWATCH_HAVEN_SLACK_BOT"] != "0" && resolved["SLACK_CHANNEL_SIGNUPS"] == "" {
+		slack = append(slack, [2]string{"SLACK_SIGNUPS_CHANNEL_ID", "C0SIGNUPS"},
+			[2]string{"SLACK_BUG_REPORTS_BOT_TOKEN", OutboundSimBotToken})
+	}
+	for _, a := range slack {
 		if resolved[a[0]] == "" {
 			env = append(env, a[0]+"="+a[1])
 		}

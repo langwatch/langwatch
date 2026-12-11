@@ -66,7 +66,11 @@ async function compileExplorerTraceFilter(input: {
 
   return andFilterConditions([
     ...(compiled ? [compiled] : []),
-    ...findHiddenOriginConditions({ hiddenOrigins }),
+    ...findHiddenOriginConditions({
+      hiddenOrigins,
+      timeRange: input.timeRange,
+      ...(input.dateField ? { dateField: input.dateField } : {}),
+    }),
   ]);
 }
 
@@ -662,7 +666,11 @@ describe("POST /search with a trace filter", () => {
     it("sends no condition of the filter's own", async () => {
       const { send, listTraces } = mount();
       await send({ startDate: 1000, endDate: 5000 });
-      expect(Object.keys(filterWhereOf(listTraces)?.params ?? {})).toEqual(["hiddenOrigins"]);
+      expect(Object.keys(filterWhereOf(listTraces)?.params ?? {})).toEqual([
+        "hiddenOrigins",
+        "hiddenOriginsFrom",
+        "hiddenOriginsTo",
+      ]);
     });
   });
 
@@ -671,7 +679,11 @@ describe("POST /search with a trace filter", () => {
     it("is the same request as no filter", async () => {
       const { send, listTraces } = mount();
       await send({ startDate: 1000, endDate: 5000, filter: "   " });
-      expect(Object.keys(filterWhereOf(listTraces)?.params ?? {})).toEqual(["hiddenOrigins"]);
+      expect(Object.keys(filterWhereOf(listTraces)?.params ?? {})).toEqual([
+        "hiddenOrigins",
+        "hiddenOriginsFrom",
+        "hiddenOriginsTo",
+      ]);
     });
   });
 
@@ -684,7 +696,8 @@ describe("POST /search with a trace filter", () => {
         const filterWhere = filterWhereOf(listTraces);
         expect(filterWhere?.params.hiddenOrigins).toEqual(["langy"]);
         expect(filterWhere?.sql).toContain("ContainsErrorStatus");
-        expect(filterWhere?.sql).toContain("NOT IN ({hiddenOrigins:Array(String)})");
+        expect(filterWhere?.sql).toContain("FROM trace_analytics WHERE {{tenantSet}}");
+        expect(filterWhere?.sql).not.toContain("Attributes");
       });
     });
 
@@ -784,6 +797,34 @@ describe("POST /search with a trace filter", () => {
       expect(body.meta.field).toBe("statuz");
       expect(body.meta.knownFields).toContain("status");
       expect(listTraces).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "An unknown field for the trace's text points at free-text search" */
+    it("tells a caller that guessed an input field to search the text with no field", async () => {
+      const { send } = mount();
+      const res = await send({
+        startDate: 1000,
+        endDate: 5000,
+        filter: 'input:"Who declared the state of emergency?"',
+      });
+      expect(res.status).toBe(422);
+      const body = (await res.json()) as { code: string; message: string; meta: { hint?: string } };
+      expect(body.code).toBe("filter_field_unknown");
+      expect(body.meta.hint).toMatch(/quoted phrase and no field/);
+      expect(body.message).toContain(body.meta.hint);
+    });
+
+    /** @scenario "An unknown field the language has under another name names that field" */
+    it("names @label to a caller that guessed metadata.labels", async () => {
+      const { send } = mount();
+      const res = await send({
+        startDate: 1000,
+        endDate: 5000,
+        filter: "metadata.labels:graphrag",
+      });
+      expect(res.status).toBe(422);
+      const body = (await res.json()) as { meta: { hint?: string } };
+      expect(body.meta.hint).toBe("Did you mean @label?");
     });
   });
 

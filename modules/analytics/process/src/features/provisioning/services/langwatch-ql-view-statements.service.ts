@@ -4,12 +4,9 @@
  * @see specs/lwql/api.feature
  */
 
-import { flooredViewName, LWQL_FLOOR_PARAMETER } from "../../../rules/lwql-dedup-floor.rules.ts";
+import { twinViewName } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
 import { TENANT_COLUMN } from "../../../rules/lwql-view-catalog.rules.ts";
-import {
-  FLOORED_DEDUP_STRATEGIES,
-  type LangWatchQLDedupStrategy,
-} from "../../../rules/lwql-view-dedup-shape.rules.ts";
+import { type LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import {
   KEY_MAP_COLUMNS,
   type LangWatchQLNames,
@@ -22,10 +19,12 @@ import {
 import { LangWatchQLSqlTextService } from "../../../services/langwatch-ql-sql-text.service.ts";
 import { LWQL_SOURCE_ALIAS } from "../../lwql-catalogue/rules/lwql-source-alias.rules.ts";
 import { postgresEngineColumnType } from "../rules/lwql-postgres-engine-type.rules.ts";
+import { LangWatchQLRemovedTracesService } from "./langwatch-ql-removed-traces.service.ts";
 import { LangWatchQLViewDedupService } from "./langwatch-ql-view-dedup.service.ts";
 
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 const sqlText = LangWatchQLSqlTextService.create();
+const removedTraces = LangWatchQLRemovedTracesService.create();
 const viewDedup = LangWatchQLViewDedupService.create();
 
 /**
@@ -234,7 +233,8 @@ function joinRelationClause(view: LangWatchQLViewDefinition, sourceDatabase: str
     return "";
   }
 
-  const relation = `${sqlText.assertIdentifier(sourceDatabase, "sourceDatabase")}.${sqlText.assertIdentifier(join.table, "join table")}`;
+  const table = `${sqlText.assertIdentifier(sourceDatabase, "sourceDatabase")}.${sqlText.assertIdentifier(join.table, "join table")}`;
+  const relation = join.select ? `(\n${join.select(table)}\n)` : table;
 
   return (
     `\n${join.kind ?? "INNER"} JOIN ${relation} ` +
@@ -315,6 +315,8 @@ export class LangWatchQLViewStatementsService {
     view,
     dedup,
     floor,
+    traceIds,
+    traceRemovalsGranted = true,
   }: {
     names: LangWatchQLNames;
     sourceDatabase: string;
@@ -322,6 +324,10 @@ export class LangWatchQLViewStatementsService {
     dedup: LangWatchQLDedupStrategy;
     /** Renders the floored twin, whose dedup reads only versions from this bound. */
     floor?: string;
+    /** Renders the trace-ids twin, whose dedup reads only these traces. */
+    traceIds?: string;
+    /** False until the reader holds its removals grant: the body then reads no removals. */
+    traceRemovalsGranted?: boolean;
   }): string {
     const relation = sourceRelation({ names, sourceDatabase, view });
     // A PostgreSQL-resident source keeps one row per key, so there is no version
@@ -349,7 +355,10 @@ export class LangWatchQLViewStatementsService {
     const settled = !postgres && strategy === "settled";
     const projection = view.columns
       .map((column) => {
-        const expression = projectedExpression({ view, column, postgres, grouped, joinedColumn });
+        const projected = projectedExpression({ view, column, postgres, grouped, joinedColumn });
+        const expression = traceRemovalsGranted
+          ? removedTraces.maskedTraceId({ view, column, expression: projected, sourceDatabase })
+          : projected;
 
         return `  ${expression} AS ${sqlText.quotedColumn(column.name)}`;
       })
@@ -363,6 +372,7 @@ export class LangWatchQLViewStatementsService {
           strategy,
           engineDedup: !postgres && !grouped,
           ...floored,
+          ...(traceIds === undefined ? {} : { traceIds }),
         });
     const joinClause = joinRelationClause(view, sourceDatabase);
     const enginePredicate =
@@ -371,46 +381,18 @@ export class LangWatchQLViewStatementsService {
       ? `\n${postgresTenantPredicate({ names, sourceDatabase })}`
       : enginePredicate;
     const preFilter = preFilterClause(view, where);
+    const removed = traceRemovalsGranted
+      ? removedTraces.clause({ view, sourceDatabase, opened: `${where}${preFilter}` !== "" })
+      : "";
     const grouping = groupingClause({ view, grouped, settled });
 
-    const viewName = floor === undefined ? view.name : flooredViewName(view.name);
+    const viewName = twinViewName({ view: view.name, floor, traceIds });
     return (
       `CREATE OR REPLACE VIEW ` +
       `${sqlText.assertIdentifier(names.database, "database")}.${sqlText.assertIdentifier(viewName, "view")}\n` +
       `SQL SECURITY INVOKER\n` +
       `AS SELECT\n${projection}\n` +
-      `FROM ${from}${joinClause}${where}${preFilter}${grouping}`
-    );
-  }
-
-  /**
-   * `CREATE OR REPLACE VIEW` for a view's floored twin (analytics ADR-005): a parameterised view
-   * the executor reads in place of the view when the statement bounds the floor column below.
-   * None for a view whose dedup declares no floor column.
-   */
-  flooredViewStatements({
-    names,
-    sourceDatabase,
-    view,
-    dedup,
-  }: {
-    names: LangWatchQLNames;
-    sourceDatabase: string;
-    view: LangWatchQLViewDefinition;
-    dedup: LangWatchQLDedupStrategy;
-  }): string[] {
-    const { floorColumn } = view.dedup;
-    const columns = view.columns.filter((column) => column.name === floorColumn);
-    if (!FLOORED_DEDUP_STRATEGIES.has(viewDedup.strategyFor({ view, dedup }))) return [];
-    // The twin reads its bound from a parameter typed like the floor column.
-    return columns.map((column) =>
-      this.viewStatement({
-        names,
-        sourceDatabase,
-        view,
-        dedup,
-        floor: `{${LWQL_FLOOR_PARAMETER}:${column.type}}`,
-      }),
+      `FROM ${from}${joinClause}${where}${preFilter}${removed}${grouping}`
     );
   }
 

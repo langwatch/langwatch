@@ -109,7 +109,32 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Then the batch's redacted texts are returned as usual
       And the failure is logged at error with the organization, the project, the request id and the price
 
+    @unit
+    Scenario: A free call's fact refused at shutdown is a warning, not an error
+      Given shutdown closed queue staging before the priced fact was sent
+      When the model answers a batch routed as free
+      Then the refusal is logged as a warning with the organization, the project and the request id
+      And no error is logged, since nothing billable was lost
+
+    @unit
+    Scenario: A priced call's fact refused at shutdown stays an error
+      Given shutdown closed queue staging before the priced fact was sent
+      When the model answers a priced batch
+      Then the failure is logged at error with the price, since nothing retries it on every path
+
+  Rule: A self-hosted install is recorded at no charge
+
+    @unit
+    Scenario: A self-hosted install's call is recorded at a price of zero without reading the free list
+      Given a self-hosted deployment, where the install runs the model itself
+      When the model answers a strict batch of 1,000 characters
+      Then one priced fact is recorded with a price of zero
+      And neither the free list nor an acceptance of the price is read, so no flag has to be set for it
+
   Rule: An organization on the free list is recorded at no charge
+
+    The free list is read when a batch is routed, not when its call is priced: the call is priced
+    as it was routed, so a free-list change during a call of up to 50 seconds never prices it.
 
     @unit
     Scenario: A free organization's call is recorded at a price of zero
@@ -125,11 +150,146 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Then the free list is not read again
 
     @unit
-    Scenario: A call whose free list cannot be read is not recorded
+    Scenario: A batch whose free list cannot be read goes to Presidio and is priced for nobody
       Given an organization whose free-list entry cannot be read
-      When the model answers a strict batch of 1,000 characters
-      Then no priced fact is recorded, so no call is fixed at a price of zero
-      And the failure is logged at error with the organization, the project and the full price
+      When a strict batch of 1,000 characters is routed
+      Then Presidio answers it, the model is not called and no priced fact is recorded
+      And the batch is counted with the reason routing_error
+
+    @unit
+    Scenario: The spend recorder prices a call as it was routed and reads no flag
+      Given a call the model answered, routed as priced or as free
+      When its priced fact is recorded
+      Then a priced call is recorded at the published rate and a free one at zero
+      And the recorder reads neither the free list nor any other flag
+
+  Rule: Only an organization whose admin accepted the price is billed
+
+    ADR-201 decision 15. Spend recorded before an organization admin accepted the price (by a
+    release that routed Strict organizations to the model without asking) is never billed: the
+    month starts at the latest of its first day, the growth seat's start, the price line's creation
+    (ADR-174 decision 26) and the acceptance, and counts nothing without one. A month the acceptance
+    narrows never reports below what it already sent, so no PII redaction delta goes negative.
+
+    @unit
+    Scenario: An organization that accepted the price is billed only from the moment it accepted
+      Given an organization whose admin accepted the PII redaction model's price on the 10th of the month
+      And PII redaction spend recorded before and after that moment
+      When the month is reported
+      Then the meter's total counts only the spend from the moment of acceptance on
+
+    @unit
+    Scenario: The PII redaction month starts at the later of its price line and the acceptance
+      Given a PII redaction price line added on the 3rd and an acceptance on the 10th, or the other way round
+      And PII redaction spend on the 5th and the 20th
+      When the month is reported
+      Then only the spend from the 10th on is billed
+
+    @unit
+    Scenario: A month the acceptance narrows never reports below what it already sent
+      Given PII redaction spend already reported for the whole month
+      And an acceptance on the 10th, or none
+      When the month is reported
+      Then no negative PII redaction event is sent and the reported total is kept
+
+    @unit
+    Scenario: An organization that never accepted the price reports no PII redaction spend
+      Given an organization with PII redaction spend this month and no acceptance of the price
+      When the month is reported
+      Then the meter's total is zero and the spend ledger is not read
+
+    @unit
+    Scenario: A month that ended before the organization accepted reports no PII redaction spend
+      Given an organization whose admin accepted the price after a month ended
+      And PII redaction spend recorded in that month
+      When that month is reported
+      Then the meter's total is zero and the spend ledger is not read
+
+    @unit
+    Scenario: The acceptance is the organization's own record, kept once
+      Given an organization admin accepts the PII redaction model's price
+      And another admin accepts it later
+      Then the organization keeps the first moment and the first admin
+      And an unknown organization reads as not accepted
+
+  Rule: The Cloud price holds for each kind of customer
+
+    Decided 2026-11-23: 0.50 dollars per 1M characters, no free monthly amount, no minimum per
+    call, and the free list stays with no end date. Each case is an organization with the PII
+    redaction model flag on; the price is fixed in data-privacy, so every case asserts exact amounts.
+
+    @unit
+    Scenario: A paying organization's long and simple spans are each priced by their characters
+      Given an organization not on the free list, whose admin accepted the price, with a Strict project
+      When the model answers a long span of 7,900 characters and a simple span of 50 characters
+      Then the long span is one priced fact of 3,950,000 nano dollars
+      And the simple span is one priced fact of 25,000 nano dollars, raised to no minimum
+      And both carry the rate version pii_redaction@500nano_per_char and a request id of their own
+
+    @unit
+    Scenario: The characters priced are the ones sent to the model, after standard detection
+      Given an organization not on the free list, whose admin accepted the price, with a Strict project
+      When it sends a span whose text holds a phone number
+      Then standard detection masks the phone number in-process before the model is called
+      And the priced fact counts the characters of the masked text the model was sent
+
+    @unit
+    Scenario: A free organization's long spans are recorded at zero with our cost kept
+      Given an organization on the release_pii_redaction_model_free list, with a Strict project
+      When the model answers a long span of 7,900 characters
+      Then one priced fact is recorded with its 7,900 characters, a price of zero and our cost above zero
+
+    @unit
+    Scenario: A span over the model's length cap is redacted by Presidio and priced for nobody
+      Given an organization with a Strict project, on the free list or not, and splitting off
+      When it sends a span of 12,000 characters
+      Then Presidio redacts the span and the model is not called
+      And no priced fact is recorded
+
+    @unit
+    Scenario: A split span is priced once on its characters, never on its overlap
+      Given a paying Cloud organization with a Strict project and splitting on (ADR-207)
+      When the model answers a span of 20,000 characters in several split calls
+      Then one priced fact is recorded with 20,000 characters and the price of 20,000 characters
+      And our cost on it is the duration charge of every call plus one request fee per call
+
+    @unit
+    Scenario: The same split span redacted twice is one request
+      Given a split span whose redaction runs twice because its ingestion was retried
+      When the model answers both times
+      Then both priced facts carry the same request id, the one an unsplit call of the same texts would carry
+
+    @unit
+    Scenario: A split span with a failed call is priced for nobody
+      Given a split span one of whose pieces fails all its tries
+      When Presidio redacts it instead
+      Then no priced fact is recorded
+
+    @unit
+    Scenario: A span over 32,000 characters is split and priced once on its characters
+      Given a paying Cloud organization with a Strict project and splitting on
+      When the model answers a span of 40,000 characters
+      Then one priced fact is recorded with 40,000 characters and the price of 40,000 characters
+
+    @unit
+    Scenario: An organization that declined Strict at a price stays on Essential and is never priced
+      Given an organization with the flag whose level stayed Essential, because it cancelled Strict's price
+      When it sends a long span and a simple span
+      Then neither the model nor Presidio is called and no priced fact is recorded
+
+    @integration
+    Scenario: A paying organization's month reaches Stripe at 0.50 dollars per million characters
+      Given a usage-billed organization whose Growth subscription in dollars carries the PII redaction price
+      And a month of 2,095,000 characters answered by the model, with no free amount taken off
+      When the month is reported against the payment simulator
+      Then the simulator's usage for langwatch_pii_redaction_usd is 1.0475
+
+    @integration
+    Scenario: A free organization's month sends nothing to Stripe
+      Given a usage-billed organization whose Growth subscription in dollars carries the PII redaction price
+      And a month of model calls all recorded at a price of zero
+      When the month is reported against the payment simulator
+      Then the simulator holds no usage for langwatch_pii_redaction_usd
 
   Rule: Gateway writes one ledger row per priced fact
 
@@ -153,6 +313,14 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Given a gateway whose spend pipeline is not registered
       When gateway handles a priced fact
       Then the handler throws so the fact is delivered again
+
+  Rule: The spend page names a PII redaction row by what it is
+
+    @unit @integration
+    Scenario: A spend row with no virtual key and the pii redaction request type reads as PII redaction
+      Given a spend row of request type pii_redaction
+      When the spend page names its key
+      Then it says PII redaction rather than nothing
 
   Rule: PII redaction spend is outside gateway budgets
 
@@ -207,8 +375,35 @@ Feature: A PII redaction model call is priced per character, written to the spen
       And PII redaction spend this month
       When the month is reported
       Then no PII redaction meter event is sent and its checkpoint is not advanced
-      And the first report after the price is added carries the month from zero
+      And the first report after the price is added reads the spend from the moment the line was added
+      And a warning names the organization, the meter and the amount held
       # Stripe drops a meter event no subscription item prices, so sending it would lose the charge.
+
+    @unit
+    Scenario: A pending PII redaction total is replayed even while the price is missing
+      Given a PII redaction meter event whose send was cut off before it was confirmed
+      And the spend from the organization's acceptance on still covers its total
+      And a subscription that no longer carries the PII redaction price
+      When the month is reported
+      Then the pending total is sent again under its own identifier
+      # Stripe forgets an identifier after a day; waiting for the price could count it twice.
+
+    @unit
+    Scenario: A pending PII redaction total above the spend the acceptance covers is replayed and kept
+      Given a PII redaction meter event whose send was cut off before it was confirmed
+      And its total is above the spend recorded from the organization's acceptance on, or there is no acceptance
+      When the month is reported twice
+      Then the pending total is sent again under its own identifier and kept as reported
+      And no later report sends a negative PII redaction event
+      # Stripe may already hold the cut-off send; only its own identifier tells Stripe not to count it twice.
+
+    @unit
+    Scenario: A pending PII redaction total is replayed without waiting for the spend to be read
+      Given a PII redaction meter event whose send was cut off before it was confirmed
+      And the spend from the organization's acceptance on cannot be read, or its read fails
+      When the month is reported
+      Then the pending total is sent again under its own identifier at once
+      # Waiting for the read could outlast the day Stripe keeps an identifier, and count it twice.
 
     @unit
     Scenario: Usage is reported once the subscription carries the PII redaction price
@@ -223,7 +418,16 @@ Feature: A PII redaction model call is priced per character, written to the spen
       And PII redaction spend this month
       When the month is reported
       Then no PII redaction meter event is sent and its checkpoint is not advanced
+      And the failed read is counted on the meter's checkpoint
       And another report is scheduled
+
+    @unit
+    Scenario: A PII redaction price read that keeps failing stops at the circuit breaker
+      Given an organization whose subscription read fails every time
+      And PII redaction spend this month
+      When the month is reported again and again
+      Then the read is tried five times, each counted on the PII redaction meter's checkpoint
+      And then an alarm is logged and no further report is scheduled
 
     @unit
     Scenario: The other meters do not wait on the PII redaction price
@@ -238,12 +442,8 @@ Feature: A PII redaction model call is priced per character, written to the spen
       When a Growth checkout in dollars is built
       Then it carries the metered PII redaction item with no quantity
 
-    @unit
-    Scenario: A Growth checkout in euros carries no PII redaction price
-      Given a Stripe mode where the PII redaction price is provisioned
-      When a Growth checkout in euros is built
-      Then it carries no PII redaction item
-      # The meter counts dollars; a euro subscription cannot hold a dollar price.
+    # A Growth checkout in euros carries GROWTH_PII_REDACTION_EUR on the same dollar meter,
+    # at 0.85 euros per dollar: enterprise/modules/billing/specs/euro-usage-prices.feature.
 
     @unit
     Scenario: A Growth checkout works where the PII redaction price is not provisioned
@@ -262,6 +462,20 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Given an organization with no active subscription and PII redaction spend this month
       When the month is reported
       Then no meter event is sent
+
+    @unit
+    Scenario: PII redaction spend confirmed after the month's last trace is reported
+      Given an organization whose last trace this month was already reported
+      And a redaction whose spend gateway confirms after it, with no later trace
+      When billing receives the confirmed spend
+      Then the month's report runs and the PII redaction meter receives the month's total
+
+    @integration
+    Scenario: PII redaction spend after the month's last trace reaches the Stripe simulator
+      Given a usage-billed organization whose last trace this month was already reported
+      And gateway confirms a pii_redaction spend whose row lands after the first report ran
+      When the follow-up report runs, with no later trace
+      Then the simulator's usage for langwatch_pii_redaction_usd equals the month's price in dollars
 
     @integration
     Scenario: The month's PII redaction total reaches the Stripe simulator

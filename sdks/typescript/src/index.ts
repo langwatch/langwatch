@@ -1,3 +1,4 @@
+import "./internal/otel-api-guard";
 import { ConsoleLogger, NoOpLogger } from "./logger";
 
 export { getLangWatchTracer, getLangWatchLogger, attributes } from "./observability-sdk";
@@ -45,6 +46,7 @@ export {
   type RunContext,
   type RunWithResultsOptions,
   type ExperimentConcurrencyOptions,
+  type PrintSummaryOptions,
   type ExperimentRowResult,
   type ExperimentRunWithResults,
   ExperimentError,

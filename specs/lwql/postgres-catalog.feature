@@ -89,6 +89,13 @@ Feature: Every catalogued Postgres model is queryable through LangWatchQL
       Then that reference keeps one row per primary key, the lowest project's that the read admits
       And a project-scoped view in the same statement is read as written
 
+    # Sending it unscoped would count shared rows once per project under a note saying otherwise.
+    @unit
+    Scenario: A multi-project read of a fanned-out view that no longer parses is refused
+      Given a model whose tenant column is organizationId or teamId
+      When a statement reading its LangWatchQL view that the parser cannot read is scoped for more than one project
+      Then the scope refuses the statement instead of sending it without the collapse
+
     @unit
     Scenario: A single-project read of a fanned-out view carries no collapse
       Given a model whose tenant column is organizationId or teamId
@@ -138,6 +145,7 @@ Feature: Every catalogued Postgres model is queryable through LangWatchQL
       Given a model with no tenant column whose declared parent is project-scoped
       When the Postgres catalog is derived
       Then its grain is one row per its own key, with no TenantId in the key
+      And a key of more than one column is written in parentheses, as every composite grain is
       And no read collapses its rows
       And a model whose parent chain ends at an organization still collapses
 

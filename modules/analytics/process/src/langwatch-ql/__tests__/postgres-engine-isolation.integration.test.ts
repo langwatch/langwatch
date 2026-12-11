@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import type { LangWatchQLMemberWindow } from "@langwatch/analytics-contract";
+import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -18,7 +19,6 @@ import {
   EVERY_CATALOGUE_PERMISSION,
   TEST_RUN_TELEMETRY,
 } from "../../app/__tests__/analytics.fixture.ts";
-import { DEFAULT_POSTGRES_ENGINE_POOL_SIZE } from "../../features/provisioning/services/langwatch-ql-postgres-mapping.service.ts";
 import { LangWatchQLPostgresViewsService } from "../../features/provisioning/services/langwatch-ql-postgres-views.service.ts";
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
@@ -427,21 +427,18 @@ describe("given the PostgreSQL-resident catalog mapped into ClickHouse through t
       expect(timeout.exitCode, timeout.stderr).toBe(0);
       expect(timeout.stdout.trim()).toBe("10s");
 
-      // The cap is derived from the catalog, not chosen: every mapped table
-      // holds its own connection pool open, so a number sized for one dataset
-      // is exhausted by six — and it fails by refusing the role's next login,
-      // not by queueing.
+      // The cap is derived from what the engine tables can have in flight (they close a
+      // connection on release), not chosen; a cap below it refuses the role's next login.
       const limit = await postgres.asAdmin(
         `SELECT rolconnlimit FROM pg_roles WHERE rolname = '${postgres.readerRole}'`,
       );
       expect(limit.exitCode, limit.stderr).toBe(0);
       expect(Number(limit.stdout.trim())).toBe(LWQL_TEST_POSTGRES_CONNECTION_LIMIT);
-      // And the shipped one-deployment derivation clears one catalog's demand,
-      // which is the property production depends on.
+      // And the shipped derivation clears every replica's cap of statements naming a table twice.
       expect(
         postgresViews.readerConnectionLimit(),
-        "the cap does not clear the pools the catalog's mapped tables hold open",
-      ).toBeGreaterThan(POSTGRES_VIEWS.length * DEFAULT_POSTGRES_ENGINE_POOL_SIZE - 1);
+        "the cap does not clear what the replicas can hold in flight",
+      ).toBeGreaterThan(2 * DEFAULT_LWQL_RESOURCE_LIMITS.maxConcurrentQueriesForUser * 2);
 
       // The timeout is enforced, not merely configured.
       expectPostgresError(

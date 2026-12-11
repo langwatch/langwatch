@@ -30,6 +30,10 @@ export const INDEFINITE_EVENT_TYPES = [
   "lw.evaluation.ran",
   "lw.obs.ingestion_pull.configured",
   "lw.obs.ingestion_pull.disabled",
+  "lw.experiment.trace_rows_erased",
+  "lw.experiment.trace_rows_erase_failed",
+  "lw.evaluation.trace_rows_erased",
+  "lw.evaluation.trace_rows_erase_failed",
 ] as const;
 
 /**
@@ -58,9 +62,15 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   pulled_usage: "traces",
   webhook_spend_delivery: "traces",
   ingestion_pull: "traces",
+  // Digest's weekly facts from spans, evaluations, scenario runs and coding-agent sessions.
+  digest_week: "traces",
+  // The send claim lives in the DigestSend row; the event only needs to outlive its week.
+  digest_send: "traces",
   experiment_run: "experiments",
   // Edit and save nudges for a dataset's history; the versions themselves live in Postgres.
   dataset_history: "experiments",
+  // The runs an erasure found, for its retries; its erased and failed facts never expire.
+  experiment_trace_erasure: "experiments",
   simulation_run: "scenarios",
   simulation_set: "scenarios",
   suite_run: "scenarios",
@@ -71,11 +81,26 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   authz_aggregate_read: "indefinite",
   authz_grant: "indefinite",
   authz_member_offboarded: "indefinite",
+  // The erasure record outlives what it erased, and a removal marker outlives its trace (ADR-217).
+  trace_erasure: "indefinite",
+  trace_removal: "indefinite",
+  // Each owner's "rows erased" facts: the erasure's audit trail, ids only (ADR-217).
+  analytics_trace_erasure: "indefinite",
+  instant_eval_trace_erasure: "indefinite",
+  log_trace_erasure: "indefinite",
+  coding_agent_trace_erasure: "indefinite",
+  scenario_trace_erasure: "indefinite",
+  governance_trace_erasure: "indefinite",
+  automation_trace_erasure: "indefinite",
+  gateway_trace_erasure: "indefinite",
+  webhook_trace_erasure: "indefinite",
   billing_lifecycle: "indefinite",
   billing_report: "indefinite",
   coding_assistant_billing: "indefinite",
   connected_billing: "indefinite",
+  data_retention_project: "indefinite",
   dataset: "indefinite",
+  data_retention_drift: "indefinite",
   data_retention_extension: "indefinite",
   data_retention_storage: "indefinite",
   entitlement_organization: "indefinite",
@@ -84,15 +109,19 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   gateway_connect_managed_key: "indefinite",
   github_installation: "indefinite",
   global: "indefinite",
+  governance_ingestion_source: "indefinite",
   governance_subject: "indefinite",
   guided_onboarding: "indefinite",
   instant_eval_judge_spend: "indefinite",
   join_request: "indefinite",
   langy_guided_onboarding: "indefinite",
   licensing_customer: "indefinite",
+  model_provider_platform_usage: "indefinite",
+  nurturing_project_usage_view: "indefinite",
   nurturing_signal: "indefinite",
   organization: "indefinite",
   organization_audit: "indefinite",
+  organization_inbox_claim: "indefinite",
   organization_seat_limit: "indefinite",
   organization_seat_peak: "indefinite",
   organization_two_step_requirement: "indefinite",
@@ -108,6 +137,10 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   scim_membership: "indefinite",
   scim_sso_connection_view: "indefinite",
   scim_sync: "indefinite",
+  // Sign-up cards (ADR-228): each event expires 90 days after it was written (its pipeline's days).
+  signup_card: "traces",
+  // Sign-up screening verdicts (ADR-223): ids and enums only; the address lives in Postgres.
+  signup_screening: "indefinite",
   sso_connection: "indefinite",
   sso_sign_in_provider: "indefinite",
   system_migration_pass: "indefinite",
@@ -115,6 +148,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   user_account: "indefinite",
   user_identity: "indefinite",
   workflow: "indefinite",
+  workflow_provider_usage: "indefinite",
 };
 
 /**

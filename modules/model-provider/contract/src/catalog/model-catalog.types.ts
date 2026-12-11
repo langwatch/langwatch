@@ -1,3 +1,5 @@
+import type { LLMModelPricingTier } from "./model-catalog.ts";
+
 /**
  * Types for the LLM Model Registry These types define the structure of llmModels.json which
  * contains model metadata including pricing, parameters, and capabilities.
@@ -43,6 +45,8 @@ export type LLMModelPricing = {
   // OpenRouter sync has no per-character/per-second price data.
   inputCostPerCharacter?: number;
   inputCostPerSecond?: number;
+  /** Long-context rates, lowest threshold first; see model-price-long-context-tiers.feature. */
+  tiers?: LLMModelPricingTier[];
 };
 
 // ============================================================================

@@ -7,6 +7,11 @@ import type {
   AutomationRestUpdateInput,
 } from "./automation-rest.schemas.ts";
 import type {
+  AutomationEvaluationAlertFire,
+  AutomationEvaluationAlertFireQuery,
+  AutomationTriggerSentRetention,
+} from "./automation.ops.ts";
+import type {
   AutomationListRow,
   CustomGraphNameRef,
   AutomationPersistCapStatus,
@@ -20,6 +25,7 @@ import type {
   AutomationApiTestFireInput,
   AutomationEmailPreview,
   AutomationApiToggleTriggerInput,
+  AutomationApiDeactivateProjectTriggersInput,
   AutomationApiUpdateTriggerFiltersInput,
   AutomationApiTriggerScope,
   AutomationApiUpsertInput,
@@ -124,6 +130,13 @@ export interface AutomationApi {
   saveAutomation(input: AutomationApiUpsertInput, author: AutomationAuthor): Promise<Trigger>;
   /** Pausing and resuming, including the report's calendar entry. */
   setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger>;
+  /**
+   * Suspension (ADR-209): pauses every active trigger of the projects through
+   * `setAutomationActive`'s path. Answers how many were active; a rerun, 0.
+   */
+  deactivateProjectTriggers(
+    input: AutomationApiDeactivateProjectTriggersInput,
+  ): Promise<{ deactivated: number }>;
   /** Replaces one automation's condition, keeping it from matching everything. */
   replaceAutomationFilters(input: AutomationApiUpdateTriggerFiltersInput): Promise<Trigger>;
   update(input: UpdateTriggerCommand): Promise<Trigger>;
@@ -236,6 +249,15 @@ export interface AutomationApi {
     projectIds: readonly string[];
     since?: number;
   }): Promise<AutomationUsageCount>;
+  /** Staff investigation read (ADR-202): the TriggerSent prune's last runs and what it has left. */
+  getTriggerSentRetention(): Promise<AutomationTriggerSentRetention>;
+  /**
+   * Staff investigation read (ADR-202): sent alerts of triggers that read evaluations, across
+   * every project, fired in `[since, until)`, newest first, at most `limit`.
+   */
+  findEvaluationAlertFires(
+    input: AutomationEvaluationAlertFireQuery,
+  ): Promise<AutomationEvaluationAlertFire[]>;
 }
 
 export const AutomationApi = moduleApi<AutomationApi>()("automation");

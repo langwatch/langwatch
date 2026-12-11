@@ -19,6 +19,53 @@ export interface EvaluationCostSchema extends Named<typeof evaluationCostSchemaD
 export const evaluationCostSchema: EvaluationCostSchema = evaluationCostSchemaDefinition;
 export type EvaluationCost = z.infer<typeof evaluationCostSchema>;
 
+/**
+ * Why a run happened. Alerts read `online` only, pass rates `online` and `backfill`, and only
+ * the review checks read `audit` (a stronger model re-judging a sample).
+ */
+export const EVALUATION_ORIGINS = ["online", "backfill", "audit"] as const;
+export const evaluationOriginSchema = z.enum(EVALUATION_ORIGINS);
+export type EvaluationOrigin = z.infer<typeof evaluationOriginSchema>;
+
+/** The kind of evaluator that judged a run. */
+export const EVALUATION_ENGINES = [
+  "llm_judge",
+  "decision",
+  "agent",
+  "code",
+  "query",
+  "specialised",
+] as const;
+export const evaluationEngineSchema = z.enum(EVALUATION_ENGINES);
+export type EvaluationEngine = z.infer<typeof evaluationEngineSchema>;
+
+/** What the judge read. */
+export const EVALUATION_JUDGED_ON = ["text", "audio", "image"] as const;
+export const evaluationJudgedOnSchema = z.enum(EVALUATION_JUDGED_ON);
+export type EvaluationJudgedOn = z.infer<typeof evaluationJudgedOnSchema>;
+
+/**
+ * The result columns a run records beside its verdict; each absent or null when the run did
+ * not record it. @see modules/evaluation/specs/evaluation-result-columns.feature
+ */
+const evaluationResultColumnsSchemaDefinition = z.object({
+  origin: evaluationOriginSchema.nullish(),
+  engine: evaluationEngineSchema.nullish(),
+  judgedOn: evaluationJudgedOnSchema.nullish(),
+  /** The reason code a judge gave for a fail. */
+  reason: z.string().nullish(),
+  /** The conversation (thread) the evaluated trace belongs to. */
+  conversationId: z.string().nullish(),
+  /** What the run cost, in US dollars. */
+  costUsd: z.number().nonnegative().nullish(),
+});
+export interface EvaluationResultColumnsSchema extends Named<
+  typeof evaluationResultColumnsSchemaDefinition
+> {}
+export const evaluationResultColumnsSchema: EvaluationResultColumnsSchema =
+  evaluationResultColumnsSchemaDefinition;
+export type EvaluationResultColumns = z.infer<typeof evaluationResultColumnsSchema>;
+
 const evaluationRunDataSchemaDefinition = z.object({
   evaluationId: z.string(),
   evaluatorId: z.string(),
@@ -54,6 +101,15 @@ const evaluationRunDataSchemaDefinition = z.object({
    * "v1-legacy" so a row written before the column keeps its id (#9575).
    */
   idLayout: z.enum(KSUID_LAYOUTS).optional(),
+  /** The evaluator version that judged the run; null when it was reported without one. */
+  evaluatorVersion: z.number().int().positive().nullable().optional(),
+  /** The result columns above; null when the run did not record one. */
+  origin: evaluationOriginSchema.nullable().optional(),
+  engine: evaluationEngineSchema.nullable().optional(),
+  judgedOn: evaluationJudgedOnSchema.nullable().optional(),
+  reason: z.string().nullable().optional(),
+  conversationId: z.string().nullable().optional(),
+  costUsd: z.number().nonnegative().nullable().optional(),
 });
 export interface EvaluationRunDataSchema extends Named<typeof evaluationRunDataSchemaDefinition> {}
 export const evaluationRunDataSchema: EvaluationRunDataSchema = evaluationRunDataSchemaDefinition;
@@ -122,6 +178,9 @@ const evaluationExecutionResultSchemaDefinition = z.object({
   cost: evaluationCostSchema.optional(),
   evaluationThreadId: z.string().optional(),
   inputs: z.record(z.string(), z.unknown()).optional(),
+  /** A skip the trace itself caused (no thread_id, errored with no I/O): the evaluator never ran
+   * and an online run records nothing for it (#6835). An evaluator's own skip leaves it unset. */
+  notEvaluatable: z.literal(true).optional(),
 });
 export interface EvaluationExecutionResultSchema extends Named<
   typeof evaluationExecutionResultSchemaDefinition

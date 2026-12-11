@@ -62,6 +62,23 @@ Feature: A stuck evaluation cannot take the evaluation service down with it
       When the entry retries it as many times as it is allowed
       Then every attempt and every wait between them fits inside the evaluation timeout
 
+    @unit
+    Scenario: A slow judge call gets a minute before the deadline is split into retries
+      Given no model timeout was set and the evaluation timeout is at least 65 seconds
+      And it is too short for three one-minute model calls
+      When the server works out its attempts and the timeout of each call
+      Then it makes fewer attempts rather than give any call less than a minute
+      And every attempt and every wait between them still fits inside the evaluation timeout
+
+    @unit
+    Scenario: A fast provider failure gets one more try when the deadline bought only one
+      Given an evaluation timeout that buys a single model call
+      When that call fails quickly with a rate limit, a server error, a service unavailable or a connection error
+      Then the entry tries the call once more
+      But a call that timed out is not tried again
+      And a failed authentication, a missing model or an answer the evaluator cannot parse is not tried again
+      And a second quick failure ends the entry with that failure
+
   Rule: A configured model timeout means the same thing every time
 
     The operator sets one model timeout for the deployment, and the deadline of

@@ -348,6 +348,51 @@
           "name": "AiUnits",
           "type": "Float64",
           "comment": ""
+        },
+        {
+          "name": "AccountId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "AccountName",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "AccountSource",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "AccountUsagePercent",
+          "type": "Nullable(Float64)",
+          "comment": ""
+        },
+        {
+          "name": "AccountUsageWindow",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "AccountUsageResetsAt",
+          "type": "Nullable(DateTime64(3))",
+          "comment": ""
+        },
+        {
+          "name": "AccountUsageReadAt",
+          "type": "Nullable(DateTime64(3))",
+          "comment": ""
+        },
+        {
+          "name": "AccountLimitedUntil",
+          "type": "Nullable(DateTime64(3))",
+          "comment": ""
+        },
+        {
+          "name": "Attributes",
+          "type": "Map(LowCardinality(String), String)",
+          "comment": ""
         }
       ]
     },
@@ -1269,6 +1314,123 @@
       ]
     },
     {
+      "name": "eval_results",
+      "engine": "ReplacingMergeTree",
+      "sortingKey": "TenantId, TraceId, SpanId, QuestionHash, JudgeModel, InputHash, JudgedColumn, SourceId, JudgedAt",
+      "columns": [
+        {
+          "name": "TenantId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "TraceId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "SpanId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "QuestionHash",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Question",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Kind",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "JudgeModel",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "InputHash",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "JudgedColumn",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "KeyVersion",
+          "type": "UInt16",
+          "comment": ""
+        },
+        {
+          "name": "Source",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "SourceId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Status",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "Score",
+          "type": "Nullable(Float64)",
+          "comment": ""
+        },
+        {
+          "name": "Label",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Probability",
+          "type": "Nullable(Float64)",
+          "comment": ""
+        },
+        {
+          "name": "Probabilities",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Error",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "OccurredAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "JudgedAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "UpdatedAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "_retention_days",
+          "type": "UInt16",
+          "comment": ""
+        }
+      ]
+    },
+    {
       "name": "evaluation_analytics",
       "engine": "ReplacingMergeTree",
       "sortingKey": "TenantId, OccurredAt, EvaluationId",
@@ -1724,6 +1886,41 @@
         {
           "name": "IdLayout",
           "type": "LowCardinality(Nullable(String))",
+          "comment": ""
+        },
+        {
+          "name": "EvaluatorVersion",
+          "type": "Nullable(UInt32)",
+          "comment": ""
+        },
+        {
+          "name": "Origin",
+          "type": "LowCardinality(Nullable(String))",
+          "comment": ""
+        },
+        {
+          "name": "Engine",
+          "type": "LowCardinality(Nullable(String))",
+          "comment": ""
+        },
+        {
+          "name": "JudgedOn",
+          "type": "LowCardinality(Nullable(String))",
+          "comment": ""
+        },
+        {
+          "name": "Reason",
+          "type": "Nullable(String)",
+          "comment": ""
+        },
+        {
+          "name": "ConversationId",
+          "type": "Nullable(String)",
+          "comment": ""
+        },
+        {
+          "name": "CostUsd",
+          "type": "Nullable(Float64)",
           "comment": ""
         }
       ]
@@ -6214,6 +6411,11 @@
           "name": "_size_bytes",
           "type": "UInt32",
           "comment": ""
+        },
+        {
+          "name": "HeldBackRuns",
+          "type": "String",
+          "comment": ""
         }
       ]
     },
@@ -6555,6 +6757,16 @@
           "name": "EvaluationRowsDigest",
           "type": "String",
           "comment": ""
+        },
+        {
+          "name": "LastUsedPromptVersionId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "AppVersion",
+          "type": "String",
+          "comment": ""
         }
       ]
     },
@@ -6842,6 +7054,58 @@
         {
           "name": "_retention_days",
           "type": "UInt16",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "name": "trace_removals",
+      "engine": "ReplacingMergeTree",
+      "sortingKey": "TenantId, TraceId, State",
+      "columns": [
+        {
+          "name": "TenantId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "TraceId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "State",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "OccurredAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "RemovedAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "RemovedByUserId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "EraseAt",
+          "type": "Nullable(DateTime64(3))",
+          "comment": ""
+        },
+        {
+          "name": "RequestId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "UpdatedAt",
+          "type": "DateTime64(3)",
           "comment": ""
         }
       ]

@@ -12,6 +12,8 @@ export type TopicClusteringRequest = Readonly<{
   projectId: string;
   signal: AbortSignal;
   requestKey?: string;
+  /** Headers the model calls need langevals posted with (ADR-203); never part of the body. */
+  headers?: Readonly<Record<string, string>>;
 }> &
   (
     | Readonly<{ mode: "batch"; params: BatchClusteringParams }>
@@ -31,6 +33,7 @@ export const LANGEVALS_CLUSTERING_FAILURE_CODES = [
   "model_not_configured",
   "model_provider_auth_failed",
   "model_provider_bad_request",
+  "model_provider_key_missing",
   "model_provider_rate_limited",
 ] as const;
 export type LangevalsClusteringFailureCode = (typeof LANGEVALS_CLUSTERING_FAILURE_CODES)[number];

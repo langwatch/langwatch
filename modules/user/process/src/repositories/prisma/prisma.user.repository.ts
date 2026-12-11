@@ -1,3 +1,4 @@
+import type { LedgerActor } from "@langwatch/authorization";
 import {
   isUniqueConstraintError,
   PrismaRepository,
@@ -8,8 +9,10 @@ import { fromDate, toDate, type Instant } from "@langwatch/time";
 import {
   EmailAlreadyRegisteredError,
   UserNotFoundError,
+  UserSuspendedError,
   userAccountInfoSchema,
   userFullProfileSchema,
+  userAccountOnDomainSchema,
   userProfileSchema,
   userTourPreferenceSchema,
   userTourPreferenceRowSchema,
@@ -19,8 +22,11 @@ import {
   userCredentialAccountSchema,
   userPasskeyNudgeStatusSchema,
   userNotificationChoiceSchema,
+  inboxHolderSchema,
   type AdoptUnconfirmedAccountOutcome,
   type CreateUserInput,
+  type EmailConfirmationOutcome,
+  type ProofAdoption,
   type UserAccountInfo,
   type UserFullProfile,
   type UserPasskeyNudgeStatus,
@@ -31,9 +37,12 @@ import {
   type UserNotificationTopic,
   type CreatedUser,
   type SetFirstUserPasswordResult,
+  type UserAccountOnDomain,
   type UserUsageCount,
+  type InboxHolder,
 } from "@langwatch/user-contract";
 
+import { createdByOf } from "../../rules/user-created-by.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -46,8 +55,14 @@ import type {
   UserDeactivationOutcome,
   UserRepository,
   StoredProfileChange,
+  FederatedProof,
 } from "../user.repository.ts";
 import { PrismaUserLifecycleOutboxStore } from "./prisma.user-lifecycle-outbox.store.ts";
+
+/** Text a LIKE pattern matches literally: `\`, `%` and `_` escaped with `\`. */
+function likeLiteral(text: string): string {
+  return text.replace(/[\\%_]/g, (character) => `\\${character}`);
+}
 
 /**
  * The stored map, read leniently: a choice this release does not know (one a
@@ -72,7 +87,7 @@ function storedPreferenceMap(value: Prisma.JsonValue): Prisma.JsonObject {
 /** The four models, the transaction runner, and the raw read of the database's clock. */
 export type UserDatabase = Pick<
   PrismaClient,
-  "user" | "account" | "passkey" | "userErasure" | "$transaction" | "$queryRaw"
+  "user" | "account" | "passkey" | "userErasure" | "twoFactor" | "$transaction" | "$queryRaw"
 >;
 
 const userProfileSelect = {
@@ -102,7 +117,13 @@ const userFullProfileSelect = {
 const createdUserSelect = { id: true } satisfies Prisma.UserSelect;
 
 export class PrismaUserRepository
-  extends PrismaRepository.transactionalFor("User", "Account", "Passkey", "UserErasure")
+  extends PrismaRepository.transactionalFor(
+    "User",
+    "Account",
+    "Passkey",
+    "UserErasure",
+    "TwoFactor",
+  )
   implements UserRepository
 {
   static create({ prisma }: { prisma: UserDatabase }): PrismaUserRepository {
@@ -124,14 +145,16 @@ export class PrismaUserRepository
     userId,
     createdAt,
     registration,
+    actor,
   }: {
     transaction: object;
     userId: string;
     createdAt: Date;
     registration?: { accountId: string; createdAtMs: number; email: string };
+    actor?: LedgerActor;
   }): Promise<void> {
     const occurredAt = createdAt.getTime();
-    const fact = { tenantId: userId, userId, occurredAt };
+    const fact = { tenantId: userId, userId, occurredAt, ...(actor ? { actor } : {}) };
     await this.#facts.append({
       userId,
       transaction,
@@ -203,6 +226,46 @@ export class PrismaUserRepository
       select: { id: true },
     });
     return row !== null;
+  }
+
+  /** Install-wide on purpose: an operator's read, newest first. */
+  async findCreatedSince({
+    since,
+    limit,
+  }: {
+    since: number;
+    limit: number;
+  }): Promise<UserProfile[]> {
+    const rows = await this.prisma.user.findMany({
+      where: { createdAt: { gte: new Date(since) } },
+      select: userProfileSelect,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit,
+    });
+    return rows.map((row) => userProfileSchema.parse(row));
+  }
+
+  /** Install-wide on purpose: `@d` is the domain itself, `.d` any subdomain of it. */
+  async findAccountsOnDomain({
+    domains,
+    limit,
+  }: {
+    domains: readonly string[];
+    limit: number;
+  }): Promise<UserAccountOnDomain[]> {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        OR: domains.flatMap((domain) =>
+          [`@${domain}`, `.${domain}`].map((suffix) => ({
+            email: { endsWith: literalSubstring(suffix), mode: "insensitive" as const },
+          })),
+        ),
+      },
+      select: { id: true, createdAt: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: limit,
+    });
+    return rows.map((row) => userAccountOnDomainSchema.parse(row));
   }
 
   async hasAnyAccount(): Promise<boolean> {
@@ -330,6 +393,39 @@ export class PrismaUserRepository
     return rows.map((row) => userProfileSchema.parse(row));
   }
 
+  /** The inbox itself, or its name with any `+` tag; on Gmail any dots too (ADR-221). */
+  async findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
+    const at = input.inbox.lastIndexOf("@");
+    const name = input.inbox.slice(0, at);
+    const domain = input.inbox.slice(at + 1);
+    const rows =
+      domain === "gmail.com"
+        ? await this.#database.$queryRaw<unknown[]>`
+      ${skipTenantCheck({
+        // Platform-wide: an account's address belongs to no organization.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT "id" AS "userId", "email", "createdBy" FROM "User"
+      WHERE split_part(lower(btrim("email")), '@', 2) IN ('gmail.com', 'googlemail.com')
+        AND replace(split_part(split_part(lower(btrim("email")), '@', 1), '+', 1), '.', '') = ${name}
+      ORDER BY "createdAt", "id"
+    `
+        : await this.#database.$queryRaw<unknown[]>`
+      ${skipTenantCheck({
+        // Platform-wide: an account's address belongs to no organization.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT "id" AS "userId", "email", "createdBy" FROM "User"
+      WHERE lower(btrim("email")) = ${input.inbox}
+        OR (lower(btrim("email")) ~>=~ ${`${name}+`}
+          AND lower(btrim("email")) ~<~ ${`${name},`}
+          AND lower(btrim("email")) LIKE ${`${likeLiteral(name)}+%@${likeLiteral(domain)}`} ESCAPE '\\')
+      ORDER BY "createdAt", "id"
+    `;
+
+    return rows.map((row) => inboxHolderSchema.parse(row));
+  }
+
   async findByEmail(email: string): Promise<UserProfile[]> {
     const rows = await this.prisma.user.findMany({
       where: { email },
@@ -340,13 +436,26 @@ export class PrismaUserRepository
   }
 
   /** A racing mint of the same address loses on the store's unique email and reads as taken. */
-  async create(input: CreateUserInput): Promise<UserProfile> {
+  async create({ actor, ...input }: CreateUserInput): Promise<UserProfile> {
     try {
       return await this.transaction(async (transaction) => {
         const user = userProfileSchema.parse(
-          await transaction.user.create({ data: input, select: userProfileSelect }),
+          await transaction.user.create({
+            data: {
+              name: input.name,
+              email: input.email,
+              emailVerified: input.addressConfirmed === true,
+              createdBy: actor ? createdByOf({ actor }) : null,
+            },
+            select: userProfileSelect,
+          }),
         );
-        await this.#appendMintFacts({ transaction, userId: user.id, createdAt: user.createdAt });
+        await this.#appendMintFacts({
+          transaction,
+          userId: user.id,
+          createdAt: user.createdAt,
+          actor,
+        });
         return user;
       });
     } catch (error) {
@@ -520,6 +629,115 @@ export class PrismaUserRepository
       });
 
       return "adopted";
+    });
+  }
+
+  /** Compare-and-set on the address, as identity's projection confirms one (ADR-220 decision 7). */
+  async markEmailConfirmed({
+    id,
+    email,
+  }: {
+    id: string;
+    email: string;
+  }): Promise<EmailConfirmationOutcome> {
+    const held = { id, email: { equals: email, mode: "insensitive" as const } };
+    const { count } = await this.prisma.user.updateMany({
+      where: { ...held, emailVerified: false },
+      data: { emailVerified: true, signupConfirmationPending: false },
+    });
+    if (count === 1) return "confirmed";
+
+    const row = await this.prisma.user.findFirst({ where: held, select: { emailVerified: true } });
+    return row?.emailVerified ? "already_confirmed" : "not_held";
+  }
+
+  /** Serializable, as adoption is: a method added while this runs is seen here or retried. */
+  async adoptByPasswordReset(input: { id: string; email: string }): Promise<ProofAdoption> {
+    return this.#adoptByProof({ ...input, kept: { provider: CREDENTIAL_PROVIDER } });
+  }
+
+  async adoptByFederatedSignIn({
+    id,
+    email,
+    vouchedBy,
+    vouchingLinkWritten,
+  }: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+    vouchingLinkWritten: boolean;
+  }): Promise<ProofAdoption> {
+    return this.#adoptByProof({ id, email, kept: vouchedBy, keptMustExist: vouchingLinkWritten });
+  }
+
+  async countFederatedAdoptionDrops({
+    id,
+    email,
+    vouchedBy,
+  }: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+  }): Promise<number> {
+    const row = await this.prisma.user.findFirst({
+      where: { id, email: { equals: email, mode: "insensitive" } },
+      select: { emailVerified: true },
+    });
+    if (!row || row.emailVerified) return 0;
+    const [accounts, passkeys, twoFactors] = await Promise.all([
+      this.prisma.account.count({ where: { userId: id, NOT: vouchedBy } }),
+      this.prisma.passkey.count({ where: { userId: id } }),
+      this.prisma.twoFactor.count({ where: { userId: id } }),
+    ]);
+
+    return accounts + passkeys + twoFactors;
+  }
+
+  /** Drops every account but `kept`, every passkey and two-step enrolment; the caller confirms. */
+  async #adoptByProof({
+    id,
+    email,
+    kept,
+    keptMustExist = false,
+  }: {
+    id: string;
+    email: string;
+    kept: { provider: string; providerAccountId?: string };
+    keptMustExist?: boolean;
+  }): Promise<ProofAdoption> {
+    return this.serializableTransaction<ProofAdoption>(async (transaction) => {
+      const row = await transaction.user.findFirst({
+        where: { id, email: { equals: email, mode: "insensitive" } },
+        select: { emailVerified: true },
+      });
+      if (!row) return { outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] };
+      // A competing adoption removed the link this sign-in came through: it deletes nothing.
+      if (
+        keptMustExist &&
+        (await transaction.account.count({ where: { userId: id, ...kept } })) === 0
+      )
+        return { outcome: "link_gone", droppedWaysIn: 0, removedAccountIds: [] };
+      if (row.emailVerified)
+        return { outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] };
+
+      const removed = await transaction.account.findMany({
+        where: { userId: id, NOT: kept },
+        select: { id: true },
+      });
+      const accounts = await transaction.account.deleteMany({ where: { userId: id, NOT: kept } });
+      const passkeys = await transaction.passkey.deleteMany({ where: { userId: id } });
+      const twoFactors = await transaction.twoFactor.deleteMany({ where: { userId: id } });
+      await transaction.user.update({
+        where: { id },
+        data: { passkeySignupClaimHash: null, twoFactorEnabled: false },
+      });
+
+      const droppedWaysIn = accounts.count + passkeys.count + twoFactors.count;
+      return {
+        outcome: "adopted",
+        droppedWaysIn,
+        removedAccountIds: removed.map((account) => account.id),
+      };
     });
   }
 
@@ -721,6 +939,62 @@ export class PrismaUserRepository
         select: userProfileSelect,
       }),
     );
+  }
+
+  /** Takes over an existing hold first, so a release racing it never finds the old owner. */
+  async holdForSuspension(input: {
+    id: string;
+    suspensionId: string;
+    heldAt: Instant;
+    from?: string;
+  }): Promise<void> {
+    if (input.from !== undefined) {
+      await this.prisma.user.updateMany({
+        where: { id: input.id, suspensionHeldAt: { not: null }, suspensionHeldBy: input.from },
+        data: { suspensionHeldBy: input.suspensionId },
+      });
+      return;
+    }
+    await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: { not: null } },
+      data: { suspensionHeldBy: input.suspensionId },
+    });
+    await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: null },
+      data: { suspensionHeldAt: toDate(input.heldAt), suspensionHeldBy: input.suspensionId },
+    });
+  }
+
+  async releaseSuspensionHold(input: { id: string; suspensionId: string }): Promise<void> {
+    await this.prisma.user.updateMany({
+      where: {
+        id: input.id,
+        OR: [{ suspensionHeldBy: input.suspensionId }, { suspensionHeldBy: null }],
+      },
+      data: { suspensionHeldAt: null, suspensionHeldBy: null },
+    });
+  }
+
+  async reactivateUnlessHeld(input: { id: string }): Promise<UserProfile> {
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: null },
+      data: { deactivatedAt: null },
+    });
+    const row = await this.prisma.user.findUnique({
+      where: { id: input.id },
+      select: userProfileSelect,
+    });
+    if (!row) throw new UserNotFoundError(input.id);
+    if (count === 0) throw new UserSuspendedError(input.id);
+    return userProfileSchema.parse(row);
+  }
+
+  async isSuspensionHeld(id: string): Promise<boolean> {
+    const row = await this.prisma.user.findUnique({
+      where: { id },
+      select: { suspensionHeldAt: true },
+    });
+    return row?.suspensionHeldAt != null;
   }
 
   async setAvatar(input: { id: string; image: string | null }): Promise<void> {

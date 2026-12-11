@@ -42,6 +42,7 @@ describe("clusterTopicsForProject", () => {
           lastSort: [1_700_000_000_000, "trace-14"],
           returnedCount: 15,
           occurredAtMsByTraceId: {},
+          danglingByTraceId: {},
         },
       });
 
@@ -73,6 +74,31 @@ describe("clusterTopicsForProject", () => {
         ([request]) => request.requestKey,
       );
       expect(keys).toEqual(["run:run-7:page-2", "run:run-7:page-2"]);
+    });
+
+    /** @scenario "Topic clustering's model calls to a bound hostname go through nlpgo" */
+    it("sends the proxied parameters in the body and the engine headers as headers", async () => {
+      const deps = depsReading({ page: tracePage(12) });
+      deps.models.prepareModelCall.mockImplementation(async ({ model }: { model: string }) =>
+        model === "openai/gpt-5-mini"
+          ? {
+              parameters: { model: "openai/custom/judge", api_base: "http://nlp/go/proxy/v1" },
+              headers: { "X-LangWatch-Engine-Proxy": "http://nlp/go/proxy/v1" },
+            }
+          : { parameters: { model }, headers: {} },
+      );
+
+      await clusterTopicsForProject(deps, { projectId: "proj-1" });
+
+      const request = deps.evaluations.requestTopicClustering.mock.calls[0]?.[0];
+      expect(request?.headers).toEqual({ "X-LangWatch-Engine-Proxy": "http://nlp/go/proxy/v1" });
+      expect(request?.params.litellm_params).toEqual({
+        model: "openai/custom/judge",
+        api_base: "http://nlp/go/proxy/v1",
+      });
+      expect(request?.params.embeddings_litellm_params).toMatchObject({
+        model: "text-embedding-3-small",
+      });
     });
 
     it("passes the cursor through to trace", async () => {
@@ -128,6 +154,29 @@ describe("clusterTopicsForProject", () => {
     });
   });
 
+  describe("when the clustering or the embeddings provider is disabled", () => {
+    /** @scenario "A disabled embeddings provider skips the run like a disabled clustering provider" */
+    it.each(["clustering", "embeddings"] as const)(
+      "skips the run as not configured when the %s provider is disabled",
+      async (disabled) => {
+        const deps = depsReading({ page: tracePage(12) });
+        if (disabled === "clustering") {
+          deps.models.findExecutionProviders.mockResolvedValue({ openai: { enabled: false } });
+        } else {
+          deps.models.resolveEmbeddingsModel.mockResolvedValue({
+            model: "openai/text-embedding-3-small",
+            modelProvider: { enabled: false },
+          });
+        }
+
+        const outcome = await clusterTopicsForProject(deps, { projectId: "proj-1" });
+
+        expect(outcome.skippedReason).toBe("not_configured");
+        expect(deps.evaluations.requestTopicClustering).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe("when the project carries enough assigned traces for incremental mode", () => {
     it("asks trace for the traces outside the known topics", async () => {
       const deps = depsReading({ assigned: 1200, page: tracePage(0) });
@@ -145,5 +194,46 @@ describe("clusterTopicsForProject", () => {
         subtopicIds: ["sub-1"],
       });
     });
+  });
+  describe("when a full rebuild walks several pages", () => {
+    function depsClusteringATopic() {
+      const deps = depsReading({ page: tracePage(12) });
+      deps.evaluations.requestTopicClustering.mockResolvedValue({
+        kind: "clustered",
+        response: {
+          topics: [{ id: "topic-a", name: "A", centroid: [0], p95_distance: 1 }],
+          subtopics: [],
+          traces: [],
+          cost: null,
+        },
+      });
+      return deps;
+    }
+
+    /** @scenario "A rebuild replaces the project's topics on the first page that records any" */
+    it.each([
+      [1, undefined, "replace"],
+      [2, undefined, "merge"],
+      [3, undefined, "merge"],
+      [2, false, "replace"],
+      [3, true, "merge"],
+    ] as const)(
+      "page %i, earlier pages recorded %s: saves with mode %s",
+      async (page, recorded, mode) => {
+        const deps = depsClusteringATopic();
+
+        await clusterTopicsForProject(deps, {
+          projectId: "proj-1",
+          runContext: {
+            runId: "run-1",
+            page,
+            ...(recorded === undefined ? {} : { topicsRecorded: recorded }),
+          },
+          ...(page > 1 ? { searchAfter: [1, "trace-1"] as [number, string] } : {}),
+        });
+
+        expect(deps.commands.recordTopics).toHaveBeenCalledWith(expect.objectContaining({ mode }));
+      },
+    );
   });
 });

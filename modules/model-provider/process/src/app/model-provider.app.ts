@@ -1,7 +1,9 @@
+import { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { Authorization } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { ManagedProviderApi } from "@langwatch/enterprise-managed-provider-contract";
+import type { EventingCommands } from "@langwatch/eventing";
 /**
  * The model-provider feature's application: what `modelProvider.*`, `llmModelCost.*` and
  * `translate.*` all call, so caller attribution and Codex-role defaults are written once.
@@ -26,12 +28,15 @@ import {
   type ModelProviderCodexDeviceApproval,
   type ModelProviderCodexSignInCompletion,
   type ModelProviderCodexSignInCompletionInput,
+  type LangevalsModelCall,
+  type ModelProviderEvaluatorModelEnv,
   type ModelProviderEvaluatorModelEnvInput,
   type ModelProviderCodexDeviceSignIn,
   type ModelProviderCredentialProbeRequest,
   type ModelProviderStoredCredentialProbeRequest,
   type ModelProviderDeleteRequest,
   type ModelProviderTestConnectionRequest,
+  type ModelProviderRequester,
   type ModelProviderWriteRequest,
   type ModelCost,
   type ModelCostEstimateInput,
@@ -45,6 +50,7 @@ import {
   type ModelDefaultScope,
   type ModelDefaultSnapshot,
   type ModelProvider,
+  type ModelProviderSave,
   type ModelProviderAlternateResolution,
   type ModelProviderCodexGatewayRefresh,
   type ModelProviderCodexGatewayRefreshInput,
@@ -60,6 +66,7 @@ import {
   type ModelProviderPlaygroundRequest,
   type ModelProviderListOrganizationInput,
   type ModelProviderListProjectInput,
+  type ModelProviderWithServedModels,
   type BuiltInModel,
   type DecisionModelResolution,
   type ModelProviderResolution,
@@ -69,14 +76,34 @@ import {
   modelProviderConfig,
   type ModelProviderServerConfig,
   type PlatformProviderEntry,
+  type ModelProviderOpsFacts,
   type ModelProviderUsageCount,
   type ModelProviderCustomKeys,
+  type OrganizationPrivateModelEndpoint,
+  type PrivateEndpointBindingWire,
+  type PrivateEndpointsHeaders,
+  type PrivateModelEndpointBinding,
+  type PrivateModelEndpointBindInput,
+  type PrivateModelEndpointRebindInput,
+  type PrivateModelEndpointRegisterInput,
+  type PrivateModelEndpointRemoveInput,
+  type PrivateModelEndpointUnbindInput,
+  type PrivateModelEndpointUpdateInput,
+  type StaffPrivateModelEndpoint,
 } from "@langwatch/model-provider-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { SecretApi } from "@langwatch/secret-contract";
-import { nlpInternalSecret, openAiApiKey, Secret } from "@langwatch/secrets";
+import {
+  apiKeyPepper,
+  credentialsSecret,
+  intoKeyPepper,
+  nlpInternalSecret,
+  openAiApiKey,
+  Secret,
+  sessionSecret,
+} from "@langwatch/secrets";
 
 import type { ModelProviderCodexGatewayPing } from "../channels/model-provider-codex-gateway-ping.channel.ts";
 import {
@@ -87,6 +114,10 @@ import type {
   ModelProviderChannels,
   ModelProviderSpend,
 } from "../channels/model-provider.channels.ts";
+import {
+  buildModelProviderPlatformSpendPipeline,
+  type ModelProviderPlatformSpendPipeline,
+} from "../eventing/model-provider-platform-spend.pipeline.ts";
 import { CodexAccountService } from "../features/codex/services/codex-account.service.ts";
 import {
   CodexOAuthModelProviderTokenRefresherService,
@@ -108,12 +139,23 @@ import {
 } from "../features/model-cost/services/model-cost-preview.service.ts";
 import { ModelCostRegexSafetyService } from "../features/model-cost/services/model-cost-regex-safety.service.ts";
 import { ModelLimitsService } from "../features/model-cost/services/model-limits.service.ts";
+import { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
+import {
+  HttpModelProviderModelListService,
+  type ModelProviderModelList,
+} from "../features/served-models/services/http-model-provider-model-list.service.ts";
+import { ModelProviderModelImportService } from "../features/served-models/services/model-provider-model-import.service.ts";
+import { ModelProviderServedModelsService } from "../features/served-models/services/model-provider-served-models.service.ts";
 import type { ModelProviderRepositories } from "../repositories/model-provider.repositories.ts";
+import { opsFingerprintKeyOf } from "../rules/model-provider-ops.rules.ts";
 import { AiCallFailureService } from "../services/ai-call-failure.service.ts";
 import { ManagedModelProviderGatewayService } from "../services/managed-model-provider-gateway.service.ts";
 import { ModelProviderAuthorizationService } from "../services/model-provider-authorization.service.ts";
 import { ModelProviderExecutionHandleService } from "../services/model-provider-execution-handle.service.ts";
 import { ModelProviderKeysService } from "../services/model-provider-keys.service.ts";
+import { ModelProviderLangevalsExecutionService } from "../services/model-provider-langevals-execution.service.ts";
+import { ModelProviderOpsFactsService } from "../services/model-provider-ops-facts.service.ts";
+import { ModelProviderPlatformSpendHandOffService } from "../services/model-provider-platform-spend-hand-off.service.ts";
 import { ModelProviderPlaygroundService } from "../services/model-provider-playground.service.ts";
 import { ModelProviderStructuredGenerationService } from "../services/model-provider-structured-generation.service.ts";
 import { ModelProviderTextGenerationService } from "../services/model-provider-text-generation.service.ts";
@@ -121,7 +163,10 @@ import { ModelProviderUsageMeteringService } from "../services/model-provider-us
 import { ModelProviderWriteAuthorizationService } from "../services/model-provider-write-authorization.service.ts";
 import { ModelProviderService as ModelProviderGateway } from "../services/model-provider.service.ts";
 import { PlatformProviderChainService } from "../services/platform-provider-chain.service.ts";
-import { PrefixedModelProviderIdService } from "../services/prefixed-model-provider-id.service.ts";
+import {
+  PrefixedModelProviderIdService,
+  type ModelProviderIdType,
+} from "../services/prefixed-model-provider-id.service.ts";
 import {
   RegistryModelProviderCatalogService,
   type ModelProviderCatalog,
@@ -170,11 +215,13 @@ export interface ModelProviderInfrastructure {
   spans: ModelCostPreviewSpanReader;
   /** The spend ledger platform calls write their usage to; absent writes nothing (ADR-193). */
   spend?: ModelProviderSpend;
+  /** Asks a provider which models it serves; absent, pickers offer the whole catalogue. */
+  modelList?: ModelProviderModelList;
 }
 
 /** The identifier format this deployment mints a provider, default or cost in. */
 interface ModelProviderIdFactory {
-  generate(input: Readonly<{ type: "provider" | "default" | "cost" }>): string;
+  generate(input: Readonly<{ type: ModelProviderIdType }>): string;
 }
 
 /** The two answers the Codex device ceremony asks of this deployment. */
@@ -200,6 +247,8 @@ type ModelProviderBuildConfig = Readonly<{
   egress: Readonly<{ blockLocal: boolean; allowedHosts: string[]; verifyTls: boolean }>;
   /** Where a resolved model is executed, fully formed: nlpgo's `/go/proxy/v1`. */
   executionProxyBaseUrl: string;
+  /** Sent as X-LangWatch-NLP-Secret, which nlpgo requires on every `/go/*` route. */
+  nlpInternalSecret: string | undefined;
   /** The install-wide value a provider row falls back to for each field it left empty. */
   environment: Readonly<Record<string, string | undefined>>;
   /** Per provider, the API root the credential probe uses in place of the vendor's own. */
@@ -227,6 +276,8 @@ export class ModelProviderModule implements ModelProviderApi {
     managed: ManagedProviderApi,
     secrets: SecretApi,
     featureFlags: FeatureFlagApi,
+    /** The requesting key a new provider's person is read from (ADR-210). */
+    apiKeys: ApiKeyApi,
   };
   static readonly config = modelProviderConfig;
   /**
@@ -257,6 +308,14 @@ export class ModelProviderModule implements ModelProviderApi {
     doublewordCatalog: Secret.load("DOUBLEWORD_API_KEY", { optional: true }),
     /** The engine hop's shared credential: the same handle the process owner holds. */
     nlpInternal: nlpInternalSecret,
+    /** The key pepper and its fallbacks, which key the staff key fingerprint. */
+    opsFingerprintKey: apiKeyPepper,
+    opsFingerprintKeyFallback: credentialsSecret,
+    opsFingerprintKeyLastFallback: sessionSecret,
+    /** Signs the private endpoint bindings sent to nlpgo (ADR-203); nlpgo holds the public half. */
+    privateEndpointsSigning: Secret.load("LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY", {
+      optional: true,
+    }),
   } as const;
   static readonly secrets = {
     ...ModelProviderModule.platformCredentials,
@@ -265,12 +324,21 @@ export class ModelProviderModule implements ModelProviderApi {
 
   static async create(setup: ModelProviderSetup): Promise<ModelProviderModule> {
     const platformChain = await ModelProviderModule.resolvePlatformChain(setup.secrets);
+    const opsFingerprintKey = await intoKeyPepper(setup.secrets, (pepper) =>
+      pepper === void 0 ? void 0 : opsFingerprintKeyOf(pepper),
+    );
     return setup.secrets.into(ModelProviderModule.secrets.nlpInternal, (nlpInternalSecret) =>
-      ModelProviderModule.withPlatformChain(setup, {
-        platformChain,
-        nlpInternalSecret,
-        environment: { ...setup.config.providerFallbacks },
-      }),
+      setup.secrets.into(
+        ModelProviderModule.secrets.privateEndpointsSigning,
+        (privateEndpointsSigningKey) =>
+          ModelProviderModule.withPlatformChain(setup, {
+            platformChain,
+            nlpInternalSecret,
+            privateEndpointsSigningKey,
+            environment: { ...setup.config.providerFallbacks },
+            opsFingerprintKey,
+          }),
+      ),
     );
   }
 
@@ -294,11 +362,15 @@ export class ModelProviderModule implements ModelProviderApi {
     {
       platformChain,
       nlpInternalSecret,
+      privateEndpointsSigningKey,
       environment,
+      opsFingerprintKey,
     }: {
       platformChain: PlatformProviderChainService;
       nlpInternalSecret: string | undefined;
+      privateEndpointsSigningKey: string | undefined;
       environment: Readonly<Record<string, string | undefined>>;
+      opsFingerprintKey: Buffer | undefined;
     },
   ): ModelProviderModule {
     const executionProxyBaseUrl = executionProxyBaseUrlOf(config);
@@ -309,6 +381,7 @@ export class ModelProviderModule implements ModelProviderApi {
         verifyTls: true,
       },
       executionProxyBaseUrl,
+      nlpInternalSecret,
       environment,
       probeBaseUrls: config.probeBaseUrls,
       codexOAuthIssuer: config.codexOAuthIssuer,
@@ -326,8 +399,11 @@ export class ModelProviderModule implements ModelProviderApi {
       infrastructure,
       executionProxyBaseUrl,
       nlpInternalSecret,
+      privateEndpointsSigningKey,
       platformChain,
       environment,
+      allowAmbientBedrockCredentials: config.allowAmbientBedrockCredentials,
+      opsFingerprintKey,
     });
   }
 
@@ -344,8 +420,9 @@ export class ModelProviderModule implements ModelProviderApi {
     dependencies: Pick<ModelProviderSetup["dependencies"], "projects" | "managed">;
   }): ModelProviderInfrastructure {
     // The catalogue's probe and `credentialProbe` are one behaviour behind the fence: one instance.
+    const egress = SsrfModelProviderEgressService.create({ policy: config.egress });
     const probe = HttpModelProviderCredentialProbeService.create({
-      egress: SsrfModelProviderEgressService.create({ policy: config.egress }),
+      egress,
       environment: config.environment,
       deployedBaseUrls: config.probeBaseUrls,
     });
@@ -363,6 +440,7 @@ export class ModelProviderModule implements ModelProviderApi {
       translation: VercelAiModelTranslationService.create({
         projects: dependencies.projects,
         executionProxyBaseUrl: config.executionProxyBaseUrl,
+        nlpInternalSecret: config.nlpInternalSecret,
       }),
       connectionPing: channels.connectionPing,
       codexGatewayPing: channels.codexGatewayPing,
@@ -377,6 +455,10 @@ export class ModelProviderModule implements ModelProviderApi {
       codexAccounts: CodexAccountService.create({ issuer: config.codexOAuthIssuer }),
       spans: channels.spans,
       spend: channels.spend,
+      modelList: HttpModelProviderModelListService.create({
+        egress,
+        deployedBaseUrls: config.probeBaseUrls,
+      }),
     };
   }
 
@@ -391,6 +473,7 @@ export class ModelProviderModule implements ModelProviderApi {
     infrastructure: ModelProviderInfrastructure;
     executionProxyBaseUrl?: string;
     platformChain?: PlatformProviderChainService;
+    privateEndpointsSigningKey?: string;
   }): ModelProviderModule {
     return new ModelProviderModule({
       repositories: setup.repositories,
@@ -399,8 +482,11 @@ export class ModelProviderModule implements ModelProviderApi {
       executionProxyBaseUrl:
         setup.executionProxyBaseUrl ?? "http://nlp-engine-not-configured.invalid",
       nlpInternalSecret: void 0,
+      privateEndpointsSigningKey: setup.privateEndpointsSigningKey,
       platformChain: setup.platformChain ?? PlatformProviderChainService.create(),
       environment: {},
+      allowAmbientBedrockCredentials: false,
+      opsFingerprintKey: void 0,
     });
   }
 
@@ -420,6 +506,8 @@ export class ModelProviderModule implements ModelProviderApi {
   /** The read, write, defaults and cost lifecycles, over the chosen backend. */
   readonly #modelProviders: ModelProviderGateway;
   readonly #credentialProbe: ModelProviderCredentialProbe;
+  readonly #servedModels: ModelProviderServedModelsService | undefined;
+  readonly #providerRows: ModelProviderRepositories["providers"];
   readonly #codexAccounts: ModelProviderCodexDeviceFlow;
   readonly #spans: ModelCostPreviewSpanReader;
   /**
@@ -431,8 +519,17 @@ export class ModelProviderModule implements ModelProviderApi {
   readonly #dataPrivacy: DataPrivacyApi;
   readonly #playground: ModelProviderPlaygroundService;
   readonly #evaluatorModelEnv: ModelProviderEvaluatorModelEnvService;
+  readonly #langevalsExecution: ModelProviderLangevalsExecutionService;
   readonly #structuredGeneration: ModelProviderStructuredGenerationService;
   readonly #textGeneration: ModelProviderTextGenerationService;
+  /** Staff investigation reads of the organization's provider rows (ADR-202). */
+  readonly #opsFacts: ModelProviderOpsFactsService;
+  /** Retries a platform call's usage the ledger did not take on the call's own write (ADR-193). */
+  readonly #platformSpend: ModelProviderPlatformSpendPipeline;
+  /** The calls' hand-off of that usage, bound to the pipeline's sender at registration. */
+  readonly #platformSpendHandOff = ModelProviderPlatformSpendHandOffService.create();
+  /** Private endpoints and hostname bindings, and the bindings every model call carries. */
+  readonly #privateEndpoints: PrivateModelEndpointService;
 
   private readonly platformChain: PlatformProviderChainService;
 
@@ -442,19 +539,35 @@ export class ModelProviderModule implements ModelProviderApi {
     infrastructure,
     executionProxyBaseUrl,
     nlpInternalSecret,
+    privateEndpointsSigningKey,
     platformChain,
     environment,
+    allowAmbientBedrockCredentials,
+    opsFingerprintKey,
   }: {
     repositories: ModelProviderRepositories;
     dependencies: ModelProviderSetup["dependencies"];
     infrastructure: ModelProviderInfrastructure;
     executionProxyBaseUrl: string;
     nlpInternalSecret: string | undefined;
+    privateEndpointsSigningKey: string | undefined;
     platformChain: PlatformProviderChainService;
     environment: Readonly<Record<string, string | undefined>>;
+    allowAmbientBedrockCredentials: boolean;
+    opsFingerprintKey: Buffer | undefined;
   }) {
     this.platformChain = platformChain;
+    this.#opsFacts = ModelProviderOpsFactsService.create({
+      repository: repositories.providers,
+      fingerprintKey: opsFingerprintKey,
+    });
     this.#dataPrivacy = dependencies.dataPrivacy;
+    this.#privateEndpoints = PrivateModelEndpointService.create({
+      repository: repositories.privateEndpoints,
+      ids: infrastructure.ids,
+      projects: dependencies.projects,
+      signingKey: privateEndpointsSigningKey,
+    });
     this.#modelProviders = ModelProviderGateway.create({
       repository: repositories.providers,
       defaults: repositories.defaults,
@@ -462,7 +575,9 @@ export class ModelProviderModule implements ModelProviderApi {
       projects: dependencies.projects,
       organizations: dependencies.organizations,
       authorization: dependencies.permissions,
-      credentialPolicy: ModelProviderKeysService.create(),
+      apiKeys: dependencies.apiKeys,
+      credentialPolicy: ModelProviderKeysService.create({ allowAmbientBedrockCredentials }),
+      allowAmbientBedrockCredentials,
       catalog: infrastructure.catalog,
       translation: infrastructure.translation,
       connectionPing: infrastructure.connectionPing,
@@ -471,8 +586,21 @@ export class ModelProviderModule implements ModelProviderApi {
       ids: infrastructure.ids,
       codexTokenRefresher: infrastructure.codexTokenRefresher,
       connectionRateLimiter: infrastructure.connectionRateLimiter,
+      modelImport: infrastructure.modelList
+        ? ModelProviderModelImportService.create({
+            modelList: infrastructure.modelList,
+            connectionRateLimiter: infrastructure.connectionRateLimiter,
+          })
+        : undefined,
+      privateEndpoints: this.#privateEndpoints,
       isOwnDecisionModelAllowed: ({ organizationId }) =>
         dependencies.featureFlags.isEnabled("release_instant_evals_own_decision_model", {
+          kind: "organization",
+          organizationId,
+        }),
+      // Off by default on a self-hosted install; a run there is refused whatever the flag says.
+      isJudgePreviewAllowed: ({ organizationId }) =>
+        dependencies.featureFlags.isEnabled("release_langwatch_judge_preview", {
           kind: "organization",
           organizationId,
         }),
@@ -481,20 +609,38 @@ export class ModelProviderModule implements ModelProviderApi {
       ModelProviderAuthorizationService.create(dependencies.permissions),
     );
     this.#credentialProbe = infrastructure.credentialProbe;
+    this.#providerRows = repositories.providers;
+    this.#servedModels = infrastructure.modelList
+      ? ModelProviderServedModelsService.create({
+          modelList: infrastructure.modelList,
+          listings: repositories.servedModels,
+        })
+      : undefined;
     this.#codexAccounts = infrastructure.codexAccounts;
     this.#spans = infrastructure.spans;
+    this.#langevalsExecution = ModelProviderLangevalsExecutionService.create({
+      modelProviders: this,
+      privateEndpoints: this.#privateEndpoints,
+      executionProxyBaseUrl,
+      nlpInternalSecret,
+    });
     // The same install-wide fallback map `ModelProviderBuildConfig.environment` carries.
     this.#evaluatorModelEnv = ModelProviderEvaluatorModelEnvService.create({
       modelProviders: this,
       environment,
     });
-    const metering = ModelProviderUsageMeteringService.create({ spend: infrastructure.spend });
+    const metering = ModelProviderUsageMeteringService.create({
+      spend: infrastructure.spend,
+      handOff: this.#platformSpendHandOff,
+    });
+    this.#platformSpend = buildModelProviderPlatformSpendPipeline({ ledger: metering });
     this.#playground = ModelProviderPlaygroundService.create({
       modelProviders: this,
       projects: dependencies.projects,
       executionProxyBaseUrl,
       nlpInternalSecret,
       metering,
+      privateEndpoints: this.#privateEndpoints,
     });
     const execution = ModelProviderExecutionHandleService.create({
       modelProviders: this.#modelProviders,
@@ -502,6 +648,7 @@ export class ModelProviderModule implements ModelProviderApi {
       executionProxyBaseUrl,
       nlpInternalSecret,
       metering,
+      privateEndpoints: this.#privateEndpoints,
     });
     this.#structuredGeneration = ModelProviderStructuredGenerationService.create({
       execution,
@@ -510,6 +657,18 @@ export class ModelProviderModule implements ModelProviderApi {
       execution,
       aiCallFailures: this.#aiCallFailures,
     });
+  }
+
+  /** The platform-spend retry pipeline this module registers, built once in the constructor. */
+  platformSpendPipeline(): ModelProviderPlatformSpendPipeline {
+    return this.#platformSpend;
+  }
+
+  /** Binds the platform-spend pipeline's sender to the calls' hand-off. */
+  connectPlatformSpendCommands(
+    commands: EventingCommands<ModelProviderPlatformSpendPipeline>,
+  ): void {
+    this.#platformSpendHandOff.connect(commands);
   }
 
   // ── providers ──────────────────────────────────────────────────────────────
@@ -548,9 +707,15 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#modelProviders.prepareExecution(input);
   }
 
+  prepareLangevalsExecution(
+    input: ModelProviderExecutionPrepareInput,
+  ): Promise<LangevalsModelCall> {
+    return this.#langevalsExecution.prepare(input);
+  }
+
   prepareEvaluatorModelEnv(
     input: ModelProviderEvaluatorModelEnvInput,
-  ): Promise<Record<string, string>> {
+  ): Promise<ModelProviderEvaluatorModelEnv> {
     return this.#evaluatorModelEnv.prepare(input);
   }
 
@@ -585,18 +750,80 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#modelProviders.listForOrganization(input);
   }
 
+  /** `listForProject`, each row carrying the ids its provider's own model list answers with. */
+  async listForProjectWithServedModels(
+    input: ModelProviderListProjectInput,
+  ): Promise<ModelProviderWithServedModels[]> {
+    const [providers, served] = await Promise.all([
+      this.listForProject(input),
+      this.#servedModelsForProject(input),
+    ]);
+    return providers.map((provider) => ({
+      ...provider,
+      servedModels: served[provider.provider] ?? null,
+    }));
+  }
+
+  /** Per provider key the project runs on, its list's ids; absent when not asked or no answer. */
+  async #servedModelsForProject(
+    input: ModelProviderListProjectInput,
+  ): Promise<Record<string, string[]>> {
+    if (!this.#servedModels) return {};
+    const providers = await this.getExecutionProviders(input);
+    const privateEndpoints = await this.#privateEndpoints.bindingsForProject({
+      projectId: input.projectId,
+    });
+    return this.#servedModels.getServedModels(
+      Object.values(providers).flatMap((provider) =>
+        provider.enabled && provider.customKeys
+          ? [{ provider: provider.provider, customKeys: provider.customKeys, privateEndpoints }]
+          : [],
+      ),
+    );
+  }
+
   /** Stores or replaces a provider row, attributed to the caller. */
-  upsert(input: ModelProviderWriteRequest, by: ModelProviderCaller): Promise<ModelProvider> {
-    return this.#modelProviders.upsert({ ...input, actorId: by.id });
+  async upsert(
+    input: ModelProviderWriteRequest,
+    by: ModelProviderCaller,
+  ): Promise<ModelProviderSave> {
+    const saved = await this.#modelProviders.upsert({ ...input, actorId: by.id });
+    this.#refreshServedModels(saved);
+    return saved;
+  }
+
+  /** Asks the saved provider's model list again in the background; a failure keeps what is held. */
+  #refreshServedModels(saved: ModelProvider): void {
+    const servedModels = this.#servedModels;
+    if (!servedModels || !saved.enabled) return;
+    const { organizationId } = saved;
+    void Promise.all([
+      this.#providerRows.getById({ id: saved.id, organizationId }),
+      this.#privateEndpoints.bindingsForOrganization({ organizationId }),
+    ])
+      .then(([row, privateEndpoints]) =>
+        row.customKeys
+          ? servedModels.refresh({
+              provider: row.provider,
+              customKeys: row.customKeys,
+              privateEndpoints,
+            })
+          : undefined,
+      )
+      .catch(() => undefined);
   }
 
   /**
-   * The project credential's own write. Nothing is attributed or authorized here:
-   * the key was already held to `project:update` on its one project. The provider
-   * string names that project's own row, as main's did.
+   * A key's own write. Nothing is authorized here: the door already held the key
+   * to `project:update` on its project, or to `organization:manage` when no
+   * project is named. The provider string names that scope's own row.
    */
-  upsertUnattributed(input: ModelProviderWriteRequest): Promise<ModelProvider> {
-    return this.#modelProviders.upsertByProviderKey(input);
+  async upsertUnattributed(
+    input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
+  ): Promise<ModelProviderSave> {
+    const saved = await this.#modelProviders.upsertByProviderKey(input);
+    this.#refreshServedModels(saved);
+    return saved;
   }
 
   /** Removes a provider row, attributed to the caller. */
@@ -621,17 +848,22 @@ export class ModelProviderModule implements ModelProviderApi {
     input: ModelProviderCredentialProbeRequest,
     by: ModelProviderCaller,
   ): Promise<ModelProviderCredentialVerdict> {
-    await this.#providerAuthorization.assertCanWrite(by.id, [probedTenantScope(input)]);
+    const scope = probedTenantScope(input);
+    await this.#providerAuthorization.assertCanWrite(by.id, [scope]);
 
     return this.#credentialProbe.probe({
       provider: input.provider,
       customKeys: input.customKeys,
       model: input.model,
+      privateEndpoints:
+        scope.scopeType === "PROJECT"
+          ? await this.#privateEndpoints.bindingsForProject({ projectId: scope.scopeId })
+          : await this.#privateEndpoints.bindingsForOrganization({ organizationId: scope.scopeId }),
     });
   }
 
   /** Probes the stored (or environment-fed) credential against a base URL. */
-  validateStoredKey(
+  async validateStoredKey(
     input: ModelProviderStoredCredentialProbeRequest,
   ): Promise<ModelProviderCredentialVerdict> {
     return this.#credentialProbe.probeStored({
@@ -639,6 +871,9 @@ export class ModelProviderModule implements ModelProviderApi {
       provider: input.provider,
       customBaseUrl: input.customBaseUrl,
       modelProviders: this.#modelProviders,
+      privateEndpoints: await this.#privateEndpoints.bindingsForProject({
+        projectId: input.projectId,
+      }),
     });
   }
 
@@ -752,8 +987,20 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#modelProviders.countUsage(input);
   }
 
+  findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]> {
+    return this.#opsFacts.findForOrganization(input);
+  }
+
   getCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys> {
     return this.#modelProviders.getCustomKeys(input);
+  }
+
+  getGatewayCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys> {
+    return this.#modelProviders.getGatewayCustomKeys(input);
+  }
+
+  getGatewayKeysEpoch(input: { organizationId: string }): string {
+    return this.#modelProviders.getGatewayKeysEpoch(input);
   }
 
   async platformProviderChain(): Promise<PlatformProviderEntry[]> {
@@ -762,6 +1009,73 @@ export class ModelProviderModule implements ModelProviderApi {
         this.platformChain.with("vertex_ai", credential),
       )
       .chain();
+  }
+
+  // ── private model endpoints (ADR-203) ──────────────────────────────────────
+
+  privateEndpointBindingsForOrganization(input: {
+    organizationId: string;
+  }): Promise<PrivateEndpointBindingWire[]> {
+    return this.#privateEndpoints.bindingsForOrganization(input);
+  }
+
+  privateEndpointBindingsForProject(input: {
+    projectId: string;
+  }): Promise<PrivateEndpointBindingWire[]> {
+    return this.#privateEndpoints.bindingsForProject(input);
+  }
+
+  privateEndpointsHeadersForProject(input: {
+    projectId: string;
+    ttlSeconds?: number | undefined;
+  }): Promise<PrivateEndpointsHeaders> {
+    return this.#privateEndpoints.headersForProject(input);
+  }
+
+  listPrivateEndpointsForOrganization(input: {
+    organizationId: string;
+  }): Promise<OrganizationPrivateModelEndpoint[]> {
+    return this.#privateEndpoints.listForOrganization(input);
+  }
+
+  bindPrivateEndpointHostname(
+    input: PrivateModelEndpointBindInput,
+    by: ModelProviderCaller,
+  ): Promise<PrivateModelEndpointBinding> {
+    return this.#privateEndpoints.bind({ ...input, actorId: by.id });
+  }
+
+  rebindPrivateEndpointHostname(
+    input: PrivateModelEndpointRebindInput,
+  ): Promise<PrivateModelEndpointBinding> {
+    return this.#privateEndpoints.rebind(input);
+  }
+
+  unbindPrivateEndpointHostname(input: PrivateModelEndpointUnbindInput): Promise<{ id: string }> {
+    return this.#privateEndpoints.unbind(input);
+  }
+
+  listPrivateEndpointsForStaff(input: {
+    organizationId: string;
+  }): Promise<StaffPrivateModelEndpoint[]> {
+    return this.#privateEndpoints.listForStaff(input);
+  }
+
+  registerPrivateEndpoint(
+    input: PrivateModelEndpointRegisterInput,
+    by: ModelProviderCaller,
+  ): Promise<StaffPrivateModelEndpoint> {
+    return this.#privateEndpoints.register({ ...input, actorId: by.id });
+  }
+
+  updatePrivateEndpoint(
+    input: PrivateModelEndpointUpdateInput,
+  ): Promise<StaffPrivateModelEndpoint> {
+    return this.#privateEndpoints.update(input);
+  }
+
+  removePrivateEndpoint(input: PrivateModelEndpointRemoveInput): Promise<{ id: string }> {
+    return this.#privateEndpoints.remove(input);
   }
 
   // ── default models ─────────────────────────────────────────────────────────

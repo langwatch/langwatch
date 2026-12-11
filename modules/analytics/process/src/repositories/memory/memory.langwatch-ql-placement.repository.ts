@@ -8,32 +8,50 @@ export const MEMORY_SHARED_ORIGIN = "http://clickhouse.memory.invalid:8123";
 
 /** The memory tier has one server: every tenant is on it unless a suite names it otherwise. */
 export class MemoryLangWatchQLPlacementRepository extends LangWatchQLPlacementRepository {
-  private constructor(
-    private readonly routed: ReadonlySet<string>,
-    private readonly recordedPrivate: ReadonlySet<string>,
-    private readonly sharedOrigin: string,
-  ) {
+  private readonly routed: ReadonlySet<string>;
+  private readonly recordedPrivate: ReadonlySet<string>;
+  private readonly sharedOrigin: string;
+  private readonly organizationId: string | undefined;
+
+  private constructor({
+    routed,
+    recordedPrivate,
+    sharedOrigin,
+    organizationId,
+  }: {
+    routed: ReadonlySet<string>;
+    recordedPrivate: ReadonlySet<string>;
+    sharedOrigin: string;
+    organizationId: string | undefined;
+  }) {
     super();
+    this.routed = routed;
+    this.recordedPrivate = recordedPrivate;
+    this.sharedOrigin = sharedOrigin;
+    this.organizationId = organizationId;
   }
 
   /**
-   * `routedTenants` resolve to their own server; `recordedPrivateTenants` were recorded so; every
-   * other tenant is on `sharedOrigin`.
+   * `routedTenants` resolve to their own server, in `organizationId` or else each its own;
+   * `recordedPrivateTenants` were recorded so; every other tenant is on `sharedOrigin`.
    */
   static create({
     routedTenants = [],
     recordedPrivateTenants = [],
     sharedOrigin = MEMORY_SHARED_ORIGIN,
+    organizationId,
   }: {
     routedTenants?: readonly string[];
     recordedPrivateTenants?: readonly string[];
     sharedOrigin?: string;
+    organizationId?: string;
   } = {}): MemoryLangWatchQLPlacementRepository {
-    return new MemoryLangWatchQLPlacementRepository(
-      new Set(routedTenants),
-      new Set([...routedTenants, ...recordedPrivateTenants]),
+    return new MemoryLangWatchQLPlacementRepository({
+      routed: new Set(routedTenants),
+      recordedPrivate: new Set([...routedTenants, ...recordedPrivateTenants]),
       sharedOrigin,
-    );
+      organizationId,
+    });
   }
 
   placementOf({ tenantId }: { tenantId: string }): Promise<LangWatchQLPlacement> {
@@ -41,6 +59,7 @@ export class MemoryLangWatchQLPlacementRepository extends LangWatchQLPlacementRe
     return Promise.resolve({
       recordedPrivate: this.recordedPrivate.has(tenantId),
       routedPrivately,
+      organizationId: routedPrivately ? (this.organizationId ?? tenantId) : null,
       origin: routedPrivately ? `http://${tenantId}.memory.invalid:8123` : this.sharedOrigin,
     });
   }

@@ -5,6 +5,7 @@ import type { ProcessStore } from "@langwatch/eventing";
 import type { Instant } from "@langwatch/time";
 
 import type { ActivityMonitorRepository } from "./activity-monitor.repository.ts";
+import type { AgentRegistrySettingsRepository } from "./agent-registry-settings.repository.ts";
 import type { AgentRegistryRepository } from "./agent-registry.repository.ts";
 import type { AgentStopClaimRepository } from "./agent-stop-claim.repository.ts";
 import type { AgentStopPlanRepository } from "./agent-stop-plan.repository.ts";
@@ -38,6 +39,7 @@ import type { IngestionTemplateRepository } from "./ingestion-template.repositor
 import type { KillSwitchLockRepository } from "./kill-switch-lock.repository.ts";
 import type { OrganizationSupportContactRepository } from "./organization-support-contact.repository.ts";
 import type { RollupErasureRepository } from "./rollup-erasure.repository.ts";
+import type { SecurityLakeCallerRepository } from "./security-lake-caller.repository.ts";
 import type { SpendSpikeAnomalyRepository } from "./spend-spike-anomaly.repository.ts";
 import type { SuppressionSnapshotRepository } from "./suppression-snapshot.repository.ts";
 
@@ -152,6 +154,7 @@ export interface GovernanceOcsfEventWriter {
 export interface GovernanceRepositories {
   readonly activityMonitor: ActivityMonitorRepository;
   readonly agentRegistry: AgentRegistryRepository;
+  readonly agentRegistrySettings: AgentRegistrySettingsRepository;
   /** The kill switch: plans, claims, target prior states, AWS connections, the AgentStop projection. */
   readonly agentStopPlans: AgentStopPlanRepository;
   readonly agentStopClaims: AgentStopClaimRepository;
@@ -201,7 +204,8 @@ export interface GovernanceClickHouseRepositories {
     GovernanceOcsfEventWriter &
     OcsfEventBatchWriter &
     OcsfSeatReportReader &
-    OcsfIngestOrderedReader;
+    OcsfIngestOrderedReader &
+    SecurityLakeCallerRepository;
 }
 
 /**

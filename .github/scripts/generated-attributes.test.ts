@@ -34,6 +34,10 @@ const GENERATOR_OUTPUTS: readonly { generator: string; globs: readonly string[] 
       "enterprise/modules/*/process/README.md",
     ],
   },
+  {
+    generator: "platform-api trace-vocabulary-is-current (UPDATE_TRACE_VOCABULARY=1)",
+    globs: ["modules/staff-access/process/src/features/traces/rules/*.generated.json"],
+  },
   { generator: "architecture-enforcer docs", globs: ["dev/docs/lint-rules.md"] },
   { generator: "cmd/herrgen", globs: ["packages/handled-error/src/codes.generated.ts"] },
   {
@@ -82,7 +86,11 @@ const GENERATOR_OUTPUTS: readonly { generator: string; globs: readonly string[] 
   },
   {
     generator: "skills/_compiled/generate.sh",
-    globs: ["skills/_compiled/native/**", "services/langyagent/internal/assets/skills/**"],
+    globs: [
+      "skills/_compiled/native/**",
+      "skills/_compiled/cli/**",
+      "services/langyagent/internal/assets/skills/**",
+    ],
   },
 ];
 

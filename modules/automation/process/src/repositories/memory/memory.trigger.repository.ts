@@ -27,7 +27,7 @@ const EMPTY_TEMPLATES = {
 };
 
 export class MemoryTriggerRepository extends TriggerRepository {
-  private constructor(private readonly memory: MemoryAutomationStore) {
+  protected constructor(private readonly memory: MemoryAutomationStore) {
     super();
   }
 
@@ -84,7 +84,7 @@ export class MemoryTriggerRepository extends TriggerRepository {
 
   claimSend(input: { triggerId: string; traceId: string; projectId: string }): Promise<boolean> {
     if (this.claimed(input)) return Promise.resolve(false);
-    this.memory.sends.push({ ...input });
+    this.memory.sends.push({ ...input, createdAt: nowInstant() });
     return Promise.resolve(true);
   }
 
@@ -94,6 +94,21 @@ export class MemoryTriggerRepository extends TriggerRepository {
     projectId: string;
   }): Promise<boolean> {
     return Promise.resolve(this.claimed(input));
+  }
+
+  eraseSendsOfTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    const before = this.memory.sends.length;
+    const kept = this.memory.sends.filter(
+      (send) => !(send.projectId === projectId && traceIds.includes(send.traceId)),
+    );
+    this.memory.sends.splice(0, before, ...kept);
+    return Promise.resolve(before - kept.length);
   }
 
   findClaimedTraceIds(input: {
