@@ -451,6 +451,7 @@ describe("given a deployment with no LangWatchQL identity and the flag on", () =
       runTelemetry: TEST_RUN_TELEMETRY,
       placement: ADMIT_EVERY_PLACEMENT,
       database: "analytics",
+      executor: null,
       releaseFlags: (input) => {
         asked.push(input);
         return REQUIRE_ON(input);
