@@ -88,7 +88,7 @@ Feature: Team and private Langy conversations
       When they open Langy in the project in a new browser session
       Then the panel shows the project's most recent team conversation
 
-    @unit @integration
+    @unit @integration @pending-signoff
     Scenario: A reload in the same browser session keeps the chosen conversation
       Given a team member picked a conversation in this browser session
       When they reload the page later the same day
@@ -154,7 +154,7 @@ Feature: Team and private Langy conversations
       Then the composer is there at once
       And no team check is made for that conversation
 
-    @integration
+    @integration @pending-signoff
     Scenario: Before the server answers, Langy draws no Team chrome and opens nothing
       Given the server has not answered whether team is on offer
       When a person opens Langy
@@ -246,7 +246,7 @@ Feature: Team and private Langy conversations
 
   Rule: Recent chats has a Team group and a Private group
 
-    @integration
+    @integration @pending-signoff
     Scenario: Recent chats lists team and private conversations apart
       Given a team member has team conversations and private conversations
       When they open Recent chats
@@ -491,7 +491,7 @@ Feature: Team and private Langy conversations
       When a read-only turn such as a CI follow-up runs in that conversation
       Then the turn runs on a worker started with the read-only key
 
-    @unit
+    @unit @pending-signoff
     Scenario: A read-only team turn keeps the read-only key
       When a read-only turn runs in a team conversation
       And it is a run's reply, an unattended run or a CI follow-up
@@ -744,7 +744,7 @@ Feature: Team and private Langy conversations
       When they open Recent chats
       Then the conversations keep their date headings with no Team or Private group
 
-    @integration
+    @integration @pending-signoff
     Scenario: No team chrome shows while Langy checks whether team is on offer
       Given a person opens Langy in their personal project
       When Langy has not yet heard whether team conversations are on offer
