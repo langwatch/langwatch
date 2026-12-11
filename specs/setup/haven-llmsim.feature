@@ -207,6 +207,13 @@ Feature: llmsim, a local LLM provider stand-in run by haven
     And the sign-up AI judge reaches llmsim once SIGN_UP_SCREENING_GATEWAY_KEY and SIGN_UP_SCREENING_PROMPT_PROJECT name that organisation's gateway key and prompt project
 
   @unit
+  Scenario: haven seeds an OpenRouter provider at llmsim
+    Given a stack that runs the llm lane and names no OpenRouter key
+    When haven runs the storage seed for it
+    Then an OpenRouter provider row points at llmsim
+    So that an OpenRouter prompt run is reproduced without a paid key
+
+  @unit
   Scenario: The seeded OpenAI provider offers llmsim's error models
     Given haven routes the OpenAI provider at llmsim
     When the storage seed creates the OpenAI provider row
