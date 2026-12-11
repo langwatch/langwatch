@@ -46,6 +46,7 @@ export function instantEvalJudgeSpendPricedOf({
   runId,
   pricing = INSTANT_EVAL_PRICING,
   routed,
+  spendModel,
 }: {
   organizationId: string;
   projectId: string;
@@ -69,6 +70,8 @@ export function instantEvalJudgeSpendPricedOf({
         model?: string | undefined;
       }>
     | undefined;
+  /** The caller's public model id; present, it names the spend routed or not. */
+  spendModel?: string | undefined;
 }): Readonly<{ priceUsd: number; fact: InstantEvalJudgeSpendPricedEventData }> {
   const costUsd = instantEvalSpentCostUsd({
     inputTokens,
@@ -85,9 +88,11 @@ export function instantEvalJudgeSpendPricedOf({
       organizationId,
       projectId,
       requestId,
-      model: routed
-        ? (routed.model ?? INSTANT_EVAL_JUDGE_ROUTED_SPEND_MODEL)
-        : INSTANT_EVAL_SPEND_MODEL,
+      model:
+        spendModel ??
+        (routed
+          ? (routed.model ?? INSTANT_EVAL_JUDGE_ROUTED_SPEND_MODEL)
+          : INSTANT_EVAL_SPEND_MODEL),
       rateVersion: routed
         ? instantEvalJudgeRouteRateVersion({ routePricing: routed.pricing, pricing })
         : instantEvalRateVersion(pricing),

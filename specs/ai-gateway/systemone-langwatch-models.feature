@@ -44,6 +44,12 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     And the gateway writes no dispatch spend row for the call
 
   @unit
+  Scenario: A System One call's spend row names the public model the client called
+    When a System One call on Instant, on its old id "langwatch/instant-evals", or on Evals is answered
+    Then the judge is asked to record its spend under "langwatch/instant-preview", "langwatch/instant-preview" or "langwatch/evals-preview"
+    And rows written before this change keep the internal name they were written with
+
+  @unit
   Scenario: A System One call counts toward Instant Evals usage like any judgement
     Given the organization has used its free Instant Evals budget and no subscription prices Instant Evals
     When the client POSTs /v1/systemone
