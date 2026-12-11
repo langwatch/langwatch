@@ -266,6 +266,18 @@ describe("given text that leads into a printed tool turn", () => {
       "a repr printed over several lines",
       `Debug:\nToolMessage(\n    content='acct ${SECRET}',\n    tool_call_id='c1'\n)`,
     ],
+    [
+      "a brace inside a single-quoted value",
+      `Dump:\n{\n  'content': 'acct ${SECRET} }',\n  'role': 'tool'\n}`,
+    ],
+    [
+      "a parenthesis inside a repr value",
+      `Debug:\nToolMessage(\n    content='acct ${SECRET} :)',\n    tool_call_id='c1'\n)`,
+    ],
+    [
+      "a stray double quote in the prose before it",
+      `Screen is 5" wide.\n{\n  "content": "${SECRET}",\n  "role": "tool"\n}`,
+    ],
   ])("hides a printed turn with %s from the line where it opens", (_shape, text) => {
     const hidden = hide(text) as string;
 

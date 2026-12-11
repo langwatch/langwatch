@@ -279,7 +279,30 @@ function outermostOpenerBefore(value: string, markerAt: number): number {
     }
   }
 
+  // A single-quoted value or a stray quote can fool the scan: if the text after the marker closes
+  // more structures than the scan left open, fail closed to the first opener.
+  if (unclosedAfter(value, markerAt) > open.length) return firstOpenerBefore(value, markerAt);
   return open[0] ?? markerAt;
+}
+
+/** Closers after `markerAt` with no opener after it: how many structures enclose the marker. */
+function unclosedAfter(value: string, markerAt: number): number {
+  let depth = 0;
+  let unclosed = 0;
+  let inString = false;
+  for (let index = markerAt; index < value.length; index++) {
+    const char = value[index] ?? "";
+    if (char === "\\") index++;
+    else if (char === '"') inString = !inString;
+    else if (inString) continue;
+    else if (char === "[" || char === "{" || char === "(") depth++;
+    else if (char in OPENER_OF) {
+      if (depth > 0) depth--;
+      else unclosed++;
+    }
+  }
+
+  return unclosed;
 }
 
 /** The first bracket before `markerAt`, or `markerAt` itself. */
