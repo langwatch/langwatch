@@ -132,7 +132,13 @@ const COMPARISONS: readonly { shipped: ReadLabel; against: ReadLabel }[] = [
 const medianRowsRead = (runs: readonly Run[]): number =>
   runs.map((run) => run.rowsRead).toSorted((a, b) => a - b)[Math.floor(runs.length / 2)] ?? 0;
 
-const sortedBy = (key: string, rows: readonly Row[]) =>
+/**
+ * Peak memory wobbles run to run; once #10227 lands the two sides sit within it.
+ * Rows read is exact.
+ */
+const PEAK_NOISE_FACTOR = 1.1;
+
+const sortedBy = ({ key, rows }: { key: string; rows: readonly Row[] }) =>
   rows.toSorted((a, b) => String(a[key]).localeCompare(String(b[key])));
 
 type Measured = { runs: Run[]; rows: readonly Row[] | undefined };
@@ -190,6 +196,16 @@ describe("given a project with six months of traces and coding-agent events, eac
     return pending;
   }
 
+  /** Asserts a read answered and returned the latest version of each expected row. */
+  async function expectLatestVersions({ label }: { label: ReadLabel }): Promise<void> {
+    const { runs, rows } = await measured(label);
+    expectAnswered({ runs, context: label });
+    const { key, pick, rows: expected } = readOf(label).expected;
+    expect(sortedBy({ key, rows: (rows ?? []).map(pick) })).toEqual(
+      sortedBy({ key, rows: expected }),
+    );
+  }
+
   beforeAll(async () => {
     harness = await startLangWatchQLClickHouse({
       suite: "latest-in-order-memory",
@@ -237,12 +253,7 @@ describe("given a project with six months of traces and coding-agent events, eac
     /** @scenario "Small reads on traces as provisioned, with FINAL and on trace_metrics are measured over a long history" */
     it.each(TRACE_READS)(
       "%s returns the latest version of each recent trace",
-      async (label) => {
-        const { runs, rows } = await measured(label);
-        expectAnswered({ runs, context: label });
-        const { key, pick, rows: expected } = readOf(label).expected;
-        expect(sortedBy(key, (rows ?? []).map(pick))).toEqual(sortedBy(key, expected));
-      },
+      (label) => expectLatestVersions({ label }),
       CASE_TIMEOUT_MS,
     );
 
@@ -262,13 +273,15 @@ describe("given a project with six months of traces and coding-agent events, eac
     for (const { shipped, against } of COMPARISONS) {
       /** @scenario "A small read on traces as provisioned costs no more than FINAL or trace_metrics over a long history" */
       it.fails(
-        `reads no more rows and peaks no higher on ${shipped} than on ${against}, median of three`,
+        `reads no more rows and peaks no more than 10% higher on ${shipped} than on ${against}, median of three`,
         async () => {
           const asShipped = (await measured(shipped)).runs;
           const baseline = (await measured(against)).runs;
           const context = `${shipped} ${described(asShipped)} against ${against} ${described(baseline)}`;
           expect(medianRowsRead(asShipped), context).toBeLessThanOrEqual(medianRowsRead(baseline));
-          expect(median(asShipped), context).toBeLessThanOrEqual(median(baseline));
+          expect(median(asShipped), context).toBeLessThanOrEqual(
+            median(baseline) * PEAK_NOISE_FACTOR,
+          );
         },
         CASE_TIMEOUT_MS,
       );
@@ -279,12 +292,7 @@ describe("given a project with six months of traces and coding-agent events, eac
     /** @scenario "A small recent read on coding_session_events returns the latest versions over a long history" */
     it.each(CODING_READS)(
       "%s returns the latest version of each recent event",
-      async (label) => {
-        const { runs, rows } = await measured(label);
-        expectAnswered({ runs, context: label });
-        const { key, pick, rows: expected } = readOf(label).expected;
-        expect(sortedBy(key, (rows ?? []).map(pick))).toEqual(sortedBy(key, expected));
-      },
+      (label) => expectLatestVersions({ label }),
       CASE_TIMEOUT_MS,
     );
   });

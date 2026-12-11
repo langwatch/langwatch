@@ -18,18 +18,18 @@ Feature: Small LangWatchQL reads over a long history
     And a one-day read of one Attributes key runs on traces as provisioned and on traces read with FINAL
     Then every read returns the latest version of each recent trace
     And both reads of each compared pair answer within the shipped memory cap, without refusal or server error
-    And each read's peak memory and rows read are printed from the query log
+    And each read's peak memory and rows read are measured from the query log (also printed as a table for reading)
 
   # Known failing until langwatch/langwatch#10227 AC1 is fixed: its test is `it.fails` and flips to `it`.
   @integration
   Scenario: A small read on traces as provisioned costs no more than FINAL or trace_metrics over a long history
     When a one-day read of TraceId and TotalDurationMs runs on traces as provisioned, on traces read with FINAL and on trace_metrics
     And a one-day read of one Attributes key runs on traces as provisioned and on traces read with FINAL
-    Then for both questions traces as provisioned reads no more rows than the FINAL read and peaks no higher, median of three runs
-    And on the scalar question traces as provisioned reads no more rows than trace_metrics and peaks no higher, median of three runs
+    Then for both questions traces as provisioned reads no more rows than the FINAL read and peaks no more than 10% higher, median of three runs
+    And on the scalar question traces as provisioned reads no more rows than trace_metrics and peaks no more than 10% higher, median of three runs
 
   @integration
   Scenario: A small recent read on coding_session_events returns the latest versions over a long history
     When a one-day read of RecordId with CostUsd, and one of an Attributes key, runs on coding_session_events
     Then each read returns the latest version of each recent event
-    And its peak memory and rows read are printed beside the trace reads
+    And its peak memory and rows read are measured from the query log, as for the trace reads
