@@ -2003,6 +2003,8 @@ A required input has no mapping. The chip shows an amber alert, and **Run** open
 
 Check that the traces reach the project and join the run, see [Linking your traces](/agent-testing/linking-your-traces), and that the tool name in the mapping is the span name the agent reports.
 
+For what the evaluators can read when content is restricted, see [Privacy for the judge and evaluators](/agent-testing/linking-your-traces#privacy-for-the-judge-and-evaluators).
+
 ## From the CLI and the API
 
 ```bash
@@ -2086,13 +2088,31 @@ The agent must report its traces to the same LangWatch project that runs the sce
 
 ## What the judge sees
 
-Before its verdict, the judge fetches every trace the conversation produced, one per turn, and reads:
+Before its verdict, the judge fetches the run's one pinned trace and reads:
 
 - the span tree, with timing,
 - each tool call, with its input and its output,
 - the agent's inner model calls, retrievals and writes.
 
 The fetch filters out infrastructure spans from the call plumbing itself. The judge cites spans in its reasoning, and the run detail links each turn to its trace, so you can open exactly what the judge read.
+
+## Privacy for the judge and evaluators
+
+**Judge.** On platform runs against HTTP and connected agents, the judge reads its run's trace as the project's Admins see it. Content restricted to Admins or all members reaches the judge. Content restricted to no one, to other roles or groups, and custom attribute rules stays hidden. If the run's trace cannot be pinned, the judge reads no trace.
+
+The judge's read uses no API key, so naming a key in a privacy rule does not change what the judge sees. A verdict can quote Admin-only content, and anyone who can open that run's results can read it.
+
+**Evaluators.** The evaluators attached to the test suite or run plan grade the run after it ends. They read the run's traces as the person or credential that reported the run sees them. A trace the reporter did not name, or a run with no single reporter, is read as the public sees it.
+
+If system or tool content is hidden from the reader, the whole conversation is treated as hidden. If the privacy settings cannot load, grading retries, then records a failed result with the reason for each evaluator that reads the trace.
+
+**Redaction and Dropped content.** PII redaction, secrets redaction and Dropped content apply when each span is stored, scenario traces included. The judge and evaluators see the markers, for example `[EMAIL_ADDRESS]`, and never see dropped content.
+
+The conversation stored on the scenario run itself, shown in the run's detail, is not redacted by these settings. Use test data without real personal data.
+
+**Other targets.** Code, workflow, prompt, voice and connector targets, and SDK runs in your own process, read as the public through the run's key. A Code-path judge uses the spans from your own process unless remote trace fetching is turned on.
+
+See [Data privacy](/platform/data-privacy) for how to restrict content.
 
 ## How long the verdict waits
 
@@ -2558,20 +2578,23 @@ Use it to:
 
 A scenario is one situation and its criteria. A [test suite](/agent-testing/test-suites) groups the scenarios you run together. A [run plan](/agent-testing/run-plans) is the history of one configuration, and the [Results](/agent-testing/results) tab shows its pass rate over time.
 
-## Two ways to run
+## Choose your path
 
-Both use the same simulated user, the same judge and the same results pages. The difference is where you write the scenarios.
+Every path uses the same simulated user, the same judge and the same results pages. They differ in where the scenario, the test data and the run live, and [Which path fits your team](/agent-testing/best-practices/overview#which-path-fits-your-team) compares them in a table.
 
-<CardGroup cols={2}>
-  <Card title="Test from the platform" icon="globe" href="/agent-testing/test-from-the-platform">
-    Connect your agent from your service startup, then write, run and see scenarios in the LangWatch
-    interface. No test code in your repository.
+<CardGroup cols={3}>
+  <Card title="Code" icon="code" href="/cookbooks/scenario-testing-in-code">
+    Scenarios, test data and runs live in your test files, run by pytest or vitest and in CI. See [Write scenarios in code](/agent-testing/scenarios-in-code).
   </Card>
-  <Card title="Write scenarios in code" icon="code" href="/agent-testing/scenarios-in-code">
-    Write scenarios with the Scenario SDK in Python or TypeScript, run them with your test runner
-    and in CI, and see every run in LangWatch.
+  <Card title="Hybrid" icon="code-merge" href="/cookbooks/scenario-testing-hybrid">
+    Scenarios live in the platform. Setup and teardown hooks run in your own process, next to your database, private network and secrets.
+  </Card>
+  <Card title="App" icon="globe" href="/cookbooks/scenario-testing-in-the-app">
+    Write, run and read scenarios in the LangWatch interface, with setup and teardown blocks on a Scenario Connector. See [Test from the platform](/agent-testing/test-from-the-platform).
   </Card>
 </CardGroup>
+
+Code and Hybrid need the SDK release after TypeScript 3.1.0 and Python 2.2.0.
 
 New to writing scenarios in code? [Test AI agents with simulated users in pytest or vitest](/agent-testing/simulated-users) builds a first test step by step.
 
@@ -3741,7 +3764,7 @@ class Code:
             json={
                 "message": message,
                 "plan": params.plan,
-                "seed_fixtures": params.seed_fixtures,  # a real bool
+                "seed_test_data": params.seed_test_data,  # a real bool
             },
             timeout=30,
         )
@@ -3804,7 +3827,7 @@ curl -X POST "https://app.langwatch.ai/api/v1/test-suites/suite_abc123/run" \
     "parameters": {
       "plan": "enterprise",
       "region": "eu-central",
-      "seed_fixtures": true
+      "seed_test_data": true
     }
   }'
 ```
@@ -4076,7 +4099,7 @@ When your scenarios share test data in your own environment, such as a seeded ac
 
 Choose **Max parallel runs** under **Customize your run** in the run dialog, or set it when you edit the plan. The plan then starts that many runs only, and each next run once a run in flight finished.
 
-Set it to 1 to run the scenarios one at a time. Leave it empty for no limit.
+Set it to a whole number from 1 to 100. Set it to 1 to run the scenarios one at a time. Leave it empty for no limit.
 
 The plan keeps the setting for its next runs until you remove the block or clear the field.
 
@@ -4127,7 +4150,11 @@ Use [`connectAgent`](/agent-testing/connect-your-agent) when the agent's code, d
 4. Pick the **Secrets** the blocks may read, and set any **Run parameters** and an optional **Call timeout (seconds)**.
 5. Create the agent, then choose it as the run target of a scenario.
 
-You can also create a connector with `POST /api/v1/agents` and the agent type `connector`. Its config holds the fields `call`, `setup`, `teardown`, `secretNames`, `timeoutMs` and `runParameters`. A `fixturesDatasetId` or `fixtureTypes` from an earlier version is still accepted and kept on save, and LangWatch ignores it.
+You can also create a connector with `POST /api/v1/agents` and the agent type `connector`. Its config holds the fields `call`, `setup`, `teardown`, `secretNames`, `timeoutMs` and `runParameters`.
+
+<Note>
+  **Connectors saved before test data moved to parameters:** a connector config that still holds `fixturesDatasetId` or `fixtureTypes` is accepted and kept on save, and LangWatch ignores both.
+</Note>
 
 ## What are the setup, call and teardown blocks
 
@@ -4823,7 +4850,7 @@ The hook arguments:
 | `params` | The [run parameters](/agent-testing/run-parameters) of the run: text, numbers, booleans, and JSON objects and lists, with the same values the agent and the scenario read. In TypeScript, setup gets `params` as its second argument and teardown as its third. In Python, declare the parameters a hook uses as keyword arguments with defaults. |
 
 <Note>
-  JSON object and list values reach `params` from the SDK release after TypeScript 3.1.0 and Python 2.2.0. Earlier releases read test data from `run.fixtures`, which LangWatch no longer sends, and the TypeScript SDK up to 3.1.0 drops object values from `params`. Upgrade the SDK before you move a hook's test data into parameters.
+  **Upgrading from an older SDK:** `run.fixtures` is empty now, so a hook that reads it gets no data. Read the test data from `params`, which carries JSON object and list values from the SDK release after TypeScript 3.1.0 and Python 2.2.0. The TypeScript SDK up to 3.1.0 drops object values from `params`, so upgrade the SDK first.
 </Note>
 
 Pass what a turn needs from setup through the state: setup returns the created records, and the agent reads their ids from `state`, as in the example.
@@ -4908,7 +4935,7 @@ This page is the pytest and vitest tutorial, with `langwatch-scenario` for Pytho
 
 ## Why use a simulated user
 
-A conversation you write out and replay passes because you wrote the user's lines to fit your agent. Your customers word things in ways no fixture holds.
+A conversation you write out and replay passes because you wrote the user's lines to fit your agent. Your customers word things in ways no scripted conversation holds.
 
 A simulated user gets the situation instead of lines, and words it differently on every run. So a pass means the agent handles the situation, and the judge checks the outcome instead of an exact reply.
 
@@ -5018,7 +5045,7 @@ When a production conversation goes wrong, copy how that user opened it into a n
 | Approach | What it checks | What it misses |
 | --- | --- | --- |
 | Single-turn evaluations on a dataset | One input against one expected output | Anything that happens across turns |
-| Replayed conversation fixtures | The exact conversation you wrote | Every other way a user says the same thing |
+| Replayed scripted conversations | The exact conversation you wrote | Every other way a user says the same thing |
 | Public agent benchmarks | A fixed set of tasks in a fixed domain | Your agent's own situations and rules |
 | Simulated users with a judge | Your situations, reworded every run, judged on the outcome | Runs cost model calls and need repeats to trust a pass rate |
 
@@ -5324,6 +5351,8 @@ The evaluators attached to a suite run after every scenario run and report besid
 ## Run a test suite
 
 **Run suite**, in the rail menu or at the top of the table, opens the [run dialog](/agent-testing/run-plans#the-run-dialog). The run goes under the run plan named after the test suite and the agent, for example `Refunds checkout-prod`, so every run of the same test suite against the same agent joins one history on the Results tab.
+
+When scenarios can't each create their own [test data](/agent-testing/best-practices/test-data) and share records, set **Max parallel runs** to 1 so they run one at a time. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs).
 
 ## Move scenarios between test suites
 
@@ -72198,7 +72227,7 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 
 **Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span and its events, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
 
-**Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations and annotations. A public share link shows captured content only.
+**Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging (where the judge reads as an Admin would) and grading. See [Privacy for the judge and evaluators](/agent-testing/linking-your-traces#privacy-for-the-judge-and-evaluators). A public share link shows captured content only.
 
 **Dropped** and both redactions apply to new traces only. A trace stored before the rule keeps its content. **Restricted** applies to stored traces too, because it is checked at read time.
 
@@ -72274,6 +72303,7 @@ Anyone with `project:view` can open the page for a project. A rule is listed onl
 ## Boundaries
 
 - The policy governs traces. Content already copied elsewhere, for example into a dataset row or an exported file, is not covered.
+- The conversation stored on a scenario run, shown in the run's detail, is not covered by the policy.
 - On a self-hosted deployment, `LANGWATCH_DATA_PRIVACY_ENFORCEMENT=off` turns off ingestion-time dropping. If the drop fails for a span, LangWatch stores the span intact; read-time restrictions still apply to it.
 
 **Also check:** [Data Retention](/platform/data-retention) for how long traces are kept, and [Access Control (RBAC)](/platform/rbac) for the roles named in the audience.
