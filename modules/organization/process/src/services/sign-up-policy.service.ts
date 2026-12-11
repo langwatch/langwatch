@@ -1,7 +1,7 @@
 /**
  * Who may create an account here, and who may found an organization, from the sign-up settings,
- * `ADMIN_EMAILS` and the banned domains (ADR-218). Specs: specs/auth/sign-up-restriction.feature,
- * sign-up-disposable-email.feature and sign-up-banned-domains.feature
+ * `ADMIN_EMAILS`, the banned domains (ADR-218) and one account per inbox (ADR-221). Specs:
+ * specs/auth/sign-up-{restriction,disposable-email,banned-domains,one-account-per-inbox}.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
@@ -16,6 +16,8 @@ import type { BannedEmailDomainRepository } from "../repositories/banned-email-d
 import type { SignUpPolicyRepository } from "../repositories/sign-up-policy.repository.ts";
 import { bannedDomainCandidates } from "../rules/banned-email-domain.rules.ts";
 import { isDisposableEmailDomain } from "../rules/disposable-email.rules.ts";
+import type { SignUpScreeningFacts } from "../rules/sign-up-screening.rules.ts";
+import type { PlusAddressPolicyService } from "./plus-address-policy.service.ts";
 
 export interface SignUpPolicySettings {
   mode: SignUpMode;
@@ -32,10 +34,17 @@ interface SignUpPolicyDependencies {
   repository: SignUpPolicyRepository;
   /** The domains platform operators banned (ADR-218), read once per sign-up. */
   bannedDomains: Pick<BannedEmailDomainRepository, "findAnyOf">;
+  /** One account per inbox (ADR-221), asked before every other branch. */
+  plusAddresses: Pick<PlusAddressPolicyService, "check">;
   /** Whether an account holds the platform-operator grant: `ops:manage` on the platform. */
   authorization: Pick<AuthzApi, "can">;
   /** The addresses the caller has proven, read only on an invite-only installation. */
   findProvenAddresses(input: { userId: string }): Promise<readonly string[]>;
+}
+
+/** A ban the store confirmed reads "banned" (ADR-228); a failed read fell back to the floor. */
+function throwawayReasonOf(ban: { banned: boolean }): "banned_domain" | "disposable_email" {
+  return ban.banned && !("failure" in ban) ? "banned_domain" : "disposable_email";
 }
 
 function domainOf(email: string): string {
@@ -56,6 +65,29 @@ export class SignUpPolicyService {
 
   /** Whether `email` may create a new account here; `hasAnyAccount` comes from the caller. */
   async checkSignUp({
+    email,
+    hasAnyAccount,
+  }: {
+    email: string;
+    hasAnyAccount: boolean;
+  }): Promise<SignUpVerdict> {
+    // First, before the open-mode answer; an exact `ADMIN_EMAILS` address passes it (ADR-221).
+    const ruled = await this.dependencies.plusAddresses.check({
+      email: email.trim().toLowerCase(),
+    });
+    if (ruled.allowed) return this.checkSettings({ email, hasAnyAccount });
+    // The settings answer first, so a taken and a free inbox get one refusal (ADR-117).
+    const settled = await this.checkSettings({ email, hasAnyAccount });
+    if (!settled.allowed) return settled;
+    return {
+      allowed: false,
+      reason: "inbox_taken",
+      holderEmail: ruled.holderEmail,
+      holderUserId: ruled.holderUserId,
+    };
+  }
+
+  private async checkSettings({
     email,
     hasAnyAccount,
   }: {
@@ -93,7 +125,7 @@ export class SignUpPolicyService {
     }
     if ("failure" in ban && !floor) throw ban.failure;
     if (disposable) {
-      return { allowed: false, reason: "disposable_email" };
+      return { allowed: false, reason: throwawayReasonOf(ban) };
     }
     if (!inviteOnly) {
       return { allowed: true, via: "open" };
@@ -103,6 +135,27 @@ export class SignUpPolicyService {
       return { allowed: true, via: "first_account" };
     }
     return { allowed: false, reason: "invite_only" };
+  }
+
+  /**
+   * The facts a sign-up screening decides over (ADR-223): the let-in list, the throwaway and
+   * banned-domain rules {@link checkSignUp} applies, and a pending invitation. A failed read
+   * throws.
+   */
+  async readScreeningFacts({ email }: { email: string }): Promise<SignUpScreeningFacts> {
+    const { allowedDomains, refuseDisposableEmails } = this.dependencies.settings;
+    const address = email.trim().toLowerCase();
+    const domain = domainOf(address);
+    const ownDomain = allowedDomains.includes(domain);
+    const ban = ownDomain ? { banned: false } : await this.readBan({ domain });
+    if ("failure" in ban) throw ban.failure;
+    const invited = await this.dependencies.repository.findPendingInviteCodes({ email: address });
+    return {
+      letIn: this.adminEmails.includes(address),
+      throwaway: refuseDisposableEmails && !ownDomain && isDisposableEmailDomain({ domain }),
+      banned: ban.banned,
+      invited: invited.length > 0,
+    };
   }
 
   /** Whether an operator banned the domain or a parent; a failed read counts as banned, kept. */

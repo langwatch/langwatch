@@ -10,7 +10,6 @@ import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
-import { DatasetApi } from "@langwatch/dataset-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -138,6 +137,7 @@ import {
   type ScenarioLogContext,
   type TakenPendingNavigate,
   isVoiceTunnelEnabled,
+  ScenarioBatchStoppedError,
   scenarioConfig,
   type ScenarioServerConfig,
 } from "@langwatch/scenario-contract";
@@ -156,6 +156,7 @@ import {
   buildScenarioLifecyclePipeline,
   type ScenarioLifecyclePipeline,
 } from "../eventing/scenario-lifecycle.pipeline.ts";
+import type { ScenarioTraceErasurePipeline } from "../eventing/scenario-trace-erasure.pipeline.ts";
 import {
   SimulationProcessingRuntimeAdapter,
   type SimulationPipelineSetup,
@@ -176,6 +177,7 @@ import { VoiceMediaDoorService } from "../features/voice/services/voice-media-do
 import { VoiceNonceRegistryService } from "../features/voice/services/voice-nonce-registry.service.ts";
 import { VoicePublicUrlService } from "../features/voice/services/voice-public-url.service.ts";
 import { VoiceSessionService } from "../features/voice/services/voice-session.service.ts";
+import type { ScenarioBatchStopRepository } from "../repositories/scenario-batch-stop.repository.ts";
 import type { ScenarioRepositories } from "../repositories/scenario.repositories.ts";
 import { isCountedScenarioSet } from "../rules/scenario-set-cap.rules.ts";
 import { AgentTestService } from "../services/agent-test.service.ts";
@@ -194,6 +196,7 @@ import { ScenarioPlatformLinkService } from "../services/scenario-platform-link.
 import { ScenarioRunAttachmentsService } from "../services/scenario-run-attachments.service.ts";
 import { ScenarioRunLaunchService } from "../services/scenario-run-launch.service.ts";
 import { ScenarioTabRegistryService } from "../services/scenario-tab-registry.service.ts";
+import { ScenarioTraceErasureService } from "../services/scenario-trace-erasure.service.ts";
 import { ScenarioService } from "../services/scenario.service.ts";
 
 const lifecycleLogger = createLogger("langwatch:scenario:lifecycle");
@@ -205,6 +208,8 @@ const SCENARIO_TEST_SUITE_KSUID_RESOURCE = "suite";
 
 /** What the process composes this feature's application from. */
 interface ScenarioAppDependencies {
+  /** Scenario's part of a GDPR erasure (ADR-217): its own pipeline and subscriber. */
+  traceErasure: ScenarioTraceErasureService;
   agentTesting: AgentTestService;
   /** One HTTP agent call from its editor, run by the workflow engine and traced. */
   httpAgentTesting: HttpAgentTestService;
@@ -242,6 +247,8 @@ interface ScenarioAppDependencies {
   runViews: SimulationRunViewService;
   /** "Talk to it": browser voice sessions and their recordings. */
   voiceSessions: VoiceSessionService;
+  /** The batches a stop reached, written first and read before each run is queued. */
+  batchStops: ScenarioBatchStopRepository;
   /** The worker's media door: hands a Twilio upgrade to the child that owns the call. */
   voiceMedia: VoiceMediaDoorService;
 }
@@ -268,8 +275,6 @@ const scenarioAppDependencyTokens = {
   prompts: PromptApi,
   secrets: SecretApi,
   workflows: WorkflowApi,
-  /** A connector agent's fixture rows, read before its child starts (ADR-194). */
-  datasets: DatasetApi,
   /** Which testing interface a project reads, for the links this module hands out. */
   featureFlags: FeatureFlagApi,
   /** The voice doors' conditional permission probe (#8021). */
@@ -377,6 +382,7 @@ export class ScenarioModule implements ScenarioApi {
     });
 
     return new ScenarioModule({
+      traceErasure: ScenarioTraceErasureService.create({ rows: repositories.simulations }),
       agentTesting: AgentTestService.create({
         agents: peers.agents,
         projects: peers.projects,
@@ -405,6 +411,7 @@ export class ScenarioModule implements ScenarioApi {
       projects: peers.projects,
       scenarios,
       simulations,
+      batchStops: repositories.batchStops,
       prefetcher: ScenarioExecutionPrefetcherService.create({
         runSecretSeal,
         config: prefetchConfig,
@@ -427,7 +434,6 @@ export class ScenarioModule implements ScenarioApi {
         connectorTargets: ScenarioConnectorTargetService.create({
           agents: peers.agents,
           secrets: peers.secrets,
-          datasets: peers.datasets,
           featureFlags: peers.featureFlags,
           projects: peers.projects,
         }),
@@ -525,6 +531,7 @@ export class ScenarioModule implements ScenarioApi {
           runSecretSeal,
           cancellations,
           cancellationSubscriptions: cancellations,
+          batchStops: repositories.batchStops,
           config: setup.config,
           host: childHost,
           judgePreviewAvailability,
@@ -841,6 +848,15 @@ export class ScenarioModule implements ScenarioApi {
       });
   }
 
+  /** scenario_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): ScenarioTraceErasurePipeline {
+    return this.#dependencies.traceErasure.pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<ScenarioTraceErasurePipeline>): void {
+    this.#dependencies.traceErasure.connect(commands);
+  }
+
   /** The scenario lifecycle pipeline this module registers, built once by {@link create}. */
   lifecyclePipeline(): ScenarioLifecyclePipeline {
     return this.#lifecycle;
@@ -853,6 +869,7 @@ export class ScenarioModule implements ScenarioApi {
 
   /** simulation_processing, built per role: the execution pool exists only where it drains. */
   simulationPipeline(setup: SimulationPipelineSetup): SimulationProcessingPipelineDefinition {
+    this.#dependencies.traceErasure.bindRunEvents(setup.eventStore);
     return this.#simulationProcessing.buildPipeline(setup);
   }
 
@@ -993,6 +1010,10 @@ export class ScenarioModule implements ScenarioApi {
    * metadata, which is the only channel that carries them into execution.
    */
   async queueSimulationRun(input: QueueSimulationRunInput): Promise<void> {
+    const batch = { projectId: input.projectId, batchRunId: input.batchRunId };
+    if (await this.#dependencies.batchStops.isStopped(batch)) {
+      throw new ScenarioBatchStoppedError(input);
+    }
     const target = await this.#dependencies.connectedTargets.resolve({
       projectId: input.projectId,
       target: input.target,
@@ -1053,6 +1074,17 @@ export class ScenarioModule implements ScenarioApi {
       ...(input.evaluators ? { evaluators: input.evaluators } : {}),
       occurredAt: nowInstant().epochMilliseconds,
     });
+
+    // A stop landing while this run was queued may have read the batch before the run showed.
+    if (await this.#dependencies.batchStops.isStopped(batch)) {
+      await this.cancelJob({
+        projectId: input.projectId,
+        scenarioSetId: input.setId,
+        batchRunId: input.batchRunId,
+        scenarioRunId: input.scenarioRunId,
+        scenarioId: input.scenarioId,
+      });
+    }
   }
 
   computeRunMetrics(input: ComputeRunMetricsCommandData): Promise<void> {
@@ -1064,10 +1096,17 @@ export class ScenarioModule implements ScenarioApi {
     return this.#dependencies.scenarios.cancelJob(input);
   }
 
-  /** Cancels every job in one batch run. */
-  cancelBatchRun(
+  /**
+   * Cancels every job in one batch run. The stop is recorded first, so a run queued after it is
+   * refused even before the run folds show it.
+   */
+  async cancelBatchRun(
     input: CancelScenarioBatchInput,
   ): Promise<{ cancelledCount: number; skippedCount: number }> {
+    await this.#dependencies.batchStops.markStopped({
+      projectId: input.projectId,
+      batchRunId: input.batchRunId,
+    });
     return this.#dependencies.scenarios.cancelBatchRun(input);
   }
 

@@ -1,27 +1,43 @@
 import {
+  agentInputSchemaOf,
   findLinkedWorkflowIds,
+  inputSchemaParameters,
   type Agent,
+  type AgentInputSchema,
   type AgentType,
   type AgentWithFields,
   type ConnectedAgentConfig,
+  type ConnectedParameterDefinition,
   type WorkflowAgentConfig,
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
 import {
   MAX_SCENARIO_PARAMETER_DEFINITIONS,
   scenarioParameterDefinitionSchema,
-  type ScenarioParameterDefinition,
 } from "@langwatch/scenario-contract";
 
+type StoredAgent = { type?: AgentType | null; config: unknown };
+
 /**
- * The run parameters an agent declares: a connected agent's from its code, as stored, an
- * authored agent's from `runParameters` in its config, read per entry: one this version cannot
- * read, a repeated name or a secret is dropped without hiding the rest. Voice declares none.
+ * Every input an agent declares, as one schema (ADR-226). A connected agent's registered
+ * `inputSchema` is stored, not yet read here.
+ * @see modules/agent/specs/agent-input-schema.feature
  */
-export function declaredAgentParameters(agent: {
-  type?: AgentType | null;
-  config: unknown;
-}): ScenarioParameterDefinition[] {
+export function readAgentInputSchema(agent: StoredAgent): AgentInputSchema {
+  return agentInputSchemaOf({ parameters: storedAgentParameters(agent) });
+}
+
+/** The run parameters an agent declares, read through its input schema. */
+export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
+  return inputSchemaParameters(readAgentInputSchema(agent));
+}
+
+/**
+ * The run parameters as stored: a connected agent's from its code, as stored, an authored agent's
+ * from `runParameters` in its config, read per entry: one this version cannot read, a repeated
+ * name or a secret is dropped. An object or list default is kept. Voice declares none.
+ */
+function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
   if (agent.type === "voice" || !isRecord(agent.config)) return [];
   if (agent.type === "connected") {
     const { parameters } = agent.config as Partial<ConnectedAgentConfig>;
@@ -30,7 +46,7 @@ export function declaredAgentParameters(agent: {
   const declared = agent.config.runParameters;
   if (!Array.isArray(declared)) return [];
   const names = new Set<string>();
-  const readable = declared.flatMap((entry: unknown) => {
+  const readable = declared.flatMap((entry: unknown): ConnectedParameterDefinition[] => {
     const parsed = scenarioParameterDefinitionSchema.safeParse(entry);
     if (!parsed.success || parsed.data.secret === true || names.has(parsed.data.name)) return [];
     names.add(parsed.data.name);

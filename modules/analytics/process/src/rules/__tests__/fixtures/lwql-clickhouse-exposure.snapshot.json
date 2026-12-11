@@ -90,7 +90,13 @@
     "UpdatedAt <- UpdatedAt",
     "ArchivedAt <- ArchivedAt",
     "CapturedInputs <- Inputs [input]",
-    "EvaluatorVersion <- EvaluatorVersion"
+    "EvaluatorVersion <- EvaluatorVersion",
+    "Origin <- Origin",
+    "Engine <- Engine",
+    "JudgedOn <- JudgedOn",
+    "Reason <- Reason [output]",
+    "ConversationId <- ConversationId",
+    "CostUsd <- CostUsd [cost:view]"
   ],
   "simulations <- simulation_runs": [
     "TenantId <- TenantId",
@@ -405,7 +411,8 @@
     "AccountUsageWindow <- AccountUsageWindow",
     "AccountUsageResetsAt <- AccountUsageResetsAt",
     "AccountUsageReadAt <- AccountUsageReadAt",
-    "AccountLimitedUntil <- AccountLimitedUntil"
+    "AccountLimitedUntil <- AccountLimitedUntil",
+    "Attributes <- Attributes, TimeUnixMs + Attributes,TimeUnixMs"
   ],
   "coding_tool_results <- stored_spans": [
     "TenantId <- TenantId",

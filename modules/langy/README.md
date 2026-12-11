@@ -11,7 +11,7 @@ Langy, the in-product assistant: conversations, turns, messages, credentials and
 | Classification | core (`modules/catalogue.json`)                                                                |
 | Subjects       | conversation, credential, langy, message, relay, turn                                          |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)    |
-| Api token      | `LangyApi` = `moduleApi<LangyApi>()("langy")`, `contract/src/langy.api.ts:575` (87 operations) |
+| Api token      | `LangyApi` = `moduleApi<LangyApi>()("langy")`, `contract/src/langy.api.ts:577` (87 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                     |
 
 ## What langy owns
@@ -21,7 +21,7 @@ Langy, the in-product assistant: conversations, turns, messages, credentials and
 | ClickHouse table (writes) | `langy_analytics_events`                                                                                                                                                                                                                                                                                                                     | `process/src/repositories/clickhouse/clickhouse.langy-analytics-event.repository.ts:158` |
 | Stores required           | redis                                                                                                                                                                                                                                                                                                                                        | `process/src/channels/http/http.langy.channels.ts:16`                                    |
 | Stores required           | prisma, redis, clickhouse, rateLimiter                                                                                                                                                                                                                                                                                                       | `process/src/repositories/live/live.langy.repositories.ts:16`                            |
-| Secrets                   | LANGY_INTERNAL_SECRET                                                                                                                                                                                                                                                                                                                        | `process/src/app/langy.app.ts:312`                                                       |
+| Secrets                   | LANGY_INTERNAL_SECRET                                                                                                                                                                                                                                                                                                                        | `process/src/app/langy.app.ts:318`                                                       |
 | Config                    | `agentUrl` (LANGY_AGENT_URL), `workerCallbackUrl` (LANGY_WORKER_CALLBACK_URL), `workerGatewayUrl` (LANGY_WORKER_GATEWAY_URL), `mirrorProjectId` (LANGY_MIRROR_PROJECT_ID), `gatewayInternalUrl` (LW_GATEWAY_INTERNAL_URL), `gatewayPublicUrl` (LW_GATEWAY_PUBLIC_URL), `gatewayLegacyUrl` (LW_GATEWAY_BASE_URL), `publicBaseUrl` (BASE_HOST) | `contract/src/langy.config.ts:18`                                                        |
 
 Anything else langy needs belongs to another module and is reached through its `*Api`.
@@ -43,6 +43,7 @@ Anything else langy needs belongs to another module and is reached through its `
 | `monitors`       | `MonitorApi`          | [monitor](../monitor/README.md)               |
 | `notifications`  | `NotificationService` | [notification](../notification/README.md)     |
 | `onboarding`     | `OnboardingApi`       | [onboarding](../onboarding/README.md)         |
+| `organizations`  | `OrganizationApi`     | [organization](../organization/README.md)     |
 | `plans`          | `EntitlementApi`      | [entitlement](../entitlement/README.md)       |
 | `presence`       | `PresenceApi`         | [presence](../presence/README.md)             |
 | `projects`       | `ProjectApi`          | [project](../project/README.md)               |

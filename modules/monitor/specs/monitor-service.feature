@@ -38,6 +38,21 @@ Feature: Monitor service boundary
     And a mapping that is not an object of fields is refused as a validation error naming mappings
 
   @unit
+  Scenario: A REST monitor mapping the evaluation runtime cannot read is refused
+    Given a REST create or update body mapping "input" to { "key": "input", "source": "trace" }
+    When the door validates the body
+    Then it is refused as a validation error naming mappings, mapping and input
+    And the message lists the trace and thread sources a mapping may use
+    And an expansion the runtime does not know is refused the same way
+    And no monitor is written, so no run can fail on the mapping and pause the monitor
+
+  @unit
+  Scenario: A REST monitor mapping in the runtime's shape is accepted
+    Given a REST create body mapping "input" to { "source": "input" } and "conversation" to { "source": "traces", "type": "thread" }
+    When the door validates the body
+    Then the monitor is created with those mappings
+
+  @unit
   Scenario: Runtime reads are project scoped
     Given monitors in two projects
     When a project reads enabled ON_MESSAGE monitors

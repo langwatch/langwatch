@@ -15,6 +15,8 @@ function docsUrl(path: string): string {
 
 interface RemediationEntry {
   readonly tips?: readonly string[];
+  /** Tips for a retryable cause where the code has a lasting one too; `tips` holds the lasting. */
+  readonly tipsWhenRetryable?: readonly string[];
   /** Leading-slashed Mintlify path, e.g. "/platform/data-retention". */
   readonly docsPath?: string;
 }
@@ -86,11 +88,26 @@ const registry = {
       "Sign with a passkey registered to your own account and unlock it with a fingerprint, face or PIN; a fresh request gets a fresh challenge",
     ],
   },
+  email_confirmation_required: {
+    tips: [
+      "Open the confirmation link sent to your email address, or send a new one from Settings > Security (/settings/security), then retry",
+      "Reading stays open; models, evaluators, keys and outbound URLs wait for a confirmed address",
+    ],
+  },
   identity_password_reset_required: {
     tips: [
       "This password may no longer be used; request a reset link from the forgot-password screen and choose a new password",
       "Signing in through single sign-on, a social provider or a passkey is not affected",
     ],
+  },
+  auth_human_check_failed: {
+    tips: [
+      "If this page was open a long while, reload it so the check starts again",
+      "If the check never finishes, let your browser load challenges.cloudflare.com or try another browser",
+    ],
+  },
+  auth_human_check_unavailable: {
+    tips: ["Wait a minute, then press the button again"],
   },
   auth_sign_up_challenge_failed: {
     tips: [
@@ -378,9 +395,18 @@ const registry = {
     ],
   },
   lwql_unavailable: {
+    // Split by `retryable`: lasting (not set up, a key map conflict or unreadable
+    // mode) gets the setup step and no retry wording; passing (a key map filling
+    // in, a server not answering) gets the retry. Each tip is one sentence of the
+    // presentation description, so the app does not show it twice.
     tips: [
-      "The LangWatchQL analytics SQL API is not provisioned on this deployment; retrying will not help",
-      "Contact support to have it enabled for this workspace",
+      "Analytics SQL isn't set up on the server that holds this workspace's data, or its set-up needs a fix only an administrator can make",
+      "Ask your workspace administrator to check how analytics SQL is set up, or contact LangWatch support",
+    ],
+    tipsWhenRetryable: [
+      "This usually clears within a few minutes, so try again shortly",
+      "If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering",
+      "If it keeps happening, ask your workspace administrator or contact support",
     ],
   },
   lwql_provisioning_incomplete: {
@@ -523,6 +549,19 @@ const registry = {
   },
 
   // ---- management API (organization, members, roles, role bindings) ----
+  pii_model_plan_required: {
+    tips: [
+      "The PII evaluator and guardrail run on the LangWatch PII model, billed per character on a paid plan",
+      "Upgrade the organization's plan, or on a self-hosted deployment add an Enterprise licence",
+    ],
+    docsPath: "/pricing",
+  },
+  pii_text_too_long: {
+    tips: [
+      "PII detection takes at most 1,000,000 characters per text",
+      "Split the text into shorter parts and check each one",
+    ],
+  },
   enterprise_plan_required: {
     tips: [
       "This part of the API is available on the Enterprise plan; meta.feature names which capability was refused",
@@ -655,6 +694,13 @@ const registry = {
       "Open the agent, fix what the message names, save it and test again",
     ],
     docsPath: "/agent-testing/connect-your-agent",
+  },
+  scenario_parameter_values_too_large: {
+    tips: [
+      "Every value a run reads counts toward the cap, a scenario's defaults as well as the values supplied for the run",
+      "Keep object and list values to what the agent needs, and let setup create the rest",
+    ],
+    docsPath: "/agent-testing/run-parameters",
   },
   scenario_parameter_option_invalid: {
     tips: [
@@ -1022,10 +1068,11 @@ const registry = {
 
   provider_endpoint_refused: {
     tips: [
-      "meta.refusal names the part of the outbound policy that refused the base URL; nothing was sent to it",
-      "private_address and on_premise_domain are lifted on a self-hosted instance by naming the exact host in ALLOWED_PROXY_HOSTS",
-      "cloud_internal_domain (amazonaws.com, .internal) is never lifted; point a DNS name of your own at the endpoint instead",
-      "metadata_endpoint is never lifted, whatever name points at it; use the address the provider serves",
+      "The outbound policy refused the base URL, so nothing was sent to it; a policy refusal reads the same whatever the reason, and the reason is in the server log",
+      "A base URL that is not a full http or https address is named as such (meta.refusal is invalid_url); correct the address",
+      "On a self-hosted instance, a private or .local host is lifted by naming the exact host in ALLOWED_PROXY_HOSTS",
+      "A cloud provider internal domain (amazonaws.com, .internal) is never lifted; point a DNS name of your own at the endpoint instead",
+      "A cloud metadata endpoint is never lifted, whatever name points at it; use the address the provider serves",
     ],
     docsPath: "/self-hosting/configuration/environment-variables",
   },
@@ -1037,6 +1084,20 @@ const registry = {
       "Saving the provider with enabled false stores it without credentials; switch it on once they are added",
     ],
     docsPath: "/platform/model-providers",
+  },
+
+  model_call_incomplete: {
+    tips: [
+      "usage.cost_usd in the answer is what the call was charged",
+      "The status is 422 so clients do not retry it on their own; a retry is charged again",
+    ],
+  },
+
+  pii_price_not_accepted: {
+    tips: [
+      "An organization admin accepts the PII Redaction 1 price in Settings, then Data privacy",
+      "Nothing was charged; send the same call again once the price is accepted",
+    ],
   },
 
   model_provider_unavailable: {
@@ -1497,6 +1558,29 @@ const registry = {
   staff_function_not_found: {
     tips: ["Check the id against the organization's projects"],
   },
+  staff_observability_not_configured: {
+    tips: ["Set PROMETHEUS_QUERY_ENDPOINT on the api"],
+  },
+  staff_observability_store_unavailable: {
+    tips: ["Ask for a shorter window or a longer step, or try again in a moment"],
+  },
+  staff_trace_busy: {
+    tips: ["Wait for the running query to answer, then call the function again"],
+  },
+  staff_trace_too_large: {
+    tips: [
+      'Search inside the trace with a narrower query, such as { trace:id = "..." && status = error }',
+    ],
+  },
+  staff_trace_query_refused: {
+    tips: ["Change the part of the query the error names and call the function again"],
+  },
+  staff_traces_not_configured: {
+    tips: ["Set TEMPO_QUERY_ENDPOINT on the api to the trace store's query address"],
+  },
+  staff_trace_store_unavailable: {
+    tips: ["Ask for a shorter window or fewer spans, or try again in a moment"],
+  },
   staff_write_not_allowed: {
     tips: ["Ask a member of the organization to make this change"],
   },
@@ -1568,6 +1652,12 @@ const registry = {
   account_suspension_user_not_found: {
     tips: ["Copy the user id from Ops: users"],
   },
+  account_under_review: {
+    tips: [
+      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
+      "Models, API keys, provider credentials and outbound URLs unlock once the account is accepted",
+    ],
+  },
   banned_email_domain_invalid: {
     tips: ["Enter only the domain, such as spam-domain.example"],
   },
@@ -1589,6 +1679,51 @@ const registry = {
   },
   staff_ban_domain_mismatch: {
     tips: ["Request a new approval naming these domains"],
+  },
+  staff_feature_flag_mismatch: {
+    tips: ["Request a new approval naming this flag, value and these organizations"],
+  },
+  staff_feature_flag_organization_unknown: {
+    tips: [
+      "Check the organization ids with the orgs.find ops function",
+      "Request a new approval without the unknown organizations; a signed rule cannot change",
+    ],
+  },
+  staff_feature_flag_rules_full: {
+    tips: [
+      "Clean up the flag's rules on Ops: feature flags, then request a new approval",
+      "Or request a new approval naming fewer organizations; a signed rule cannot change",
+    ],
+  },
+  staff_feature_flag_unknown: {
+    tips: ["Check the flag key against Ops: feature flags"],
+  },
+  staff_plus_domain_mismatch: {
+    tips: ["Request a new approval naming this change and these domains"],
+  },
+  plus_address_domain_invalid: {
+    tips: ["Enter only the domain, such as your-domain.example"],
+  },
+  plus_address_domain_mail_provider: {
+    tips: ["Consumer mail providers such as gmail.com cannot be listed"],
+  },
+  plus_address_domain_bare_suffix: {
+    tips: ["Enter a registrable domain below the suffix, such as your-domain.example"],
+  },
+  plus_address_domain_duplicate: {
+    tips: ["The domain and its subdomains are already listed"],
+  },
+  plus_address_domain_not_found: {
+    tips: ["Reload Ops: banned email domains to see the current list"],
+  },
+  plus_address_domain_decision_used: {
+    tips: ["Make the change again and sign it with your passkey"],
+  },
+  plus_address_domain_decision_expired: {
+    tips: ["Make the change again and sign it within five minutes"],
+  },
+  auth_sign_up_inbox_taken: {
+    tips: ["Sign in with the address you first used, or use another inbox"],
   },
   staff_lease_account_domain_in_use: {
     tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
@@ -1650,17 +1785,21 @@ export const REMEDIATION_DOC_PATHS: readonly string[] = Object.values(
   .filter((p): p is string => p !== undefined);
 
 /**
- * The remediation fields for a handled-error code, ready to spread into a
- * HandledError constructor's options: `{ tips, docsUrl }`, omitting either
- * when the registry has none.
+ * The remediation fields for a handled-error code, ready to spread into a HandledError
+ * constructor's options: `{ tips, docsUrl }`, omitting either when the registry has none.
+ * `retryable` picks `tipsWhenRetryable` where the code registers them.
  */
-export function remediation(code: RemediationCode): {
+export function remediation(
+  code: RemediationCode,
+  { retryable = false }: { retryable?: boolean } = {},
+): {
   tips?: readonly string[];
   docsUrl?: string;
 } {
   const entry = registry[code] as RemediationEntry;
+  const tips = (retryable ? entry.tipsWhenRetryable : undefined) ?? entry.tips;
   return {
-    ...(entry.tips ? { tips: entry.tips } : {}),
+    ...(tips ? { tips } : {}),
     ...(entry.docsPath ? { docsUrl: docsUrl(entry.docsPath) } : {}),
   };
 }

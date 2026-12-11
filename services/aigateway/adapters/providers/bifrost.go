@@ -79,6 +79,9 @@ type BifrostRouter struct {
 	// connected self-hosted install (no overall timeout, same reason as the
 	// codex client: a streamed completion runs for minutes).
 	langWatchClient *http.Client
+	// typeSafeClient carries POST /v1/systemone to TypeSafe. See
+	// typesafe_systemone.go.
+	typeSafeClient *http.Client
 	// realtimeClient makes the one bounded REST call a voice session mint
 	// needs. Its own client because the mint must not follow redirects and
 	// re-checks every dialed address against the endpoint policy: it carries
@@ -95,6 +98,12 @@ type BifrostRouter struct {
 	openAIBaseURL string
 	// ambientAWS is BifrostOptions.AllowAmbientBedrockCredentials.
 	ambientAWS bool
+	// privateProxy tunnels calls pinned to a private endpoint (ADR-203);
+	// see private_endpoint_bifrost.go. Shared with the account.
+	privateProxy *privateEndpointProxy
+	// privateClients are the per-binding HTTP clients model discovery uses
+	// for a bound base URL.
+	privateClients *privateEndpointClients
 }
 
 // BifrostOptions configures the bifrost router.
@@ -122,6 +131,9 @@ type BifrostOptions struct {
 	// lookup replaces the system resolver for the endpoint check and the
 	// egress proxy alike (tests only).
 	lookup ssrf.Lookup
+	// privateEndpointSeam is a test-only override for private endpoint
+	// bindings (loopback addresses, an extra CA). Zero in production.
+	privateEndpointSeam privateEndpointSeam
 }
 
 // egressProxyDialTimeout bounds one provider connection through the proxy.
@@ -146,12 +158,16 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 	if err != nil {
 		return nil, fmt.Errorf("egress proxy: %w", err)
 	}
+	endpointPolicy.allowLoopbackPrivateEndpoints = opts.privateEndpointSeam.allowLoopback
+	privateProxy := newPrivateEndpointProxy(compatEndpoints, opts.Logger, opts.privateEndpointSeam.allowLoopback)
 	bf, err := bifrost.Init(ctx, bfschemas.BifrostConfig{
 		Account: &account{
-			anthropicCompat: compatEndpoints,
-			openAIBaseURL:   opts.OpenAIBackendURL,
-			logger:          opts.Logger,
-			egressProxy:     egressProxy,
+			anthropicCompat:          compatEndpoints,
+			openAIBaseURL:            opts.OpenAIBackendURL,
+			logger:                   opts.Logger,
+			egressProxy:              egressProxy,
+			privateProxy:             privateProxy,
+			privateEndpointCACertPEM: opts.privateEndpointSeam.caCertPEM,
 		},
 		InitialPoolSize: pool,
 		Logger:          &bifrostLogger{logger: opts.Logger},
@@ -191,11 +207,14 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		codexRefresher:  opts.CodexRefresher,
 		codexBackendURL: codexURL,
 		langWatchClient: newLangWatchClient(endpointPolicy),
+		typeSafeClient:  newTypeSafeClient(endpointPolicy),
 		realtimeClient:  newRealtimeClient(endpointPolicy),
 
 		elevenLabsClient: newElevenLabsAudioClient(endpointPolicy),
 		openAIBaseURL:    opts.OpenAIBackendURL,
 		ambientAWS:       opts.AllowAmbientBedrockCredentials,
+		privateProxy:     privateProxy,
+		privateClients:   newPrivateEndpointClients(opts.privateEndpointSeam),
 	}, nil
 }
 
@@ -215,6 +234,7 @@ func (r *BifrostRouter) Close() {
 	}
 	r.bf.Shutdown()
 	r.egressProxy.Close()
+	r.privateProxy.close()
 }
 
 func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred domain.Credential) error {
@@ -226,6 +246,10 @@ func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred do
 		code := domain.ErrBadRequest
 		if isRetryableEndpointResolutionError(err) {
 			code = domain.ErrProviderError
+		}
+		if refused := egress.RefusalReason(err); refused != "" && r.logger != nil {
+			r.logger.Warn("customer_endpoint_refused",
+				zap.String("provider", string(cred.ProviderID)), zap.String("reason", refused))
 		}
 		return herr.NewLight(ctx, code, herr.M{"reason": err.Error()})
 	}
@@ -256,6 +280,14 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	// model dispatch, no usage on the answer. It branches before the
 	// provider mapping because the route already named the vendor.
 	if req.Type == domain.RequestTypeRealtimeSession {
+		// The mint runs on a client shared by every tenant, so it cannot be
+		// pinned to one organization's private endpoint; refuse rather than
+		// resolve a bound name (ADR-203).
+		if ep, bound := boundEndpointForCredential(cred); bound {
+			return nil, herr.NewLight(ctx, domain.ErrBadRequest, herr.M{
+				"reason": "customer endpoint " + ep.Hostname + " is bound to a private endpoint, which realtime sessions cannot use yet",
+			})
+		}
 		return r.dispatchRealtimeSession(ctx, req, cred)
 	}
 
@@ -295,6 +327,12 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	// answer comes back as it came. See langwatch.go.
 	if cred.ProviderID == domain.ProviderLangWatch {
 		return r.dispatchLangWatch(ctx, langWatchDispatch{req: req, model: model, cred: cred})
+	}
+
+	// TypeSafe serves Jev's System One wire only, relayed directly: Bifrost
+	// has no provider for it. See typesafe_systemone.go.
+	if cred.ProviderID == domain.ProviderTypeSafe {
+		return r.dispatchTypeSafe(ctx, typeSafeDispatch{req: req, model: model, cred: cred})
 	}
 
 	// Codex streams upstream always (the backend is SSE-only); the
@@ -387,6 +425,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
 
+	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	resp, berr := r.bf.ChatCompletionRequest(bfCtx, bfReq)
 	if berr != nil {
 		// Raw-forward paths (/v1/messages, OpenAI-compat chat) ask Bifrost
@@ -510,6 +549,7 @@ func (r *BifrostRouter) dispatchResponses(
 	}
 	bfCtx := bfschemas.NewBifrostContext(rawForwardCtx(withCredential(ctx, cred)), time.Time{})
 
+	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	resp, berr := r.bf.ResponsesRequest(bfCtx, bfReq)
 	if berr != nil {
 		if answer, ok := r.responseFromBifrostError(berr, bfCtx, req.Type); ok {
@@ -561,6 +601,7 @@ func (r *BifrostRouter) dispatchEmbeddings(
 	}
 	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, cred), time.Time{})
 
+	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	resp, berr := r.bf.EmbeddingRequest(bfCtx, bfReq)
 	if berr != nil {
 		if answer, ok := r.responseFromBifrostError(berr, bfCtx, req.Type); ok {
@@ -730,6 +771,14 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		return r.dispatchLangWatchStream(ctx, langWatchDispatch{req: req, model: model, cred: cred})
 	}
 
+	// System One never streams, and a TypeSafe credential serves nothing else.
+	if cred.ProviderID == domain.ProviderTypeSafe || req.Type == domain.RequestTypeSystemOne {
+		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{
+			"message": "POST /v1/systemone does not stream, and a TypeSafe credential serves no other route",
+			"fault":   "customer",
+		})
+	}
+
 	provider := r.mapProviderForDispatch(cred)
 	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model, ambientAWS: r.ambientAWS}); err != nil {
 		return nil, err
@@ -782,6 +831,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
 
+	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	ch, berr := r.bf.ChatCompletionStreamRequest(bfCtx, bfReq)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
@@ -869,7 +919,7 @@ func (r *BifrostRouter) dispatchMessagesStream(
 	}
 	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, cred), time.Time{})
 
-	ch, berr := r.bf.PassthroughStream(bfCtx, provider, bfReq)
+	ch, berr := r.bf.PassthroughStream(bfCtx, r.pinnedProvider(cred, provider), bfReq)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
@@ -956,6 +1006,7 @@ func (r *BifrostRouter) dispatchResponsesStream(
 	}
 	bfCtx := bfschemas.NewBifrostContext(rawForwardCtx(withCredential(ctx, cred)), time.Time{})
 
+	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
@@ -979,7 +1030,7 @@ func (r *BifrostRouter) dispatchPassthrough(
 	bfReq := passthroughRequest(req, model)
 	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, cred), time.Time{})
 
-	resp, berr := r.bf.Passthrough(bfCtx, provider, bfReq)
+	resp, berr := r.bf.Passthrough(bfCtx, r.pinnedProvider(cred, provider), bfReq)
 	if berr != nil {
 		if answer, ok := r.responseFromBifrostError(berr, bfCtx, req.Type); ok {
 			return answer, nil
@@ -1023,7 +1074,7 @@ func (r *BifrostRouter) dispatchPassthroughStream(
 	bfReq := passthroughRequest(req, model)
 	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, cred), time.Time{})
 
-	ch, berr := r.bf.PassthroughStream(bfCtx, provider, bfReq)
+	ch, berr := r.bf.PassthroughStream(bfCtx, r.pinnedProvider(cred, provider), bfReq)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
@@ -1371,6 +1422,11 @@ type account struct {
 	// resolves the host again and always admits loopback; a proxy dial
 	// replaces it, so the egress policy is the only rule (allowlist included).
 	egressProxy *egress.ConnectProxy
+	// privateProxy is the CONNECT proxy providers pinned to a private
+	// endpoint dial through. See private_endpoint_bifrost.go.
+	privateProxy *privateEndpointProxy
+	// privateEndpointCACertPEM is a test-only extra CA for pinned providers.
+	privateEndpointCACertPEM string
 }
 
 func (a *account) GetConfiguredProviders() ([]bfschemas.ModelProvider, error) {
@@ -1382,7 +1438,15 @@ func (a *account) GetKeysForProvider(ctx context.Context, provider bfschemas.Mod
 	if cred.ID == "" {
 		return nil, fmt.Errorf("no credential on context for provider %s", provider)
 	}
-	key := credentialToBifrostKey(cred, provider, a.azureAPIVersionWarnLogger(cred))
+	keyProvider := provider
+	if isPrivateEndpointProvider(provider) {
+		// A pinned provider takes the key shape of the type it was derived
+		// onto (see privateEndpointBaseEndpoint).
+		if endpoint, ok := a.anthropicCompat.lookupPinned(string(provider)); ok {
+			keyProvider = endpoint.baseType
+		}
+	}
+	key := credentialToBifrostKey(cred, keyProvider, a.azureAPIVersionWarnLogger(cred))
 	return []bfschemas.Key{key}, nil
 }
 
@@ -1436,7 +1500,7 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 		Concurrency: standardProviderConcurrency,
 		BufferSize:  standardProviderBufferSize,
 	}
-	if isURLDerivedProvider(provider) {
+	if isURLDerivedProvider(provider) || isPrivateEndpointProvider(provider) {
 		endpoint, ok := a.anthropicCompat.lookup(string(provider))
 		if !ok {
 			return nil, fmt.Errorf("no endpoint registered for URL-derived provider %q", provider)
@@ -1445,6 +1509,9 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 		cfg.CustomProviderConfig = &bfschemas.CustomProviderConfig{
 			BaseProviderType: endpoint.baseType,
 			IsKeyLess:        endpoint.keyless,
+		}
+		if endpoint.chatOnly {
+			cfg.CustomProviderConfig.AllowedRequests = allRequestsExceptResponses()
 		}
 		// Every compat endpoint gets its own bifrost worker pool, unlike the
 		// OpenAI-compat path where all customer endpoints share the single
@@ -1470,7 +1537,20 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 		cfg.NetworkConfig.BaseURL = a.openAIBaseURL
 	}
 	cfg.ProxyConfig = a.egressProxyConfig()
-	if proxyURL := os.Getenv("LW_GATEWAY_OUTBOUND_PROXY"); proxyURL != "" {
+	if isPrivateEndpointProvider(provider) {
+		// Every connection of a pinned provider goes through the private
+		// endpoint proxy, which dials the binding's registered addresses
+		// only. The debug outbound proxy below must never replace it.
+		proxy, err := a.privateProxy.proxyConfig(string(provider))
+		if err != nil {
+			return nil, err
+		}
+		cfg.ProxyConfig = proxy
+		if a.privateEndpointCACertPEM != "" {
+			ca := envVar(a.privateEndpointCACertPEM)
+			cfg.NetworkConfig.CACertPEM = &ca
+		}
+	} else if proxyURL := os.Getenv("LW_GATEWAY_OUTBOUND_PROXY"); proxyURL != "" {
 		// Debug-only: route outbound provider traffic through an HTTP proxy
 		// (e.g. `http://localhost:8888` for mitmproxy). Lets operators
 		// capture the exact request Bifrost sends to provider APIs —
@@ -1833,6 +1913,13 @@ type anthropicCompatEndpoint struct {
 	// registry that holds these entries is shared by both; only the
 	// derivation and the prefix differ.
 	baseType bfschemas.ModelProvider
+	// pin is the private endpoint binding a "private-url-" provider dials
+	// (ADR-203). Nil for every other derived provider.
+	pin *domain.PrivateEndpoint
+	// chatOnly keeps an OpenAI-type provider derived from the vLLM one on
+	// vLLM's routes: Responses calls fall back to chat completions instead
+	// of reaching a /v1/responses route the endpoint may not serve.
+	chatOnly bool
 }
 
 // anthropicCompatMaxEndpoints bounds the endpoint registry. Every distinct
@@ -1898,6 +1985,15 @@ type anthropicCompatRegistry struct {
 	// once in NewBifrostRouter before any dispatch can run; called outside
 	// the registry lock.
 	onEvict func(key bfschemas.ModelProvider)
+	// draining keeps an evicted private endpoint's binding until Bifrost has
+	// drained its provider: a request still running there may open a new
+	// tunnel, and the proxy authorizes it by key. Counted per eviction.
+	draining map[string]*drainingPin
+}
+
+type drainingPin struct {
+	endpoint  anthropicCompatEndpoint
+	evictions int
 }
 
 type anthropicCompatEntry struct {
@@ -1907,9 +2003,10 @@ type anthropicCompatEntry struct {
 
 func newAnthropicCompatRegistry(capacity int) *anthropicCompatRegistry {
 	return &anthropicCompatRegistry{
-		cap:     capacity,
-		entries: make(map[string]*list.Element),
-		order:   list.New(),
+		cap:      capacity,
+		entries:  make(map[string]*list.Element),
+		order:    list.New(),
+		draining: make(map[string]*drainingPin),
 	}
 }
 
@@ -1939,6 +2036,14 @@ func (reg *anthropicCompatRegistry) registerEndpoint(endpoint anthropicCompatEnd
 		reg.order.Remove(back)
 		delete(reg.entries, entry.key)
 		evicted = append(evicted, entry.key)
+		if entry.endpoint.pin != nil && reg.onEvict != nil {
+			d := reg.draining[entry.key]
+			if d == nil {
+				d = &drainingPin{endpoint: entry.endpoint}
+				reg.draining[entry.key] = d
+			}
+			d.evictions++
+		}
 	}
 	onEvict := reg.onEvict
 	reg.mu.Unlock()
@@ -1958,10 +2063,42 @@ func (reg *anthropicCompatRegistry) registerEndpoint(endpoint anthropicCompatEnd
 // down" instead of routing them; leaving the provider alone costs nothing
 // because the next eviction of that key schedules the teardown again.
 func (reg *anthropicCompatRegistry) releaseEvicted(key bfschemas.ModelProvider, release func(bfschemas.ModelProvider)) {
+	defer reg.drained(string(key))
 	if _, live := reg.lookup(string(key)); live {
 		return
 	}
 	release(key)
+}
+
+// drained ends one eviction's hold on a private endpoint binding.
+func (reg *anthropicCompatRegistry) drained(key string) {
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if d := reg.draining[key]; d != nil {
+		if d.evictions--; d.evictions <= 0 {
+			delete(reg.draining, key)
+		}
+	}
+}
+
+// lookupPinned is lookup that also finds an evicted private endpoint whose
+// provider is still draining. Only the proxy and key selection use it; config
+// resolution must not, so no new provider is built for an evicted key. Both
+// sets are read under one lock: a key re-registered between two reads
+// could otherwise be missed in both.
+func (reg *anthropicCompatRegistry) lookupPinned(key string) (anthropicCompatEndpoint, bool) {
+	if reg == nil {
+		return anthropicCompatEndpoint{}, false
+	}
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if el, ok := reg.entries[key]; ok {
+		return el.Value.(anthropicCompatEntry).endpoint, true
+	}
+	if d := reg.draining[key]; d != nil {
+		return d.endpoint, true
+	}
+	return anthropicCompatEndpoint{}, false
 }
 
 // lookup resolves a derived provider key to its endpoint. Nil-safe so an

@@ -720,6 +720,37 @@ func TestMessagesTranslated_ThinkingBudget_BecomesPortableEffort(t *testing.T) {
 		"a 31999-token budget is medium effort against this model's output ceiling")
 }
 
+// Claude Code sends context_management on its own, and OpenAI refuses the whole
+// request over it: 400 "Unknown parameter: 'context_management'".
+//
+// @scenario "A custom endpoint never receives parameters only Anthropic understands"
+func TestMessagesTranslated_CustomEndpoint_DropsAnthropicOnlyParams(t *testing.T) {
+	body := `{"model":"claude-sonnet-4-5","max_tokens":1024,"top_k":40,"speed":"fast",` +
+		`"context_management":{"edits":[{"type":"clear_thinking_20251015","keep":"all"}]},` +
+		`"messages":[{"role":"user","content":"hello"}]}`
+	extraParams := func(provider bfschemas.ModelProvider) map[string]any {
+		bfCtx := bfschemas.NewBifrostContext(context.Background(), time.Time{})
+		bfReq, err := buildMessagesResponsesRequest(bfCtx, messagesRequest(body), provider, "some-model")
+		require.NoError(t, err)
+		require.NotNil(t, bfReq.Params)
+		return bfReq.Params.ExtraParams
+	}
+
+	custom := mapProvider(domain.Credential{
+		ID:         "cred-custom",
+		ProviderID: domain.ProviderCustom,
+		APIKey:     "sk-test",
+		Extra:      map[string]string{"base_url": "https://llm.acme.test/v1"},
+	})
+	sent := extraParams(custom)
+	assert.NotContains(t, sent, "context_management")
+	assert.NotContains(t, sent, "speed")
+	assert.Contains(t, sent, "top_k", "a parameter the endpoint may understand is kept")
+
+	assert.Contains(t, extraParams(bfschemas.Bedrock), "context_management",
+		"a provider that hosts Claude models still understands it")
+}
+
 // The non-streaming sibling of the streaming stop-reason promotion. A reply
 // carrying a tool call must say tool_use, or the client ends the turn and never
 // runs the tool.

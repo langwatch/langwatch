@@ -173,37 +173,23 @@ export class GatewayA2aTargetHeadersNeedReplacingError extends HandledError {
   }
 }
 
-/** Why the outbound address policy refused a target URL: the reasons `@langwatch/egress` gives. */
-export type GatewayA2aTargetDestinationRefusal =
-  | "metadata_endpoint"
-  | "cloud_internal_domain"
-  | "on_premise_domain"
-  | "private_address"
-  | "unresolvable_host"
-  | "invalid_url";
-
 const DESTINATION_FIELD_LABELS = {
   cardUrl: "Agent Card URL",
   upstreamUrl: "upstream URL",
 } as const;
 
-/** A target URL the gateway would refuse to dial: a metadata, private or unresolvable address. */
+/**
+ * A target URL the gateway would refuse to dial. Names the field, never why: a metadata, private
+ * or unresolvable address all read the same, and the reason is in the address policy's log.
+ */
 export class GatewayA2aTargetDestinationRefusedError extends HandledError {
   declare readonly code: "gateway_a2a_target_destination_refused";
 
-  constructor({
-    field,
-    refusal,
-    detail,
-  }: {
-    field: keyof typeof DESTINATION_FIELD_LABELS;
-    refusal: GatewayA2aTargetDestinationRefusal;
-    detail: string;
-  }) {
+  constructor({ field }: { field: keyof typeof DESTINATION_FIELD_LABELS }) {
     super(
       "gateway_a2a_target_destination_refused",
-      `The ${DESTINATION_FIELD_LABELS[field]} is not allowed: ${detail}`,
-      { httpStatus: 400, fault: "customer", meta: { field, refusal } },
+      `The ${DESTINATION_FIELD_LABELS[field]} is not allowed by this instance's outbound address policy`,
+      { httpStatus: 400, fault: "customer", meta: { field } },
     );
     this.name = "GatewayA2aTargetDestinationRefusedError";
   }

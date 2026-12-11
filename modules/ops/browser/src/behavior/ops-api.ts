@@ -6,12 +6,14 @@
 import { createModuleApi, type ContractApiMap, type OutputsFromMap } from "@langwatch/api/web";
 import type { ssoConnectionTrpc } from "@langwatch/enterprise-sso-contract";
 import type { identityLookupTrpc } from "@langwatch/identity-contract";
+import type { privateModelEndpointTrpc } from "@langwatch/model-provider-contract";
 import type {
   licenseRegistryTrpc,
   opsDashboardTrpc,
   opsEventLogTrpc,
   opsOperatorsTrpc,
   opsPlatformTrpc,
+  opsPlusAddressDomainsTrpc,
   opsProcessTrpc,
   opsQueueTrpc,
   opsUpgradeTrpc,
@@ -20,7 +22,9 @@ import type {
 } from "@langwatch/ops-contract";
 import type {
   organizationBannedEmailDomainsTrpc,
+  organizationPlusAddressDomainsTrpc,
   organizationSeatPeakTrpc,
+  organizationSignUpScreeningTrpc,
 } from "@langwatch/organization-contract";
 import type { promptTrpc } from "@langwatch/prompt-contract";
 import type { TimeInput } from "@langwatch/time";
@@ -48,6 +52,9 @@ export type BugReportListingRow = {
   agent: string | null;
   linkedProjectId: string | null;
   contactEmail: string | null;
+  /** "ok" or "suspicious"; null on reports filed before intake screening. */
+  screeningVerdict: string | null;
+  screeningReasons: string[];
 };
 
 /** One report opened in full, transcript included. */
@@ -80,8 +87,8 @@ type BorrowedProcedures = {
 
 /**
  * The whole `ops.*`, `selfHostedNotices.*`, `bugReports.*`, `prompts.*`, `ssoConnections.*`,
- * `identityLookup.*`, `organizationSeatPeak.*`, `bannedEmailDomains.*` and `organization.*` surface
- * this package calls.
+ * `identityLookup.*`, `organizationSeatPeak.*`, `bannedEmailDomains.*`, `plusAddressDomains.*`,
+ * `opsPlusAddressDomains.*`, `privateModelEndpoint.*`, `organization.*` surface it calls.
  */
 export type OpsApiMap = ContractApiMap<typeof opsDashboardTrpc> &
   ContractApiMap<typeof opsEventLogTrpc> &
@@ -98,6 +105,10 @@ export type OpsApiMap = ContractApiMap<typeof opsDashboardTrpc> &
   ContractApiMap<typeof identityLookupTrpc> &
   ContractApiMap<typeof organizationSeatPeakTrpc> &
   ContractApiMap<typeof organizationBannedEmailDomainsTrpc> &
+  ContractApiMap<typeof organizationSignUpScreeningTrpc> &
+  ContractApiMap<typeof organizationPlusAddressDomainsTrpc> &
+  ContractApiMap<typeof opsPlusAddressDomainsTrpc> &
+  ContractApiMap<typeof privateModelEndpointTrpc> &
   BorrowedProcedures;
 
 /**

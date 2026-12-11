@@ -18,6 +18,7 @@ import {
 import { withQuotedNameHint } from "./commands/agents/quoted-name-hint.js";
 import { TRACE_SOURCES } from "./commands/dashboards/definitionInput";
 import type { QuestionDraft } from "./commands/instant-evals/questionFlags";
+import type { ListModelProvidersOptions } from "./commands/model-providers/list";
 import type { SetModelProviderOptions } from "./commands/model-providers/set";
 import { parsePromptSpec } from "./types";
 import { parseDatasetVersionFlag } from "./utils/datasetVersionFlag";
@@ -126,7 +127,7 @@ const SCOPE_SCENARIO_FLAG_HELP =
  * eating argv until the next flag.
  */
 const TARGET_FLAG_HELP =
-  "What to run against, written <type>:<referenceId>, for example connected:support-agent. The types are connected, http, code, prompt and workflow. connected:<name> runs the agent in development, or in the one other environment it is online in; connected:<name>@<environment> names the environment, for example connected:support-agent@production, and connected:<id> names the agent by id. Repeat the flag for more than one. Add a query string to give that target its own parameter values, for example connected:support-agent?model=gpt-6-sol, and repeat the flag with the same agent and a different value to compare the two. A target value wins over the same name given with --param. The halves are percent-decoded, so a reference id or a value that holds ? or & must encode it as %3F or %26.";
+  "What to run against, as <type>:<referenceId>, for example connected:support-agent. The types are connected, http, code, prompt and workflow. connected:<name> runs the agent in development, or in the one other environment it is online in; connected:<name>@<environment> names the environment and connected:<id> names the agent by id. Repeat the flag for more than one. A query string gives that target its own parameter values, for example connected:support-agent?model=gpt-6-sol, which win over --param; repeat the agent with another value to compare the two. Encode a ? or & in a reference id or value as %3F or %26.";
 
 const RUN_NAME_FLAG_HELP =
   "The run plan to file this run under. A name already in use takes this configuration and the run joins that plan's history; a new name creates the plan. Left out, the platform derives one from what the run covers and what it runs against.";
@@ -135,6 +136,9 @@ const TRIGGER_FILTERS_HELP =
   'Trace conditions as a JSON object. Unkeyed fields take a list, e.g. {"traces.error":["true"]}. Keyed fields nest the key: evaluations.* keys by MONITOR id (the `id` from `langwatch monitor list`, not the evaluator id), e.g. {"evaluations.passed":{"<monitorId>":["false"]}}; metadata.value keys by metadata key, e.g. {"metadata.value":{"<key>":["true"]}}. A keyed field sent flat is refused';
 
 const REPEAT_FLAG_HELP = "How many times to run each scenario against each target, from 1 to 5.";
+const MAX_PARALLEL_FLAG_HELP =
+  "Run at most this many scenarios at once, from 1 to 100, 1 for one at a time. Applies to this run only and overrides the plan's own max.";
+const ONE_AT_A_TIME_FLAG_HELP = "Same as --max-parallel 1.";
 const EXPERIMENT_REPEAT_FLAG_HELP =
   "How many times to run each dataset row against each target, from 1 to 5. With --wait, the output adds each row's pass rate over its runs.";
 
@@ -173,7 +177,7 @@ const EVALUATORS_JSON_FLAG_HELP =
   "The full evaluator attachment list, as a JSON document or the path of a file holding one: [{ evaluatorId, required, mappings: { <input>: { type: 'source', sourceId: 'conversation'|'scenario'|'trace', path: [...] } | { type: 'value', value } } }]. Conversation paths: first_user_message, last_agent_message, transcript, messages. Scenario paths: situation, criteria, or fields followed by a field identifier. Trace paths: contexts, or tool_calls followed by a tool name and input or output.";
 
 const PLAN_EVALUATOR_FLAG_HELP =
-  "A saved evaluator the plan runs beside the ones its test suites attach, named by ID or by slug. A plan evaluator reads the conversation and the trace, never a scenario field. Repeat the flag for more than one.";
+  "A saved evaluator the plan runs beside its test suites' own, named by ID or slug. It reads the conversation and the trace, never a scenario field. Repeat the flag for more than one.";
 
 /**
  * Reads the `--test-suite` / `--no-test-suite` pair.
@@ -2510,12 +2514,16 @@ function registerModelProviderCommands(program: Command): void {
   emitsResult(
     modelProviderCmd
       .command("list")
-      .description("List all configured model providers")
+      .description("List all configured model providers and when each was last updated")
+      .option(
+        "--scope <scope>",
+        "project (default): what the key's project runs on; organization: the organization-level rows",
+      )
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async () => {
+    async (options: ListModelProvidersOptions) => {
       const { listModelProvidersCommand: impl } =
         await import("./commands/model-providers/list.js");
-      return impl();
+      return impl(options);
     },
   );
 
@@ -4070,6 +4078,8 @@ function registerRunPlanCommands(program: Command): void {
       .option("--scenario <id>", SCOPE_SCENARIO_FLAG_HELP, collectParam)
       .option("--name <name>", RUN_NAME_FLAG_HELP)
       .option("--repeat <n>", REPEAT_FLAG_HELP)
+      .option("--max-parallel <n>", MAX_PARALLEL_FLAG_HELP)
+      .option("--one-at-a-time", ONE_AT_A_TIME_FLAG_HELP)
       .option("--simulator-model <model>", SIMULATOR_MODEL_FLAG_HELP)
       .option("--judge-model <model>", JUDGE_MODEL_FLAG_HELP)
       .option("--evaluator <id-or-slug>", PLAN_EVALUATOR_FLAG_HELP, collectParam)
@@ -6588,6 +6598,33 @@ function registerOpsCommands(program: Command): void {
 
   emitsResult(
     opsCmd
+      .command("feature-flag-rule <flag>")
+      .description(
+        "Turn one product feature flag on or off for up to 50 organizations after your passkey approval; asks one approval naming the flag, the value and the organizations, keeps the flag's other rules",
+      )
+      .option("--on", "Turn the flag on for the organizations")
+      .option("--off", "Turn the flag off for the organizations")
+      .option("--org <ids...>", "The organization ids the rule applies to")
+      .option("--reason <text>", "Why; shown to the approver and recorded on the trail")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsFeatureFlagRuleCommand } = await import("./commands/ops/feature-flag-rule.js");
+      return (
+        flagKey: string,
+        options: { on?: boolean; off?: boolean; org?: string[]; reason?: string },
+      ) =>
+        opsFeatureFlagRuleCommand({
+          flagKey,
+          on: options.on,
+          off: options.off,
+          organizationIds: options.org,
+          reason: options.reason,
+        });
+    }),
+  );
+
+  emitsResult(
+    opsCmd
       .command("banned-domains")
       .description(
         "List the banned sign-up email domains (needs a session approved for signup.banned_domains)",
@@ -6741,6 +6778,19 @@ function registerPromptSyncCommands(promptCmd: Command): void {
     });
 }
 
+/** `langwatch ingest attributes`, which never breaks the session or the tool that runs it. */
+async function runIngestAttributes(
+  pairs: string[],
+  options: { clear?: boolean; sessionId?: string; agent?: string },
+): Promise<void> {
+  try {
+    const { runAttributesProcess } = await import("./commands/ingestion/attributes.js");
+    await runAttributesProcess({ pairs, ...options });
+  } catch {
+    void 0;
+  }
+}
+
 function registerIngestCaptureCommands(ingestCmd: Command): void {
   // `langwatch ingest codex` — recover codex conversation content. Codex
   // itself runs this after every completed turn (via its `notify` setting,
@@ -6855,6 +6905,23 @@ function registerIngestCaptureCommands(ingestCmd: Command): void {
       void 0;
     }
   });
+
+  // `langwatch ingest attributes`: a tool declares the custom attributes of the
+  // turns that follow (the conversation or channel a message came from), for a
+  // hand-over that is not a prompt. Prompts get theirs from attribute providers.
+  rendersOwnResult(
+    ingestCmd
+      .command("attributes [pairs...]")
+      .description(
+        "Declare custom attributes (key=value, keys as <namespace>.<name>) for the turns that follow in this coding-agent session. Each declaration replaces the one before it.",
+      )
+      .option("--clear", "declare an empty set")
+      .option("--session-id <id>", "declare for this session instead of resolving the live one")
+      .option(
+        "--agent <tool>",
+        `the agent the session belongs to: ${sessionContextHookArguments().join(", ")}`,
+      ),
+  ).action(runIngestAttributes);
 
   // `langwatch ingest guidance <tool>` prints declare-your-context guidance
   // as SessionStart JSON. Hidden: only session-hooks install and the Claude

@@ -190,8 +190,12 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   OrganizationSeatLease: {},
   // A member's own sidebar order, read and written by its (userId, organizationId, product) key.
   DashboardSidebarOrder: {},
+  // A member's own sidebar placements, read and written by their (userId, organizationId) key.
+  DashboardSidebarPlacement: {},
   // One row per retention scope; read by organizationId, written by row id.
   RetentionApplyStatus: {},
+  // The GDPR erasure record (ADR-217): read by organizationId, written by row id.
+  TraceErasureRequest: {},
   // "Which personal teams does this person own" is a READ bounded by the named owner: a personal
   // team has exactly one. Any other Team query, and every write, still names its organization.
   Team: {
@@ -217,6 +221,10 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   // ADR-201 §1: the braid writes the authz service sent; every read and write names its
   // organization.
   AuthzBraidWrite: {},
+  // ADR-203: private model endpoints and their hostname bindings; every read and write names
+  // its organization, or a row id.
+  PrivateModelEndpoint: {},
+  PrivateModelEndpointBinding: {},
   // A request to join one organization (D12), read by organization or row id,
   // plus one READ bounded by subject: "what am I waiting on" spans every
   // organization one named user asked. Writes keyed on userId stay refused.

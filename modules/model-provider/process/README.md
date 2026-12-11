@@ -6,7 +6,7 @@ The server half of [model-provider](../README.md). Model providers: the provider
 
 ## Installation
 
-`defineProcessModule("model-provider").withRepositories(modelProviderRepositories).withChannels(modelProviderChannels).withApi(ModelProviderModule).withTransports(modelProviderRest, modelDefaultsRest, playgroundRest, modelProviderTrpcTransport, llmModelCostTrpcTransport, translateTrpcTransport).provideMiddlewareContext(…).withTasks(…).withMigrations(…)`, `src/model-provider.module.ts:30`.
+`defineProcessModule("model-provider").withRepositories(modelProviderRepositories).withChannels(modelProviderChannels).withApi(ModelProviderModule).withTransports(modelProviderRest, modelDefaultsRest, playgroundRest, modelProviderTrpcTransport, llmModelCostTrpcTransport, translateTrpcTransport, privateModelEndpointTrpcTransport).withEventing(modelProviderPlatformSpendEventing).provideMiddlewareContext(…).withTasks(…).withMigrations(…)`, `src/model-provider.module.ts:32`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable model-provider operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/model-provider.api.ts:225`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/model-provider.api.ts:245`; nothing else in this package is public.
 
 #### `estimateCost`
 
@@ -80,12 +80,20 @@ listForProjectWithServedModels(input: ModelProviderListProjectInput): Promise<Mo
 prepareExecution(input: ModelProviderExecutionPrepareInput): Promise<ModelProviderExecutionParameters>;
 ```
 
-#### `prepareEvaluatorModelEnv`
+#### `prepareLangevalsExecution`
 
-The `X_LITELLM_*` (or `X_LITELLM_EMBEDDINGS_*`) block an evaluator calls `model` with; throws `EvaluatorConfigError` when the provider is unconfigured, disabled or does not serve the model.
+The parameters langevals calls `model` with, and the headers to post to langevals with. A call whose base URL host is bound goes through nlpgo's proxy (ADR-203); any other is unchanged.
 
 ```typescript
-prepareEvaluatorModelEnv(input: ModelProviderEvaluatorModelEnvInput): Promise<Record<string, string>>;
+prepareLangevalsExecution(input: ModelProviderExecutionPrepareInput): Promise<LangevalsModelCall>;
+```
+
+#### `prepareEvaluatorModelEnv`
+
+The `X_LITELLM_*` (or `X_LITELLM_EMBEDDINGS_*`) block an evaluator calls `model` with, and the headers to post to langevals with; throws `EvaluatorConfigError` when the provider is unconfigured, disabled or does not serve the model.
+
+```typescript
+prepareEvaluatorModelEnv(input: ModelProviderEvaluatorModelEnvInput): Promise<ModelProviderEvaluatorModelEnv>;
 ```
 
 #### `generateStructured`
@@ -410,6 +418,86 @@ Names the window the organization's minted managed sessions belong to, so the ga
 getGatewayKeysEpoch(input: { organizationId: string }): string;
 ```
 
+#### `privateEndpointBindingsForOrganization`
+
+The organization's hostname bindings in the wire shape nlpgo and the gateway read; empty when it has none. Only model calls send these: never HTTP blocks, webhooks or agent targets.
+
+```typescript
+privateEndpointBindingsForOrganization(input: { organizationId: string; }): Promise<PrivateEndpointBindingWire[]>;
+```
+
+#### `privateEndpointBindingsForProject`
+
+The same, for the organization a project belongs to; empty for an unknown project.
+
+```typescript
+privateEndpointBindingsForProject(input: { projectId: string; }): Promise<PrivateEndpointBindingWire[]>;
+```
+
+#### `privateEndpointsHeadersForProject`
+
+A project's bindings for nlpgo (ADR-203), signed for it, plus the project id; valid for `ttlSeconds` (default 15 min). Empty when nothing is bound; throws `private_model_endpoints_unavailable` when bindings exist and no signing key is set.
+
+```typescript
+privateEndpointsHeadersForProject(input: { projectId: string; ttlSeconds?: number | undefined; }): Promise<PrivateEndpointsHeaders>;
+```
+
+#### `listPrivateEndpointsForOrganization`
+
+The organization's endpoints and bound hostnames, never their addresses.
+
+```typescript
+listPrivateEndpointsForOrganization(input: { organizationId: string; }): Promise<OrganizationPrivateModelEndpoint[]>;
+```
+
+#### `bindPrivateEndpointHostname`
+
+Binds a hostname to one of the organization's own endpoints; another's is not found.
+
+```typescript
+bindPrivateEndpointHostname(input: PrivateModelEndpointBindInput, by: ModelProviderCaller): Promise<PrivateModelEndpointBinding>;
+```
+
+#### `rebindPrivateEndpointHostname`
+
+```typescript
+rebindPrivateEndpointHostname(input: PrivateModelEndpointRebindInput): Promise<PrivateModelEndpointBinding>;
+```
+
+#### `unbindPrivateEndpointHostname`
+
+```typescript
+unbindPrivateEndpointHostname(input: PrivateModelEndpointUnbindInput): Promise<{ id: string }>;
+```
+
+#### `listPrivateEndpointsForStaff`
+
+Ops: one organization's endpoints with their addresses.
+
+```typescript
+listPrivateEndpointsForStaff(input: { organizationId: string; }): Promise<StaffPrivateModelEndpoint[]>;
+```
+
+#### `registerPrivateEndpoint`
+
+```typescript
+registerPrivateEndpoint(input: PrivateModelEndpointRegisterInput, by: ModelProviderCaller): Promise<StaffPrivateModelEndpoint>;
+```
+
+#### `updatePrivateEndpoint`
+
+```typescript
+updatePrivateEndpoint(input: PrivateModelEndpointUpdateInput): Promise<StaffPrivateModelEndpoint>;
+```
+
+#### `removePrivateEndpoint`
+
+Removes the endpoint and every binding to it.
+
+```typescript
+removePrivateEndpoint(input: PrivateModelEndpointRemoveInput): Promise<{ id: string }>;
+```
+
 ## REST transport
 
 ### `modelDefaultsRest`
@@ -431,7 +519,7 @@ Permission `project:view`. Declared at `src/transport/model-defaults.rest.ts:57`
 Answers at `/api/model-defaults`, `/api/v1/model-defaults`; also, undocumented, `/api/model-defaults/2026-08-07`, `/api/v1/model-defaults/2026-08-07`, `/api/model-defaults/latest`, `/api/v1/model-defaults/latest`.
 
 ```typescript
-type Response = z.infer<typeof apiResponseModelDefaultsSchema>; // ../contract/src/model-provider-rest.schemas.ts:206
+type Response = z.infer<typeof apiResponseModelDefaultsSchema>; // ../contract/src/model-provider-rest.schemas.ts:209
 ```
 
 #### `POST /` · `postApiModelDefaults`
@@ -443,7 +531,7 @@ Permission `project:manage`. Declared at `src/transport/model-defaults.rest.ts:9
 Answers at `/api/model-defaults`, `/api/v1/model-defaults`; also, undocumented, `/api/model-defaults/2026-08-07`, `/api/v1/model-defaults/2026-08-07`, `/api/model-defaults/latest`, `/api/v1/model-defaults/latest`.
 
 ```typescript
-// Body: createModelDefaultConfigInputSchema, ../contract/src/model-provider-rest.schemas.ts:148
+// Body: createModelDefaultConfigInputSchema, ../contract/src/model-provider-rest.schemas.ts:151
 interface Body {
   config: Record<string, string>;
   scopes: {
@@ -451,7 +539,7 @@ interface Body {
     scopeId: string;
   }[];
 }
-// Response: apiResponseConfigCreatedSchema, ../contract/src/model-provider-rest.schemas.ts:215
+// Response: apiResponseConfigCreatedSchema, ../contract/src/model-provider-rest.schemas.ts:218
 interface Response {
   id: string;
 }
@@ -466,11 +554,11 @@ Permission `project:manage`. Declared at `src/transport/model-defaults.rest.ts:1
 Answers at `/api/model-defaults/:id`, `/api/v1/model-defaults/:id`; also, undocumented, `/api/model-defaults/2026-08-07/:id`, `/api/v1/model-defaults/2026-08-07/:id`, `/api/model-defaults/latest/:id`, `/api/v1/model-defaults/latest/:id`.
 
 ```typescript
-// Params: modelDefaultsRestParamsSchema, ../contract/src/model-provider-rest.schemas.ts:128
+// Params: modelDefaultsRestParamsSchema, ../contract/src/model-provider-rest.schemas.ts:131
 interface Params {
   id: string;
 }
-// Body: updateModelDefaultConfigInputSchema, ../contract/src/model-provider-rest.schemas.ts:163
+// Body: updateModelDefaultConfigInputSchema, ../contract/src/model-provider-rest.schemas.ts:166
 interface Body {
   config?: Record<string, string>;
   scopes?: {
@@ -491,7 +579,7 @@ Permission `project:manage`. Declared at `src/transport/model-defaults.rest.ts:1
 Answers at `/api/model-defaults/:id`, `/api/v1/model-defaults/:id`; also, undocumented, `/api/model-defaults/2026-08-07/:id`, `/api/v1/model-defaults/2026-08-07/:id`, `/api/model-defaults/latest/:id`, `/api/v1/model-defaults/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof modelDefaultsRestParamsSchema>; // ../contract/src/model-provider-rest.schemas.ts:128
+type Params = z.infer<typeof modelDefaultsRestParamsSchema>; // ../contract/src/model-provider-rest.schemas.ts:131
 // Response: inline, src/transport/model-defaults.rest.ts:166
 type Response = unknown;
 ```
@@ -515,7 +603,7 @@ Permission `project:view`. Declared at `src/transport/model-provider.rest.ts:48`
 Answers at `/api/model-providers`, `/api/v1/model-providers`; also, undocumented, `/api/model-providers/2026-08-07`, `/api/v1/model-providers/2026-08-07`, `/api/model-providers/latest`, `/api/v1/model-providers/latest`.
 
 ```typescript
-type Response = z.infer<typeof apiResponseModelProvidersSchema>; // ../contract/src/model-provider-rest.schemas.ts:74
+type Response = z.infer<typeof apiResponseModelProvidersSchema>; // ../contract/src/model-provider-rest.schemas.ts:76
 ```
 
 #### `PUT /:provider` · `putApiModelProvidersByProvider`
@@ -532,33 +620,33 @@ interface Params {
   provider: string;
 }
 type Body = z.infer<typeof updateModelProviderInputSchema>; // ../contract/src/model-provider-rest.schemas.ts:37
-type Response = z.infer<typeof apiResponseModelProvidersSchema>; // ../contract/src/model-provider-rest.schemas.ts:74
+type Response = z.infer<typeof apiResponseModelProvidersSchema>; // ../contract/src/model-provider-rest.schemas.ts:76
 ```
 
 #### `GET /organization` · `getApiModelProvidersOrganization`
 
 List the organization's own model providers with masked API keys. Requires organization:view at the organization.
 
-Permission `organization:view`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:104`.
+Permission `organization:view`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:106`.
 
 Answers at `/api/model-providers/organization`, `/api/v1/model-providers/organization`; also, undocumented, `/api/model-providers/2026-08-07/organization`, `/api/v1/model-providers/2026-08-07/organization`, `/api/model-providers/latest/organization`, `/api/v1/model-providers/latest/organization`.
 
 ```typescript
-type Response = z.infer<typeof apiResponseOrganizationModelProvidersSchema>; // ../contract/src/model-provider-rest.schemas.ts:116
+type Response = z.infer<typeof apiResponseOrganizationModelProvidersSchema>; // ../contract/src/model-provider-rest.schemas.ts:119
 ```
 
 #### `PUT /organization/:provider` · `putApiModelProvidersOrganizationByProvider`
 
 Create or update an organization-level model provider. Secret fields left out, or sent masked, keep their stored value. Requires organization:manage at the organization.
 
-Permission `organization:manage`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:125`.
+Permission `organization:manage`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:127`.
 
 Answers at `/api/model-providers/organization/:provider`, `/api/v1/model-providers/organization/:provider`; also, undocumented, `/api/model-providers/2026-08-07/organization/:provider`, `/api/v1/model-providers/2026-08-07/organization/:provider`, `/api/model-providers/latest/organization/:provider`, `/api/v1/model-providers/latest/organization/:provider`.
 
 ```typescript
 type Params = z.infer<typeof modelProviderRestParamsSchema>; // ../contract/src/model-provider-rest.schemas.ts:21
-type Body = z.infer<typeof updateOrganizationModelProviderInputSchema>; // ../contract/src/model-provider-rest.schemas.ts:91
-type Response = z.infer<typeof apiResponseOrganizationModelProviderSchema>; // ../contract/src/model-provider-rest.schemas.ts:103
+type Body = z.infer<typeof updateOrganizationModelProviderInputSchema>; // ../contract/src/model-provider-rest.schemas.ts:93
+type Response = z.infer<typeof apiResponseOrganizationModelProviderSchema>; // ../contract/src/model-provider-rest.schemas.ts:106
 ```
 
 ### `playgroundRest`
@@ -577,11 +665,11 @@ Permission `playground:view`. Declared at `src/transport/playground.rest.ts:18`.
 Answers at `/api/playground`, `/api/v1/playground`.
 
 ```typescript
-// Body: playgroundRestBodySchema, ../contract/src/model-provider-rest.schemas.ts:233
+// Body: playgroundRestBodySchema, ../contract/src/model-provider-rest.schemas.ts:236
 interface Body {
   messages: unknown[];
 }
-type Headers = z.infer<typeof playgroundRestHeadersSchema>; // ../contract/src/model-provider-rest.schemas.ts:245
+type Headers = z.infer<typeof playgroundRestHeadersSchema>; // ../contract/src/model-provider-rest.schemas.ts:248
 // Response: inline, src/transport/playground.rest.ts:29
 type Response = unknown;
 ```
@@ -919,6 +1007,114 @@ interface Input {
 type Output = z.infer<typeof modelDefaultInheritedValuesSchema>; // ../contract/src/model-provider.ts:673
 ```
 
+### `privateModelEndpoint`
+
+Contract `../contract/src/private-model-endpoint.trpc.ts:21`, router `src/transport/private-model-endpoint.trpc.ts:15`.
+
+| Procedure                                  | Kind     | Gate                             | Input                                         | Output                              |
+| ------------------------------------------ | -------- | -------------------------------- | --------------------------------------------- | ----------------------------------- |
+| `privateModelEndpoint.listForOrganization` | query    | Permission `organization:manage` | `privateModelEndpointOrganizationInputSchema` | inline                              |
+| `privateModelEndpoint.bind`                | mutation | Permission `organization:manage` | `privateModelEndpointBindInputSchema`         | `privateModelEndpointBindingSchema` |
+| `privateModelEndpoint.rebind`              | mutation | Permission `organization:manage` | `privateModelEndpointRebindInputSchema`       | `privateModelEndpointBindingSchema` |
+| `privateModelEndpoint.unbind`              | mutation | Permission `organization:manage` | `privateModelEndpointUnbindInputSchema`       | inline                              |
+| `privateModelEndpoint.listForStaff`        | query    | Platform permission `ops:view`   | `privateModelEndpointOrganizationInputSchema` | inline                              |
+| `privateModelEndpoint.register`            | mutation | Platform permission `ops:manage` | `privateModelEndpointRegisterInputSchema`     | `staffPrivateModelEndpointSchema`   |
+| `privateModelEndpoint.update`              | mutation | Platform permission `ops:manage` | `privateModelEndpointUpdateInputSchema`       | `staffPrivateModelEndpointSchema`   |
+| `privateModelEndpoint.remove`              | mutation | Platform permission `ops:manage` | `privateModelEndpointRemoveInputSchema`       | inline                              |
+
+```typescript
+// privateModelEndpoint.listForOrganization
+// Input: privateModelEndpointOrganizationInputSchema, ../contract/src/private-model-endpoint.ts:348
+interface Input {
+  organizationId: string;
+}
+// Output: inline, ../contract/src/private-model-endpoint.trpc.ts:25
+type Output = {
+  id: string;
+  name: string;
+  region: string;
+  status: "in_use" | "unbound";
+  bindings: {
+    id: string;
+    endpointId: string;
+    hostname: string;
+  }[];
+}[];
+
+// privateModelEndpoint.bind
+// Input: privateModelEndpointBindInputSchema, ../contract/src/private-model-endpoint.ts:310
+interface Input {
+  organizationId: string;
+  endpointId: string;
+  hostname: string;
+}
+// Output: privateModelEndpointBindingSchema, ../contract/src/private-model-endpoint.ts:258
+interface Output {
+  id: string;
+  endpointId: string;
+  hostname: string;
+}
+
+// privateModelEndpoint.rebind
+// Input: privateModelEndpointRebindInputSchema, ../contract/src/private-model-endpoint.ts:326
+interface Input {
+  organizationId: string;
+  bindingId: string;
+  endpointId: string;
+  hostname: string;
+}
+type Output = z.infer<typeof privateModelEndpointBindingSchema>; // ../contract/src/private-model-endpoint.ts:258
+
+// privateModelEndpoint.unbind
+// Input: privateModelEndpointUnbindInputSchema, ../contract/src/private-model-endpoint.ts:337
+interface Input {
+  organizationId: string;
+  bindingId: string;
+}
+// Output: inline, ../contract/src/private-model-endpoint.trpc.ts:37
+interface Output {
+  id: string;
+}
+
+// privateModelEndpoint.listForStaff
+type Input = z.infer<typeof privateModelEndpointOrganizationInputSchema>; // ../contract/src/private-model-endpoint.ts:348
+// Output: z.array(staffPrivateModelEndpointSchema) (inline, ../contract/src/private-model-endpoint.trpc.ts:42)
+
+// privateModelEndpoint.register
+// Input: privateModelEndpointRegisterInputSchema, ../contract/src/private-model-endpoint.ts:363
+interface Input {
+  organizationId: string;
+  name: string;
+  region: string;
+  addresses: string[];
+  port?: number;
+}
+type Output = z.infer<typeof staffPrivateModelEndpointSchema>; // ../contract/src/private-model-endpoint.ts:296
+
+// privateModelEndpoint.update
+// Input: privateModelEndpointUpdateInputSchema, ../contract/src/private-model-endpoint.ts:383
+interface Input {
+  organizationId: string;
+  endpointId: string;
+  name: string;
+  region: string;
+  addresses: string[];
+  port: number;
+}
+type Output = z.infer<typeof staffPrivateModelEndpointSchema>; // ../contract/src/private-model-endpoint.ts:296
+
+// privateModelEndpoint.remove
+// Input: privateModelEndpointRemoveInputSchema, ../contract/src/private-model-endpoint.ts:394
+interface Input {
+  organizationId: string;
+  endpointId: string;
+}
+// Output: inline, ../contract/src/private-model-endpoint.trpc.ts:55
+interface Output {
+  id: string;
+}
+```
+
 ### `translate`
 
 Contract `../contract/src/translate.trpc.ts:32`, router `src/transport/translate.trpc.ts:10`.
@@ -946,21 +1142,30 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ## Workers
 
+### Pipeline `model_provider_platform_spend` (aggregate `model_provider_platform_usage`)
+
+Declared at `src/eventing/model-provider-platform-spend.pipeline.ts:51`. Events: `platformUsageWriteRequestedEventSchema`.
+
+| Kind            | Name                         | Handles                               | Declared at                                                 |
+| --------------- | ---------------------------- | ------------------------------------- | ----------------------------------------------------------- |
+| command         | `requestPlatformUsageWrite`  | –                                     | `src/eventing/model-provider-platform-spend.pipeline.ts:56` |
+| process manager | `modelProviderPlatformSpend` | intents `writePlatformUsage` (outbox) | `src/eventing/model-provider-platform-spend.pipeline.ts:57` |
+
 ### Tasks
 
 Run by the tasks process, before serve.
 
 | Task                                   | Class                                  | Declared at                                                 |
 | -------------------------------------- | -------------------------------------- | ----------------------------------------------------------- |
-| `model-registry-sync`                  | `ModelRegistrySyncTask`                | `src/tasks/model-registry-sync.task.ts:526`                 |
+| `model-registry-sync`                  | `ModelRegistrySyncTask`                | `src/tasks/model-registry-sync.task.ts:536`                 |
 | `model-provider-migrate-custom-models` | `ModelProviderCustomModelsMigrateTask` | `src/tasks/model-provider-custom-models-migrate.task.ts:62` |
 
 ## Configuration
 
 | Kind   | Leaf                                         | Environment variable                           | Declared at                                   |
 | ------ | -------------------------------------------- | ---------------------------------------------- | --------------------------------------------- |
-| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:293`           |
-| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:294`           |
+| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:321`           |
+| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:322`           |
 | config | `blockLocalHttpCalls`                        | `BLOCK_LOCAL_HTTP_CALLS`                       | `../contract/src/model-provider.config.ts:31` |
 | config | `allowedProxyHosts`                          | `ALLOWED_PROXY_HOSTS`                          | `../contract/src/model-provider.config.ts:32` |
 | config | `defaultModel`                               | `LANGWATCH_DEFAULT_MODEL`                      | `../contract/src/model-provider.config.ts:33` |

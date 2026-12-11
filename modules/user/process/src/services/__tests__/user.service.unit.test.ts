@@ -5,6 +5,7 @@ import { fromDate, toDate, type Instant } from "@langwatch/time";
 import {
   USER_AVATAR_MAX_BYTES,
   UserSuspendedError,
+  type InboxHolder,
   type UserFullProfile,
   type UserProfile,
 } from "@langwatch/user-contract";
@@ -73,6 +74,7 @@ class StubRepository implements UserRepository {
   searchProfiles = vi.fn(async (): Promise<UserFullProfile[]> => []);
   findByEmail = vi.fn(async (): Promise<UserFullProfile[]> => [user]);
   findByEmailAnyCase = vi.fn(async (): Promise<UserFullProfile[]> => []);
+  findInboxHolders = vi.fn(async (): Promise<InboxHolder[]> => []);
   create = vi.fn(async () => user);
   appendCreatedFact = vi.fn(async () => undefined);
   updateProfile = vi.fn(async () => user);
@@ -88,6 +90,18 @@ class StubRepository implements UserRepository {
   markPasswordResetRequired = vi.fn(async () => 0);
   setFirstPassword = vi.fn(async () => "set" as const);
   adoptUnconfirmed = vi.fn(async () => "adopted" as const);
+  markEmailConfirmed = vi.fn(async () => "confirmed" as const);
+  adoptByPasswordReset = vi.fn(async () => ({
+    outcome: "adopted" as const,
+    droppedWaysIn: 0,
+    removedAccountIds: [],
+  }));
+  adoptByFederatedSignIn = vi.fn(async () => ({
+    outcome: "adopted" as const,
+    droppedWaysIn: 0,
+    removedAccountIds: [],
+  }));
+  countFederatedAdoptionDrops = vi.fn(async () => 0);
   findPasskeyNudgeStatus = vi.fn(async () => ({
     hasPasskey: false,
     twoStepEnabled: false,

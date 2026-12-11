@@ -213,6 +213,8 @@ function servedTraceReads({
     },
     authorization: async () => proof,
     assertSecondFactor: async () => {},
+    assertEmailConfirmed: async () => {},
+    assertReviewSettled: async () => {},
   });
   const trpc = TrpcHost.create({
     sessions: SessionReader.create({ verify: async () => ({ userId: "sam" }) }),

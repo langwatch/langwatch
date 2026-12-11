@@ -38,6 +38,7 @@ on:
       - "charts/*/Chart.yaml"
       - "infra/docker/Dockerfile.*.lambda"
       - "infra/docker/Dockerfile.go-services"
+      - "infra/docker/langevals-lambda-memory.json"
       - "go.work"
       - "go.work.sum"
   # Evaluate against the queued merge commit too, so the generated-code drift
@@ -136,6 +137,8 @@ jobs:
               - '.github/pr-filters.yml'
               - 'cmd/prfilters/**'
               - 'tools/ciguard/**'
+              - 'tools/lambdaboot/**'
+              - 'infra/docker/langevals-lambda-memory.json'
               - 'pkg/ciscan/**'
               # The static-cloud-keys guard walks composite actions too.
               - '.github/actions/**'
@@ -143,7 +146,8 @@ jobs:
               - 'charts/*/Chart.yaml'
               # The lambda-workdir guard reads the Lambda images' Dockerfiles.
               - 'infra/docker/Dockerfile.*.lambda'
-              # The lambda-extensions guard reads the go-services Dockerfile.
+              # The lambda-extensions and exec-only-interpreter guards read the
+              # go-services Dockerfile.
               - 'infra/docker/Dockerfile.go-services'
       - name: Force the filter true on non-PR events
         if: github.event_name != 'pull_request'

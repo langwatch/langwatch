@@ -81,6 +81,7 @@ export interface LwqlClickHouseRows {
     readonly AccountUsageResetsAt: "Nullable(DateTime64(3))";
     readonly AccountUsageReadAt: "Nullable(DateTime64(3))";
     readonly AccountLimitedUntil: "Nullable(DateTime64(3))";
+    readonly Attributes: "Map(LowCardinality(String), String)";
   };
   readonly coding_agent_session_events_id_index: {
     readonly TenantId: "String";
@@ -391,6 +392,12 @@ export interface LwqlClickHouseRows {
     readonly _size_bytes: "UInt32";
     readonly IdLayout: "LowCardinality(Nullable(String))";
     readonly EvaluatorVersion: "Nullable(UInt32)";
+    readonly Origin: "LowCardinality(Nullable(String))";
+    readonly Engine: "LowCardinality(Nullable(String))";
+    readonly JudgedOn: "LowCardinality(Nullable(String))";
+    readonly Reason: "Nullable(String)";
+    readonly ConversationId: "Nullable(String)";
+    readonly CostUsd: "Nullable(Float64)";
   };
   readonly evaluation_runs_by_trace_id_index: {
     readonly TenantId: "String";
@@ -1323,6 +1330,7 @@ export interface LwqlClickHouseRows {
     readonly LastEventOccurredAt: "DateTime64(3)";
     readonly _retention_days: "UInt16";
     readonly _size_bytes: "UInt32";
+    readonly HeldBackRuns: "String";
   };
   readonly suite_runs_id_index: {
     readonly TenantId: "String";
@@ -1455,6 +1463,17 @@ export interface LwqlClickHouseRows {
     readonly Sign: "Int8";
     readonly Revision: "UInt64";
     readonly _retention_days: "UInt16";
+  };
+  readonly trace_removals: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly State: "LowCardinality(String)";
+    readonly OccurredAt: "DateTime64(3)";
+    readonly RemovedAt: "DateTime64(3)";
+    readonly RemovedByUserId: "String";
+    readonly EraseAt: "Nullable(DateTime64(3))";
+    readonly RequestId: "String";
+    readonly UpdatedAt: "DateTime64(3)";
   };
   readonly trace_summaries: {
     readonly ProjectionId: "String";

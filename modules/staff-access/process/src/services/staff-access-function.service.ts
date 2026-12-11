@@ -1,4 +1,5 @@
 import { StaffAccessAuditUnavailableError } from "@langwatch/api";
+import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
@@ -6,6 +7,7 @@ import {
   isStaffAccessFunctionName,
   STAFF_ACCESS_FUNCTION_NAMES,
   STAFF_ACCESS_FUNCTIONS,
+  STAFF_ACCESS_PRINCIPAL,
   StaffAccessNotFoundError,
   StaffFunctionBadInputError,
   StaffFunctionNotApprovedError,
@@ -24,6 +26,7 @@ import type {
   StaffAccessRequestRepository,
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
+import { customerAuditAddress } from "../rules/staff-access-audit-address.rules.ts";
 import { functionFitsScopes } from "../rules/staff-access-function.rules.ts";
 import type { StaffAccessFunctionReadsService } from "./staff-access-function-reads.service.ts";
 import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
@@ -31,6 +34,8 @@ import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trai
 type FunctionDeps = Readonly<{
   requests: Pick<StaffAccessRequestRepository, "findById">;
   events: StaffAccessEventRepository;
+  /** The organization's audit log, which each write function's call is recorded in first. */
+  auditLog: Pick<AuditLogApi, "record">;
   reads: StaffAccessFunctionReadsService;
   refusals: Pick<StaffAccessRefusalTrailService, "markWritten">;
   now: () => Instant;
@@ -66,17 +71,19 @@ export class StaffAccessFunctionService {
   /**
    * @throws {StaffFunctionUnknownError} for a name the registry does not hold
    * @throws {StaffFunctionNotApprovedError} for a function the approval did not name
-   * @throws {StaffFunctionBadInputError} for an input its schema refuses
+   * @throws {StaffFunctionBadInputError} for an input its schema refuses, after its trail row
    * @throws {StaffAccessAuditUnavailableError} when the trail row could not be written
    */
   async callFunction({
     session,
     name,
     input,
+    signal,
   }: {
     session: StaffAccessDoorSession;
     name: string;
     input: unknown;
+    signal?: AbortSignal | undefined;
   }): Promise<StaffAccessFunctionAnswer> {
     if (session.kind !== "ops") throw new StaffAccessNotFoundError();
     if (!isStaffAccessFunctionName(name)) {
@@ -85,22 +92,12 @@ export class StaffAccessFunctionService {
     const [row] = await this.deps.requests.findById({ id: session.requestId });
     if (!row) throw new StaffAccessNotFoundError();
     if (!row.functions.includes(name)) throw new StaffFunctionNotApprovedError();
-    const scopes = row.scopes as StaffAccessScope[];
-    const organizationId = STAFF_ACCESS_FUNCTIONS[name].scope === "org" ? row.organizationId : null;
-    if (
-      !functionFitsScopes({ name, scopes }) ||
-      (STAFF_ACCESS_FUNCTIONS[name].scope === "org" && !organizationId)
-    ) {
-      throw new StaffFunctionScopeMismatchError({ name });
-    }
+    const { organizationId } = callScopeOf({ name, row });
     const parsed = STAFF_ACCESS_FUNCTIONS[name].input.safeParse(input ?? {});
-    if (!parsed.success) {
-      throw new StaffFunctionBadInputError({
-        issues: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
-      });
-    }
-
-    const eventId = await this.trail({ session, row, name, input: parsed.data, organizationId });
+    const trailed = parsed.success
+      ? JSON.stringify(this.deps.reads.trailInputOf({ name, input: parsed.data }))
+      : null;
+    const eventId = await this.trail({ session, row, name, input: trailed, organizationId });
     const startedAt = this.deps.now();
     const finish = (
       status: number,
@@ -116,12 +113,22 @@ export class StaffAccessFunctionService {
           ...answered,
         })
         .catch(() => undefined);
+    if (!parsed.success) {
+      const refused = new StaffFunctionBadInputError({
+        issues: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+      });
+      await finish(refused.httpStatus, refused.code);
+      this.deps.refusals.markWritten(refused);
+      throw refused;
+    }
     try {
+      if (organizationId) await this.auditWrite({ session, row, name, organizationId });
       const raw = await this.deps.reads.run({
         name,
         input: parsed.data,
         organizationId,
         at: startedAt,
+        call: { requestId: row.id, approverUserId: row.ownerUserId, eventId, signal },
       });
       const output = STAFF_ACCESS_FUNCTIONS[name].output.parse(raw) as unknown;
       const rows = rowCountOf(output);
@@ -140,6 +147,42 @@ export class StaffAccessFunctionService {
     }
   }
 
+  /** A write function's call in the organization's own audit log, before it runs (ADR-202). */
+  private async auditWrite({
+    session,
+    row,
+    name,
+    organizationId,
+  }: {
+    session: Extract<StaffAccessDoorSession, { kind: "ops" }>;
+    row: StaffAccessRequestRow;
+    name: StaffAccessFunctionName;
+    organizationId: string;
+  }): Promise<void> {
+    if (!("writes" in STAFF_ACCESS_FUNCTIONS[name])) return;
+    try {
+      await this.deps.auditLog.record({
+        organizationId,
+        userId: row.ownerUserId,
+        actorUserId: row.ownerUserId,
+        action: "staffAccess.write",
+        targetKind: "staffAccess",
+        targetId: row.id,
+        ...customerAuditAddress({ address: session.ipAddress }),
+        ...(session.userAgent ? { userAgent: session.userAgent } : {}),
+        metadata: {
+          principal: STAFF_ACCESS_PRINCIPAL,
+          approvedBy: { id: row.ownerUserId },
+          reason: row.reason,
+          operation: "staffAccess.callFunction",
+          functionName: name,
+        },
+      });
+    } catch {
+      throw new StaffAccessAuditUnavailableError();
+    }
+  }
+
   private async trail({
     session,
     row,
@@ -150,7 +193,8 @@ export class StaffAccessFunctionService {
     session: Extract<StaffAccessDoorSession, { kind: "ops" }>;
     row: StaffAccessRequestRow;
     name: StaffAccessFunctionName;
-    input: unknown;
+    /** Null for an input its schema refused: the row then names the function alone. */
+    input: string | null;
     organizationId: string | null;
   }): Promise<string> {
     const id = generate("staffevent").toString();
@@ -163,7 +207,7 @@ export class StaffAccessFunctionService {
         path: `/api/staff-access/functions/${name}`,
         operation: "staffAccess.callFunction",
         functionName: name,
-        functionInput: JSON.stringify(input),
+        functionInput: input,
         rowCount: null,
         permissions: [],
         organizationId,
@@ -193,4 +237,24 @@ function rowCountOf(output: unknown): number {
     if (Array.isArray(items)) return items.length;
   }
   return 1;
+}
+
+/**
+ * Where an approved call answers: its organization, or null for a platform or lookup function.
+ * @throws {StaffFunctionScopeMismatchError} when the approval's scopes do not reach the function
+ */
+function callScopeOf({
+  name,
+  row,
+}: {
+  name: StaffAccessFunctionName;
+  row: StaffAccessRequestRow;
+}): { organizationId: string | null } {
+  const isOrg = STAFF_ACCESS_FUNCTIONS[name].scope === "org";
+  const organizationId = isOrg ? row.organizationId : null;
+  const scopes = row.scopes as StaffAccessScope[];
+  if (!functionFitsScopes({ name, scopes }) || (isOrg && !organizationId)) {
+    throw new StaffFunctionScopeMismatchError({ name });
+  }
+  return { organizationId };
 }

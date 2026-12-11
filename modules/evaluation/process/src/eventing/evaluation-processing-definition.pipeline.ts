@@ -31,6 +31,7 @@ import {
 } from "@langwatch/trace-contract";
 
 import { EvaluationCommandService } from "../services/evaluation-command.service.ts";
+import type { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 import type { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
 import { EvaluationAnalyticsFoldProjection } from "./evaluation-analytics-fold.projection.ts";
 import {
@@ -39,6 +40,7 @@ import {
 } from "./evaluation-analytics-rollup.projection.ts";
 import type { EvaluationAnalyticsData } from "./evaluation-analytics-row.projection.ts";
 import { ExecuteEvaluationCommand } from "./evaluation-execution.intent.ts";
+import { EvaluationOfKeptTraceCommand } from "./evaluation-of-kept-trace.intent.ts";
 import { EvaluationRunFoldProjection } from "./evaluation-run.projection.ts";
 import {
   type createLogEvaluationResultReport,
@@ -87,6 +89,8 @@ interface EvaluationProcessingPipelineDeps {
   evaluationAnalyticsStore: FoldProjectionStore<EvaluationAnalyticsData>;
   evaluationAnalyticsRollupAppendStore: AppendStore<EvaluationAnalyticsRollupRow>;
   executeEvaluationCommand: ExecuteEvaluationCommand;
+  /** Which started and reported evaluations are of a trace deleted forever, and go unrecorded. */
+  erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
   /** Records evaluation's lifecycle facts; absent where nothing composes a lifecycle. */
   lifecycle?: Pick<EvaluationLifecycleService, "completed">;
   /** Each tenant's retention; absent where the process projects nothing. */
@@ -154,6 +158,7 @@ export class EvaluationProcessingPipelineAdapter {
 
   build(): EvaluationProcessingPipeline {
     const commands = EvaluationCommandService.create();
+    const { erasedTraces } = this.deps;
 
     const pipeline = definePipeline({
       name: "evaluation_processing",
@@ -209,14 +214,26 @@ export class EvaluationProcessingPipelineAdapter {
           },
         },
       })
-      .withCommand("startEvaluation", commands.start, {
-        serializeByAggregate: true,
+      .withCommandInstance({
+        name: "startEvaluation",
+        handlerClass: commands.start,
+        instance: EvaluationOfKeptTraceCommand.create({
+          handler: new commands.start(),
+          erasedTraces,
+        }),
+        options: { serializeByAggregate: true },
       })
       .withCommand("completeEvaluation", commands.complete, {
         serializeByAggregate: true,
       })
-      .withCommand("reportEvaluation", commands.report, {
-        serializeByAggregate: true,
+      .withCommandInstance({
+        name: "reportEvaluation",
+        handlerClass: commands.report,
+        instance: EvaluationOfKeptTraceCommand.create({
+          handler: new commands.report(),
+          erasedTraces,
+        }),
+        options: { serializeByAggregate: true },
       });
     const { retention, peerReactions } = this.deps;
     const reacting =
@@ -237,6 +254,7 @@ export class EvaluationProcessingPipelineAdapter {
                   event: {
                     type: SPAN_RECEIVED_EVENT_TYPE,
                     occurredAt: context.occurredAt,
+                    createdAt: context.createdAt,
                     spanAttributes: data.span.attributes,
                   },
                   ...(context.deliveryAttempt !== undefined && {
@@ -248,11 +266,16 @@ export class EvaluationProcessingPipelineAdapter {
               eventType: ORIGIN_RESOLVED_EVENT_TYPE,
               data: traceEvaluationTriggerOriginSchema,
               options: settlePerTrace("traceOriginEvaluationTrigger"),
-              handle: (_data, context) =>
+              handle: (data, context) =>
                 peerReactions.evaluationTrigger({
                   tenantId: String(context.tenantId),
                   traceId: String(context.aggregateId),
-                  event: { type: ORIGIN_RESOLVED_EVENT_TYPE, occurredAt: context.occurredAt },
+                  event: {
+                    type: ORIGIN_RESOLVED_EVENT_TYPE,
+                    occurredAt: context.occurredAt,
+                    createdAt: context.createdAt,
+                    origin: data.origin,
+                  },
                   ...(context.deliveryAttempt !== undefined && {
                     deliveryAttempt: context.deliveryAttempt,
                   }),

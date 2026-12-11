@@ -408,7 +408,7 @@ func (p *Pool) HasLiveWorker(conversationID string, sig domain.CredentialSignatu
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	w, ok := p.workers[conversationID]
-	return ok && w.credSig == sig && !w.overAge(p.workerMaxAge)
+	return ok && w.credSig.MatchesProbe(sig) && !w.overAge(p.workerMaxAge)
 }
 
 // revokeKeyOf asks the control plane to revoke a dead worker's session key.
@@ -506,8 +506,16 @@ func (p *Pool) revokeUnusedWarmKey(w *Worker, creds domain.Credentials, conversa
 	}
 }
 
+// signatureFor is the signature a worker for these credentials must carry to be
+// reused, including the virtual key it calls the gateway with.
+func (p *Pool) signatureFor(creds domain.Credentials) domain.CredentialSignature {
+	return domain.SignatureOf(creds.ProjectID, creds.ActorUserID, creds.Model, creds.EgressAllowlist, app.SignatureKeys(p.capabilitiesFor(creds)), creds.DisabledSkillIds, creds.MirrorTier).
+		WithLLMVirtualKeyHash(domain.LLMVirtualKeyHash(creds.LLMVirtualKey)).
+		WithLangwatchKeyRole(creds.LangwatchKeyRole)
+}
+
 func (p *Pool) acquire(ctx context.Context, conversationID, turnID string, creds domain.Credentials, forTurn bool) (app.Worker, error) {
-	wantedSig := domain.SignatureOf(creds.ProjectID, creds.ActorUserID, creds.Model, creds.EgressAllowlist, app.SignatureKeys(p.capabilitiesFor(creds)), creds.DisabledSkillIds, creds.MirrorTier)
+	wantedSig := p.signatureFor(creds)
 
 	p.mu.Lock()
 	if w, ok := p.workers[conversationID]; ok {
@@ -539,6 +547,13 @@ func (p *Pool) acquire(ctx context.Context, conversationID, turnID string, creds
 			p.mu.Unlock()
 			return w, nil
 		}
+		// A keyless turn cannot spawn the replacement, so killing the live
+		// worker would strand the conversation: refuse and let the control plane
+		// retry with a key, as the spawn path below does.
+		if !creds.Spawnable() {
+			p.mu.Unlock()
+			return nil, credentialsRequiredError(ctx)
+		}
 		// Capability mismatch on a turn: kill the existing worker, then fall
 		// through to the regular spawn path. We release the lock around kill
 		// so the exit goroutine can land its cleanup without contending.
@@ -561,7 +576,9 @@ func (p *Pool) acquire(ctx context.Context, conversationID, turnID string, creds
 				"message": "the assistant worker could not be started, please try again",
 			})
 		}
-		return w, nil
+		// The spawn we waited on may carry older credentials (a revoked virtual
+		// key). Re-enter so a match is reused and a mismatch is replaced.
+		return p.acquire(ctx, conversationID, turnID, creds, forTurn)
 	}
 
 	// A SPAWN is now committed: no live worker matched, and no other spawn is in
@@ -581,12 +598,7 @@ func (p *Pool) acquire(ctx context.Context, conversationID, turnID string, creds
 	// consume a worker slot it was never going to fill.
 	if !creds.Spawnable() {
 		p.mu.Unlock()
-		// The control plane, not the end user, is the audience: it catches this
-		// code, mints a key, and retries transparently. So the diagnostic rides as
-		// a reason (logged, per the herr contract) rather than in meta.message,
-		// which herr.WriteHTTP would promote into the user-facing envelope.
-		return nil, herr.New(ctx, domain.ErrCredentialsRequired, nil,
-			errors.New("a worker must be spawned for this conversation, but no session key was supplied"))
+		return nil, credentialsRequiredError(ctx)
 	}
 
 	// Atomic capacity reservation. Increment BEFORE releasing the registry lock
@@ -1251,4 +1263,13 @@ func (p *Pool) sweepSessionStashes() {
 			)
 		}
 	}
+}
+
+// credentialsRequiredError answers a turn that needs a worker spawned but carries no session key.
+// The control plane, not the end user, is the audience: it catches this code, mints a key, and
+// retries transparently. So the diagnostic rides as a reason (logged, per the herr contract)
+// rather than in meta.message, which herr.WriteHTTP would promote into the user-facing envelope.
+func credentialsRequiredError(ctx context.Context) error {
+	return herr.New(ctx, domain.ErrCredentialsRequired, nil,
+		errors.New("a worker must be spawned for this conversation, but no session key was supplied"))
 }

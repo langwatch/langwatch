@@ -3,6 +3,7 @@ import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import {
   createTenantId,
   type EventingParticipation,
+  type OwnEventStore,
   type PriorEventsRead,
 } from "@langwatch/eventing";
 import type { ResourceOwnership } from "@langwatch/process";
@@ -16,7 +17,7 @@ import {
   type SimulationService,
   type ScenarioResourceClass,
 } from "@langwatch/scenario-contract";
-import type { Protections, TraceApi } from "@langwatch/trace-contract";
+import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { CancellationPublisher } from "../app/scenario.app.ts";
 import type { SimulationCommandDispatcherService } from "../features/simulation/services/simulation-command-dispatcher.service.ts";
@@ -25,6 +26,7 @@ import { consumesJobClass } from "../rules/resource-class-admission.rules.ts";
 import { isSimulationProcessingEvent } from "../rules/simulation-run-event.rules.ts";
 import { ScenarioExecutionPoolService } from "../services/scenario-execution-pool.service.ts";
 import type { ScenarioExecutorService } from "../services/scenario-executor.service.ts";
+import { ScenarioGradingSpansService } from "../services/scenario-grading-spans.service.ts";
 import { ScenarioRunDispatchService } from "../services/scenario-run-dispatch.service.ts";
 import { ComputeRunMetricsCommand } from "./compute-run-metrics.commands.ts";
 import { FinishRunCommand } from "./finish-run.commands.ts";
@@ -46,7 +48,11 @@ import type { SnapshotUpdateBroadcastSubscriberDeps } from "./snapshot-update-br
 
 type SimulationTraceReads = Pick<
   TraceApi,
-  "findSummary" | "deriveScenarioRoleMetrics" | "readOrderedSpansForTrace"
+  | "findSummary"
+  | "deriveScenarioRoleMetrics"
+  | "readOrderedSpansForTrace"
+  | "resolveApiKeyProtections"
+  | "resolveViewerProtections"
 >;
 
 /** What grading a finished run reads through its peers. */
@@ -61,13 +67,6 @@ interface SimulationMilestonePeers {
   projects: Pick<ProjectApi, "resolveOrgAdmin">;
 }
 
-/** Grading reads the run's spans whole, as main's worker did: no viewer redaction. */
-const GRADING_PROTECTIONS: Protections = {
-  canSeeCosts: true,
-  canSeeCapturedInput: true,
-  canSeeCapturedOutput: true,
-};
-
 /** What this worker's pool holds: its slots, the classes it consumes, a project's voice runs. */
 interface ExecutionPoolBudget {
   readonly slotBudget: number;
@@ -79,6 +78,8 @@ interface ExecutionPoolBudget {
 export interface SimulationPipelineSetup {
   readonly participation: EventingParticipation;
   readonly priorEvents?: PriorEventsRead;
+  /** The runs' own event store, which the trace erasure deletes through. */
+  readonly eventStore?: OwnEventStore;
   /** Where the consuming executor registers its drain. */
   readonly resources?: Pick<ResourceOwnership, "own">;
 }
@@ -144,6 +145,7 @@ export class SimulationProcessingRuntimeAdapter {
       defaultRetentionDays: () => retention.getPlatformDefaultRetentionDays(),
     });
     const evaluations = this.#gradingDeps(simulationRunStore);
+    const gradingSpans = ScenarioGradingSpansService.create({ traces });
     const loadAttachments = (params: {
       projectId: string;
       scenarioId: string;
@@ -185,7 +187,11 @@ export class SimulationProcessingRuntimeAdapter {
       },
       scenarioEvaluations: {
         name: SCENARIO_EVALUATIONS_PROCESS_NAME,
-        process: scenarioEvaluationsPM({ evaluations, loadPriorEvents }),
+        process: scenarioEvaluationsPM({
+          evaluations,
+          loadPriorEvents,
+          spansFor: (params) => gradingSpans.forReader(params),
+        }),
       },
       simulations,
       snapshotUpdateBroadcast: this.input.snapshotUpdates,
@@ -200,11 +206,11 @@ export class SimulationProcessingRuntimeAdapter {
     });
   }
 
-  /** Main's grading deps: the run's fold, its spans unredacted, and the evaluation runtime. */
+  /** Main's grading deps: the run's fold and the evaluation runtime; spans are read per reader. */
   #gradingDeps(
     simulationRunStore: ReturnType<SimulationRunProcessingRepository["runStateStore"]>,
-  ): RunScenarioEvaluationsDeps {
-    const { traces, simulations, grading } = this.input;
+  ): Omit<RunScenarioEvaluationsDeps, "spans"> {
+    const { simulations, grading } = this.input;
     return {
       scenarios: grading.scenarios,
       suites: grading.suites,
@@ -220,14 +226,6 @@ export class SimulationProcessingRuntimeAdapter {
             traceIds: read.state.TraceIds,
           };
         },
-      },
-      spans: {
-        getSpansByTraceId: ({ tenantId, traceId }) =>
-          traces.readOrderedSpansForTrace({
-            projectId: tenantId,
-            traceId,
-            protections: GRADING_PROTECTIONS,
-          }),
       },
       runEvaluation: ({ projectId, evaluatorType, data, settings, workflowId }) =>
         grading.evaluations.runEvaluator({

@@ -58,6 +58,7 @@ var (
 		"tools/thuishaven",
 		"tools/herrgen",
 		"tools/ciguard",
+		"cmd/lambdaextension",
 		"tools/waitcontainers",
 		"tools/apipostgres",
 		"tools/deployimpact",
@@ -70,6 +71,7 @@ var (
 		"tools/ecrtag",
 		"tools/docsdeploy",
 		"tools/chartheap",
+		"tools/lambdaboot",
 		"tools/charts3region",
 		"tools/chartdeps",
 		"tools/newestimage",
@@ -228,7 +230,6 @@ var (
 		"specs/features/devtools/worktree-creation.feature",
 		"specs/features/evaluation-cli.feature",
 		"specs/features/graph-cli.feature",
-		"specs/features/model-provider-cli.feature",
 		"specs/features/onboarding/primary-use-setting.feature",
 		"specs/features/prompt-versions-cli.feature",
 		"specs/features/secret-cli.feature",
@@ -260,6 +261,9 @@ var (
 		"specs/langy/langy-shutdown-handoff.feature",
 		"specs/langy/langy-workbench-sidebar.feature",
 		"specs/langy/langy-worker-isolation.feature",
+		// Team Langy (ADR-232, ADR-233, insight ADR-006): team-feed.feature ships ahead of the code,
+		// every scenario @unimplemented. Remove the entry with its first binding.
+		"specs/langy/team-feed.feature",
 		"specs/licensing/dual-pricing-model.feature",
 		"specs/licensing/enforcement-hono-api.feature",
 		"specs/licensing/license-lifecycle-e2e.feature",
@@ -394,6 +398,10 @@ var (
 		"specs/workflows/studio-usage-limits.feature",
 	}
 	legacyPartial = []string{
+		// Reason: left legacyInert when the list gained the Updated column and the
+		// organization scope, and the organization write scenarios were bound. The
+		// older list and set scenarios stay untagged.
+		"specs/features/model-provider-cli.feature",
 		// Reason: left legacyInert when the not-found scenarios were bound: a tool
 		// that cannot start exits 127 with a docs link and no setup written. The
 		// login, env and routing scenarios stay untagged.

@@ -6,7 +6,7 @@ The server half of [scenario](../README.md). Scenarios and simulations: authored
 
 ## Installation
 
-`defineProcessModule("scenario").withRepositories(scenarioRepositories).withChannels(scenarioChannels).withApi(ScenarioModule).withTransports(…, …, …, judgePreviewRest, scenarioAgentTestRest, scenarioEventsRest, scenarioGenerateRest, scenarioRunExportRest, scenarioVoiceRest, scenarioTrpcTransport).provideMiddlewareContext(…).withEventing(scenarioLifecycleEventing).withEventing(simulationProcessingEventing).withMigrations(…).withTasks(…).withIdIndexes(SCENARIO_ID_INDEXES, …).withIdIndexes(SCENARIO_SECOND_ID_INDEXES, …)`, `src/scenario.module.ts:38`.
+`defineProcessModule("scenario").withRepositories(scenarioRepositories).withChannels(scenarioChannels).withApi(ScenarioModule).withTransports(…, …, …, judgePreviewRest, scenarioAgentTestRest, scenarioEventsRest, scenarioGenerateRest, scenarioRunExportRest, scenarioVoiceRest, scenarioTrpcTransport).provideMiddlewareContext(…).withEventing(scenarioLifecycleEventing).withEventing(simulationProcessingEventing).withEventing(scenarioTraceErasureEventing).withMigrations(…).withTasks(…).withIdIndexes(SCENARIO_ID_INDEXES, …).withIdIndexes(SCENARIO_SECOND_ID_INDEXES, …)`, `src/scenario.module.ts:39`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The scenario application: what every scenario door calls, and what peer features such as Suite reach it by.
 
-Peers call these through the token, declared at `../contract/src/scenario.api.ts:264`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/scenario.api.ts:266`; nothing else in this package is public.
 
 #### `generateScenario`
 
@@ -576,7 +576,7 @@ interface Response {
 
 |             |                                                        |
 | ----------- | ------------------------------------------------------ |
-| Declared at | `src/transport/scenario-event.rest.ts:21`              |
+| Declared at | `src/transport/scenario-event.rest.ts:29`              |
 | Base URL    | `/api/scenario-events`, twin `/api/v1/scenario-events` |
 | Addressing  | dated                                                  |
 | Credential  | project                                                |
@@ -586,13 +586,13 @@ interface Response {
 
 Create a new scenario event
 
-Permission `scenarios:create`. Declared at `src/transport/scenario-event.rest.ts:24`.
+Permission `scenarios:create`. Declared at `src/transport/scenario-event.rest.ts:32`.
 
 Answers at `/api/scenario-events`, `/api/v1/scenario-events`; also, undocumented, `/api/scenario-events/2026-08-07`, `/api/v1/scenario-events/2026-08-07`, `/api/scenario-events/latest`, `/api/v1/scenario-events/latest`.
 
 ```typescript
-type Body = z.infer<typeof scenarioEventSchema>; // ../contract/src/schemas/event-schemas.ts:510
-// Response: inline, src/transport/scenario-event.rest.ts:29
+type Body = z.infer<typeof scenarioEventSchema>; // ../contract/src/schemas/event-schemas.ts:528
+// Response: inline, src/transport/scenario-event.rest.ts:37
 interface Response {
   success: boolean;
   url?: string | null;
@@ -603,7 +603,7 @@ interface Response {
 
 Offer a batch run to an already-open simulations tab on the caller's machine. Returns whether a live tab took it.
 
-Permission `scenarios:create`. Declared at `src/transport/scenario-event.rest.ts:51`.
+Permission `scenarios:create`. Declared at `src/transport/scenario-event.rest.ts:60`.
 
 Answers at `/api/scenario-events/browser-tab`, `/api/v1/scenario-events/browser-tab`; also, undocumented, `/api/scenario-events/2026-08-07/browser-tab`, `/api/v1/scenario-events/2026-08-07/browser-tab`, `/api/scenario-events/latest/browser-tab`, `/api/v1/scenario-events/latest/browser-tab`.
 
@@ -614,7 +614,7 @@ interface Body {
   batchRunId: string;
   scenarioSetId?: string;
 }
-// Response: inline, src/transport/scenario-event.rest.ts:56
+// Response: inline, src/transport/scenario-event.rest.ts:65
 interface Response {
   delivered: boolean;
   url: string;
@@ -625,7 +625,7 @@ interface Response {
 
 Archive simulation runs. Pass exactly one of scenarioSetId (archives every run in the set; scenarioSetId=default targets the implicit default set) or scenarioRunId (archives that one run).
 
-Permission `scenarios:manage`. Declared at `src/transport/scenario-event.rest.ts:71`.
+Permission `scenarios:manage`. Declared at `src/transport/scenario-event.rest.ts:80`.
 
 Answers at `/api/scenario-events`, `/api/v1/scenario-events`; also, undocumented, `/api/scenario-events/2026-08-07`, `/api/v1/scenario-events/2026-08-07`, `/api/scenario-events/latest`, `/api/v1/scenario-events/latest`.
 
@@ -756,7 +756,7 @@ interface Response {
 
 Ingest a finished browser voice call as a scenario run
 
-Authenticated: The voice flag and scenarios:create are checked in the app; evaluations:manage only when the call creates an agent, which a finish learns from its verified session token (#8021). Declared at `src/transport/scenario-voice.rest.ts:33`.
+Authenticated: The voice flag and scenarios:create are checked in the app; evaluations:manage only when the call creates an agent, which a finish learns from its verified session token (#8021). Declared at `src/transport/scenario-voice.rest.ts:35`.
 
 Answers at `/api/voice/session/:sessionId/finish`.
 
@@ -782,7 +782,7 @@ interface Response {
 
 Stream a voice call's recording from its provider
 
-Permission `scenarios:view`. Declared at `src/transport/scenario-voice.rest.ts:44`.
+Permission `scenarios:view`. Declared at `src/transport/scenario-voice.rest.ts:46`.
 
 Answers at `/api/voice/session/:conversationId/audio`.
 
@@ -795,7 +795,7 @@ interface Params {
 interface Query {
   projectId: string;
 }
-// Response: inline, src/transport/scenario-voice.rest.ts:48
+// Response: inline, src/transport/scenario-voice.rest.ts:50
 type Response = unknown;
 ```
 
@@ -803,7 +803,7 @@ type Response = unknown;
 
 Stream a headless voice run's whole-call recording from its provider
 
-Permission `scenarios:view`. Declared at `src/transport/scenario-voice.rest.ts:63`.
+Permission `scenarios:view`. Declared at `src/transport/scenario-voice.rest.ts:65`.
 
 Answers at `/api/voice/run/:scenarioRunId/audio`.
 
@@ -813,7 +813,7 @@ interface Params {
   scenarioRunId: string;
 }
 type Query = z.infer<typeof voiceSessionAudioQuerySchema>; // ../contract/src/voice/voice-session.schemas.ts:115
-// Response: inline, src/transport/scenario-voice.rest.ts:67
+// Response: inline, src/transport/scenario-voice.rest.ts:69
 type Response = unknown;
 ```
 
@@ -1387,13 +1387,7 @@ type Output = {
 
 // scenarios.getRunTargets
 type Input = z.infer<typeof windowSchema>; // ../contract/src/scenario.trpc.ts:197
-// Output: inline, ../contract/src/scenario.trpc.ts:456
-type Output = {
-  key: string;
-  referenceId: string | null;
-  parameters: Record<string, string | number | boolean> | null;
-  name: string;
-}[];
+// Output: runTargetSchema.array() (inline, ../contract/src/scenario.trpc.ts:456)
 
 // scenarios.getResultsOverview
 // Input: inline, ../contract/src/scenario.trpc.ts:467
@@ -1484,6 +1478,16 @@ Declared at `src/eventing/scenario-lifecycle.pipeline.ts:34`. Events: `scenarioC
 | command | `recordScenarioCreated`      | –       | `src/eventing/scenario-lifecycle.pipeline.ts:41` |
 | command | `recordSimulationSetCreated` | –       | `src/eventing/scenario-lifecycle.pipeline.ts:42` |
 
+### Pipeline `scenario_trace_erasure` (aggregate `scenario_trace_erasure`)
+
+Declared at `src/eventing/scenario-trace-erasure.pipeline.ts:163`. Events: `scenarioTraceRowsErasedEventSchema`, `scenarioTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                              | Declared at                                           |
+| --------------- | ---------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------- |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:168` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:169` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/scenario-trace-erasure.pipeline.ts:170` |
+
 ### Pipeline `simulation_processing` (aggregate `simulation_run`)
 
 Declared at `src/eventing/simulation-processing.pipeline.ts:118`. Events: `SimulationRunQueuedEventSchema`, `SimulationRunStartedEventSchema`, `SimulationMessageSnapshotEventSchema`, `SimulationRunFinishedEventSchema`, `SimulationRunEvaluatedEventSchema`, `SimulationTextMessageStartEventSchema`, `SimulationTextMessageEndEventSchema`, `SimulationRunMetricsComputedEventSchema`, `SimulationRunCancelRequestedEventSchema`, `SimulationRunAgentInstanceRecordedEventSchema`, `SimulationRunCutAtLimitRecordedEventSchema`, `SimulationRunHooksRecordedEventSchema`, `SimulationRunRedTeamReportRecordedEventSchema`, `SimulationRunDeletedEventSchema`, `SimulationSetArchivedEventSchema`.
@@ -1526,9 +1530,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                                  | Environment variable                      | Declared at                              |
 | ------ | ----------------------------------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `voiceSessionSigning`                                 | `CREDENTIALS_SECRET`                      | `src/app/scenario.app.ts:291`            |
-| secret | `voiceSessionSigningFallback`                         | `NEXTAUTH_SECRET`                         | `src/app/scenario.app.ts:292`            |
-| secret | `nlpInternal`                                         | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/scenario.app.ts:294`            |
+| secret | `voiceSessionSigning`                                 | `CREDENTIALS_SECRET`                      | `src/app/scenario.app.ts:296`            |
+| secret | `voiceSessionSigningFallback`                         | `NEXTAUTH_SECRET`                         | `src/app/scenario.app.ts:297`            |
+| secret | `nlpInternal`                                         | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/scenario.app.ts:299`            |
 | config | `langwatchEndpoint`                                   | `LANGWATCH_ENDPOINT`                      | `../contract/src/scenario.config.ts:96`  |
 | config | `voicePublicBaseUrl`                                  | `VOICE_PUBLIC_BASE_URL`                   | `../contract/src/scenario.config.ts:98`  |
 | config | `voiceTunnel`                                         | `VOICE_TUNNEL`                            | `../contract/src/scenario.config.ts:100` |

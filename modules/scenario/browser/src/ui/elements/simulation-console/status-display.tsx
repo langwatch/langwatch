@@ -1,12 +1,14 @@
-import { HStack, Text, type Tokens } from "@langwatch/design-system/primitives";
+import { HStack, Text } from "@langwatch/design-system/primitives";
 import {
-  SimulationRunStatus as ScenarioRunStatus,
+  type SimulationRunStatus as ScenarioRunStatus,
   SimulationVerdict as Verdict,
 } from "@langwatch/scenario-contract";
 
 import {
   CONSOLE_COLORS,
+  STATUS_COLOR_MAP,
   STATUS_DISPLAY_TEXT_MAP,
+  VERDICT_COLOR_MAP,
 } from "../../../model/simulation-console/constants.ts";
 
 interface StatusDisplayProps {
@@ -14,24 +16,11 @@ interface StatusDisplayProps {
   verdict?: Verdict;
 }
 
-const STATUS_COLOR_MAP: Record<ScenarioRunStatus, Tokens["colors"]> = {
-  [ScenarioRunStatus.SUCCESS]: "green.fg",
-  [ScenarioRunStatus.FAILED]: "red.fg",
-  [ScenarioRunStatus.ERROR]: "red.fg",
-  [ScenarioRunStatus.CANCELLED]: "red.fg",
-  [ScenarioRunStatus.IN_PROGRESS]: "yellow.fg",
-  [ScenarioRunStatus.PENDING]: "yellow.fg",
-  [ScenarioRunStatus.STALLED]: "yellow.fg",
-  [ScenarioRunStatus.QUEUED]: "blue.fg",
-  [ScenarioRunStatus.RUNNING]: "yellow.fg",
-  [ScenarioRunStatus.PENDING_EVALUATION]: "yellow.fg",
-};
-
 export function StatusDisplay({ status, verdict }: StatusDisplayProps) {
   const getStatusColor = () => {
-    if (verdict === Verdict.SUCCESS) return CONSOLE_COLORS.successColor;
-    if (verdict === Verdict.FAILURE) return CONSOLE_COLORS.failureColor;
-    if (verdict === Verdict.INCONCLUSIVE) return CONSOLE_COLORS.warningColor;
+    // A stored verdict outside the enum falls through to the status colour.
+    const verdictColor = verdict ? VERDICT_COLOR_MAP[verdict] : undefined;
+    if (verdictColor) return verdictColor;
     if (status !== undefined) return STATUS_COLOR_MAP[status];
     return CONSOLE_COLORS.failureColor;
   };
@@ -48,7 +37,7 @@ export function StatusDisplay({ status, verdict }: StatusDisplayProps) {
 
   return (
     <HStack>
-      <Text color="fg">Status:</Text>
+      <Text color={CONSOLE_COLORS.keyText}>Status:</Text>
       <Text color={getStatusColor()} fontWeight="bold">
         {getStatusText()}
       </Text>

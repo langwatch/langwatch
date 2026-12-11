@@ -202,6 +202,15 @@ export class LangyService {
     return this.conversations.getById(input);
   }
 
+  /** The conversation as the reader's list shows it, closed ones included (ADR-232). */
+  findShownById(input: {
+    id: string;
+    projectId: string;
+    userId: string;
+  }): Promise<ContractConversationDetail | null> {
+    return this.conversations.findShownById(input);
+  }
+
   getAllByConversation(input: {
     conversationId: string;
     projectId: string;
@@ -241,7 +250,11 @@ export class LangyService {
   /** A turn for a person who is not at the keyboard: read-only, in a run conversation. */
   startUnattendedTurn(
     input: LangyStartConversationTurnInput & {
-      unattended: { title: string; countTurn: () => Promise<void> };
+      unattended: {
+        title: string;
+        countTurn: () => Promise<void>;
+        heldKeyMinRemainingMs?: number;
+      };
     },
   ): Promise<{ conversationId: string; turnId: string }> {
     return this.turns.startConversationTurn(input);

@@ -26,8 +26,6 @@ export type ConnectorForm = {
   /** Null while the agent has no teardown block. */
   teardownCode: string | null;
   secretNames: readonly string[];
-  /** Empty for no fixtures dataset. */
-  fixturesDatasetId: string;
   /** Seconds as typed; empty keeps the default budget. */
   timeoutSeconds: string;
   /** Left out of the save while untouched, so the stored list is kept. */
@@ -42,7 +40,6 @@ export const EMPTY_CONNECTOR_FORM: ConnectorForm = {
   setupCode: null,
   teardownCode: null,
   secretNames: [],
-  fixturesDatasetId: "",
   timeoutSeconds: "",
   runParameters: NO_RUN_PARAMETERS,
   kept: {},
@@ -53,31 +50,18 @@ export function formFromAgent(agent: { name?: string | null; config?: unknown })
   const name = agent.name ?? "";
   const parsed = connectorAgentConfigSchema.safeParse(agent.config ?? {});
   if (!parsed.success) return { ...formFromRawConfig({ config: agent.config }), name };
-  const {
-    call,
-    setup,
-    teardown,
-    secretNames,
-    fixturesDatasetId,
-    timeoutMs,
-    runParameters,
-    ...kept
-  } = parsed.data;
+  const { call, setup, teardown, secretNames, timeoutMs, runParameters, ...kept } = parsed.data;
   return {
     name,
     callCode: call.code,
     setupCode: setup?.code ?? null,
     teardownCode: teardown?.code ?? null,
     secretNames,
-    fixturesDatasetId: fixturesDatasetId ?? "",
     timeoutSeconds: timeoutMs === undefined ? "" : String(timeoutMs / 1000),
     runParameters: runParameterRowsFrom({ stored: runParameters }),
     kept,
   };
 }
-
-/** A project dataset the fixtures picker offers. */
-export type ConnectorDatasetOption = { id: string; name: string };
 
 export type ConnectorFormField =
   | "name"
@@ -110,17 +94,16 @@ function timeoutMsOf(seconds: string): number | undefined {
 
 function candidateConfigOf(
   form: ConnectorForm,
-  runParameters: Record<string, unknown>,
+  lists: Record<string, unknown>,
 ): Record<string, unknown> {
   const timeoutMs = timeoutMsOf(form.timeoutSeconds);
   return {
     ...form.kept,
-    ...runParameters,
+    ...lists,
     call: blockOf(form.callCode),
     ...(form.setupCode === null ? {} : { setup: blockOf(form.setupCode) }),
     ...(form.teardownCode === null ? {} : { teardown: blockOf(form.teardownCode) }),
     secretNames: [...form.secretNames],
-    ...(form.fixturesDatasetId ? { fixturesDatasetId: form.fixturesDatasetId } : {}),
     ...(timeoutMs === void 0 ? {} : { timeoutMs }),
   };
 }
@@ -142,14 +125,23 @@ export function checkConnectorForm(form: ConnectorForm): ConnectorFormCheck {
   const parsed = connectorAgentConfigSchema.safeParse(
     candidateConfigOf(form, runParameters.ok ? runParameters.patch : {}),
   );
-  if (!parsed.success) {
-    for (const issue of parsed.error.issues) {
-      const field = FIELD_BY_KEY[String(issue.path[0])] ?? "config";
-      errors[field] ??= field === "timeoutMs" ? TIMEOUT_MESSAGE : issue.message;
-    }
-  }
+  if (!parsed.success) addConfigIssues({ errors, issues: parsed.error.issues });
   if (!parsed.success || Object.keys(errors).length > 0) return { ok: false, errors };
   return { ok: true, config: parsed.data };
+}
+
+/** Each connector-schema issue onto the field it belongs to; a field keeps its first message. */
+function addConfigIssues({
+  errors,
+  issues,
+}: {
+  errors: ConnectorFormErrors;
+  issues: readonly { path: readonly PropertyKey[]; message: string }[];
+}): void {
+  for (const issue of issues) {
+    const field = FIELD_BY_KEY[String(issue.path[0])] ?? "config";
+    errors[field] ??= field === "timeoutMs" ? TIMEOUT_MESSAGE : issue.message;
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -166,16 +158,7 @@ function blockCode({ block }: { block: unknown }): string | null {
  */
 function formFromRawConfig({ config }: { config: unknown }): Omit<ConnectorForm, "name"> {
   if (!isRecord(config)) return EMPTY_CONNECTOR_FORM;
-  const {
-    call,
-    setup,
-    teardown,
-    secretNames,
-    fixturesDatasetId,
-    timeoutMs,
-    runParameters,
-    ...kept
-  } = config;
+  const { call, setup, teardown, secretNames, timeoutMs, runParameters, ...kept } = config;
   return {
     callCode: blockCode({ block: call }) ?? "",
     setupCode: blockCode({ block: setup }),
@@ -183,7 +166,6 @@ function formFromRawConfig({ config }: { config: unknown }): Omit<ConnectorForm,
     secretNames: Array.isArray(secretNames)
       ? secretNames.filter((secret): secret is string => typeof secret === "string")
       : [],
-    fixturesDatasetId: typeof fixturesDatasetId === "string" ? fixturesDatasetId : "",
     timeoutSeconds: typeof timeoutMs === "number" ? String(timeoutMs / 1000) : "",
     runParameters: runParameterRowsFrom({ stored: runParameters }),
     kept,

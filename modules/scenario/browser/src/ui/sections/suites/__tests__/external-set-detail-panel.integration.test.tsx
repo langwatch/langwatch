@@ -67,6 +67,7 @@ vi.mock("@langwatch/browser-host/use-router", () => ({
 
 vi.mock("../../../../behavior/scenario-api.ts", () => ({
   api: {
+    suites: { cancelRun: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) } },
     useUtils: () => ({}),
     agents: { getAll: { useQuery: () => ({ data: [] }) } },
     export: { onScenarioRunExportProgress: { useSubscription: vi.fn() } },

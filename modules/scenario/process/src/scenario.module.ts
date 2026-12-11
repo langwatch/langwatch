@@ -10,6 +10,7 @@ import { defineMigrationStep } from "@langwatch/upgrade/step";
 import { ScenarioModule } from "./app/scenario.app.ts";
 import { scenarioChannels } from "./channels/scenario-channels.registry.ts";
 import { scenarioLifecycleEventing } from "./eventing/scenario-lifecycle.pipeline.ts";
+import { scenarioTraceErasureEventing } from "./eventing/scenario-trace-erasure.pipeline.ts";
 import { simulationProcessingEventing } from "./eventing/simulation-processing.pipeline.ts";
 import {
   SCENARIO_ID_INDEXES,
@@ -51,8 +52,8 @@ export const scenarioProcessModule: PublishedProcessModule<
     scenarioVoiceRest,
     scenarioTrpcTransport,
   )
-  // The surface header a write declares itself through, and the API key the project door
-  // resolved for an agent test run - nothing a process collaborator answers.
+  // The surface header a write declares itself through, and the credential the project door
+  // resolved for an agent test run or a run's events - nothing a process collaborator answers.
   .provideMiddlewareContext({
     projectRequestContext: projectRequestContextOf,
     scenarioRestSurface: (request) => request.headers.get("x-langwatch-surface"),
@@ -60,9 +61,16 @@ export const scenarioProcessModule: PublishedProcessModule<
       const principal = principalOfCredential(projectCredentialOfRequest(request));
       return principal?.type === "apiKey" ? principal.id : null;
     },
+    // A legacy project key has no principal; it is still a reporter, never an unknown one.
+    scenarioEventReporter: (request) =>
+      principalOfCredential(projectCredentialOfRequest(request)) ?? {
+        type: "legacyProjectKey" as const,
+      },
   })
   .withEventing(scenarioLifecycleEventing)
   .withEventing(simulationProcessingEventing)
+  // Its part of a GDPR erasure: a run that produced an erased trace goes whole (ADR-217).
+  .withEventing(scenarioTraceErasureEventing)
   .withMigrations(({ repositories, app }) => [
     defineMigrationStep({
       id: "scenario:close-stalled-runs",

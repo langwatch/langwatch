@@ -19,6 +19,7 @@ import {
   isWithinEvaluationRetryWindow,
 } from "../../../rules/evaluation-retry-window.rules.ts";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
+import type { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import {
   type EvaluationReportedEventService,
   type EvaluationReportedResult,
@@ -26,6 +27,7 @@ import {
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { PreparedEvaluation } from "./evaluation-execution-preparation.service.ts";
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
+import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
 
 const logger = createLogger("langwatch:evaluation-processing:execute-evaluation");
 
@@ -45,10 +47,13 @@ export class EvaluationExecutionOutcomeService {
   static create(input: {
     executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
     reportedEvents: EvaluationReportedEventService;
+    erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
     retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
     retryWindowMs: number;
     /** Counts the settled run toward its monitor's error rate; absent where nothing counts. */
     monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
+    /** The result columns an online run records; absent, runs record none. */
+    resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
   }): EvaluationExecutionOutcomeService {
     return new EvaluationExecutionOutcomeService(input);
   }
@@ -57,9 +62,11 @@ export class EvaluationExecutionOutcomeService {
     private readonly deps: {
       executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
       reportedEvents: EvaluationReportedEventService;
+      erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
       retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
       retryWindowMs: number;
       monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
+      resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
     },
   ) {}
 
@@ -144,9 +151,10 @@ export class EvaluationExecutionOutcomeService {
       },
     });
     const { result, costId } = execution;
-    if (result.status === "skipped") {
-      return [];
-    }
+    // A trace that cannot be evaluated records no run: bulk re-evaluations would
+    // otherwise write one verdictless row per monitor and trace (#6835). An
+    // evaluator's own skip is an answer, so it records a skipped run.
+    if (result.notEvaluatable) return [];
 
     const score = deriveVerdictScore(result) ?? void 0;
     const passed = deriveVerdictPassed(result) ?? void 0;
@@ -156,6 +164,13 @@ export class EvaluationExecutionOutcomeService {
       result.status === "error"
         ? (result.error ?? result.details ?? "Evaluator failed")
         : result.error;
+    const columns = await this.deps.resultColumns?.forOnlineRun({
+      projectId: data.tenantId,
+      evaluatorType: prepared.evaluatorType,
+      threadId: data.threadId ?? result.evaluationThreadId,
+      judged: result.status === "processed",
+      cost: result.cost,
+    });
     const reported: EvaluationReportedResult = {
       status: result.status,
       score,
@@ -167,6 +182,7 @@ export class EvaluationExecutionOutcomeService {
       inputs: result.inputs ?? null,
       costId,
       evaluatorVersion: prepared.evaluatorVersion,
+      ...(columns ? { columns } : {}),
     };
 
     return this.deps.reportedEvents.emit(
@@ -190,6 +206,12 @@ export class EvaluationExecutionOutcomeService {
       if (retry) return this.retryLater({ data, error, retry });
     }
 
+    const columns = await this.deps.resultColumns?.forOnlineRun({
+      projectId: data.tenantId,
+      evaluatorType: data.evaluatorType,
+      threadId: data.threadId,
+      judged: false,
+    });
     if (isCustomerFixable(error)) {
       logger.info(
         {
@@ -208,6 +230,7 @@ export class EvaluationExecutionOutcomeService {
         status: "skipped",
         details: error.message,
         evaluatorVersion,
+        ...(columns ? { columns } : {}),
       });
     }
 
@@ -228,6 +251,7 @@ export class EvaluationExecutionOutcomeService {
       error: message,
       errorDetails: error instanceof Error ? (error.stack ?? null) : null,
       evaluatorVersion,
+      ...(columns ? { columns } : {}),
     });
   }
 
@@ -262,6 +286,7 @@ export class EvaluationExecutionOutcomeService {
     error: HandledError;
     retry: PlannedRetry;
   }): Promise<EvaluationProcessingEvent[]> {
+    if (await this.deps.erasedTraces.isErased(data)) return [];
     logger.warn(
       {
         tenantId: data.tenantId,

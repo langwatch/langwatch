@@ -99,11 +99,14 @@ cannot reach any customer route.
   organization and writes no customer row. `org:metadata` and `org:content` write the approval and
   the end; their reads stay in our own trail, not in the customer's log. `org:support` also writes
   a `staffAccess.write` row for each change. The audit log page is an Enterprise feature, so other
-  plans do not see these rows in the product.
+  plans do not see these rows in the product. Those rows show the agent's network (an IPv4 /24 or
+  an IPv6 /48), never its address; the exact address stays in our own trail.
 - Spend control on run routes is enforced at declaration. Content control depends on routes
   declaring `.servesContent()`; a new content route under a metadata permission without it is
-  open to an `org:metadata` key. Route review must check this. A missed write is refused, not
-  let through.
+  open to an `org:metadata` key. `apps/api/src/__tests__/staff-metadata-routes.unit.test.ts`
+  lists every read such a key reaches as content or metadata, so a new read fails until it is
+  classed. LangWatchQL is content as a whole: its views carry captured inputs and judge
+  explanations. A missed write is refused, not let through.
 - Customer-facing creator fields on evaluators, monitors, datasets and triggers do not exist, so
   "LangWatch Support" shows in the audit log rather than on every object.
 - The standing database paths are closed. AWS root keys were removed on 2026-11-10; production
@@ -160,6 +163,11 @@ an agent that asked twice left two cards with no way to close one.
 - `GET /api/staff-access/functions` lists the registry to a requester key or an ops token, so the
   server, not the CLI build, decides what exists (`langwatch ops functions`).
 - The `ops:read` usage answer names API keys by id and kind, never by their names.
+- `org.evaluator_errors` answers an evaluator type only as one of the product's own words (a
+  built-in type, `custom`, `workflow`, `code`) or `other`, and an evaluator id only when it is one
+  of the project's monitors; any other id answers `other:` and a digest. A monitor's check type and
+  an SDK evaluation's id can hold customer text. Trade-off: the digest is unsalted, so a caller who
+  already holds the session and guesses a slug can confirm it; no text leaves.
 - **Asks.** A request waits 2 hours for a decision. Its requester can withdraw it while it is
   undecided. The owner is emailed when a request arrives, through the same notice path as the
   other staff access emails. An owner who turned it on is also pushed in their browsers (ADR-167):
@@ -188,6 +196,93 @@ the gate refuses a staff key whose request matches with `staff_webhook_not_allow
 every refusal: trigger create and update to a webhook are refused, email and Slack stay allowed. A
 `.withConfirmation({ when })` route is refused only when its `when` holds for the request.
 
+## Amendment 2026-12-01: trace functions over Tempo
+
+**Status:** Accepted
+
+### Context
+
+The platform's own traces answer most "why is this slow" and "where did this request go"
+questions, and reading them took a cloud key and a tunnel. Tempo takes no credentials inside the
+cluster, so every guard is ours. Operators' agents know TraceQL, so a fixed set of filters would
+lose most of what Tempo can answer. Logs are out: Loki refuses the application's pods on purpose.
+
+### Decision
+
+- **`org.traces` and `platform.traces`** take TraceQL, a window of at most 24 hours, a trace limit
+  and spans per trace, or one trace id. `platform.traces` also takes a TraceQL metrics query over at
+  most 6 hours and reads tag names. The trail keeps the query as it was read and written again, cut
+  at 4,000 characters, or none when it could not be read. An input its schema refuses leaves a trail
+  row with the function's name and no input, for every ops function.
+- **The channel is staff access's own.** Only these functions read Tempo, and the organization
+  boundary comes from the approved session. On another module's `*Api` it would offer every peer
+  a platform-wide trace read. `TEMPO_QUERY_ENDPOINT` names the store; unset, the functions answer
+  `staff_traces_not_configured`. It is a scheme, a host and a port only. No input reaches the
+  address and no redirect is followed.
+- **The query is read, then written again.** A strict tokenizer and parser refuse anything they do
+  not know, with the position: unknown stages, hints, escapes, comments that do not end. Tempo
+  receives the query as we write it, never the caller's characters.
+- **One allowlist for fields** covers conditions, `select()`, `by()` and metrics, unscoped and
+  quoted names included. Status messages, events, `url.path` and everything that describes another
+  span of the trace (root name, trace duration, parent attributes) are not on it.
+  `= nil` and a sum over an attribute are refused too: Tempo answers only part of either.
+- **A query compares only with what could be answered.** Text takes equality, and a literal must be
+  a value its field can answer. A pattern is taken on `resource.service.name` only; it is matched
+  against the closed list of services and sent as equalities. An organization or project id in a
+  query must be the approved organization's, or on the platform one that exists.
+- **Answers come from closed lists.** Span names, routes and error types are answered when our own
+  code can write them: tRPC paths, REST and page routes, span names, error classes and error codes,
+  generated from the installed declarations and the source into
+  `trace-vocabulary.generated.json`. A test in the api fails when the list is out of date. A path is
+  answered as the route template it fits. Anything else is withheld. A browser's spans are answered
+  only with its own operation names, page routes, application error codes and HTTP statuses, and
+  are marked `isVerified: false`. Metric labels go through the same lists, and an id in a label or a
+  row must exist.
+- **Two guards for an organization, each enough alone.** The server adds the organization's
+  condition inside every selector: its own id and its project ids on server spans, and its project
+  slugs as a whole first path segment on browser spans. Then it drops every returned span it cannot
+  tie to the organization. Each tenant key, on the span and on its resource together, must hold
+  exactly one text, and one id of another tenant drops the span. A browser span also needs a page
+  path under one of the organization's slugs, without dot segments. A slug that is empty or the
+  first segment of a page outside every project names no path. Spans are de-duplicated only after
+  this check. Metrics and tag names are refused in organization scope, since their answers cannot
+  be checked span by span.
+- **Which spans are a browser's** is read from every attribute, not from the service name alone:
+  the service, the SDK's language and the attributes only our pages write. The check also takes a
+  mark a collector would write on its browser receiver's spans; no setting names one yet.
+- **A trace by id in organization scope** is searched for first with the organization's condition,
+  and read by id only when that search returned a span of its own. Every other case, a failing store
+  included, answers the same as a trace that does not exist.
+- **One odd span costs itself.** Each span and metric sample is read alone. One that cannot be read
+  is left out and counted in `coverage.unreadableSpans`, for the organization's own spans only, and
+  `coverage.capped` is taken from its own traces only.
+- **Limits.** 8 MiB and 10 seconds per read, 100 traces, 100 spans each, 1,000 spans of one trace,
+  200 rows a page, metric steps of at least 60 seconds, 6,000 characters of sent address. One query
+  runs at a time for a session, whichever process takes it (read from the trail), and two in one
+  api process; a query past either is refused with `staff_trace_busy`, not queued. A read stops when
+  its caller goes away. A trace past the byte cap answers `staff_trace_too_large`. Only a trace read
+  by id takes a 404 as absent. An empty answer past Tempo's 72 hours says so in `coverage.state`.
+
+### Consequences
+
+- A span that carries no organization or project id is never answered to an organization, even when
+  it did that organization's work. This covers most framework spans and browser boot spans.
+- Traces are sampled at 10% in production, so a missing trace proves nothing.
+- A browser writes its own spans, and until a collector marks them, whether a span is a browser's is
+  read from what it carries. Rows from a browser say `isVerified: false`, and nothing decides on
+  them.
+- An archived project's browser spans are not answered. A project that changed its slug leaves the
+  old one free to be taken, and spans written under it before are then answered to the new holder
+  until Tempo's 72 hours pass.
+- A span name, route or error class our own code stops writing is withheld from the next release on,
+  also on spans stored before.
+- An organization with more than 100 projects, or whose condition makes the address too long, names
+  one `projectId` per call.
+- Reads of one trace hold the whole trace in memory, up to the byte cap, before spans are dropped.
+- A change to Tempo's TraceQL reaches callers only when the parser learns it.
+- The tests run against an HTTP fake that evaluates the sent TraceQL. The parity test holds that fake
+  to a real Tempo; it needs one, so it does not run in CI. It was last run against Tempo 2.10.10.
+
 ## Amendment 2026-12-02: fleet scans read a bounded page
 
 **Status:** Accepted
@@ -210,3 +305,97 @@ page paid the walk again.
 Trade-off: an agent reads more pages, and `total` no longer says how many match in all. A count
 of every match would need a query each owning module answers over every organization, which
 neither has.
+
+## Amendment 2026-12-04: allowlisted counter rates
+
+**Status:** Accepted
+
+### Context
+
+The agent that keeps the PII redaction alerts in step needs to see how often the PII model's
+counters moved, and to find Grafana rules no file in code manages. Both took a cloud key or a
+browser session.
+
+### Decision
+
+- **`platform.metric_rate`** takes one counter from a closed list, a window of 5 minutes to 7 days,
+  a step of at least 60 seconds and at most 1,000 points. The module writes the only query shape,
+  `sum by (<label>) (rate(<counter>[<range>]))`, where each counter has one label: fallbacks and
+  model failures by `reason`, pressure by `kind`. The `rate()` range is the step, at least 5
+  minutes. No caller text reaches Prometheus, and the input takes no organization, project or label.
+- **Answers are checked too.** A series carrying any label besides its one label is withheld and
+  counted; a label value that is not a plain lower-case word reads as `other`.
+- **The channel is staff access's own**, like the trace channel: `PROMETHEUS_QUERY_ENDPOINT`, a
+  scheme, a host and a port only. Unset, the function answers `staff_observability_not_configured`.
+  No redirect is followed. 8 MiB and 10 seconds per read; failures answer
+  `staff_observability_store_unavailable` with a reason, never the store's words.
+- **Alert rules are not an ops function.** A Grafana token that reads rules also queries every
+  datasource, so the app holds none. The grafana-sync workflow, which already holds Grafana access
+  in CI, publishes each rule's uid, title, folder, group, paused state and last change as the
+  `grafana-alert-rules` artifact, and agents read it with `gh`.
+
+### Consequences
+
+- A counter or label added to the list is a code change and a deploy.
+- The alert rule list is as fresh as the last grafana-sync run on main, at most a day old.
+
+## Amendment 2026-12-09: allowlisted histograms in metric_rate
+
+**Status:** Accepted
+
+### Context
+
+The PII model rollout needs to know how long model calls wait for a slot, typical and longest,
+and how long a PII check takes. Both are histograms, which `platform.metric_rate` could not read.
+
+### Decision
+
+- **The allowlist names a kind per series.** Counters keep their one label and query shape.
+  Histograms: `pii_redaction_model_slot_wait_milliseconds` by `context` and `outcome`, and
+  `evaluation_duration_milliseconds` by `evaluator_type`, kept to `pii_redaction_model` and
+  `presidio/pii_detection` by a fixed matcher.
+- **A histogram answers four fixed queries**, each grouped by its labels: the count,
+  `sum by (<labels>) (increase(<m>_count[<range>]))`, and `histogram_quantile` at 0.5, 0.99
+  and 1 over `sum by (le, <labels>) (rate(<m>_bucket[<range>]))`. The quantile at 1 is the upper
+  bound of the bucket the slowest observation fell in; a histogram holds no true maximum.
+- **The answer says its kind.** A histogram series carries `count`, `p50Ms`, `p99Ms` and
+  `maxBucketMs`, one per time, null where a step saw no observation. Label values are joined by
+  `/`; the matcher's own values are kept as they are, anything else not a plain word reads `other`.
+
+### Consequences
+
+- Counter answers gain `kind: "counter"` and are otherwise unchanged.
+- A histogram read is four Prometheus queries.
+
+## Amendment 2026-12-10: write functions
+
+**Status:** Accepted
+
+### Context
+
+A growth agent with a staff session needs to mail a LangWatch staff user a test weekly digest of
+their own organization. Every ops function read, and the only test path, `POST
+/api/digest/owner-tests`, takes the deployment ops key and mails only `DIGEST_OWNER_EMAIL`.
+
+### Decision
+
+- **A function entry may say `writes: true`.** A writing function is org scope and is reached
+  only by an `org:support` approval, the mode already approved as acting for the customer with
+  the organization's name typed. `org:metadata`, `org:content`, `ops:read` and `ops:lease` never
+  reach it.
+- **The audit row comes first.** After the input parses and before the function runs, the call
+  writes a `staffAccess.write` row in the organization's audit log naming the principal, the
+  approver, the reason and the function. If that write fails the call answers
+  `staff_access_audit_unavailable` and nothing runs. The trail row is written as for every call.
+- **`digest.send_test`** is the first. It mails one active member of the approved organization,
+  named by user id or by their account's address, test digests at that account's address, one
+  per template. The digest module refuses anyone who is not a member (`digest_member_not_found`),
+  records no send, tags the subject as a test and allows five calls an hour per organization
+  (`digest_member_tests_rate_limited`). The input has no field naming where to mail.
+
+### Consequences
+
+- A new write function is a contract entry with `writes: true` and nothing more on the access
+  side; what it may change is decided by the owning module's operation.
+- Turning a product release flag on for one organization stays with the `platform:feature-flag-rule`
+  scope (ADR-222), not with a write function.

@@ -46,6 +46,10 @@ type Bundle struct {
 	// secret_valid_until claim; zero otherwise. Only a new token sets it: a
 	// config refresh describes the key, not the secret, and leaves it as is.
 	SecretValidUntil time.Time
+
+	// LangWatchModelsOnly marks a bundle resolved from a LangWatch key, from
+	// the langwatch_models_only claim: it reaches LangWatch's own models only.
+	LangWatchModelsOnly bool
 }
 
 // ServesUntil is the instant this bundle stops being servable from cache: the
@@ -101,6 +105,12 @@ type BundleConfig struct {
 	// Populated from the config endpoint so they travel with policy config.
 	Credentials []Credential
 
+	// PrivateEndpoints are the private endpoint bindings of the key's
+	// organization (ADR-203), from the config endpoint's private_endpoints.
+	// Decode also stamps them onto every credential above, which is how they
+	// reach the provider router on each request. Empty keeps today's rules.
+	PrivateEndpoints []PrivateEndpoint
+
 	// ModelAliases maps friendly names to canonical provider/model pairs.
 	ModelAliases map[string]ModelAlias
 
@@ -153,6 +163,11 @@ type BundleConfig struct {
 	// mirror project at the tier's fidelity (see pkg/customertracebridge).
 	MirrorTier string
 
+	// TraceContent is the key's trace content setting ("content" |
+	// "structural" | ""), materialized from its config by the control plane.
+	// Structural leaves the message bodies off its spans; empty reads as content.
+	TraceContent string
+
 	// VKDisplayPrefix is the VK's public display prefix (e.g. "vk-lw-…").
 	// Carried so rule matchers can target VKs by prefix without leaking the
 	// secret. Sourced from the control-plane config payload.
@@ -194,6 +209,10 @@ type BundleConfig struct {
 	// only to name the routing-exclusion reason. Empty when the key is not on a
 	// routing policy.
 	RoutingPolicyName string
+
+	// HostedModels lists the LangWatch models a LangWatch key may call, from
+	// the config payload's hosted_models.
+	HostedModels []HostedModel
 }
 
 // ExcludedModelProvider is a ModelProvider row the control plane dropped from a

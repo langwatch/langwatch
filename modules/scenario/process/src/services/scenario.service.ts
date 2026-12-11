@@ -50,6 +50,7 @@ import {
 
 import type { ScenarioClock, ScenarioTestSuiteId, ScenarioId } from "../app/scenario.app.ts";
 import type { ScenarioRepository, TestSuiteCap } from "../repositories/scenario.repository.ts";
+import { ScenarioParameterGuardService } from "./scenario-parameter-guard.service.ts";
 import { ScenarioRunCancellationService } from "./scenario-run-cancellation.service.ts";
 import { ScenarioRunSecretsService } from "./scenario-run-secrets.service.ts";
 
@@ -86,10 +87,12 @@ export class ScenarioService {
 
   private readonly runSecrets: ScenarioRunSecretsService;
   private readonly cancellation: ScenarioRunCancellationService;
+  private readonly parameterGuard: ScenarioParameterGuardService;
 
   private constructor(private readonly options: ScenarioServiceOptions) {
     this.runSecrets = ScenarioRunSecretsService.create(options.repository);
     this.cancellation = ScenarioRunCancellationService.create(options);
+    this.parameterGuard = ScenarioParameterGuardService.create(options);
   }
 
   async create(
@@ -101,6 +104,7 @@ export class ScenarioService {
     if ((kind === "red_team") !== (parsed.redTeam !== undefined)) {
       throw new ScenarioRedTeamConfigError({ kind });
     }
+    this.parameterGuard.assertParametersFit(parsed);
     // No scenario is loose: a create that names no suite files into the
     // project's Default, which is created here on the first such write.
     const testSuiteId =
@@ -175,6 +179,7 @@ export class ScenarioService {
 
   async update(input: ScenarioUpdateInput): Promise<Scenario> {
     const parsed = await this.withResolvedTestSuite(scenarioUpdateInputSchema.parse(input));
+    this.parameterGuard.assertParametersFit(parsed);
     let fields = parsed.fields;
     if (fields !== undefined) {
       const scenario = await this.options.repository.findById({
@@ -298,8 +303,11 @@ export class ScenarioService {
     return this.options.repository.findVersion(parsed);
   }
 
-  restoreVersion(input: ScenarioVersionRestoreInput): Promise<Scenario> {
-    return this.options.repository.restoreVersion(scenarioVersionRestoreInputSchema.parse(input));
+  async restoreVersion(input: ScenarioVersionRestoreInput): Promise<Scenario> {
+    const parsed = scenarioVersionRestoreInputSchema.parse(input);
+    await this.parameterGuard.assertVersionFits(parsed);
+
+    return this.options.repository.restoreVersion(parsed);
   }
 
   archive(input: ScenarioIdInput): Promise<Scenario> {

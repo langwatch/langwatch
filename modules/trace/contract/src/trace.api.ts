@@ -32,6 +32,8 @@ import type {
   TraceTopicClusteringCounts,
   TraceTopicClusteringPage,
   TraceTopicClusteringPageInput,
+  TraceTopicLabelCounts,
+  TraceTopicLabelCountsInput,
 } from "./features/analytics/trace-topic-clustering-read.ts";
 import type {
   ClassifyClaudeCallInput,
@@ -145,7 +147,7 @@ import type {
   TracesSessionsPage,
 } from "./trace.responses.ts";
 import type { NormalizedSpan, OwnedSpan } from "./trace.spans.ts";
-import type { SpanTreeNode, SpanTreePage } from "./trace.ts";
+import type { SpanTreeNode, SpanTreePage, TraceRemovalApi, TraceRemovalReadsApi } from "./trace.ts";
 import type { TraceSessionGroupsInput } from "./traces.trpc.ts";
 
 /** A reviewer correction target owned by Trace, shared structurally with Annotation. */
@@ -206,7 +208,7 @@ export type TraceDrawerReadInput = {
   viewerUserId: string;
 };
 
-export interface TraceApi extends TraceOtlpIngestApi {
+export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemovalReadsApi {
   extractInlineMediaFromEvent(input: {
     event: unknown;
     projectId: string;
@@ -534,6 +536,11 @@ export interface TraceApi extends TraceOtlpIngestApi {
     /** The read's proof, folded in for an access token as for its person (ADR-177 decision 9). */
     authorization?: Authorization;
   }): Promise<Protections>;
+  /**
+   * The redactions for a system reader standing in for the project's Admins: a scenario run's judge
+   * reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
+   */
+  resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
   findExistingTraceIds(input: {
     projectId: string;
     traceIds: readonly string[];
@@ -1133,6 +1140,8 @@ export interface TraceApi extends TraceOtlpIngestApi {
   }): boolean;
   readTopicClusteringCounts(input: { projectId: string }): Promise<TraceTopicClusteringCounts>;
   readTopicClusteringPage(input: TraceTopicClusteringPageInput): Promise<TraceTopicClusteringPage>;
+  /** Ids and counts only (ADR-202): hot-tier conversations by how their topic label resolves. */
+  readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts>;
   /** The project's distinct traces over the last 24 hours. */
   countTracesInLastDay(input: { projectId: string }): Promise<number>;
   /**
@@ -1147,6 +1156,16 @@ export interface TraceApi extends TraceOtlpIngestApi {
   }): Promise<TraceIngestionCount[]>;
   /** Whether a trace id is stored in the project, with counts and arrival times only (ADR-202). */
   findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]>;
+  /**
+   * A staff investigation's trace start times (ADR-202, ADR-087): each named trace's latest
+   * summary `EarliestSpanStartMs`, or `OccurredAt` on a pre-anchor row or a trace with no span
+   * yet. The window `occurredAt` is matched on `OccurredAt`; unknown ids are absent.
+   */
+  findTraceStartTimes(input: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]>;
   /** Whether any trace carrying `attribute` landed for the project at or after `sinceMs`. */
   hasTraceWithAttribute(input: {
     projectId: string;
@@ -1175,6 +1194,9 @@ export type TracePreconditionSampleInput = {
   preconditions: CheckPreconditions;
   expectedResults: number;
 };
+
+/** One trace's start in epoch ms: earliest span start, else `OccurredAt` (pre-anchor, no span). */
+export type TraceStartTime = { traceId: string; startedAt: number };
 
 export const TraceApi = moduleApi<TraceApi>()("trace");
 

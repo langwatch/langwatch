@@ -105,7 +105,23 @@ f483fe302e7c3dfb100e1d6fa9c99b6d9a049c20:specs/server/feature-configuration.feat
 f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests__/langy-turn-facts.rules.unit.test.ts:stripe-access-token:20
 f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests__/langy-turn-facts.rules.unit.test.ts:stripe-access-token:21
 
+# The trace functions' leak test fed a made-up `sk_live_` string as a span attribute to prove it is
+# withheld. It was never a credential; the fixture is now joined from parts, so the tree is clean
+# and only this pull request's history still carries the literal.
+678a8fcad16f9910e86bc76ee4d416a8c7f8ef36:modules/staff-access/process/src/features/traces/rules/__tests__/trace-span-answer.rules.unit.test.ts:stripe-access-token:25
+
 # An OAuth storage test fed a made-up JWT-shaped idToken to prove the adapter stores no provider token.
 # It was never a credential; the fixture now reads `id-token`, and only this pull request's history
 # still carries the literal.
 1d6037c7304ac4b74b5587aac2a28253362e9d77:modules/identity/process/src/__tests__/identity-storage-adapter-oauth-tokens.unit.test.ts:generic-api-key:19
+
+# The private endpoints suites embedded a test-only Ed25519 key pair: the public
+# half of the counting seed 0x01..0x20 as a verify key (a cross-language vector
+# the TS signer and Go verifier share), and the same value passed through the
+# NLP Lambda config. A key derived from 0x01..0x20 signs nothing outside those
+# tests and was never a credential. The suites now derive or generate their keys
+# at run time and use a plain placeholder where no key is used, so the tree is
+# clean; only this pull request's history still carries the literals.
+7065966f65ea2583dc19c54258262f53867cc99b:modules/workflow/process/src/rules/__tests__/nlp-lambda-config.rules.unit.test.ts:generic-api-key:97
+7065966f65ea2583dc19c54258262f53867cc99b:modules/workflow/process/src/rules/__tests__/nlp-lambda-config.rules.unit.test.ts:generic-api-key:102
+7065966f65ea2583dc19c54258262f53867cc99b:services/aigateway/domain/private_endpoint_envelope_test.go:generic-api-key:123

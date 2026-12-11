@@ -1,17 +1,18 @@
+import { Temporal } from "@langwatch/time";
 import type { KnownBlock } from "@slack/types";
 import { describe, expect, it } from "vitest";
 
 import { NOTICE_TONES, type RegisteredNotice, type SlackNoticeMessage } from "../../notice.ts";
 import {
   billingThresholdFailureNotice,
-  blockedSignUpNotice,
   licensePurchaseNotice,
-  newOrganizationNotice,
-  newUserNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
+  renderSignUpCardLine,
   scimSyncSummaryNotice,
   selfHostedSignalNotice,
+  signUpCardNotice,
+  signUpRefusalDigestNotice,
   slackNotices,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,
@@ -21,9 +22,16 @@ import {
 const origin = { environment: "app.langwatch.ai", sentAt: 1_790_000_000_000 };
 const TONE_EMOJI = Object.values(NOTICE_TONES);
 
+/** Sign-up cards and their digest lead with their own verdict marks (ADR-228). */
+const STATUS_EMOJI = [...TONE_EMOJI, "✅", "⛔"];
+
+/** A two-line card (ADR-228): no header block, its first line is a section. */
+const isLines = (message: SlackNoticeMessage): boolean => message.blocks[0]?.type === "section";
+
 const headerOf = (message: SlackNoticeMessage): string => {
   const header = message.blocks[0];
   if (header?.type === "card" && header.title) return header.title.text;
+  if (header?.type === "section" && header.text) return header.text.text.replaceAll("*", "");
   if (header?.type !== "header") throw new Error("expected the first block to be a header");
   return header.text.text;
 };
@@ -90,15 +98,20 @@ describe("given the Slack notice registry", () => {
     /** @scenario "A card notice opens its title with one status emoji" */
     it("opens its header with exactly one status emoji", () => {
       const header = headerOf(message);
-      expect(TONE_EMOJI.filter((emoji) => header.startsWith(`${emoji} `))).toHaveLength(1);
-      expect(TONE_EMOJI.filter((emoji) => header.includes(emoji))).toHaveLength(1);
+      expect(STATUS_EMOJI.filter((emoji) => header.startsWith(`${emoji} `))).toHaveLength(1);
+      expect(STATUS_EMOJI.filter((emoji) => header.includes(emoji))).toHaveLength(1);
     });
 
     it("carries a plain-text fallback led by its header", () => {
       expect(message.text.startsWith(headerOf(message))).toBe(true);
     });
 
-    it("ends with where and when it was sent", () => {
+    it.runIf(isLines(message))("has no footer, as a two-line card", () => {
+      const contexts = message.blocks.filter((block) => block.type === "context");
+      expect(JSON.stringify(contexts)).not.toContain("app.langwatch.ai");
+    });
+
+    it.skipIf(isLines(message))("ends with where and when it was sent", () => {
       const footer = message.blocks.at(-1);
       expect(footer?.type).toBe("context");
       expect(JSON.stringify(footer)).toContain("app.langwatch.ai");
@@ -114,56 +127,135 @@ describe("given the Slack notice registry", () => {
 const render = ({ notice, props }: { notice: RegisteredNotice; props: unknown }) =>
   notice.renderUnknown({ props, origin });
 
-describe("the new-organisation notice", () => {
-  const [campaign, bare] = newOrganizationNotice.fixtures;
-
-  /** @scenario "A new organisation's card names who created it and where" */
-  it("names the organisation, the person, their campaign and phone", () => {
-    const card = cardOf(render({ notice: newOrganizationNotice, props: campaign?.props }));
-    expect(card.title?.text).toBe("🏢 Acme Robotics · new organisation");
-    expect(card.subtitle?.text).toBe("Morgan Ellis · morgan.ellis@acme.example");
-    expect(card.body?.text).toBe("Campaign launch-week · +31 20 555 0100");
+/** The two lines of a sign-up card, as Slack shows them. */
+const linesOf = (message: SlackNoticeMessage): string[] =>
+  message.blocks.flatMap((block) => {
+    if (block.type === "section" && block.text) return [block.text.text];
+    if (block.type === "context") {
+      return block.elements.flatMap((element) => ("text" in element ? [element.text] : []));
+    }
+    return [];
   });
 
-  it("leaves the body out where the sign-up gave neither campaign nor phone", () => {
-    const card = cardOf(render({ notice: newOrganizationNotice, props: bare?.props }));
-    expect(card.body).toBeUndefined();
-  });
+const buttonsOf = (message: SlackNoticeMessage): string[] =>
+  message.blocks.flatMap((block) =>
+    block.type === "actions"
+      ? block.elements.flatMap((element) => (element.type === "button" ? [element.text.text] : []))
+      : [],
+  );
 
-  /** @scenario "A card's buttons open the user and the organisation in ops" */
-  it("opens the user and the organisation in ops, the organisation as primary", () => {
-    const card = cardOf(render({ notice: newOrganizationNotice, props: campaign?.props }));
-    expect(card.actions?.map((button) => [button.text.text, button.url, button.style])).toEqual([
-      ["User in ops", "https://app.langwatch.ai/ops/users?q=user_morgan", undefined],
-      [
-        "Organisation in ops",
-        "https://app.langwatch.ai/ops/organizations?q=organization_acme",
-        "primary",
-      ],
+describe("the sign-up card notice", () => {
+  const fixture = (name: string) => {
+    const found = signUpCardNotice.fixtures.find((one) => one.name === name);
+    if (!found) throw new Error(`no fixture ${name}`);
+    return render({ notice: signUpCardNotice, props: found.props });
+  };
+
+  /** @scenario "An allowed Google sign-up reads Allowed with its door and why, and an Ops button" */
+  it("reads Allowed in green with its door, why and company, and one Ops button", () => {
+    const message = fixture("google, all fine, then a company");
+    expect(linesOf(message)).toEqual([
+      "✅ *Allowed* · noor.haddad@acme.example",
+      "Google · No warning signs · Haddad Labs",
     ]);
+    expect(message.colour).toBe("#2EB67D");
+    expect(buttonsOf(message)).toEqual(["Ops"]);
+  });
+
+  /** @scenario "A company series holds the card with the pattern count, never the names" */
+  it("holds in amber with the pattern count and no look-alike names, with Accept and Switch off", () => {
+    const message = fixture("allowed, then held for a company series");
+    expect(linesOf(message)).toEqual([
+      "⚠️ *Held* · jordan.mvx@acme.example",
+      "Email · acme52116 · fake pattern ×37",
+    ]);
+    expect(message.colour).toBe("#ECB22E");
+    expect(buttonsOf(message)).toEqual(["Accept", "Switch off"]);
+  });
+
+  /** @scenario "When the AI judge decided, the card names it with its confidence" */
+  it("names the AI judge with its confidence as a whole percentage", () => {
+    expect(linesOf(fixture("old account, the AI judge says no"))).toEqual([
+      "🚨 *Held* · kx7wq2mz@acme.example",
+      "Old account · AI 93% fake",
+    ]);
+    expect(linesOf(fixture("the AI judge says no"))[1]).toBe("Google · AI 93% fake · No account");
+  });
+
+  /** @scenario "A banned domain is called banned on the card, and the person sees the usual refusal" */
+  it("calls a banned domain banned, at every door it was tried, with no buttons", () => {
+    const message = fixture("banned domain, at two doors");
+    expect(linesOf(message)).toEqual([
+      "⛔ *Refused* · sam@acme-banned.example",
+      "Email, Google · Banned domain · No account",
+    ]);
+    expect(buttonsOf(message)).toEqual([]);
+    expect(linesOf(fixture("trash email"))[1]).toBe("Email · Trash email · No account");
+  });
+
+  /** @scenario "The address is shown once" */
+  it("shows the address once, alias tries as a count", () => {
+    const message = fixture("gmail alias tries");
+    const shown = JSON.stringify(message.blocks);
+    expect(shown.split("riley.chen@mailbox.example")).toHaveLength(2);
+    expect(linesOf(message)[1]).toBe("Email · No warning signs · 2 alias tries");
+  });
+
+  /** @scenario "Words are printed once" */
+  it("has no header, footer or note repeating the lines", () => {
+    const message = fixture("allowed, then held for a company series");
+    expect(message.blocks.map((block) => block.type)).toEqual(["section", "context", "actions"]);
+    expect(JSON.stringify(message.blocks).split("acme52116")).toHaveLength(2);
+  });
+
+  /** @scenario "A thread line shows its own time only when it was delivered late" */
+  it("writes only the words, escaped, when the line is posted within two minutes", () => {
+    const at = Temporal.Instant.from("2026-12-08T17:15:50Z").epochMilliseconds;
+    const postedAt = at + 120_000;
+    expect(renderSignUpCardLine({ at, postedAt, words: "Company A&B <x>" }).text).toBe(
+      "Company A&amp;B &lt;x&gt;",
+    );
+  });
+
+  /** @scenario "A thread line shows its own time only when it was delivered late" */
+  it("starts a late line with the event's own day and time in Slack's date form", () => {
+    const at = Temporal.Instant.from("2026-12-08T17:15:00Z").epochMilliseconds;
+    const postedAt = Temporal.Instant.from("2026-12-08T17:17:01Z").epochMilliseconds;
+    expect(renderSignUpCardLine({ at, postedAt, words: "Held" }).text).toBe(
+      `<!date^${at / 1_000}^{date_short_pretty} at {time}|2026-12-08T17:15Z> Held`,
+    );
   });
 });
 
-describe("the new-user notice", () => {
-  const [invitation, sso, scim] = newUserNotice.fixtures;
+describe("the sign-up refusal digest notice", () => {
+  const [flood] = signUpRefusalDigestNotice.fixtures;
 
-  /** @scenario "A join card names the person, the organisation and the route they came by" */
-  it.each([
-    [invitation, "👋 Riley Chen joined Acme Robotics", "riley.chen@acme.example · via invitation"],
-    [sso, "👋 Riley Chen joined Acme Robotics", "riley.chen@acme.example · via SSO (Okta)"],
-    [scim, "👋 Somebody joined an organisation", "via SCIM"],
-  ])("names the route in %#", (fixture, title, subtitle) => {
-    const card = cardOf(render({ notice: newUserNotice, props: fixture?.props }));
-    expect(card.title?.text).toBe(title);
-    expect(card.subtitle?.text).toBe(subtitle);
+  /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
+  it("counts the held-back refusals in red and tallies their reasons, with no address", () => {
+    const message = render({ notice: signUpRefusalDigestNotice, props: flood?.props });
+    expect(message.colour).toBe("#E01E5A");
+    expect(linesOf(message)).toEqual([
+      "⛔ *37 more would be refused* · more than 10 within 15 minutes",
+      "Random-looking address ×31 · Numbered suffix ×29 · Trash email ×6",
+    ]);
+    expect(message.text).not.toContain("@");
   });
 
-  it("opens the user and the organisation in ops", () => {
-    const message = render({ notice: newUserNotice, props: invitation?.props });
-    expect(buttonUrlsOf(message)).toEqual([
-      "https://app.langwatch.ai/ops/users?q=user_riley",
-      "https://app.langwatch.ai/ops/organizations?q=organization_acme",
-    ]);
+  /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
+  it("counts real refusals apart from watch mode's would-be refusals in one summary", () => {
+    const message = render({
+      notice: signUpRefusalDigestNotice,
+      props: {
+        refused: 2,
+        wouldBeRefused: 1,
+        windowMinutes: 15,
+        reasons: [{ reason: "Trash email", count: 3 }],
+        appUrl: "https://app.langwatch.ai",
+      },
+    });
+    expect(linesOf(message)[0]).toBe(
+      "⛔ *2 more refused, 1 would be refused* · more than 10 within 15 minutes",
+    );
   });
 });
 
@@ -182,50 +274,6 @@ describe("the SCIM sync summary notice", () => {
     const card = cardOf(render({ notice: scimSyncSummaryNotice, props: deactivations?.props }));
     expect(card.subtitle?.text).toBe("2 deactivated");
     expect(card.body).toBeUndefined();
-  });
-});
-
-describe("the blocked sign-up notice", () => {
-  const [throwaway, unknownCountry, flood] = blockedSignUpNotice.fixtures;
-
-  /** @scenario "A blocked sign-up card names the full address, the reason and the country" */
-  it("names the full address, the reason and the country", () => {
-    const card = cardOf(render({ notice: blockedSignUpNotice, props: throwaway?.props }));
-    expect(card.title?.text).toBe("⚠️ Blocked sign up: riley@temp-mail.cc");
-    expect(card.subtitle?.text).toBe("Throwaway email domain · NL");
-    expect(card.body).toBeUndefined();
-  });
-
-  it("leaves the country out where it is not known", () => {
-    const card = cardOf(render({ notice: blockedSignUpNotice, props: unknownCountry?.props }));
-    expect(card.subtitle?.text).toBe("Too many sign-ups from one network");
-  });
-
-  /** @scenario "A blocked sign-up summary counts the refusals and lists the addresses that fit" */
-  it("counts a minute's refusals and lists the full addresses that fit, then the rest", () => {
-    const card = cardOf(render({ notice: blockedSignUpNotice, props: flood?.props }));
-    expect(card.title?.text).toBe("⚠️ 41 more sign ups blocked in the same minute");
-    expect(card.subtitle?.text).toBe("Throwaway email domain · Failed the human check · NL · Tor");
-    expect(card.body?.text).toBe(
-      "riley@temp-mail.cc, morgan@temp-mail.io, sam.okafor@acme.example, noa.bar@acme.example, alex.long-name-for-testing@acme.example, jamie.another-long-address@acme.example +35 more",
-    );
-    expect(card.body?.text.length).toBeLessThanOrEqual(200);
-  });
-
-  it("lists every address when they all fit", () => {
-    const card = cardOf(
-      render({
-        notice: blockedSignUpNotice,
-        props: {
-          blocked: [
-            { email: "a@temp-mail.cc", reason: "Throwaway email domain" },
-            { email: "b@temp-mail.cc", reason: "Throwaway email domain" },
-          ],
-          total: 2,
-        },
-      }),
-    );
-    expect(card.body?.text).toBe("a@temp-mail.cc, b@temp-mail.cc");
   });
 });
 

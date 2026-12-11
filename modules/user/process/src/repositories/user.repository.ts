@@ -1,10 +1,13 @@
 import type { Instant } from "@langwatch/time";
 import type {
+  AdoptByFederatedSignInInput,
   AdoptUnconfirmedAccountOutcome,
   CreateUserInput,
   CreateCredentialUserInput,
   CreatePasskeyUserInput,
   CreatedUser,
+  EmailConfirmationOutcome,
+  ProofAdoption,
   SetFirstUserPasswordInput,
   SetFirstUserPasswordResult,
   UpdateUserEmailInput,
@@ -19,7 +22,11 @@ import type {
   UserCodeAccessPreference,
   UserAccountOnDomain,
   UserUsageCount,
+  InboxHolder,
 } from "@langwatch/user-contract";
+
+/** The link a single sign-on vouched through, which its adoption keeps. */
+export type FederatedProof = AdoptByFederatedSignInInput["vouchedBy"];
 
 /**
  * The issuer a credential account row is stored under — it travels with the
@@ -88,6 +95,8 @@ export interface UserRepository {
   findByEmail(email: string): Promise<UserProfile[]>;
   /** Every account on this address, case aside, oldest first: rows stored before lower-casing. */
   findByEmailAnyCase(email: string): Promise<UserProfile[]>;
+  /** Accounts stored under any spelling of one inbox (`inboxOf`), oldest first. */
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]>;
   create(input: CreateUserInput): Promise<UserProfile>;
   /** The created fact for a row written outside these mints, stamped with its stored creation. */
   appendCreatedFact(id: string): Promise<void>;
@@ -107,6 +116,25 @@ export interface UserRepository {
    * is confirmed or signed into.
    */
   adoptUnconfirmed(input: { id: string }): Promise<AdoptUnconfirmedAccountOutcome>;
+  /** Confirms the address only while the row holds `email`, case aside; touches no other row. */
+  markEmailConfirmed(input: { id: string; email: string }): Promise<EmailConfirmationOutcome>;
+  /** Drops every link, passkey and two-step enrolment but the credential, only while
+   *  unconfirmed; confirms nothing. */
+  adoptByPasswordReset(input: { id: string; email: string }): Promise<ProofAdoption>;
+  /** Drops every account but `vouchedBy`, every passkey and two-step enrolment, only while
+   *  unconfirmed; confirms nothing. `link_gone` when the written vouching link is absent. */
+  adoptByFederatedSignIn(input: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+    vouchingLinkWritten: boolean;
+  }): Promise<ProofAdoption>;
+  /** What `adoptByFederatedSignIn` would delete now (accounts, passkeys, two-step); reads only. */
+  countFederatedAdoptionDrops(input: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+  }): Promise<number>;
   findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus>;
   setPasskeyNudgeDismissedAt(input: { id: string; dismissedAt: Instant }): Promise<void>;
   findJoinOfferDismissedDomains(id: string): Promise<string[]>;

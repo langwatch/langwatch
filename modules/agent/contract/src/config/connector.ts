@@ -1,6 +1,5 @@
 /**
- * The Scenario Connector agent: code blocks LangWatch stores and runs in the code runner to reach
- * the customer's own API (ADR-194).
+ * The Scenario Connector agent (ADR-194).
  * @see modules/agent/specs/scenario-connector-agent.feature
  */
 
@@ -11,13 +10,22 @@ import { z } from "zod";
 import { MAX_CALL_TIMEOUT_MS } from "../connected-agent.constants.ts";
 import { baseAgentConfigSchema } from "./code.ts";
 
+/** UTF-8 size without TextEncoder, which this isomorphic package's lib does not declare. */
+function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (const char of text) {
+    const point = char.codePointAt(0) ?? 0;
+    bytes += 1 + Number(point >= 0x80) + Number(point >= 0x800) + Number(point >= 0x10000);
+  }
+  return bytes;
+}
+
 /** The languages the code runner offers for a block; JavaScript and TypeScript wait on ADR-183. */
 export const CONNECTOR_BLOCK_LANGUAGES = ["python"] as const;
 export type ConnectorBlockLanguage = (typeof CONNECTOR_BLOCK_LANGUAGES)[number];
 
-/** A block's code, and the fixture rows every block receives, in bytes. */
+/** A block's code, in bytes. */
 export const CONNECTOR_BLOCK_MAX_BYTES = 64 * 1024;
-export const CONNECTOR_ROWS_MAX_BYTES = 64 * 1024;
 /** All the secret values a setup block returns for its run, together, in bytes. */
 export const CONNECTOR_SETUP_SECRETS_MAX_BYTES = 64 * 1024;
 
@@ -29,16 +37,6 @@ export const CONNECTOR_TIMEOUT_MIN_MS = 6_000;
 
 /** The most project secrets one connector may name; the prefetch refuses more before any read. */
 export const CONNECTOR_SECRET_NAMES_MAX = 50;
-
-/** UTF-8 size without TextEncoder, which this isomorphic package's lib does not declare. */
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (const char of text) {
-    const point = char.codePointAt(0) ?? 0;
-    bytes += 1 + Number(point >= 0x80) + Number(point >= 0x800) + Number(point >= 0x10000);
-  }
-  return bytes;
-}
 
 const connectorBlockSchemaDefinition = z.object({
   language: z.enum(CONNECTOR_BLOCK_LANGUAGES),
@@ -56,7 +54,7 @@ export type ConnectorBlock = z.infer<typeof connectorBlockSchema>;
 
 const connectorAgentConfigSchemaDefinition = z.object({
   ...baseAgentConfigSchema.shape,
-  /** Runs once per turn: sends the scenario's message to the customer's API, returns the reply. */
+  /** Runs each turn: sends the scenario's message to the customer's API, returns the reply. */
   call: connectorBlockSchema,
   /** Makes the run's test data and returns `{ state, secrets? }`. */
   setup: connectorBlockSchema.optional(),
@@ -77,8 +75,15 @@ const connectorAgentConfigSchemaDefinition = z.object({
       `A connector names at most ${CONNECTOR_SECRET_NAMES_MAX} secrets.`,
     )
     .default([]),
-  /** The dataset whose rows every block receives as `rows`. */
-  fixturesDatasetId: z.string().min(1).optional(),
+  fixturesDatasetId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Deprecated and ignored. Kept so stored configs read and save unchanged."),
+  fixtureTypes: z
+    .array(z.unknown())
+    .optional()
+    .describe("Deprecated and ignored. Kept so stored configs read and save unchanged."),
   /** The call block's budget per turn, in milliseconds. */
   timeoutMs: z
     .number()

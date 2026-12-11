@@ -5,7 +5,7 @@ Feature: Scenario Connector agent
 
   @integration
   Scenario: A connector agent is created through the agent REST API
-    Given a call block, a setup block, a teardown block, two secret names and a fixtures dataset
+    Given a call block, a setup block, a teardown block and two secret names
     When a connector agent is created through POST /api/v1/agents
     Then it answers 201 with type "connector" and the config as sent
     And a read of the agent answers the same config
@@ -42,12 +42,29 @@ Feature: Scenario Connector agent
 
   @unit
   Scenario: A connector config keeps every field it is saved with
-    Given a connector config with setup, call, teardown, secret names, a fixtures dataset and a timeout
+    Given a connector config with setup, call, teardown, secret names and a timeout
     When it is parsed for the connector agent type
     Then every field is kept
 
+  # Decision 2026-12-10: scenario fixtures are dropped. An object or list is an ordinary
+  # parameter value, so a connector declares no entity types; stored ones are kept, never read.
+  Rule: Stored configs from before fixtures were dropped
+
+    @unit
+    Scenario: A stored connector config with a fixtures dataset still parses and keeps it
+      Given a connector config stored with a fixturesDatasetId
+      When it is read
+      Then the fixturesDatasetId is kept, so a save writes it back unchanged
+
+    @unit
+    Scenario: A stored connector config with fixture types still parses and keeps them unread
+      Given a connector config stored with fixtureTypes, one of them not a valid schema
+      When it is read
+      Then the fixtureTypes are kept as stored, so a save writes them back unchanged
+      And the agent declares no parameter for them and no run fills a default from them
+
   # The editor (ADR-194 phase 2) sits behind the release_scenario_connector_steps flag, which runs
-  # check too; off by default.
+  # check too; on by default, kept as an operator's kill switch.
   Rule: The connector editor
 
     @integration
@@ -71,20 +88,34 @@ Feature: Scenario Connector agent
       And it offers no form and no save
 
     @integration
-    Scenario: A user writes a connector's blocks, picks its secrets and dataset, and creates it
-      Given a project with the secrets SHOP_ADMIN_KEY and OTHER_KEY and a dataset "Orders"
+    Scenario: A user writes a connector's blocks, picks its secrets and timeout, and creates it
+      Given a project with the secrets SHOP_ADMIN_KEY and OTHER_KEY
       When a user names a new connector, writes its call block, adds a setup and a teardown block
-      And picks SHOP_ADMIN_KEY, the "Orders" dataset and a 30 second timeout
+      And picks SHOP_ADMIN_KEY and a 30 second timeout
       And creates it
       Then a connector agent is created with that call, setup and teardown code
-      And it names only SHOP_ADMIN_KEY, the "Orders" dataset and a timeout of 30000 ms
+      And it names only SHOP_ADMIN_KEY and a timeout of 30000 ms
 
     @integration
     Scenario: Reopening a connector loads its saved config
-      Given a saved connector with setup, call and teardown code, a secret, a dataset and a timeout
+      Given a saved connector with setup, call and teardown code, a secret and a timeout
       When a user opens it from the Agents page
-      Then the editor shows each block's code, the picked secret, the dataset and the timeout
+      Then the editor shows each block's code, the picked secret and the timeout
       And saving it unchanged updates the agent with the same config
+
+    @integration
+    Scenario: The connector editor offers no fixtures dataset or fixture types, and saved ones are kept on save
+      Given a saved connector stored with a fixturesDatasetId and fixtureTypes
+      When a user opens it in the connector editor
+      Then the editor offers no fixtures dataset field and no fixture types section
+      And saving it writes the fixturesDatasetId and fixtureTypes back unchanged
+
+    @unit
+    Scenario: The connector editor form writes a saved connector's fixture types back unchanged
+      Given a saved connector with fixtureTypes
+      When its editor form is seeded from it and saved
+      Then the save writes the stored fixtureTypes back unchanged
+      And a new connector saves no fixtureTypes key
 
     @unit
     Scenario: Reopening a connector whose saved config no longer parses keeps its blocks

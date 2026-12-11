@@ -1236,6 +1236,54 @@ describe("given a check that never reached the provider", () => {
     });
   });
 
+  describe("given an Azure endpoint whose host the organization bound (ADR-203)", () => {
+    const binding = { hostname: "llm.internal.acme.test", addresses: ["10.20.1.21"], port: 443 };
+    const azureKeys = {
+      AZURE_OPENAI_API_KEY: "azure-key",
+      AZURE_OPENAI_ENDPOINT: "https://llm.internal.acme.test",
+    };
+
+    /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
+    it("refuses the probe before any request reaches the private endpoint", async () => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "azure",
+        customKeys: azureKeys,
+        model: "D",
+        egress,
+        privateEndpoints: [binding],
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
+    it("refuses Test Connection, which names no model, before calling it unprobeable", async () => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "azure",
+        customKeys: azureKeys,
+        egress,
+        privateEndpoints: [binding],
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
+    it("refuses saving the endpoint", async () => {
+      const probe = HttpModelProviderCredentialProbeService.create({ egress });
+
+      await expect(
+        probe.assertEndpointAllowed({
+          provider: "azure",
+          customKeys: azureKeys,
+          privateEndpoints: [binding],
+        }),
+      ).rejects.toMatchObject({ meta: { reason: "endpoint_not_allowed" } });
+    });
+  });
+
   describe("given a base URL the outbound policy refuses", () => {
     // The real fence, not the stand-in: the refusal has to be recognised by the type the
     // validator actually throws. Both URLs are refused before any DNS lookup.
@@ -1256,23 +1304,50 @@ describe("given a check that never reached the provider", () => {
       });
 
       expect(codeOf(result)).toBe("provider_endpoint_refused");
-      expect(result.valid ? undefined : result.domainError.meta).toMatchObject({
-        refusal: "cloud_internal_domain",
-      });
+      expect(result.valid ? undefined : result.domainError.meta).toEqual({ provider: "openai" });
     });
 
-    /** @scenario "A private base URL refused by the outbound policy names the setting that allows it" */
-    it("reports a private address under blockLocal as a refusal ALLOWED_PROXY_HOSTS can lift", async () => {
+    /** @scenario "A base URL that is not an http or https address says so" */
+    it("reports a base URL that is not http or https as such, not as a policy refusal", async () => {
       const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
         provider: "custom",
-        customKeys: { CUSTOM_API_KEY: "sk-test", CUSTOM_BASE_URL: "http://10.0.5.3/v1" },
+        customKeys: { CUSTOM_API_KEY: "sk-test", CUSTOM_BASE_URL: "ftp://models.example/v1" },
         egress: fenced(true),
       });
 
       expect(codeOf(result)).toBe("provider_endpoint_refused");
-      expect(result.valid ? undefined : result.domainError.meta).toMatchObject({
-        refusal: "private_address",
+      expect(result.valid ? undefined : result.domainError.meta).toEqual({
+        provider: "custom",
+        refusal: "invalid_url",
       });
+    });
+
+    /** @scenario "A base URL that is not an http or https address says so" */
+    it("refuses saving a base URL that is not http or https with its own reason", async () => {
+      const probe = HttpModelProviderCredentialProbeService.create({ egress: fenced(true) });
+
+      await expect(
+        probe.assertEndpointAllowed({
+          provider: "custom",
+          customKeys: { CUSTOM_BASE_URL: "ftp://models.example/v1" },
+        }),
+      ).rejects.toMatchObject({ meta: { reason: "endpoint_invalid_url" } });
+    });
+
+    /** @scenario "A refused base URL reads the same whatever the policy's reason" */
+    /** @scenario "A provider base URL refusal does not say why" */
+    it.each([
+      ["a private literal", "http://10.0.5.3/v1"],
+      ["a cloud provider domain", "http://gw-123.eu-central-1.elb.amazonaws.com/v1"],
+    ])("reports %s under blockLocal as a refusal with no reason", async (_, baseUrl) => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "custom",
+        customKeys: { CUSTOM_API_KEY: "sk-test", CUSTOM_BASE_URL: baseUrl },
+        egress: fenced(true),
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(result.valid ? undefined : result.domainError.meta).toEqual({ provider: "custom" });
     });
   });
 

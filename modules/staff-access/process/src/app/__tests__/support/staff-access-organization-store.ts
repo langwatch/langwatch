@@ -64,8 +64,23 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
-        signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },
+        slackApiBase: "https://slack.com/api",
+        signUp: {
+          mode: "open",
+          allowedDomains: [],
+          adminEmails: [],
+          disposableEmails: undefined,
+          screening: undefined,
+          screeningModel: undefined,
+          screeningPromptProject: undefined,
+          companySeriesWindowHours: 48,
+          companySeriesMinMatches: 2,
+          runnerGate: true,
+          slackChannelId: undefined,
+          restrictEmailAliases: false,
+        },
         publicBaseUrl: undefined,
+        gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },
         isSaas: false,
       },
       user: {
@@ -84,6 +99,16 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
       role: createApiFixture(),
       auth: createApiFixture(),
       "stored-object": createApiFixture(),
+      // The sign-up decision model's channel binds here; no scan asks it.
+      "instant-eval-judge": createApiFixture({}, "InstantEvalJudgeApi"),
+      // The sign-up decision prompt's channel binds here; no scan asks it.
+      prompt: createApiFixture({}, "PromptApi"),
+      // The sign-up screening's trace channel binds here; no scan asks it.
+      trace: createApiFixture({}, "TraceApi"),
+      licensing: createApiFixture({
+        isPlatformSsoLicensed: async () => true,
+        getPlatformSsoLicence: async () => "licensed",
+      }),
     })
     .boot();
   return { organizations: runtime.service(OrganizationApi), stop: () => runtime.stop() };

@@ -9,6 +9,7 @@ import type { OpsApi } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
+  STAFF_ACCESS_TRACE_FUNCTIONS,
   StaffFunctionNotFoundError,
   type StaffAccessFunctionInput,
   type StaffAccessFunctionName,
@@ -17,24 +18,31 @@ import {
 import type { Instant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import type { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
 import {
+  maskedEvaluatorId,
   pageOf,
+  plainEvaluatorType,
   PROJECT_READS_IN_FLIGHT,
   rangeOf,
   isoOfMs,
   pageInputOf,
-  type StaffAccessFunctionRun,
-  type StaffAccessFunctionRuns,
+  type StaffAccessFunctionCall,
+  type StaffAccessCalledFunctionRun,
+  type StaffAccessCalledFunctionRuns,
 } from "../rules/staff-access-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
 import type { StaffAccessActivityFunctionReadsService } from "./staff-access-activity-function-reads.service.ts";
 import type { StaffAccessBillingFunctionReadsService } from "./staff-access-billing-function-reads.service.ts";
+import type { StaffAccessDigestFunctionService } from "./staff-access-digest-function.service.ts";
 import type { StaffAccessExperimentFunctionReadsService } from "./staff-access-experiment-function-reads.service.ts";
 import type { StaffAccessLangyFunctionReadsService } from "./staff-access-langy-function-reads.service.ts";
+import type { StaffAccessObservabilityFunctionReadsService } from "./staff-access-observability-function-reads.service.ts";
 import type { StaffAccessPeopleFunctionReadsService } from "./staff-access-people-function-reads.service.ts";
 import type { StaffAccessPlatformFunctionReadsService } from "./staff-access-platform-function-reads.service.ts";
 import type { StaffAccessProviderFunctionReadsService } from "./staff-access-provider-function-reads.service.ts";
 import type { StaffAccessTelemetryFunctionReadsService } from "./staff-access-telemetry-function-reads.service.ts";
+import type { StaffAccessTopicFunctionReadsService } from "./staff-access-topic-function-reads.service.ts";
 
 type ReadsDeps = Readonly<{
   organizations: Pick<OrganizationApi, "listProvisioningSummaries" | "getOpsSnapshot">;
@@ -54,17 +62,19 @@ type ReadsDeps = Readonly<{
   platform: Pick<StaffAccessPlatformFunctionReadsService, "reads">;
   billing: Pick<StaffAccessBillingFunctionReadsService, "reads">;
   experiments: Pick<StaffAccessExperimentFunctionReadsService, "reads">;
+  observability: Pick<StaffAccessObservabilityFunctionReadsService, "reads">;
+  platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
   providers: Pick<StaffAccessProviderFunctionReadsService, "reads">;
+  topics: Pick<StaffAccessTopicFunctionReadsService, "reads">;
+  digest: Pick<StaffAccessDigestFunctionService, "reads">;
 }>;
-
-type Run<Name extends StaffAccessFunctionName> = StaffAccessFunctionRun<Name>;
 
 /**
  * Each ops function's read, through the owning module's `*Api` (ARCHITECTURE.md §3): staff
  * access reads no other module's tables. An `org` function reads only the approved organization.
  */
 export class StaffAccessFunctionReadsService {
-  private readonly reads: StaffAccessFunctionRuns<StaffAccessFunctionName>;
+  private readonly reads: StaffAccessCalledFunctionRuns<StaffAccessFunctionName>;
 
   private constructor(private readonly deps: ReadsDeps) {
     this.reads = {
@@ -84,7 +94,11 @@ export class StaffAccessFunctionReadsService {
       ...deps.platform.reads,
       ...deps.billing.reads,
       ...deps.experiments.reads,
+      ...deps.observability.reads,
+      ...deps.platformTraces.reads,
       ...deps.providers.reads,
+      ...deps.topics.reads,
+      ...deps.digest.reads,
     };
   }
 
@@ -98,18 +112,28 @@ export class StaffAccessFunctionReadsService {
     input,
     organizationId,
     at,
+    call,
   }: {
     name: Name;
     input: unknown;
     organizationId: string | null;
     at: Instant;
+    call: StaffAccessFunctionCall;
   }): Promise<StaffAccessFunctionOutput<Name>> {
-    const read = this.reads[name] as Run<Name>;
+    const read = this.reads[name] as StaffAccessCalledFunctionRun<Name>;
     return read({
       input: input as StaffAccessFunctionInput<Name>,
       organizationId: organizationId ?? "",
       at,
+      call,
     });
+  }
+
+  /** A call's input as its trail row keeps it. */
+  trailInputOf({ name, input }: { name: StaffAccessFunctionName; input: unknown }): unknown {
+    return Object.hasOwn(STAFF_ACCESS_TRACE_FUNCTIONS, name)
+      ? this.deps.platformTraces.trailInputOf(input)
+      : input;
   }
 
   private async findOrganizations({
@@ -272,19 +296,25 @@ export class StaffAccessFunctionReadsService {
       until: range.until.epochMilliseconds,
     });
     const monitors = await this.monitorsOf({ outcomes });
-    const rows = outcomes.map((outcome) => ({
-      ...monitorStateOf(monitors.get(`${outcome.projectId}/${outcome.evaluatorId}`)),
-      projectId: outcome.projectId,
-      evaluatorId: outcome.evaluatorId,
-      evaluatorType: outcome.evaluatorType,
-      runs: outcome.runs,
-      errors: outcome.errors,
-      skipped: outcome.skipped,
-      errorsByCode: Object.fromEntries(
-        outcome.errorsByCode.map(({ code, count }) => [code, count]),
-      ),
-      lastErrorAt: outcome.lastErrorAt === null ? null : isoOfMs(outcome.lastErrorAt),
-    }));
+    const rows = outcomes.map((outcome) => {
+      const monitor = monitors.get(`${outcome.projectId}/${outcome.evaluatorId}`);
+      return {
+        ...monitorStateOf(monitor),
+        projectId: outcome.projectId,
+        evaluatorId: maskedEvaluatorId({
+          evaluatorId: outcome.evaluatorId,
+          isMonitor: monitor !== undefined,
+        }),
+        evaluatorType: plainEvaluatorType(outcome.evaluatorType),
+        runs: outcome.runs,
+        errors: outcome.errors,
+        skipped: outcome.skipped,
+        errorsByCode: Object.fromEntries(
+          outcome.errorsByCode.map(({ code, count }) => [code, count]),
+        ),
+        lastErrorAt: outcome.lastErrorAt === null ? null : isoOfMs(outcome.lastErrorAt),
+      };
+    });
     return pageOf({
       rows,
       keyOf: (row) => `${row.projectId}/${row.evaluatorId}`,
