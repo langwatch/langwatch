@@ -368,7 +368,7 @@ type Response = z.infer<typeof queryReferenceSchema>; // ../contract/src/feature
 
 ### `analytics.lwql`
 
-Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:153`, router `src/transport/analytics-lwql.trpc.ts:88`.
+Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:154`, router `src/transport/analytics-lwql.trpc.ts:88`.
 
 | Procedure                                  | Kind     | Gate                        | Input                    | Output                                |
 | ------------------------------------------ | -------- | --------------------------- | ------------------------ | ------------------------------------- |
@@ -386,7 +386,7 @@ Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:153`, router `src
 interface Input {
   projectId: string;
 }
-// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:536
+// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:541
 interface Output {
   available: boolean;
   reason?: "disabled" | "unprovisioned";
@@ -409,11 +409,11 @@ interface Input {
   granularitySeconds?: 1 | 60 | 3600 | 86400 | 604800;
   timeZone?: string;
 }
-type Output = z.infer<typeof lwqlValidationResultSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:100
+type Output = z.infer<typeof lwqlValidationResultSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:101
 
 // analytics.lwql.spanDataFloor
 type Input = z.infer<typeof lwqlProjectScopeSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:25
-// Output: lwqlSpanDataFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:131
+// Output: lwqlSpanDataFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:132
 interface Output {
   from: string | null;
   rebuilding: boolean;
@@ -421,7 +421,7 @@ interface Output {
 
 // analytics.lwql.managedPromptVersionFloor
 type Input = z.infer<typeof lwqlProjectScopeSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:25
-// Output: lwqlManagedPromptVersionFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:148
+// Output: lwqlManagedPromptVersionFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:149
 interface Output {
   from: string | null;
   rebuilding: boolean;
@@ -430,7 +430,7 @@ interface Output {
 
 // analytics.lwql.readableProjects
 type Input = z.infer<typeof lwqlProjectScopeSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:25
-// Output: lwqlReadableProjectsSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:120
+// Output: lwqlReadableProjectsSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:121
 interface Output {
   projects: {
     id: string;
