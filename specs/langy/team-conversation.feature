@@ -232,7 +232,8 @@ Feature: Team and private Langy conversations
     Scenario: A resent message never lands in a conversation its turn did not decide for
       Given a message whose first send stopped before it was accepted
       When it is sent again from another conversation, or from none
-      Then it is refused if its first send's conversation exists
+      Then it is refused when it is sent from another conversation that exists
+      And it is refused when its first send's conversation exists, archived or not
       And a team conversation is never written without the sender's membership asked for it
 
     @unit
@@ -243,7 +244,7 @@ Feature: Team and private Langy conversations
       And the member who is not on the team receives nothing about it
 
     # Proposed in ADR-232 (LWQL consequences): waits for the product owner's sign-off.
-    @integration @pending-signoff
+    @integration @unimplemented @pending-signoff
     Scenario: Analytics queries never return a team conversation
       Given team conversations in the project
       When a member queries Langy conversations in analytics
@@ -251,7 +252,7 @@ Feature: Team and private Langy conversations
 
     # Proposed in ADR-232, decision 3 (a team conversation is never shared): waits for the product
     # owner's sign-off.
-    @unit @pending-signoff
+    @unit @unimplemented @pending-signoff
     Scenario: Sharing a team conversation is refused
       Given a team conversation in the project
       When a team member asks to mark it shared

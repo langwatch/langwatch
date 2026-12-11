@@ -199,6 +199,11 @@ export class LangyConversationService {
     return { counts: countTurnOutcomes(rows), truncated };
   }
 
+  /** Whether the project holds the conversation, archived or not. */
+  conversationExists(input: { projectId: string; conversationId: string }): Promise<boolean> {
+    return this.repository.conversationExists(input);
+  }
+
   /** @throws {LangyConversationNotFoundError} when the project holds no such conversation */
   async getTurnFacts(input: {
     projectId: string;

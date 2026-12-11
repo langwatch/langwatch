@@ -1031,7 +1031,6 @@ describe("given a project has a shared conversation beside private and team ones
     }
   }, 60_000);
 
-  /** @scenario "Analytics queries never return a team conversation" */
   it("hides a team conversation, shared flag or not, and keeps the shared one", async () => {
     for (const sql of seedStatements("team")) {
       const result = await postgres.asAdmin(sql);

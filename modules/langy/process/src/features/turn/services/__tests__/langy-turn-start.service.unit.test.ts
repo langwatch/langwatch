@@ -21,6 +21,7 @@ import {
 } from "../../../../__tests__/support/langy-turn-deps.ts";
 import { LangyMemoryStore } from "../../../../repositories/memory/langy-memory.store.ts";
 import { MemoryLangyTurnAdmissionRepository } from "../../../../repositories/memory/memory.langy-turn-admission.repository.ts";
+import type { LangyConversationService } from "../../../conversation/services/langy-conversation.service.ts";
 import { LangyTurnSharedService } from "../langy-turn-shared.service.ts";
 import { LangyTurnService, type StartConversationTurnInput } from "../langy-turn.service.ts";
 
@@ -28,7 +29,11 @@ function makeFixture(
   over: LangyTurnDepsOverrides = {},
   findByIdVisible = vi.fn(async () => conversationDetail({ status: "idle" })),
 ) {
-  const ensureConversation = vi.fn(async () => ({ id: "conversation-1", isNew: false }));
+  const ensureConversation = vi.fn<LangyConversationService["ensureConversation"]>(async () => ({
+    id: "conversation-1",
+    isNew: false,
+  }));
+  const conversationExists = vi.fn(async () => false);
   const acceptTurn = vi.fn(async () => ({ turnId: "turn-1" }));
   const dispatch = vi.fn(async () => "accepted" as const);
   const claim = vi.fn(
@@ -46,6 +51,7 @@ function makeFixture(
   const deps = langyTurnDeps({
     conversations: {
       ensureConversation,
+      conversationExists,
       findByIdVisible,
       findPendingHandoff: vi.fn(async () => null),
       findRunToken: vi.fn(async () => "run-token"),
@@ -84,7 +90,17 @@ function makeFixture(
     ...over,
   });
 
-  return { deps, ensureConversation, acceptTurn, dispatch, claim, commit, abort, mint };
+  return {
+    deps,
+    ensureConversation,
+    conversationExists,
+    acceptTurn,
+    dispatch,
+    claim,
+    commit,
+    abort,
+    mint,
+  };
 }
 
 const input = (over: Partial<StartConversationTurnInput> = {}): StartConversationTurnInput => ({
@@ -407,10 +423,19 @@ describe("LangyTurnStartService", () => {
   });
 
   describe("given a resent message whose claim resumes an earlier send elsewhere", () => {
+    type TurnConversation = { id: string; isNew: boolean; visibility?: "private" | "team" };
+
     /** The claim answers with the earlier receipt's conversation, not the one this turn asked. */
-    function reboundFixture() {
-      const fixture = makeFixture();
-      fixture.ensureConversation.mockResolvedValueOnce({ id: "conversation-fresh", isNew: true });
+    function reboundFixture({
+      from = { id: "conversation-fresh", isNew: true },
+    }: { from?: TurnConversation } = {}) {
+      const fixture = makeFixture(
+        {},
+        vi.fn(async () =>
+          conversationDetail({ id: from.id, visibility: from.visibility ?? "private" }),
+        ),
+      );
+      fixture.ensureConversation.mockResolvedValueOnce(from);
       fixture.claim.mockImplementationOnce(async ({ turnId }) => ({
         kind: "claimed" as const,
         claimToken: "claim-1",
@@ -420,50 +445,98 @@ describe("LangyTurnStartService", () => {
       return fixture;
     }
 
-    /** @scenario "A resent message never lands in a conversation its turn did not decide for" */
-    it.each([
-      {
-        earlier: "a conversation that exists",
-        thereIs: (fixture: ReturnType<typeof reboundFixture>) =>
-          fixture.ensureConversation.mockResolvedValueOnce({
-            id: "conversation-earlier",
-            isNew: false,
-          }),
-        refusal: LangyIdempotencyMismatchError,
-      },
-      {
-        earlier: "a team conversation the sender was removed from",
-        thereIs: (fixture: ReturnType<typeof reboundFixture>) =>
-          fixture.ensureConversation.mockRejectedValueOnce(
-            new LangyConversationNotFoundError("conversation-earlier"),
-          ),
-        refusal: LangyConversationNotFoundError,
-      },
-    ])("refuses it when the earlier send was in $earlier", async ({ thereIs, refusal }) => {
-      const fixture = reboundFixture();
-      thereIs(fixture);
-
+    async function expectRefused({
+      fixture,
+      refusal,
+    }: {
+      fixture: ReturnType<typeof reboundFixture>;
+      refusal: new (...args: never[]) => Error;
+    }) {
       await expect(
         LangyTurnService.create(fixture.deps).startConversationTurn(input()),
       ).rejects.toBeInstanceOf(refusal);
-
-      expect(fixture.ensureConversation).toHaveBeenLastCalledWith(
-        expect.objectContaining({ conversationId: "conversation-earlier" }),
-      );
       // The receipt is let go, so the next resend decides afresh for its own conversation.
       expect(fixture.abort).toHaveBeenCalled();
       expect(fixture.acceptTurn).not.toHaveBeenCalled();
       expect(fixture.mint).not.toHaveBeenCalled();
       expect(fixture.dispatch).not.toHaveBeenCalled();
+    }
+
+    /** The team answer each existence read was handed, in call order. */
+    function teamAnswersPassed(fixture: ReturnType<typeof reboundFixture>) {
+      return fixture.ensureConversation.mock.calls.map(([call]) => call.team);
+    }
+
+    /** @scenario "A resent message never lands in a conversation its turn did not decide for" */
+    it.each([
+      { from: "an existing team conversation", visibility: "team" as const },
+      { from: "an existing private conversation", visibility: "private" as const },
+    ])("refuses it when sent from $from into a new one", async ({ visibility }) => {
+      const fixture = reboundFixture({
+        from: { id: "conversation-1", isNew: false, visibility },
+      });
+
+      await expectRefused({ fixture, refusal: LangyIdempotencyMismatchError });
+
+      // Refused before reading where it would land: nothing decided for it applies there.
+      expect(fixture.ensureConversation).toHaveBeenCalledTimes(1);
+      expect(fixture.conversationExists).not.toHaveBeenCalled();
     });
 
-    it("resumes the earlier send when its new conversation was never written", async () => {
+    /** @scenario "A resent message never lands in a conversation its turn did not decide for" */
+    it.each([
+      {
+        earlier: "a conversation that exists",
+        answer: { id: "conversation-earlier", isNew: false },
+        archived: false,
+        refusal: LangyIdempotencyMismatchError,
+      },
+      {
+        earlier: "a team conversation the sender was removed from",
+        rejection: new LangyConversationNotFoundError("conversation-earlier"),
+        archived: false,
+        refusal: LangyConversationNotFoundError,
+      },
+      {
+        earlier: "an archived conversation",
+        answer: { id: "conversation-minted", isNew: true },
+        archived: true,
+        refusal: LangyIdempotencyMismatchError,
+      },
+    ])(
+      "refuses it when sent from none and the earlier send was in $earlier",
+      async ({ answer, rejection, archived, refusal }) => {
+        const fixture = reboundFixture();
+        if (answer) fixture.ensureConversation.mockResolvedValueOnce(answer);
+        if (rejection) fixture.ensureConversation.mockRejectedValueOnce(rejection);
+        fixture.conversationExists.mockResolvedValue(archived);
+
+        await expectRefused({ fixture, refusal });
+
+        expect(fixture.ensureConversation).toHaveBeenLastCalledWith(
+          expect.objectContaining({ conversationId: "conversation-earlier" }),
+        );
+        // The turn asks membership once: the read where it lands reuses that one answer.
+        const [decided, reused] = teamAnswersPassed(fixture);
+        expect(reused).toBeTypeOf("function");
+        expect(reused).toBe(decided);
+      },
+    );
+
+    /** @scenario "A resent message never lands in a conversation its turn did not decide for" */
+    it("resumes a send from none whose earlier new conversation was never written", async () => {
       const fixture = reboundFixture();
       fixture.ensureConversation.mockResolvedValueOnce({ id: "conversation-minted", isNew: true });
 
       const started = await LangyTurnService.create(fixture.deps).startConversationTurn(input());
 
       expect(started.conversationId).toBe("conversation-earlier");
+      expect(fixture.conversationExists).toHaveBeenCalledWith({
+        projectId: "project-1",
+        conversationId: "conversation-earlier",
+      });
+      const [decided, reused] = teamAnswersPassed(fixture);
+      expect(reused).toBe(decided);
       expect(fixture.abort).not.toHaveBeenCalled();
       expect(fixture.dispatch).toHaveBeenCalledWith(
         expect.objectContaining({ conversationId: "conversation-earlier" }),

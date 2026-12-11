@@ -110,6 +110,11 @@ export class LangyTurnWorkerAccessService {
         return this.mintSessionKey({ args, readOnly: true });
       case LANGY_WORKER_KEY_ROLE.TEAM:
         return this.mintTeamKey(args);
+      default: {
+        // A role missing at run time (an old caller, a cast) must not start a keyless worker.
+        const unknownRole: never = args.keyRole;
+        throw new Error(`Langy turn has no known key role (got ${String(unknownRole)})`);
+      }
     }
   }
 

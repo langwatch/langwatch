@@ -384,7 +384,6 @@ describe("given a team conversation in the project", () => {
   });
 
   describe("when a team member asks to mark it shared", () => {
-    /** @scenario "Sharing a team conversation is refused" */
     it("refuses the request and the conversation stays unshared", async () => {
       const { conversations, updateConversationMetadata } = await setup();
 

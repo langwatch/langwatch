@@ -30,10 +30,12 @@ import { LangyTurnSharedService } from "./langy-turn-shared.service.ts";
 /** The shared turn helpers. Stateless: one instance for the module. */
 const LANGY_TURN_SHARED = LangyTurnSharedService.create();
 
+type TurnConversation = { id: string; isNew: boolean; visibility?: LangyConversationVisibility };
+
 type ClaimedTurn = {
-  conversation: { id: string; isNew: boolean; visibility?: LangyConversationVisibility };
-  /** The claim resumed an earlier send's receipt in another conversation than this turn's. */
-  rebound: boolean;
+  conversation: TurnConversation;
+  /** The conversation the turn asked for, when the claim resumed a receipt in another one. */
+  reboundFrom: TurnConversation | null;
   turnId: string;
   claimToken: string;
 };
@@ -227,16 +229,16 @@ export class LangyTurnStartService {
       conversation: rebound
         ? { id: admission.conversationId, isNew: true }
         : speculativeConversation,
-      rebound,
+      reboundFrom: rebound ? speculativeConversation : null,
       turnId: admission.turnId,
       claimToken: admission.claimToken,
     };
   }
 
   /**
-   * A resumed receipt may only carry the turn into a conversation not written yet, the retry of a
-   * new conversation's first send. Everything the turn decided (its team answer, key and scope)
-   * was for the conversation it asked for, so one that exists is refused, never rebound into.
+   * A resumed receipt may only carry a new conversation's first send into another conversation
+   * not written yet. The turn's team answer, key and scope were decided for a new conversation,
+   * so a send from an existing one, or into one that exists (archived too), is refused.
    */
   private async refuseRebindIntoExisting({
     projectId,
@@ -249,14 +251,23 @@ export class LangyTurnStartService {
     claimed: ClaimedTurn;
     team: AskTeam;
   }): Promise<void> {
-    if (!claimed.rebound) return;
+    if (!claimed.reboundFrom) return;
+    if (!claimed.reboundFrom.isNew) throw new LangyIdempotencyMismatchError();
+    const conversationId = claimed.conversation.id;
+    // Asked first so a team conversation the sender left answers as missing, as on any send.
     const there = await this.deps.conversations.ensureConversation({
       projectId,
       userId,
-      conversationId: claimed.conversation.id,
+      conversationId,
       team,
     });
     if (!there.isNew) throw new LangyIdempotencyMismatchError();
+    // ensureConversation answers new for an archived conversation; it must not be appended to.
+    const archived = await this.deps.conversations.conversationExists({
+      projectId,
+      conversationId,
+    });
+    if (archived) throw new LangyIdempotencyMismatchError();
   }
 
   /**
