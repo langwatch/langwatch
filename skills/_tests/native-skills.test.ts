@@ -314,6 +314,7 @@ describe("native skill generation", () => {
         expect(body, `${slug}: redaction rule`).toContain("invent a stand-in");
         expect(body, `${slug}: naming rule`).toContain("stops being reproducible");
         expect(body, `${slug}: lookup rule`).toContain("add the record in the same change");
+        expect(body, `${slug}: lookup rule`).toContain("test data");
         expect(body, `${slug}: the trace's own identifiers are not copied`).not.toContain(
           "verbatim into the situation",
         );

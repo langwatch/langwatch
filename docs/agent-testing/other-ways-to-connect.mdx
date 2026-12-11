@@ -55,7 +55,7 @@ The body template renders as a Liquid template on every turn, and `outputPath` i
 | `{{ threadId }}`                     | A conversation id, the same on every turn of a run                                                            |
 | `{{ session }}`                      | What the endpoint returned at `sessionPath` on the previous turn of the conversation, empty on the first turn |
 | `{{ params.NAME }}`                  | A [run parameter](/agent-testing/run-parameters)                                                              |
-| `{{ traceId }}`, `{{ traceparent }}` | The turn's trace identifiers, see [Linking your traces](/agent-testing/linking-your-traces)                   |
+| `{{ traceId }}`, `{{ traceparent }}` | The run's trace identifiers, the same trace id on every turn, see [Linking your traces](/agent-testing/linking-your-traces) |
 
 The URL and the header values render the same variables.
 

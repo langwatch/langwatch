@@ -875,7 +875,7 @@ Rules for the connect function:
 - Return a string, one message, a list of messages, or `langwatch.AgentReply(output, session=...)` (`{ output, session }` in TypeScript).
 - The connect function is the adapter, and only it carries the decorator. Never place the decorator on a function the app already has when that function returns its own result, for example a dict with the output, a thread id and an order number: the SDK cannot turn that into a reply, and every turn of the run times out. Call that function from the connect function and return its reply text.
 - Do not change the agent's own code to fit the connect function. Map the turn onto the agent's existing call in the connect function instead.
-- Do NOT add a `traceparent` middleware. The SDK adopts the turn's trace context before it calls the function, so the agent's spans land in the turn's trace and the judge reads them.
+- Do NOT add a `traceparent` middleware. The SDK adopts the run's trace context before it calls the function, so the agent's spans land in the run's trace and the judge reads them.
 
 ### Run parameters
 
@@ -1130,7 +1130,7 @@ The body template renders as a Liquid template on every turn. The URL and header
 | `{{ input }}`                        | The text of the last user message                                                                                             |
 | `{{ threadId }}`                     | A conversation id, the same on every turn of a run                                                                            |
 | `{{ params.NAME }}`                  | A run parameter the scenario declares                                                                                         |
-| `{{ traceId }}`, `{{ traceparent }}` | The turn's trace identifiers, for systems that read them from the body or a custom header instead of the `traceparent` header |
+| `{{ traceId }}`, `{{ traceparent }}` | The run's trace identifiers, the same trace id on every turn, for systems that read them from the body or a custom header instead of the `traceparent` header |
 
 Run it with `--target http:<agent-id>`, and follow Step 5 and Step 6 otherwise unchanged.
 
@@ -1309,7 +1309,7 @@ The platform sends the same fields on every call. They describe the turn, and th
 | `thread_id` | `threadId` | The platform's conversation id, the same on every turn of one run |
 | `session` | `session` | What the function returned as `session` on the previous turn, empty on the first |
 | `state` | `state` | The scenario's state: what the [setup hook](/agent-testing/setup-and-teardown-hooks) returned, as the latest turn updated it, empty without one |
-| `trace_id` | `traceId` | The id of the turn's trace |
+| `trace_id` | `traceId` | The id of the run's trace, the same on every turn |
 
 In Python the SDK reads the signature once, at decoration, and passes exactly the names the function declares. A function that declares `messages` and `thread_id` receives those two. A function that declares `**kwargs` receives all of them. A first parameter annotated `langwatch.AgentCall` receives one object with every field and the parameter values:
 
@@ -1538,7 +1538,7 @@ During a rolling deploy the platform closes the connections after the request dr
 
 ## Tracing
 
-The platform passes the turn's trace context in the call, and the SDK adopts it before it calls the function. The spans your agent produces land in the turn's trace, and the judge reads them before its verdict: tool calls, database writes, retrievals. A criterion such as "the agent looked up the order before answering" then passes on evidence instead of on the reply's wording.
+The platform passes the run's trace context in the call, and the SDK adopts it before it calls the function. The spans your agent produces land in the run's trace, and the judge reads them before its verdict: tool calls, database writes, retrievals. A criterion such as "the agent looked up the order before answering" then passes on evidence instead of on the reply's wording.
 
 There is no middleware to add, and the SDK does this for a synchronous function and an asynchronous one alike.
 
@@ -1550,7 +1550,7 @@ The connection is **outbound only**. The process opens one TLS connection to Lan
 
 **No credentials are shared.** The only credential the SDK reads is the LangWatch API key. Model provider keys, database connections and internal API tokens stay inside your process and are never sent to LangWatch.
 
-**What LangWatch sends** in a call: the conversation, the values of the parameters you declared, the session value your function returned on the previous turn, and the turn's trace context. **What it cannot do**: it can only call the function you decorated, with the parameters you declared. An instance receives calls for the agents that instance registered, and for no other agent.
+**What LangWatch sends** in a call: the conversation, the values of the parameters you declared, the session value your function returned on the previous turn, and the run's trace context. **What it cannot do**: it can only call the function you decorated, with the parameters you declared. An instance receives calls for the agents that instance registered, and for no other agent.
 
 **What the key needs.** Connecting needs `scenarios:manage`, and starting a run needs `scenarios:create`. An ingestion key cannot connect. A personal API key never exceeds the permissions its owner has, so a person who cannot run suites cannot connect an agent that runs them. A personal development agent can be run by its owner only.
 
@@ -2114,11 +2114,22 @@ Evaluator results can record the content they read, so restricted content an eva
 
 **Redaction and Dropped content.** PII redaction, secrets redaction and Dropped content apply when each span is stored, scenario traces included. The judge and evaluators see the markers, for example `[EMAIL_ADDRESS]`, in place of redacted values. Dropped content is removed before it is stored. If the drop fails for a span, LangWatch stores the span intact; read-time restrictions still apply to it.
 
-The conversation stored on the scenario run itself is not redacted by these settings. See the [Boundaries](/platform/data-privacy#boundaries) list, and use test data without real personal data.
+For the conversation stored on the scenario run itself, see [Boundaries](/platform/data-privacy#boundaries), and use test data without real personal data.
 
-**Run keys.** Every platform run, whatever its target, reports with the run's own key. Evaluators grading a platform run therefore read its traces as that key sees them: as the public, unless a privacy rule names that key. The judge does not use this key, so on HTTP and connected agents it can see more than the evaluators.
+**Who reads what, by run.**
 
-SDK runs in your own process read as the public through your key, unless a privacy rule names that key. In that case the key reads that rule's restricted content, as Admins do.
+| Run | Judge reads as | Evaluators read as |
+|---|---|---|
+| Platform run against an HTTP or connected agent | The project's Admins | The public, through the run's key |
+| Platform run against a code, workflow, prompt or connector agent | No trace | The public, through the run's key |
+| Voice run | No trace | The member who started the call |
+| SDK run in your own process | The LangWatch API key the SDK is configured with, when trace fetching is on | Your key |
+
+**Run keys.** A platform run, voice runs aside, reports with its own key, which LangWatch manages. A privacy rule cannot name a key LangWatch manages, so a run key always reads as the public. The judge does not use this key, so on HTTP and connected agents it can see more than the evaluators.
+
+A voice run reports as the member who started the call, so its evaluators read the traces as that member sees them, restricted content that member may read included.
+
+**Your own keys.** An SDK run reads as the public through your key, unless that key is a live service key your organization created and a privacy rule names it. A named key reads the content that rule restricts, and only that rule's. A rule cannot name a personal key or a key LangWatch manages.
 
 See [Data privacy](/platform/data-privacy) for how to restrict content.
 
@@ -2186,7 +2197,7 @@ The Scenario SDKs fetch the agent's traces from LangWatch with a flag on the run
 
 
 
-When your adapter calls the agent over HTTP, spread the propagation headers onto the outgoing request, so the remote service joins each turn's trace:
+When your adapter calls the agent over HTTP, spread the propagation headers onto the outgoing request, so the remote service joins the run's trace in TypeScript, or the turn's trace in Python:
 
 
   ### Python
@@ -2298,7 +2309,7 @@ The body template renders as a Liquid template on every turn, and `outputPath` i
 | `{{ threadId }}`                     | A conversation id, the same on every turn of a run                                                            |
 | `{{ session }}`                      | What the endpoint returned at `sessionPath` on the previous turn of the conversation, empty on the first turn |
 | `{{ params.NAME }}`                  | A [run parameter](/agent-testing/run-parameters)                                                              |
-| `{{ traceId }}`, `{{ traceparent }}` | The turn's trace identifiers, see [Linking your traces](/agent-testing/linking-your-traces)                   |
+| `{{ traceId }}`, `{{ traceparent }}` | The run's trace identifiers, the same trace id on every turn, see [Linking your traces](/agent-testing/linking-your-traces) |
 
 The URL and the header values render the same variables.
 
@@ -3749,7 +3760,7 @@ https://api.your-company.internal/{{ params.region }}/chat
 
 Auth fields read project secrets, not parameters. See [Testing agents behind authentication](/agent-testing/authenticated-agents#referencing-project-secrets-from-an-http-target).
 
-Next to `params`, the same fields render `{{ messages }}`, `{{ input }}` and `{{ threadId }}` from the conversation, and `{{ traceId }}` and `{{ traceparent }}` from the turn's trace context. See [Linking your traces](/agent-testing/linking-your-traces) for what the trace variables carry.
+Next to `params`, the same fields render `{{ messages }}`, `{{ input }}` and `{{ threadId }}` from the conversation, and `{{ traceId }}` and `{{ traceparent }}` from the run's trace context, the same trace on every turn. See [Linking your traces](/agent-testing/linking-your-traces) for what the trace variables carry.
 
 ### Prompt targets
 
@@ -4559,7 +4570,7 @@ Set stable identifiers for your scenarios, test suites and batches, so LangWatch
 
 ## 5. Let the Judge Read Your Traces
 
-When your adapter calls an agent that runs as a separate service, the judge cannot see what happens inside it. Turn on trace fetching and the judge also reads the traces your agent reports to LangWatch, one per conversation turn, before its verdict:
+When your adapter calls an agent that runs as a separate service, the judge cannot see what happens inside it. Turn on trace fetching and the judge also reads the traces your agent reports to LangWatch before its verdict. The TypeScript SDK puts a whole run in one trace; the Python SDK starts one trace per turn, grouped by the run's thread id:
 
 
   ### Python
@@ -4584,7 +4595,7 @@ When your adapter calls an agent that runs as a separate service, the judge cann
 
 
 
-Spread `input.propagation_headers` (Python) or `input.propagationHeaders` (TypeScript) onto your adapter's outgoing HTTP request, so the remote service joins each turn's trace. [Linking your traces](/agent-testing/linking-your-traces) covers the mechanism, the wait behaviour, and how to write trace-aware criteria.
+Spread `input.propagation_headers` (Python) or `input.propagationHeaders` (TypeScript) onto your adapter's outgoing HTTP request, so the remote service joins the run's trace in TypeScript, or the turn's trace in Python. [Linking your traces](/agent-testing/linking-your-traces) covers the mechanism, the wait behaviour, and how to write trace-aware criteria.
 
 Also check: [Evaluators on Scenarios](https://langwatch.ai/scenario/advanced/evaluators) in the Scenario documentation, for an evaluator declared in the test itself that grades every run against a golden answer, with the same mappings and the same gate as one attached on the platform.
 
@@ -34069,8 +34080,8 @@ Also check: [Test an agent fully in code](/cookbooks/scenario-testing-in-code), 
 ---
 title: "Test an Agent Fully in Code"
 sidebarTitle: Fully in code
-keywords: langwatch, scenario, cookbook, pytest, vitest, fixture, beforeEach, afterEach, withScenario, state, setup, teardown, test data, json, refund, not scored
-description: Create Anna's customer and order in a pytest fixture or vitest hooks, run the scenario with that state, delete the data in reverse, and see setup and teardown in LangWatch.
+keywords: langwatch, scenario, cookbook, pytest, vitest, beforeEach, afterEach, withScenario, state, setup, teardown, test data, json, refund, not scored
+description: Create Anna's customer and order in pytest setup or vitest hooks, run the scenario with that state, delete the data in reverse, and see setup and teardown in LangWatch.
 ---
 
 <Note>
@@ -34172,7 +34183,7 @@ export async function supportAgent({ customerId }: { customerId: string }): Prom
 </CodeGroup>
 
 
-## How do I create the data in a pytest fixture
+## How do I create the data in pytest
 
 The fixture creates Anna, then her order, yields both to the test as the state, and deletes them in reverse in a `finally` block, whether the test passes or fails. If the order's create fails, the `finally` block still deletes Anna. The `scenario` marker names the scenario, its set and its id, and makes the Scenario pytest plugin report the fixture to LangWatch as setup and teardown.
 
@@ -72235,7 +72246,7 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 
 **Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span and its events, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
 
-**Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. On platform runs against HTTP and connected agents the judge reads restricted content as an Admin would, so it can see content that other readers cannot. See [Privacy for the judge and evaluators](/agent-testing/linking-your-traces#privacy-for-the-judge-and-evaluators). A public share link shows captured content only.
+**Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. For what the scenario judge and evaluators can read, see [Privacy for the judge and evaluators](/agent-testing/linking-your-traces#privacy-for-the-judge-and-evaluators). A public share link shows captured content only.
 
 **Dropped** and both redactions apply to new traces only. A trace stored before the rule keeps its content. **Restricted** applies to stored traces too, because it is checked at read time.
 
@@ -89518,7 +89529,7 @@ Rules for the connect function:
 - Return a string, one message, a list of messages, or `langwatch.AgentReply(output, session=...)` (`{ output, session }` in TypeScript).
 - The connect function is the adapter, and only it carries the decorator. Never place the decorator on a function the app already has when that function returns its own result, for example a dict with the output, a thread id and an order number: the SDK cannot turn that into a reply, and every turn of the run times out. Call that function from the connect function and return its reply text.
 - Do not change the agent's own code to fit the connect function. Map the turn onto the agent's existing call in the connect function instead.
-- Do NOT add a `traceparent` middleware. The SDK adopts the turn's trace context before it calls the function, so the agent's spans land in the turn's trace and the judge reads them.
+- Do NOT add a `traceparent` middleware. The SDK adopts the run's trace context before it calls the function, so the agent's spans land in the run's trace and the judge reads them.
 
 ### Run parameters
 
@@ -89773,7 +89784,7 @@ The body template renders as a Liquid template on every turn. The URL and header
 | `{{ input }}`                        | The text of the last user message                                                                                             |
 | `{{ threadId }}`                     | A conversation id, the same on every turn of a run                                                                            |
 | `{{ params.NAME }}`                  | A run parameter the scenario declares                                                                                         |
-| `{{ traceId }}`, `{{ traceparent }}` | The turn's trace identifiers, for systems that read them from the body or a custom header instead of the `traceparent` header |
+| `{{ traceId }}`, `{{ traceparent }}` | The run's trace identifiers, the same trace id on every turn, for systems that read them from the body or a custom header instead of the `traceparent` header |
 
 Run it with `--target http:<agent-id>`, and follow Step 5 and Step 6 otherwise unchanged.
 

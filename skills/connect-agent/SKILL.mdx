@@ -98,7 +98,7 @@ Rules for the connect function:
 - Return a string, one message, a list of messages, or `langwatch.AgentReply(output, session=...)` (`{ output, session }` in TypeScript).
 - The connect function is the adapter, and only it carries the decorator. Never place the decorator on a function the app already has when that function returns its own result, for example a dict with the output, a thread id and an order number: the SDK cannot turn that into a reply, and every turn of the run times out. Call that function from the connect function and return its reply text.
 - Do not change the agent's own code to fit the connect function. Map the turn onto the agent's existing call in the connect function instead.
-- Do NOT add a `traceparent` middleware. The SDK adopts the turn's trace context before it calls the function, so the agent's spans land in the turn's trace and the judge reads them.
+- Do NOT add a `traceparent` middleware. The SDK adopts the run's trace context before it calls the function, so the agent's spans land in the run's trace and the judge reads them.
 
 ### Run parameters
 
@@ -346,7 +346,7 @@ The body template renders as a Liquid template on every turn. The URL and header
 | `{{ input }}`                        | The text of the last user message                                                                                             |
 | `{{ threadId }}`                     | A conversation id, the same on every turn of a run                                                                            |
 | `{{ params.NAME }}`                  | A run parameter the scenario declares                                                                                         |
-| `{{ traceId }}`, `{{ traceparent }}` | The turn's trace identifiers, for systems that read them from the body or a custom header instead of the `traceparent` header |
+| `{{ traceId }}`, `{{ traceparent }}` | The run's trace identifiers, the same trace id on every turn, for systems that read them from the body or a custom header instead of the `traceparent` header |
 
 Run it with `--target http:<agent-id>`, and follow Step 5 and Step 6 otherwise unchanged.
 

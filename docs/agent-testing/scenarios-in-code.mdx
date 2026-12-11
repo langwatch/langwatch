@@ -242,7 +242,7 @@ Set stable identifiers for your scenarios, test suites and batches, so LangWatch
 
 ## 5. Let the Judge Read Your Traces
 
-When your adapter calls an agent that runs as a separate service, the judge cannot see what happens inside it. Turn on trace fetching and the judge also reads the traces your agent reports to LangWatch, one per conversation turn, before its verdict:
+When your adapter calls an agent that runs as a separate service, the judge cannot see what happens inside it. Turn on trace fetching and the judge also reads the traces your agent reports to LangWatch before its verdict. The TypeScript SDK puts a whole run in one trace; the Python SDK starts one trace per turn, grouped by the run's thread id:
 
 <Tabs>
   <Tab title="Python">
@@ -265,7 +265,7 @@ When your adapter calls an agent that runs as a separate service, the judge cann
   </Tab>
 </Tabs>
 
-Spread `input.propagation_headers` (Python) or `input.propagationHeaders` (TypeScript) onto your adapter's outgoing HTTP request, so the remote service joins each turn's trace. [Linking your traces](/agent-testing/linking-your-traces) covers the mechanism, the wait behaviour, and how to write trace-aware criteria.
+Spread `input.propagation_headers` (Python) or `input.propagationHeaders` (TypeScript) onto your adapter's outgoing HTTP request, so the remote service joins the run's trace in TypeScript, or the turn's trace in Python. [Linking your traces](/agent-testing/linking-your-traces) covers the mechanism, the wait behaviour, and how to write trace-aware criteria.
 
 Also check: [Evaluators on Scenarios](https://langwatch.ai/scenario/advanced/evaluators) in the Scenario documentation, for an evaluator declared in the test itself that grades every run against a golden answer, with the same mappings and the same gate as one attached on the platform.
 

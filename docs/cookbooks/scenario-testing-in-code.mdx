@@ -1,8 +1,8 @@
 ---
 title: "Test an Agent Fully in Code"
 sidebarTitle: Fully in code
-keywords: langwatch, scenario, cookbook, pytest, vitest, fixture, beforeEach, afterEach, withScenario, state, setup, teardown, test data, json, refund, not scored
-description: Create Anna's customer and order in a pytest fixture or vitest hooks, run the scenario with that state, delete the data in reverse, and see setup and teardown in LangWatch.
+keywords: langwatch, scenario, cookbook, pytest, vitest, beforeEach, afterEach, withScenario, state, setup, teardown, test data, json, refund, not scored
+description: Create Anna's customer and order in pytest setup or vitest hooks, run the scenario with that state, delete the data in reverse, and see setup and teardown in LangWatch.
 ---
 
 <Note>
@@ -104,7 +104,7 @@ export async function supportAgent({ customerId }: { customerId: string }): Prom
 </CodeGroup>
 
 
-## How do I create the data in a pytest fixture
+## How do I create the data in pytest
 
 The fixture creates Anna, then her order, yields both to the test as the state, and deletes them in reverse in a `finally` block, whether the test passes or fails. If the order's create fails, the `finally` block still deletes Anna. The `scenario` marker names the scenario, its set and its id, and makes the Scenario pytest plugin report the fixture to LangWatch as setup and teardown.
 
