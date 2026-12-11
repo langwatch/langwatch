@@ -41,6 +41,7 @@ import {
 } from "@langwatch/trace-contract";
 
 import { protectByOwner } from "../features/braid/rules/braided-span-owner.rules.ts";
+import { evaluationEventContentGate } from "../features/read/rules/trace-evaluation-event-redaction.rules.ts";
 import {
   hideEventToolTurns,
   hideToolTurns,
@@ -736,6 +737,7 @@ export function redactV2Content<T extends RedactableV2Dto>(
   dropRedactedMediaRefs(redacted, { inputRedacted, outputRedacted });
   redactHiddenAttributes({ redacted, dto, protections, contentPrivacy });
   stripHiddenTurnsFromCarriers({ redacted, roles, stripToolCalls, contentPrivacy });
+  gateEvaluationEventsForViewer({ redacted, protections });
   hideToolTurnsForViewer({ redacted, protections });
 
   return redacted;
@@ -748,6 +750,19 @@ type ToolTurnCarriers = {
   error?: unknown;
   events?: { name?: string; attributes?: Record<string, unknown> }[];
 };
+
+/** Span events recording an evaluation result, their content gated as the evaluation reads do. */
+function gateEvaluationEventsForViewer<T extends RedactableV2Dto>({
+  redacted,
+  protections,
+}: {
+  redacted: T & V2RedactionFlags;
+  protections: V2Protections;
+}): void {
+  const carriers = redacted as T & V2RedactionFlags & ToolTurnCarriers;
+  if (!carriers.events) return;
+  carriers.events = carriers.events.map(evaluationEventContentGate({ protections }));
+}
 
 /**
  * Under a hidden tools category, every tool-call argument and result left after the role strip:

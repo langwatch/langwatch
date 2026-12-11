@@ -327,6 +327,14 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a viewer who can see tool calls still reads all of them
 
   @unit
+  Scenario: Evaluation span events withhold their content from a viewer who cannot see tool calls
+    Given "dave" may read input and output but cannot see tool calls
+    When "dave" opens the trace's event timeline in the drawer or on its share page, or a span's detail
+    Then each evaluation event's inputs, details, explanation and error text are withheld
+    And its name, score, verdict and label, and the event's span and time, are still shown
+    And a viewer who can see tool calls reads every evaluation event in full
+
+  @unit
   Scenario: The prompt-studio span read hides tool calls from a viewer who cannot see them
     Given "dave" may read input and output but not tool calls, which are restricted to "Admins"
     When "dave" opens a model call in the prompt studio, from a link naming its trace or its span

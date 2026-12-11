@@ -23,6 +23,7 @@ import {
   redactedPlaceholder,
   TOOL_ERROR_KEYS,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
+import { evaluationEventContentGate } from "./trace-evaluation-event-redaction.rules.ts";
 import { hideEventToolTurns, hideToolTurns } from "./trace-tool-turn-redaction.rules.ts";
 import { redactSpanContent, redactTraceContent } from "./trace-visibility-teaser.rules.ts";
 
@@ -529,9 +530,9 @@ export function applyEventProtections(
 }
 
 /**
- * Applies redaction protections to the derived trace events: blanks attributes for a viewer who
- * can't read content or is past the visibility cutoff, and hides tool turns as the span-detail
- * read does. Static arrow property — see redactObject above.
+ * The derived trace events as this viewer may read them: blanked without content or past the
+ * cutoff, else with evaluation content gated as the evaluation reads do and tool turns hidden as
+ * the span-detail read does. Static arrow property — see redactObject above.
  */
 export const applyDerivedTraceEventProtections = (
   events: DerivedTraceEvent[],
@@ -542,18 +543,20 @@ export const applyDerivedTraceEventProtections = (
   const blank = (attrs: Record<string, string>): Record<string, string> =>
     Object.fromEntries(Object.keys(attrs).map((key) => [key, "[REDACTED]"]));
   const hideTools = traceEventToolTurnHider({ protections });
+  const gateEvaluation = evaluationEventContentGate({ protections });
 
   return events.map((event) => {
     const beyondCutoff = cutoffMs != null && event.timestamp < cutoffMs;
     if (!contentVisible || beyondCutoff) {
       return { ...event, attributes: blank(event.attributes) };
     }
+    const gated = gateEvaluation(event);
 
     return hideTools({
-      ...event,
+      ...gated,
       attributes:
-        createAttributeRedactor({ hidden: protections.hiddenAttributes })(event.attributes) ??
-        event.attributes,
+        createAttributeRedactor({ hidden: protections.hiddenAttributes })(gated.attributes) ??
+        gated.attributes,
     });
   });
 };

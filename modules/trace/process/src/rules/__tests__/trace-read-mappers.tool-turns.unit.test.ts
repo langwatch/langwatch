@@ -281,3 +281,73 @@ describe("given a viewer who cannot see tool calls reads a failed trace's header
     expect(out.error).toBe("acct 4471 missing");
   });
 });
+
+const LEAK = "Tool lookup_balance returned balance 100 for acct-0000";
+const EVALUATION_EVENTS: { name: string; attributes: Record<string, string> }[] = [
+  {
+    name: "langwatch.evaluation.custom",
+    attributes: {
+      json_encoded_event: JSON.stringify({
+        name: "balance-check",
+        passed: false,
+        score: 0.2,
+        label: "leaky",
+        details: LEAK,
+        error: { message: LEAK, stacktrace: ["at lookup_balance(acct-0000)"] },
+      }),
+    },
+  },
+  {
+    name: "gen_ai.evaluation.result",
+    attributes: {
+      "gen_ai.evaluation.name": "balance-check",
+      "gen_ai.evaluation.score.label": "leaky",
+      "gen_ai.evaluation.explanation": LEAK,
+      "exception.message": LEAK,
+    },
+  },
+];
+
+describe("given a viewer who can see input and output but not tool calls", () => {
+  describe("when the drawer reads a span whose events record an evaluation result", () => {
+    /** @scenario "Evaluation span events withhold their content from a viewer who cannot see tool calls" */
+    it("withholds each evaluation event's details, explanation and error text, keeping its verdict", () => {
+      const out = redactV2Content(
+        { input: null, output: null, events: EVALUATION_EVENTS },
+        toolsOnlyRestricted,
+        contentPrivacy,
+      );
+      const [custom, result] = out.events;
+
+      expect(JSON.parse(String(custom?.attributes.json_encoded_event))).toEqual({
+        name: "balance-check",
+        passed: false,
+        score: 0.2,
+        label: "leaky",
+        details: null,
+        error: { message: "", stacktrace: [] },
+      });
+      expect(result?.attributes).toEqual({
+        "gen_ai.evaluation.name": "balance-check",
+        "gen_ai.evaluation.score.label": "leaky",
+        "gen_ai.evaluation.explanation": "[REDACTED]",
+        "exception.message": "[REDACTED]",
+      });
+    });
+  });
+});
+
+describe("given a viewer who can see input, output and tool calls", () => {
+  describe("when the drawer reads a span whose events record an evaluation result", () => {
+    /** @scenario "Evaluation span events withhold their content from a viewer who cannot see tool calls" */
+    it("reads every evaluation event in full", () => {
+      const out = redactV2Content(
+        { input: null, output: null, events: EVALUATION_EVENTS },
+        allVisible,
+        contentPrivacy,
+      );
+
+      expect(out.events).toEqual(EVALUATION_EVENTS);
+    });
+  });
+});

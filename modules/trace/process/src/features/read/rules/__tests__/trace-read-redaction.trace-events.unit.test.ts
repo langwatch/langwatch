@@ -97,3 +97,97 @@ describe("given a viewer who can see input, output and tool calls", () => {
     });
   });
 });
+
+const LEAK = "Tool lookup_balance returned balance 100 for acct-0000";
+
+const EVALUATION_EVENTS: DerivedTraceEvent[] = [
+  {
+    spanId: "eval-span",
+    timestamp: 5_000,
+    name: "langwatch.evaluation.custom",
+    attributes: {
+      json_encoded_event: JSON.stringify({
+        name: "balance-check",
+        type: "custom",
+        status: "processed",
+        passed: false,
+        score: 0.2,
+        label: "leaky",
+        details: LEAK,
+        inputs: { output: LEAK },
+        error: { message: LEAK, stacktrace: ["at lookup_balance(acct-0000)"] },
+      }),
+    },
+  },
+  {
+    spanId: "eval-span",
+    timestamp: 6_000,
+    name: "gen_ai.evaluation.result",
+    attributes: {
+      "gen_ai.evaluation.name": "balance-check",
+      "gen_ai.evaluation.score.value": "0.2",
+      "gen_ai.evaluation.score.label": "leaky",
+      "gen_ai.evaluation.explanation": LEAK,
+      "error.type": "_OTHER",
+      "exception.message": LEAK,
+      "exception.stacktrace": "at lookup_balance(acct-0000)",
+      "langwatch.evaluation.passed": "false",
+    },
+  },
+];
+
+describe("given a viewer who can see input and output but not tool calls", () => {
+  const out = applyDerivedTraceEventProtections(
+    EVALUATION_EVENTS,
+    protectionsWithTools(hiddenFromDave),
+  );
+
+  describe("when the drawer timeline or the share page reads the trace's evaluation events", () => {
+    /** @scenario "Evaluation span events withhold their content from a viewer who cannot see tool calls" */
+    it("withholds a langwatch.evaluation.custom payload's details, inputs and error text, keeping its verdict", () => {
+      expect(JSON.parse(out[0]?.attributes.json_encoded_event ?? "")).toEqual({
+        name: "balance-check",
+        type: "custom",
+        status: "processed",
+        passed: false,
+        score: 0.2,
+        label: "leaky",
+        details: null,
+        inputs: null,
+        error: { message: "", stacktrace: [] },
+      });
+    });
+
+    /** @scenario "Evaluation span events withhold their content from a viewer who cannot see tool calls" */
+    it("withholds a gen_ai.evaluation.result event's explanation and error text, keeping its verdict", () => {
+      expect(out[1]?.attributes).toEqual({
+        "gen_ai.evaluation.name": "balance-check",
+        "gen_ai.evaluation.score.value": "0.2",
+        "gen_ai.evaluation.score.label": "leaky",
+        "gen_ai.evaluation.explanation": "[REDACTED]",
+        "error.type": "_OTHER",
+        "exception.message": "[REDACTED]",
+        "exception.stacktrace": "[REDACTED]",
+        "langwatch.evaluation.passed": "false",
+      });
+    });
+
+    /** @scenario "Evaluation span events withhold their content from a viewer who cannot see tool calls" */
+    it("keeps each evaluation event's name, span and timestamp", () => {
+      expect(out.map(({ spanId, timestamp, name }) => ({ spanId, timestamp, name }))).toEqual(
+        EVALUATION_EVENTS.map(({ spanId, timestamp, name }) => ({ spanId, timestamp, name })),
+      );
+    });
+  });
+});
+
+describe("given a viewer who can see input, output and tool calls", () => {
+  describe("when the drawer timeline or the share page reads the trace's evaluation events", () => {
+    /** @scenario "Evaluation span events withhold their content from a viewer who cannot see tool calls" */
+    it("reads every evaluation event in full", () => {
+      expect(
+        applyDerivedTraceEventProtections(EVALUATION_EVENTS, protectionsWithTools(visible)),
+      ).toEqual(EVALUATION_EVENTS);
+    });
+  });
+});
