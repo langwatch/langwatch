@@ -1,6 +1,7 @@
 import {
   LANGY_WORKER_KEY_ROLE,
   type LangyCredentials,
+  type LangyWorkerKeyRole,
   stripGithubCredentials,
 } from "@langwatch/langy-contract";
 
@@ -21,8 +22,9 @@ type LangyTurnWorkerAccessArgs = {
   projectId: string;
   userId: string;
   session: StartConversationTurnInput["session"];
-  /** Carries `langwatchKeyRole`, which decides the key minted here (ADR-232 decision 8). */
   credentials: LangyCredentials;
+  /** The key the turn runs on, decided once per turn (ADR-232 decision 8). */
+  keyRole: LangyWorkerKeyRole;
   /** The turn's one team answer: the team key is minted on it, never on a second ask. */
   team: AskTeam;
   worker: NonNullable<LangyTurnServiceDependencies["worker"]>;
@@ -94,31 +96,46 @@ export class LangyTurnWorkerAccessService {
     );
   }
 
-  /** Mints the key the turn's role names; any role but person or team gets the read-only key. */
+  /** Mints the key the turn's role names. */
   async ensure(
     args: LangyTurnWorkerAccessArgs,
     probeWorker: () => Promise<boolean>,
   ): Promise<void> {
-    const role = args.credentials.langwatchKeyRole;
-    // Only a person's turn borrows a running worker's key: the worker keeps a person's key.
-    if (role === LANGY_WORKER_KEY_ROLE.PERSON && (await probeWorker())) return;
-    if (role === LANGY_WORKER_KEY_ROLE.TEAM) {
-      // Rides in the handoff, so a redelivery never recovers a person's key for this turn.
-      const minted = await this.deps.credentials.mintTeamTurnKey({
-        projectId: args.projectId,
-        userId: args.userId,
-        team: await args.team(),
-      });
-      args.credentials.langwatchApiKey = minted.token;
-      delete args.credentials.langwatchApiKeyId;
-      return;
+    switch (args.keyRole) {
+      case LANGY_WORKER_KEY_ROLE.PERSON:
+        // Only a person's turn borrows a running worker's key: the worker keeps a person's key.
+        if (await probeWorker()) return;
+        return this.mintSessionKey({ args, readOnly: false });
+      case LANGY_WORKER_KEY_ROLE.READ_ONLY:
+        return this.mintSessionKey({ args, readOnly: true });
+      case LANGY_WORKER_KEY_ROLE.TEAM:
+        return this.mintTeamKey(args);
     }
+  }
 
+  /** Rides in the handoff, so a redelivery never recovers a person's key for this turn. */
+  private async mintTeamKey(args: LangyTurnWorkerAccessArgs): Promise<void> {
+    const minted = await this.deps.credentials.mintTeamTurnKey({
+      projectId: args.projectId,
+      userId: args.userId,
+      team: await args.team(),
+    });
+    args.credentials.langwatchApiKey = minted.token;
+    delete args.credentials.langwatchApiKeyId;
+  }
+
+  private async mintSessionKey({
+    args,
+    readOnly,
+  }: {
+    args: LangyTurnWorkerAccessArgs;
+    readOnly: boolean;
+  }): Promise<void> {
     const minted = await this.deps.sessionKeys.mint({
       session: args.session,
       projectId: args.projectId,
       organizationId: args.credentials.organizationId,
-      ...(role === LANGY_WORKER_KEY_ROLE.PERSON ? {} : { ceiling: "unattended" as const }),
+      ...(readOnly ? { ceiling: "unattended" as const } : {}),
       holdKey: args.holdKey,
       heldKeyMinRemainingMs: args.unattended?.heldKeyMinRemainingMs,
       conversation: { id: args.conversation.id, turnId: args.turnId },
@@ -129,6 +146,6 @@ export class LangyTurnWorkerAccessService {
   }
 }
 
-function isPersonTurn(args: Pick<LangyTurnWorkerAccessArgs, "credentials">): boolean {
-  return args.credentials.langwatchKeyRole === LANGY_WORKER_KEY_ROLE.PERSON;
+function isPersonTurn(args: Pick<LangyTurnWorkerAccessArgs, "keyRole">): boolean {
+  return args.keyRole === LANGY_WORKER_KEY_ROLE.PERSON;
 }

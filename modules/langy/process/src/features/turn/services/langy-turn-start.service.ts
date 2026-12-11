@@ -7,6 +7,8 @@ import {
   LangyModelNotConfiguredError,
   LangySessionKeyScopeError,
   LangyTurnInProgressError,
+  type LangyConversationVisibility,
+  type LangyWorkerKeyRole,
   extractLangyTextFromParts,
 } from "@langwatch/langy-contract";
 import { trace } from "@opentelemetry/api";
@@ -29,7 +31,9 @@ import { LangyTurnSharedService } from "./langy-turn-shared.service.ts";
 const LANGY_TURN_SHARED = LangyTurnSharedService.create();
 
 type ClaimedTurn = {
-  conversation: { id: string; isNew: boolean };
+  conversation: { id: string; isNew: boolean; visibility?: LangyConversationVisibility };
+  /** The claim resumed an earlier send's receipt in another conversation than this turn's. */
+  rebound: boolean;
   turnId: string;
   claimToken: string;
 };
@@ -62,6 +66,7 @@ export class LangyTurnStartService {
       credentials,
       resolvedModel,
       readOnly,
+      keyRole,
       newConversationScope,
       team,
     } = await LangyTurnBaseDependenciesService.create().resolve({
@@ -102,6 +107,7 @@ export class LangyTurnStartService {
       turnModel,
       claimed,
       readOnly,
+      keyRole,
       newConversationScope,
       team,
     });
@@ -181,7 +187,7 @@ export class LangyTurnStartService {
     admission: Awaited<ReturnType<LangyTurnServiceDependencies["admission"]["claim"]>>;
     projectId: string;
     userId: string;
-    speculativeConversation: { id: string; isNew: boolean };
+    speculativeConversation: ClaimedTurn["conversation"];
   }): ClaimedTurn | { conversationId: string; turnId: string } {
     if (admission.kind === "mismatch") {
       this.deps.metrics.count({ outcome: "mismatch" });
@@ -216,15 +222,41 @@ export class LangyTurnStartService {
       "user.id": userId,
     });
 
+    const rebound = speculativeConversation.id !== admission.conversationId;
     return {
-      conversation: {
-        id: admission.conversationId,
-        isNew:
-          speculativeConversation.isNew || speculativeConversation.id !== admission.conversationId,
-      },
+      conversation: rebound
+        ? { id: admission.conversationId, isNew: true }
+        : speculativeConversation,
+      rebound,
       turnId: admission.turnId,
       claimToken: admission.claimToken,
     };
+  }
+
+  /**
+   * A resumed receipt may only carry the turn into a conversation not written yet, the retry of a
+   * new conversation's first send. Everything the turn decided (its team answer, key and scope)
+   * was for the conversation it asked for, so one that exists is refused, never rebound into.
+   */
+  private async refuseRebindIntoExisting({
+    projectId,
+    userId,
+    claimed,
+    team,
+  }: {
+    projectId: string;
+    userId: string;
+    claimed: ClaimedTurn;
+    team: AskTeam;
+  }): Promise<void> {
+    if (!claimed.rebound) return;
+    const there = await this.deps.conversations.ensureConversation({
+      projectId,
+      userId,
+      conversationId: claimed.conversation.id,
+      team,
+    });
+    if (!there.isNew) throw new LangyIdempotencyMismatchError();
   }
 
   /**
@@ -266,6 +298,7 @@ export class LangyTurnStartService {
     turnModel,
     claimed,
     readOnly,
+    keyRole,
     newConversationScope,
     team,
   }: {
@@ -276,6 +309,7 @@ export class LangyTurnStartService {
     turnModel: string;
     claimed: ClaimedTurn;
     readOnly: boolean;
+    keyRole: LangyWorkerKeyRole;
     newConversationScope: LangyNewConversationScope | undefined;
     team: AskTeam;
   }): Promise<{ conversationId: string; turnId: string }> {
@@ -291,6 +325,12 @@ export class LangyTurnStartService {
       this.deps,
     );
     try {
+      await this.refuseRebindIntoExisting({
+        projectId: input.projectId,
+        userId: request.userId,
+        claimed,
+        team,
+      });
       // After the claim: a replay answered above, so the same turn asked again counts nothing.
       await input.unattended?.countTurn();
       await input.ciFollowUp?.countTurn();
@@ -310,6 +350,7 @@ export class LangyTurnStartService {
         isRetry: input.isRetry,
         turnContext: input.turnContext,
         readOnly,
+        keyRole,
         ...(input.unattended
           ? {
               unattended: input.unattended,

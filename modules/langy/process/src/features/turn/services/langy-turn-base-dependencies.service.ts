@@ -243,7 +243,7 @@ export class LangyTurnBaseDependenciesService {
   private async enrich(
     input: Parameters<LangyTurnBaseDependenciesService["resolve"]>[0],
     resolved: ReturnType<LangyTurnBaseDependenciesService["requireResolved"]> & {
-      conversation: { id: string; isNew: boolean };
+      conversation: { id: string; isNew: boolean; visibility?: LangyConversationVisibility };
       readOnly: boolean;
       newConversationScope: LangyNewConversationScope | undefined;
       visibility: LangyConversationVisibility;
@@ -254,8 +254,9 @@ export class LangyTurnBaseDependenciesService {
     if (resolved.egress) {
       credentials.egressAllowlist = resolved.egress;
     }
+    const keyRole = langyTurnKeyRoleOf(resolved);
     // Rides the probe and the envelope: the worker manager reuses a worker only for this role.
-    credentials.langwatchKeyRole = langyTurnKeyRoleOf(resolved);
+    credentials.langwatchKeyRole = keyRole;
 
     // A read-only turn reads customer trace text for one person: none of it is copied out.
     credentials.mirrorTier =
@@ -280,6 +281,8 @@ export class LangyTurnBaseDependenciesService {
       credentials,
       resolvedModel: resolved.model?.modelId ?? null,
       readOnly: resolved.readOnly,
+      /** The key the turn runs on, decided once: the worker access and warm switch on it. */
+      keyRole,
       newConversationScope: resolved.newConversationScope,
       team: resolved.team,
     };

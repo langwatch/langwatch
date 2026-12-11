@@ -391,9 +391,12 @@ describe("LangyTurnBaseDependenciesService continuing a team conversation", () =
   function teamTurnFixture({
     readable = true,
     gateFails = false,
+    afterClaim,
   }: {
     readable?: boolean;
     gateFails?: boolean;
+    /** What the conversation reads as once the turn holds its claim. */
+    afterClaim?: "gone" | "unreadable";
   } = {}) {
     const ask = vi.fn(async () => {
       if (gateFails) throw new Error("authz is down");
@@ -415,8 +418,12 @@ describe("LangyTurnBaseDependenciesService continuing a team conversation", () =
     });
     const findByIdVisible = vi.fn(async ({ team }: TeamCheck) => {
       await team?.();
+      const claimed = claim.mock.calls.length > 0;
+      if (claimed && afterClaim === "unreadable") throw new Error("projection is down");
+      if (claimed && afterClaim === "gone") return null;
       return readable ? conversationDetail({ status: "idle", visibility: "team" }) : null;
     });
+    const abort = vi.fn(async () => undefined);
     const fixture = makeFixture({
       teamGate: { ask },
       conversations: {
@@ -438,7 +445,7 @@ describe("LangyTurnBaseDependenciesService continuing a team conversation", () =
       admission: {
         claim,
         commit: vi.fn(async () => undefined),
-        abort: vi.fn(async () => undefined),
+        abort,
         release: vi.fn(async () => undefined),
       },
     });
@@ -448,6 +455,7 @@ describe("LangyTurnBaseDependenciesService continuing a team conversation", () =
       ask,
       acceptTurn,
       claim,
+      abort,
       mint,
       mintTeamTurnKey,
       ensureConversation,
@@ -513,6 +521,30 @@ describe("LangyTurnBaseDependenciesService continuing a team conversation", () =
       ).rejects.toThrow("authz is down");
 
       expect(fixture.claim).not.toHaveBeenCalled();
+      expect(fixture.acceptTurn).not.toHaveBeenCalled();
+      expect(fixture.mint).not.toHaveBeenCalled();
+      expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+      expect(fixture.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the team conversation reads as gone once the turn holds its claim", () => {
+    /** @scenario "A team turn whose conversation can no longer be read is refused" */
+    it.each([
+      { afterClaim: "gone" as const, refusal: { code: "langy_conversation_not_found" } },
+      { afterClaim: "unreadable" as const, refusal: { message: "projection is down" } },
+    ])("refuses when it is $afterClaim, minting and dispatching nothing", async (row) => {
+      const fixture = teamTurnFixture({ afterClaim: row.afterClaim });
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn({
+          ...input,
+          requestedConversationId: "conversation-1",
+        }),
+      ).rejects.toMatchObject(row.refusal);
+
+      expect(fixture.claim).toHaveBeenCalled();
+      expect(fixture.abort).toHaveBeenCalled();
       expect(fixture.acceptTurn).not.toHaveBeenCalled();
       expect(fixture.mint).not.toHaveBeenCalled();
       expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();

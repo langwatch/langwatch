@@ -4,6 +4,7 @@ import {
   LANGY_CONVERSATION_VISIBILITY,
   type LangyConversationAccess,
 } from "@langwatch/langy-contract";
+import { createLogger } from "@langwatch/observability";
 
 import type {
   LangyConversationRepository,
@@ -20,6 +21,8 @@ import {
   type LangyTeamReadAnswer,
   type LangyTeamReadGateService,
 } from "../../../services/langy-team-read-gate.service.ts";
+
+const logger = createLogger("langwatch:langy:conversation-team-view");
 
 /** A conversation the reader can see, and whether they may open it. */
 export type ShownRow = { row: LangyConversationRow; access: LangyConversationAccess };
@@ -51,6 +54,25 @@ export class LangyConversationTeamViewService {
   }): Promise<LangyTeamReadAnswer> {
     if (!this.deps.teamGate) return Promise.resolve(LANGY_TEAM_READ.NO_TEAM);
     return this.deps.teamGate.ask({ projectId, userId });
+  }
+
+  /**
+   * The team answer a list is drawn with. A failed ask only takes team away: the list keeps the
+   * reader's private rows and leaves every team row out, as the update stream does.
+   */
+  async listTeam({
+    projectId,
+    userId,
+  }: {
+    projectId: string;
+    userId: string;
+  }): Promise<LangyTeamReadAnswer> {
+    try {
+      return await this.askTeam({ projectId, userId });
+    } catch (error) {
+      logger.warn({ error, projectId }, "team membership ask failed; listing private only");
+      return LANGY_TEAM_READ.NO_TEAM;
+    }
   }
 
   /** A memoised live team ask, so one read never asks twice. */

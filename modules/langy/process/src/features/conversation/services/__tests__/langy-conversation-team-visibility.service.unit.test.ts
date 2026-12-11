@@ -274,7 +274,7 @@ describe("given a team conversation in the project", () => {
 
   describe("when asking a person's membership fails", () => {
     /** @scenario "A membership check that fails refuses instead of answering" */
-    it("refuses their read, list and write rather than answering", async () => {
+    it("refuses their read and write of a team conversation rather than answering", async () => {
       const { conversations } = await setup({ membershipFails: true });
       const outage = { message: "authz is down" };
 
@@ -282,9 +282,6 @@ describe("given a team conversation in the project", () => {
         status: "rejected",
         reason: outage,
       });
-      await expect(
-        conversations.getPage({ projectId: PROJECT_ID, userId: TEAMMATE }),
-      ).rejects.toMatchObject(outage);
       await expect(
         conversations.ensureConversation({
           projectId: PROJECT_ID,
@@ -296,6 +293,30 @@ describe("given a team conversation in the project", () => {
       await expect(conversations.getById(readBy(STARTER, STARTER_PRIVATE))).resolves.toMatchObject({
         access: "open",
       });
+    });
+  });
+
+  describe("when asking membership fails while a person lists their conversations", () => {
+    /** @scenario "An authz outage still lists a person's private conversations" */
+    it("lists their private conversations and leaves every team one out", async () => {
+      const { conversations, asked } = await setup({ membershipFails: true });
+
+      const page = await conversations.getPage({ projectId: PROJECT_ID, userId: STARTER });
+      const all = await conversations.getAll({ projectId: PROJECT_ID, userId: STARTER });
+
+      expect(asked).toContain(STARTER);
+      expect(page.items.map(({ id, access }) => ({ id, access }))).toEqual([
+        { id: STARTER_PRIVATE, access: "open" },
+      ]);
+      expect(all.map(({ id }) => id)).toEqual([STARTER_PRIVATE]);
+    });
+
+    it("lists nothing to a teammate, who has no private conversation here", async () => {
+      const { conversations } = await setup({ membershipFails: true });
+
+      const page = await conversations.getPage({ projectId: PROJECT_ID, userId: TEAMMATE });
+
+      expect(page.items).toEqual([]);
     });
   });
 

@@ -5,6 +5,7 @@
  */
 import {
   LangyAgentUnavailableError,
+  LangyConversationNotFoundError,
   LangyEmptyMessageError,
   LangyIdempotencyMismatchError,
   LangyModelNotConfiguredError,
@@ -401,6 +402,71 @@ describe("LangyTurnStartService", () => {
       );
       expect(fixture.dispatch).toHaveBeenCalledWith(
         expect.objectContaining({ conversationId: "conv-warmed" }),
+      );
+    });
+  });
+
+  describe("given a resent message whose claim resumes an earlier send elsewhere", () => {
+    /** The claim answers with the earlier receipt's conversation, not the one this turn asked. */
+    function reboundFixture() {
+      const fixture = makeFixture();
+      fixture.ensureConversation.mockResolvedValueOnce({ id: "conversation-fresh", isNew: true });
+      fixture.claim.mockImplementationOnce(async ({ turnId }) => ({
+        kind: "claimed" as const,
+        claimToken: "claim-1",
+        conversationId: "conversation-earlier",
+        turnId,
+      }));
+      return fixture;
+    }
+
+    /** @scenario "A resent message never lands in a conversation its turn did not decide for" */
+    it.each([
+      {
+        earlier: "a conversation that exists",
+        thereIs: (fixture: ReturnType<typeof reboundFixture>) =>
+          fixture.ensureConversation.mockResolvedValueOnce({
+            id: "conversation-earlier",
+            isNew: false,
+          }),
+        refusal: LangyIdempotencyMismatchError,
+      },
+      {
+        earlier: "a team conversation the sender was removed from",
+        thereIs: (fixture: ReturnType<typeof reboundFixture>) =>
+          fixture.ensureConversation.mockRejectedValueOnce(
+            new LangyConversationNotFoundError("conversation-earlier"),
+          ),
+        refusal: LangyConversationNotFoundError,
+      },
+    ])("refuses it when the earlier send was in $earlier", async ({ thereIs, refusal }) => {
+      const fixture = reboundFixture();
+      thereIs(fixture);
+
+      await expect(
+        LangyTurnService.create(fixture.deps).startConversationTurn(input()),
+      ).rejects.toBeInstanceOf(refusal);
+
+      expect(fixture.ensureConversation).toHaveBeenLastCalledWith(
+        expect.objectContaining({ conversationId: "conversation-earlier" }),
+      );
+      // The receipt is let go, so the next resend decides afresh for its own conversation.
+      expect(fixture.abort).toHaveBeenCalled();
+      expect(fixture.acceptTurn).not.toHaveBeenCalled();
+      expect(fixture.mint).not.toHaveBeenCalled();
+      expect(fixture.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("resumes the earlier send when its new conversation was never written", async () => {
+      const fixture = reboundFixture();
+      fixture.ensureConversation.mockResolvedValueOnce({ id: "conversation-minted", isNew: true });
+
+      const started = await LangyTurnService.create(fixture.deps).startConversationTurn(input());
+
+      expect(started.conversationId).toBe("conversation-earlier");
+      expect(fixture.abort).not.toHaveBeenCalled();
+      expect(fixture.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: "conversation-earlier" }),
       );
     });
   });

@@ -1,6 +1,7 @@
 import {
   LANGY_WORKER_KEY_ROLE,
   LangySessionKeyScopeError,
+  type LangyWorkerKeyRole,
   stripGithubCredentials,
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
@@ -75,7 +76,7 @@ export class LangyTurnWarmService {
   }): Promise<{ conversationId: string | null; warmed: boolean }> {
     const { worker } = this.deps;
     const userId = session.user.id;
-    const { speculativeConversation, credentials, resolvedModel } =
+    const { speculativeConversation, credentials, resolvedModel, keyRole } =
       await LangyTurnBaseDependenciesService.create().resolve({
         deps: this.deps,
         projectId,
@@ -90,7 +91,7 @@ export class LangyTurnWarmService {
     const warmModel = modelOverride ?? resolvedModel;
     // A team turn runs on the project's key, which a speculative warm does not mint: its first
     // turn starts the worker, so no person's key ever sits in a team conversation's worker.
-    if (!worker || !warmModel || credentials.langwatchKeyRole === LANGY_WORKER_KEY_ROLE.TEAM) {
+    if (!worker || !warmModel || keyRole === LANGY_WORKER_KEY_ROLE.TEAM) {
       return { conversationId, warmed: false };
     }
 
@@ -140,6 +141,7 @@ export class LangyTurnWarmService {
       projectId,
       conversationId,
       credentials,
+      keyRole,
       warmModel,
     });
     return { conversationId, warmed: true };
@@ -152,6 +154,7 @@ export class LangyTurnWarmService {
     projectId,
     conversationId,
     credentials,
+    keyRole,
     warmModel,
   }: {
     worker: NonNullable<LangyTurnServiceDependencies["worker"]>;
@@ -159,10 +162,12 @@ export class LangyTurnWarmService {
     projectId: string;
     conversationId: string;
     credentials: WarmCredentials;
+    /** Never team: a team conversation is not warmed. */
+    keyRole: Exclude<LangyWorkerKeyRole, typeof LANGY_WORKER_KEY_ROLE.TEAM>;
     warmModel: string;
   }): Promise<void> {
     // The key the turn's role names, so the worker matches it: a run's keeps the read-only ceiling.
-    const isPerson = credentials.langwatchKeyRole === LANGY_WORKER_KEY_ROLE.PERSON;
+    const isPerson = keyRole === LANGY_WORKER_KEY_ROLE.PERSON;
     const minted = await this.deps.sessionKeys.mint({
       session,
       projectId,
