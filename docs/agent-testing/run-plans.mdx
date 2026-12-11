@@ -124,6 +124,8 @@ The plan keeps the setting for its next runs until you remove the block or clear
 
 From the CLI, `--max-parallel <n>` runs one batch this way without changing the plan, and `--one-at-a-time` is the same as `--max-parallel 1`. In the API it is `maxParallel` on the run request, which overrides the plan's own setting for that batch.
 
+On the [code path](/agent-testing/best-practices/overview#which-path-fits-your-team), pytest or vitest runs the scenarios, so this setting does not apply: set parallelism in the test runner, for example with pytest-asyncio-concurrent groups or vitest's `describe.concurrent` and `maxConcurrency`.
+
 ## From the CLI and the API
 
 The CLI and the REST API use the same plan name as the dialog, with `--name` and `name`. Without a name, a test suite run goes under the plan named after the test suite and the target, exactly as **Run suite** does.

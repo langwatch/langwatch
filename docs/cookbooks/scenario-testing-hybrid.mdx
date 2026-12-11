@@ -14,7 +14,7 @@ The running example is the same: Anna, a gold customer with a delivered order of
 ## Before you start
 
 <Note>
-  Object and list values in `params` need the `langwatch` SDK release after 2.5.0 (TypeScript) and after 2.0.1 (Python). An older TypeScript SDK drops them, so setup receives no test data. Until that release ships, these examples do not run on a published version.
+  Object and list values in `params` need the `langwatch` SDK release after TypeScript 3.1.0 and Python 2.2.0. The TypeScript SDK up to 3.1.0 drops them, so setup receives no test data. Until that release ships, these examples do not run on a published version.
 </Note>
 
 `SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The test data module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in the module.
@@ -22,8 +22,8 @@ The running example is the same: Anna, a gold customer with a delivered order of
 Install the packages on a first run:
 
 ```bash
-npm install "langwatch@>2.5.0"            # TypeScript, run the agent with npx tsx agent.ts
-pip install "langwatch>2.0.1" httpx       # Python, run the agent with python agent.py
+npm install "langwatch@>3.1.0"            # TypeScript, run the agent with npx tsx agent.ts
+pip install "langwatch>2.2.0" httpx       # Python, run the agent with python agent.py
 ```
 
 ## 1. Write the test data module

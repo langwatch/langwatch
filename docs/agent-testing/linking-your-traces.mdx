@@ -23,7 +23,7 @@ The agent must report its traces to the same LangWatch project that runs the sce
 
 | Target                                  | How the trace context reaches your system                                                                                                                                                               |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connected agent                         | The SDK adopts the turn's context before it calls your function. Always on, with no code of yours involved.                                                                                             |
+| Connected agent                         | The SDK adopts the run's trace context before it calls your function. Always on, with no code of yours involved.                                                                                        |
 | HTTP agent                              | The `traceparent` header, sent on every call. Always on.                                                                                                                                                |
 | HTTP agent, custom header or body field | `{{ traceId }}` and `{{ traceparent }}` render in the URL, the header values and the body template, for a system that reads `X-Trace-Id: {{ traceId }}` or a body field instead of the standard header. |
 | Code agent                              | `params.trace_id` and `params.traceparent`, injected at call time, for the Python code to forward to whatever it calls.                                                                                 |
@@ -37,7 +37,7 @@ Which trace the judge reads depends on how the run executes.
 
 - **Platform runs on HTTP and connected agents.** The judge reads the run's one pinned trace, through the LangWatch worker.
 - **Code-path SDK runs in your own process.** The judge reads the spans your process records locally, and reads your agent's remote traces only when `fetch_remote_traces` (Python) or `fetchRemoteTraces` (TypeScript) is on. See [Linked traces in code-first scenarios](#linked-traces-in-code-first-scenarios).
-- **Other platform targets.** Code, workflow, prompt, voice and connector runs have no trace for the judge to read.
+- **Other platform targets.** Code, workflow, prompt, voice and connector runs give the judge no trace. Code agents and workflows still receive the trace context, so your own systems can link to it.
 
 From its trace, the judge reads:
 
@@ -49,19 +49,19 @@ The fetch filters out infrastructure spans from the call plumbing itself. The ju
 
 ## Privacy for the judge and evaluators
 
-**Judge.** On platform runs against HTTP and connected agents, the judge reads its run's trace as the project's Admins see it. Content restricted to Admins or all members reaches the judge. Content restricted to no one, to other roles or groups, and custom attribute rules stays hidden. If system or tool content is hidden from the judge, its whole view of the conversation is hidden too, input and output included. If the run's trace cannot be pinned, the judge reads no trace.
+**Judge.** On platform runs against HTTP and connected agents, the judge reads its run's trace as the project's Admins see it. It sees content restricted to Admins or to all members. Content whose audience is no one, other roles or groups, or a custom attribute rule stays hidden. If system or tool content is hidden, the judge's whole view of the conversation is hidden, input and output included.
 
-The judge's read uses no API key, so naming a key in a privacy rule does not change what the judge sees. A verdict can quote Admin-only content, and anyone who can open that run's results can read it.
+If the run's trace cannot be pinned, the judge reads no trace. The judge's read uses no API key, so naming a key in a privacy rule does not change what the judge sees. A verdict can quote Admin-only content, and anyone who can open that run's results can read it.
 
 **Evaluators.** The evaluators attached to the test suite or run plan grade the run after it ends. They read the run's traces as the person or credential that reported the run sees them. A trace the reporter did not name, or a run with no single reporter, is read as the public sees it.
 
 Evaluator results can record the content they read, so restricted content an evaluator sees may appear in its result. If system or tool content is hidden from the reader, the whole conversation is treated as hidden. If the privacy settings cannot load, grading retries, then records a failed result with the reason for each evaluator that reads the trace.
 
-**Redaction and Dropped content.** PII redaction, secrets redaction and Dropped content apply when each span is stored, scenario traces included. The judge and evaluators see the markers, for example `[EMAIL_ADDRESS]`, and never see dropped content.
+**Redaction and Dropped content.** PII redaction, secrets redaction and Dropped content apply when each span is stored, scenario traces included. The judge and evaluators see the markers, for example `[EMAIL_ADDRESS]`, in place of redacted values. Dropped content is removed before it is stored. If the drop fails for a span, LangWatch stores the span intact; read-time restrictions still apply to it.
 
 The conversation stored on the scenario run itself is not redacted by these settings. See the [Boundaries](/platform/data-privacy#boundaries) list, and use test data without real personal data.
 
-**Other targets.** Code, workflow, prompt, voice and connector targets read as the public through the run's key.
+**Run keys.** Every platform run, whatever its target, reports with the run's own key. Evaluators grading a platform run therefore read its traces as that key sees them: as the public, unless a privacy rule names that key. The judge does not use this key, so on HTTP and connected agents it can see more than the evaluators.
 
 SDK runs in your own process read as the public through your key, unless a privacy rule names that key. In that case the key reads that rule's restricted content, as Admins do.
 
