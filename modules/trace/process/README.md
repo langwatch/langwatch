@@ -1187,12 +1187,12 @@ Ids and counts only (ADR-202): hot-tier conversations by how their topic label r
 readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts>;
 ```
 
-#### `countTracesInLastDay`
+#### `countTracesOnUtcDay`
 
-The project's distinct traces over the last 24 hours.
+The project's distinct traces that occurred on one UTC day, `day` counted in whole days since the epoch (the automation ceiling's day).
 
 ```typescript
-countTracesInLastDay(input: { projectId: string }): Promise<number>;
+countTracesOnUtcDay(input: { projectId: string; day: number }): Promise<number>;
 ```
 
 #### `countIngestionByProject`
