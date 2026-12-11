@@ -41,7 +41,7 @@ export function openingSettledOn({ projectId }: InProject): "today" | "earlier" 
   return day === localToday() ? "today" : "earlier";
 }
 
-/** Only a date, kept per tab: nothing here is cleared on sign-out, and it holds no user data. */
+/** Only a date, kept per tab and wiped with session storage on sign-out; it holds no user data. */
 export function markLangyOpeningSettledToday({ projectId }: InProject): void {
   if (!projectId) return;
   try {
