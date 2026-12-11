@@ -142,9 +142,12 @@ describe("LangyTurnService.startConversationTurn turn keys", () => {
   function keyFixture({
     visibility,
     isTeamMember = true,
+    origin = "interactive",
   }: {
     visibility: LangyConversationVisibility;
     isTeamMember?: boolean;
+    /** A run conversation's reply is a read-only turn. */
+    origin?: "interactive" | "run";
   }) {
     const dispatch = vi.fn<LangyWorker["dispatch"]>(async () => "accepted");
     const probe = vi.fn(async () => true);
@@ -157,7 +160,7 @@ describe("LangyTurnService.startConversationTurn turn keys", () => {
       conversations: {
         ensureConversation: vi.fn(async () => ({ id: "conversation-1", isNew: false })),
         findByIdVisible: vi.fn(async () =>
-          conversationDetail({ status: LANGY_CONVERSATION_STATUS.IDLE, visibility }),
+          conversationDetail({ status: LANGY_CONVERSATION_STATUS.IDLE, visibility, origin }),
         ),
         findPendingHandoff: vi.fn(async () => null),
         findRunToken: vi.fn(async () => "run-token"),
@@ -197,6 +200,21 @@ describe("LangyTurnService.startConversationTurn turn keys", () => {
       expect(fixture.probe).not.toHaveBeenCalled();
       expect(fixture.dispatchedKey().langwatchApiKey).toBe("team-key");
       expect(fixture.dispatchedKey()).not.toHaveProperty("langwatchApiKeyId");
+    });
+  });
+
+  describe("when a read-only turn runs in a team conversation", () => {
+    it("keeps the read-only key and never mints the write-capable team key", async () => {
+      const fixture = keyFixture({ visibility: "team", origin: "run" });
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn(input);
+
+      expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+      expect(fixture.mint).toHaveBeenCalledWith(expect.objectContaining({ ceiling: "unattended" }));
+      expect(fixture.dispatchedKey()).toMatchObject({
+        langwatchApiKey: "person-key",
+        langwatchApiKeyId: "person-key-id",
+      });
     });
   });
 

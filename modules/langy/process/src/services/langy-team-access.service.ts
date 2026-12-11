@@ -46,11 +46,14 @@ export class LangyTeamAccessService {
   async isTeamMember({
     userId,
     projectId,
+    releaseAsked,
   }: {
     userId: string;
     projectId: string;
+    /** The caller just found team Langy released for this person here, so it is not asked again. */
+    releaseAsked?: true;
   }): Promise<boolean> {
-    const scope = await this.findTeamScope({ projectId, userId });
+    const scope = await this.findTeamScope({ projectId, userId, releaseAsked });
     if (!scope) return false;
 
     return this.holdsTeamKey({ userId, scope });
@@ -151,9 +154,11 @@ export class LangyTeamAccessService {
   private async findTeamScope({
     projectId,
     userId,
+    releaseAsked,
   }: {
     projectId: string;
     userId: string;
+    releaseAsked?: true;
   }): Promise<ProjectAuthzScope | null> {
     const project = await this.deps.projects.findIdentity(projectId);
     if (!project) return null;
@@ -165,6 +170,7 @@ export class LangyTeamAccessService {
       throw error;
     });
     if (scope?.type !== "project") return null;
+    if (releaseAsked) return scope;
 
     const released = await this.isTeamReleasedFor({
       userId,

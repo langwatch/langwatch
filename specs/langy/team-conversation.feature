@@ -108,12 +108,14 @@ Feature: Team and private Langy conversations
 
   Rule: Several people talk with Langy in one team conversation
 
+    # Unimplemented until phase 4: only a team conversation's starter may post yet (ADR-232 d9).
     @integration @unimplemented
     Scenario: Every message shows who wrote it
       Given a team member asked Langy a question in a team conversation
       When the other team member opens the conversation
       Then they see the question with its author and Langy's answer
 
+    # Unimplemented until phase 4: only a team conversation's starter may post yet (ADR-232 d9).
     @integration @unimplemented
     Scenario: A reply from a second member is answered for everyone
       Given two team members have the same team conversation open
@@ -121,6 +123,7 @@ Feature: Team and private Langy conversations
       Then both see the message with its author
       And both see Langy's answer as it streams
 
+    # Unimplemented until phase 4: only a team conversation's starter may post yet (ADR-232 d9).
     @integration @unimplemented
     Scenario: A message sent while Langy is busy waits its turn
       Given Langy is answering a team member in a team conversation

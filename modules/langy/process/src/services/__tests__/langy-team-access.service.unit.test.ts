@@ -228,6 +228,19 @@ describe("LangyTeamAccessService", () => {
       ]);
     });
 
+    it("does not ask the release again when the caller has just asked it", async () => {
+      const releaseTargets: unknown[] = [];
+      const service = harness({
+        held: new Map([["member-1", roleHolding("member")]]),
+        releaseTargets,
+      });
+
+      await expect(
+        service.isTeamMember({ userId: "member-1", projectId: PROJECT_ID, releaseAsked: true }),
+      ).resolves.toBe(true);
+      expect(releaseTargets).toEqual([]);
+    });
+
     it("answers false while team Langy is not released", async () => {
       const service = harness({
         held: new Map([["member-1", roleHolding("member")]]),

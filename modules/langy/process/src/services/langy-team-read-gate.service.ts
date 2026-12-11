@@ -40,7 +40,11 @@ export class LangyTeamReadGateService {
     if (!released) return LANGY_TEAM_READ.NO_TEAM;
 
     try {
-      const isMember = await this.deps.team.isTeamMember({ userId, projectId });
+      const isMember = await this.deps.team.isTeamMember({
+        userId,
+        projectId,
+        releaseAsked: true,
+      });
       return isMember ? LANGY_TEAM_READ.MEMBER : LANGY_TEAM_READ.NOT_MEMBER;
     } catch (error) {
       if (AggregateProjectIsReadOnlyError.is(error)) return LANGY_TEAM_READ.NO_TEAM;
