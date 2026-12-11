@@ -51,7 +51,7 @@ export class MemoryTraceEvaluationRunsRepository extends TraceEvaluationRunsRead
       this.#within({ tenantId, traceIds: input.traceIds }),
     );
     for (const run of runs) {
-      if ((run.scheduledAt ?? 0) < input.since || !run.traceId) continue;
+      if ((run.scheduledAt ?? 0) < input.since || !run.traceId || run.origin === "audit") continue;
       output.push({
         tenantId: run.tenantId,
         evaluationId: run.evaluationId,

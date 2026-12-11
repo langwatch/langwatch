@@ -1,5 +1,6 @@
 import { type Authorization, internalActor } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { mappingsReadEvaluationsSource, mappingStateSchema } from "@langwatch/dataset-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
 import {
@@ -15,6 +16,7 @@ import {
   AVAILABLE_EVALUATORS,
   type EvaluatorApi,
   type EvaluatorTypes,
+  PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
   isNativeEvaluatorType,
 } from "@langwatch/evaluator-contract";
@@ -46,6 +48,7 @@ import type {
   EvaluationMonitorReference,
   EvaluationMonitorRun,
 } from "./evaluation-monitor-judgments.service.ts";
+import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 
 // Evaluations need full access to trace data — no user-facing redaction.
@@ -81,6 +84,8 @@ export interface EvaluationExecutionDeps {
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
   /** Answers a judge whose model is Instant Evals (ADR-174 decision 1). */
   judges: Pick<InstantEvalJudgeApi, "judge">;
+  /** Checks a PII evaluator's text on the PII redaction model where routed (ADR-213). */
+  privacy: Pick<DataPrivacyApi, "evaluatePiiOnModel">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel">;
   /** Whether an organization's Instant Evals judges go through the judge router (ADR-190). */
@@ -168,11 +173,13 @@ export class EvaluationExecutionService {
   private readonly evaluationData: EvaluationDataService;
   private readonly instantEvals: EvaluationJudgingService;
   private readonly customEvaluations: EvaluationCustomEvaluationService;
+  private readonly piiModel: EvaluationPiiModelService;
 
   private constructor(private readonly deps: EvaluationExecutionDeps) {
     this.evaluationData = EvaluationDataService.create(deps);
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
+    this.piiModel = EvaluationPiiModelService.create(deps);
   }
 
   /** The command carries its mappings as JSON; the engine reads them parsed. */
@@ -185,7 +192,9 @@ export class EvaluationExecutionService {
 
   async executeForTrace(params: TraceEvaluationParams): Promise<EvaluationExecutionResult> {
     const scored = await this.scoreTrace(params);
-    if (scored.kind === "skipped") return { status: "skipped", details: scored.details };
+    if (scored.kind === "skipped") {
+      return { status: "skipped", details: scored.details, notEvaluatable: true };
+    }
 
     return executionResultOf(scored);
   }
@@ -241,9 +250,8 @@ export class EvaluationExecutionService {
 
     // A thread-based evaluation needs a thread_id to group the conversation. A trace without
     // one can never be thread-evaluated, so skip it here — before building thread data (which
-    // would throw) and before calling the evaluator. Callers drop every skipped result silently
-    // so a thread monitor running over non-thread traces stays cheap instead of erroring on
-    // every trace.
+    // would throw) and before calling the evaluator. The online pipeline drops this skip
+    // silently, so a thread monitor over non-thread traces stays cheap instead of erroring.
     if (isThreadLevel && !trace.metadata?.thread_id) {
       return { kind: "skipped", details: "Trace has no thread_id for thread-based evaluation" };
     }
@@ -413,12 +421,13 @@ export class EvaluationExecutionService {
     // Native evaluators skip the analysis service; both kinds run through the shared
     // augmenter so redaction or drop at ingestion never hides a leak from the result.
     if (isNativeEvaluatorType(builtInType)) {
-      return this.runNativeEvaluation({
-        builtInType,
-        data: data.data,
-        settings,
-        droppedCategories,
-      });
+      const native = { builtInType, data: data.data, settings };
+      return this.runNativeEvaluation({ ...native, droppedCategories });
+    }
+
+    if (builtInType === PII_DETECTION_EVALUATOR) {
+      const check = { projectId, data: data.data, settings, idempotencyKey, signal };
+      return this.piiModel.run({ ...check, droppedCategories });
     }
 
     const evaluatorEnv = await this.deps.modelEnvResolver.resolveForEvaluator({
@@ -432,7 +441,8 @@ export class EvaluationExecutionService {
       evaluatorType: builtInType,
       data: data.data,
       settings: settings ?? {},
-      env: evaluatorEnv,
+      env: evaluatorEnv.env,
+      headers: evaluatorEnv.headers,
       idempotencyKey,
       projectId,
       signal,

@@ -137,6 +137,7 @@ async function fanOutSpans(
     reservedTraceMetadata: input.metadata.reservedTraceMetadata,
     customMetadata: input.metadata.customMetadata,
     expectedOutput: input.expectedOutput,
+    origin: input.metadata.origin,
   });
 
   const results = await Promise.allSettled(

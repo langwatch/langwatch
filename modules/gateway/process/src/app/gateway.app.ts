@@ -60,6 +60,7 @@ import {
   type GatewaySpendEventsQuery,
   type GatewaySpendSummariesPage,
   type GatewaySpendSummariesQuery,
+  type GatewayPiiRedactionSpendDay,
   type GatewaySpendByRequestTypeQuery,
   type GatewayConfirmedSpendPage,
   type GatewayConfirmedSpendQuery,
@@ -240,6 +241,7 @@ import type { GatewayRealtimeSessionCollaborators } from "../features/realtime-s
 import { FixedGatewaySettlementPolicyService } from "../features/spend/services/fixed-gateway-settlement-policy.service.ts";
 import { GatewayErasedSpendService } from "../features/spend/services/gateway-erased-spend.service.ts";
 import { GatewayInstantEvalJudgeSpendService } from "../features/spend/services/gateway-instant-eval-judge-spend.service.ts";
+import { GatewayPiiRedactionLedgerService } from "../features/spend/services/gateway-pii-redaction-ledger.service.ts";
 import { GatewayPiiRedactionSpendService } from "../features/spend/services/gateway-pii-redaction-spend.service.ts";
 import { GatewaySpendDebitService } from "../features/spend/services/gateway-spend-debit.service.ts";
 import { GatewaySpendEventsService } from "../features/spend/services/gateway-spend-events.service.ts";
@@ -305,6 +307,7 @@ import { GatewayInternalDoorService } from "../services/gateway-internal-door.se
 import { GatewayInternalIdentityService } from "../services/gateway-internal-identity.service.ts";
 import { GatewayInternalProtocolService } from "../services/gateway-internal-protocol.service.ts";
 import type { GatewaySpendCommandSender } from "../services/gateway-internal-protocol.service.ts";
+import { GatewayInternalSealingService } from "../services/gateway-internal-sealing.service.ts";
 import { GatewayJwtService } from "../services/gateway-jwt.service.ts";
 import { GatewayOrganizationDirectoryService } from "../services/gateway-organization-directory.service.ts";
 import {
@@ -321,6 +324,7 @@ import { TwilioCredentialService } from "../services/twilio-credential.service.t
 import type {
   GatewayInternalBucketRequest,
   GatewayInternalChangesRequest,
+  GatewayInternalCodexRefreshRequest,
   GatewayInternalConfigRequest,
   GatewayInternalDoorApi,
   GatewayInternalGuardrailRequest,
@@ -552,6 +556,8 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
   principalSpend: GatewayPrincipalSpendRepository | undefined;
   /** The spend-event ledger reader. Absent likewise. */
   spendEvents: GatewaySpendEventsService | undefined;
+  /** The staff read of every server's PII redaction ledger rows. Absent likewise. */
+  piiRedactionLedger?: GatewayPiiRedactionLedgerService | undefined;
   /** Project reads: organization resolution and trace-destination facts. */
   projects: ProjectApi;
   /** The usage reader, already bound to the spend sources above. */
@@ -930,6 +936,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     changeEvents: changes,
     principalSpend,
     spendEvents,
+    piiRedactionLedger: GatewayPiiRedactionLedgerService.create(repositories.piiRedactionLedger),
     projects,
     usage,
     // The repositories hold a spend ledger in every tier, so the spend source
@@ -1442,6 +1449,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       internalDoor: GatewayInternalIdentityService.create({
         secret: secrets.internalSecret,
         previousSecret: secrets.internalSecretPrevious,
+        strict: setup.config?.internalStrict ?? false,
+        nonces: repositories.internalNonces,
+      }),
+      internalSealing: GatewayInternalSealingService.create({
+        publicKey: setup.config?.configSealingPublicKey,
+        strict: setup.config?.internalStrict ?? false,
       }),
       spendPipeline: {
         ledger: controlPlane.spendLedger,
@@ -1517,6 +1530,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     voice,
     internalProtocol,
     internalDoor,
+    internalSealing,
     spendPipeline,
     spend,
     budgetOverviewDeps,
@@ -1540,6 +1554,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     voice: GatewayVoiceServices;
     internalProtocol: GatewayInternalProtocolService;
     internalDoor: RestIdentity;
+    internalSealing: GatewayInternalSealingService;
     spendPipeline?: GatewaySpendPipelineParts;
     spend?: GatewaySpendCollaborators;
     budgetOverviewDeps?: GatewayBudgetOverviewDeps;
@@ -1563,6 +1578,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     this.#internalProtocol = internalProtocol;
     this.#internalAnswers = GatewayInternalDoorService.create({
       protocol: internalProtocol,
+      sealing: internalSealing,
       langwatchModels,
     });
     this.#modelsDoor = modelsDoor;
@@ -1864,7 +1880,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   }
 
   answerInternalCodexRefresh(
-    input: GatewayInternalRawRequest,
+    input: GatewayInternalCodexRefreshRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalCodexRefreshAnswers>> {
     return this.#internalAnswers.answerCodexRefresh(input);
   }
@@ -2404,6 +2420,16 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     model?: string;
   }): Promise<GatewayVirtualKeyUsageSummary> {
     return this.#dependencies.usage.summaryForVirtualKey(input);
+  }
+
+  async findPiiRedactionSpendDays(input: {
+    fromMs: number;
+    toMs: number;
+  }): Promise<{ days: GatewayPiiRedactionSpendDay[]; unreadServers: number }> {
+    const service = this.#dependencies.piiRedactionLedger;
+    // No ledger means no PII redaction call was ever recorded on it.
+    if (!service) return { days: [], unreadServers: 0 };
+    return service.findDays(input);
   }
 
   async sumSpendNanoUsdByRequestType(input: GatewaySpendByRequestTypeQuery): Promise<number> {

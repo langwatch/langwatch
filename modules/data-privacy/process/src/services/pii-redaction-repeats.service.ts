@@ -6,13 +6,12 @@
 
 import { createHash } from "node:crypto";
 
-import { batchCharactersOf } from "../rules/pii-redaction-model.rules.ts";
-import { isAnsweredAsAlone } from "../rules/pii-redaction-split.rules.ts";
-
 /** Shorter texts are cheap to send again; only long ones are worth holding. */
 export const PII_REDACTION_REPEAT_MIN_CHARACTERS = 2_000;
 const REPEAT_TTL_MS = 10 * 60_000;
 const REPEAT_MAX_ENTRIES = 256;
+/** Most characters of masked text held, so a few very long texts cannot fill the process. */
+export const PII_REDACTION_REPEAT_MAX_CHARACTERS = 8_000_000;
 
 /** Everything the model's answer for one text depends on, besides the text itself. */
 type RepeatScope = Readonly<{
@@ -38,6 +37,8 @@ export class PiiRedactionRepeatsService {
   }
 
   readonly #entries = new Map<string, Remembered>();
+  /** Characters of masked text in `#entries`. */
+  #characters = 0;
 
   private constructor(private readonly now: () => number) {}
 
@@ -64,8 +65,9 @@ export class PiiRedactionRepeatsService {
   }
 
   /**
-   * Holds the long texts of a sent batch whose answer is the one each gets alone; `cleared`
-   * must answer every text, in order.
+   * Holds the long texts of a sent batch; `cleared` must answer every text, in order. Each answer
+   * is the one its text gets alone: one call, a text sent whole in a split call, or a text over
+   * 8,000 cut the same way alone (ADR-207 decisions 3 and 14).
    */
   remember({
     scope,
@@ -77,28 +79,44 @@ export class PiiRedactionRepeatsService {
     cleared: readonly (string | null)[];
   }): void {
     if (cleared.length !== texts.length) return;
-    const batchCharacters = batchCharactersOf(texts);
     texts.forEach((text, index) => {
-      if (!isHeld(text) || !isAnsweredAsAlone({ text, batchCharacters })) return;
+      if (!isHeld(text)) return;
       const key = keyOf({ scope, text, index });
-      this.#entries.delete(key);
-      this.#entries.set(key, {
-        cleared: cleared[index] ?? null,
-        expiresAt: this.now() + REPEAT_TTL_MS,
+      this.#drop(key);
+      this.#hold({
+        key,
+        entry: { cleared: cleared[index] ?? null, expiresAt: this.now() + REPEAT_TTL_MS },
       });
-      if (this.#entries.size > REPEAT_MAX_ENTRIES) {
-        const oldest = this.#entries.keys().next().value;
-        if (oldest !== undefined) this.#entries.delete(oldest);
+      for (const oldest of this.#entries.keys()) {
+        if (!this.#isOverLimit()) break;
+        this.#drop(oldest);
       }
     });
+  }
+
+  #isOverLimit(): boolean {
+    return (
+      this.#entries.size > REPEAT_MAX_ENTRIES ||
+      this.#characters > PII_REDACTION_REPEAT_MAX_CHARACTERS
+    );
+  }
+
+  #hold({ key, entry }: { key: string; entry: Remembered }): void {
+    this.#entries.set(key, entry);
+    this.#characters += entry.cleared?.length ?? 0;
+  }
+
+  #drop(key: string): void {
+    this.#characters -= this.#entries.get(key)?.cleared?.length ?? 0;
+    this.#entries.delete(key);
   }
 
   #hit(key: string): Remembered | undefined {
     const hit = this.#entries.get(key);
     if (!hit) return undefined;
-    this.#entries.delete(key);
+    this.#drop(key);
     if (hit.expiresAt <= this.now()) return undefined;
-    this.#entries.set(key, hit);
+    this.#hold({ key, entry: hit });
     return hit;
   }
 }

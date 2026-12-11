@@ -163,6 +163,11 @@ an agent that asked twice left two cards with no way to close one.
 - `GET /api/staff-access/functions` lists the registry to a requester key or an ops token, so the
   server, not the CLI build, decides what exists (`langwatch ops functions`).
 - The `ops:read` usage answer names API keys by id and kind, never by their names.
+- `org.evaluator_errors` answers an evaluator type only as one of the product's own words (a
+  built-in type, `custom`, `workflow`, `code`) or `other`, and an evaluator id only when it is one
+  of the project's monitors; any other id answers `other:` and a digest. A monitor's check type and
+  an SDK evaluation's id can hold customer text. Trade-off: the digest is unsalted, so a caller who
+  already holds the session and guesses a slug can confirm it; no text leaves.
 - **Asks.** A request waits 2 hours for a decision. Its requester can withdraw it while it is
   undecided. The owner is emailed when a request arrives, through the same notice path as the
   other staff access emails. An owner who turned it on is also pushed in their browsers (ADR-167):
@@ -333,3 +338,64 @@ browser session.
 
 - A counter or label added to the list is a code change and a deploy.
 - The alert rule list is as fresh as the last grafana-sync run on main, at most a day old.
+
+## Amendment 2026-12-09: allowlisted histograms in metric_rate
+
+**Status:** Accepted
+
+### Context
+
+The PII model rollout needs to know how long model calls wait for a slot, typical and longest,
+and how long a PII check takes. Both are histograms, which `platform.metric_rate` could not read.
+
+### Decision
+
+- **The allowlist names a kind per series.** Counters keep their one label and query shape.
+  Histograms: `pii_redaction_model_slot_wait_milliseconds` by `context` and `outcome`, and
+  `evaluation_duration_milliseconds` by `evaluator_type`, kept to `pii_redaction_model` and
+  `presidio/pii_detection` by a fixed matcher.
+- **A histogram answers four fixed queries**, each grouped by its labels: the count,
+  `sum by (<labels>) (increase(<m>_count[<range>]))`, and `histogram_quantile` at 0.5, 0.99
+  and 1 over `sum by (le, <labels>) (rate(<m>_bucket[<range>]))`. The quantile at 1 is the upper
+  bound of the bucket the slowest observation fell in; a histogram holds no true maximum.
+- **The answer says its kind.** A histogram series carries `count`, `p50Ms`, `p99Ms` and
+  `maxBucketMs`, one per time, null where a step saw no observation. Label values are joined by
+  `/`; the matcher's own values are kept as they are, anything else not a plain word reads `other`.
+
+### Consequences
+
+- Counter answers gain `kind: "counter"` and are otherwise unchanged.
+- A histogram read is four Prometheus queries.
+
+## Amendment 2026-12-10: write functions
+
+**Status:** Accepted
+
+### Context
+
+A growth agent with a staff session needs to mail a LangWatch staff user a test weekly digest of
+their own organization. Every ops function read, and the only test path, `POST
+/api/digest/owner-tests`, takes the deployment ops key and mails only `DIGEST_OWNER_EMAIL`.
+
+### Decision
+
+- **A function entry may say `writes: true`.** A writing function is org scope and is reached
+  only by an `org:support` approval, the mode already approved as acting for the customer with
+  the organization's name typed. `org:metadata`, `org:content`, `ops:read` and `ops:lease` never
+  reach it.
+- **The audit row comes first.** After the input parses and before the function runs, the call
+  writes a `staffAccess.write` row in the organization's audit log naming the principal, the
+  approver, the reason and the function. If that write fails the call answers
+  `staff_access_audit_unavailable` and nothing runs. The trail row is written as for every call.
+- **`digest.send_test`** is the first. It mails one active member of the approved organization,
+  named by user id or by their account's address, test digests at that account's address, one
+  per template. The digest module refuses anyone who is not a member (`digest_member_not_found`),
+  records no send, tags the subject as a test and allows five calls an hour per organization
+  (`digest_member_tests_rate_limited`). The input has no field naming where to mail.
+
+### Consequences
+
+- A new write function is a contract entry with `writes: true` and nothing more on the access
+  side; what it may change is decided by the owning module's operation.
+- Turning a product release flag on for one organization stays with the `platform:feature-flag-rule`
+  scope (ADR-222), not with a write function.

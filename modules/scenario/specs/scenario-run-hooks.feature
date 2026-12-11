@@ -195,6 +195,79 @@ Feature: Scenario run hooks: setup and teardown
       When the run is read from the simulation runs API
       Then the response has no hooks field
 
+  # Hook state is whatever the agent returns, so the run reads it generically: JSON for all of it,
+  # a "Created" list for the entities in it, and one summary line for a teardown that succeeded.
+  Rule: How a run shows the state its hooks returned
+
+    @integration
+    Scenario: Setup's state shows as JSON you can fold and copy
+      Given a setup that returns the state { "project": { "id": "project_1", "name": "Langy test" }, "traces": ["trace_1", "trace_2"] }
+      When the run is opened
+      Then "State at start" shows that state as indented JSON
+      And every non-empty object and array in it has a fold toggle
+      And folding "project" hides its fields
+      And copying puts the state on the clipboard as JSON indented by two spaces
+
+    @integration
+    Scenario: A long string in the state shows in full
+      Given a setup that returns a state holding a 250-character string
+      When the run is opened
+      Then "State at start" shows all 250 characters of it
+
+    @integration
+    Scenario: Teardown's returned object shows as JSON you can fold and copy
+      Given a teardown that returns { "archivedProjects": ["project_1"], "errors": [] }
+      When the run is opened
+      Then "Returned by teardown" shows that object as indented JSON
+      And copying puts the object on the clipboard as JSON indented by two spaces
+
+    @unit
+    Scenario: Setup's entities are the top-level objects with an id, or lists of them
+      Given a setup state with a project that has an id and a name, a list of two traces that have ids and no names, a list of plain strings and a count
+      When its created entities are read
+      Then there is one entity for the project, named by its name, and one for each trace, named by its id
+      And each entity's type is the key it came under
+      And the plain strings and the count are not entities
+
+    @unit
+    Scenario: A created entity links only to an http or https url
+      Given entities whose url is https, http, "javascript:" and missing
+      When their created entities are read
+      Then only the https and http entities carry a link
+
+    @integration
+    Scenario: Setup lists what it created, linking in a new tab
+      Given a setup whose state holds a project with an https url and a list of two traces without one
+      When the run is opened
+      Then "Created" lists the project and the two traces, one row each
+      And only the project's row is a link, and it opens in a new tab
+
+    @integration
+    Scenario: Setup that created no entities shows no "Created" list
+      Given a setup that returns the state { "order_id": "42" }
+      When the run is opened
+      Then the Setup band shows no "Created" list
+
+    @unit
+    Scenario: A teardown's returned object sums up in one line
+      Given a teardown that returns { "archivedProjects": ["p1"], "keptTraces": [5 ids], "errors": [], "note": "done" }
+      When its summary is read
+      Then the summary reads "archivedProjects 1 · keptTraces 5 · errors 0 · note"
+
+    @integration
+    Scenario: Only a teardown that succeeded shows the summary line
+      Given a teardown that returned { "keptTraces": ["trace_1", "trace_2"] } and succeeded
+      When the run is opened
+      Then the Teardown band shows "keptTraces 2" above "Returned by teardown"
+      And a teardown that failed shows no summary line
+
+    @integration
+    Scenario: A state over 64 KiB shows the note and no JSON
+      Given a setup whose state was over 64 KiB
+      When the run is opened
+      Then the Setup band shows "The state was over 64 KiB, so the run keeps no copy of it."
+      And it shows no state JSON and no "Created" list
+
   Rule: Timeouts
 
     @unit
@@ -666,7 +739,7 @@ Feature: Scenario run hooks: setup and teardown
       And a connector agent with only a call block
       When a scenario runs against it
       Then setup records "failed" with "Connector steps are not released for this project yet."
-      And no secret or fixture row is read
+      And no secret row is read
       And the code runner is not called
 
     @unit
@@ -689,20 +762,19 @@ Feature: Scenario run hooks: setup and teardown
       When a connector block calls a metadata address
       Then the call is refused
 
-  # Decided 2 Dec 2026 (decision record scenario-params-as-fixtures): setup params are test
-  # fixtures keyed by entity type, with explicit {"$ref"} links. There is no mode or world switch
-  # param; a different world is a different scenario. LangWatch validates the fixtures and passes
-  # them through unchanged; only the connector's setup knows the real ids, so it resolves the refs.
-  Rule: Fixture parameters
+  # Decided 10 Dec 2026 (decision record drop-scenario-fixtures): a parameter value is a scalar or
+  # any JSON object or list. LangWatch checks only its size and depth and passes it through
+  # unchanged; there are no entity types, no {"$ref"} links and no schema defaults.
+  Rule: Object and list parameter values
 
     @unit
-    Scenario: A parameter value can be a fixture: one entity object or a list of them
-      Given a run with the parameters customers [{"name": "Anna", "loyalty_tier": "gold"}] and project {}
+    Scenario: A parameter value can be any JSON object or list
+      Given a run with the parameters customers [{"name": "Anna"}], project {}, ids [1, 2] and grid [[1], [null]]
       When the run's parameters are resolved
-      Then both values are kept as they were sent
+      Then every value is kept as it was sent
 
     @unit
-    Scenario: A scenario carries its own fixtures as parameter defaults
+    Scenario: A scenario carries object and list values as parameter defaults
       Given a scenario that declares customers with the default [{"name": "Anna"}]
       When it runs with no supplied values
       Then the run's parameters hold customers [{"name": "Anna"}]
@@ -714,159 +786,93 @@ Feature: Scenario run hooks: setup and teardown
       Then the run's parameters hold loyalty_tier "gold"
 
     @unit
-    Scenario Outline: A fixture value that is not entities is refused before the run is scheduled
-      Given a run whose parameter customers is <value>
-      When its values are read
-      Then they are refused
-
-      Examples:
-        | value              |
-        | [1, 2]             |
-        | ["Anna"]           |
-        | [[{"name":"Anna"}]] |
-        | [null]             |
-
-    @unit
     Scenario: All parameter values together are capped at 64 KiB
       Given a run whose parameters serialize to more than 65,536 bytes
       When its values are read
       Then they are refused with "Parameter values are limited to 65536 bytes in total"
 
     @unit
-    Scenario: Fixture defaults that pass 64 KiB together refuse the run before it is scheduled
-      Given a scenario whose fixture defaults serialize to more than 65,536 bytes
+    Scenario: Defaults that pass 64 KiB together refuse the run before it is scheduled
+      Given a scenario whose defaults serialize to more than 65,536 bytes
       When it runs with no supplied values
       Then the run is refused with scenario_parameter_values_too_large before any job is scheduled
 
     @unit
-    Scenario: Fixture defaults that pass 64 KiB together are refused when the scenario is saved
-      Given a scenario whose fixture defaults serialize to more than 65,536 bytes
+    Scenario: Defaults that pass 64 KiB together are refused when the scenario is saved
+      Given a scenario whose defaults serialize to more than 65,536 bytes
       When it is created or updated
       Then the save is refused with scenario_parameter_values_too_large and nothing is stored
 
     @integration
-    Scenario: Restoring a version whose fixture defaults pass 64 KiB together is refused
-      Given an earlier version of a scenario whose fixture defaults serialize to more than 65,536 bytes
+    Scenario: Restoring a version whose defaults pass 64 KiB together is refused
+      Given an earlier version of a scenario whose defaults serialize to more than 65,536 bytes
       When that version is restored
       Then the restore is refused with scenario_parameter_values_too_large and nothing is stored
       And a version whose defaults fit the cap restores
 
     @unit
-    Scenario: A fixture nested more than 32 levels deep is refused before it is read
+    Scenario: A value nested more than 32 levels deep is refused before it is read
       Given a run whose parameter project nests 33 levels of objects and lists
       When its values are read, by the platform or by the runner
-      Then they are refused with "A fixture nests at most 32 levels of objects and lists"
-      And a fixture nested thousands of levels deep is refused the same way
+      Then they are refused with "A parameter value nests at most 32 levels of objects and lists"
+      And a value nested thousands of levels deep is refused the same way
+      And a value nested 32 levels deep is kept
 
     @unit
-    Scenario Outline: A $ref must be exactly one path to a field of an entity
-      Given a run whose order fixture has the customerId <ref>
-      When its values are read
-      Then they are refused as a malformed $ref
-
-      Examples:
-        | ref                                         |
-        | {"$ref": "customers[0]"}                    |
-        | {"$ref": "customers[-1].id"}                |
-        | {"$ref": "customers[0].id.extra"}           |
-        | {"$ref": 3}                                 |
-        | {"$ref": "customers[0].id", "note": "x"}    |
-
-    @unit
-    Scenario: A bare string that looks like a path is a plain value, not a reference
-      Given a run whose order fixture has the customerId "customers[0].id"
+    Scenario: An object shaped like a link is an ordinary value
+      Given a run with orders [{"customerId": {"$ref": "customers[1].id"}}] and no customers
       When the run's parameters are resolved
-      Then the value is passed on as the text "customers[0].id"
+      Then orders is kept as it was sent and the run carries no refusal
 
     @unit
-    Scenario: A $ref to an earlier entity is passed through unresolved
-      Given a run with customers [{"name": "Anna"}] then orders [{"customerId": {"$ref": "customers[0].id"}}]
-      When the run's parameters are resolved
-      Then orders keeps the object {"$ref": "customers[0].id"}
-
-    @unit
-    Scenario: A $ref may point at an earlier item of the same list
-      Given a run with customers [{"name": "Anna"}, {"referredBy": {"$ref": "customers[0].id"}}]
-      When the run's parameters are resolved
-      Then the run carries no refusal
-
-    @unit
-    Scenario: A $ref to a single-object fixture names no index
-      Given a run with project {} then users [{"projectId": {"$ref": "project.id"}}]
-      When the run's parameters are resolved
-      Then the run carries no refusal
-
-    @unit
-    Scenario Outline: A $ref that does not point at an earlier entity refuses the run
-      Given a run with customers [{"name": "Anna"}] then orders [{"customerId": <ref>}]
-      When the run's parameters are resolved
-      Then the run is refused with scenario_parameter_fixture_invalid naming <ref>
-
-      Examples:
-        | ref                              |
-        | {"$ref": "customers[1].id"}      |
-        | {"$ref": "orders[0].id"}         |
-        | {"$ref": "refunds[0].id"}        |
-        | {"$ref": "customers.id"}         |
-        | {"$ref": "loyalty_tier.id"}      |
-
-    @unit
-    Scenario: A $ref to an entity that comes later refuses the run
-      Given a run with orders [{"customerId": {"$ref": "customers[0].id"}}] then customers [{"name": "Anna"}]
-      When the run's parameters are resolved
-      Then the run is refused with scenario_parameter_fixture_invalid
-
-    @unit
-    Scenario: The fixtures reach every connector block as params, unchanged
-      Given a run with customers and orders fixtures, orders holding a $ref
+    Scenario: Object and list values reach every connector block as params, unchanged
+      Given a run with the parameters customers [{"name": "Anna"}] and ids [1, 2]
       When the setup, call and teardown blocks are called
-      Then each block's params hold the fixtures as the run resolved them, the $ref included
+      Then each block's params hold both values as the run resolved them
 
-    # A connected agent's params are JSON scalars on the wire, so its fixtures travel in run.fixtures.
+    # Object values reach a connected agent only through params; the run carries no copy.
     @unit
-    Scenario: A connected agent's calls with a fixture parameter are accepted by the relay
+    Scenario: A connected agent's calls with an object parameter are accepted by the relay
       Given a connected agent and a run with the parameters loyalty_tier "gold" and customers [{"name": "Anna"}]
       When the child sends setup, a turn and teardown
       Then the relay's call schema accepts each call
 
     @unit
-    Scenario: A connected agent's hooks and turns receive the fixtures in run.fixtures
+    Scenario: A connected agent's calls carry object values in params
       Given a connected agent and a run with the parameters loyalty_tier "gold" and customers [{"name": "Anna"}]
       When the child sends setup, a turn and teardown
-      Then each call's run.fixtures holds customers [{"name": "Anna"}]
-      And each call's params hold loyalty_tier "gold" and no customers
+      Then each call's params hold loyalty_tier "gold" and customers [{"name": "Anna"}]
+      And each call's run holds no other copy of them
 
     @unit
-    Scenario: The Go runner sends a connected agent's fixtures in run.fixtures
+    Scenario: The Go runner sends object values in params
       Given a connected agent and a run with the parameters loyalty_tier "gold", customers [{"name": "Anna"}] and project {}
       When the Go runner sends a turn
-      Then the call's params hold only loyalty_tier "gold"
-      And its run.fixtures holds customers and project
+      Then the call's params hold loyalty_tier, customers and project
+      And the call carries no other copy of them
 
     @unit
-    Scenario: The call run carries fixtures of entity objects and refuses any other value
-      Given a call envelope whose run.fixtures holds customers [{"name": "Anna"}] and project {}
+    Scenario: The call envelope carries JSON values in params
+      Given a call envelope whose params hold loyalty_tier "gold", customers [{"name": "Anna"}] and ids [1, 2]
       When the envelope is read
-      Then the fixtures are kept as they were sent
-      And a run.fixtures value that is a scalar or a list of scalars is refused
-      And a run.fixtures value nested more than 32 levels deep is refused, however deep it goes
+      Then the params are kept as they were sent
+      And a value nested more than 32 levels deep is refused, however deep it goes
 
     @unit
-    Scenario: A connected agent's setup reads the fixtures from run.fixtures
+    Scenario: A connected agent reads object values from params
       Given an agent connected with the Python or TypeScript SDK
-      When a setup call arrives whose run carries customers with a $ref and project {}
-      Then setup reads them from run.fixtures unchanged, the $ref unresolved
-      And its scalar parameters arrive as before
+      When a setup call arrives whose params carry customers [{"name": "Anna"}], project {} and loyalty_tier "gold"
+      Then setup reads all three from params unchanged
 
-    # The connector's own code resolves refs and fills defaults; LangWatch never calls its API.
-    # Shown in docs/agent-testing/scenario-connector.mdx and exercised by the Python example's
-    # tests in sdks/python/examples/scenario-test-data; no platform test binds it.
+    # The connector's own code creates the test data; LangWatch never calls its API. Shown in
+    # docs/agent-testing/scenario-connector.mdx and the Python example's tests in
+    # sdks/python/examples/scenario-test-data; no platform test binds it.
     @integration @unimplemented
-    Scenario: Setup returns the same shape with defaults and real ids filled in
-      Given a connector whose setup creates each fixture in parameter order with its own factory
-      When setup runs with customers [{"name": "Anna"}] and orders [{"customerId": {"$ref": "customers[0].id"}}]
-      Then setup returns {"state": {"customers": [{"id": ..., "name": "Anna", ...}], "orders": [{"id": ..., "customerId": <Anna's id>, ...}]}}
-      And teardown deletes the orders, then the customers, and may return counts such as {"deleted": {"orders": 1, "customers": 1}}
+    Scenario: Setup creates the test data its parameters describe and returns the real ids
+      Given a connector whose setup creates a customer for each entry of its customers parameter
+      When setup runs with customers [{"name": "Anna"}]
+      Then setup returns {"state": {"customers": [{"id": ..., "name": "Anna"}]}}
+      And teardown deletes the customers and may return counts such as {"deleted": {"customers": 1}}
 
   # A test runner runs the user's own setup and teardown and reports them; the SDK never runs hooks.
   Rule: Hooks reported through the public events route

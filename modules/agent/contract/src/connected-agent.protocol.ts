@@ -15,8 +15,60 @@ export interface MessageSchema extends Named<typeof messageSchemaDefinition> {}
 export const messageSchema: MessageSchema = messageSchemaDefinition;
 export type ProtocolMessage = z.infer<typeof messageSchema>;
 
-/** A run parameter value: a JSON scalar. */
-const paramValueSchemaDefinition = z.union([z.string(), z.number(), z.boolean()]);
+/** How deep one value may nest, itself counted as one: the scenario contract's limit. */
+const MAX_PARAMETER_VALUE_DEPTH = 32;
+
+/** Field names refused inside a value: the scenario contract's reserved set. */
+const RESERVED_FIELD_NAMES = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Why a value is refused: it nests past the limit or names a field after a reserved name.
+ * Measured over a stack so no depth can overflow it.
+ */
+function findValueFault(value: unknown): string | undefined {
+  const pending: { node: unknown; depth: number }[] = [{ node: value, depth: 1 }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node, depth } = next;
+    if (typeof node !== "object" || node === null) continue;
+    if (depth > MAX_PARAMETER_VALUE_DEPTH) {
+      return `A parameter value nests at most ${MAX_PARAMETER_VALUE_DEPTH} levels of objects and lists`;
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if (!Array.isArray(node) && RESERVED_FIELD_NAMES.has(key)) {
+        return `A field inside a parameter value cannot be named ${key}`;
+      }
+      pending.push({ node: child, depth: depth + 1 });
+    }
+  }
+  return undefined;
+}
+
+/** An object or list value: any JSON inside. */
+const jsonParamValueSchema = z.union([z.record(z.string(), z.json()), z.array(z.json())]);
+
+/** Adds the value's fault as an issue; the walk runs first, so z.json() never recurses past it. */
+function refuseFaultyValue(value: unknown, context: z.RefinementCtx): unknown {
+  const fault = findValueFault(value);
+  if (fault !== undefined) context.addIssue({ code: "custom", message: fault });
+  return value;
+}
+
+/** An object or list value alone, as a stored default may hold. Refuses a faulty value first. */
+const objectParamValueSchemaDefinition = z.preprocess<
+  unknown,
+  typeof jsonParamValueSchema,
+  z.input<typeof jsonParamValueSchema>
+>(refuseFaultyValue, jsonParamValueSchema);
+export interface ObjectParamValueSchema extends Named<typeof objectParamValueSchemaDefinition> {}
+export const objectParamValueSchema: ObjectParamValueSchema = objectParamValueSchemaDefinition;
+
+const paramValueUnionSchema = z.union([z.string(), z.number(), z.boolean(), jsonParamValueSchema]);
+/** A run parameter value: a JSON scalar, object or list. Refuses a faulty value first. */
+const paramValueSchemaDefinition = z.preprocess<
+  unknown,
+  typeof paramValueUnionSchema,
+  z.input<typeof paramValueUnionSchema>
+>(refuseFaultyValue, paramValueUnionSchema);
 export interface ParamValueSchema extends Named<typeof paramValueSchemaDefinition> {}
 export const paramValueSchema: ParamValueSchema = paramValueSchemaDefinition;
 
@@ -81,6 +133,10 @@ const registerAgentSchemaDefinition = z.object({
   sticky: z.boolean().optional(),
   /** Absent from an SDK that predates hooks: the agent has none. */
   hooks: agentHooksSchema.optional(),
+  /** The agent's setup inputs as one JSON Schema object, stored as sent (ADR-226). */
+  inputSchema: z.record(z.string(), z.unknown()).optional(),
+  /** The SDK's hash of `inputSchema`: only a hint that it changed, never checked. */
+  inputSchemaHash: z.string().min(1).max(128).optional(),
 });
 export interface RegisterAgentSchema extends Named<typeof registerAgentSchemaDefinition> {}
 export const registerAgentSchema: RegisterAgentSchema = registerAgentSchemaDefinition;
@@ -154,54 +210,11 @@ export interface RefusedFrameSchema extends Named<typeof refusedFrameSchemaDefin
 export const refusedFrameSchema: RefusedFrameSchema = refusedFrameSchemaDefinition;
 export type RefusedFrame = z.infer<typeof refusedFrameSchema>;
 
-/** One test-data entity a fixture parameter names: a JSON object of fields. */
-const fixtureEntitySchema = z.record(z.string(), z.json());
-
-/** How deep one fixture may nest, itself counted as one: the scenario contract's limit. */
-const MAX_FIXTURE_DEPTH = 32;
-
-/** Whether a value nests past the limit, measured over a stack so no depth can overflow it. */
-function nestsTooDeep(value: unknown): boolean {
-  const pending: { node: unknown; depth: number }[] = [{ node: value, depth: 1 }];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const { node, depth } = next;
-    if (typeof node !== "object" || node === null) continue;
-    if (depth > MAX_FIXTURE_DEPTH) return true;
-    for (const child of Object.values(node)) pending.push({ node: child, depth: depth + 1 });
-  }
-  return false;
-}
-
-const fixtureValueSchema = z.union([fixtureEntitySchema, z.array(fixtureEntitySchema)]);
-// The depth check refuses first, so z.json() never recurses deep enough to overflow the stack.
-const boundedFixtureValueSchema = z.preprocess<
-  unknown,
-  typeof fixtureValueSchema,
-  z.input<typeof fixtureValueSchema>
->((value, context) => {
-  if (nestsTooDeep(value)) {
-    context.addIssue({
-      code: "custom",
-      message: `A fixture nests at most ${MAX_FIXTURE_DEPTH} levels of objects and lists`,
-    });
-  }
-  return value;
-}, fixtureValueSchema);
-
-/** A run's fixture parameters by name: one entity, or a list of them. */
-const fixturesSchemaDefinition = z.record(
-  z.string().regex(SCENARIO_PARAMETER_NAME_PATTERN),
-  boundedFixtureValueSchema,
-);
-export interface FixturesSchema extends Named<typeof fixturesSchemaDefinition> {}
-export const fixturesSchema: FixturesSchema = fixturesSchemaDefinition;
-
-/** The run a call belongs to, and the fixtures its scalar `params` cannot carry. */
+/** The run a call belongs to. */
 const callRunSchemaDefinition = z.object({
   scenarioRunId: z.string().optional(),
   scenarioName: z.string().optional(),
   batchRunId: z.string().optional(),
-  fixtures: fixturesSchema.optional(),
 });
 export interface CallRunSchema extends Named<typeof callRunSchemaDefinition> {}
 export const callRunSchema: CallRunSchema = callRunSchemaDefinition;

@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
-
 import type { AuthApi } from "@langwatch/auth-contract";
+import type { AutomationApi } from "@langwatch/automation-contract";
 import {
   type DataPrivacyApi,
   PII_REDACTION_MODEL_ANSWERED_OUTCOMES,
@@ -9,6 +8,7 @@ import type { DataRetentionApi, ResolvedRetention } from "@langwatch/data-retent
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { pMapLimited } from "@langwatch/eventing";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { OpsApi, OpsServingProcess, OpsUpgradeStep } from "@langwatch/ops-contract";
@@ -43,6 +43,8 @@ import { isoText } from "../rules/staff-access.rules.ts";
 import { StaffAccessBugReportReadsService } from "./staff-access-bug-report-reads.service.ts";
 import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
 import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
+import { StaffAccessOnlineEvaluationReadsService } from "./staff-access-online-evaluation-reads.service.ts";
+import { StaffAccessPiiUsageReadsService } from "./staff-access-pii-usage-reads.service.ts";
 
 type PlatformReadsDeps = Readonly<{
   ops: Pick<
@@ -57,15 +59,23 @@ type PlatformReadsDeps = Readonly<{
   projects: Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">;
   organizations: Pick<
     OrganizationApi,
-    "findBannedEmailDomains" | "findPlusAddressDomains" | "getAllMembers"
+    | "findBannedEmailDomains"
+    | "findPlusAddressDomains"
+    | "getAllMembers"
+    | "findProvisioningSummary"
   >;
   monitors: Pick<MonitorApi, "list">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auth: Pick<AuthApi, "findSessionUsersSince">;
   dataRetention: Pick<DataRetentionApi, "getResolvedForProject" | "getRetroactiveMutationProgress">;
-  traces: Pick<TraceApi, "countIngestionByProject">;
-  evaluations: Pick<EvaluationApi, "countEvaluatorUsageByType" | "countEvaluatorRunsByProject">;
-  dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes">;
+  traces: Pick<TraceApi, "countIngestionByProject" | "findTraceStartTimes">;
+  evaluations: Pick<
+    EvaluationApi,
+    "countEvaluatorUsageByType" | "countEvaluatorRunsByProject" | "countEvaluatorVersionCoverage"
+  >;
+  automations: Pick<AutomationApi, "getTriggerSentRetention" | "findEvaluationAlertFires">;
+  dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes" | "findPiiRedactionUsage">;
+  gateway: Pick<GatewayApi, "findPiiRedactionSpendDays">;
   /** `signups.recent` answers with the lease's own guard (ADR-219, decision 9). */
   lease: Pick<StaffAccessLeaseService, "recentSignups">;
 }>;
@@ -85,13 +95,19 @@ export class StaffAccessPlatformFunctionReadsService {
     private readonly evaluatorProjects: StaffAccessEvaluatorProjectReadsService,
     private readonly bugReportReads: StaffAccessBugReportReadsService,
   ) {
+    const piiUsageReads = StaffAccessPiiUsageReadsService.create(deps);
+    const onlineEvaluationReads = StaffAccessOnlineEvaluationReadsService.create(deps);
     this.reads = {
       "releases.state": (call) => this.releasesState(call),
       "upgrade.step_failures": (call) => this.stepFailures(call),
       "org.retention": (call) => this.retention(call),
-      "evaluators.platform_usage": (call) => this.evaluatorUsage(call),
+      "evaluators.platform_usage": (call) => this.evaluatorProjects.platformUsage(call),
+      "evaluators.version_coverage": (call) => onlineEvaluationReads.versionCoverage(call),
+      "automation.trigger_sent_retention": () => onlineEvaluationReads.triggerSentRetention(),
+      "automation.alert_fire_lag": (call) => onlineEvaluationReads.alertFireLag(call),
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
+      "pii.usage_by_org": (call) => piiUsageReads.usageByOrg(call),
       "platform.bug_reports": (call) => this.bugReportReads.bugReports(call),
       "signup.banned_domains": (call) => this.bannedDomains(call),
       "signup.plus_address_domains": (call) => this.plusAddressDomains(call),
@@ -294,42 +310,6 @@ export class StaffAccessPlatformFunctionReadsService {
     return facts;
   }
 
-  private async evaluatorUsage({
-    input,
-    at,
-  }: {
-    input: StaffAccessFunctionInput<"evaluators.platform_usage">;
-    at: Instant;
-  }): Promise<StaffAccessFunctionOutput<"evaluators.platform_usage">> {
-    const range = rangeOf({
-      since: input.since,
-      ...(input.until ? { until: input.until } : {}),
-      at,
-    });
-    const usage = await this.deps.evaluations.countEvaluatorUsageByType({
-      since: range.since.epochMilliseconds,
-      until: range.until.epochMilliseconds,
-    });
-    const keyed = usage.map((type) => ({
-      key: evaluatorUsageKeyOf(type.evaluatorType),
-      row: {
-        evaluatorType: evaluatorTypeOf(type.evaluatorType),
-        projects: type.projects,
-        runs: type.runs,
-        errors: type.errors,
-        skipped: type.skipped,
-        errorsByCode: Object.fromEntries(type.errorsByCode.map(({ code, count }) => [code, count])),
-      },
-    }));
-    const page = pageOf({
-      rows: keyed,
-      keyOf: (entry) => entry.key,
-      name: "evaluators.platform_usage",
-      ...pageInputOf(input),
-    });
-    return { ...page, items: page.items.map((entry) => entry.row) };
-  }
-
   /** Tallied outcomes over the range as fallbacks per day, reason and organization. */
   private async piiFallbacks({
     input,
@@ -408,20 +388,7 @@ export class StaffAccessPlatformFunctionReadsService {
   }
 }
 
-const EVALUATOR_TYPE = /^[a-z0-9_.-]+(\/[a-z0-9_.-]+)*$/i;
 const COMMIT = /^[0-9a-f]{7,40}$/i;
-
-/** A stored evaluator type as a plain path of words, else "other"; never a free name. */
-function evaluatorTypeOf(value: string): string {
-  return value.length <= 100 && EVALUATOR_TYPE.test(value) ? value : "other";
-}
-
-/** A page key per stored type: the type itself, or for each "other" one a digest of it. */
-function evaluatorUsageKeyOf(value: string): string {
-  const type = evaluatorTypeOf(value);
-  if (type !== "other") return type;
-  return `other:${createHash("sha256").update(value).digest("hex").slice(0, 16)}`;
-}
 
 function commitOf(value: string): string {
   return COMMIT.test(value) ? value : "other";

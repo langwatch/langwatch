@@ -9,8 +9,6 @@ Spec: specs/evaluators/langevals-judge-long-content.feature
 from dataclasses import dataclass
 from typing import Optional
 
-import litellm
-
 from langevals_core.base_evaluator import (
     DEFAULT_MAX_TOKENS,
     MAX_TOKENS_HARD_LIMIT,
@@ -41,12 +39,16 @@ def elision_marker(omitted_tokens: int) -> str:
 
 
 def count_tokens(model: str, text: str) -> int:
+    import litellm
+
     return len(litellm.encode(model=model, text=text))  # type: ignore
 
 
 def judge_token_budget(model: str, max_tokens: Optional[int]) -> int:
     """The evaluator's max tokens setting (DEFAULT_MAX_TOKENS when unset), capped
     by the hard limit and by the model's own input window less room for the answer."""
+    import litellm
+
     budget = min(max_tokens or DEFAULT_MAX_TOKENS, MAX_TOKENS_HARD_LIMIT)
     try:
         window = litellm.get_model_info(model).get("max_input_tokens")

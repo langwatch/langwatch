@@ -113,7 +113,14 @@ export const reads = {
   ],
   "@langwatch/webhook-process": ["specs/webhooks/**/*"],
   "@langwatch/egress": ["pkg/ssrf/testdata/**/*", "go.work"],
-  "@langwatch/langy-browser": ["services/langyagent/**/*", "infra/docker/Dockerfile.langyagent"],
+  "@langwatch/langy-browser": [
+    "services/langyagent/**/*",
+    "infra/docker/Dockerfile.langyagent",
+    "sdks/typescript/src/cli/program.ts",
+    "sdks/typescript/src/cli/utils/apiKey.ts",
+    "skills/_compiled/native/**/*",
+  ],
+  "@langwatch/api-key-process": ["sdks/typescript/src/cli/utils/loginScopeHint.ts"],
   "@langwatch/langy-contract": [
     "services/langyagent/**/*",
     "pnpm-workspace.yaml",
@@ -246,6 +253,7 @@ export const reads = {
     "packages/mail/preview/{package.json,tsconfig*.json}",
     "apps/*/{package.json,tsconfig*.json}",
     "mcp/typescript/{package.json,tsconfig*.json}",
+    "sdks/typescript/examples/*/package.json",
     "plugins/langwatch/package.json",
     "services/langyworker/package.json",
     "skills/{package.json,tsconfig*.json}",
@@ -271,6 +279,9 @@ export const reads = {
   ],
   "@langwatch/user-browser": ["docs/coding-agents/explore-your-usage-with-your-own-agent.mdx"],
   "@langwatch/gateway-contract": [".env.example"],
+  "@langwatch/gateway-process": [
+    "services/aigateway/adapters/controlplane/testdata/sealed_config_answer.json",
+  ],
   "@langwatch/analytics-contract": [
     "dev/scripts/build-charts-lib.mjs",
     "docs/features/querying-your-data.mdx",

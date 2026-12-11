@@ -1,5 +1,35 @@
 # Changelog
 
+## [3.1.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.0.0...typescript-sdk@v3.1.0) (2026-12-07)
+
+
+### Features
+
+* **evaluation:** run every PII check on the LangWatch PII model ([#10400](https://github.com/langwatch/langwatch/issues/10400)) ([3115d69](https://github.com/langwatch/langwatch/commit/3115d69c8f5d46b6aeb45e83af5b8447ba785564))
+
+## [3.0.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v2.6.0...typescript-sdk@v3.0.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** langwatch 3.x needs OpenTelemetry JS 3.x. The @opentelemetry/api peer is now >=1.10.0 <1.11.0, sdk-metrics 3.x, and instrumentation and exporter-trace-otlp-grpc 0.301 or later. Span processors take options ({ exporter }) instead of an exporter argument. The sdk-trace-web and context-zone optional peers are gone. Applications on OpenTelemetry JS 2.x, including @vercel/otel and Traceloop setups, stay on langwatch 2.x.
+
+### Features
+
+* **coding-agent:** custom attributes per session turn ([#10363](https://github.com/langwatch/langwatch/issues/10363)) ([4c365ba](https://github.com/langwatch/langwatch/commit/4c365bad0f9e68779836f1a9aa390721db37f2b4))
+* **evaluation:** run the PII evaluator and guardrail on the LangWatch PII model (re-land [#10239](https://github.com/langwatch/langwatch/issues/10239)) ([#10326](https://github.com/langwatch/langwatch/issues/10326)) ([d3a8b71](https://github.com/langwatch/langwatch/commit/d3a8b71a8480e48e0f98b6f8251a00252744c324))
+* **gateway:** a virtual key can carry its own provider credential ([#10376](https://github.com/langwatch/langwatch/issues/10376)) ([585c05c](https://github.com/langwatch/langwatch/commit/585c05c37b4908a17d5f47abd416bdae3b40f39a))
+* **lwql:** a slow query answers with a SLOW_QUERY note on every surface ([#10365](https://github.com/langwatch/langwatch/issues/10365)) ([2d8f224](https://github.com/langwatch/langwatch/commit/2d8f224392af50195c544d066e25f7077a96d742))
+* **models:** list LangWatch models with prices and let a LangWatch key call System One and PII on the gateway ([#10250](https://github.com/langwatch/langwatch/issues/10250)) ([6091f7c](https://github.com/langwatch/langwatch/commit/6091f7c13941fce537d8124ed4bbf6f0dfa00e3d))
+* **sdk:** langwatch 3.0 runs on OpenTelemetry JS 3.x only ([#9687](https://github.com/langwatch/langwatch/issues/9687)) ([2f6f6b8](https://github.com/langwatch/langwatch/commit/2f6f6b839876c5ff6fd10d0962077c284b126e5b))
+* **sdk:** run the TypeScript SDK on OpenTelemetry JS 3.x ([#9686](https://github.com/langwatch/langwatch/issues/9686)) ([424a85b](https://github.com/langwatch/langwatch/commit/424a85b3b86ccf1cb6e559b2d97e79c9f175af9d))
+
+
+### Bug Fixes
+
+* **coding-agent:** long sessions show in the Sessions list with their full cost, All time means all time, rush names reach the list ([#10364](https://github.com/langwatch/langwatch/issues/10364)) ([b803ea5](https://github.com/langwatch/langwatch/commit/b803ea596d6e30ec6997375fdff18cc76546250d))
+* **staff-access:** a running copy stops when access goes off or its operator loses the grant ([#10222](https://github.com/langwatch/langwatch/issues/10222)) ([c815df8](https://github.com/langwatch/langwatch/commit/c815df86209ae5da20b30914a6bd1b0757e9e827))
+
 ## [2.6.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v2.5.0...typescript-sdk@v2.6.0) (2026-12-06)
 
 

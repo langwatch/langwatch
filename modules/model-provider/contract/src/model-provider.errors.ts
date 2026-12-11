@@ -1,4 +1,4 @@
-import { HandledError, remediation } from "@langwatch/handled-error";
+import { HandledError, remediation, ValidationError } from "@langwatch/handled-error";
 
 import { CODING_ASSISTANT_SURFACES_ONLY_NEEDLE } from "./catalog/codex-refusal-message.ts";
 import type { ModelRole } from "./catalog/model-feature-registry.ts";
@@ -995,5 +995,49 @@ export class EvaluatorConfigError extends HandledError {
       ...options,
     });
     this.name = "EvaluatorConfigError";
+  }
+}
+
+/** A private endpoint or binding the caller's organization does not hold (ADR-203). */
+export class PrivateModelEndpointNotFoundError extends HandledError {
+  declare readonly code: "private_model_endpoint_not_found";
+
+  constructor() {
+    super("private_model_endpoint_not_found", "Private endpoint not found", {
+      httpStatus: 404,
+      fault: "customer",
+    });
+    this.name = "PrivateModelEndpointNotFoundError";
+  }
+}
+
+/**
+ * The organization bound private endpoints, but this deployment holds no key to sign them for the
+ * engine (ADR-203). The call is refused rather than sent to a bound hostname through DNS.
+ */
+export class PrivateModelEndpointsUnavailableError extends HandledError {
+  declare readonly code: "private_model_endpoints_unavailable";
+
+  constructor() {
+    super(
+      "private_model_endpoints_unavailable",
+      "Calls through your organization's private endpoints are not available on this deployment",
+      { httpStatus: 503, fault: "platform" },
+    );
+    this.name = "PrivateModelEndpointsUnavailableError";
+  }
+}
+
+/** A private endpoint or binding field that cannot be saved; `field` names it (ADR-203). */
+export class PrivateModelEndpointInvalidError extends ValidationError {
+  constructor({
+    field,
+    reason,
+  }: {
+    field: "hostname" | "addresses" | "port" | "name" | "region";
+    reason: string;
+  }) {
+    super(reason, { meta: { fieldErrors: { [field]: [reason] } } });
+    this.name = "PrivateModelEndpointInvalidError";
   }
 }

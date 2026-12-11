@@ -16,8 +16,13 @@ import {
   eventLogPageCursorAfter,
 } from "../stores/event-log-page-order.ts";
 import { compareOrdinal } from "../utils/compareOrdinal.ts";
-import { appliedTokenOf } from "./appliedToken.ts";
-import { MAX_APPLIED_EVENT_IDS, mergeAppliedEventIds } from "./foldCache/foldCacheEntry.ts";
+import {
+  type AppliedArrival,
+  appliedTokenOf,
+  newestApplied,
+  withAppliedArrival,
+} from "./appliedToken.ts";
+import { mergeAppliedEventIds } from "./foldCache/foldCacheEntry.ts";
 import type { FoldProjectionDefinition } from "./foldProjection.types.ts";
 import { type ProjectionStoreContext, readWindowAround } from "./projectionStoreContext.ts";
 import { projectionConsumes } from "./sealedProjection.ts";
@@ -198,9 +203,6 @@ function applyUnseenEvents<State, E extends Event>({
   return { state: next, appliedCount };
 }
 
-/** An applied event's token and arrival, all the applied set's tail needs to keep of it. */
-type AppliedArrival = Pick<Event, "createdAt" | "id"> & { token: string };
-
 /** The running result of one paged rebuild pass (see `streamRebuild`). */
 interface RebuildPass<State> {
   state: State;
@@ -227,18 +229,8 @@ function foldIntoRebuildPass<State, E extends Event>({
   event: E;
 }): void {
   pass.state = projection.apply(pass.state, event);
-  pass.appliedTail.push({ createdAt: event.createdAt, id: event.id, token: appliedTokenOf(event) });
+  pass.appliedTail = withAppliedArrival(pass.appliedTail, event);
   pass.appliedCount++;
-  if (pass.appliedTail.length > 2 * MAX_APPLIED_EVENT_IDS) {
-    pass.appliedTail = newestApplied(pass.appliedTail);
-  }
-}
-
-/** The newest MAX_APPLIED_EVENT_IDS events by arrival, oldest first, as the applied set holds. */
-function newestApplied(applied: readonly AppliedArrival[]): AppliedArrival[] {
-  return applied
-    .toSorted((a, b) => a.createdAt - b.createdAt || compareOrdinal(a.id, b.id))
-    .slice(-MAX_APPLIED_EVENT_IDS);
 }
 
 /** Accounts one page against the pass's fences and folds its unseen consumed events. */

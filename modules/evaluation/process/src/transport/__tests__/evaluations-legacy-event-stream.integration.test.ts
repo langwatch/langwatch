@@ -6,6 +6,7 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { createRestRuntime } from "@langwatch/api/rest";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
@@ -14,10 +15,12 @@ import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
+import { NotificationService } from "@langwatch/notification-contract";
 import {
   installTestTracing,
   type InstalledTestTracing,
 } from "@langwatch/observability/trace/testing";
+import { OrganizationApi } from "@langwatch/organization-contract";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
@@ -95,6 +98,7 @@ async function bootEvaluation({
         instance: createApiFixture<WorkflowApi>({ findEvaluatorWorkflows: async () => [] }),
       }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
+      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({
         token: ModelProviderApi,
         instance: createApiFixture<ModelProviderApi>({
@@ -115,6 +119,8 @@ async function bootEvaluation({
       }),
       testPeer({ token: AnalyticsApi, instance: createApiFixture<AnalyticsApi>() }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
+      testPeer({ token: OrganizationApi, instance: createApiFixture<OrganizationApi>() }),
+      testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
       testPeer({
         token: DataRetentionApi,
         instance: createApiFixture<DataRetentionApi>({

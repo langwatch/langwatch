@@ -7,12 +7,10 @@ import { DisposableEmailRefusedError } from "@langwatch/organization-contract";
 import { EmailAlreadyRegisteredError } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
-import { blockedSignUpReasonOf, blockedSignUpReasonWords } from "../blocked-sign-up.rules.ts";
+import { blockedSignUpReasonOf } from "../blocked-sign-up.rules.ts";
 
 describe("blockedSignUpReasonOf()", () => {
-  /** @scenario "A refused sign-up is announced on the signups channel" */
   it.each([
-    ["a throwaway domain", new DisposableEmailRefusedError(), "throwaway_email"],
     [
       "a failed human check",
       new SignUpChallengeFailedError({ reason: "failed" }),
@@ -34,18 +32,10 @@ describe("blockedSignUpReasonOf()", () => {
 
   it.each([
     ["a registered address", new EmailAlreadyRegisteredError()],
+    ["a throwaway or banned domain, which organization records", new DisposableEmailRefusedError()],
     ["a challenge Cloudflare could not check", new SignUpChallengeUnavailableError()],
     ["an unexpected failure", new Error("database down")],
-  ])("does not count %s as abuse", (_, error) => {
+  ])("does not record %s as auth's own", (_, error) => {
     expect(blockedSignUpReasonOf(error)).toBe("not_abuse");
-  });
-});
-
-describe("blockedSignUpReasonWords()", () => {
-  it("says each reason in words a person reads on the card", () => {
-    expect(blockedSignUpReasonWords("throwaway_email")).toBe("Throwaway email domain");
-    expect(blockedSignUpReasonWords("caller_rate_limited")).toBe(
-      "Too many sign-ups from one network",
-    );
   });
 });

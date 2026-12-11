@@ -46,6 +46,11 @@ const GATEWAY_INTERNAL_GATE =
   "the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs";
 
 export type GatewayInternalRawRequest = Readonly<{ raw: string }>;
+/** A secret-bearing ask: the sealing key ids the gateway offers ride beside it. */
+export type GatewayInternalCodexRefreshRequest = Readonly<{
+  raw: string;
+  sealingKeys: string | undefined;
+}>;
 /** The data plane abandoning its call aborts the check (specs/ai-gateway/guardrails.feature). */
 export type GatewayInternalGuardrailRequest = Readonly<{
   raw: string;
@@ -56,6 +61,7 @@ export type GatewayInternalResolveKeyRequest = Readonly<{ raw: string; node: str
 export type GatewayInternalConfigRequest = Readonly<{
   vkId: string;
   ifNoneMatch: string | undefined;
+  sealingKeys: string | undefined;
 }>;
 export type GatewayInternalChangesRequest = Readonly<{
   query: z.output<typeof gatewayInternalChangesQuerySchema>;
@@ -73,7 +79,7 @@ export interface GatewayInternalDoorApi {
     input: GatewayInternalResolveKeyRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalResolveKeyAnswers>>;
   answerInternalCodexRefresh(
-    input: GatewayInternalRawRequest,
+    input: GatewayInternalCodexRefreshRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalCodexRefreshAnswers>>;
   answerInternalConfig(
     input: GatewayInternalConfigRequest,
@@ -155,7 +161,13 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
   .withAccess(anyAuthenticated({ reason: GATEWAY_INTERNAL_GATE }))
   .responds(gatewayInternalCodexRefreshAnswers)
   .withDocs({ hide: true })
-  .handle(({ app, raw }) => app.answerInternalCodexRefresh({ raw }))
+  .withHeaders(gatewayInternalHeadersSchema)
+  .handle(({ app, raw }, headers) =>
+    app.answerInternalCodexRefresh({
+      raw,
+      sealingKeys: headers["x-langwatch-gateway-sealing-keys"],
+    }),
+  )
 
   .get("/api/internal/gateway/config/:vk_id", "gatewayInternalConfig")
   .withParams(gatewayInternalConfigParamsSchema)
@@ -164,7 +176,11 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
   .withDocs({ hide: true })
   .withHeaders(gatewayInternalHeadersSchema)
   .handle(({ app, input }, headers) =>
-    app.answerInternalConfig({ vkId: input.vk_id, ifNoneMatch: headers["if-none-match"] }),
+    app.answerInternalConfig({
+      vkId: input.vk_id,
+      ifNoneMatch: headers["if-none-match"],
+      sealingKeys: headers["x-langwatch-gateway-sealing-keys"],
+    }),
   )
 
   .get("/api/internal/gateway/changes", "gatewayInternalChanges")

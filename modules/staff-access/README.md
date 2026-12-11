@@ -37,11 +37,13 @@ Anything else staff-access needs belongs to another module and is reached throug
 | `apiKeys`            | `ApiKeyApi`            | [api-key](../api-key/README.md)                       |
 | `auditLog`           | `AuditLogApi`          | [audit-log](../audit-log/README.md)                   |
 | `auth`               | `AuthApi`              | [auth](../auth/README.md)                             |
+| `automations`        | `AutomationApi`        | [automation](../automation/README.md)                 |
 | `billing`            | `BillingApi`           | [billing](../../enterprise/modules/billing/README.md) |
 | `codingAgents`       | `CodingAgentApi`       | [coding-agent](../coding-agent/README.md)             |
 | `dataPrivacy`        | `DataPrivacyApi`       | [data-privacy](../data-privacy/README.md)             |
 | `dataRetention`      | `DataRetentionApi`     | [data-retention](../data-retention/README.md)         |
 | `datasets`           | `DatasetApi`           | [dataset](../dataset/README.md)                       |
+| `digest`             | `DigestApi`            | [digest](../../enterprise/modules/digest/README.md)   |
 | `entitlements`       | `EntitlementApi`       | [entitlement](../entitlement/README.md)               |
 | `evaluations`        | `EvaluationApi`        | [evaluation](../evaluation/README.md)                 |
 | `evaluators`         | `EvaluatorApi`         | [evaluator](../evaluator/README.md)                   |

@@ -12,12 +12,14 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import type { ErrorHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
+import { MemoryGatewayInternalNonceRepository } from "../../../repositories/memory/memory.gateway.repositories.ts";
 import { GatewayInternalDoorService } from "../../../services/gateway-internal-door.service.ts";
 import { GatewayInternalIdentityService } from "../../../services/gateway-internal-identity.service.ts";
 import {
   GatewayInternalProtocolService,
   type GatewayInternalProtocolMembers,
 } from "../../../services/gateway-internal-protocol.service.ts";
+import { GatewayInternalSealingService } from "../../../services/gateway-internal-sealing.service.ts";
 import { LangwatchModelsDoorService } from "../../../services/langwatch-models-door.service.ts";
 import { type GatewayInternalDoorApi, gatewayInternalRest } from "../../gateway-internal.rest.ts";
 
@@ -81,11 +83,18 @@ export function mountGatewayInternalRest(
     secret?: string | undefined;
     audit?: RestAuditSink;
     modelsDoor?: LangwatchModelsDoorService;
+    sealing?: { publicKey: string; strict?: boolean };
   } = {},
 ) {
   const secret = options.secret ?? GATEWAY_INTERNAL_TEST_SECRET;
   const protocol = GatewayInternalProtocolService.create(suppliedMembers(members));
-  const door = GatewayInternalDoorService.create({ protocol });
+  const door = GatewayInternalDoorService.create({
+    protocol,
+    sealing: GatewayInternalSealingService.create({
+      publicKey: options.sealing?.publicKey,
+      strict: options.sealing?.strict ?? false,
+    }),
+  });
   const modelsDoor = options.modelsDoor;
   const app = createApiFixture<GatewayInternalDoorApi>(
     {
@@ -108,7 +117,10 @@ export function mountGatewayInternalRest(
   );
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
-    identity: GatewayInternalIdentityService.create({ secret }),
+    identity: GatewayInternalIdentityService.create({
+      secret,
+      nonces: MemoryGatewayInternalNonceRepository.create(),
+    }),
     audit: options.audit ?? memoryAuditTrail(),
   });
 
@@ -129,11 +141,11 @@ export function signedGatewayRequest(input: {
   const secret = input.secret ?? GATEWAY_INTERNAL_TEST_SECRET;
   const body = input.body === undefined ? "" : JSON.stringify(input.body);
   const url = new URL(`http://api.test${input.path}`);
-  // The signature covers the PATH only: the query string is not signed, as the data plane does.
   const signature = gatewayInternalSignatureHeaders({
     secret,
     method: input.method,
     path: url.pathname,
+    query: url.search.replace(/^\?/, ""),
     body,
     nowMs: Date.now(),
   });

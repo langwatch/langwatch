@@ -88,6 +88,12 @@ const registry = {
       "Sign with a passkey registered to your own account and unlock it with a fingerprint, face or PIN; a fresh request gets a fresh challenge",
     ],
   },
+  email_confirmation_required: {
+    tips: [
+      "Open the confirmation link sent to your email address, or send a new one from Settings > Security (/settings/security), then retry",
+      "Reading stays open; models, evaluators, keys and outbound URLs wait for a confirmed address",
+    ],
+  },
   identity_password_reset_required: {
     tips: [
       "This password may no longer be used; request a reset link from the forgot-password screen and choose a new password",
@@ -543,6 +549,19 @@ const registry = {
   },
 
   // ---- management API (organization, members, roles, role bindings) ----
+  pii_model_plan_required: {
+    tips: [
+      "The PII evaluator and guardrail run on the LangWatch PII model, billed per character on a paid plan",
+      "Upgrade the organization's plan, or on a self-hosted deployment add an Enterprise licence",
+    ],
+    docsPath: "/pricing",
+  },
+  pii_text_too_long: {
+    tips: [
+      "PII detection takes at most 1,000,000 characters per text",
+      "Split the text into shorter parts and check each one",
+    ],
+  },
   enterprise_plan_required: {
     tips: [
       "This part of the API is available on the Enterprise plan; meta.feature names which capability was refused",
@@ -676,25 +695,10 @@ const registry = {
     ],
     docsPath: "/agent-testing/connect-your-agent",
   },
-  scenario_parameter_fixture_invalid: {
-    tips: [
-      'Write a link as {"$ref": "customers[0].id"}, or {"$ref": "project.id"} for a single-object fixture',
-      "Declare the entity a link points at before the one that holds the link, so setup creates it first",
-    ],
-    docsPath: "/agent-testing/scenario-connector",
-  },
-  scenario_parameter_fixture_schema_invalid: {
-    tips: [
-      "Leave out a field to take the default the connector's schema gives it",
-      "A list fixture type takes a list of objects; a single type takes one object",
-      "A required field with no default must be set by the scenario",
-    ],
-    docsPath: "/agent-testing/scenario-connector",
-  },
   scenario_parameter_values_too_large: {
     tips: [
-      "Every value a run reads counts toward the cap, a scenario's fixture defaults as well as the values supplied for the run",
-      "Keep fixtures to the entities the scenario needs, and let setup create the rest",
+      "Every value a run reads counts toward the cap, a scenario's defaults as well as the values supplied for the run",
+      "Keep object and list values to what the agent needs, and let setup create the rest",
     ],
     docsPath: "/agent-testing/run-parameters",
   },

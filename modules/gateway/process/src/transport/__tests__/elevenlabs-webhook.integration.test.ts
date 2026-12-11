@@ -170,6 +170,8 @@ async function mountWebhook(): Promise<MountableRestApp> {
         allowLoopbackVoiceProviders: false,
         blockLocalHttpCalls: false,
         allowedProxyHosts: [],
+        configSealingPublicKey: undefined,
+        internalStrict: false,
       },
     })
     // The live tier, over only the stores supplied here: real Postgres, no ClickHouse.

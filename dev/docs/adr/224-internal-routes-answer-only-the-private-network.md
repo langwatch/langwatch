@@ -69,6 +69,51 @@
    resolve-key and guardrail check (reads sent as a POST, once per uncached key and once per model
    request), and the GETs (config, change feed long poll, bucket spend). Those keep the log line.
 
+7. **Secret-bearing answers are sealed to the gateway** (revision 2). The config answer
+   (`GET /api/internal/gateway/config/:vk_id`) and the Codex refresh answer carry provider
+   credentials, the trace export token and A2A upstream headers. The gateway holds an X25519
+   private key (`LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY`, with `_PREVIOUS` for rotation) and offers
+   the ids of the keys it holds in `X-LangWatch-Gateway-Sealing-Keys`. The app holds only the public
+   key (`LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY`, config, not a secret: it opens nothing). When the
+   request offers the app's key id, the whole answer body becomes `{ "sealed": "lwgs1...." }`:
+   an ephemeral X25519 agreement, HKDF-SHA256 and AES-256-GCM, with the key id and the virtual key
+   id (or provider row id) as associated data, so an answer cannot be moved to another key. The
+   ETag stays the revision and provider digest, so 304 revalidation and the gateway's cache are
+   untouched, and the gateway opens the answer once per fetch, never on the request path.
+   Once strict is on (decision 9), the signing secret alone no longer yields a credential: whoever
+   holds it reads only ciphertext. Before that, an ask that offers no key still gets the plain
+   answer, which is what keeps older gateways working during the rollout.
+   Whole-body sealing rather than per-field sealing, because the secrets sit in three places and a
+   new secret field must not need its own change. Not chosen: binding the fetch to the
+   resolve-key token (the voice session and change-feed refreshes have no presented key, and a key
+   holder would still read the provider key), a per-call credential fetch (a round trip on the
+   request path), and a second symmetric key (the app would hold what opens the answer).
+8. **Internal calls are signed with their query and a one-time value** (revision 2). Beside the v1
+   headers the gateway sends `X-LangWatch-Gateway-Nonce` (128 random bits) and
+   `X-LangWatch-Gateway-Signature-V2`, an HMAC over `v2`, method, path, raw query, timestamp, nonce
+   and the body hash. The app checks v2 whenever both the v2 signature and the nonce are present and then ignores v1;
+   a call missing either is checked as v1 while strict is off, and refused as `missing_signature`
+   without a v1 check once strict is on. A v2 call with
+   any method but GET or HEAD claims its nonce once in Redis for twice the signature window, and a
+   second use is refused as `replayed_nonce`; the record lives 660 s, past every timestamp the
+   window admits. GET is exempt because Go's transport resends an
+   idempotent request unchanged when a reused connection drops before the answer (an app pod
+   draining a change-feed long poll), and the GETs that carry a secret are sealed by decision 7.
+   A store error, no answer within 250 ms, or a Redis connection that is not ready (the claim then
+   never joins the client's offline queue) admits the call with a warn line, so a replay can pass
+   while the store is down: the signature and
+   the window still hold, and Redis being down must not cut the gateway off. The claim costs one
+   Redis round trip on each resolve-key miss and each guardrail check. The query binding and the
+   replay refusal hold only once strict is on (decision 9): before that, the same call with the v2
+   and nonce headers removed is admitted on v1, which covers neither. Under strict the GET and HEAD
+   exemption and the store-down admission above still apply.
+9. **Expand, then contract** (revision 2). Every app and gateway version pair works: an older
+   gateway sends v1 and no offer and gets today's answers; an older app ignores the new headers.
+   Rollout: (1) deploy this release in any order; (2) give the gateways the private key and roll
+   them, then give the app the public key and roll it; (3) set `LW_GATEWAY_INTERNAL_STRICT=true` on
+   the app, which refuses a v1-only signature and an unsealed config or Codex ask. Turn strict off
+   before rolling a gateway back to an older image. A later release deletes v1 and the plain answer.
+
 ## Consequences
 
 - A leaked internal secret is useless from the internet unless the attacker is already inside the
@@ -80,3 +125,11 @@
 
 Spec: [internal-routes-private-network.feature](../../../specs/security/internal-routes-private-network.feature),
 [gateway-internal-call-records.feature](../../../modules/gateway/specs/gateway-internal-call-records.feature).
+
+## Revisions
+
+- **Revision 1 (2026-12-05)**: decisions 1 to 6, the private network gate and call records.
+- **Revision 2 (2026-12-06)**: decisions 7 to 9, sealed secret-bearing answers, the v2 signature
+  with query and nonce, and the expand and contract rollout. Specs:
+  [gateway-internal-sealing.feature](../../../modules/gateway/specs/gateway-internal-sealing.feature),
+  [control-plane-sealing.feature](../../../specs/ai-gateway/control-plane-sealing.feature).

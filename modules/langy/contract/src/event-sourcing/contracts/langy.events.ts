@@ -6,7 +6,11 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
-import { LANGY_CONVERSATION_ORIGINS } from "../../constants.ts";
+import {
+  LANGY_CONVERSATION_ORIGINS,
+  LANGY_CONVERSATION_SCOPE_TYPES,
+  LANGY_CONVERSATION_VISIBILITIES,
+} from "../../constants.ts";
 import {
   langyJsonValueSchema,
   langyMessagePartSchema,
@@ -32,6 +36,10 @@ const langyConversationStartedEventDataSchemaDefinition = z.object({
   runToken: z.string().nullable().optional(),
   /** Absent on a conversation started before origins existed, which reads as interactive. */
   origin: z.enum(LANGY_CONVERSATION_ORIGINS).optional(),
+  /** Absent while team Langy is off and before scopes existed: derived from the project. */
+  scopeType: z.enum(LANGY_CONVERSATION_SCOPE_TYPES).optional(),
+  /** Absent while team Langy is off and before scopes existed, which reads as private. */
+  visibility: z.enum(LANGY_CONVERSATION_VISIBILITIES).optional(),
 });
 export interface LangyConversationStartedEventDataSchema extends Named<
   typeof langyConversationStartedEventDataSchemaDefinition
