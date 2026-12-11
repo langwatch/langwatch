@@ -59,7 +59,14 @@ const adjacentRow = ({
   displayRowCount: number;
   rowOrder?: number[];
 }): number | undefined => {
-  if (rowOrder) return rowOrder[rowOrder.indexOf(row) + step];
+  if (rowOrder) {
+    const at = rowOrder.indexOf(row);
+    if (at >= 0) return rowOrder[at + step];
+    // A hidden row snaps to the nearest shown row in the direction of travel.
+    return step > 0
+      ? rowOrder.find((shown) => shown > row)
+      : rowOrder.findLast((shown) => shown < row);
+  }
   const next = row + step;
   return next >= 0 && next < displayRowCount ? next : undefined;
 };

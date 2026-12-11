@@ -54,4 +54,37 @@ describe("given a table showing only some rows", () => {
       expect(setSelectedCell).not.toHaveBeenCalled();
     });
   });
+
+  describe("when the selected cell's row has been filtered out", () => {
+    const stepFromHiddenRow = (key: string) => {
+      const setSelectedCell = vi.fn();
+      renderHook(() =>
+        useTableKeyboardNavigation({
+          datasetColumns: [{ id: "question" }],
+          targets: [],
+          displayRowCount: 10,
+          rowOrder: [3, 7],
+          editingCell: undefined,
+          selectedCell: { row: 5, columnId: "question" },
+          setSelectedCell,
+          setEditingCell: vi.fn(),
+          toggleRowSelection: vi.fn(),
+        }),
+      );
+      press(key);
+      return setSelectedCell;
+    };
+
+    /** @scenario "Keyboard navigation moves between visible rows only" */
+    it("snaps to the nearest shown row in the direction of travel", () => {
+      expect(stepFromHiddenRow("ArrowDown")).toHaveBeenLastCalledWith({
+        row: 7,
+        columnId: "question",
+      });
+      expect(stepFromHiddenRow("ArrowUp")).toHaveBeenLastCalledWith({
+        row: 3,
+        columnId: "question",
+      });
+    });
+  });
 });

@@ -1,7 +1,7 @@
 import { Menu } from "@langwatch/design-system/menu";
 import { Button, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { LuCheck, LuListFilter, LuRotateCcw, LuX } from "react-icons/lu";
+import { Check, ListFilter, RotateCcw, X } from "lucide-react";
 
 import { useEvaluatorNames } from "../../../behavior/experiments-v3/use-evaluator-name.ts";
 import {
@@ -28,9 +28,8 @@ const sameSort = (a: ResultsSort, b: ResultsSort): boolean =>
 /** What the trigger reads while a filter or sort is on, e.g. "Failed · 2 of 6". */
 export const resultsViewSummary = ({ api }: { api: ResultsViewApi }): string => {
   const { view, counts, visibleRows } = api;
-  const filter = view.status === "all" ? "Sorted" : STATUS_LABEL[view.status];
-  const shown = visibleRows.length;
-  return view.status === "all" ? filter : `${filter} · ${shown} of ${counts.all}`;
+  if (view.status === "all") return "Sorted";
+  return `${STATUS_LABEL[view.status]} · ${visibleRows.length} of ${counts.all}`;
 };
 
 function MenuLine({
@@ -52,7 +51,7 @@ function MenuLine({
     <Menu.Item value={value} onClick={onSelect} disabled={disabled} data-testid={testId}>
       <HStack gap={2} width="full">
         <Text flex={1}>{label}</Text>
-        {checked && <LuCheck size={14} />}
+        {checked && <Check size={14} />}
       </HStack>
     </Menu.Item>
   );
@@ -79,7 +78,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
     return (
       <Tooltip content="Run the workbench to filter and sort its results">
         <Button size="xs" variant="ghost" disabled data-testid="results-view-trigger">
-          <LuListFilter size={12} />
+          <ListFilter size={12} />
         </Button>
       </Tooltip>
     );
@@ -107,7 +106,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
             color={isActive ? "fg" : "fg.muted"}
             data-testid="results-view-trigger"
           >
-            <LuListFilter size={12} />
+            <ListFilter size={12} />
             {isActive && (
               <span data-testid="results-view-summary">{resultsViewSummary({ api })}</span>
             )}
@@ -183,7 +182,11 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
               <Menu.Separator />
               <MenuLine
                 value="rerun-failed"
-                label={`Rerun failed (${counts.failed})`}
+                label={
+                  view.evaluatorId === undefined
+                    ? `Rerun failed (${counts.failed})`
+                    : `Rerun failed rows, all evaluators (${counts.failed})`
+                }
                 testId="results-view-rerun-failed"
                 disabled={isRunning}
                 onSelect={() =>
@@ -203,7 +206,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
             data-testid="results-view-clear"
             onClick={clearView}
           >
-            <LuX size={12} />
+            <X size={12} />
           </IconButton>
         </Tooltip>
       )}
@@ -215,7 +218,6 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
 export function ResultsViewEmpty({ columnCount }: { columnCount: number }) {
   const api = useResultsViewContext();
   if (!api) return null;
-  if (!api.isActive || api.visibleRows.length > 0) return null;
   const message = api.view.status === "failed" ? "No failed rows" : "No rows match this filter";
   return (
     <tr data-testid="results-view-empty">
@@ -223,7 +225,7 @@ export function ResultsViewEmpty({ columnCount }: { columnCount: number }) {
         <HStack justify="center" gap={3} paddingY={8}>
           <Text color="fg.muted">{message}</Text>
           <Button size="xs" variant="outline" onClick={api.clearView}>
-            <LuRotateCcw size={12} />
+            <RotateCcw size={12} />
             Clear filter
           </Button>
         </HStack>

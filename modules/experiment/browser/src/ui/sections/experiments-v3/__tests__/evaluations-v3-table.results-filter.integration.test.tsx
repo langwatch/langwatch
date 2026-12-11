@@ -394,6 +394,73 @@ describe("Workbench results filter", () => {
     });
   });
 
+  describe("given a view that changes while rows are selected or a run is going", () => {
+    beforeEach(() => seed(resultsWith()));
+
+    /** @scenario "Changing the filter drops hidden rows from the selection" */
+    it("keeps only shown rows selected and run after the filter hides the rest", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      act(() => {
+        useEvaluationsV3Store.setState((state) => ({
+          ui: { ...state.ui, selectedRows: new Set([0, 1, 3]) },
+        }));
+      });
+
+      await choose(user, "results-view-status-failed");
+
+      expect(Array.from(useEvaluationsV3Store.getState().ui.selectedRows)).toEqual([3]);
+      await user.click(await screen.findByTestId("selection-run-btn"));
+      expect(run.execute).toHaveBeenCalledWith({ type: "rows", rowIndices: [3] });
+    });
+
+    /** @scenario "Coming back to a dataset does not restore its old filter" */
+    it("shows every row after switching away and back", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-status-failed");
+      expect(shownRowIndices()).toEqual(FAILED_ON_A);
+
+      act(() => useEvaluationsV3Store.setState({ activeDatasetId: "other-data" }));
+      act(() => useEvaluationsV3Store.setState({ activeDatasetId: "test-data" }));
+
+      expect(shownRowIndices()).toContain(0);
+    });
+
+    /** @scenario "Rows hold still during a run and reorder once it ends" */
+    it("freezes the shown rows during a run and releases them when it ends", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-status-failed");
+      const base = useEvaluationsV3Store.getState().results;
+
+      act(() =>
+        useEvaluationsV3Store.setState({
+          results: { ...base, executingCells: new Set(["0:target-a"]) },
+        }),
+      );
+      act(() =>
+        useEvaluationsV3Store.setState((state) => ({
+          results: {
+            ...state.results,
+            evaluatorResults: {
+              ...base.evaluatorResults,
+              "target-a": { "evaluator-1": verdicts([7]) },
+            },
+          },
+        })),
+      );
+      expect(shownRowIndices()).toEqual(FAILED_ON_A);
+
+      act(() =>
+        useEvaluationsV3Store.setState((state) => ({
+          results: { ...state.results, executingCells: undefined },
+        })),
+      );
+      expect(shownRowIndices()).toEqual([7]);
+    });
+  });
+
   describe("given a run with no failures", () => {
     beforeEach(() => seed(resultsWith({ failedOnA: [] })));
 

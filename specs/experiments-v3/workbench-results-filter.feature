@@ -89,7 +89,7 @@ Feature: Workbench results filter, sort and rerun failed
     Given a filter on a target that was removed
     Then the view falls back to all rows with no sort
 
-  @unit
+  @integration
   Scenario: Keyboard navigation moves between visible rows only
     Given a filter that shows rows 3 and 7
     When I press the down arrow on row 3
@@ -174,3 +174,21 @@ Feature: Workbench results filter, sort and rerun failed
     Given a saved workbench state
     When I change the filter and sort
     Then the persisted workbench state is unchanged
+
+  @integration
+  Scenario: Changing the filter drops hidden rows from the selection
+    Given rows are selected and a filter then hides some of them
+    When I run or delete the selected rows
+    Then only the rows I can see are run or deleted
+
+  @integration
+  Scenario: Coming back to a dataset does not restore its old filter
+    Given a failed filter is active on a dataset
+    When I switch to another dataset and back
+    Then all rows show
+
+  @integration
+  Scenario: Rows hold still during a run and reorder once it ends
+    Given a failed filter is active and a run is going
+    When a shown row passes during the run
+    Then the shown rows do not change until the run ends

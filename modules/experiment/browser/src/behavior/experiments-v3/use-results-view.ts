@@ -1,3 +1,7 @@
+/**
+ * The results view: which rows show and in what order once a run has results.
+ * Lives in the table's own state, so it is never saved, never undone, and resets on reload.
+ */
 import type { ExecutionScope } from "@langwatch/experiment-contract";
 /**
  * The workbench's results view: which rows show and in what order once a run has results.
@@ -8,8 +12,8 @@ import {
   useCallback,
   useContext,
   useDeferredValue,
+  useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 
@@ -29,7 +33,7 @@ import type {
   EvaluatorConfig,
   TargetConfig,
 } from "../../model/experiments-v3/types.ts";
-import { useEvaluationsV3Store } from "./use-evaluations-v3-store.ts";
+import { keepOnlyShownRows, selectOnlyRows } from "./use-evaluations-v3-store.ts";
 
 type ExecuteFailedRows = (scope: ExecutionScope) => unknown;
 
@@ -64,8 +68,19 @@ export const ResultsViewContext = createContext<ResultsViewApi | null>(null);
 /** The results view, or nothing where no table provides one. */
 export const useResultsViewContext = (): ResultsViewApi | null => useContext(ResultsViewContext);
 
-/** The frozen order of a view while a run is going, so rows do not jump or vanish. */
-type FrozenRows = { key: string; rows: number[] };
+/** The results as the run began while it goes, so shown rows hold still; live results otherwise. */
+const useRunStartResults = ({
+  results,
+  freezes,
+}: {
+  results: EvaluationResults;
+  freezes: boolean;
+}): EvaluationResults => {
+  const [runStart, setRunStart] = useState<EvaluationResults | null>(null);
+  if (freezes && runStart === null) setRunStart(results);
+  if (!freezes && runStart !== null) setRunStart(null);
+  return freezes && runStart !== null ? runStart : results;
+};
 
 export const useResultsView = ({
   targets,
@@ -87,6 +102,10 @@ export const useResultsView = ({
   isExecutionRunning: boolean;
 }): ResultsViewApi => {
   const [stored, setStored] = useState({ datasetId: activeDatasetId, view: DEFAULT_RESULTS_VIEW });
+  // A different dataset starts from a clean view, and coming back does not restore the old one.
+  if (stored.datasetId !== activeDatasetId) {
+    setStored({ datasetId: activeDatasetId, view: DEFAULT_RESULTS_VIEW });
+  }
   const view = useMemo(
     () =>
       stored.datasetId === activeDatasetId
@@ -104,21 +123,25 @@ export const useResultsView = ({
   const isRunning = (results.executingCells?.size ?? 0) > 0;
   const hasResults = useMemo(() => hasRunResults({ results }), [results]);
 
-  const frozen = useRef<FrozenRows | null>(null);
-  const viewKey = JSON.stringify([activeDatasetId, view, rowCount, displayRowCount]);
-  const visibleRows = useMemo(() => {
-    if (isRunning && isActive && frozen.current?.key === viewKey) return frozen.current.rows;
-    const rows = visibleRowIndices({
-      view,
-      rowCount,
-      displayRowCount,
-      targets,
-      evaluators,
-      results,
-    });
-    frozen.current = { key: viewKey, rows };
-    return rows;
-  }, [isRunning, isActive, viewKey, view, rowCount, displayRowCount, targets, evaluators, results]);
+  const orderResults = useRunStartResults({ results, freezes: isRunning && isActive });
+  const visibleRows = useMemo(
+    () =>
+      visibleRowIndices({
+        view,
+        rowCount,
+        displayRowCount,
+        targets,
+        evaluators,
+        results: orderResults,
+      }),
+    [view, rowCount, displayRowCount, targets, evaluators, orderResults],
+  );
+
+  // Selection and the focused cell only ever point at shown rows: changing the view prunes them.
+  useEffect(() => {
+    if (isResultsViewActive(view)) keepOnlyShownRows({ shownRows: visibleRows });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the view or dataset changes
+  }, [view, activeDatasetId]);
 
   const settledResults = useDeferredValue(results);
   const scope = { targetId: view.targetId, evaluatorId: view.evaluatorId };
@@ -183,10 +206,7 @@ export const useResultsView = ({
   );
 
   const selectVisibleRows = useCallback(() => {
-    const shown = visibleRows.filter((row) => row < rowCount);
-    useEvaluationsV3Store.setState((state) => ({
-      ui: { ...state.ui, selectedRows: new Set(shown) },
-    }));
+    selectOnlyRows({ rowIndices: visibleRows.filter((row) => row < rowCount) });
   }, [visibleRows, rowCount]);
 
   return useMemo(
