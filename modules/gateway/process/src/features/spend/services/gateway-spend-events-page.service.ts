@@ -3,10 +3,11 @@
  * rows through another member's personal key, and their names, are left out. A project whose
  * organization is not found is refused, never listed unfiltered (gateway-budget-service.feature).
  */
-import type {
-  GatewayBudgetReader,
-  GatewaySpendEventPage,
-  GatewaySpendEventsPageQuery,
+import {
+  GatewayOrganizationNotFoundError,
+  type GatewayBudgetReader,
+  type GatewaySpendEventPage,
+  type GatewaySpendEventsPageQuery,
 } from "@langwatch/gateway-contract";
 import { toDate } from "@langwatch/time";
 
@@ -37,7 +38,8 @@ export class GatewaySpendEventsPageService {
   /**
    * A page of the project's events with each key's display name, less the keys the reader's
    * organization hides from them; read with the exclusion, so the page still fills to its limit.
-   * @throws {Error} when the project's organization is not found, so nothing is read unfiltered.
+   * @throws {GatewayOrganizationNotFoundError} when the project's organization is not found, so
+   *   nothing is read unfiltered.
    */
   async listPage({ reader, ...input }: SpendEventsPageRead): Promise<GatewaySpendEventPage> {
     const { events, organizationOf, keyNames, hiddenUsage } = this.dependencies;
@@ -47,9 +49,7 @@ export class GatewaySpendEventsPageService {
     }
 
     const organizationId = await organizationOf(input.projectId);
-    if (!organizationId) {
-      throw new Error("the project's organization was not found; its spend events are not read");
-    }
+    if (!organizationId) throw new GatewayOrganizationNotFoundError();
     const hidden = await hiddenUsage.getHiddenKeys({ organizationId, reader });
     const { rows, nextCursor } = await events.getSpendEventsPage({
       tenantId: input.projectId,

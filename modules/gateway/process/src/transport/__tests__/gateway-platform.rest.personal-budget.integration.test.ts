@@ -353,8 +353,8 @@ describe("GET /budgets, beside personal budgets of one member", () => {
     const pages = await pagesListedBy({ caller: "ak_viewer", limit, others: budgets });
 
     expect(pages.flat()).toEqual(shared);
-    for (const page of pages.slice(0, -1)) expect(page).toHaveLength(limit);
-    expect(pages.at(-1)?.length).toBeLessThanOrEqual(limit);
+    // Nine shared budgets fill three pages; the third is full, so one empty page ends the walk.
+    expect(pages.map((page) => page.length)).toEqual([3, 3, 3, 0]);
   });
 });
 

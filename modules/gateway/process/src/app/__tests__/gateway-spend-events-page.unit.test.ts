@@ -1,3 +1,4 @@
+import { GatewayOrganizationNotFoundError } from "@langwatch/gateway-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -184,8 +185,8 @@ describe("GatewayModule.listSpendEventsPage", () => {
       findOrganizationId.mockResolvedValue(undefined);
       const { app, pageReads, nameReads } = await gatewayAppStub();
 
-      await expect(app.listSpendEventsPage(BASE_INPUT)).rejects.toThrow(
-        "the project's organization was not found",
+      await expect(app.listSpendEventsPage(BASE_INPUT)).rejects.toBeInstanceOf(
+        GatewayOrganizationNotFoundError,
       );
       expect(pageReads).not.toHaveBeenCalled();
       expect(nameReads).not.toHaveBeenCalled();
@@ -198,7 +199,7 @@ describe("GatewayModule.listSpendEventsPage", () => {
 
       await expect(
         app.listSpendEventsPage({ ...BASE_INPUT, reader: { kind: "member", userId: "usr_1" } }),
-      ).rejects.toThrow("the project's organization was not found");
+      ).rejects.toBeInstanceOf(GatewayOrganizationNotFoundError);
       expect(pageReads).not.toHaveBeenCalled();
     });
   });

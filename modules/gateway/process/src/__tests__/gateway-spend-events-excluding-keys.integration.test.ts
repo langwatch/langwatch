@@ -30,6 +30,8 @@ const SHARED_EVENTS = 4;
 const LIMIT = 3;
 
 let repository: ClickHouseGatewaySpendEventsRepository;
+/** The repository's own client, also used to clean up, so closing it leaves no socket open. */
+let client: ReturnType<typeof createTestClickHouseClient>;
 
 /** One settled request through `virtualKeyId`, `minutesAgo` before the window's middle. */
 function spendEvent({ virtualKeyId, minutesAgo }: { virtualKeyId: string; minutesAgo: number }) {
@@ -63,9 +65,8 @@ function pageOf({
 
 describe.skipIf(!chUrl)("a project's spend events, read without some keys (real CH)", () => {
   beforeAll(async () => {
-    repository = ClickHouseGatewaySpendEventsRepository.create(
-      gatewayClickHouseOver(createTestClickHouseClient(chUrl!)),
-    );
+    client = createTestClickHouseClient(chUrl!);
+    repository = ClickHouseGatewaySpendEventsRepository.create(gatewayClickHouseOver(client));
     await repository.upsertFromFold([
       ...Array.from({ length: HIDDEN_EVENTS }, (_, index) =>
         spendEvent({ virtualKeyId: HIDDEN_KEY, minutesAgo: index }),
@@ -77,7 +78,6 @@ describe.skipIf(!chUrl)("a project's spend events, read without some keys (real 
   }, 300_000);
 
   afterAll(async () => {
-    const client = createTestClickHouseClient(chUrl!);
     await client.command({
       query: "DELETE FROM gateway_spend WHERE TenantId = {tenantId:String}",
       query_params: { tenantId: TENANT_ID },

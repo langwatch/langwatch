@@ -60,7 +60,11 @@ function debit({
   };
 }
 
-/** A debit as the ledger stores it: the columns the recent-events read selects and filters on. */
+/**
+ * A debit as the ledger stores it: the columns the recent-events read selects and filters on.
+ * Mirrors the repository's `insertRows` mapping: Scope as `scopeToClickHouse` writes
+ * ORGANIZATION, and Status lowercased.
+ */
 function ledgerRecord(row: BudgetDebitRow): Record<string, unknown> {
   return {
     TenantId: row.tenantId,

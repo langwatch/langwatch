@@ -270,7 +270,7 @@ const TRACE_TIME_COLUMN = "OccurredAt";
  * reference. The row policy already bounds the tenants; this bounds when each is read from. A
  * view without the window's time column keeps only the members shared for their whole history.
  */
-function buildWindowPredicates({
+export function buildWindowPredicates({
   views,
   database,
   memberWindows,

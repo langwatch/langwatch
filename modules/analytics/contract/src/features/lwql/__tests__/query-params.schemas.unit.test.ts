@@ -1,6 +1,7 @@
 /**
  * The wire shape of a run's projects and sources: what each door accepts and refuses.
  * @see specs/lwql/query-params.feature
+ * @see specs/lwql/gateway-personal-usage.feature
  */
 import { readFileSync } from "node:fs";
 
@@ -11,6 +12,7 @@ import { dashboardWidgetQuerySchema } from "../../dashboard-widget/dashboard-wid
 import {
   holdsAllWord,
   LWQL_ALL_STANDS_ALONE,
+  LWQL_PARAMETER_NAME_REFUSAL,
   LWQL_PROJECTS_SEND_ALL_OR_LIST,
   lwqlKeyStatementSchema,
   lwqlMemberProjectsRequestSchema,
@@ -65,6 +67,17 @@ describe("given the key door's body", () => {
     expect(parsed.success).toBe(true);
     expect(parsed.data).not.toHaveProperty("projects");
     expect(parsed.data).not.toHaveProperty("sources");
+  });
+
+  /** @scenario "A parameter name the request body cannot carry is refused at the door" */
+  it("refuses a parameter name outside letters, digits and underscores, naming the rule", () => {
+    expect(issuesOf({ sql: SQL, parameters: { "trace-id": "x" } })).toEqual([
+      LWQL_PARAMETER_NAME_REFUSAL,
+    ]);
+    expect(issuesOf({ sql: SQL, parameters: { "min ms": 1 } })).toEqual([
+      LWQL_PARAMETER_NAME_REFUSAL,
+    ]);
+    expect(issuesOf({ sql: SQL, parameters: { trace_Id_2: "x" } })).toEqual([]);
   });
 
   /** @scenario "QP24 The OpenAPI document lists the added fields as optional" */

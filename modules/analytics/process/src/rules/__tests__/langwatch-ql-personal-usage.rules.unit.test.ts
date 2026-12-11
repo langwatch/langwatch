@@ -30,8 +30,8 @@ const KEYS_OUT = "NOT has({lwql_hidden_keys:Array(String)}, VirtualKeyId)";
 const BUDGETS_OUT = "NOT has({lwql_hidden_budgets:Array(String)}, BudgetId)";
 /** The ledger writes a GROUP bucket's Scope lowercase, as the gateway's writer maps it. */
 const MEMBERS_OUT =
-  "NOT (Scope = 'group' AND splitByChar(':', splitByChar('|', ScopeId)[1])[2] != " +
-  "{lwql_reader_user:String})";
+  "NOT (Scope = 'group' AND ({lwql_reader_user:String} = '' OR " +
+  "splitByChar(':', splitByChar('|', ScopeId)[1])[2] != {lwql_reader_user:String}))";
 
 const DATASETS = ["gateway_request_spend", "gateway_budget_ledger", "gateway_budget_totals"];
 
@@ -169,6 +169,10 @@ describe("personalUsageScope", () => {
     });
 
     expect(noOne.parameters).toEqual({ lwql_reader_user: "" });
+    expect(filterSql(noOne.rowFilters)).toEqual({
+      "analytics.gateway_budget_ledger": MEMBERS_OUT,
+      "analytics.gateway_budget_totals": MEMBERS_OUT,
+    });
   });
 });
 

@@ -229,6 +229,27 @@ describe("given a reserved list name", () => {
         "WHERE has({lwql_hidden_budgets:Array(String)}, TraceId) LIMIT 1",
       "lwql_hidden_budgets",
     ],
+    [
+      "a placeholder between aliases spelt like comment marks",
+      'SELECT 1 AS "/*", {lwql_hidden_keys:Array(String)} AS "*/" ' +
+        "FROM analytics.trace_metrics LIMIT 1",
+      "lwql_hidden_keys",
+    ],
+    [
+      "a double-quoted alias spelt with a hex escape",
+      'SELECT 1 AS "lwql\\x5fhidden_keys"',
+      "lwql_hidden_keys",
+    ],
+    [
+      "a double-quoted WITH name spelt with a hex escape",
+      `WITH 'usr-ana' AS "lwql\\x5freader_user" SELECT 1 AS n`,
+      "lwql_reader_user",
+    ],
+    [
+      "a double-quoted alias spelt with an escaped underscore",
+      'SELECT 1 AS "lwql\\_hidden_budgets"',
+      "lwql_hidden_budgets",
+    ],
   ])("refuses a statement claiming a run-bound name by %s", async (_shape, sql, name) => {
     const refusal = await refusalOf({ sql });
 

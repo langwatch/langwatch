@@ -221,7 +221,7 @@ export class GatewayBudgetVisibilityService {
    * The budgets of `budgets` that {@link assertOpens} would open for `reader`; the permission is
    * asked only when one of them could be one person's.
    */
-  async openBudgets<Budget extends ListedBudget>({
+  private async openBudgets<Budget extends ListedBudget>({
     organizationId,
     reader,
     budgets,
@@ -238,8 +238,8 @@ export class GatewayBudgetVisibilityService {
 
   /**
    * The budgets a key or a draft is held to, opened as {@link openBudgets} does. A GROUP budget
-   * stays, as every budget list shows it, but its spend is its member's own bucket, so it reads
-   * "0" unless that member is the reader or the reader sees others.
+   * stays, but its spend (its member's own bucket) reads "0" unless that member is the reader or
+   * the reader sees others; the permission is asked only when a budget is personal or masked.
    */
   async openApplicableBudgets({
     organizationId,
@@ -247,9 +247,15 @@ export class GatewayBudgetVisibilityService {
     principalUserId,
     budgets,
   }: ApplicableRead): Promise<GatewayApplicableBudget[]> {
+    const masksGroups =
+      principalUserId !== null &&
+      !isReader({ userId: principalUserId, reader }) &&
+      budgets.some(({ scopeType }) => scopeType === "GROUP");
+    const anyPersonal = budgets.some(({ scopeType }) => PERSONAL_SCOPE_TYPES.has(scopeType));
+    if (!anyPersonal && !masksGroups) return [...budgets];
     if (await this.dependencies.readers.seesOthers({ organizationId, reader })) return [...budgets];
     const opened = await this.openWithoutPermission({ organizationId, reader, budgets });
-    if (principalUserId === null || isReader({ userId: principalUserId, reader })) return opened;
+    if (!masksGroups) return opened;
     return opened.map((budget) =>
       budget.scopeType === "GROUP" ? { ...budget, spentUsd: "0" } : budget,
     );

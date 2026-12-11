@@ -60,6 +60,9 @@ import {
 export const LWQL_REQUEST_TIMEOUT_MS =
   (DEFAULT_LWQL_RESOURCE_LIMITS.maxExecutionTimeSeconds + 5) * 1000;
 
+/** ClickHouse's default `http_max_field_value_size`: multipart carries the statement as a field. */
+export const LWQL_MULTIPART_FIELD_BYTES = 128 * 1024;
+
 /**
  * Sockets this process may hold open against the LangWatchQL endpoint at once.
  */
@@ -311,6 +314,8 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
     });
     // A caller's guard name is refused above; the check's own values still win as a backstop.
     const bound = parameters || keyMapGuard ? { ...parameters, ...checkParameters } : undefined;
+    // Multipart moves the statement into a capped field; a larger one keeps its values on the URL.
+    const inBody = Buffer.byteLength(statement, "utf8") <= LWQL_MULTIPART_FIELD_BYTES;
     const startedAt = nowInstant().epochMilliseconds;
 
     try {
@@ -325,7 +330,7 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
               query_params: {
                 ...bindLangWatchQLInstantParameters({ sql: statement, parameters: bound }),
               },
-              use_multipart_params: true,
+              use_multipart_params: inBody,
             }
           : {}),
       });

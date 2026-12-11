@@ -13,12 +13,11 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
   keys out of the request spend and the ledger, and those budgets out of the ledger and the
   totals, the same way member windows narrow an aggregate. A GROUP budget's ledger rows and totals
   are kept per member, so the rows of every member other than the reader are left out too: the
-  filter keeps only the reader's own buckets rather than naming the members to leave out. The
-  hidden ids and the reader are bound as parameters, never written into the statement, so a large
-  organization's lists do not grow the statement. A reader holding
-  virtualKeys:viewOtherPersonal at the organization gets no filter. A run with no person behind
-  it, such as a project credential's, reads only shared keys' spend. If the gateway cannot
-  answer, the run is refused; it never reads the datasets unfiltered.
+  filter keeps only the reader's own buckets. The hidden ids and the reader are bound as
+  parameters, never written into the statement, so a large organization's lists do not grow the
+  statement. A reader holding virtualKeys:viewOtherPersonal at the organization gets no filter.
+  A run with no person behind it, such as a project credential's, reads only shared keys' spend.
+  If the gateway cannot answer, the run is refused; it never reads the datasets unfiltered.
   Budget totals of a shared budget still sum every key charged to it, personal keys included.
   See modules/gateway/specs/gateway-budget-service.feature for the rule itself.
 
@@ -49,6 +48,13 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
     When an API key acting for no user, without virtualKeys:viewOtherPersonal, reads each of the three datasets
     Then it reads the shared key's requests, its ledger rows and the shared budget's totals
     And none of ana's or ben's personal-key requests, ledger rows or budget totals
+    And the gateway is asked as that key, acting for no one
+
+  @integration
+  Scenario: An API key acting for no user that holds virtualKeys:viewOtherPersonal reads all gateway spend
+    When an API key acting for no user, holding virtualKeys:viewOtherPersonal at the organization, reads each of the three datasets
+    Then it reads every request, ledger row and budget total, ana's and ben's personal-key spend included
+    And every member's GROUP bucket
     And the gateway is asked as that key, acting for no one
 
   @unit @integration
@@ -97,7 +103,23 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
     And no hidden id or user id is written into the statement
     And the main run, each pass and the completeness read bind them, in the request body rather than its URL
     And a statement declaring or assigning one of those names, by SET param_…, an alias or a WITH name, is refused as lwql_reserved_parameter_supplied
+    And a placeholder is found in the parsed statement, so aliases spelt like comment marks around it hide nothing
+    And a double-quoted alias or WITH name spelt with escapes, such as "lwql\x5fhidden_keys", is refused the same way
     And so is a request supplying one
+
+  @unit @integration
+  Scenario: A parameter name the request body cannot carry is refused at the door
+    When a caller supplies a parameter whose name holds anything but letters, digits and underscores
+    Then the request is refused as validation_error, saying which characters a name may hold
+    And nothing is sent to the database
+
+  @unit
+  Scenario: A large bound statement still runs
+    Given bound values travel in a multipart body, where ClickHouse holds each field to 128 KiB
+    When a statement binding values fits that field
+    Then its values are sent in the body, never in the URL
+    When a statement binding values is larger than that field as sent
+    Then it still runs, sent as before: the statement in the plain body and its values on the URL
 
   @unit @integration
   Scenario: A GROUP budget's per-member rows show only the reader's own
@@ -143,3 +165,4 @@ Feature: The gateway spend datasets are scoped to the viewer's own personal keys
     Then it is refused as lwql_view_shadowed, saying the name repeats a column the read's row filter checks, since it would stand in for that column in every subquery
     And a WITH expression named like any other word, such as a function a filter calls, is kept
     And so is one named like a column only another dataset's filter reads, or one on a read no filter narrows
+    And every filter and member window names each column its predicate reads, so none is missed

@@ -71,8 +71,8 @@ type Validation = { tables: string[] };
 
 const TOTALS = { tables: ["analytics.gateway_budget_totals"] };
 const MEMBERS_OUT =
-  "NOT (Scope = 'group' AND splitByChar(':', splitByChar('|', ScopeId)[1])[2] != " +
-  "{lwql_reader_user:String})";
+  "NOT (Scope = 'group' AND ({lwql_reader_user:String} = '' OR " +
+  "splitByChar(':', splitByChar('|', ScopeId)[1])[2] != {lwql_reader_user:String}))";
 
 /** The filters the run gets, asked for `projectIds` as `reader`; `"no one"` names none. */
 function filtersFor({

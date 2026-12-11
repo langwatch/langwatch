@@ -38,7 +38,10 @@ import {
   readableMemberWindows,
   scopeLangWatchQL,
 } from "../rules/langwatch-ql-query-scope.rules.ts";
-import { assertNoReservedNameClaimed } from "../rules/langwatch-ql-reserved-names.rules.ts";
+import {
+  assertNoReservedNameClaimed,
+  assertNoRunBoundNameDeclared,
+} from "../rules/langwatch-ql-reserved-names.rules.ts";
 import { DEFAULT_LWQL_RESULT_LIMITS } from "../rules/langwatch-ql-result-limits.rules.ts";
 import { resolveRunSources } from "../rules/langwatch-ql-run-params.rules.ts";
 import { getBucketTimeZone, withRunNotes } from "../rules/langwatch-ql-run-result.rules.ts";
@@ -218,6 +221,7 @@ export class LangWatchQLService {
       sql,
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
+    assertNoRunBoundNameDeclared(validation.parameters);
 
     // The granularity rules ride on every validate -- persisted saves AND
     // ad-hoc execution, since execute() calls validate() -- which is what
@@ -383,7 +387,11 @@ export class LangWatchQLService {
     });
   }
 
-  /** The same, over every project in the set — an API key's readable projects. */
+  /**
+   * The same, over every project in the set — an API key's readable projects. The run and its
+   * completeness read take their member windows from here, never the request's; the completeness
+   * read runs after the main query, never beside it, so a refused or failed query costs no second.
+   */
   async executeForProjects({
     projects,
     protections,
@@ -402,10 +410,9 @@ export class LangWatchQLService {
     LangWatchQLEvalGate &
     LangWatchQLMemberScope): Promise<LangWatchQLQueryResult> {
     const projectIds = projects.map((project) => project.id);
-    // Both the run and its completeness read take their windows from here, never the request's.
     const memberWindows =
       requestedWindows && readableMemberWindows({ projects, memberWindows: requestedWindows });
-    const boundSources = resolveRunSources(sources);
+    const { personalUsage } = this.deps;
     const route = await this.admittedRoute({ tenantIds: projectIds });
     const { database, capabilityDomain } = route;
     const validation = this.validate({
@@ -415,7 +422,7 @@ export class LangWatchQLService {
       sql,
       ...(parameters ? { parameters } : {}),
       ...(timeWindow ? { timeWindow } : {}),
-      lists: { sources: boundSources, projects: projectIds },
+      lists: { sources: resolveRunSources(sources), projects: projectIds },
       timeZone,
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
@@ -433,12 +440,7 @@ export class LangWatchQLService {
       tenantIds: projectIds,
       kind: "query",
     });
-    const usage = await this.deps.personalUsage.filtersFor({
-      database,
-      validation,
-      projectIds,
-      protections,
-    });
+    const usage = await personalUsage.filtersFor({ database, validation, projectIds, protections });
     const tenantCapability = lwqlCapability.tenantCapabilitySet({
       secrets: projects.map((project) => project.lwqlKey),
       domain: capabilityDomain,
@@ -461,7 +463,6 @@ export class LangWatchQLService {
       telemetry,
       personalUsage: usage,
     });
-    // After the main query, never beside it: a refused or failed query costs no second read.
     const completeness = await lwqlCompleteness.assess({
       executor,
       tenantCapability,

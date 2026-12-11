@@ -109,10 +109,28 @@ const HIDDEN_FROM_NO_ONE: GatewayHiddenPersonalUsage = {
 
 /** An API key acting for no user, holding no virtualKeys:viewOtherPersonal. */
 const UNOWNED_KEY_ID = "key-unowned";
+/** An API key acting for no user, holding virtualKeys:viewOtherPersonal at the organization. */
+const GRANTED_KEY_ID = "key-granted";
 
-/** The person a reader names, as the gateway reads it; null for no one. */
-function personOf(reader: GatewayBudgetReader): string | null {
-  return reader.kind === "member" || reader.kind === "apiKey" ? reader.userId : null;
+/** What the gateway leaves out for each API key acting for no user, by its grant. */
+const HIDDEN_FROM_KEY: Readonly<Record<string, GatewayHiddenPersonalUsage>> = {
+  [UNOWNED_KEY_ID]: HIDDEN_FROM_NO_ONE,
+  [GRANTED_KEY_ID]: { seesOthers: true, virtualKeyIds: [], budgetIds: [] },
+};
+
+/** The stub gateway's answer for `reader`: by its person, else its key, else no one's. */
+function hiddenFor(reader: GatewayBudgetReader): GatewayHiddenPersonalUsage {
+  const hidden = pickHidden(reader);
+  if (!hidden) throw new Error(`no answer for ${JSON.stringify(reader)}`);
+  return hidden;
+}
+
+/** The stub's entry for `reader`, absent when the stub holds none for it. */
+function pickHidden(reader: GatewayBudgetReader): GatewayHiddenPersonalUsage | undefined {
+  if (reader.kind === "member") return HIDDEN_FROM[reader.userId];
+  if (reader.kind !== "apiKey") return HIDDEN_FROM_NO_ONE;
+  if (reader.userId !== null) return HIDDEN_FROM[reader.userId];
+  return HIDDEN_FROM_KEY[reader.apiKeyId];
 }
 
 /** A read's row as text: its id, or `budget/key` for a ledger row. */
@@ -159,11 +177,7 @@ describe("given a project's gateway spend through a shared key and two members' 
       getHiddenPersonalUsage: async (input) => {
         asked.push(input);
         if (outage) throw outage;
-        const person = personOf(input.reader);
-        if (person === null) return HIDDEN_FROM_NO_ONE;
-        const hidden = HIDDEN_FROM[person];
-        if (!hidden) throw new Error(`no answer for ${person}`);
-        return hidden;
+        return hiddenFor(input.reader);
       },
     });
     const projects = createApiFixture<ProjectApi>({
@@ -235,10 +249,10 @@ describe("given a project's gateway spend through a shared key and two members' 
   }
 
   /**
-   * The protections the query door resolves for {@link UNOWNED_KEY_ID} at the project: the
-   * credential `keyCredentialFor` builds, through the real resolver over an authz granting all.
+   * The protections the query door resolves for `apiKeyId`, acting for no user, at the project:
+   * the credential `keyCredentialFor` builds, through the real resolver over an authz granting all.
    */
-  function unownedKeyProtections(): Promise<LangWatchQLProtections> {
+  function keyProtections({ apiKeyId }: { apiKeyId: string }): Promise<LangWatchQLProtections> {
     const projectId = harness.tenantA.tenantId;
     return WorkbenchProtectionsService.create({
       authz: authzGranting({ grants: () => true }).authz,
@@ -250,7 +264,7 @@ describe("given a project's gateway spend through a shared key and two members' 
       projectId,
       credential: {
         kind: "apiKey",
-        apiKeyId: UNOWNED_KEY_ID,
+        apiKeyId,
         userId: null,
         organizationId: "org-gateway",
         projectId,
@@ -367,8 +381,8 @@ describe("given a project's gateway spend through a shared key and two members' 
       const ledger = await readAs({ userId: "usr-carl", sql: READ.ledger });
       const buckets = await readAs({ userId: "usr-carl", sql: GROUP_BUCKETS.totals });
 
-      expect(ledger).not.toContain("bdg-group/vk-shared");
-      expect(buckets).not.toContain("grp-1:usr-erin");
+      expect(ledger).toEqual(["bdg-org/vk-shared"]);
+      expect(buckets).toEqual([]);
     });
 
     /** @scenario "A shared budget's total sums every key charged to it" */
@@ -480,10 +494,10 @@ describe("given a project's gateway spend through a shared key and two members' 
     });
   });
 
-  describe("when an API key acting for no user reads each dataset", () => {
+  describe("when an API key acting for no user, without virtualKeys:viewOtherPersonal, reads", () => {
     /** @scenario "A run with no person behind it reads only shared-key gateway spend" */
     it("reads only the shared key's requests, ledger rows and budget totals", async () => {
-      const protections = await unownedKeyProtections();
+      const protections = await keyProtections({ apiKeyId: UNOWNED_KEY_ID });
 
       expect(await readWith({ protections, sql: READ.requests })).toEqual(["req-shared"]);
       expect(await readWith({ protections, sql: READ.ledger })).toEqual(["bdg-org/vk-shared"]);
@@ -493,7 +507,7 @@ describe("given a project's gateway spend through a shared key and two members' 
 
     /** @scenario "A run with no person behind it reads only shared-key gateway spend" */
     it("asks the gateway as that key, acting for no one", async () => {
-      const protections = await unownedKeyProtections();
+      const protections = await keyProtections({ apiKeyId: UNOWNED_KEY_ID });
       asked = [];
 
       await readWith({ protections, sql: READ.requests });
@@ -502,6 +516,55 @@ describe("given a project's gateway spend through a shared key and two members' 
         {
           organizationId: "org-gateway",
           reader: { kind: "apiKey", apiKeyId: UNOWNED_KEY_ID, userId: null },
+        },
+      ]);
+    });
+  });
+
+  describe("when an API key acting for no user, holding virtualKeys:viewOtherPersonal, reads", () => {
+    /** @scenario "An API key acting for no user that holds virtualKeys:viewOtherPersonal reads all gateway spend" */
+    it("reads every request, ledger row, budget total and GROUP bucket", async () => {
+      const protections = await keyProtections({ apiKeyId: GRANTED_KEY_ID });
+
+      expect(await readWith({ protections, sql: READ.requests })).toEqual([
+        "req-ana",
+        "req-ben",
+        "req-shared",
+      ]);
+      expect(await readWith({ protections, sql: READ.ledger })).toEqual([
+        "bdg-ana/vk-ana",
+        "bdg-ben/vk-ben",
+        "bdg-group/vk-ana",
+        "bdg-group/vk-ben",
+        "bdg-group/vk-shared",
+        "bdg-org/vk-ana",
+        "bdg-org/vk-ben",
+        "bdg-org/vk-shared",
+      ]);
+      expect(await readWith({ protections, sql: READ.totals })).toEqual([
+        "bdg-ana",
+        "bdg-ben",
+        "bdg-group",
+        "bdg-org",
+      ]);
+      expect(await readWith({ protections, sql: GROUP_BUCKETS.totals })).toEqual([
+        "grp-1:usr-ana",
+        "grp-1:usr-ben|provider:openai",
+        "grp-1:usr-erin",
+      ]);
+    });
+
+    /** @scenario "An API key acting for no user that holds virtualKeys:viewOtherPersonal reads all gateway spend" */
+    it("asks the gateway as that key, acting for no one", async () => {
+      const protections = await keyProtections({ apiKeyId: GRANTED_KEY_ID });
+      asked = [];
+
+      await readWith({ protections, sql: READ.requests });
+
+      expect(asked).toEqual([
+        {
+          organizationId: "org-gateway",
+          reader: { kind: "apiKey", apiKeyId: GRANTED_KEY_ID, userId: null },
         },
       ]);
     });

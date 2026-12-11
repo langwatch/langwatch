@@ -6,6 +6,7 @@
  * @see specs/analytics/dashboard-widget-resilience.feature
  * @see specs/lwql/api.feature
  * @see specs/lwql/isolation.feature
+ * @see specs/lwql/gateway-personal-usage.feature
  */
 import { inspect } from "node:util";
 
@@ -13,7 +14,10 @@ import { ClickHouseLogLevel } from "@clickhouse/client";
 import { canonicalErrorFor } from "@langwatch/api/rest";
 import { describe, expect, it, vi } from "vitest";
 
-import { ClickHouseLangWatchQLExecutorRepository } from "../clickhouse.langwatch-ql-executor.repository.ts";
+import {
+  ClickHouseLangWatchQLExecutorRepository,
+  LWQL_MULTIPART_FIELD_BYTES,
+} from "../clickhouse.langwatch-ql-executor.repository.ts";
 
 const { queryMock, clientOptions } = vi.hoisted(() => ({
   queryMock: vi.fn(),
@@ -967,5 +971,49 @@ describe("given the server fails a statement with POSTGRESQL_CONNECTION_FAILURE"
         retryable: true,
       });
     });
+  });
+});
+
+describe("given a statement binding values", () => {
+  const BOUND = { keys: ["vk-1", "vk-2"] };
+  const read = (padding: string) =>
+    `SELECT has({keys:Array(String)}, '${padding}') AS hit FROM analytics.traces`;
+
+  /** @scenario "A large bound statement still runs" */
+  it("sends bound values in the body when the statement fits the field", async () => {
+    queryMock.mockReset();
+    queryMock.mockResolvedValueOnce({ json: async () => ({ data: [], meta: [] }) });
+
+    await executor.execute({
+      sql: read("x"),
+      parameters: BOUND,
+      projectIds: PROJECT_IDS,
+      tenantCapability: TENANT_A_CAPABILITY,
+    });
+
+    expect(queryMock.mock.lastCall?.[0]).toMatchObject({
+      query_params: BOUND,
+      use_multipart_params: true,
+    });
+  });
+
+  /** @scenario "A large bound statement still runs" */
+  it("falls back to URL parameters for a bound statement larger than the field, and still runs", async () => {
+    queryMock.mockReset();
+    queryMock.mockResolvedValueOnce({ json: async () => ({ data: [{ hit: 0 }], meta: [] }) });
+
+    const result = await executor.execute({
+      sql: read("x".repeat(LWQL_MULTIPART_FIELD_BYTES)),
+      parameters: BOUND,
+      projectIds: PROJECT_IDS,
+      tenantCapability: TENANT_A_CAPABILITY,
+    });
+
+    expect(queryMock).toHaveBeenCalledTimes(1);
+    expect(queryMock.mock.lastCall?.[0]).toMatchObject({
+      query_params: BOUND,
+      use_multipart_params: false,
+    });
+    expect(result.rows).toEqual([{ hit: 0 }]);
   });
 });

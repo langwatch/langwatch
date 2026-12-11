@@ -72,14 +72,17 @@ const BUDGETS: Exclusion = {
     columns: ["BudgetId"],
   },
 };
-/** An allow-list: a member no list names, one holding no key among them, is still left out. */
+const READER = `{${LWQL_READER_USER_PARAMETER}:String}`;
+
+/**
+ * An allow-list: a member no list names, one holding no key among them, is still left out. A run
+ * with no reader ('') keeps no bucket, even one whose ScopeId parses to an empty member.
+ */
 const OTHER_MEMBERS: Exclusion = {
   appliesTo: ({ hidesOtherMembers }) => hidesOtherMembers,
   bind: ({ readerUserId }) => ({ [LWQL_READER_USER_PARAMETER]: readerUserId }),
   narrowing: {
-    sql:
-      `NOT (Scope = '${GROUP_SCOPE}' AND ` +
-      `${GROUP_MEMBER} != {${LWQL_READER_USER_PARAMETER}:String})`,
+    sql: `NOT (Scope = '${GROUP_SCOPE}' AND (${READER} = '' OR ${GROUP_MEMBER} != ${READER}))`,
     columns: ["Scope", "ScopeId"],
   },
 };

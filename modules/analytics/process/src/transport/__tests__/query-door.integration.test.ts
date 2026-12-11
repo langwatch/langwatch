@@ -2,9 +2,11 @@
  * What the `/api/v1/query` door decides before the database is reached: the real service behind
  * the mounted door, over an executor that records what it is asked to run.
  * @see specs/lwql/api.feature
+ * @see specs/lwql/gateway-personal-usage.feature
  * @vitest-environment node
  */
 import {
+  LWQL_PARAMETER_NAME_REFUSAL,
   lwqlResultSchema,
   type LangWatchQLKeyReach,
   type LangWatchQLProtections,
@@ -206,6 +208,23 @@ describe("given the query door over the real service", () => {
       expect(executor.requests.map((request) => request.parameters)).toEqual([
         { traceId: "trace-1", minMs: 5 },
       ]);
+    });
+  });
+
+  describe("when a parameter name holds a character a placeholder name cannot", () => {
+    /** @scenario "A parameter name the request body cannot carry is refused at the door" */
+    it("refuses the request at 422 with the rule, and never reaches the database", async () => {
+      const { executor, run } = mountDoor();
+
+      const { status, body } = await run({
+        sql: `SELECT TraceId FROM ${DATABASE}.traces LIMIT 5`,
+        parameters: { "trace-id": "trace-1" },
+      });
+
+      expect(status).toBe(422);
+      expect(refusalOf(body).code).toBe("validation_error");
+      expect(JSON.stringify(body)).toContain(LWQL_PARAMETER_NAME_REFUSAL);
+      expect(executor.requests).toEqual([]);
     });
   });
 
