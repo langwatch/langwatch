@@ -223,4 +223,52 @@ describe("billing usage from the moment its price line was added", () => {
       expect(report.sent(INSTANT_EVAL_USD_EVENT_NAME)).toEqual([3]);
     });
   });
+
+  describe("given a connected account whose PII redaction line was added on the 12th", () => {
+    /** @scenario "A connected contract's PII usage counts the whole month, whatever day its line was added" */
+    it("bills the PII redaction spend of the 5th and the 20th", async () => {
+      const report = billing({
+        organization: lookup({ contract: "connected" }),
+        ledger: SPEND_ON_THE_5TH_AND_20TH,
+        lines: { GROWTH_PII_REDACTION_USD: lineSince(ON_THE_12TH_MS) },
+      });
+
+      await report.report();
+
+      expect(report.readsOf(PII_REDACTION_REQUEST_TYPE)[0]?.fromMs).toBe(MONTH_START_MS);
+      expect(report.sent(PII_REDACTION_USD_EVENT_NAME)).toEqual([3]);
+    });
+
+    describe("when an organization admin accepted the price on the 10th", () => {
+      /** @scenario "A connected contract's PII usage still starts at the acceptance" */
+      it("bills only the PII redaction spend since the acceptance", async () => {
+        const report = billing({
+          organization: lookup({ contract: "connected" }),
+          ledger: SPEND_ON_THE_5TH_AND_20TH,
+          lines: { GROWTH_PII_REDACTION_USD: lineSince(ON_THE_12TH_MS) },
+          piiAcceptedAtMs: ON_THE_10TH_MS,
+        });
+
+        await report.report();
+
+        expect(report.readsOf(PII_REDACTION_REQUEST_TYPE)[0]?.fromMs).toBe(ON_THE_10TH_MS);
+        expect(report.sent(PII_REDACTION_USD_EVENT_NAME)).toEqual([2]);
+      });
+    });
+  });
+
+  describe("given a connected account with no PII redaction line", () => {
+    /** @scenario "A connected contract without the PII redaction line is not billed for it" */
+    it("holds its PII redaction spend and sends nothing", async () => {
+      const report = billing({
+        organization: lookup({ contract: "connected" }),
+        ledger: SPEND_ON_THE_5TH_AND_20TH,
+        lines: {},
+      });
+
+      await report.report();
+
+      expect(report.sent(PII_REDACTION_USD_EVENT_NAME)).toEqual([]);
+    });
+  });
 });

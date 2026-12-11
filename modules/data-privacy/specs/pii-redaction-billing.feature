@@ -168,7 +168,8 @@ Feature: A PII redaction model call is priced per character, written to the spen
     ADR-201 decision 15. Spend recorded before an organization admin accepted the price (by a
     release that routed Strict organizations to the model without asking) is never billed: the
     month starts at the latest of its first day, the growth seat's start, the price line's creation
-    (ADR-174 decision 26) and the acceptance, and counts nothing without one. A month the acceptance
+    (ADR-174 decision 26, never for a connected contract) and the acceptance, and counts nothing
+    without one. A month the acceptance
     narrows never reports below what it already sent, so no PII redaction delta goes negative.
 
     @unit

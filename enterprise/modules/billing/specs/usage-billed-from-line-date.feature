@@ -7,7 +7,8 @@ Feature: Instant Evals and PII redaction usage is billed only from the moment it
   The report already reads the customer's subscriptions to check the line (ADR-174 decision
   18, ADR-201 decision 10). It now also reads when that line was created, and each usage
   meter's month starts at the latest of the month's start, the growth-seat subscription's
-  start (ADR-174 decision 23) and the line's creation. ADR-174 decision 26.
+  start (ADR-174 decision 23) and the line's creation. ADR-174 decision 26. A connected
+  contract keeps the whole month: its line is checked, never its date (revised 2026-12-09).
 
   Rule: A usage meter's month starts no earlier than its price line
 
@@ -95,6 +96,28 @@ Feature: Instant Evals and PII redaction usage is billed only from the moment it
       Given a connected account, whose hosted usage is not checked for a line
       When the month is reported
       Then the Instant Evals spend is read from the month's start
+
+    @unit
+    Scenario: A connected contract's PII usage counts the whole month, whatever day its line was added
+      Given a connected account whose PII redaction line was added on the 12th
+      And PII redaction spend on the 5th and the 20th
+      When the month is reported
+      Then the PII redaction spend is read from the month's start
+      And the meter event carries both days' spend
+      # A connected contract is checked for the PII redaction line, never narrowed by its date.
+
+    @unit
+    Scenario: A connected contract's PII usage still starts at the acceptance
+      Given a connected account whose PII redaction line was added on the 12th
+      And an organization admin who accepted the price on the 10th
+      When the month is reported
+      Then the PII redaction spend is read from the 10th
+
+    @unit
+    Scenario: A connected contract without the PII redaction line is not billed for it
+      Given a connected account with PII redaction spend and no line on the PII redaction price
+      When the month is reported
+      Then no PII redaction meter event is sent
 
     @unit
     Scenario: The line's creation and the subscription's end are read off Stripe
