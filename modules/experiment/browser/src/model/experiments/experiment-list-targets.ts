@@ -100,7 +100,13 @@ export function targetResultsOf(run: ExperimentRunWithItems): TargetResult[] {
 }
 
 /** A target's value for the metric: pass rate in percent, or the average score. */
-export function targetValue(target: TargetResult, metric: ListMetric): number | undefined {
+export function targetValue({
+  target,
+  metric,
+}: {
+  target: TargetResult;
+  metric: ListMetric;
+}): number | undefined {
   const tally = target.evaluators[metric.evaluatorId];
   if (!tally) return undefined;
   if (metric.kind === "passRate") {
@@ -114,7 +120,13 @@ export function targetValue(target: TargetResult, metric: ListMetric): number | 
 export const MIN_DECIDED_ITEMS_TO_CALL = 10;
 
 /** Items a target passed or failed on this metric. */
-export function decidedItems(target: TargetResult, metric: ListMetric): number {
+export function decidedItems({
+  target,
+  metric,
+}: {
+  target: TargetResult;
+  metric: ListMetric;
+}): number {
   const tally = target.evaluators[metric.evaluatorId];
   return tally ? tally.passed + tally.failed : 0;
 }
@@ -129,8 +141,8 @@ export const hasTooFewItems = ({
   b: TargetResult;
   metric: ListMetric;
 }): boolean =>
-  decidedItems(a, metric) < MIN_DECIDED_ITEMS_TO_CALL ||
-  decidedItems(b, metric) < MIN_DECIDED_ITEMS_TO_CALL;
+  decidedItems({ target: a, metric }) < MIN_DECIDED_ITEMS_TO_CALL ||
+  decidedItems({ target: b, metric }) < MIN_DECIDED_ITEMS_TO_CALL;
 
 /**
  * Two pass rates are tied when either side has too few decided items, or the gap sits inside the
@@ -147,11 +159,11 @@ export function isTied({
   metric: ListMetric;
 }): boolean {
   if (hasTooFewItems({ a, b, metric })) return true;
-  const pa = (targetValue(a, metric) ?? 0) / 100;
-  const pb = (targetValue(b, metric) ?? 0) / 100;
+  const pa = (targetValue({ target: a, metric }) ?? 0) / 100;
+  const pb = (targetValue({ target: b, metric }) ?? 0) / 100;
   const standardError = Math.sqrt(
-    (pa * (1 - pa)) / Math.max(decidedItems(a, metric), 1) +
-      (pb * (1 - pb)) / Math.max(decidedItems(b, metric), 1),
+    (pa * (1 - pa)) / Math.max(decidedItems({ target: a, metric }), 1) +
+      (pb * (1 - pb)) / Math.max(decidedItems({ target: b, metric }), 1),
   );
   // Identical rates are tied, also at 0% and 100% where the standard error is zero. Differing
   // rates with a zero error over enough items (100% against 0%) are a real gap.
@@ -174,7 +186,7 @@ export function rankTargets({
 }): RankedTarget[] {
   const scored = targets
     .flatMap((target) => {
-      const value = targetValue(target, metric);
+      const value = targetValue({ target, metric });
       return value === undefined ? [] : [{ target, value }];
     })
     .toSorted((a, b) => b.value - a.value);
@@ -205,7 +217,8 @@ function rankOf({
   const leader = scored[0];
   if (leader && entry === leader) return 1;
   // A thin target is never crowned beside a leader that has enough items to stand on.
-  const thin = (target: TargetResult) => decidedItems(target, metric) < MIN_DECIDED_ITEMS_TO_CALL;
+  const thin = (target: TargetResult) =>
+    decidedItems({ target, metric }) < MIN_DECIDED_ITEMS_TO_CALL;
   const crownable = leader && (!thin(entry.target) || thin(leader.target));
   if (leader && crownable && isTied({ a: entry.target, b: leader.target, metric })) return 1;
   if (previous && previous.value === entry.value) return previous.rank;

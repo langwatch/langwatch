@@ -54,21 +54,37 @@ export function experimentTypeLabel(experiment: ExperimentListRow): string {
     : EXPERIMENT_TYPE_LABELS[experiment.type];
 }
 
-export const workbenchPathOf = (projectSlug: string, experiment: ExperimentListRow) =>
-  `/${projectSlug}/experiments/workbench/${experiment.slug}`;
+export const workbenchPathOf = ({
+  projectSlug,
+  experiment,
+}: {
+  projectSlug: string;
+  experiment: ExperimentListRow;
+}) => `/${projectSlug}/experiments/workbench/${experiment.slug}`;
 
-export const resultsPathOf = (projectSlug: string, experiment: ExperimentListRow) =>
-  `/${projectSlug}/experiments/${experiment.slug}`;
+export const resultsPathOf = ({
+  projectSlug,
+  experiment,
+}: {
+  projectSlug: string;
+  experiment: ExperimentListRow;
+}) => `/${projectSlug}/experiments/${experiment.slug}`;
 
 /** Workbench-backed experiments (current and legacy wizard) open in the workbench. */
 export const opensInWorkbench = (experiment: ExperimentListRow) =>
   experiment.type === "EVALUATIONS_V3" || !!experiment.workbenchState;
 
 /** Where the experiment's name leads: the workbench or the results page. */
-export const experimentPathOf = (projectSlug: string, experiment: ExperimentListRow) =>
+export const experimentPathOf = ({
+  projectSlug,
+  experiment,
+}: {
+  projectSlug: string;
+  experiment: ExperimentListRow;
+}) =>
   opensInWorkbench(experiment)
-    ? workbenchPathOf(projectSlug, experiment)
-    : resultsPathOf(projectSlug, experiment);
+    ? workbenchPathOf({ projectSlug, experiment })
+    : resultsPathOf({ projectSlug, experiment });
 
 /** The SDK's experiments have no workbench to edit in. */
 export const isEditable = (experiment: ExperimentListRow) =>
@@ -94,7 +110,7 @@ export function datasetNameOf({
   if (row.dataset?.name) return row.dataset.name;
   const datasets = workbench?.datasets ?? [];
   const active = datasets.find((dataset) => dataset.id === workbench?.activeDatasetId);
-  return (active ?? datasets[0])?.name || undefined;
+  return active?.name || undefined;
 }
 
 export type RunStatus = "completed" | "stopped" | "running" | "none";

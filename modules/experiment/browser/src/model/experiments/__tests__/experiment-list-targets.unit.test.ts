@@ -74,7 +74,7 @@ describe("given a run's items", () => {
   );
 
   it("summarises each target on its own rows", () => {
-    expect(results.map((r) => [r.label, r.items, targetValue(r, metric)])).toEqual([
+    expect(results.map((r) => [r.label, r.items, targetValue({ target: r, metric })])).toEqual([
       ["gpt-5", 100, 90],
       ["claude-x", 100, 70],
     ]);
@@ -110,7 +110,7 @@ describe("given a run's items", () => {
       dataset: run.dataset.map((row) => ({ ...row, targetId: null })),
       evaluations: run.evaluations.map((e) => ({ ...e, targetId: null })),
     });
-    expect([target?.items, target && targetValue(target, metric)]).toEqual([4, 50]);
+    expect([target?.items, target && targetValue({ target, metric })]).toEqual([4, 50]);
   });
 });
 

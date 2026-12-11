@@ -66,7 +66,7 @@ export function ExperimentResultCell({
             flexShrink={0}
             fontVariantNumeric="tabular-nums"
           >
-            {formatMetricValue(metric, value)}
+            {formatMetricValue({ metric, value })}
           </Text>
           <Text textStyle="caption" color="fg.muted" lineClamp={1}>
             {metricNoun(metric)}

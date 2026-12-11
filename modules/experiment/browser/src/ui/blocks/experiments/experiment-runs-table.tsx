@@ -64,7 +64,7 @@ export function ExperimentRunsTable({
         </Table.Header>
         <Table.Body>
           {shown.map(({ run, index }) => {
-            const value = pooledValue(run, metric);
+            const value = pooledValue({ run, metric });
             const change = changeOfRun({ runs, index, metric });
             const status = runStatusOf({
               runsSummary: { count: 1, latestRun: { timestamps: run.timestamps } },
@@ -87,7 +87,7 @@ export function ExperimentRunsTable({
                   {value === undefined ? (
                     <EmptyValue label="No value" />
                   ) : (
-                    formatMetricValue(metric, value)
+                    formatMetricValue({ metric, value })
                   )}
                 </Table.Cell>
                 <Table.Cell>

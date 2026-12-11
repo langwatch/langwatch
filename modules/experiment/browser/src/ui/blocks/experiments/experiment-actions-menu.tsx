@@ -40,7 +40,7 @@ export const ExperimentActionsMenu = ({
           value="edit"
           onClick={(e) => {
             e.stopPropagation();
-            onOpen(workbenchPathOf(projectSlug, experiment));
+            onOpen(workbenchPathOf({ projectSlug, experiment }));
           }}
         >
           <LuPencil size={16} />
@@ -51,7 +51,7 @@ export const ExperimentActionsMenu = ({
         value="view-results"
         onClick={(e) => {
           e.stopPropagation();
-          onOpen(resultsPathOf(projectSlug, experiment));
+          onOpen(resultsPathOf({ projectSlug, experiment }));
         }}
       >
         <LuEye size={16} />

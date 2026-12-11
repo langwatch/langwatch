@@ -84,17 +84,15 @@ export function useExperimentRunItems({
   projectId,
   experimentId,
   runId,
-  enabled,
 }: {
   projectId: string;
   experimentId: string;
   runId: string | undefined;
-  enabled: boolean;
 }) {
   return experimentApi.experiments.getExperimentBatchEvaluationRun.useQuery(
     { projectId, experimentId, runId: runId ?? "" },
     {
-      enabled: enabled && !!runId,
+      enabled: !!runId,
       refetchOnWindowFocus: false,
       staleTime: RUNS_CACHE_MS,
       gcTime: RUNS_CACHE_MS,
@@ -157,4 +155,28 @@ export function useRefetchWhenStale({
     const { open: isOpen, refetch: now, requeue: later } = latest.current;
     void (isOpen ? now() : later());
   }, [active, stamp]);
+}
+
+/**
+ * While a row reads Running, asks for its runs again each minute (through the slots for a closed
+ * row), so a run that is still going keeps its status and one that finished shows it.
+ */
+export function useRefreshWhileRunning({
+  running,
+  minute,
+  requeue,
+}: {
+  running: boolean;
+  /** Changes once a minute. */
+  minute: number;
+  requeue: () => unknown;
+}) {
+  const seen = useRef(minute);
+  const latest = useRef(requeue);
+  latest.current = requeue;
+  useEffect(() => {
+    if (seen.current === minute) return;
+    seen.current = minute;
+    if (running) void latest.current();
+  }, [running, minute]);
 }

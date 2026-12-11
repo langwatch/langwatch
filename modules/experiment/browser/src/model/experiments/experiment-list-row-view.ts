@@ -115,7 +115,14 @@ export function rowViewOf({
   const latest = known.at(-1);
   const workbench = opensInWorkbench(experiment);
   const targetCount = targetCountOfRun({ run: latest });
-  const status = runStatusOf({ runsSummary, nowMs });
+  // Fresh runs are never older than the list, so their timestamps tell a live run from a
+  // cut-off one.
+  const status = runStatusOf({
+    runsSummary: latest
+      ? { ...runsSummary, latestRun: { timestamps: latest.timestamps } }
+      : runsSummary,
+    nowMs,
+  });
   return {
     runs,
     fresh,

@@ -202,4 +202,30 @@ describe("given a list row", () => {
       expect(result.progress).toEqual({ done: 1024, total: 1600 });
     });
   });
+  describe("when the list was read long ago and the runs came later", () => {
+    const stale = row({
+      runsSummary: {
+        count: 3,
+        primaryMetric: { name: "correct", averageScore: 0.8, averagePassed: 0.8 },
+        latestRun: { timestamps: { createdAt: 3000, updatedAt: 3000 } },
+      },
+    });
+    const live = (updatedAt: number): ExperimentRun => ({
+      ...runs[2]!,
+      timestamps: { createdAt: 3000, updatedAt },
+    });
+
+    it("reads Running from the run's own newer touch, not the list's old one", () => {
+      const result = view({ experiment: stale, runs: [runs[0]!, runs[1]!, live(NOW - 10)] });
+      expect(result.status).toBe("running");
+    });
+
+    it("reads Stopped when neither the list nor the run was touched for five minutes", () => {
+      const result = view({
+        experiment: stale,
+        runs: [runs[0]!, runs[1]!, live(NOW - 6 * 60_000)],
+      });
+      expect(result.status).toBe("stopped");
+    });
+  });
 });

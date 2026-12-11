@@ -35,18 +35,20 @@ import { CreateExperimentButton } from "../../../ui/elements/experiments/create-
 import { PAGE_SIZE_OPTIONS, useNavigationFooter } from "../../../ui/elements/navigation-footer.tsx";
 import { FullWidthListPageContent } from "../../../ui/elements/ui/layouts/full-width-list-page-content.tsx";
 import { ExperimentListToolbar } from "../../blocks/experiments/experiment-list-toolbar.tsx";
-import { ExperimentListRowSection, LIST_COLUMN_COUNT } from "./experiment-list-row.tsx";
+import { ExperimentListRowSection } from "./experiment-list-row.tsx";
 import {
   ExperimentListBody,
   ExperimentListHeader,
   FilteredPagination,
 } from "./experiment-list-table.tsx";
+import { LIST_COLUMN_COUNT } from "./experiment-row-details.tsx";
 
 type ExperimentsListQuery = {
   data?: { experiments: ExperimentListRow[]; totalHits?: number };
   isFetched?: boolean;
   isLoading: boolean;
   isFetching: boolean;
+  isPlaceholderData?: boolean;
   isError?: boolean;
   refetch: () => unknown;
 };
@@ -202,7 +204,8 @@ export function ExperimentsPage() {
               <ListTable width="full" loading={pageState === "loading"}>
                 <ExperimentListHeader />
                 <Table.Body>
-                  {experiments.isFetching ? (
+                  {experiments.isLoading ||
+                  (experiments.isFetching && experiments.isPlaceholderData) ? (
                     <ListTable.LoadingRows rows={5} columns={LIST_COLUMN_COUNT} />
                   ) : (
                     <ExperimentListBody
@@ -242,6 +245,12 @@ export function ExperimentsPage() {
                   )}
                 </Table.Body>
               </ListTable>
+              {narrowed && (experiments.data?.totalHits ?? 0) > (loaded?.length ?? 0) && (
+                <Text textStyle="bodySm" color="fg.muted">
+                  Showing the first {(loaded?.length ?? 0).toLocaleString("en-US")} of{" "}
+                  {experiments.data?.totalHits?.toLocaleString("en-US")} experiments.
+                </Text>
+              )}
               {narrowed ? (
                 <FilteredPagination
                   controls={controls}

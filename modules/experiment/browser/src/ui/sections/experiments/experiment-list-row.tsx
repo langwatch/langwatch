@@ -10,8 +10,10 @@ import type { RunSlotQueue } from "../../../behavior/experiments/run-slot-queue.
 import {
   useExperimentListRuns,
   useRefetchWhenStale,
+  useRefreshWhileRunning,
   useWorkbenchDatasets,
 } from "../../../behavior/experiments/use-experiment-list-runs.ts";
+import { useMinuteClock } from "../../../behavior/experiments/use-minute-clock.ts";
 import { usePrimaryMetricChoice } from "../../../behavior/experiments/use-primary-metric-choice.ts";
 import { experimentContextChip } from "../../../behavior/langy/langy-context-chips.ts";
 import {
@@ -42,14 +44,11 @@ import {
   PrimaryMetricLabel,
 } from "../../blocks/experiments/primary-metric-control.tsx";
 import { LangyContextTarget } from "../langy/langy-context-target.tsx";
-import { ExperimentRowDetails, LIST_COLUMN_COUNT } from "./experiment-row-details.tsx";
-
-export { LIST_COLUMN_COUNT };
+import { ExperimentRowDetails } from "./experiment-row-details.tsx";
 
 /** Even, compact rows: a little tighter than the list table's default. */
 const CELL = { paddingY: 3 } as const;
 
-const MINUTE_MS = 60_000;
 const NO_RUNS: ExperimentRun[] = [];
 
 /** The metric control once the runs name the choices; until then the list's own metric in words. */
@@ -131,7 +130,7 @@ export function ExperimentListRowSection({
   const { chosenKey, choose } = usePrimaryMetricChoice({ projectId, experimentId: experiment.id });
   const fetchedRuns = runsQuery.data?.runs;
   const waiting = hasRuns && !fetchedRuns && !runsQuery.isError;
-  const minute = Math.floor(nowInstant().epochMilliseconds / MINUTE_MS);
+  const minute = useMinuteClock();
   const view = useMemo(
     () =>
       rowViewOf({
@@ -139,10 +138,15 @@ export function ExperimentListRowSection({
         runs: fetchedRuns ?? NO_RUNS,
         chosenKey,
         loading: runsQuery.isFetching || waiting,
-        nowMs: minute * MINUTE_MS,
+        nowMs: minute,
       }),
     [experiment, fetchedRuns, chosenKey, runsQuery.isFetching, waiting, minute],
   );
+  useRefreshWhileRunning({
+    running: view.status === "running",
+    minute,
+    requeue: runsQuery.requeue,
+  });
   useRefetchWhenStale({
     active: hasRuns && !!fetchedRuns && !view.fresh,
     stamp: listStampOf(runsSummary),
@@ -190,7 +194,7 @@ export function ExperimentListRowSection({
           <Table.Cell width="25%" {...CELL}>
             <ExperimentNameCell
               name={displayName}
-              href={experimentPathOf(projectSlug, experiment)}
+              href={experimentPathOf({ projectSlug, experiment })}
               kind={experimentTypeLabel(experiment)}
               datasetName={datasetName}
               datasetHref={
@@ -247,6 +251,7 @@ export function ExperimentListRowSection({
           hasRuns={hasRuns}
           runsQuery={runsQuery}
           runs={view.runs}
+          fresh={view.fresh}
           metric={view.metric}
           onClose={close}
         />

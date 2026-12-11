@@ -887,6 +887,39 @@ describe("given the list is loading", () => {
   });
 });
 
+describe("given the list refetches in the background", () => {
+  /** @scenario A background refetch keeps the rows */
+  it("keeps the rows instead of swapping them for placeholders", () => {
+    server.list = { ...server.list, isFetching: true, isLoading: false };
+    const { container } = renderWithDesignSystem(<ExperimentsPage />);
+    expect(screen.getByTestId("experiment-row-e1")).toBeTruthy();
+    expect(container.querySelectorAll("[data-loading-row]").length).toBe(0);
+  });
+});
+
+describe("given an opened row whose cached runs the list has moved past", () => {
+  /** @scenario An open panel waits for fresh runs before asking for items */
+  it("asks for no items until the runs match the list", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    server.list.data = {
+      experiments: [
+        listRow({
+          runsSummary: {
+            count: 4,
+            primaryMetric: { name: "correct", averageScore: 0.95, averagePassed: 0.95 },
+            latestRun: { timestamps: LATEST },
+          },
+        }),
+      ],
+      totalHits: 1,
+    };
+    renderWithDesignSystem(<ExperimentsPage />);
+    await user.click(screen.getByTestId("experiment-row-e1"));
+    expect(server.itemCalls.length).toBeGreaterThan(0);
+    expect(server.itemCalls.every((call) => !call.enabled)).toBe(true);
+  });
+});
+
 describe("given a run that started on 25 September", () => {
   /** @scenario A row shows its last run's day in short form */
   it("reads the short day", () => {

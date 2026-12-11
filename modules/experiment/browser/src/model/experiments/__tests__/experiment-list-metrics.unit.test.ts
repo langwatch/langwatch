@@ -151,13 +151,16 @@ describe("given a run's pooled values", () => {
 
   it("reads a pass rate in percent to one decimal", () => {
     expect(
-      pooledValue(run({ id: "a", createdAt: 1, evaluations: { c: correct(0.8234) } }), metrics[0]!),
+      pooledValue({
+        run: run({ id: "a", createdAt: 1, evaluations: { c: correct(0.8234) } }),
+        metric: metrics[0]!,
+      }),
     ).toBe(82.3);
   });
 
   it("has no value for an evaluator the run did not report", () => {
     expect(
-      pooledValue(run({ id: "a", createdAt: 1, evaluations: {} }), metrics[0]!),
+      pooledValue({ run: run({ id: "a", createdAt: 1, evaluations: {} }), metric: metrics[0]! }),
     ).toBeUndefined();
   });
 
@@ -165,8 +168,8 @@ describe("given a run's pooled values", () => {
     const scored = metricsOfRuns([run({ id: "a", createdAt: 1, evaluations: { q: quality(1) } })]);
     const at = (score: number | null) =>
       run({ id: "a", createdAt: 1, evaluations: { q: { name: "quality", averageScore: score } } });
-    expect(pooledValue(at(0), scored[0]!)).toBe(0);
-    expect(pooledValue(at(null), scored[0]!)).toBeUndefined();
+    expect(pooledValue({ run: at(0), metric: scored[0]! })).toBe(0);
+    expect(pooledValue({ run: at(null), metric: scored[0]! })).toBeUndefined();
   });
 
   it("adds dataset and evaluation cost, and none when neither is reported", () => {
@@ -302,8 +305,8 @@ describe("given the runs of one experiment", () => {
   });
 
   it("formats a pass rate with a percent sign and a score with its own precision", () => {
-    expect(formatMetricValue(pass, 90)).toBe("90.0%");
-    expect(formatMetricValue(metrics[1]!, 0.91423)).toBe("0.914");
+    expect(formatMetricValue({ metric: pass, value: 90 })).toBe("90.0%");
+    expect(formatMetricValue({ metric: metrics[1]!, value: 0.91423 })).toBe("0.914");
   });
 });
 

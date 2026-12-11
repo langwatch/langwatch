@@ -66,6 +66,7 @@ export function ExperimentRowDetails({
   hasRuns,
   runsQuery,
   runs,
+  fresh,
   metric,
   onClose,
 }: {
@@ -77,14 +78,15 @@ export function ExperimentRowDetails({
   runsQuery: RunsQueryState;
   /** Oldest first. */
   runs: ExperimentRun[];
+  /** The runs are the ones the list describes; items are asked for only then. */
+  fresh: boolean;
   metric: ListMetric | undefined;
   onClose: () => void;
 }) {
   const items = useExperimentRunItems({
     projectId,
     experimentId,
-    runId: runs.at(-1)?.runId,
-    enabled: true,
+    runId: fresh && metric ? runs.at(-1)?.runId : undefined,
   });
   const run = items.data;
   const targets = useMemo(() => (run ? targetResultsOf(run) : NO_TARGETS), [run]);
@@ -112,7 +114,7 @@ export function ExperimentRowDetails({
             No runs yet.
           </Text>
         )}
-        {(runsQuery.isLoading || items.isLoading) && (
+        {(runsQuery.isLoading || items.isLoading || (hasRuns && !fresh && !!runsQuery.data)) && (
           <SkeletonRows rows={2} label="Loading targets" />
         )}
         {runsQuery.isError && (

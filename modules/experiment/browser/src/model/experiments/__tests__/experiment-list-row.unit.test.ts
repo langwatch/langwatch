@@ -45,13 +45,15 @@ const row = (overrides: Partial<ExperimentListRow> = {}): ExperimentListRow => (
 describe("given an experiment row", () => {
   describe("when its name is linked", () => {
     it("leads an SDK experiment to the results page", () => {
-      expect(experimentPathOf("proj", row())).toBe("/proj/experiments/my-exp");
+      expect(experimentPathOf({ projectSlug: "proj", experiment: row() })).toBe(
+        "/proj/experiments/my-exp",
+      );
     });
 
     it("leads a workbench experiment to the workbench", () => {
-      expect(experimentPathOf("proj", row({ type: "EVALUATIONS_V3" }))).toBe(
-        "/proj/experiments/workbench/my-exp",
-      );
+      expect(
+        experimentPathOf({ projectSlug: "proj", experiment: row({ type: "EVALUATIONS_V3" }) }),
+      ).toBe("/proj/experiments/workbench/my-exp");
     });
   });
 
@@ -77,6 +79,13 @@ describe("given an experiment row", () => {
     it("prefers the list's dataset over the workbench setup", () => {
       const listed = row({ dataset: { id: "ds_1", name: "tickets" } });
       expect(datasetNameOf({ row: listed, workbench })).toBe("tickets");
+    });
+
+    it("names no dataset when the active one is not among the setup's", () => {
+      const other = { activeDatasetId: "gone", datasets: workbench.datasets };
+      expect(
+        datasetNameOf({ row: row({ type: "EVALUATIONS_V3" }), workbench: other }),
+      ).toBeUndefined();
     });
 
     it("says nothing for an SDK run that recorded none", () => {

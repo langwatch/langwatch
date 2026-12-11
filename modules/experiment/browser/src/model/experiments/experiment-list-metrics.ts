@@ -187,7 +187,13 @@ export function runsAreFresh({
 }
 
 /** Pass rate in percent (one decimal), or the average score; undefined without a value. */
-export function pooledValue(run: ExperimentRun, metric: ListMetric): number | undefined {
+export function pooledValue({
+  run,
+  metric,
+}: {
+  run: ExperimentRun;
+  metric: ListMetric;
+}): number | undefined {
   const evaluation = run.summary.evaluations[metric.evaluatorId];
   if (!evaluation) return undefined;
   if (metric.kind === "passRate") {
@@ -226,7 +232,7 @@ export function formatScore(value: number): string {
   return value.toFixed(3);
 }
 
-export const formatMetricValue = (metric: ListMetric, value: number) =>
+export const formatMetricValue = ({ metric, value }: { metric: ListMetric; value: number }) =>
   metric.kind === "passRate" ? `${value.toFixed(1)}%` : formatScore(value);
 
 export type ChangeInWords = {
@@ -315,13 +321,13 @@ export function changeOfRun({
   index: number;
   metric: ListMetric;
 }): ResultSummary["change"] {
-  const value = pooledValue(runs[index]!, metric);
+  const value = pooledValue({ run: runs[index]!, metric });
   const beforeIndex = runs.findLastIndex(
-    (run, at) => at < index && pooledValue(run, metric) !== undefined,
+    (run, at) => at < index && pooledValue({ run, metric }) !== undefined,
   );
   if (value === undefined || beforeIndex < 0) return undefined;
   return {
-    delta: value - pooledValue(runs[beforeIndex]!, metric)!,
+    delta: value - pooledValue({ run: runs[beforeIndex]!, metric })!,
     againstRunNumber: beforeIndex + 1,
   };
 }
@@ -334,10 +340,10 @@ export function summariseResult({
   runs: ExperimentRun[];
   metric: ListMetric;
 }): ResultSummary | undefined {
-  const scoredIndex = runs.findLastIndex((run) => pooledValue(run, metric) !== undefined);
+  const scoredIndex = runs.findLastIndex((run) => pooledValue({ run, metric }) !== undefined);
   if (scoredIndex < 0) return undefined;
   return {
-    value: pooledValue(runs[scoredIndex]!, metric)!,
+    value: pooledValue({ run: runs[scoredIndex]!, metric })!,
     runNumber: scoredIndex + 1,
     newerRunNumber: scoredIndex < runs.length - 1 ? runs.length : undefined,
     change: changeOfRun({ runs, index: scoredIndex, metric }),
@@ -415,7 +421,7 @@ export function sparklineOf({
 }): number[] {
   const values = runs
     .slice(-SPARKLINE_MAX_RUNS)
-    .map((run) => pooledValue(run, metric))
+    .map((run) => pooledValue({ run, metric }))
     .filter((value): value is number => value !== undefined);
   return values.length >= SPARKLINE_MIN_RUNS ? values : [];
 }

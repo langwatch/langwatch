@@ -239,6 +239,16 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Then the waiting row's call starts
 
   @integration
+  Scenario: A background refetch keeps the rows
+    Given a loaded list that is fetched again in the background
+    Then the rows, open panels included, stay and no placeholder rows replace them
+
+  @integration
+  Scenario: An open panel waits for fresh runs before asking for items
+    Given an opened row whose cached runs are behind the list
+    Then no run with items is asked for until the runs match the list
+
+  @integration
   Scenario: A closed row whose runs fell behind goes back through the slots
     Given a closed row whose cached runs the list has moved past
     When the list reports a newer run
@@ -265,6 +275,12 @@ Feature: The experiments list shows each experiment's result and opens it inline
   Scenario: An unfinished run left alone reads Stopped
     Given an unfinished latest run not touched for over five minutes
     Then its status reads Stopped, not Finished
+
+  @integration
+  Scenario: A running row asks for its runs again each minute
+    Given a row that reads Running
+    When a minute passes
+    Then its runs are asked for again, so a live run is not read as Stopped from an old list
 
   @integration
   Scenario: Closing the panel returns focus to the row's button

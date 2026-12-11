@@ -40,7 +40,7 @@ export function kindOptions(rows: ExperimentListRow[]): string[] {
   return [...known, ...new Set(extra)];
 }
 
-function matchesQuery(row: ExperimentListRow, query: string): boolean {
+function matchesQuery({ row, query }: { row: ExperimentListRow; query: string }): boolean {
   const needle = query.trim().toLowerCase();
   if (needle === "") return true;
   return [row.name ?? "", row.slug, datasetNameOf({ row }) ?? "", experimentTypeLabel(row)].some(
@@ -59,7 +59,7 @@ export function filterExperiments({
   nowMs: number;
 }): ExperimentListRow[] {
   return rows.filter((row) => {
-    if (!matchesQuery(row, filters.query)) return false;
+    if (!matchesQuery({ row, query: filters.query })) return false;
     if (filters.kinds.length > 0 && !filters.kinds.includes(experimentTypeLabel(row))) return false;
     if (filters.statuses.length === 0) return true;
     const status = runStatusOf({ runsSummary: listedSummaryOf(row), nowMs });

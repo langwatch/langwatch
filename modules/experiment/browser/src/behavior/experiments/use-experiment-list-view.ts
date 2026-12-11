@@ -1,4 +1,3 @@
-import { nowInstant } from "@langwatch/time";
 import { useMemo, useState } from "react";
 
 import {
@@ -12,6 +11,7 @@ import {
   type ListGrouping,
 } from "../../model/experiments/experiment-list-filter.ts";
 import type { ExperimentListRow } from "../../model/experiments/experiment-list-row.ts";
+import { useMinuteClock } from "./use-minute-clock.ts";
 
 /** While a search or filter is active every experiment is loaded once and narrowed here. */
 export const EVERY_EXPERIMENT = 10_000;
@@ -73,10 +73,11 @@ export function useVisibleExperiments({
   page: number;
 } {
   const { filters, narrowed, grouping, paging } = controls;
+  const nowMs = useMinuteClock();
   const matching = useMemo(() => {
     if (!narrowed) return rows ?? [];
-    return filterExperiments({ rows: rows ?? [], filters, nowMs: nowInstant().epochMilliseconds });
-  }, [rows, filters, narrowed]);
+    return filterExperiments({ rows: rows ?? [], filters, nowMs });
+  }, [rows, filters, narrowed, nowMs]);
   const lastPage = Math.max(1, Math.ceil(matching.length / paging.pageSize));
   const page = Math.min(paging.page, lastPage);
   const shown = narrowed ? pageOf({ rows: matching, page, pageSize: paging.pageSize }) : matching;

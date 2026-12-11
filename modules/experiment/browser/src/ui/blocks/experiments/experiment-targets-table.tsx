@@ -41,7 +41,9 @@ export function ExperimentTargetsTable({
   const second = ranked[1];
   const tooFew =
     isRate &&
-    ranked.some((entry) => decidedItems(entry.target, metric) < MIN_DECIDED_ITEMS_TO_CALL);
+    ranked.some(
+      (entry) => decidedItems({ target: entry.target, metric }) < MIN_DECIDED_ITEMS_TO_CALL,
+    );
   const tieNote = isRate ? tieNoteOf({ ranked, tooFew }) : undefined;
   const unscored = targets.filter(
     (target) => !ranked.some((entry) => entry.target.id === target.id),
@@ -69,7 +71,8 @@ export function ExperimentTargetsTable({
             <Text as="span" fontWeight="medium" color="fg">
               {best.target.label}
             </Text>{" "}
-            {formatMetricValue(metric, best.value)}, {leaderGap.text} of {second.target.label}
+            {formatMetricValue({ metric, value: best.value })}, {leaderGap.text} of{" "}
+            {second.target.label}
           </Text>
         )}
       </Text>
@@ -112,7 +115,7 @@ export function ExperimentTargetsTable({
                   rank === 1 &&
                   !tieNote &&
                   ranked.length > 1 &&
-                  decidedItems(target, metric) >= MIN_DECIDED_ITEMS_TO_CALL
+                  decidedItems({ target, metric }) >= MIN_DECIDED_ITEMS_TO_CALL
                 }
                 allTop={ranked.length > 0 && ranked.every((entry) => entry.rank === 1)}
               />
@@ -142,7 +145,7 @@ function TargetRow({
   allTop: boolean;
 }) {
   const isRate = metric.kind === "passRate";
-  const leading = rank === 1 && decidedItems(target, metric) >= MIN_DECIDED_ITEMS_TO_CALL;
+  const leading = rank === 1 && decidedItems({ target, metric }) >= MIN_DECIDED_ITEMS_TO_CALL;
   const gap =
     isRate && best && value !== undefined && best.target.id !== target.id
       ? gapOf({ a: target, b: best.target, metric, delta: value - best.value })
@@ -173,7 +176,7 @@ function TargetRow({
               fontWeight={leading && !allTop ? "semibold" : "medium"}
               fontVariantNumeric="tabular-nums"
             >
-              {formatMetricValue(metric, value)}
+              {formatMetricValue({ metric, value })}
             </Text>
             {isRate && (
               <MeterBar
