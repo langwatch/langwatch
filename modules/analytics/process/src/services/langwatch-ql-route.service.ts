@@ -30,7 +30,7 @@ export class LangWatchQLRouteService {
   /**
    * The placement gate, then the route, once and before anything is judged (ADR-200): a refused
    * run resolves no route and builds no routed executor. With no executor there is no route: the
-   * run is judged on the shared database, then refused by `requireExecutor`: policy refusal first.
+   * run is judged on the shared database, then refused by `getExecutor`: policy refusal first.
    */
   async admittedRoute({ tenantIds }: { readonly tenantIds: readonly string[] }): Promise<{
     readonly executor?: LangWatchQLExecutorRepository;
@@ -54,7 +54,7 @@ export class LangWatchQLRouteService {
    * Fails closed. Checked at run time rather than in the constructor, so a deployment with no
    * LangWatchQL identity still serves the schema endpoint and refuses per request.
    */
-  requireExecutor({
+  getExecutor({
     executor,
     tenantIds,
     kind,

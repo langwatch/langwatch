@@ -56,8 +56,8 @@ import {
   type LangWatchQLFlagLookup,
   LangWatchQLReleaseFlagsService,
 } from "./langwatch-ql-release-flags.service.ts";
-import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLRouteService } from "./langwatch-ql-route.service.ts";
+import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLSchemaService } from "./langwatch-ql-schema.service.ts";
 import { LangWatchQLTimeBoundService } from "./langwatch-ql-time-bound.service.ts";
 import { LangWatchQLTimeWindowService } from "./langwatch-ql-time-window.service.ts";
@@ -342,7 +342,7 @@ export class LangWatchQLService {
     });
     // A pass is not scoped, so the FINAL/SAMPLE refusal runs here too.
     assertNoUnsupportedTableModifiers({ sql, views: this.views, database });
-    const executor = this.route.requireExecutor({
+    const executor = this.route.getExecutor({
       executor: routed,
       tenantIds: [project.id],
       kind: "pass",
@@ -415,7 +415,7 @@ export class LangWatchQLService {
       ...(onBudgetOverflow ? { onBudgetOverflow } : {}),
       awaitingTimeWindow: validation.awaitingTimeWindow,
     });
-    const executor = this.route.requireExecutor({
+    const executor = this.route.getExecutor({
       executor: route.executor,
       tenantIds: projectIds,
       kind: "query",
