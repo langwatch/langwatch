@@ -1197,7 +1197,22 @@ SELECT
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."GatewayBudgetBucketBoundary" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
-JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId";
+JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
+WHERE (NOT EXISTS (
+  SELECT 1 FROM "public"."GatewayBudget" AS "b"
+  WHERE "b"."id" = "m"."budgetId"
+    AND ("b"."scopeType" IN ('PRINCIPAL') OR ("b"."scopeType" IN ('VIRTUAL_KEY', 'ATTRIBUTED_USER') AND EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "b"."scopeId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+)))
+));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "public"."lwql_gateway_budget_bucket_boundaries";
@@ -1212,7 +1227,22 @@ SELECT
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."GatewayBudgetBucketBoundary" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
-JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId";
+JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
+WHERE (NOT EXISTS (
+  SELECT 1 FROM "public"."GatewayBudget" AS "b"
+  WHERE "b"."id" = "m"."budgetId"
+    AND ("b"."scopeType" IN ('PRINCIPAL') OR ("b"."scopeType" IN ('VIRTUAL_KEY', 'ATTRIBUTED_USER') AND EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "b"."scopeId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+)))
+));
 END
 $lwql$;
 
@@ -1239,7 +1269,22 @@ SELECT
 FROM "public"."GatewayBudgetLedger" AS "m"
 JOIN "public"."GatewayBudget" AS "j0" ON "m"."budgetId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
-JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId";
+JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
+WHERE ((NOT EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "m"."virtualKeyId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+)) AND (NOT EXISTS (
+  SELECT 1 FROM "public"."GatewayBudget" AS "b"
+  WHERE "b"."id" = "m"."budgetId"
+    AND "b"."scopeType" IN ('PRINCIPAL')
+)));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "public"."lwql_gateway_budget_ledgers";
@@ -1263,7 +1308,22 @@ SELECT
 FROM "public"."GatewayBudgetLedger" AS "m"
 JOIN "public"."GatewayBudget" AS "j0" ON "m"."budgetId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
-JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId";
+JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
+WHERE ((NOT EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "m"."virtualKeyId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+)) AND (NOT EXISTS (
+  SELECT 1 FROM "public"."GatewayBudget" AS "b"
+  WHERE "b"."id" = "m"."budgetId"
+    AND "b"."scopeType" IN ('PRINCIPAL')
+)));
 END
 $lwql$;
 
@@ -1296,7 +1356,18 @@ SELECT
   "m"."managedByVirtualKeyId" AS "ManagedByVirtualKeyId"
 FROM "public"."GatewayBudget" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
-JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId";
+JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
+WHERE (NOT ("m"."scopeType" IN ('PRINCIPAL') OR ("m"."scopeType" IN ('VIRTUAL_KEY', 'ATTRIBUTED_USER') AND EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "m"."scopeId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+))));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "public"."lwql_gateway_budgets";
@@ -1326,7 +1397,18 @@ SELECT
   "m"."managedByVirtualKeyId" AS "ManagedByVirtualKeyId"
 FROM "public"."GatewayBudget" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
-JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId";
+JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
+WHERE (NOT ("m"."scopeType" IN ('PRINCIPAL') OR ("m"."scopeType" IN ('VIRTUAL_KEY', 'ATTRIBUTED_USER') AND EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "m"."scopeId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+))));
 END
 $lwql$;
 
