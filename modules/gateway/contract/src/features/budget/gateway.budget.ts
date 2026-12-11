@@ -290,11 +290,27 @@ export type GatewayBudgetDetail = {
   unreachableByAnyKey: boolean;
 };
 
-/** Who opens a budget: a member, an API key acting for its user if it has one, or a project key. */
+/**
+ * Who opens or lists a budget: a member, an API key acting for its user if it has one, a project
+ * key, or the system itself (a job no person runs), which opens every budget.
+ */
 export type GatewayBudgetReader =
   | { kind: "member"; userId: string }
   | { kind: "apiKey"; apiKeyId: string; userId: string | null }
-  | { kind: "projectKey" };
+  | { kind: "projectKey" }
+  | { kind: "system" };
+
+/**
+ * The keys and budgets whose spend a reader does not see: another person's, or no one's. Both lists
+ * are empty for a reader who sees other members' personal keys.
+ */
+export type GatewayHiddenPersonalUsage = Readonly<{
+  virtualKeyIds: readonly string[];
+  budgetIds: readonly string[];
+}>;
+
+/** A budget write, opened for `reader` before it runs. */
+export type GatewayBudgetWriteAs<Input> = Input & { reader: GatewayBudgetReader };
 
 export type GatewayBudgetScope =
   | { kind: "ORGANIZATION"; organizationId: string }

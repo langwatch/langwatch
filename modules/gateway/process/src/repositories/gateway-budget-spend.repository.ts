@@ -141,9 +141,11 @@ export interface GatewayBudgetSpendRepository {
     target: BudgetSpendTarget & { periodFloorMs: number };
   }): Promise<ModelSpend[]>;
 
-  recentEventsForBudget(
-    tenantIds: string[],
-    budgetId: string,
-    limit: number,
-  ): Promise<LedgerEventRow[]>;
+  /** The newest ledger rows of one budget, none through `excludingVirtualKeyIds`. */
+  recentEventsForBudget(input: {
+    tenantIds: string[];
+    budgetId: string;
+    limit?: number;
+    excludingVirtualKeyIds?: readonly string[];
+  }): Promise<LedgerEventRow[]>;
 }

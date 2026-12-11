@@ -9,6 +9,7 @@ import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
@@ -91,6 +92,7 @@ function boot(role: "api" | "worker") {
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
       testPeer({ token: DataRetentionApi, instance: createApiFixture<DataRetentionApi>() }),
       testPeer({ token: InstantEvalApi, instance: createApiFixture<InstantEvalApi>() }),
+      testPeer({ token: GatewayApi, instance: createApiFixture<GatewayApi>() }),
     ],
   });
 }

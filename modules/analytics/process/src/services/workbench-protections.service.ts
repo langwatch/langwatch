@@ -2,6 +2,7 @@ import {
   LangWatchQLProjectNotFoundError,
   type LangWatchQLCatalogueAccess,
   type LangWatchQLProtections,
+  type LangWatchQLReader,
   type LangWatchQLRunCaller,
 } from "@langwatch/analytics-contract";
 /**
@@ -110,8 +111,15 @@ export class WorkbenchProtectionsService {
       this.policyFor(policyProjectIds),
     ]);
     const canSeeCosts = holdsCostView(catalogue);
+    const reader: LangWatchQLReader = { kind: "member", userId };
     if (!policy) {
-      return { canSeeCosts, canSeeCapturedInput: false, canSeeCapturedOutput: false, catalogue };
+      return {
+        canSeeCosts,
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        catalogue,
+        reader,
+      };
     }
 
     const restrictions = [policy.categories.input, policy.categories.output];
@@ -132,6 +140,7 @@ export class WorkbenchProtectionsService {
       canSeeCapturedInput: visible("input"),
       canSeeCapturedOutput: visible("output"),
       catalogue,
+      reader,
     };
   }
 
@@ -187,7 +196,16 @@ export class WorkbenchProtectionsService {
     return this.publicProtections({
       projectId: input.projectId,
       catalogue,
-      ...(credential.kind === "apiKey" ? { apiKeyId: credential.apiKeyId } : {}),
+      ...(credential.kind === "apiKey"
+        ? {
+            apiKeyId: credential.apiKeyId,
+            reader: {
+              kind: "apiKey" as const,
+              apiKeyId: credential.apiKeyId,
+              userId: credential.userId,
+            },
+          }
+        : {}),
     });
   }
 
@@ -236,16 +254,26 @@ export class WorkbenchProtectionsService {
     projectId,
     catalogue,
     apiKeyId,
+    reader,
   }: {
     projectId: string;
     catalogue: LangWatchQLCatalogueAccess;
     /** The reading key: a rule's audience may name it (ADR-208). */
     apiKeyId?: string;
+    /** The key's own reader; absent for a project credential, which is no one. */
+    reader?: LangWatchQLReader;
   }): Promise<LangWatchQLProtections> {
     const canSeeCosts = holdsCostView(catalogue);
     const policy = await this.policyFor([projectId]);
+    const asReader = reader ? { reader } : {};
     if (!policy) {
-      return { canSeeCosts, canSeeCapturedInput: false, canSeeCapturedOutput: false, catalogue };
+      return {
+        canSeeCosts,
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        catalogue,
+        ...asReader,
+      };
     }
 
     const canSee = (category: "input" | "output") =>
@@ -257,6 +285,7 @@ export class WorkbenchProtectionsService {
       canSeeCapturedInput: canSee("input"),
       canSeeCapturedOutput: canSee("output"),
       catalogue,
+      ...asReader,
     };
   }
 

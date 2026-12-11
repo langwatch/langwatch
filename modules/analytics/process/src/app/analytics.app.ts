@@ -182,6 +182,7 @@ import {
   LwqlKeyMapPushService,
 } from "../services/langwatch-ql-key-map-push.service.ts";
 import { LwqlKeyMapService } from "../services/langwatch-ql-key-map.service.ts";
+import { LangWatchQLPersonalUsageService } from "../services/langwatch-ql-personal-usage.service.ts";
 import {
   type LangWatchQLPlacementTarget,
   LangWatchQLPlacementGateService,
@@ -797,6 +798,10 @@ export class AnalyticsModule
       hydration,
       judging: setup.channels.judge,
       runTelemetry,
+      personalUsage: LangWatchQLPersonalUsageService.create({
+        gateway: setup.channels.personalUsage,
+        projects: setup.dependencies.projects,
+      }),
     });
     setup.resources.own("Analytics LangWatchQL identity", () => langWatchQL.close());
     const app = new AnalyticsModule(

@@ -15,6 +15,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi, FeatureFlagTarget } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -97,7 +98,10 @@ async function harness(tripwireOn: boolean, { kind = "application" }: { kind?: s
         getPlatformDefaultRetentionDays: () => 30,
       }),
     },
-    channels: { judge: createApiFixture<InstantEvalApi>() },
+    channels: {
+      judge: createApiFixture<InstantEvalApi>(),
+      personalUsage: createApiFixture<GatewayApi>(),
+    },
     repositories: { ...MemoryAnalyticsRepositories.create(), analytics: repository },
     config: {
       langwatchQl: {

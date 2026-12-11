@@ -467,11 +467,11 @@ describe("the platform family's budget routes", () => {
         on_breach: "warn",
       });
       const archived = await call("DELETE", `/budgets/${budget.id}`);
-      const ledger = await repositories.budgetSpend.recentEventsForBudget(
-        [PROJECT_ID],
-        budget.id,
-        20,
-      );
+      const ledger = await repositories.budgetSpend.recentEventsForBudget({
+        tenantIds: [PROJECT_ID],
+        budgetId: budget.id,
+        limit: 20,
+      });
 
       expect(created.body.budget?.spent_usd).toBe("0");
       expect(listed.body.data?.[0]?.spent_usd).toBe("1.25");
@@ -510,11 +510,11 @@ describe("the platform family's budget routes", () => {
         on_breach: "warn",
       });
       const archived = await call("DELETE", `/budgets/${budget.id}`);
-      const ledger = await repositories.budgetSpend.recentEventsForBudget(
-        ["project_01"],
-        budget.id,
-        20,
-      );
+      const ledger = await repositories.budgetSpend.recentEventsForBudget({
+        tenantIds: ["project_01"],
+        budgetId: budget.id,
+        limit: 20,
+      });
 
       expect(updated.body.budget).toMatchObject({ limit_usd: "30", on_breach: "warn" });
       expect(archived.status).toBe(200);

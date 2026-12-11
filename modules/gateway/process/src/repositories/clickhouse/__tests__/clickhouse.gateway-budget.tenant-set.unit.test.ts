@@ -53,7 +53,9 @@ describe("GatewayBudgetClickHouseRepository across an organisation's projects", 
     it("reads the ledger, the target spend and the bucket spend as guarded tenant-set statements", async () => {
       const { repository, statements } = guardedRepository();
 
-      await expect(repository.recentEventsForBudget(PROJECTS, "budget-1")).resolves.toEqual([]);
+      await expect(
+        repository.recentEventsForBudget({ tenantIds: PROJECTS, budgetId: "budget-1" }),
+      ).resolves.toEqual([]);
       await repository.findSpendForTargetsAcrossTenants(
         PROJECTS,
         [
@@ -89,7 +91,9 @@ describe("GatewayBudgetClickHouseRepository across an organisation's projects", 
     it("answers empty without a statement", async () => {
       const { repository, statements } = guardedRepository();
 
-      await expect(repository.recentEventsForBudget([], "budget-1")).resolves.toEqual([]);
+      await expect(
+        repository.recentEventsForBudget({ tenantIds: [], budgetId: "budget-1" }),
+      ).resolves.toEqual([]);
       await expect(
         repository.findSpendForTargetsAcrossTenants(
           [],

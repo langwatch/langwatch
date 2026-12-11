@@ -69,6 +69,8 @@ type LangWatchQLExecutionInput = {
   readonly signal?: AbortSignal;
   /** Who ran it: the caller and the widget's ids on the log line, the caller on the metrics. */
   readonly telemetry?: LangWatchQLRunTelemetry | undefined;
+  /** The gateway spend views' filters for the caller, keyed like a view reference. */
+  readonly rowFilters?: ReadonlyMap<string, string>;
 };
 
 export class LangWatchQLExecutionService {
@@ -182,6 +184,7 @@ export class LangWatchQLExecutionService {
     tenantCapability,
     memberWindows,
     timeWindow,
+    rowFilters,
   }: Omit<
     LangWatchQLExecutionInput,
     "protections" | "signal" | "telemetry"
@@ -201,6 +204,7 @@ export class LangWatchQLExecutionService {
       ...(timeWindow ? { timeWindow } : {}),
       ...(memberWindows ? { memberWindows } : {}),
       projectIds: projects.map((project) => project.id),
+      ...(rowFilters ? { rowFilters } : {}),
     });
     const request = {
       sql: scoped,

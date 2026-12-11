@@ -7,6 +7,9 @@ import type { ContractBudget, ContractBudgetStore } from "./contract-budget.serv
 const CAP_SET_BY = "connect_cap_set_by";
 const CENTS = 100;
 
+/** The licence sync keeps the contract budget itself; no person reads or writes it here. */
+const SYSTEM_READER = { kind: "system" } as const;
+
 const contractBudgetMetadataSchema = z.object({ [CAP_SET_BY]: z.string().optional() });
 
 type GatewayBudgets = Pick<
@@ -26,7 +29,10 @@ export class ContractBudgetStoreService implements ContractBudgetStore {
   private constructor(private readonly gateway: GatewayBudgets) {}
 
   async findForOrganization(organizationId: string): Promise<ContractBudget | null> {
-    const { budgets } = await this.gateway.listBudgetsWithHealth(organizationId);
+    const { budgets } = await this.gateway.listBudgetsWithHealth({
+      organizationId,
+      reader: SYSTEM_READER,
+    });
     const budget = budgets.find(
       (candidate) =>
         candidate.externalId === CONTRACT_BUDGET_EXTERNAL_ID && candidate.archivedAt === null,
@@ -87,6 +93,7 @@ export class ContractBudgetStoreService implements ContractBudgetStore {
       limitUsd: (limitUsdCents / CENTS).toFixed(2),
       metadata: { [CAP_SET_BY]: capSetByCustomer ? "customer" : "langwatch" },
       actorUserId: actorId,
+      reader: SYSTEM_READER,
     });
   }
 
@@ -99,6 +106,11 @@ export class ContractBudgetStoreService implements ContractBudgetStore {
     id: string;
     actorId: string;
   }): Promise<void> {
-    await this.gateway.resetBudget({ id, organizationId, actorUserId: actorId });
+    await this.gateway.resetBudget({
+      id,
+      organizationId,
+      actorUserId: actorId,
+      reader: SYSTEM_READER,
+    });
   }
 }

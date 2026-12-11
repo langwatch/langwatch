@@ -1,7 +1,7 @@
 /**
- * Which virtual keys are someone's own (gateway-budget-service.feature); analytics' visibility
- * overrides state it in SQL. A missing key row reads as shared there (its Postgres ledger rows go
- * with it) but personal here, since the detail screen's ClickHouse rows outlive it.
+ * Which keys are someone's own (gateway-budget-service.feature); analytics' views say it in SQL and
+ * its spend datasets ask getHiddenUsage. A deleted key is personal only on a budget's detail. A key
+ * with no owner, no mark and a gone creator is personal for spend; its budget only to analytics.
  */
 
 /** Who a virtual key belongs to, as the personal-key rule reads it. */

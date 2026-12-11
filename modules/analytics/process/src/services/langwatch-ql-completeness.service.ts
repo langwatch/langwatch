@@ -81,6 +81,8 @@ export interface LangWatchQLCompletenessInput {
   readonly views: readonly LangWatchQLViewDefinition[];
   /** The members the main query read and from when, so the report counts the same rows. */
   readonly memberWindows?: readonly LangWatchQLMemberWindow[];
+  /** The main query's gateway spend filters, so the report counts only the rows it could read. */
+  readonly rowFilters?: ReadonlyMap<string, string>;
   /** The window the query was bound to. No window, no report: a whole history is not a period. */
   readonly timeWindow?: LangWatchQLTimeWindow;
   /** The step the query buckets by, when it follows the board granularity. */
@@ -121,6 +123,7 @@ export class LangWatchQLCompletenessService {
             timeWindow,
             ...(input.memberWindows ? { memberWindows: input.memberWindows } : {}),
             projectIds: input.projectIds,
+            ...(input.rowFilters ? { rowFilters: input.rowFilters } : {}),
           }),
           parameters: {
             [START_PARAMETER]: formatLangWatchQLDateTimeParameter(timeWindow.start),

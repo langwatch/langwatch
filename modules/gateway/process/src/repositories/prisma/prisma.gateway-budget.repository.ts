@@ -55,6 +55,7 @@ import {
   type GatewayOrganizationBudgetReadInput,
   type GatewayProjectBudgetReadInput,
   type GatewayVirtualKeyProjectScope,
+  type ScopedBudget,
   RECENT_LEDGER_READ_LIMIT,
 } from "../gateway-budget.repository.ts";
 import { PrismaGatewayAuditRepository } from "./prisma.gateway-audit.repository.ts";
@@ -728,19 +729,44 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
       secondary: null,
     };
 
+    const recentLedger = await this.findRecentLedger({ ...input, excludingVirtualKeyIds: [] });
+    const scopeKeyOwner = scopeNamesKey(budget)
+      ? await this.findScopeKeyOwnership({
+          virtualKeyId: budget.scopeId,
+          organizationId: input.organizationId,
+        })
+      : null;
+
+    return {
+      budget,
+      scopeTarget,
+      recentLedger,
+      scopeKeyOwner,
+      spendAvailable,
+      unreachableByAnyKey: scopeReach.get(budget.id)?.reachable === false,
+    };
+  }
+
+  async findRecentLedger({
+    id,
+    tenantIds,
+    excludingVirtualKeyIds,
+  }: GatewayBudgetReadInput & {
+    excludingVirtualKeyIds: readonly string[];
+  }): Promise<BudgetDetail["recentLedger"]> {
     // ClickHouse ledger events lack key names, so one Prisma read resolves them. The ledger shards
     // on the project a trace landed in and wider budgets accrue across the org's projects, so the
     // read fans out over the utilization read's tenant set; BudgetId keeps narrow scopes exact.
     const events =
-      this.chRepo && input.tenantIds.length > 0
-        ? await this.chRepo.recentEventsForBudget(
-            input.tenantIds,
-            budget.id,
-            RECENT_LEDGER_READ_LIMIT,
-          )
+      this.chRepo && tenantIds.length > 0
+        ? await this.chRepo.recentEventsForBudget({
+            tenantIds,
+            budgetId: id,
+            limit: RECENT_LEDGER_READ_LIMIT,
+            excludingVirtualKeyIds,
+          })
         : [];
-    const scopeKeyId = scopeNamesKey(budget) ? [budget.scopeId] : [];
-    const vkIds = Array.from(new Set([...events.map((e) => e.virtualKeyId), ...scopeKeyId]));
+    const vkIds = Array.from(new Set(events.map((e) => e.virtualKeyId)));
     const vks = vkIds.length
       ? await this.prisma.virtualKey.findMany({
           where: { id: { in: vkIds } },
@@ -755,17 +781,7 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
         })
       : [];
     const vkById = new Map(vks.map((v) => [v.id, v]));
-    const ownerOf = (id: string): VirtualKeyOwnership | null => {
-      const key = vkById.get(id);
-      return key
-        ? {
-            principalUserId: key.principalUserId,
-            mintedAsPersonal: key.mintedAsPersonal,
-            createdById: key.createdById,
-          }
-        : null;
-    };
-    const recentLedger: BudgetDetail["recentLedger"] = events.map((e) => {
+    return events.map((e) => {
       const key = vkById.get(e.virtualKeyId);
       return {
         id: e.id,
@@ -775,18 +791,15 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
         status: e.status,
         occurredAt: e.occurredAt,
         virtualKey: key ? { name: key.name, displayPrefix: key.displayPrefix } : null,
-        keyOwner: ownerOf(e.virtualKeyId),
+        keyOwner: key
+          ? {
+              principalUserId: key.principalUserId,
+              mintedAsPersonal: key.mintedAsPersonal,
+              createdById: key.createdById,
+            }
+          : null,
       };
     });
-
-    return {
-      budget,
-      scopeTarget,
-      recentLedger,
-      scopeKeyOwner: scopeKeyId.length > 0 ? ownerOf(budget.scopeId) : null,
-      spendAvailable,
-      unreachableByAnyKey: scopeReach.get(budget.id)?.reachable === false,
-    };
   }
 
   async getScopeOwnership({
@@ -814,6 +827,44 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
     return this.prisma.virtualKey.findFirst({
       where: { id: virtualKeyId, organizationId },
       select: { principalUserId: true, mintedAsPersonal: true, createdById: true },
+    });
+  }
+
+  async findScopeKeyOwnerships({
+    virtualKeyIds,
+    organizationId,
+  }: {
+    virtualKeyIds: readonly string[];
+    organizationId: string;
+  }): Promise<ReadonlyMap<string, VirtualKeyOwnership>> {
+    if (virtualKeyIds.length === 0) return new Map();
+    const keys = await this.prisma.virtualKey.findMany({
+      where: { id: { in: [...virtualKeyIds] }, organizationId },
+      select: { id: true, principalUserId: true, mintedAsPersonal: true, createdById: true },
+    });
+    return new Map(keys.map(({ id, ...owner }) => [id, owner]));
+  }
+
+  async findOrganizationKeyOwnerships({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<ReadonlyMap<string, VirtualKeyOwnership>> {
+    const keys = await this.prisma.virtualKey.findMany({
+      where: { organizationId },
+      select: { id: true, principalUserId: true, mintedAsPersonal: true, createdById: true },
+    });
+    return new Map(keys.map(({ id, ...owner }) => [id, owner]));
+  }
+
+  findPersonalScopeBudgets({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<ScopedBudget[]> {
+    return this.prisma.gatewayBudget.findMany({
+      where: { organizationId, scopeType: { in: ["PRINCIPAL", "VIRTUAL_KEY", "ATTRIBUTED_USER"] } },
+      select: { id: true, scopeType: true, scopeId: true },
     });
   }
 

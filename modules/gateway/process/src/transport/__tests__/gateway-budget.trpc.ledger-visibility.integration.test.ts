@@ -89,6 +89,52 @@ describe("gatewayBudgets.get, the recent ledger of a budget", () => {
     });
   });
 
+  describe("given more than the 200 newest rows the detail reads ran through another member's personal key", () => {
+    const debits = [
+      ...debitsThrough({ key: "vk_personal", count: 250 }),
+      ...debitsThrough({ key: "vk_shared", count: 3, minutesAgo: 300 }),
+    ];
+
+    /** @scenario "Personal-key usage on a budget's detail is visible only to its owner and to those allowed to see other members' personal keys" */
+    it("reads past them and shows a member the older shared rows", async () => {
+      const { recentLedger } = await (await gatewayFor({ caller: "usr_member", debits })).open();
+
+      expect(recentLedger.map((row) => row.id)).toEqual([
+        "req_vk_shared_0",
+        "req_vk_shared_1",
+        "req_vk_shared_2",
+      ]);
+    });
+
+    /** @scenario "Personal-key usage on a budget's detail is visible only to its owner and to those allowed to see other members' personal keys" */
+    it("shows the key's owner the newest 20 of their own rows", async () => {
+      const { recentLedger } = await (await gatewayFor({ caller: "usr_owner", debits })).open();
+
+      expect(recentLedger.map((row) => row.id)).toEqual(
+        Array.from({ length: 20 }, (_, index) => `req_vk_personal_${index}`),
+      );
+    });
+  });
+
+  describe("given a member holding virtualKeys:viewOtherPersonal through a custom role", () => {
+    const keys = ["vk_shared", "vk_personal"] as const;
+
+    /** @scenario "Seeing other members' personal-key usage on a budget's detail counts only when granted at the organization" */
+    it("shows both rows when the role is bound at the organization", async () => {
+      const { shown, asked } = await detailFor({ caller: "usr_auditor", keys });
+
+      expect(shown).toEqual(["vk_personal", "vk_shared"]);
+      expect(asked).toEqual(["virtualKeys:viewOtherPersonal"]);
+    });
+
+    /** @scenario "Seeing other members' personal-key usage on a budget's detail counts only when granted at the organization" */
+    it("shows only the shared key's row when the role is bound on one team", async () => {
+      const { shown } = await detailFor({ caller: "usr_team_lead", keys });
+
+      expect(shown).toEqual(["vk_shared"]);
+    });
+  });
+
   describe("given a row through a key with no principal whose creator's account is gone", () => {
     const keys = ["vk_shared", "vk_orphaned"] as const;
 

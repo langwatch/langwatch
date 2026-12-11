@@ -353,7 +353,11 @@ describe.skipIf(!databaseUrl || !chUrl)("attributed budgets and resets (real PG 
     );
     expect(Number.parseFloat(before[0]!.spentUsd)).toBeCloseTo(42, 3);
 
-    const ledgerBefore = await chRepo.recentEventsForBudget([PROJECT_ID], manual.id, 10);
+    const ledgerBefore = await chRepo.recentEventsForBudget({
+      tenantIds: [PROJECT_ID],
+      budgetId: manual.id,
+      limit: 10,
+    });
     const reset = await service.reset({
       id: manual.id,
       organizationId: ORG_ID,
@@ -377,7 +381,11 @@ describe.skipIf(!databaseUrl || !chUrl)("attributed budgets and resets (real PG 
     );
     expect(Number.parseFloat(after[0]!.spentUsd)).toBe(0);
 
-    const ledgerAfter = await chRepo.recentEventsForBudget([PROJECT_ID], manual.id, 10);
+    const ledgerAfter = await chRepo.recentEventsForBudget({
+      tenantIds: [PROJECT_ID],
+      budgetId: manual.id,
+      limit: 10,
+    });
     expect(ledgerAfter.length).toBe(ledgerBefore.length);
     expect(ledgerAfter.length).toBeGreaterThan(0);
   });

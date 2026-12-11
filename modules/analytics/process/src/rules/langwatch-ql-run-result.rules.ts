@@ -2,7 +2,12 @@
  * A run's result with what it was bound to and the notes on what limited or ignored it.
  * @see specs/lwql/api.feature
  */
-import type { LangWatchQLQueryResult, LangWatchQLTimeWindow } from "@langwatch/analytics-contract";
+import {
+  LWQL_DEFAULT_TIME_ZONE,
+  LWQL_TIME_ZONE_PARAMETER,
+  type LangWatchQLQueryResult,
+  type LangWatchQLTimeWindow,
+} from "@langwatch/analytics-contract";
 
 import { runNotes } from "./langwatch-ql-run-notes.rules.ts";
 import { buildRunParams } from "./langwatch-ql-run-params.rules.ts";
@@ -42,4 +47,10 @@ export function withRunNotes({
       }),
     ],
   };
+}
+
+/** The zone the statement's buckets follow: the one it was bound to, else UTC. */
+export function getBucketTimeZone(validation: ValidatedLangWatchQL): string {
+  const bound = validation.boundParameters?.[LWQL_TIME_ZONE_PARAMETER];
+  return typeof bound === "string" ? bound : LWQL_DEFAULT_TIME_ZONE;
 }

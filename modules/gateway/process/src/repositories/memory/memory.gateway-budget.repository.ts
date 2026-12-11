@@ -52,6 +52,7 @@ import {
   type GatewayOrganizationBudgetReadInput,
   type GatewayProjectBudgetReadInput,
   type GatewayVirtualKeyProjectScope,
+  type ScopedBudget,
   type UpdateBudgetInput,
   RECENT_LEDGER_READ_LIMIT,
 } from "../gateway-budget.repository.ts";
@@ -335,19 +336,48 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
     return key?.organizationId === input.organizationId ? this.#ownerOf(key.id) : null;
   }
 
+  async findScopeKeyOwnerships(input: {
+    virtualKeyIds: readonly string[];
+    organizationId: string;
+  }): Promise<ReadonlyMap<string, VirtualKeyOwnership>> {
+    const owned = await Promise.all(
+      input.virtualKeyIds.map(async (virtualKeyId) => {
+        const owner = await this.findScopeKeyOwnership({ ...input, virtualKeyId });
+        return owner ? [[virtualKeyId, owner] as const] : [];
+      }),
+    );
+    return new Map(owned.flat());
+  }
+
+  async findOrganizationKeyOwnerships(input: {
+    organizationId: string;
+  }): Promise<ReadonlyMap<string, VirtualKeyOwnership>> {
+    const keys = [...this.store.virtualKeys.values()].filter(
+      (key) => key.organizationId === input.organizationId,
+    );
+    return new Map(
+      keys.flatMap((key) => {
+        const owner = this.#ownerOf(key.id);
+        return owner ? [[key.id, owner] as const] : [];
+      }),
+    );
+  }
+
+  async findPersonalScopeBudgets(input: { organizationId: string }): Promise<ScopedBudget[]> {
+    return [...this.store.budgets.values()]
+      .filter(
+        (budget) =>
+          budget.organizationId === input.organizationId &&
+          ["PRINCIPAL", "VIRTUAL_KEY", "ATTRIBUTED_USER"].includes(budget.scopeType),
+      )
+      .map(({ id, scopeType, scopeId }) => ({ id, scopeType, scopeId }));
+  }
+
   async findDetailById(input: GatewayBudgetReadInput): Promise<BudgetDetail | null> {
     const stored = this.#stored(input);
     if (!stored) return null;
     const { budgets, spendAvailable } = await this.#withSpend([stored], input);
     const budget = budgets[0] ?? stored;
-    const events =
-      input.tenantIds.length > 0
-        ? await this.spend.recentEventsForBudget(
-            input.tenantIds,
-            budget.id,
-            RECENT_LEDGER_READ_LIMIT,
-          )
-        : [];
 
     return {
       budget,
@@ -357,23 +387,42 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
         name: budget.scopeId,
         secondary: null,
       },
-      recentLedger: events.map((event) => {
-        const key = this.store.virtualKeys.get(event.virtualKeyId);
-        return {
-          id: event.id,
-          virtualKeyId: event.virtualKeyId,
-          amountUsd: memoryGatewayDecimal(event.amountUsd, 9),
-          model: event.model,
-          status: event.status,
-          occurredAt: event.occurredAt,
-          virtualKey: key ? { name: key.name, displayPrefix: key.displayPrefix } : null,
-          keyOwner: this.#ownerOf(event.virtualKeyId),
-        };
-      }),
+      recentLedger: await this.findRecentLedger({ ...input, excludingVirtualKeyIds: [] }),
       scopeKeyOwner: scopeNamesKey(budget) ? this.#ownerOf(budget.scopeId) : null,
       spendAvailable,
       unreachableByAnyKey: false,
     };
+  }
+
+  async findRecentLedger({
+    id,
+    tenantIds,
+    excludingVirtualKeyIds,
+  }: GatewayBudgetReadInput & {
+    excludingVirtualKeyIds: readonly string[];
+  }): Promise<BudgetDetail["recentLedger"]> {
+    const events =
+      tenantIds.length > 0
+        ? await this.spend.recentEventsForBudget({
+            tenantIds,
+            budgetId: id,
+            limit: RECENT_LEDGER_READ_LIMIT,
+            excludingVirtualKeyIds,
+          })
+        : [];
+    return events.map((event) => {
+      const key = this.store.virtualKeys.get(event.virtualKeyId);
+      return {
+        id: event.id,
+        virtualKeyId: event.virtualKeyId,
+        amountUsd: memoryGatewayDecimal(event.amountUsd, 9),
+        model: event.model,
+        status: event.status,
+        occurredAt: event.occurredAt,
+        virtualKey: key ? { name: key.name, displayPrefix: key.displayPrefix } : null,
+        keyOwner: this.#ownerOf(event.virtualKeyId),
+      };
+    });
   }
 
   async findScopeReachCandidates(organizationId: string): Promise<GatewayKeyReachRow[]> {

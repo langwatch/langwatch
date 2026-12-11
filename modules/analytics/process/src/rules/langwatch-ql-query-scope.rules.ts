@@ -3,6 +3,7 @@ import {
   type LangWatchQLCaller,
   type LangWatchQLMemberWindow,
   type LangWatchQLProtections,
+  type LangWatchQLReader,
   LangWatchQLShadowedViewError,
   LangWatchQLTableModifierError,
   type LangWatchQLTimeWindow,
@@ -17,6 +18,7 @@ import { METADATA_FIELDS } from "./langwatch-ql-validation-shape.rules.ts";
 /**
  * The strictest protections across a readable project set: a content category or a catalogue
  * permission is offered only when every project in the set grants it; an empty set offers nothing.
+ * The reader stays only when every project names the same one; otherwise the run reads as no one.
  * @see specs/lwql/api.feature — the query door redacts to the strictest protection
  */
 export function strictestLangWatchQLProtections(
@@ -30,12 +32,27 @@ export function strictestLangWatchQLProtections(
     rest.every((protections) => protections.catalogue.permissions.includes(permission)),
   );
 
+  const reader = first?.reader;
+  const sameReader = reader !== undefined && rest.every((other) => sameAs({ other, reader }));
+
   return {
     canSeeCosts: everyProjectGrants("canSeeCosts"),
     canSeeCapturedInput: everyProjectGrants("canSeeCapturedInput"),
     canSeeCapturedOutput: everyProjectGrants("canSeeCapturedOutput"),
     catalogue: { permissions },
+    ...(sameReader ? { reader } : {}),
   };
+}
+
+/** Whether `other` reads as `reader`. */
+function sameAs({
+  other,
+  reader,
+}: {
+  other: LangWatchQLProtections;
+  reader: LangWatchQLReader;
+}): boolean {
+  return JSON.stringify(other.reader) === JSON.stringify(reader);
 }
 
 const TRACE_ID_COLUMN = "TraceId";
@@ -88,9 +105,9 @@ function findWithNames(statements: readonly SqlAstNode[]): ReadonlySet<string> {
 }
 
 /**
- * Refuses a `WITH` name spelt like a catalogued view on a read the member windows narrow: names
- * are gathered statement-wide, so one in a subquery would hide the view a sibling reads. A plain
- * project's row policy bounds it alone, so there such a name stays the `WITH`.
+ * Refuses a `WITH` name spelt like a catalogued view on a read member windows or row filters
+ * narrow: names are gathered statement-wide, so one in a subquery would hide the view a sibling
+ * reads. A plain project's row policy bounds it alone, so there such a name stays the `WITH`.
  * @throws {LangWatchQLShadowedViewError} naming the views shadowed.
  */
 function assertNoShadowedView({
@@ -388,8 +405,8 @@ function datedPicks({
 }
 
 /**
- * `sql` with each catalogued view it reads kept to the members inside their grants' windows, and
- * a view outside `views` reading nothing (ADR-177 v4.14). It adds no origin condition: a statement
+ * `sql` with each view it reads kept to the members' windows and to its `rowFilters` entry, and a
+ * view outside `views` reading nothing (ADR-177 v4.14). It adds no origin condition: a statement
  * is kept to its sources only where its SQL reads the sources parameter (analytics ADR-003).
  */
 export function scopeLangWatchQL({
@@ -399,6 +416,7 @@ export function scopeLangWatchQL({
   timeWindow,
   memberWindows: requestedWindows,
   projectIds,
+  rowFilters = new Map(),
 }: {
   sql: string;
   /** Where unqualified view names resolve. */
@@ -416,6 +434,8 @@ export function scopeLangWatchQL({
    * window is dropped and the windows are taken not to cover the projects: the read is rewritten.
    */
   projectIds?: readonly string[];
+  /** A predicate per view, keyed like a reference, every reference to it must hold. */
+  rowFilters?: ReadonlyMap<string, string>;
 }): string {
   // The service drops these too; dropping them here means no caller widens the key set.
   const memberWindows =
@@ -428,7 +448,7 @@ export function scopeLangWatchQL({
     memberWindows !== undefined &&
     (memberWindows.some((window) => window.from > 0) ||
       !windowsCoverProjects({ memberWindows, projectIds }));
-  if (!isWindowed) {
+  if (!isWindowed && rowFilters.size === 0) {
     assertNoUnsupportedTableModifiers({ sql, views, database });
     return sql;
   }
@@ -443,12 +463,11 @@ export function scopeLangWatchQL({
       ? buildWindowPredicates({ views, database, memberWindows, timeWindow })
       : undefined;
   const withNames = findWithNames(parsed.statements);
-  assertNoShadowedView({ withNames, views, windows });
+  assertNoShadowedView({ withNames, views, windows: windows ?? rowFilters });
   const references = findViewReferences({ statements: parsed.statements, database, withNames });
   const rewrites = references.flatMap((reference) => {
-    const window =
-      windows === undefined ? undefined : (windows.get(reference.qualified) ?? NO_ROWS);
-    return window === undefined ? [] : [{ reference, predicate: window }];
+    const narrowing = referenceNarrowing({ qualified: reference.qualified, windows, rowFilters });
+    return narrowing.kind === "none" ? [] : [{ reference, predicate: narrowing.sql }];
   });
   assertNoTableModifiers({
     statements: parsed.statements,
@@ -457,6 +476,43 @@ export function scopeLangWatchQL({
       ...postgresReferences({ references, views, database }),
     ],
   });
+  return withNarrowedReferences({ sql, rewrites });
+}
+
+/** Whether references to a view are narrowed, and by which predicate. */
+type ReferenceNarrowing = { kind: "none" } | { kind: "predicate"; sql: string };
+
+/**
+ * What every reference to the view `qualified` must hold: its member window (none built for it
+ * reads nothing) and its row filter, each when there is one; `none` when neither applies.
+ */
+function referenceNarrowing({
+  qualified,
+  windows,
+  rowFilters,
+}: {
+  qualified: string;
+  windows: ReadonlyMap<string, string> | undefined;
+  rowFilters: ReadonlyMap<string, string>;
+}): ReferenceNarrowing {
+  const window = windows === undefined ? undefined : (windows.get(qualified) ?? NO_ROWS);
+  const predicates = [window, rowFilters.get(qualified)].filter(
+    (predicate) => predicate !== undefined,
+  );
+  const [only, ...more] = predicates;
+  if (only === undefined) return { kind: "none" };
+  if (more.length === 0) return { kind: "predicate", sql: only };
+  return { kind: "predicate", sql: predicates.map((each) => `(${each})`).join(" AND ") };
+}
+
+/** `sql` with each rewritten reference read through a subquery keeping its predicate's rows. */
+function withNarrowedReferences({
+  sql,
+  rewrites,
+}: {
+  sql: string;
+  rewrites: readonly { reference: ViewReference; predicate: string }[];
+}): string {
   let scoped = sql;
   for (const { reference, predicate } of rewrites) {
     const written = sql.slice(reference.start, reference.end);

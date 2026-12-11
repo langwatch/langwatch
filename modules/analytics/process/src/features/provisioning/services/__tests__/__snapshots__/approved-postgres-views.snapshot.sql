@@ -1471,7 +1471,32 @@ SELECT
   "m"."modelProviderId" AS "ModelProviderId",
   "m"."payload" AS "Payload",
   "m"."createdAt" AS "CreatedAt"
-FROM "public"."GatewayChangeEvent" AS "m";
+FROM "public"."GatewayChangeEvent" AS "m"
+WHERE ((NOT EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "m"."virtualKeyId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+)) AND (NOT EXISTS (
+  SELECT 1 FROM "public"."GatewayBudget" AS "b"
+  WHERE "b"."id" = "m"."budgetId"
+    AND ("b"."scopeType" IN ('PRINCIPAL') OR ("b"."scopeType" IN ('VIRTUAL_KEY', 'ATTRIBUTED_USER') AND EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "b"."scopeId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+)))
+)));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "public"."lwql_gateway_change_events";
@@ -1486,7 +1511,32 @@ SELECT
   "m"."modelProviderId" AS "ModelProviderId",
   "m"."payload" AS "Payload",
   "m"."createdAt" AS "CreatedAt"
-FROM "public"."GatewayChangeEvent" AS "m";
+FROM "public"."GatewayChangeEvent" AS "m"
+WHERE ((NOT EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "m"."virtualKeyId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+)) AND (NOT EXISTS (
+  SELECT 1 FROM "public"."GatewayBudget" AS "b"
+  WHERE "b"."id" = "m"."budgetId"
+    AND ("b"."scopeType" IN ('PRINCIPAL') OR ("b"."scopeType" IN ('VIRTUAL_KEY', 'ATTRIBUTED_USER') AND EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "b"."scopeId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+)))
+)));
 END
 $lwql$;
 
@@ -1558,7 +1608,18 @@ SELECT
   "m"."reportCount" AS "ReportCount",
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
-FROM "public"."GatewayRealtimeSession" AS "m";
+FROM "public"."GatewayRealtimeSession" AS "m"
+WHERE (NOT EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "m"."virtualKeyId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "public"."lwql_gateway_realtime_sessions";
@@ -1588,7 +1649,18 @@ SELECT
   "m"."reportCount" AS "ReportCount",
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
-FROM "public"."GatewayRealtimeSession" AS "m";
+FROM "public"."GatewayRealtimeSession" AS "m"
+WHERE (NOT EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "m"."virtualKeyId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+));
 END
 $lwql$;
 

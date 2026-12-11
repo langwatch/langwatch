@@ -1,36 +1,51 @@
 /**
- * Who may open a budget, and what of its detail they see (gateway-budget-service.feature). The
- * doors ask the budget permission; this rule depends on the stored budget and each row's key, so
- * the service asks the rest, for the detail screen, creates, edits, archives and REST alike.
+ * Who may open or list a budget, and what of its detail they see (gateway-budget-service.feature).
+ * The doors ask the budget permission; this rule depends on the stored budget and each row's key,
+ * so the service asks the rest, for the detail screen, lists, writes, REST and analytics' spend.
  */
 import {
   GatewayBudgetNotFoundError,
   GatewayScopeOrgMismatchError,
   VirtualKeyNotFoundError,
   type GatewayBudgetDetail,
+  type GatewayBudgetPageInput,
+  type GatewayBudgetPageWithHealth,
   type GatewayBudgetReader,
   type GatewayBudgetScope,
+  type GatewayHiddenPersonalUsage,
 } from "@langwatch/gateway-contract";
 
 import type { GatewayUserDirectoryChannel } from "../../../channels/gateway-user-directory.channel.ts";
-import type {
-  BudgetDetail,
-  BudgetScopeOwnership,
-  GatewayBudgetRepository,
+import {
+  RECENT_LEDGER_READ_LIMIT,
+  type BudgetDetail,
+  type BudgetScopeOwnership,
+  type GatewayBudgetRepository,
 } from "../../../repositories/gateway-budget.repository.ts";
 import {
+  cursorAfter,
+  isPersonalRow,
+  isReader,
+  joinedPages,
+  keysLeftOut,
+  opensFor,
+  withoutOwner,
+  type ScopeReading,
+} from "../../../rules/gateway-budget-visibility.rules.ts";
+import {
   hangsOnItsCreator,
-  isMarkedPersonal,
   scopeNamesKey,
   type VirtualKeyOwnership,
 } from "../../../rules/gateway-personal-key.rules.ts";
 import type { GatewayScopePermissions } from "../../virtual-key/services/virtual-key-authorization.service.ts";
 
 type LedgerRow = BudgetDetail["recentLedger"][number];
-type ShownRow = GatewayBudgetDetail["recentLedger"][number];
 
 /** How many recent ledger rows the detail screen lists. */
 const RECENT_LEDGER_SHOWN = 20;
+
+/** Ledger reads one detail makes at most while hidden rows crowd out the reader's own. */
+const MAX_LEDGER_READS = 5;
 
 /** The only scopes a budget can be one person's through; an end-user cap through its anchor key. */
 const PERSONAL_SCOPE_TYPES = new Set(["PRINCIPAL", "VIRTUAL_KEY", "ATTRIBUTED_USER"]);
@@ -41,10 +56,38 @@ type PersonalTarget = Omit<BudgetScopeOwnership, "scopeKeyOwner">;
 /** Whether a new budget's scope could be one person's; a shared one needs no further check. */
 type ScopeToCreate = { kind: "personal"; target: PersonalTarget } | { kind: "shared" };
 
+/** The budget reads this service opens: a page, a detail, and its ledger read without some keys. */
+type BudgetReads = Readonly<{
+  listPageWithHealth(input: GatewayBudgetPageInput): Promise<GatewayBudgetPageWithHealth>;
+  findDetailById(input: { id: string; organizationId: string }): Promise<BudgetDetail | null>;
+  findRecentLedger(input: {
+    id: string;
+    organizationId: string;
+    excludingVirtualKeyIds: readonly string[];
+  }): Promise<LedgerRow[]>;
+}>;
+
+/** A cursor page of an organization's budgets, read for `reader`. */
+type PageRead = GatewayBudgetPageInput & { reader: GatewayBudgetReader };
+
+/** What a listed budget is opened by: its scope. */
+type ListedBudget = Pick<BudgetScopeOwnership, "scopeType" | "scopeId">;
+
+/** Each creator asked about so far during one read, and whether their account exists. */
+type KnownAccounts = Map<string, boolean>;
+
 type Dependencies = Readonly<{
   permissions: Pick<GatewayScopePermissions, "sessionHolds" | "apiKeyHolds">;
   users: GatewayUserDirectoryChannel;
-  budgets: Pick<GatewayBudgetRepository, "getScopeOwnership" | "findScopeKeyOwnership">;
+  budgets: Pick<
+    GatewayBudgetRepository,
+    | "getScopeOwnership"
+    | "findScopeKeyOwnership"
+    | "findScopeKeyOwnerships"
+    | "findOrganizationKeyOwnerships"
+    | "findPersonalScopeBudgets"
+  >;
+  details: BudgetReads;
 }>;
 
 export class GatewayBudgetLedgerVisibilityService {
@@ -103,21 +146,74 @@ export class GatewayBudgetLedgerVisibilityService {
   }
 
   /**
-   * The detail, opened as {@link assertOpens} does. Its newest rows hide another person's key, an
-   * unmarked one too once its creator's account is gone, and each leaves without its key's owner.
+   * The budgets of `budgets` that {@link assertOpens} would open for `reader`; the permission is
+   * asked only when one of them could be one person's.
    */
-  async detailFor({
+  async openBudgets<Budget extends ListedBudget>({
     organizationId,
     reader,
-    detail,
+    budgets,
   }: {
     organizationId: string;
     reader: GatewayBudgetReader;
-    detail: BudgetDetail;
+    budgets: readonly Budget[];
+  }): Promise<Budget[]> {
+    const personal = budgets.filter(({ scopeType }) => PERSONAL_SCOPE_TYPES.has(scopeType));
+    if (personal.length === 0 || (await this.seesOthers({ organizationId, reader }))) {
+      return [...budgets];
+    }
+    const keyIds = personal.filter((budget) => scopeNamesKey(budget)).map(({ scopeId }) => scopeId);
+    const owners = await this.dependencies.budgets.findScopeKeyOwnerships({
+      virtualKeyIds: keyIds,
+      organizationId,
+    });
+    return budgets.filter(({ scopeType, scopeId }) => {
+      const scopeKeyOwner = owners.get(scopeId) ?? null;
+      return opensFor({ scope: { scopeType, scopeId, scopeKeyOwner }, reader });
+    });
+  }
+
+  /**
+   * A page of the organization's budgets less those {@link openBudgets} leaves out, read on past
+   * them so the page still fills to its limit and its cursor never skips a budget.
+   */
+  async openPage({ reader, ...input }: PageRead): Promise<GatewayBudgetPageWithHealth> {
+    const { organizationId, limit } = input;
+    const first = await this.dependencies.details.listPageWithHealth(input);
+    const pages = [first];
+    const shown = await this.openBudgets({ organizationId, reader, budgets: first.budgets });
+    let cursor = cursorAfter({ page: first, limit });
+    while (cursor && shown.length < limit) {
+      const page = await this.dependencies.details.listPageWithHealth({ ...input, cursor });
+      pages.push(page);
+      shown.push(...(await this.openBudgets({ organizationId, reader, budgets: page.budgets })));
+      cursor = cursorAfter({ page, limit });
+    }
+    return joinedPages({ first, pages, budgets: shown.slice(0, limit) });
+  }
+
+  /**
+   * The detail, opened as {@link assertOpens} does before its ledger is read. Its newest rows hide
+   * another person's key, an unmarked one too once its creator's account is gone, and each leaves
+   * without its key's owner.
+   */
+  async openDetail({
+    id,
+    organizationId,
+    reader,
+  }: {
+    id: string;
+    organizationId: string;
+    reader: GatewayBudgetReader;
   }): Promise<GatewayBudgetDetail> {
-    const rows = (await this.seesOthers({ organizationId, reader }))
+    const scope = await this.dependencies.budgets.getScopeOwnership({ id, organizationId });
+    const seesOthers = await this.seesOthers({ organizationId, reader });
+    if (!seesOthers) refuseUnlessOpens({ scope, reader });
+    const detail = await this.dependencies.details.findDetailById({ id, organizationId });
+    if (!detail) throw new GatewayBudgetNotFoundError();
+    const rows = seesOthers
       ? detail.recentLedger
-      : await this.ownOrSharedRows({ reader, detail });
+      : await this.ownOrSharedLedger({ id, organizationId, reader, read: detail.recentLedger });
 
     return {
       budget: detail.budget,
@@ -128,22 +224,90 @@ export class GatewayBudgetLedgerVisibilityService {
     };
   }
 
-  /** For a reader without the permission: refuses another's budget, else drops others' rows. */
-  private async ownOrSharedRows({
+  /**
+   * What analytics leaves out of the organization's spend for `reader`: each key whose ledger rows
+   * {@link openDetail} would hide, and each budget {@link assertOpens} would refuse or whose scope
+   * names such a key, archived ones included. A failed lookup throws, so spend is never unfiltered.
+   */
+  async getHiddenUsage({
+    organizationId,
     reader,
-    detail,
+  }: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayHiddenPersonalUsage> {
+    if (await this.seesOthers({ organizationId, reader })) {
+      return { virtualKeyIds: [], budgetIds: [] };
+    }
+    const { budgets } = this.dependencies;
+    const [owners, scoped] = await Promise.all([
+      budgets.findOrganizationKeyOwnerships({ organizationId }),
+      budgets.findPersonalScopeBudgets({ organizationId }),
+    ]);
+    const gone = await this.goneCreators({ owners: [...owners.values()], accounts: new Map() });
+    const virtualKeyIds = [...owners]
+      .filter(([, owner]) => isPersonalRow({ owner, gone }))
+      .filter(([, owner]) => !isReader({ userId: owner.principalUserId, reader }))
+      .map(([id]) => id);
+    const hiddenKeys = new Set(virtualKeyIds);
+    const budgetIds = scoped
+      .filter(({ scopeType, scopeId }) => {
+        const namesKey = scopeNamesKey({ scopeType });
+        if (namesKey && hiddenKeys.has(scopeId)) return true;
+        const scopeKeyOwner = namesKey ? (owners.get(scopeId) ?? null) : null;
+        return !opensFor({ scope: { scopeType, scopeId, scopeKeyOwner }, reader });
+      })
+      .map(({ id }) => id);
+    return { virtualKeyIds, budgetIds };
+  }
+
+  /**
+   * For a reader without the permission: the rows they may see, newest first. While a full read
+   * shows fewer rows than the screen lists, the ledger is read again without every key hidden so
+   * far, so older shared rows still show; at most {@link MAX_LEDGER_READS} reads.
+   */
+  private async ownOrSharedLedger({
+    id,
+    organizationId,
+    reader,
+    read,
+  }: {
+    id: string;
+    organizationId: string;
+    reader: GatewayBudgetReader;
+    read: LedgerRow[];
+  }): Promise<LedgerRow[]> {
+    const accounts: KnownAccounts = new Map();
+    const hidden = new Set<string>();
+    let rows = read;
+    let shown = await this.shownRows({ reader, rows, accounts });
+    for (let reads = 1; needsOlderRows({ shown, rows, reads }); reads += 1) {
+      for (const keyId of keysLeftOut({ rows, shown })) hidden.add(keyId);
+      rows = await this.dependencies.details.findRecentLedger({
+        id,
+        organizationId,
+        excludingVirtualKeyIds: [...hidden],
+      });
+      shown = await this.shownRows({ reader, rows, accounts });
+    }
+    return shown;
+  }
+
+  /** The rows of shared keys, and of the reader's own. */
+  private async shownRows({
+    reader,
+    rows,
+    accounts,
   }: {
     reader: GatewayBudgetReader;
-    detail: BudgetDetail;
+    rows: LedgerRow[];
+    accounts: KnownAccounts;
   }): Promise<LedgerRow[]> {
-    const { scopeType, scopeId } = detail.budget;
-    const scopeKeyOwner = detail.scopeKeyOwner;
-    refuseUnlessOpens({ scope: { scopeType, scopeId, scopeKeyOwner }, reader });
-
     const gone = await this.goneCreators({
-      owners: detail.recentLedger.map(({ keyOwner }) => keyOwner),
+      owners: rows.map(({ keyOwner }) => keyOwner),
+      accounts,
     });
-    return detail.recentLedger.filter(
+    return rows.filter(
       ({ keyOwner }) =>
         !isPersonalRow({ owner: keyOwner, gone }) ||
         isReader({ userId: keyOwner?.principalUserId, reader }),
@@ -177,83 +341,52 @@ export class GatewayBudgetLedgerVisibilityService {
         });
       case "projectKey":
         return Promise.resolve(false);
+      case "system":
+        return Promise.resolve(true);
     }
   }
 
   /**
-   * The creators whose accounts are gone, asked once each. A failed lookup throws, so an outage
-   * fails the read rather than counting an account as gone.
+   * The creators whose accounts are gone, each asked once per read. A failed lookup throws, so an
+   * outage fails the read rather than counting an account as gone.
    */
   private async goneCreators({
     owners,
+    accounts,
   }: {
     owners: readonly (VirtualKeyOwnership | null)[];
+    accounts: KnownAccounts;
   }): Promise<ReadonlySet<string>> {
     const creators = new Set(
       owners.flatMap((owner) => (owner && hangsOnItsCreator(owner) ? [owner.createdById] : [])),
     );
+    const unasked = [...creators].filter((userId) => !accounts.has(userId));
     const answers = await Promise.all(
-      [...creators].map(async (userId) => ({
+      unasked.map(async (userId) => ({
         userId,
         exists: await this.dependencies.users.accountExists({ userId }),
       })),
     );
-    return new Set(answers.filter(({ exists }) => !exists).map(({ userId }) => userId));
+    for (const { userId, exists } of answers) accounts.set(userId, exists);
+    return new Set([...creators].filter((userId) => accounts.get(userId) === false));
   }
 }
 
-/**
- * A ledger row's key: marked personal, unreadable (fails closed), or hanging on a creator whose
- * account is gone. Only rows read the gone creator; a budget's ownership does not.
- */
-function isPersonalRow({
-  owner,
-  gone,
+/** Whether a reader without the permission needs the ledger read again for older rows. */
+function needsOlderRows({
+  shown,
+  rows,
+  reads,
 }: {
-  owner: VirtualKeyOwnership | null;
-  gone: ReadonlySet<string>;
+  shown: readonly LedgerRow[];
+  rows: readonly LedgerRow[];
+  reads: number;
 }): boolean {
   return (
-    owner === null ||
-    isMarkedPersonal(owner) ||
-    (hangsOnItsCreator(owner) && gone.has(owner.createdById))
+    shown.length < RECENT_LEDGER_SHOWN &&
+    rows.length >= RECENT_LEDGER_READ_LIMIT &&
+    reads < MAX_LEDGER_READS
   );
-}
-
-/** Whether `userId` names the reader; a project key, or an API key with no user, is no one. */
-function isReader({
-  userId,
-  reader,
-}: {
-  userId: string | null | undefined;
-  reader: GatewayBudgetReader;
-}): boolean {
-  if (reader.kind === "projectKey" || !userId) return false;
-  return reader.userId === userId;
-}
-
-/** Whether a budget belongs to one person; a personal key's budget may name no one. */
-type BudgetOwnership =
-  | { kind: "shared" }
-  | { kind: "owned"; userId: string }
-  | { kind: "ownerUnnamed" };
-
-/**
- * A key's budget, or an end-user cap on a key, is personal only on the key's own columns. An
- * unreadable key fails closed for its own budget; an end-user cap naming no key is on a project.
- * An unmarked key stays shared once its creator's account is gone.
- */
-function budgetOwnership({ scope }: { scope: BudgetScopeOwnership }): BudgetOwnership {
-  if (scope.scopeType === "PRINCIPAL") return { kind: "owned", userId: scope.scopeId };
-  if (!scopeNamesKey(scope)) return { kind: "shared" };
-  const owner = scope.scopeKeyOwner;
-  if (owner === null) {
-    return scope.scopeType === "VIRTUAL_KEY" ? { kind: "ownerUnnamed" } : { kind: "shared" };
-  }
-  if (!isMarkedPersonal(owner)) return { kind: "shared" };
-  return owner.principalUserId
-    ? { kind: "owned", userId: owner.principalUserId }
-    : { kind: "ownerUnnamed" };
 }
 
 /**
@@ -288,31 +421,7 @@ function absentTargetRefusal({ scopeType }: PersonalTarget): Error {
   }
 }
 
-type ScopeReading = {
-  scope: BudgetScopeOwnership;
-  reader: GatewayBudgetReader;
-};
-
-/** For a reader without `virtualKeys:viewOtherPersonal`: shared, or the reader's own. */
-function opensFor({ scope, reader }: ScopeReading): boolean {
-  const ownership = budgetOwnership({ scope });
-  if (ownership.kind === "shared") return true;
-  return ownership.kind === "owned" && isReader({ userId: ownership.userId, reader });
-}
-
 /** For a reader without `virtualKeys:viewOtherPersonal`: another person's budget is not found. */
 function refuseUnlessOpens(reading: ScopeReading): void {
   if (!opensFor(reading)) throw new GatewayBudgetNotFoundError();
-}
-
-function withoutOwner({
-  id,
-  virtualKeyId,
-  amountUsd,
-  model,
-  status,
-  occurredAt,
-  virtualKey,
-}: LedgerRow): ShownRow {
-  return { id, virtualKeyId, amountUsd, model, status, occurredAt, virtualKey };
 }

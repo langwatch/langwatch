@@ -218,6 +218,7 @@ describe("given an API key that reaches several projects of its organization", (
       canSeeCapturedInput: false,
       canSeeCapturedOutput: true,
       catalogue: { permissions: ["analytics:view", "cost:view"] },
+      reader: { kind: "apiKey", apiKeyId: "key-1", userId: "user-1" },
     });
   });
 });

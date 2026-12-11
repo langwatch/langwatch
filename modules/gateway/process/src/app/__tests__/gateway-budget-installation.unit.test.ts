@@ -171,7 +171,10 @@ describe("gateway budget installation", () => {
           limitUsd: 10,
           actorUserId: "user-1",
         });
-        const listed = await reader.listBudgetsWithHealth("organization-1");
+        const listed = await reader.listBudgetsWithHealth({
+          organizationId: "organization-1",
+          reader: { kind: "system" },
+        });
 
         expect(listed.budgets.map((budget) => budget.name)).toEqual(["Shared budget"]);
       } finally {

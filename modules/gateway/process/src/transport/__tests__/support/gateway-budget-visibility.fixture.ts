@@ -20,7 +20,10 @@ import { trpcTestMembers } from "@langwatch/test-harness/trpc-members";
 import { nowInstant, Temporal } from "@langwatch/time";
 import { getTRPCErrorFromUnknown, getTRPCErrorShape, initTRPC } from "@trpc/server";
 
-import { memoryVirtualKeySeed } from "../../../__tests__/support/gateway-memory-seeds.fixture.ts";
+import {
+  memoryProjectWithTeam,
+  memoryVirtualKeySeed,
+} from "../../../__tests__/support/gateway-memory-seeds.fixture.ts";
 import { MemoryGatewayChannels } from "../../../channels/memory/memory.gateway.channels.ts";
 import { MemoryGatewayRepositories } from "../../../repositories/memory/memory.gateway.repositories.ts";
 import {
@@ -45,8 +48,16 @@ const ROLES = {
   usr_admin: "ADMIN",
   usr_member: "MEMBER",
   usr_viewer: "VIEWER",
+  usr_auditor: "MEMBER",
+  usr_team_lead: "MEMBER",
 } as const;
 type Caller = keyof typeof ROLES;
+
+/** A custom role granting `virtualKeys:viewOtherPersonal`, bound at the organization or a team. */
+const CUSTOM_GRANTS: Partial<Record<Caller, "ORGANIZATION" | "TEAM">> = {
+  usr_auditor: "ORGANIZATION",
+  usr_team_lead: "TEAM",
+};
 
 /** Every key the ledger names, and who made or holds it. */
 const KEYS = {
@@ -126,14 +137,14 @@ export function debitsThrough({
 }
 
 async function seededRepositories({
-  budget,
+  budgets,
   debits,
 }: {
-  budget: GatewayBudget;
+  budgets: readonly GatewayBudget[];
   debits: readonly GatewayBudgetDebitRow[];
 }) {
   const store = MemoryGatewayStore.create();
-  store.budgets.set(BUDGET_ID, budget);
+  for (const budget of budgets) store.budgets.set(budget.id, budget);
   const { repositories } = new MemoryGatewayRepositories(store);
   for (const [id, owner] of Object.entries(KEYS)) {
     await repositories.virtualKeys.create({
@@ -145,31 +156,52 @@ async function seededRepositories({
   return repositories;
 }
 
-/** Answers each permission from the caller's role template, noting every permission asked. */
+/**
+ * Answers each permission from the caller's role template and custom grant, noting every permission
+ * asked. A team grant confers nothing when the organization is asked, as a team binding does not.
+ */
 function authzByRole({ asked }: { asked: string[] }) {
   return createApiFixture<AuthzApi>({
-    hasPermission: async ({ userId, permission }: { userId: string; permission: string }) => {
+    hasPermission: async ({
+      userId,
+      permission,
+      organizationId,
+    }: {
+      userId: string;
+      permission: string;
+      organizationId?: string;
+    }) => {
       asked.push(permission);
-      const role = ROLES[userId as Caller];
-      return permissionsConferred({
-        role,
+      const caller = userId as Caller;
+      const custom = CUSTOM_GRANTS[caller];
+      const fromCustom =
+        custom !== undefined &&
+        (custom === "ORGANIZATION" || organizationId === undefined) &&
+        permissionsConferred({
+          role: "CUSTOM",
+          scopeType: custom,
+          customPermissions: ["virtualKeys:viewOtherPersonal"],
+        }).includes(permission);
+      const fromRole = permissionsConferred({
+        role: ROLES[caller],
         scopeType: "ORGANIZATION",
         customPermissions: [],
       }).includes(permission);
+      return fromRole || fromCustom;
     },
   });
 }
 
 const sorted = (ids: readonly string[]) => ids.toSorted((left, right) => left.localeCompare(right));
 
-/** The control plane over the seeded budget; `usr_erased` has no account. */
+/** The control plane over the seeded budgets; `usr_erased` has no account. */
 async function seededGateway({
-  budget,
+  budgets,
   debits,
   lookupOutage,
   asked,
 }: {
-  budget: GatewayBudget;
+  budgets: readonly GatewayBudget[];
   debits: readonly GatewayBudgetDebitRow[];
   lookupOutage: Error | undefined;
   asked: string[];
@@ -179,9 +211,12 @@ async function seededGateway({
   if (lookupOutage) channels.users.failWith({ error: lookupOutage });
   const app = await memoryGatewayApp({
     channels,
-    repositories: await seededRepositories({ budget, debits }),
+    repositories: await seededRepositories({ budgets, debits }),
     authz: authzByRole({ asked }),
     projects: createApiFixture<ProjectApi>({
+      findOrganizationId: async () => ORG_ID,
+      findWithTeam: async (projectId) =>
+        memoryProjectWithTeam({ projectId, teamId: "team_1", organizationId: ORG_ID }),
       listIdsByOrganization: async () => [TENANT_PROJECT_ID],
       listNamesByIds: async () => [],
       listTraceDestinations: async () => [],
@@ -215,16 +250,20 @@ async function seededGateway({
 export async function gatewayFor({
   caller,
   budget = ORGANIZATION_BUDGET,
+  others = [],
   debits = [],
   lookupOutage,
 }: {
   caller: Caller;
   budget?: GatewayBudget;
+  /** More budgets beside `budget`, each under its own id. */
+  others?: readonly GatewayBudget[];
   debits?: readonly GatewayBudgetDebitRow[];
   lookupOutage?: Error;
 }) {
   const asked: string[] = [];
-  const { app, channels } = await seededGateway({ budget, debits, lookupOutage, asked });
+  const budgets = [budget, ...others];
+  const { app, channels } = await seededGateway({ budgets, debits, lookupOutage, asked });
   const trpc = initTRPC.context<GatewayTrpcTestContext>().create();
   const router = createTrpcRuntime<GatewayTrpcTestContext>({
     root: trpc,
@@ -234,6 +273,12 @@ export async function gatewayFor({
   const procedures = router.createCaller({ actor: { id: caller } });
 
   return {
+    list: async () =>
+      (await procedures.list({ organizationId: ORG_ID })).budgets.map((listed) => listed.id),
+    listForProject: async () =>
+      (await procedures.listForProject({ projectId: TENANT_PROJECT_ID })).budgets.map(
+        (listed) => listed.id,
+      ),
     open: (id = BUDGET_ID) => procedures.get({ id, organizationId: ORG_ID }),
     rename: (id = BUDGET_ID) => procedures.update({ id, organizationId: ORG_ID, name: "renamed" }),
     archive: (id = BUDGET_ID) => procedures.archive({ id, organizationId: ORG_ID }),
@@ -247,6 +292,14 @@ export async function gatewayFor({
         limitUsd: 10,
         allowUnreachable: false,
       }),
+    /** What analytics leaves out of the organization's spend for this caller, each list sorted. */
+    hiddenUsage: async () => {
+      const hidden = await app.getHiddenPersonalUsage({
+        organizationId: ORG_ID,
+        reader: { kind: "member", userId: caller },
+      });
+      return { virtualKeyIds: sorted(hidden.virtualKeyIds), budgetIds: sorted(hidden.budgetIds) };
+    },
     asked,
     lookedUp: () => sorted(channels.users.asked),
   };

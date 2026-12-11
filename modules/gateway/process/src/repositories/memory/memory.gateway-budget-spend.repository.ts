@@ -250,17 +250,27 @@ export class MemoryGatewayBudgetSpendRepository implements GatewayBudgetSpendRep
     return [...spentByModel.entries()].map(([model, spentNanoUsd]) => ({ model, spentNanoUsd }));
   }
 
-  async recentEventsForBudget(
-    tenantIds: string[],
-    budgetId: string,
+  async recentEventsForBudget({
+    tenantIds,
+    budgetId,
     limit = 20,
-  ): Promise<LedgerEventRow[]> {
+    excludingVirtualKeyIds = [],
+  }: {
+    tenantIds: string[];
+    budgetId: string;
+    limit?: number;
+    excludingVirtualKeyIds?: readonly string[];
+  }): Promise<LedgerEventRow[]> {
     const tenants = new Set(tenantIds);
+    const excluded = new Set(excludingVirtualKeyIds);
     const sinceMs = nowInstant().epochMilliseconds - RECENT_EVENTS_LOOKBACK_MS;
     return [...this.#rows.values()]
       .filter(
         (row) =>
-          tenants.has(row.tenantId) && row.budgetId === budgetId && row.occurredAtMs >= sinceMs,
+          tenants.has(row.tenantId) &&
+          row.budgetId === budgetId &&
+          row.occurredAtMs >= sinceMs &&
+          !excluded.has(row.virtualKeyId),
       )
       .toSorted((left, right) => right.occurredAtMs - left.occurredAtMs)
       .slice(0, limit)

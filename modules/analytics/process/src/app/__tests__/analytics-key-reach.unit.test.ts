@@ -15,6 +15,7 @@ import {
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import type * as Observability from "@langwatch/observability";
 import { resolveRequestBound } from "@langwatch/plans";
@@ -156,6 +157,7 @@ async function appOver(input: {
       retention: createApiFixture<DataRetentionApi>(),
     },
     channels: {
+      personalUsage: createApiFixture<GatewayApi>(),
       judge: createApiFixture<InstantEvalApi>({
         isEnabled: ({ projectId }) => {
           accessAsked.push(projectId);

@@ -4868,7 +4868,7 @@
         },
         {
           "name": "gateway_budget_ledger",
-          "description": "Budget ledger entries per request with token counts and spend",
+          "description": "Budget ledger entries per request with token counts and spend. Entries through another member's personal key, or on a budget the reader could not open, are left out unless the reader holds virtualKeys:viewOtherPersonal at the organization.",
           "grain": "one row per (BudgetId, GatewayRequestId)",
           "joinKeys": [
             "TenantId",
@@ -5067,7 +5067,7 @@
         },
         {
           "name": "gateway_budget_totals",
-          "description": "Per-scope budget totals, merged from the aggregating rollup: spend, token counts and request count per budget window.",
+          "description": "Per-scope budget totals, merged from the aggregating rollup: spend, token counts and request count per budget window. Totals of a budget the reader could not open are left out unless the reader holds virtualKeys:viewOtherPersonal at the organization.",
           "grain": "one row per (TenantId, Scope, ScopeId, Window, PeriodStart, BudgetId), latest version only",
           "joinKeys": [
             "TenantId",
@@ -5203,7 +5203,7 @@
         },
         {
           "name": "gateway_request_spend",
-          "description": "Individual API request spend and reconciliation details",
+          "description": "Individual API request spend and reconciliation details. Requests through another member's personal key are left out unless the reader holds virtualKeys:viewOtherPersonal at the organization.",
           "grain": "one row per GatewayRequestId",
           "joinKeys": [
             "TenantId",
@@ -12537,7 +12537,7 @@
         },
         {
           "name": "gateway_change_events",
-          "description": "Rows of the GatewayChangeEvent table, one row per Revision.",
+          "description": "Rows of the GatewayChangeEvent table, one row per Revision. Changes to a personal key, or to a budget that gateway_budgets leaves out, are not queryable.",
           "grain": "one row per Revision",
           "joinKeys": [
             "TenantId",
@@ -12743,7 +12743,7 @@
         },
         {
           "name": "gateway_realtime_sessions",
-          "description": "Rows of the GatewayRealtimeSession table, one row per GatewayRealtimeSessionId.",
+          "description": "Rows of the GatewayRealtimeSession table, one row per GatewayRealtimeSessionId. Sessions through a personal key are not queryable.",
           "grain": "one row per GatewayRealtimeSessionId",
           "joinKeys": [
             "TenantId",

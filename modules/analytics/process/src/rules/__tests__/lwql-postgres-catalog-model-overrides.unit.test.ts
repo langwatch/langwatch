@@ -343,6 +343,39 @@ describe("given the derived Postgres catalog's overrides", () => {
         "Boundaries of a budget that gateway_budgets leaves out are not queryable either.",
       );
     });
+
+    describe("and a realtime session or a change ran through a personal key", () => {
+      /** @scenario "The realtime-session and change views return no rows for personal keys, for any reader" */
+      it("leaves a personal key's realtime sessions out, for every caller", () => {
+        expect(statementOf("GatewayRealtimeSession")).toContain(
+          `\nWHERE (NOT ${personalKeyOf(`"m"."virtualKeyId"`)});`,
+        );
+      });
+
+      /** @scenario "The realtime-session and change views return no rows for personal keys, for any reader" */
+      it("leaves out a personal key's changes and those of a budget gateway_budgets leaves out", () => {
+        const statement = statementOf("GatewayChangeEvent");
+
+        expect(statement).toContain(`\nWHERE ((NOT ${personalKeyOf(`"m"."virtualKeyId"`)}) AND (`);
+        expect(statement).toContain(
+          `NOT EXISTS (\n` +
+            `  SELECT 1 FROM "public"."GatewayBudget" AS "b"\n` +
+            `  WHERE "b"."id" = "m"."budgetId"\n` +
+            `    AND (${personalBudgetOf(`"b"`)})\n` +
+            `)`,
+        );
+      });
+
+      /** @scenario "The realtime-session and change views return no rows for personal keys, for any reader" */
+      it("says so in each view's description", () => {
+        expect(byName.get("gateway_realtime_sessions")?.description).toContain(
+          "Sessions through a personal key are not queryable.",
+        );
+        expect(byName.get("gateway_change_events")?.description).toContain(
+          "Changes to a personal key, or to a budget that gateway_budgets leaves out, are not queryable.",
+        );
+      });
+    });
   });
 
   describe("when a board's author set it to Only me", () => {

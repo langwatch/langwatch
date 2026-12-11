@@ -81,16 +81,50 @@ Feature: Gateway budget decision service
     Then the owner and the admin see both rows
     And the other member and the viewer see only the shared key's row
     And a caller whose newest rows are all another member's still sees older shared rows, at most 20
+    And so does a caller when more than the 200 newest rows the detail reads are all another member's
+
+  @integration
+  Scenario: Seeing other members' personal-key usage on a budget's detail counts only when granted at the organization
+    Given a budget whose recent ledger holds a row spent through a shared key and one through a member's personal key
+    When a member holding virtualKeys:viewOtherPersonal through a custom role at the organization opens the budget
+    Then they see both rows
+    When a member holding it through a custom role on one team only opens the budget
+    Then they see only the shared key's row
 
   @integration
   Scenario: A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys
     Given a budget scoped to one member, a budget scoped to that member's personal key, and a budget capping each end user of that personal key
-    When the member, an organization admin and a viewer each open, edit, reset or archive it
+    When the member, an organization admin, another member and a viewer each open, edit, reset or archive it
     Then the member and the admin reach it
-    And the viewer is answered exactly as for a budget that does not exist
+    And the other member and the viewer are answered exactly as for a budget that does not exist
     And over the REST API, a key acting for the member or holding that permission at the organization reads it
     And any other key is answered exactly as for a budget that does not exist
     And a budget scoped to a shared key, or capping each end user of a shared key or of a project, opens for the viewer
+
+  @integration
+  Scenario: A budget list leaves out the personal budgets its reader could not open
+    Given budgets scoped to the organization, to a shared key, to a member, to that member's personal key, and capping each end user of that personal key
+    When the member, an organization admin and another member each list the organization's budgets
+    Then the member and the admin see every budget
+    And the other member sees only the organization's and the shared key's budgets
+    And over the REST API, a key acting for the member or holding virtualKeys:viewOtherPersonal at the organization lists every budget
+    And any other key lists only the shared budgets, and its pages still fill to their limit and walk past the left-out budgets
+    And a project's budget list holds only organization, team and project budgets, none of them one person's
+
+  @integration
+  Scenario: The gateway names the personal keys and budgets whose spend analytics leaves out for a reader
+    Given a shared key, a key made for a project, a member's personal key, and an unmarked key whose creator's account is gone
+    And budgets on the organization, on the member, and on each key
+    When another member asks which keys and budgets analytics leaves out of the gateway spend datasets for them
+    Then they get the member's personal key, the key whose creator is gone, and the budgets on the member and on those two keys
+    And no shared key, project key or shared budget is among them
+    When the personal key's owner asks
+    Then only the key whose creator is gone and the budget on it are left out
+    When a member holding virtualKeys:viewOtherPersonal at the organization asks
+    Then nothing is left out, and no creator's account is looked up
+    And holding it on one team only counts for nothing
+    When a creator's account cannot be looked up
+    Then the answer fails rather than leaving any key in
 
   @integration
   Scenario: A budget on one person or on a personal key is created only by that person and those allowed to see other members' personal keys

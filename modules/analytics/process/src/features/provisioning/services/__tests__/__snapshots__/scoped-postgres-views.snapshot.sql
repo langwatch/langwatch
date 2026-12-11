@@ -1789,7 +1789,32 @@ SELECT
   "m"."payload" AS "Payload",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."GatewayChangeEvent" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE ((NOT EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "m"."virtualKeyId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+)) AND (NOT EXISTS (
+  SELECT 1 FROM "public"."GatewayBudget" AS "b"
+  WHERE "b"."id" = "m"."budgetId"
+    AND ("b"."scopeType" IN ('PRINCIPAL') OR ("b"."scopeType" IN ('VIRTUAL_KEY', 'ATTRIBUTED_USER') AND EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "b"."scopeId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+)))
+)))
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_gateway_change_events";
@@ -1805,7 +1830,32 @@ SELECT
   "m"."payload" AS "Payload",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."GatewayChangeEvent" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE ((NOT EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "m"."virtualKeyId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+)) AND (NOT EXISTS (
+  SELECT 1 FROM "public"."GatewayBudget" AS "b"
+  WHERE "b"."id" = "m"."budgetId"
+    AND ("b"."scopeType" IN ('PRINCIPAL') OR ("b"."scopeType" IN ('VIRTUAL_KEY', 'ATTRIBUTED_USER') AND EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "b"."scopeId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+)))
+)))
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_gateway_change_events" TO "lwql_scoped_reader";
     END IF;
@@ -1894,7 +1944,18 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."GatewayRealtimeSession" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE (NOT EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "m"."virtualKeyId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+))
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_gateway_realtime_sessions";
@@ -1925,7 +1986,18 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."GatewayRealtimeSession" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE (NOT EXISTS (
+  SELECT 1 FROM "public"."VirtualKey" AS "vk"
+  WHERE "vk"."id" = "m"."virtualKeyId"
+    AND (
+      "vk"."principalUserId" IS NOT NULL
+      OR "vk"."mintedAsPersonal"
+      OR (left("vk"."createdById", 4) <> 'svc_' AND NOT EXISTS (
+        SELECT 1 FROM "public"."User" AS "u" WHERE "u"."id" = "vk"."createdById"
+      ))
+    )
+))
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_gateway_realtime_sessions" TO "lwql_scoped_reader";
     END IF;

@@ -103,7 +103,7 @@ const notOnBudgetWhere = (budgetPredicate: string) =>
 
 /**
  * The five Langy views, restricted to shared private conversations, the boards without Only me,
- * and the budget views without personal-key usage.
+ * and the budget, realtime-session and change views without personal-key usage.
  */
 export const VISIBILITY_POSTGRES_OVERRIDES: Record<string, PostgresDatasetOverride> = {
   GatewayBudget: {
@@ -123,6 +123,18 @@ export const VISIBILITY_POSTGRES_OVERRIDES: Record<string, PostgresDatasetOverri
     ),
     rowFilterNote:
       " Spend through a personal key, or against a budget scoped to one member, is not queryable.",
+  },
+  GatewayRealtimeSession: {
+    rowFilter: `NOT ${isPersonalKey(`"m"."virtualKeyId"`)}`,
+    rowFilterNote: " Sessions through a personal key are not queryable.",
+  },
+  GatewayChangeEvent: {
+    rowFilter: allOf(
+      `NOT ${isPersonalKey(`"m"."virtualKeyId"`)}`,
+      notOnBudgetWhere(`(${isPersonalBudget(`"b"`)})`),
+    ),
+    rowFilterNote:
+      " Changes to a personal key, or to a budget that gateway_budgets leaves out, are not queryable.",
   },
   Dashboard: {
     rowFilter: allOf(BOARD_NOT_ONLY_ME, NOT_A_BOARD_COPY),

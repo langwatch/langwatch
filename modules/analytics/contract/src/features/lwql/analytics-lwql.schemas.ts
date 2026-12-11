@@ -35,6 +35,18 @@ export const langWatchQLProtectionsSchema: z.ZodType<LangWatchQLProtections> = z
     canSeeCapturedInput: z.boolean().nullable().optional(),
     canSeeCapturedOutput: z.boolean().nullable().optional(),
     catalogue: z.object({ permissions: z.array(authzPermissionSchema).readonly() }).strict(),
+    reader: z
+      .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("member"), userId: z.string().min(1) }).strict(),
+        z
+          .object({
+            kind: z.literal("apiKey"),
+            apiKeyId: z.string().min(1),
+            userId: z.string().min(1).nullable(),
+          })
+          .strict(),
+      ])
+      .optional(),
   })
   .strict();
 

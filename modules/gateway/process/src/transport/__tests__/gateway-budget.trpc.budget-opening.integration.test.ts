@@ -64,6 +64,27 @@ describe("gatewayBudgets get, update, archive and reset, a budget scoped to one 
       });
 
       /** @scenario "A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys" */
+      it("answers another member's open, edit, reset and archive exactly as for a budget that does not exist", async () => {
+        const gateway = await gatewayFor({ caller: "usr_member", budget });
+
+        const refused = [
+          await refusalOf(gateway.open()),
+          await refusalOf(gateway.rename()),
+          await refusalOf(gateway.reset()),
+          await refusalOf(gateway.archive()),
+        ];
+        const unknown = [
+          await refusalOf(gateway.open("bdg_unknown")),
+          await refusalOf(gateway.rename("bdg_unknown")),
+          await refusalOf(gateway.reset("bdg_unknown")),
+          await refusalOf(gateway.archive("bdg_unknown")),
+        ];
+
+        for (const refusal of refused) expect(refusal).toMatchObject(BUDGET_NOT_FOUND);
+        expect(refused).toEqual(unknown);
+      });
+
+      /** @scenario "A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys" */
       it("lets its owner edit and archive it", async () => {
         const gateway = await gatewayFor({ caller: "usr_owner", budget });
 
@@ -121,6 +142,49 @@ describe("gatewayBudgets get, update, archive and reset, a budget scoped to one 
 
       expect(opened.id).toBe(BUDGET_ID);
     });
+  });
+});
+
+describe("gatewayBudgets list and listForProject", () => {
+  /** Beside the organization's budget: a shared key's, `usr_owner`'s three, and a project's. */
+  const others = [
+    { ...budgetScopedTo({ scopeType: "VIRTUAL_KEY", scopeId: "vk_shared" }), id: "bdg_shared_key" },
+    { ...budgetScopedTo({ scopeType: "PRINCIPAL", scopeId: "usr_owner" }), id: "bdg_member" },
+    {
+      ...budgetScopedTo({ scopeType: "VIRTUAL_KEY", scopeId: "vk_personal" }),
+      id: "bdg_personal_key",
+    },
+    {
+      ...budgetScopedTo({ scopeType: "ATTRIBUTED_USER", scopeId: "vk_personal" }),
+      id: "bdg_personal_end_users",
+    },
+    { ...budgetScopedTo({ scopeType: "PROJECT", scopeId: "project_1" }), id: "bdg_project" },
+  ];
+  const everyBudget = [BUDGET_ID, ...others.map(({ id }) => id)].toSorted();
+  const listedFor = async (caller: Parameters<typeof gatewayFor>[0]["caller"]) =>
+    (await (await gatewayFor({ caller, others })).list()).toSorted();
+
+  /** @scenario "A budget list leaves out the personal budgets its reader could not open" */
+  it("lists every budget to the member they belong to", async () => {
+    expect(await listedFor("usr_owner")).toEqual(everyBudget);
+  });
+
+  /** @scenario "A budget list leaves out the personal budgets its reader could not open" */
+  it("lists every budget to an organization admin and to a holder of the permission", async () => {
+    expect(await listedFor("usr_admin")).toEqual(everyBudget);
+    expect(await listedFor("usr_auditor")).toEqual(everyBudget);
+  });
+
+  /** @scenario "A budget list leaves out the personal budgets its reader could not open" */
+  it("lists another member only the shared budgets", async () => {
+    expect(await listedFor("usr_member")).toEqual([BUDGET_ID, "bdg_project", "bdg_shared_key"]);
+  });
+
+  /** @scenario "A budget list leaves out the personal budgets its reader could not open" */
+  it("lists only organization, team and project budgets for a project", async () => {
+    const gateway = await gatewayFor({ caller: "usr_admin", others });
+
+    expect((await gateway.listForProject()).toSorted()).toEqual([BUDGET_ID, "bdg_project"]);
   });
 });
 

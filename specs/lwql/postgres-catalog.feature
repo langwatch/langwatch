@@ -190,6 +190,15 @@ Feature: Every catalogued Postgres model is queryable through LangWatchQL
       Then the first key's ledger rows and budgets do not appear
       And the machine-created key's ledger rows and budgets do
 
+    @unit
+    Scenario: The realtime-session and change views return no rows for personal keys, for any reader
+      Given realtime sessions and change events through a shared key and through a member's personal key
+      And change events of a budget scoped to the organization and of one scoped to a member
+      When anyone queries gateway_realtime_sessions or gateway_change_events, admins and the key's owner included
+      Then they see the shared key's sessions and changes and the organization budget's changes
+      And no session or change of the personal key, and no change of a budget gateway_budgets leaves out, appears
+      And each view's description says so
+
   Rule: Everything derived is discoverable
 
     @unit
@@ -295,7 +304,7 @@ Feature: Every catalogued Postgres model is queryable through LangWatchQL
 
     @integration
     Scenario: Re-provisioning puts a view's new row rule in place on an installation already provisioned
-      Given gateway_budget_ledgers' approved view provisioned before it carried a row rule
+      Given the approved view of gateway_budget_ledgers, gateway_realtime_sessions or gateway_change_events provisioned before it carried a row rule
       When provisioning runs the current approved-view statements against that same database
       Then the approved view's definition carries the personal-key rule
 

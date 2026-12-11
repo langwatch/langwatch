@@ -271,12 +271,19 @@ export type LangWatchQLCaller = Readonly<{
  */
 export type LangWatchQLCatalogueAccess = Readonly<{ permissions: readonly AuthzPermission[] }>;
 
+/** The person a caller reads gateway spend as: a member, or an API key acting for its user. */
+export type LangWatchQLReader = Readonly<
+  { kind: "member"; userId: string } | { kind: "apiKey"; apiKeyId: string; userId: string | null }
+>;
+
 /** The caller-specific gates the LangWatchQL catalog understands. */
 export type LangWatchQLProtections = Readonly<{
   canSeeCosts?: boolean | null;
   canSeeCapturedInput?: boolean | null;
   canSeeCapturedOutput?: boolean | null;
   catalogue: LangWatchQLCatalogueAccess;
+  /** Absent for no one (a project credential or job): only shared keys' spend is read then. */
+  reader?: LangWatchQLReader;
 }>;
 
 /**

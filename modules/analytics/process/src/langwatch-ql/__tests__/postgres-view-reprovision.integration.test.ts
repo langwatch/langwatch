@@ -51,9 +51,12 @@ const topics = LangWatchQLCatalogShapesService.create()
   .postgresViews(LWQL_VIEW_CATALOG)
   .find((view) => view.name === "topics");
 const APPROVED_VIEW = topics?.postgres.approvedView ?? "";
-const budgetLedgers = LangWatchQLCatalogShapesService.create()
-  .postgresViews(LWQL_VIEW_CATALOG)
-  .find((view) => view.name === "gateway_budget_ledgers");
+/** The views that took a personal-key row rule after installations were provisioned. */
+const RULED_VIEWS = [
+  "gateway_budget_ledgers",
+  "gateway_realtime_sessions",
+  "gateway_change_events",
+] as const;
 
 function client() {
   if (connection === null) {
@@ -140,48 +143,50 @@ describe.skipIf(!databaseUrl)(
   },
 );
 
-describe.skipIf(!databaseUrl)(
-  "Re-provisioning an installation provisioned before a view carried its row rule",
-  () => {
-    const ledgersView = budgetLedgers?.postgres.approvedView ?? "";
-    const provision = async (views: readonly LangWatchQLViewDefinition[]) => {
-      for (const statement of postgresViews.approvedViewStatements({ schema: SCHEMA, views })) {
-        await run(statement);
-      }
-    };
-    const definition = async (): Promise<string> => {
-      const rows = await client().$queryRawUnsafe<{ definition: string }[]>(
-        `SELECT pg_get_viewdef('"${SCHEMA}"."${ledgersView}"'::regclass) AS definition`,
-      );
-      return rows[0]?.definition ?? "";
-    };
+for (const name of RULED_VIEWS) {
+  const ruled = LangWatchQLCatalogShapesService.create()
+    .postgresViews(LWQL_VIEW_CATALOG)
+    .find((view) => view.name === name);
 
-    beforeAll(async () => {
-      if (!budgetLedgers) {
-        throw new Error("the shipped catalog names no gateway_budget_ledgers view");
-      }
-      await run(`DROP VIEW IF EXISTS "${SCHEMA}"."${ledgersView}"`);
-      await provision([
-        { ...budgetLedgers, postgres: { ...budgetLedgers.postgres, rowFilter: undefined } },
-      ]);
-    }, 60_000);
+  describe.skipIf(!databaseUrl)(
+    `Re-provisioning ${name} on an installation provisioned before it carried its row rule`,
+    () => {
+      const approvedView = ruled?.postgres.approvedView ?? "";
+      const provision = async (views: readonly LangWatchQLViewDefinition[]) => {
+        for (const statement of postgresViews.approvedViewStatements({ schema: SCHEMA, views })) {
+          await run(statement);
+        }
+      };
+      const definition = async (): Promise<string> => {
+        const rows = await client().$queryRawUnsafe<{ definition: string }[]>(
+          `SELECT pg_get_viewdef('"${SCHEMA}"."${approvedView}"'::regclass) AS definition`,
+        );
+        return rows[0]?.definition ?? "";
+      };
 
-    afterAll(async () => {
-      await run(`DROP VIEW IF EXISTS "${SCHEMA}"."${ledgersView}"`);
-    });
+      beforeAll(async () => {
+        if (!ruled) throw new Error(`the shipped catalog names no ${name} view`);
+        await run(`DROP VIEW IF EXISTS "${SCHEMA}"."${approvedView}"`);
+        await provision([{ ...ruled, postgres: { ...ruled.postgres, rowFilter: undefined } }]);
+      }, 60_000);
 
-    describe("given gateway_budget_ledgers provisioned with no row rule", () => {
-      /** @scenario "Re-provisioning puts a view's new row rule in place on an installation already provisioned" */
-      it("carries the personal-key rule once the current statements run", async () => {
-        expect(await definition()).not.toContain("mintedAsPersonal");
-
-        await provision(budgetLedgers ? [budgetLedgers] : []);
-
-        expect(await definition()).toContain('"mintedAsPersonal"');
+      afterAll(async () => {
+        await run(`DROP VIEW IF EXISTS "${SCHEMA}"."${approvedView}"`);
       });
-    });
-  },
-);
+
+      describe(`given ${name} provisioned with no row rule`, () => {
+        /** @scenario "Re-provisioning puts a view's new row rule in place on an installation already provisioned" */
+        it("carries the personal-key rule once the current statements run", async () => {
+          expect(await definition()).not.toContain("mintedAsPersonal");
+
+          await provision(ruled ? [ruled] : []);
+
+          expect(await definition()).toContain('"mintedAsPersonal"');
+        });
+      });
+    },
+  );
+}
 
 afterAll(async () => {
   await connection?.closeOnce();

@@ -69,10 +69,15 @@ type BudgetScope = Pick<GatewayBudget, "scopeType" | "scopeId">;
 /** The seeded budget's scope unless a scenario names another: one member, `usr_owner`. */
 const OWNERS_SCOPE: BudgetScope = { scopeType: "PRINCIPAL", scopeId: "usr_owner" };
 
-function budgetOf({ scopeType, scopeId }: BudgetScope): GatewayBudget {
+function budgetOf({
+  scopeType,
+  scopeId,
+  id = BUDGET_ID,
+  createdAt = "2026-01-01T00:00:00Z",
+}: BudgetScope & { id?: string; createdAt?: string }): GatewayBudget {
   const now = nowInstant();
   return {
-    id: BUDGET_ID,
+    id,
     organizationId: ORG_ID,
     scopeType,
     scopeId,
@@ -91,7 +96,7 @@ function budgetOf({ scopeType, scopeId }: BudgetScope): GatewayBudget {
     lastResetAt: null,
     cycleAnchorAt: null,
     archivedAt: null,
-    createdAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
+    createdAt: Temporal.Instant.from(createdAt),
     updatedAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
     createdById: "usr_admin",
     managedByVirtualKeyId: null,
@@ -124,12 +129,16 @@ type PlatformRequest = { method: string; path: string; body?: unknown };
 async function platformAs({
   caller,
   scope = OWNERS_SCOPE,
+  others = [],
 }: {
   caller: CallerId;
   scope?: BudgetScope;
+  /** More budgets beside the seeded one, each under its own id. */
+  others?: readonly GatewayBudget[];
 }) {
   const store = MemoryGatewayStore.create();
   store.budgets.set(BUDGET_ID, budgetOf(scope));
+  for (const other of others) store.budgets.set(other.id, other);
   const { repositories } = new MemoryGatewayRepositories(store);
   for (const [id, owner] of Object.entries(KEYS)) {
     await repositories.virtualKeys.create({
@@ -229,6 +238,80 @@ async function createAs({ caller, scope }: { caller: CallerId; scope: object }) 
     body: { name: "created", scope, window: "month", limit_usd: "10" },
   });
 }
+
+/**
+ * Beside the seeded budget, `usr_owner`'s (2026-01-01), newest first: two more of `usr_owner`'s,
+ * then a shared key's and the organization's.
+ */
+const LISTED_BESIDE = [
+  budgetOf({
+    scopeType: "VIRTUAL_KEY",
+    scopeId: "vk_personal",
+    id: "bdg_personal_key",
+    createdAt: "2026-01-05T00:00:00Z",
+  }),
+  budgetOf({
+    scopeType: "ATTRIBUTED_USER",
+    scopeId: "vk_personal",
+    id: "bdg_personal_end_users",
+    createdAt: "2026-01-04T00:00:00Z",
+  }),
+  budgetOf({
+    scopeType: "VIRTUAL_KEY",
+    scopeId: "vk_shared",
+    id: "bdg_shared_key",
+    createdAt: "2026-01-03T00:00:00Z",
+  }),
+  budgetOf({
+    scopeType: "ORGANIZATION",
+    scopeId: ORG_ID,
+    id: "bdg_organization",
+    createdAt: "2026-01-02T00:00:00Z",
+  }),
+];
+const EVERY_LISTED = [...LISTED_BESIDE.map(({ id }) => id), BUDGET_ID];
+
+/** One page of `GET /budgets`, as its body reads. */
+type BudgetPage = { data: { id: string }[]; next_cursor: string | null };
+
+/** Walks `GET /budgets` to its end as one caller, `limit` per page: each page's budget ids. */
+async function pagesListedBy({ caller, limit }: { caller: CallerId; limit: number }) {
+  const send = await platformAs({ caller, others: LISTED_BESIDE });
+  const pages: string[][] = [];
+  let cursor: string | null = null;
+  do {
+    const after = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
+    const answer = await send({ method: "GET", path: `/budgets?limit=${limit}${after}` });
+    const page = answer.body as BudgetPage;
+    pages.push(page.data.map(({ id }) => id));
+    cursor = page.next_cursor;
+  } while (cursor !== null);
+  return pages;
+}
+
+describe("GET /budgets, beside personal budgets of one member", () => {
+  /** @scenario "A budget list leaves out the personal budgets its reader could not open" */
+  it("lists every budget to a key acting for that member", async () => {
+    expect((await pagesListedBy({ caller: "ak_owner", limit: 50 })).flat()).toEqual(EVERY_LISTED);
+  });
+
+  /** @scenario "A budget list leaves out the personal budgets its reader could not open" */
+  it("lists every budget to a key holding the permission at the organization", async () => {
+    const listed = await pagesListedBy({ caller: "ak_admin", limit: 50 });
+
+    expect(listed.flat()).toEqual(EVERY_LISTED);
+  });
+
+  /** @scenario "A budget list leaves out the personal budgets its reader could not open" */
+  it("lists any other key only the shared budgets, filling each page past the left-out ones", async () => {
+    const byTwo = await pagesListedBy({ caller: "ak_viewer", limit: 2 });
+    const byOne = await pagesListedBy({ caller: "ak_service", limit: 1 });
+
+    expect(byTwo[0]).toEqual(["bdg_shared_key", "bdg_organization"]);
+    expect(byTwo.flat()).toEqual(["bdg_shared_key", "bdg_organization"]);
+    expect(byOne.flat()).toEqual(["bdg_shared_key", "bdg_organization"]);
+  });
+});
 
 describe("GET /budgets/:id, a budget scoped to one member", () => {
   /** @scenario "A budget scoped to one person or to a personal key opens only for that person and those allowed to see other members' personal keys" */

@@ -261,6 +261,12 @@ const PERSONAL_BUDGET_RULE =
   "budget_not_found, as for one that does not exist, unless the key acts for that member or " +
   "holds virtualKeys:viewOtherPersonal at the organization.";
 
+/** Appended to `GET /budgets`' description: the budgets `assertBudgetOpensFor` would refuse. */
+const PERSONAL_BUDGET_LIST_RULE =
+  " A budget scoped to one member (principal), or to or capping each end user (attributed_user) " +
+  "of a member's personal virtual key, is left out unless the key acts for that member or holds " +
+  "virtualKeys:viewOtherPersonal at the organization.";
+
 /** A key caller as a budget reader: an API key acts for its user, a project key for no one. */
 function budgetReaderOf(caller: GatewayKeyCaller): GatewayBudgetReader {
   return caller.kind === "apiKey"
@@ -664,7 +670,8 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withDocs({
     summary: "List budgets",
     description:
-      "Returns the non-archived budgets in the caller's organization across all seven scope types, with live spent_usd from the spend ledger. Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at the organization for a key that names no project.",
+      "Returns the non-archived budgets in the caller's organization across all seven scope types, with live spent_usd from the spend ledger. Takes a project key or an organization key; requires gatewayBudgets:view at the key's project, or at the organization for a key that names no project." +
+      PERSONAL_BUDGET_LIST_RULE,
     responses: canonicalBaseResponses,
   })
   .withMiddlewareContext(gatewayKeyCaller)
@@ -672,6 +679,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
     const { organizationId } = await app.getKeyCaller({ caller });
     const { budgets, spendAvailable, scopeReach } = await app.listBudgetPageWithHealth({
       organizationId,
+      reader: budgetReaderOf(caller),
       limit: input.limit,
       cursor: input.cursor === undefined ? null : decodeCreatedAtIdCursor(input.cursor),
       scopeTypes: input.scope_type?.map((t) => toStoredEnum(t)),
@@ -781,11 +789,10 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withMiddlewareContext(gatewayKeyCaller)
   .handle(async ({ app, input }, caller) => {
     const { organizationId, actorUserId } = await app.getKeyCaller({ caller });
-    const reader = budgetReaderOf(caller);
-    await app.assertBudgetOpensFor({ id: input.id, organizationId, reader });
     const row = await app.updateBudget({
       id: input.id,
       organizationId,
+      reader: budgetReaderOf(caller),
       name: input.name,
       description: input.description,
       limitUsd: input.limit_usd,
@@ -817,8 +824,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .handle(async ({ app, input }, caller) => {
     const { organizationId, actorUserId } = await app.getKeyCaller({ caller });
     const reader = budgetReaderOf(caller);
-    await app.assertBudgetOpensFor({ id: input.id, organizationId, reader });
-    const row = await app.archiveBudget({ id: input.id, organizationId, actorUserId });
+    const row = await app.archiveBudget({ id: input.id, organizationId, actorUserId, reader });
     return { budget: toBudgetDto({ budget: row }) };
   })
 
@@ -841,12 +847,11 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
   .withMiddlewareContext(gatewayKeyCaller)
   .handle(async ({ app, input }, caller) => {
     const { organizationId, actorUserId } = await app.getKeyCaller({ caller });
-    const reader = budgetReaderOf(caller);
-    await app.assertBudgetOpensFor({ id: input.id, organizationId, reader });
     const row = await app.resetBudget({
       id: input.id,
       organizationId,
       actorUserId,
+      reader: budgetReaderOf(caller),
       endUserId: input.end_user_id ?? null,
       reason: input.reason ?? null,
     });

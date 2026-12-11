@@ -17,7 +17,9 @@ import type {
   GatewayBudgetDebitRow,
   GatewayBudgetDetail,
   GatewayBudgetReader,
+  GatewayHiddenPersonalUsage,
   GatewayBudgetScope,
+  GatewayBudgetWriteAs,
   GatewayBudgetListWithHealth,
   GatewayBudgetPageWithHealth,
   GatewayBudgetResolutionTarget,
@@ -769,7 +771,21 @@ export interface GatewayApi extends GatewayInternalProtocol {
     permission: string;
   }): Promise<void>;
 
-  listBudgetsWithHealth(organizationId: string): Promise<GatewayBudgetListWithHealth>;
+  /** The organization's budgets, less the personal ones `reader` could not open. */
+  listBudgetsWithHealth(input: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayBudgetListWithHealth>;
+  /**
+   * What analytics leaves out of the organization's spend for `reader`: each key personal to
+   * someone else (marked, or unmarked with its creator gone), and each budget `reader` could not
+   * open or on such a key. None for `virtualKeys:viewOtherPersonal` there; a failed lookup throws.
+   */
+  getHiddenPersonalUsage(input: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayHiddenPersonalUsage>;
+  /** Organization, team and project budgets only, so none of them is one person's. */
   listProjectBudgetsWithHealth(projectId: string): Promise<GatewayBudgetListWithHealth>;
   listBudgetScopeTargets(
     budgets: { scopeType: string; scopeId: string }[],
@@ -803,12 +819,21 @@ export interface GatewayApi extends GatewayInternalProtocol {
     reader: GatewayBudgetReader;
   }): Promise<void>;
   createBudget(input: CreateGatewayBudgetInput): Promise<GatewayBudgetResource>;
-  updateBudget(input: UpdateGatewayBudgetInput): Promise<GatewayBudgetResource>;
-  archiveBudget(input: ArchiveGatewayBudgetInput): Promise<GatewayBudgetResource>;
-  resetBudget(input: ResetGatewayBudgetInput): Promise<GatewayBudgetResource>;
-  /** A cursor page of an organization's budgets, with live health, for the credentialed listing. */
+  /** Each write first opens the budget for `reader`, as `assertBudgetOpensFor` does. */
+  updateBudget(
+    input: GatewayBudgetWriteAs<UpdateGatewayBudgetInput>,
+  ): Promise<GatewayBudgetResource>;
+  archiveBudget(
+    input: GatewayBudgetWriteAs<ArchiveGatewayBudgetInput>,
+  ): Promise<GatewayBudgetResource>;
+  resetBudget(input: GatewayBudgetWriteAs<ResetGatewayBudgetInput>): Promise<GatewayBudgetResource>;
+  /**
+   * A cursor page of an organization's budgets, with live health, for the credentialed listing.
+   * Personal budgets `reader` could not open are left out, and the page still fills to `limit`.
+   */
   listBudgetPageWithHealth(input: {
     organizationId: string;
+    reader: GatewayBudgetReader;
     limit: number;
     cursor: { createdAt: Instant; id: string } | null;
     scopeTypes?: readonly string[] | undefined;

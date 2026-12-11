@@ -120,7 +120,10 @@ def sync_detailed(
 
      Returns the non-archived budgets in the caller's organization across all seven scope types, with
     live spent_usd from the spend ledger. Takes a project key or an organization key; requires
-    gatewayBudgets:view at the key's project, or at the organization for a key that names no project.
+    gatewayBudgets:view at the key's project, or at the organization for a key that names no project. A
+    budget scoped to one member (principal), or to or capping each end user (attributed_user) of a
+    member's personal virtual key, is left out unless the key acts for that member or holds
+    virtualKeys:viewOtherPersonal at the organization.
 
     Args:
         cursor (str | Unset):
@@ -169,7 +172,10 @@ def sync(
 
      Returns the non-archived budgets in the caller's organization across all seven scope types, with
     live spent_usd from the spend ledger. Takes a project key or an organization key; requires
-    gatewayBudgets:view at the key's project, or at the organization for a key that names no project.
+    gatewayBudgets:view at the key's project, or at the organization for a key that names no project. A
+    budget scoped to one member (principal), or to or capping each end user (attributed_user) of a
+    member's personal virtual key, is left out unless the key acts for that member or holds
+    virtualKeys:viewOtherPersonal at the organization.
 
     Args:
         cursor (str | Unset):
@@ -212,7 +218,10 @@ async def asyncio_detailed(
 
      Returns the non-archived budgets in the caller's organization across all seven scope types, with
     live spent_usd from the spend ledger. Takes a project key or an organization key; requires
-    gatewayBudgets:view at the key's project, or at the organization for a key that names no project.
+    gatewayBudgets:view at the key's project, or at the organization for a key that names no project. A
+    budget scoped to one member (principal), or to or capping each end user (attributed_user) of a
+    member's personal virtual key, is left out unless the key acts for that member or holds
+    virtualKeys:viewOtherPersonal at the organization.
 
     Args:
         cursor (str | Unset):
@@ -259,7 +268,10 @@ async def asyncio(
 
      Returns the non-archived budgets in the caller's organization across all seven scope types, with
     live spent_usd from the spend ledger. Takes a project key or an organization key; requires
-    gatewayBudgets:view at the key's project, or at the organization for a key that names no project.
+    gatewayBudgets:view at the key's project, or at the organization for a key that names no project. A
+    budget scoped to one member (principal), or to or capping each end user (attributed_user) of a
+    member's personal virtual key, is left out unless the key acts for that member or holds
+    virtualKeys:viewOtherPersonal at the organization.
 
     Args:
         cursor (str | Unset):

@@ -30,6 +30,36 @@ describe("strictestLangWatchQLProtections", () => {
     });
   });
 
+  /** @scenario "An aggregate keeps its reader only when every project names the same one" */
+  it("keeps the reader every project names", () => {
+    const reader = { kind: "apiKey", apiKeyId: "key-1", userId: "usr-ana" } as const;
+
+    const strictest = strictestLangWatchQLProtections([
+      { catalogue: EVERY_CATALOGUE_PERMISSION, reader },
+      { catalogue: EVERY_CATALOGUE_PERMISSION, reader: { ...reader } },
+    ]);
+
+    expect(strictest.reader).toEqual(reader);
+  });
+
+  /** @scenario "An aggregate keeps its reader only when every project names the same one" */
+  it("reads as no one when the projects name different readers, or one names none", () => {
+    const ana = { kind: "member", userId: "usr-ana" } as const;
+    const ben = { kind: "member", userId: "usr-ben" } as const;
+
+    const differing = strictestLangWatchQLProtections([
+      { catalogue: EVERY_CATALOGUE_PERMISSION, reader: ana },
+      { catalogue: EVERY_CATALOGUE_PERMISSION, reader: ben },
+    ]);
+    const missing = strictestLangWatchQLProtections([
+      { catalogue: EVERY_CATALOGUE_PERMISSION, reader: ana },
+      { catalogue: EVERY_CATALOGUE_PERMISSION },
+    ]);
+
+    expect(differing).not.toHaveProperty("reader");
+    expect(missing).not.toHaveProperty("reader");
+  });
+
   it("offers nothing for an empty readable set", () => {
     expect(strictestLangWatchQLProtections([])).toEqual({
       catalogue: { permissions: [] },

@@ -78,11 +78,12 @@ export const gatewayBudgetTrpcTransport: TrpcRouterDeclaration<
 > = defineTrpcRouter(GatewayApi, gatewayBudgetTrpc)
   .procedure("list")
   .withPermission("gatewayBudgets:view")
-  .handle(async ({ app, input }) => {
+  .handle(async ({ app, actor, input }) => {
     await app.assertOrganizationExists(input.organizationId);
-    const { budgets, spendAvailable, scopeReach } = await app.listBudgetsWithHealth(
-      input.organizationId,
-    );
+    const { budgets, spendAvailable, scopeReach } = await app.listBudgetsWithHealth({
+      organizationId: input.organizationId,
+      reader: { kind: "member", userId: actor.id },
+    });
     const scopeTargets = await app.listBudgetScopeTargets(budgets, input.organizationId);
     const providerLabels = await app.resolveProviderLabels(budgets);
 
@@ -200,8 +201,7 @@ export const gatewayBudgetTrpcTransport: TrpcRouterDeclaration<
   .withPermission("gatewayBudgets:update")
   .handle(async ({ app, input, actor }) => {
     const reader = { kind: "member", userId: actor.id } as const;
-    await app.assertBudgetOpensFor({ id: input.id, organizationId: input.organizationId, reader });
-    const row = await app.updateBudget({ ...input, actorUserId: actor.id });
+    const row = await app.updateBudget({ ...input, actorUserId: actor.id, reader });
 
     return toDto(row);
   })
@@ -210,8 +210,7 @@ export const gatewayBudgetTrpcTransport: TrpcRouterDeclaration<
   .withPermission("gatewayBudgets:delete")
   .handle(async ({ app, input, actor }) => {
     const reader = { kind: "member", userId: actor.id } as const;
-    await app.assertBudgetOpensFor({ id: input.id, organizationId: input.organizationId, reader });
-    const row = await app.archiveBudget({ ...input, actorUserId: actor.id });
+    const row = await app.archiveBudget({ ...input, actorUserId: actor.id, reader });
 
     return toDto(row);
   })
@@ -219,12 +218,11 @@ export const gatewayBudgetTrpcTransport: TrpcRouterDeclaration<
   .procedure("reset")
   .withPermission("gatewayBudgets:update")
   .handle(async ({ app, input, actor }) => {
-    const reader = { kind: "member", userId: actor.id } as const;
-    await app.assertBudgetOpensFor({ id: input.id, organizationId: input.organizationId, reader });
     const row = await app.resetBudget({
       id: input.id,
       organizationId: input.organizationId,
       actorUserId: actor.id,
+      reader: { kind: "member", userId: actor.id },
       endUserId: input.endUserId ?? null,
       reason: input.reason ?? null,
     });

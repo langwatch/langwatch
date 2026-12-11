@@ -139,6 +139,8 @@ import {
   type GatewayBudgetResource,
   type GatewayBudgetDetail,
   type GatewayBudgetReader,
+  type GatewayHiddenPersonalUsage,
+  type GatewayBudgetWriteAs,
   type GatewayBudgetScope,
   type GatewayBudgetScopeTarget,
   type GatewayCacheRuleResource,
@@ -936,6 +938,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
       permissions,
       users: options.users,
       budgets: repositories.budgets,
+      details: budgetDecisions,
     }),
     a2aTargets: GatewayA2aTargetService.create({
       repository: repositories.a2aTargets,
@@ -2223,12 +2226,33 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return dependencies;
   }
 
-  listBudgetsWithHealth(organizationId: string): Promise<GatewayBudgetListWithHealth> {
-    return this.#dependencies.budgetDecisions.listWithHealth(organizationId);
+  async listBudgetsWithHealth({
+    organizationId,
+    reader,
+  }: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayBudgetListWithHealth> {
+    const list = await this.#dependencies.budgetDecisions.listWithHealth(organizationId);
+    const budgets = await this.#dependencies.budgetLedgerVisibility.openBudgets({
+      organizationId,
+      reader,
+      budgets: list.budgets,
+    });
+    return { ...list, budgets };
   }
 
-  listBudgetPageWithHealth(input: GatewayBudgetPageInput): Promise<GatewayBudgetPageWithHealth> {
-    return this.#dependencies.budgetDecisions.listPageWithHealth(input);
+  getHiddenPersonalUsage(input: {
+    organizationId: string;
+    reader: GatewayBudgetReader;
+  }): Promise<GatewayHiddenPersonalUsage> {
+    return this.#dependencies.budgetLedgerVisibility.getHiddenUsage(input);
+  }
+
+  listBudgetPageWithHealth(
+    input: GatewayBudgetPageInput & { reader: GatewayBudgetReader },
+  ): Promise<GatewayBudgetPageWithHealth> {
+    return this.#dependencies.budgetLedgerVisibility.openPage(input);
   }
 
   async getBudgetWithHealth(input: {
@@ -2259,7 +2283,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#dependencies.budgetDecisions.resolveScopeTargets(budgets, organizationId);
   }
 
-  async getBudgetDetail({
+  getBudgetDetail({
     id,
     organizationId,
     actorUserId,
@@ -2268,12 +2292,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     organizationId: string;
     actorUserId: string;
   }): Promise<GatewayBudgetDetail> {
-    const detail = await this.#dependencies.budgetDecisions.findDetailById({ id, organizationId });
-    if (!detail) throw new GatewayBudgetNotFoundError();
-    return this.#dependencies.budgetLedgerVisibility.detailFor({
+    return this.#dependencies.budgetLedgerVisibility.openDetail({
+      id,
       organizationId,
       reader: { kind: "member", userId: actorUserId },
-      detail,
     });
   }
 
@@ -2297,15 +2319,27 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#dependencies.budgetDecisions.create(input);
   }
 
-  updateBudget(input: UpdateGatewayBudgetInput): Promise<GatewayBudgetResource> {
+  async updateBudget({
+    reader,
+    ...input
+  }: GatewayBudgetWriteAs<UpdateGatewayBudgetInput>): Promise<GatewayBudgetResource> {
+    await this.assertBudgetOpensFor({ id: input.id, organizationId: input.organizationId, reader });
     return this.#dependencies.budgetDecisions.update(input);
   }
 
-  archiveBudget(input: ArchiveGatewayBudgetInput): Promise<GatewayBudgetResource> {
+  async archiveBudget({
+    reader,
+    ...input
+  }: GatewayBudgetWriteAs<ArchiveGatewayBudgetInput>): Promise<GatewayBudgetResource> {
+    await this.assertBudgetOpensFor({ id: input.id, organizationId: input.organizationId, reader });
     return this.#dependencies.budgetDecisions.archive(input);
   }
 
-  resetBudget(input: ResetGatewayBudgetInput): Promise<GatewayBudgetResource> {
+  async resetBudget({
+    reader,
+    ...input
+  }: GatewayBudgetWriteAs<ResetGatewayBudgetInput>): Promise<GatewayBudgetResource> {
+    await this.assertBudgetOpensFor({ id: input.id, organizationId: input.organizationId, reader });
     return this.#dependencies.budgetDecisions.reset(input);
   }
 

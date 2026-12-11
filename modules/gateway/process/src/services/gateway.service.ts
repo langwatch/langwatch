@@ -236,6 +236,15 @@ export class GatewayService {
     return target ? { ...detail, scopeTarget: target } : detail;
   }
 
+  async findRecentLedger(input: {
+    id: string;
+    organizationId: string;
+    excludingVirtualKeyIds: readonly string[];
+  }): Promise<BudgetDetail["recentLedger"]> {
+    const tenantIds = await this.listSpendTenantIds(input.organizationId);
+    return this.repository.findRecentLedger({ ...input, tenantIds });
+  }
+
   scopeReach(input: GatewayBudgetScopeReachInput): Promise<GatewayBudgetScopeReachResult> {
     return this.scopes.scopeReach(input);
   }
