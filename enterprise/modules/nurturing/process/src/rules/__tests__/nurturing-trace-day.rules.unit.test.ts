@@ -195,4 +195,19 @@ describe("storedAppliedEventIds", () => {
       }),
     ).toEqual(["b", "c", "a"]);
   });
+
+  /** @scenario "A trace whose id holds a NUL byte is still counted" */
+  it.each(["spans", "failures"] as const)(
+    "drops the NUL bytes a trace id put in a %s row's ids, which Postgres text refuses",
+    (source) => {
+      expect(
+        storedAppliedEventIds({
+          source,
+          stored: [],
+          applied: ["project-1:trace\u0000-1:span-1", "plain"],
+          cap: 5,
+        }),
+      ).toEqual(["project-1:trace-1:span-1", "plain"]);
+    },
+  );
 });

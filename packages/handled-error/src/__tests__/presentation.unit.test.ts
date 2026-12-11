@@ -1133,9 +1133,6 @@ describe("explainHandledError", () => {
         // ("Custom secret pattern ".*" also matches ordinary text"). Ours,
         // and the pattern inside it is the reader's own input.
         data_privacy_config_invalid: new Set(["reason"]),
-        // `reason` is the fixture validator's own line ("must be a list of objects", "is required
-        // and has no default"), authored in the agent contract's `fillFixture`, never relayed.
-        scenario_parameter_fixture_schema_invalid: new Set(["reason"]),
       };
 
       /**
