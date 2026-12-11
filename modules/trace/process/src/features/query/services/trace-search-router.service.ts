@@ -17,6 +17,7 @@ import {
   type InstantEvalSearchTarget,
   type KnownProjectSignals,
   type ModelFailure,
+  type Protections,
   type RouteSearchAvailability,
   type RouteSearchInput,
   type RouteSearchResult,
@@ -41,6 +42,8 @@ export interface TraceSearchRouterDeps {
   buildFilter: (input: {
     projectId: string;
     authorization: Authorization;
+    /** The viewer's protections: a facet they may not list never reaches the prompt. */
+    protections?: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }) => Promise<AiActionResult>;
@@ -55,6 +58,7 @@ export interface TraceSearchRouterDeps {
   routeWithModel: (input: {
     projectId: string;
     authorization: Authorization;
+    protections?: Protections;
     text: string;
     timeRange: { from: number; to: number };
     target: InstantEvalSearchTarget;
@@ -71,9 +75,15 @@ export interface TraceSearchRouterDeps {
   recordDecision: (decision: { route: SearchRouteKind; decidedBy: SearchRouteDecidedBy }) => void;
 }
 
+/** A sentence on behalf of a viewer, whose protections decide which facet values the model sees. */
+type RouteSearchRequest = RouteSearchInput & {
+  authorization: Authorization;
+  protections?: Protections;
+};
+
 /** The sentence and the explicit terms as one shared context for the routes. */
 interface RouteContext {
-  input: RouteSearchInput & { authorization: Authorization };
+  input: RouteSearchRequest;
   sentence: string;
   explicitQuery: string;
   target: InstantEvalSearchTarget;
@@ -136,9 +146,7 @@ export class TraceSearchRouterService {
     return new TraceSearchRouterService(deps);
   }
 
-  async route(
-    input: RouteSearchInput & { authorization: Authorization },
-  ): Promise<RouteSearchResult> {
+  async route(input: RouteSearchRequest): Promise<RouteSearchResult> {
     const { sentence, explicitQuery } = splitBareWords(input.text);
     if (!sentence) {
       this.deps.recordDecision({ route: "filter", decidedBy: "fallback" });
@@ -209,6 +217,7 @@ export class TraceSearchRouterService {
       decision = await this.deps.routeWithModel({
         projectId: input.projectId,
         authorization: input.authorization,
+        protections: input.protections,
         text: context.sentence,
         timeRange: input.timeRange,
         target: context.target,
@@ -347,6 +356,7 @@ export class TraceSearchRouterService {
       built = await this.deps.buildFilter({
         projectId: context.input.projectId,
         authorization: context.input.authorization,
+        protections: context.input.protections,
         prompt: context.sentence,
         timeRange: context.input.timeRange,
       });

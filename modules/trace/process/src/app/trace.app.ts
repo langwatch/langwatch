@@ -1956,6 +1956,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   aiQuery(input: {
     projectId: string;
     authorization: Authorization;
+    protections?: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiQueryResult> {
@@ -1966,6 +1967,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   aiAction(input: {
     projectId: string;
     authorization: Authorization;
+    protections?: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiActionResult> {
@@ -1974,7 +1976,7 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   /** Enter on a sentence: a filter, a judgement, a phrase or the assistant. */
   routeSearch(
-    input: RouteSearchInput & { authorization: Authorization },
+    input: RouteSearchInput & { authorization: Authorization; protections?: Protections },
   ): Promise<RouteSearchResult> {
     if (!this.#searchRouter) throw new TraceAiQueryUnavailableError();
     return this.#searchRouter.route(input);
