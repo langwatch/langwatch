@@ -66,7 +66,11 @@ FROM traces
 WHERE OccurredAt >= {dashboard_context_period_start:DateTime}
 ```
 
-For a widget that follows the dashboard's period, use `WHERE <col> >= {dashboard_context_period_start:DateTime}`. Anywhere else, a fixed window works: `WHERE <col> >= now() - INTERVAL 7 DAY`. A bound inside a function (`toDate(OccurredAt) >= ...`), an upper bound alone, a bound under `OR`, one only in `HAVING`, or one in an outer query around a subquery that reads the view, does not reach the scan. On `coding_session_events`, `SessionId = '<id>'` narrows the read as a time bound does; on `traces`, `TraceId = '<id>'` does not.
+For a widget that follows the dashboard's period, use `WHERE <col> >= {dashboard_context_period_start:DateTime}`. Anywhere else, a fixed window works: `WHERE <col> >= now() - INTERVAL 7 DAY`.
+
+A bound inside a function (`toDate(OccurredAt) >= ...`), an upper bound alone, a bound under `OR`, one only in `HAVING`, or one in an outer query around a subquery that reads the view, does not reach the scan.
+
+On `coding_session_events`, `SessionId = '<id>'` narrows the read as a time bound does; on `traces`, `TraceId = '<id>'` does not.
 
 A successful read without such a bound earns the `UNBOUNDED_TIME_RANGE` diagnostic. Where the required window is switched on for your project, the read is refused instead with `lwql_not_permitted` and a `TIME_RANGE_REQUIRED` violation that names the view, the column and both rewrites. A `query_memory_exceeded`, `query_scan_limit_exceeded` or `query_timeout` refusal lists the views it read in `meta.reads`, and its first tip names the likeliest fix.
 
